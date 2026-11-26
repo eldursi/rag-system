@@ -54,8 +54,8 @@ How we compare (INFERRED):
 
 - **Policy layer: stronger** than any AWS reference design. We have cite or refuse, the index age on every
   answer, a hard cost cap and an audit record.
-- **Retrieval layer: weaker** than the managed option. We have no hybrid search. The reranker is only on the
-  Converse path, which is off.
+- **Retrieval layer: closer** to the managed option since [D-180](../decision-log.md#d-180). We have hybrid
+  search on the S3 Vectors index itself. A reranker runs only when `rerankerModelArn` is set, which is off by default.
 
 AWS's decision guide says: try Amazon Q Business first, then Bedrock Knowledge Bases, then a custom build.
 VERIFIED We sit between the second and third options. The table gives the reason for each step away from Q
@@ -65,9 +65,9 @@ Business.
 
 | Option | What it gives that we lack | Why we did not choose it | Decision |
 |---|---|---|---|
-| **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is semantic only. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
+| **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is hybrid (keyword plus vector) since D-180, with no reranker by default. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
 | **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run. So the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
-| **KB on OpenSearch Serverless** | Hybrid search through the KB. AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
+| **KB on OpenSearch Serverless** | Hybrid search through the KB. AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. Our code calls the S3 Vectors hybrid query itself instead (D-180). The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
 | **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users. AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); D-45 (models are configuration) |
 | **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | No cite-or-refuse gate, no freshness gate and no hard query cap.<br>By default, anyone with the URL can sign up.<br>It defaults Bedrock to us-east-1.<br>AWS support for the Application Builder ends 2027-02-28; AWS points to native Bedrock KB.<br>`aws-genai-llm-chatbot` is archived.<br>VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds. [D-151](../decision-log.md#d-151) removed the LangChain ban of ADR-0014 |
 
@@ -83,6 +83,8 @@ Also checked: Amazon Kendra is closed to new customers. VERIFIED
 - Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search.
   With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
 - Our exact-ID lookup covers their example failure ("Error code TS-999") for known ID formats. REPO
+- Semantic against hybrid on our index, in dev (D-180): over 25 golden cases recall@12 is equal in every category.
+  Exact-identifier recall@1 goes from 4 to 5, recall@5 from 7 to 8 (`scripts/retrieval-ab.ts`). REPO
 - We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The golden
   set (ticket 13) and the comparison tickets (14, 21) close it. REPO
 
@@ -136,6 +138,9 @@ Other estimates:
   That is 46.61 USD a month at the cap ([why not native AWS](../research/why-not-native-aws-2026-11-25.md)).
 - At the expected 2,750 questions a month (D-147), ours costs about 31 USD.
 - On the sample corpus, 1 question measured about 0.007 USD ([cost of 1 request](../research/cost-per-request-2026-11-25.md)).
+- The default path since [D-180](../decision-log.md#d-180) is Converse with hybrid search. It adds 1 embedding and
+  1 `QueryVectors` per question, and 1 rewrite call per follow-up. D-180 puts this at about 0 USD a month at the
+  dev cap. The lines above were built for `RetrieveAndGenerate` and are not re-measured for this path `[VERIFY]`.
 
 ### Cost by model
 

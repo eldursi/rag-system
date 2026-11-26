@@ -65,18 +65,19 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-6 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-sns` resolves to 3.1177.0 (added by D-167). The Node Lambdas **bundle** them
+7 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-sns` (added by D-167) and `@aws-sdk/client-s3vectors` (added by D-180) resolve to 3.1177.0. The Node Lambdas **bundle** them
 (`bundling: { externalModules: [] }`) instead of the runtime's built-in SDK. This is deliberate: the
 pinned SDK version ships, not the runtime's.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `RetrieveAndGenerate`, `Rerank` (`src/adapters/bedrock/{s3-vectors-retrieval,converse-generation,knowledge-base-retrieval}.ts`) |
-| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding) and `Converse` (answerability judge, Converse path) (`src/adapters/bedrock/{guardrails-grounding,bedrock-answerability,converse-generation}.ts`) |
+| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answerability judge, Converse path) and `InvokeModel` (the hybrid query embedding, D-180) (`src/adapters/bedrock/{guardrails-grounding,bedrock-answerability,converse-generation}.ts`, `src/adapters/s3vectors/hybrid-retrieval.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`) |
-| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback / the feedback email's daily counter |
+| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback / the feedback email's daily counter / conversation turns (D-180) |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so adapters never touch raw `AttributeValue` (`src/adapters/dynamo/client.ts`) |
 | `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/adapters/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`, D-167) |
+| `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/adapters/s3vectors/{client,hybrid-retrieval}.ts`, D-180); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). `scripts/retrieval-ab.ts` uses it through `makeS3VectorsClient` |
 
 ## Backend / infra — dev dependencies
 

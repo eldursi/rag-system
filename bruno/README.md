@@ -77,8 +77,9 @@ An answer can carry `sessionId`. Send it back in the header `x-rag-session-id` w
 the answer keeps the earlier turn in mind (D-120). Request 3 does this with the value request 1 captured.
 In mode `secret-header` the value is a token sealed for the `x-rag-user` that asked (D-122). The collection
 sends no `x-rag-user`, so Bruno's own token keeps working for Bruno. A value the API cannot continue starts a
-new conversation and still answers 200. When request 1 returned no `sessionId` (the Converse path), request 3
-sends no header.
+new conversation and still answers 200. Both generation paths return a `sessionId`: the default Converse path
+keeps the turns in `ConversationTable` (D-180). When request 1 returned no `sessionId` (for example a 429),
+request 3 sends no header.
 
 ## What a refusal can mean
 

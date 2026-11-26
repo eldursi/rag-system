@@ -11,7 +11,7 @@
 > 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
 > 6. `modelArn` is the `eu.` system profile. CDK makes the tagged copy, and `MODEL_ARN` is the ARN of that copy (D-107).
 > 7. The sync runs at 03:00 and 12:00 UTC. `apiProtection` is `none` or `secret-header`.
-> 8. The Converse generation path is off by default. Do not turn it on.
+> 8. The default answer path is Converse with hybrid search (D-180). Do not set `generationPath` or `retrievalMode`.
 > 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
 > 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.
 > 11. Every handover document is Markdown in this repository. The docs site is built from `docs/`.
@@ -28,6 +28,9 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 - You deploy exactly 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. A stack is a group of AWS
   resources that is created and updated together. The deploy job refuses any other list.
 - The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only (D-169). A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
+- The answer path searches the vector index with keywords and vectors together (hybrid search, D-180). The index must
+  be in mode `ENHANCED`; a new vector bucket starts in that mode `[VERIFY]`. 1 custom resource, `TextSearchConfig`, turns on
+  the keyword search on the index. CloudFormation cannot set it yet, so the diff shows it and its Lambda function as additions.
 
 ### Where the AWS commands run
 
@@ -261,7 +264,7 @@ Replace each `<…>` by the rule below the block.
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
 - Keep the other values as shown. Leave every other optional key out. Never set `generationPath`,
-  `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
+  `retrievalMode`, `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
 Check the file on your machine. This command makes no AWS call:
 
@@ -372,6 +375,8 @@ flowchart TD
 4. **Run `deployment:review`.** Click **Run** on it.
    - Worked when: the job is green, the log shows the model residency report and the diff, and the
      job has the artifact `deployment-review.json`.
+   - The log also shows 1 line about the vector index mode (D-180). Before the first deploy it is a `WARN`
+     (`no index yet`). After it, it must be `PASS vector index mode is ENHANCED`. A `FAIL` stops the review: see section 6.
 
 5. **Read the diff.** Read the whole diff in the job log.
    - Worked when: it names only `RagIngestionStack` and `RagRetrievalStack`, and every resource is
@@ -599,6 +604,7 @@ Report every command and its output.
 | `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
+| `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail (D-180) | Stop and report (section 8). The owner changes the index mode; the code names the S3 Vectors `UpdateIndexMode` API for it `[VERIFY]`. No re-ingest is needed. Then run section 4, step 4 again. |
 | `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md][runbook]. An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
 | `S3VectorsKbKbIngestionFailureAlarm` or failed documents after the identifiers change | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change (D-166). |
 | No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the daily cap of 25 is used, or the function failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check `FeedbackNotifyFailureQueue` and `FeedbackNotifyErrorsAlarm`. If both are clear and the subscription is confirmed, stop and report. |

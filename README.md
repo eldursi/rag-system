@@ -24,12 +24,13 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 - **Two-stack split (ADR-0016),** with a one-way dependency via exported IDs:
   - `RagIngestionStack`: the corpus bucket, the GitLab `.md`-only export, the Confluence page-text export, the exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync and the shared `OpsAlerts` SNS topic.
-  - `RagRetrievalStack`: `/query` REST (public, ADR-0019), the cost guard, `AnswerPolicy` (the one grounding check, D-49), the audit and the query console UI.
+  - `RagRetrievalStack`: `/query` REST (public, ADR-0019), the cost guard, `AnswerPolicy` (the one grounding check, D-49), the `ConversationTable` for follow-ups (D-180), the audit and the query console UI.
 - **Retrieval:** a classic `VECTOR` KB on **S3 Vectors**, behind `AnswerGenerationPort` (D-68).
-  - The embedding model comes from context `embeddingModelArn` (default Titan V2, D-104). Generation is `RetrieveAndGenerate` with an `eu.` Claude profile.
+  - The embedding model comes from context `embeddingModelArn` (default Titan V2, D-104).
+  - The default path is Converse with hybrid search (D-180): 1 S3 Vectors `QueryVectors` call with a vector and a keyword (BM25) part, an optional Rerank in eu-central-1, then `Converse` with an `eu.` Claude profile. `RetrieveAndGenerate` is the rollback (context `generationPath=retrieve-and-generate`, D-100).
   - An in-call input-output guardrail blocks prompt attacks. It masks 6 types of personal data in answers. It does not mask names, emails, phones or usernames (D-118, D-125).
   - Grounding stays 1 check in `AnswerPolicy` (D-99).
-  - An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
+  - Follow-up questions on the Converse path use the `ConversationTable`: the last 3 turns, deleted 24 hours after the last turn (D-180).
 - **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin. In mode `secret-header`, a follow-up conversation belongs to the signed-in user. In mode `none`, anyone who holds a session id can continue that conversation (D-122).
 - **Backstage** (D-90 to D-93, D-139; plugin versions: D-140):
   - `@internal/plugin-rag`: a chat widget and an optional page.

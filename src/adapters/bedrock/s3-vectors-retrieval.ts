@@ -226,7 +226,8 @@ export class S3VectorsRetrieval implements AnswerGenerationPort {
 
 // Bedrock's own rule for a `sessionId`: 2 to 100 characters of `[0-9a-zA-Z._:-]` (RetrieveAndGenerate
 // API reference). An id outside it would only come back as a ValidationException, so it is not sent.
-const BEDROCK_SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
+// ConverseGeneration applies the same rule to its own session ids (D-180).
+export const BEDROCK_SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
 
 // D-122 (Codex review M1): the retry is a second paid call, so only a refusal that names the
 // session counts. AWS documents no session error, so the message is the only signal.

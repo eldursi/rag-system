@@ -5,7 +5,8 @@
 // resources by design (ADR-0016): nothing was migrated out of the legacy RagStack (deleted, D-109).
 //
 // Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
-// freshnessTable, freshnessSources and the shared opsTopic. `dataSourceId` is NOT part of it: it is
+// freshnessTable, freshnessSources, the shared opsTopic, and for hybrid search (D-180) vectorIndexArn
+// and embeddingModelArn. `dataSourceId` is NOT part of it: it is
 // ingestion-internal, consumed by IngestAll. RetrievalStack must not reach deeper.
 import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { Effect, ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
@@ -42,6 +43,9 @@ export interface IngestionStackProps extends StackProps {
 
 export class IngestionStack extends Stack {
   readonly knowledgeBaseId: string;
+  // Hybrid search (D-180): the index the query Lambda queries and the KB's embedding model.
+  readonly vectorIndexArn: string;
+  readonly embeddingModelArn: string;
   readonly gitlabDataSourceId: string;
   readonly confluenceDataSourceId: string;
   readonly exactTable: Table;
@@ -108,6 +112,8 @@ export class IngestionStack extends Stack {
       opsTopic: this.opsTopic, // KB per-document ingestion-failure alarm
     });
     this.knowledgeBaseId = kb.knowledgeBaseId;
+    this.vectorIndexArn = kb.indexArn;
+    this.embeddingModelArn = kb.embeddingModelArn;
     this.gitlabDataSourceId = kb.dataSourceIds[CORPUS_PREFIX];
     this.confluenceDataSourceId = kb.dataSourceIds[CONFLUENCE_PREFIX];
 

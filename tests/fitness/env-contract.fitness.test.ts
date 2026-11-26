@@ -152,11 +152,21 @@ describe('fitness: the generation path switch (D-100)', () => {
   };
   const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
 
-  it('defaults to RetrieveAndGenerate: no reranker variable and no Rerank grant', () => {
+  // D-180 (owner, 2026-11-26): the default answer path is Converse with hybrid S3 Vectors retrieval.
+  it('defaults to Converse + hybrid retrieval: no reranker variable and no Rerank grant', () => {
     const vars = queryLambdaEnv();
-    expect(vars.GENERATION_PATH).toBe('retrieve-and-generate');
+    expect(vars.GENERATION_PATH).toBe('converse');
+    expect(vars.RETRIEVAL_MODE).toBe('hybrid');
     expect(vars.RERANKER_MODEL_ARN).toBeUndefined();
     expect(queryPolicyActions()).not.toContain('bedrock:Rerank');
+  });
+
+  // D-180: RetrieveAndGenerate stays the 1-setting rollback, and it composes.
+  it('keeps RetrieveAndGenerate as the rollback through context generationPath', () => {
+    const vars = queryLambdaEnv({ generationPath: 'retrieve-and-generate' });
+    expect(vars.GENERATION_PATH).toBe('retrieve-and-generate');
+    expect(vars.RETRIEVAL_MODE).toBeUndefined();
+    expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
   });
 
   it('turns the Converse path on with its reranker, grants, and composes', () => {

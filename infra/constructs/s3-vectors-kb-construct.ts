@@ -6,6 +6,7 @@
 // metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits (D-25, D-44).
 // [VERIFY at first dev deploy]: the live create lifecycle and the chunking option set.
 import { RemovalPolicy, Stack, Duration } from 'aws-cdk-lib';
+import { AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId } from 'aws-cdk-lib/custom-resources';
 import { CfnKnowledgeBase, CfnDataSource } from 'aws-cdk-lib/aws-bedrock';
 import { CfnVectorBucket, CfnIndex } from 'aws-cdk-lib/aws-s3vectors';
 import { Role, ServicePrincipal, PolicyStatement } from 'aws-cdk-lib/aws-iam';
@@ -37,6 +38,9 @@ const EMBEDDING_DIMENSION = 1024;
 // anyway). The sidecar keys (url/title/commit) stay here too for when the sidecar path flows.
 // Note: nonFilterableMetadataKeys is fixed at index creation - changing it REPLACES the index
 // (D-22; S3 Vectors allows ≤10 non-filterable keys).
+// Hybrid search (D-180): the KB's chunk-text key, made full-text searchable.
+const TEXT_SEARCH_KEY = 'AMAZON_BEDROCK_TEXT';
+
 const NON_FILTERABLE_METADATA_KEYS = [
   'AMAZON_BEDROCK_TEXT',
   'AMAZON_BEDROCK_METADATA',
@@ -57,6 +61,10 @@ export interface S3VectorsKbConstructProps {
 
 export class S3VectorsKbConstruct extends Construct {
   readonly knowledgeBaseId: string;
+  // Hybrid search (D-180): the query Lambda calls QueryVectors on this index, and embeds the question
+  // with the SAME model the KB embeds the corpus with, so the 2 can never drift apart.
+  readonly indexArn: string;
+  readonly embeddingModelArn: string;
   // One data source PER prefix: the classic S3 data source allows AT MOST ONE inclusion prefix
   // ("array with a maximum of one item" - CFN docs). Keyed by the
   // prefix so each exporter triggers StartIngestionJob on ITS OWN data source.
@@ -82,6 +90,39 @@ export class S3VectorsKbConstruct extends Construct {
     });
     index.applyRemovalPolicy(props.removalPolicy);
     index.addDependency(vectorBucket);
+    // Hybrid search (D-180): the chunk text the KB writes becomes full-text (BM25) searchable, so
+    // QueryVectors can fuse keyword and vector rankings. Default analyzer, no `language`: English
+    // stemming and stopwords can break identifiers. The key is already non-filterable, so
+    // NonFilterableMetadataKeys (a one-way door, D-22) does not change, and existing vectors are
+    // backfilled in place.
+    // Why a custom resource and not the native property: the CloudFormation update handler for
+    // `MetadataConfiguration.TextSearchConfigurations` fails in eu-west-1 with "The security token
+    // included in the request is invalid" (403), even under an admin role (dev, 2026-11-26, twice;
+    // its GetIndex calls succeed, the update call never reaches CloudTrail). AWS documents only the
+    // SDK, CLI and console for an existing index, so this calls that documented API. Rule 12 bans a
+    // custom resource for a KB only; this is index configuration. Move it back to the native property
+    // once the handler works, and remove this resource then.
+    const textSearch = {
+      service: 'S3Vectors',
+      action: 'updateMetadataConfiguration',
+      parameters: { indexArn: index.attrIndexArn, add: { textSearchConfigurations: [{ metadataKey: TEXT_SEARCH_KEY }] } },
+      physicalResourceId: PhysicalResourceId.of(`text-search-${TEXT_SEARCH_KEY}`),
+      // A second add while the field builds is a ConflictException: the field is being added already.
+      ignoreErrorCodesMatching: 'ConflictException',
+    };
+    const textSearchConfig = new AwsCustomResource(this, 'TextSearchConfig', {
+      onCreate: textSearch,
+      onUpdate: textSearch, // only when the index changes: a new index needs the field again
+      policy: AwsCustomResourcePolicy.fromStatements([
+        new PolicyStatement({ actions: ['s3vectors:UpdateMetadataConfiguration'], resources: [index.attrIndexArn] }),
+      ]),
+      // `textSearchConfigurations` shipped on 2026-11-16: the Lambda runtime's bundled SDK may not
+      // know the field and would drop it, so the custom resource installs the latest SDK.
+      installLatestAwsSdk: true,
+      logGroup: opsLogGroup(this, 'TextSearchConfigLogs'),
+    });
+    textSearchConfig.node.addDependency(index);
+    this.indexArn = index.attrIndexArn;
 
     const embeddingModelArn = parseEmbeddingModelArn(this.node.tryGetContext('embeddingModelArn')) ?? stack.formatArn({
       service: 'bedrock',
@@ -89,6 +130,7 @@ export class S3VectorsKbConstruct extends Construct {
       resource: 'foundation-model',
       resourceName: DEFAULT_EMBEDDING_MODEL_ID,
     });
+    this.embeddingModelArn = embeddingModelArn;
 
     // KB service role. Bedrock assumes it to read the corpus, call the embedding model, and
     // read/write the vector index. LEAST-PRIVILEGE tightened from `s3vectors:*` to the explicit

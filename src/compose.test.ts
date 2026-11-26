@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeRouter, createProductionApp, readConfig } from './compose.js';
 import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
-import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
+import { ConverseGeneration, type ConverseGenerationConfig } from './adapters/bedrock/converse-generation.js';
 
 // LAMBDA_TASK_ROOT: the Lambda package root, where generation-prompt.txt is bundled (D-129).
 const FULL_ENV = {
@@ -16,6 +16,7 @@ const FULL_ENV = {
   COST_TABLE_NAME: 'cost',
   FRESHNESS_TABLE_NAME: 'freshness',
   FEEDBACK_TABLE_NAME: 'feedback',
+  CONVERSATION_TABLE_NAME: 'conversations',
   FRESHNESS_REQUIRED_SOURCES: 'gitlab,confluence',
   INDEX_WARN_AFTER_HOURS: '48',
   DAILY_CAP: '2000',
@@ -26,6 +27,9 @@ const FULL_ENV = {
   AUDIT_LOG_GROUP: '/rag/audit',
   AUDIT_LOG_STREAM: 'stream-1',
   MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
+  // D-180: the stacks always write these; the default Converse path in mode hybrid needs them.
+  VECTOR_INDEX_ARN: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
+  EMBEDDING_MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
 } as NodeJS.ProcessEnv;
 
 describe('composition root', () => {
@@ -49,8 +53,9 @@ describe('composition root', () => {
   it('has one engine: no RETRIEVAL_BACKEND switch', () => {
     const generationOf = (env: NodeJS.ProcessEnv): unknown =>
       (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
-    expect(generationOf(FULL_ENV)).toBeInstanceOf(S3VectorsRetrieval);
-    expect(generationOf({ ...FULL_ENV, RETRIEVAL_BACKEND: 'managed-kb' })).toBeInstanceOf(S3VectorsRetrieval);
+    // D-180: the default generation path is Converse.
+    expect(generationOf(FULL_ENV)).toBeInstanceOf(ConverseGeneration);
+    expect(generationOf({ ...FULL_ENV, RETRIEVAL_BACKEND: 'managed-kb' })).toBeInstanceOf(ConverseGeneration);
   });
 
   // The index age (D-75) is read per configured source. With NO sources configured there is no age
@@ -84,13 +89,14 @@ describe('composition root', () => {
 // (LAMBDA_TASK_ROOT). Its validation is one call in composition, and nothing else exercised it through
 // composition: a prompt without `$search_results$` or `$output_format_instructions$` makes every grounded
 // query refuse (empty retrievedReferences). Absent file = Bedrock's default prompt.
+// The prompt belongs to RetrieveAndGenerate only, so these tests select that path (D-180 made Converse the default).
 const VALID_PROMPT = '$search_results$ $output_format_instructions$';
 
 describe('the generation-prompt guard is wired, not merely exported', () => {
   const withPrompt = (text: string | undefined) => {
     const dir = mkdtempSync(join(tmpdir(), 'rag-compose-prompt-'));
     if (text !== undefined) writeFileSync(join(dir, 'generation-prompt.txt'), text);
-    return { ...FULL_ENV, LAMBDA_TASK_ROOT: dir };
+    return { ...FULL_ENV, GENERATION_PATH: 'retrieve-and-generate', LAMBDA_TASK_ROOT: dir };
   };
 
   it('refuses a bundled prompt without $search_results$ during composition', () => {
@@ -134,7 +140,7 @@ describe('readConfig (the env contract reader)', () => {
   });
 
   it('returns the contract default for an absent optional variable', () => {
-    expect(readConfig(FULL_ENV).optional('GENERATION_PATH')).toBe('retrieve-and-generate');
+    expect(readConfig(FULL_ENV).optional('GENERATION_PATH')).toBe('converse'); // D-180
     expect(readConfig(FULL_ENV).optional('API_PROTECTION')).toBe('none');
     expect(readConfig({ ...FULL_ENV, ANSWERABILITY_CHECK: '' }).optional('ANSWERABILITY_CHECK')).toBe('on');
   });
@@ -187,17 +193,17 @@ describe('API protection mode', () => {
 });
 
 // Ticket 16 (D-100): GENERATION_PATH selects the generation adapter.
-// Unset is RetrieveAndGenerate, today's behaviour and the rollback; an unknown value fails at cold start.
+// D-180: unset is Converse; RetrieveAndGenerate is the rollback when set; an unknown value fails at cold start.
 describe('generation path switch', () => {
   const generationOf = (env: NodeJS.ProcessEnv): unknown =>
     (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
 
-  it('keeps RetrieveAndGenerate when the switch is unset or says so', () => {
-    expect(generationOf(FULL_ENV)).toBeInstanceOf(S3VectorsRetrieval);
+  it('keeps RetrieveAndGenerate when the switch says so', () => {
     expect(generationOf({ ...FULL_ENV, GENERATION_PATH: 'retrieve-and-generate' })).toBeInstanceOf(S3VectorsRetrieval);
   });
 
-  it('wires the Converse adapter when the switch says converse, with or without a reranker', () => {
+  it('wires the Converse adapter when the switch is unset or says converse, with or without a reranker', () => {
+    expect(generationOf(FULL_ENV)).toBeInstanceOf(ConverseGeneration);
     expect(generationOf({ ...FULL_ENV, GENERATION_PATH: 'converse' })).toBeInstanceOf(ConverseGeneration);
     expect(
       generationOf({ ...FULL_ENV, GENERATION_PATH: 'converse', RERANKER_MODEL_ARN: 'arn:aws:bedrock:eu-central-1::foundation-model/r' }),
@@ -206,5 +212,46 @@ describe('generation path switch', () => {
 
   it('fails fast on an unknown path', () => {
     expect(() => createProductionApp({ ...FULL_ENV, GENERATION_PATH: 'invoke' })).toThrow(/GENERATION_PATH/);
+  });
+});
+
+// D-180: RETRIEVAL_MODE picks the retriever on the Converse path. `semantic` leaves the KB
+// Retrieve inside ConverseGeneration; `hybrid` (unset, the default) is the S3 Vectors QueryVectors retriever and needs the
+// index ARN and the KB's embedding model. The input-output guardrail is applied on this path too (C3).
+describe('retrieval mode switch (D-180)', () => {
+  const HYBRID_ENV = {
+    ...FULL_ENV,
+    GENERATION_PATH: 'converse',
+    RETRIEVAL_MODE: 'hybrid',
+    VECTOR_INDEX_ARN: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
+    EMBEDDING_MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
+  } as NodeJS.ProcessEnv;
+  const configOf = (env: NodeJS.ProcessEnv): ConverseGenerationConfig =>
+    (createProductionApp(env).router as unknown as { deps: { generation: { config: ConverseGenerationConfig } } }).deps.generation.config;
+
+  it('leaves the KB Retrieve in place when the mode is semantic', () => {
+    expect(configOf({ ...FULL_ENV, GENERATION_PATH: 'converse', RETRIEVAL_MODE: 'semantic' }).retriever).toBeUndefined();
+  });
+
+  it('wires the hybrid retriever in mode hybrid, and when the mode is unset', () => {
+    expect(configOf(HYBRID_ENV).retriever).toBeTypeOf('function');
+    expect(configOf({ ...FULL_ENV, GENERATION_PATH: 'converse' }).retriever).toBeTypeOf('function');
+  });
+
+  it('needs VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN in mode hybrid', () => {
+    const { VECTOR_INDEX_ARN: _index, ...noIndex } = HYBRID_ENV;
+    expect(() => createProductionApp(noIndex)).toThrow(/VECTOR_INDEX_ARN/);
+    const { EMBEDDING_MODEL_ARN: _model, ...noModel } = HYBRID_ENV;
+    expect(() => createProductionApp(noModel)).toThrow(/EMBEDDING_MODEL_ARN/);
+  });
+
+  it('fails fast on an unknown mode, and on hybrid without the Converse path', () => {
+    expect(() => createProductionApp({ ...HYBRID_ENV, RETRIEVAL_MODE: 'keyword' })).toThrow(/RETRIEVAL_MODE/);
+    expect(() => createProductionApp({ ...HYBRID_ENV, GENERATION_PATH: 'retrieve-and-generate' })).toThrow(/RETRIEVAL_MODE.*converse/);
+  });
+
+  it('passes the input-output guardrail to ConverseGeneration', () => {
+    expect(configOf(HYBRID_ENV).inputOutputGuardrail).toEqual({ guardrailId: 'gr-io', guardrailVersion: '1' });
+    expect(configOf({ ...FULL_ENV, GENERATION_PATH: 'converse' }).inputOutputGuardrail).toEqual({ guardrailId: 'gr-io', guardrailVersion: '1' });
   });
 });

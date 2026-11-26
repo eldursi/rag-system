@@ -8,9 +8,11 @@
 // (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 5).
 // 7 steps in 2 rows. Row 1, search: question, 1024 numbers (Titan Text Embeddings V2, D-106),
 // the 12 closest chunks (D-106). Row 2, answer: what the model gets, the draft, the grounding
-// check (0.7, D-49), the answer with its link. Steps 2 to 5 are 1 Bedrock call
-// (RetrieveAndGenerate); the grounding check and the answerability judge are 2 more
-// (src/modules/answering/answer-policy.ts, src/compose.ts:218-223).
+// check (0.7, D-49), the answer with its link. On 2026-11-18 steps 2 to 5 were 1 Bedrock call
+// (RetrieveAndGenerate). Since D-180 (2026-11-26) steps 2 and 3 are our hybrid search (1 Titan V2
+// embedding, 1 S3 Vectors QueryVectors) and steps 4 and 5 are 1 Converse call; the grounding check and
+// the answerability judge are 2 more (src/modules/answering/answer-policy.ts, src/compose.ts:250-256).
+// "Best", not "closest": the hybrid search fuses the vector and the keyword rankings (D-180).
 // Style: the same boxes, arrows, black numbered circles and focus rule as ArchDiagram.
 // Box 2 shows the first 2 numbers of the real Titan V2 output for the question (read 2026-11-26).
 // Variant "refusal" (the slide after "No supporting passage, no answer", owner 2026-11-26) is the
@@ -43,7 +45,7 @@ const x2 = (i: number) => 10 + i * (W2 + G)
 const answerBoxes: Box[] = [
   { x: 10, y: Y1, w: 520, h: H1, title: 'Question', dashed: true, lines: [{ t: '"What is the incident' }, { t: 'response process and' }, { t: 'who owns it?"' }] },
   { x: 600, y: Y1, w: 470, h: H1, title: '1024 numbers', lines: [{ t: 'Titan Text' }, { t: 'Embeddings V2' }, { t: '[-0.072, 0.027, …]', mono: true, c: NAVY }, { t: 'the first 2 of 1024', c: NAVY }] },
-  { x: 1140, y: Y1, w: 650, h: H1, title: '12 closest chunks', lines: [] },
+  { x: 1140, y: Y1, w: 650, h: H1, title: '12 best chunks', lines: [] },
   { x: x2(0), y: Y2, w: W2, h: H2, title: 'Model gets', lines: [{ t: 'Haiku 4.5 reads' }, { t: 'the question,' }, { t: 'the passages and' }, { t: 'the rule: cite them' }] },
   { x: x2(1), y: Y2, w: W2, h: H2, title: 'Draft', lines: [{ t: '"… The incident' }, { t: 'response process' }, { t: 'is owned by the' }, { t: 'SRE team." [1]' }] },
   { x: x2(2), y: Y2, w: W2, h: H2, title: 'Grounding', lines: [{ t: 'score 0.7 or more:' }, { t: 'pass', b: true, c: GREEN }, { t: 'below 0.7:' }, { t: 'the refusal', b: true, c: AMBER }] },
@@ -59,7 +61,7 @@ const answerChunks: Chunk[] = [
 // The refusal variant: the same grid; row 1 is question, search, draft.
 const refusalBoxes: Box[] = [
   { x: 10, y: Y1, w: 520, h: H1, title: 'Question', dashed: true, lines: [{ t: '"What is the office' }, { t: 'Wi-Fi password policy' }, { t: 'for guests at the' }, { t: 'Lisbon site?"' }] },
-  { x: 600, y: Y1, w: 650, h: H1, title: '12 closest chunks', lines: [{ t: 'from the 11 sample pages' }] },
+  { x: 600, y: Y1, w: 650, h: H1, title: '12 best chunks', lines: [{ t: 'from the sample pages' }] },
   { x: 1320, y: Y1, w: 470, h: H1, title: 'Draft', lines: [{ t: 'Haiku 4.5 writes' }, { t: 'a reply, but it' }, { t: 'cites 0 passages', b: true, c: AMBER }] },
   { x: x2(0), y: Y2, w: W2, h: H2, title: 'Grounding', lines: [{ t: 'not run', b: true, c: AMBER }, { t: 'no citation,' }, { t: 'so nothing' }, { t: 'to score' }] },
   { x: x2(1), y: Y2, w: W2, h: H2, title: 'User sees', base: AMBER, lines: [{ t: '"I couldn\'t find a' }, { t: 'grounded answer' }, { t: 'in the docs."' }, { t: 'no links', b: true, c: AMBER }] },
@@ -81,17 +83,17 @@ const answerSay = [
   'The live question of 2026-11-18, on the seed pages',
   'The question, as an employee typed it',
   'Titan Text Embeddings V2 turns the question into 1024 numbers',
-  'The search finds the 12 closest chunks; the deprecated old page is dropped',
+  'The search finds the 12 best chunks; the deprecated old page is dropped',
   'Haiku 4.5 gets the question, the passages and the rule: use only these, cite them',
   'The model writes a draft that cites passage [1]',
   'The grounding check: 0.7 or more passes; below 0.7 the user gets the refusal',
   'The answer goes back with a link to the runbook',
-  'Steps 2 to 5 are 1 Bedrock call. 2 more check the answer: grounding, and a judge that asks whether it answers the question.',
+  'Steps 2 and 3: our search in S3 Vectors. Steps 4 and 5: 1 Bedrock call. 2 more check the answer: grounding and a judge.',
 ]
 const refusalSay = [
   'The live-demo question that the docs cannot answer, in dev on 26 November',
   'The question, as asked in the live demo',
-  'The search still returns the 12 closest chunks. No page mentions Wi-Fi or Lisbon',
+  'The search still returns the 12 best chunks. No page mentions Wi-Fi or Lisbon',
   'Haiku 4.5 writes a reply, but it cites no passage',
   'No citation, so nothing to score: the service refuses before the grounding check',
   'The user gets the fixed sentence and no links',
@@ -100,8 +102,8 @@ const refusalSay = [
   'From question to refusal in 1.9 s, with no link',
 ]
 const say = computed(() => (refusal ? refusalSay : answerSay)[Math.min(props.step, 8)])
-const ariaAnswer = "7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook."
-const ariaRefusal = "7 steps. The question 'What is the office Wi-Fi password policy for guests at the Lisbon site?' goes to the search, which returns the 12 closest chunks from the 11 sample pages; no page mentions Wi-Fi or Lisbon. Haiku 4.5 writes a reply that cites 0 passages. With no citation there is nothing to score, so the grounding check does not run. The user sees 'I couldn't find a grounded answer in the docs.' with no links. The audit record keeps outcome refused and the reason no-evidence, kept 1 month. 50 % or more refused in 1 hour starts the RefusalRate alarm, an email to OpsAlerts."
+const ariaAnswer = "7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 best chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook."
+const ariaRefusal = "7 steps. The question 'What is the office Wi-Fi password policy for guests at the Lisbon site?' goes to the search, which returns the 12 best chunks from the sample pages; no page mentions Wi-Fi or Lisbon. Haiku 4.5 writes a reply that cites 0 passages. With no citation there is nothing to score, so the grounding check does not run. The user sees 'I couldn't find a grounded answer in the docs.' with no links. The audit record keeps outcome refused and the reason no-evidence, kept 1 month. 50 % or more refused in 1 hour starts the RefusalRate alarm, an email to OpsAlerts."
 const aria = refusal ? ariaRefusal : ariaAnswer
 
 function head(xt: number, yt: number, dx: number, dy: number) {

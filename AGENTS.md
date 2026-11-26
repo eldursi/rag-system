@@ -31,7 +31,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Lambda env contract = D-104; the sync machines ExportAll and IngestAll (design 69 Shape C, no time budget) = D-133; the tagged model profile copy = D-107;
   alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109; the managed-KB engine and other dead code removed = D-127;
   output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
-  questions through a Bedrock session = D-120, bound to the user in mode `secret-header` = D-122;
+  questions through a Bedrock session on the rollback path = D-120 (on the Converse path, the `ConversationTable` = D-180), bound to the user in mode `secret-header` = D-122;
   exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138;
   a batch timeout makes only that batch incomplete = D-136; sync schedule 03:00 and 12:00 UTC, freshness alarm 22 h = D-137;
   Backstage backend limits and the stage throttle = D-139, D-141; Backstage plugin versions = D-140;
@@ -45,8 +45,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   the chat shows related links = D-160; docs reading path, user journeys, readable diagrams, no grey = D-161;
   the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163;
   the query role in 6 EU Regions without Scan = D-164; the truncated GitLab compare walks the tree = D-165; identifiers as a `STRING_LIST` sidecar attribute = D-166;
-  a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 = D-169;
-  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172; the docs-sweep owner decisions (rule 3 names 2 composition roots, dev cap 10, 1 home per duplicate) = D-173; the Codex readability review (API stays `none`, 3 doc fixes) = D-174; each exporter gets only its own sync state = D-175; the stale-files sweep (requirements in 1 home, archive, dead code) = D-176; the dev cap is 40 by default = D-177; the default monthly budget is 84 USD = D-178; Confluence sample pages and what Bedrock does with their HTML = D-179.
+  a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 (an existing EDGE API needs 2 deploys) = D-169;
+  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172; the docs-sweep owner decisions (rule 3 names 2 composition roots, dev cap 10, 1 home per duplicate) = D-173; the Codex readability review (API stays `none`, 3 doc fixes) = D-174; each exporter gets only its own sync state = D-175; the stale-files sweep (requirements in 1 home, archive, dead code) = D-176; the dev cap is 40 by default = D-177; the default monthly budget is 84 USD = D-178; Confluence sample pages and what Bedrock does with their HTML = D-179; hybrid search on S3 Vectors, the Converse path as the default with the guardrail and the `ConversationTable` = D-180.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`

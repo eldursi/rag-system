@@ -86,6 +86,24 @@ export async function retrieve(
   }
 }
 
+// The retrieval step of the Converse path (D-100, D-180). `semantic` is the KB `Retrieve` call below;
+// `hybrid` is S3 Vectors `QueryVectors` with a keyword part (src/adapters/s3vectors/hybrid-retrieval.ts).
+// `fallback` marks a hybrid request that ran vector-only because the full-text field was not ready.
+export type RetrievalMode = 'semantic' | 'hybrid';
+export interface Retrieved {
+  readonly passages: Passage[];
+  readonly mode: RetrievalMode;
+  readonly fallback?: true;
+}
+export type Retriever = (query: Query) => Promise<Result<Retrieved, RetrievalError>>;
+
+export function semanticRetriever(client: AwsSendClient, settings: KnowledgeBaseSettings): Retriever {
+  return async (query) => {
+    const out = await retrieve(client, settings, query);
+    return out.ok ? ok({ passages: out.value, mode: 'semantic' }) : out;
+  };
+}
+
 function asString(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
 }

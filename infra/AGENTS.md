@@ -8,12 +8,16 @@ Rules: see the root AGENTS.md.
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, the 2 sync machines
   (ExportAll, IngestAll; design 69, D-133), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
-  context `guardrailTier`, D-99), cost guard, audit log, dashboard, and the feedback email: the `FeedbackTable` stream,
+  context `guardrailTier`, D-99), cost guard, audit log, dashboard, the `ConversationTable` (Converse-path follow-ups:
+  pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only, D-180), and the feedback email: the `FeedbackTable` stream,
   `FeedbackNotifyFn` and its alarm (`constructs/feedback-notify-construct.ts`, only when the ops topic exists; D-167).
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
   (`eval-runner`, context `evalSchedule`, D-83). Every KB is native CloudFormation (rule 12, D-109). The 1 custom
   resource for Bedrock is `InvocationLoggingConstruct` (context `invocationLogging=on`): CloudFormation has no type for
-  that setting (D-153).
+  that setting (D-153). `S3VectorsKbConstruct` has 1 `AwsCustomResource`, `TextSearchConfig`: it calls the S3 Vectors
+  `UpdateMetadataConfiguration` to make `AMAZON_BEDROCK_TEXT` full-text searchable, because the CloudFormation update
+  handler for that property fails (D-180). It configures the index, not a KB, so rule 12 holds. Move it back to the
+  native property when the handler works.
 - The dashboard prices model tokens from `../deployment/unit-prices.json`; a model without a price there
   gets no cost widgets and a synth warning (D-153).
 - `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
@@ -31,7 +35,8 @@ Rules: see the root AGENTS.md.
   The GitLab CI jobs and their gates: `../docs/ci-pipeline.md` (D-103).
 
 ## Seams
-- Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, and the ops topic.
+- Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, the ops topic,
+  and for hybrid search the vector index ARN and the KB's embedding model ARN (D-180).
 - Infra to the query Lambda: environment variables only. Each one is listed in `../contracts/query-lambda-env.contract.json`;
   `queryLambdaEnvironment` (`constructs/query-api-construct.ts`) writes them from that list (D-104).
   Pinned by `../tests/fitness/env-contract.fitness.test.ts`.
@@ -54,7 +59,15 @@ Rules: see the root AGENTS.md.
 - KB chunking, index dimension, metric and non-filterable keys are one-way doors (D-22). So is context
   `embeddingModelArn`: a new embedding model replaces the KB and needs a full re-ingest (D-104).
 - The reranker (context `rerankerModelArn`, Converse path only, D-100) lives in eu-central-1;
-  `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`.
+  `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`, and only when
+  `rerankerModelArn` is set (D-180).
+- Context `generationPath`: unset = `converse` (D-180); `retrieve-and-generate` is the rollback. Context `retrievalMode`:
+  unset = `hybrid` on the Converse path; `semantic` = the KB `Retrieve`; `hybrid` with `retrieve-and-generate` fails synth.
+- `scripts/deploy-production.ts` review refuses a production vector index that is not `ENHANCED` (`indexModeVerdict`,
+  D-180); a first deploy only warns, because a new vector bucket defaults to `ENHANCED`.
+- Context `queryApiMigration=regional-first` is deploy 1 of 2 for a query API that is still `EDGE` (D-169): API Gateway
+  refuses the endpoint type and the enhanced TLS policy in 1 update. `deploy-dev.sh --preflight` check 4d reads the live API.
+  `deployment/production.json` cannot carry the flag: a new API gets the end state in 1 deploy.
 - `SOURCE_LEASE_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
   30 min. Keep one lock number.
 - Design 69 (Shape C, D-133): every sync timeout, retrier, lock number, the schedule hours and
@@ -82,7 +95,8 @@ Rules: see the root AGENTS.md.
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
 - The input-output guardrail has no denied topics (removed after the live test, D-155). The blocked-input message is read by exact text in
-  `s3-vectors-retrieval.ts` (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`); do not change it without the adapter constant.
+  `s3-vectors-retrieval.ts` (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`; `converse-generation.ts` uses it as a fallback signal, D-180);
+  do not change it without the adapter constant.
 - Never give 1 Lambda function both an `AWS::Lambda::Permission` (CDK `addPermission`, `grantInvoke`, an
   EventBridge target) and an `AWS::Lambda::ResourcePolicy` (CDK `CfnResourcePolicy`). AWS says: "Don't use both
   `AWS::Lambda::Permission` and `AWS::Lambda::ResourcePolicy` to set permissions on a function"

@@ -27,12 +27,16 @@ _Avoid_: bucket dump, vector store
 ### Retrieval core
 
 **Knowledge Base**:
-The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors it has no hybrid search (which mixes keyword search and meaning search) and no reranker (which re-sorts the results) (ADR-0017, D-52). An experiment, off by default, can re-sort the results with Bedrock Rerank in eu-central-1 (D-100). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
+The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors the Knowledge Base itself has no hybrid search and no reranker (which re-sorts the results) (ADR-0017, D-52). So the default path queries the vector index directly with Hybrid search ([D-180][d-180]). An option, off by default, re-sorts the results with Bedrock Rerank in eu-central-1 (D-100). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
 _Avoid_: vector store, index, KB (in prose)
 
 **Answer lane**:
-The one retrieval path that every Query takes. The code names it `answer` (renamed from `agentic`, D-155), because no answer path runs a multi-step loop (D-142). By default the S3 Vectors engine makes a single `RetrieveAndGenerate` pass. The Converse experiment (`generationPath=converse`, off by default, D-100) makes a fixed sequence instead: `Retrieve`, an optional Rerank, then `Converse`. Neither repeats.
+The one retrieval path that every Query takes. The code names it `answer` (renamed from `agentic`, D-155), because no answer path runs a multi-step loop (D-142). By default the Converse path makes a fixed sequence: 1 retrieval (Hybrid search, or the Knowledge Base `Retrieve` with `retrievalMode=semantic`), an optional Rerank, then `Converse` ([D-180][d-180], D-100). The rollback, `generationPath=retrieve-and-generate`, makes a single `RetrieveAndGenerate` pass instead. Neither repeats.
 _Avoid_: agentic retrieval, multi-hop search, agent loop
+
+**Hybrid search**:
+A search that combines a keyword search (BM25) and a meaning search (vectors) in 1 S3 Vectors `QueryVectors` call. S3 Vectors merges the 2 rankings with reciprocal rank fusion (RRF). The keyword part searches the chunk text field `AMAZON_BEDROCK_TEXT`. While that field is still building, the query runs on vectors only and the audit record says `hybridFallback` ([D-180][d-180]).
+_Avoid_: keyword mode, BM25 mode
 
 **Evidence**:
 The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text (D-68).
@@ -86,7 +90,7 @@ An honest reply of the form "I couldn't find a grounded answer in the docs". The
 _Avoid_: fallback, error, no-answer
 
 **Conversation**:
-The questions and answers in one chat thread. Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question ([D-120][d-120]). In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is Bedrock's raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
+The questions and answers in one chat thread. On the Converse path (the default) the `ConversationTable` keeps the last 3 turns of a session for 24 hours; a follow-up is rewritten into a standalone question for retrieval ([D-180][d-180]). On the rollback path, Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question ([D-120][d-120]). In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is the raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
 _Avoid_: chat history, memory, thread store
 
 **Surface**:
@@ -174,4 +178,5 @@ _Avoid_: go-live check, acceptance
 [d-121]: docs/decision-log.md#d-121
 [d-122]: docs/decision-log.md#d-122
 [d-133]: docs/decision-log.md#d-133
+[d-180]: docs/decision-log.md#d-180
 [domain-model]: docs/04_domain_model.md

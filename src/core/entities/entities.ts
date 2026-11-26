@@ -108,13 +108,25 @@ export interface RetrievalTraceEntry {
 // What answer generation hands the Answer policy (ticket 47, D-68): the generated text, the
 // Evidence it rests on, and the retrieval trace. Evidence carries no generated text any more.
 // An empty `text` is refusal-eligible: the Answer policy refuses it before any grounding call.
+// Which retriever the Converse path ran (D-180), for the audit record only. `fallback`: a hybrid
+// request ran vector-only because the full-text field was not ready (never silent, D-53).
+export interface RetrievalInfo {
+  readonly mode: 'semantic' | 'hybrid';
+  readonly fallback?: true;
+}
+
 export interface Draft {
   readonly text: string;
   readonly evidence: Evidence;
   readonly retrievalTrace: readonly RetrievalTraceEntry[];
-  // Set only by an engine that keeps conversations (RetrieveAndGenerate, D-120). Absent on the
-  // Converse path: `Retrieve` has no session, so each of its turns stands alone.
+  // Set by an engine that keeps conversations: RetrieveAndGenerate in Bedrock (D-120), Converse in
+  // its conversation store when one is configured (D-180). Absent otherwise: each turn stands alone.
   readonly session?: Session;
+  // Set by the Converse path (D-180); absent on RetrieveAndGenerate, which has 1 fixed retriever.
+  readonly retrieval?: RetrievalInfo;
+  // D-180: the Converse path answered but could not save the turn, so the next follow-up lacks it.
+  // Audit record only (`sessionSaveFailed`), never the response.
+  readonly sessionSaveFailed?: true;
 }
 
 export interface Answer {

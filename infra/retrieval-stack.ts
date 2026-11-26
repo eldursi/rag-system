@@ -1,7 +1,8 @@
 // RetrievalStack (ADR-0016/0017): owns the judgment - /query REST API (public, ADR-0019), the query
 // Lambda composed on the S3 Vectors engine, Guardrail + AnswerPolicy grounding, cost guard +
 // kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack:
-// knowledgeBaseId, exactTable, freshnessTable, freshnessSources and the shared opsTopic, nothing more.
+// knowledgeBaseId, exactTable, freshnessTable, freshnessSources, the shared opsTopic, and for hybrid
+// search vectorIndexArn and embeddingModelArn (D-180), nothing more.
 import { Annotations, App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
 import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
@@ -10,7 +11,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
-import { QueryApiConstruct, parseGenerationPath } from './constructs/query-api-construct.js';
+import { QueryApiConstruct, parseGenerationPath, parseRetrievalMode } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
@@ -27,6 +28,10 @@ export interface RetrievalStackProps extends StackProps {
   readonly exactTable: ITable;
   readonly freshnessTable: ITable;
   readonly freshnessSources: readonly string[];
+  // Hybrid search (D-180): the S3 Vectors index and the embedding model the KB uses. Optional so a
+  // standalone RetrievalStack still synths; context retrievalMode=hybrid then fails synth.
+  readonly vectorIndexArn?: string;
+  readonly embeddingModelArn?: string;
   // The shared ops-alerts topic owned by IngestionStack (D-76): API/Lambda/cost-breaker
   // alarms publish here. Optional so a standalone RetrievalStack still synths (no alarms then).
   readonly opsTopic?: ITopic;
@@ -84,6 +89,18 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
+    // Follow-up conversations on the Converse path (D-180): 1 item per session (pk sessionId) holding its
+    // last 3 turns, deleted by TTL 24 h after its last turn, like the Bedrock sessions we document (D-120).
+    // Read and written by key only (GetItem, PutItem): the query role has no Query or Scan (D-164).
+    // Turn text is personal data: see docs/system/data-flow-inventory.md. Same removal policy as the
+    // other tables; no point-in-time recovery: a lost conversation only restarts.
+    const conversationTable = new Table(this, 'ConversationTable', {
+      partitionKey: { name: 'sessionId', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'ttl',
+      removalPolicy,
+    });
+
     // Feedback store (the /feedback endpoint): one item per answer (pk = traceId), harvested later
     // into the eval golden set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
     const feedbackTable = new Table(this, 'FeedbackTable', {
@@ -116,6 +133,7 @@ export class RetrievalStack extends Stack {
       answerabilityCheck: parseOnOff(this.node.tryGetContext('answerabilityCheck'), 'answerabilityCheck'), // D-104
       costTable,
       feedbackTable,
+      conversationTable,
       exactTable: props.exactTable,
       freshnessTable: props.freshnessTable,
       freshnessSources: props.freshnessSources,
@@ -134,8 +152,11 @@ export class RetrievalStack extends Stack {
       generationTemperature,
       generationMaxTokens,
       queryDecomposition: parseOnOff(this.node.tryGetContext('queryDecomposition'), 'queryDecomposition'),
-      generationPath: parseGenerationPath(this.node.tryGetContext('generationPath')), // D-100, default off
+      generationPath: parseGenerationPath(this.node.tryGetContext('generationPath')), // D-100; unset = converse (D-180)
       rerankerModelArn: (this.node.tryGetContext('rerankerModelArn') as string | undefined) || undefined,
+      retrievalMode: parseRetrievalMode(this.node.tryGetContext('retrievalMode')), // D-180; unset = hybrid on Converse
+      vectorIndexArn: props.vectorIndexArn,
+      embeddingModelArn: props.embeddingModelArn,
     });
 
     // Metrics from the audit record, one dashboard, throttle/Refusal/audit-delivery alarms (D-76);
@@ -239,6 +260,8 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     exactTable: ingestion.exactTable,
     freshnessTable: ingestion.freshnessTable,
     freshnessSources: ingestion.freshnessSources,
+    vectorIndexArn: ingestion.vectorIndexArn,
+    embeddingModelArn: ingestion.embeddingModelArn,
     opsTopic: ingestion.opsTopic, // one shared ops-alerts topic across both stacks
     queryConsole: !isProd,
   });

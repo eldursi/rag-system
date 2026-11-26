@@ -114,6 +114,16 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withKeys({ embeddingModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/x' }))).toThrow(/embeddingModelArn/);
   });
 
+  // D-180: the retriever on the Converse path is a reviewed key, optional, validated, emitted only when present.
+  it('validates and emits retrievalMode (D-180)', () => {
+    const withMode = (v: unknown) => ({ ...valid, context: { ...valid.context, generationPath: 'converse', retrievalMode: v } });
+    expect(contextArguments(parseDeploymentConfig(withMode('hybrid')))).toEqual(expect.arrayContaining(['--context', 'retrievalMode=hybrid']));
+    expect(contextArguments(parseDeploymentConfig(withMode('semantic')))).toContain('retrievalMode=semantic');
+    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('retrievalMode');
+    expect(() => parseDeploymentConfig(withMode('keyword'))).toThrow(/retrievalMode/);
+    expect(() => parseDeploymentConfig(withMode(5))).toThrow(/retrievalMode/);
+  });
+
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
   it('rejects the removed generationPromptTemplate key: the prompt is always the bundled file (D-129)', () => {

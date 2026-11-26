@@ -63,6 +63,14 @@ export interface QueryAuditEvent {
   // for it (another user's token, a tampered token, a raw id, or one sealed under a replaced proxy
   // secret). The turn started a new session. Absent otherwise.
   readonly sessionOwnerMismatch?: boolean;
+  // D-180: the retriever the Converse path ran (`semantic` or `hybrid`), and true when a hybrid
+  // request fell back to vector-only because the full-text field was not ready. Absent on
+  // RetrieveAndGenerate and when generation never ran.
+  readonly retrievalMode?: 'semantic' | 'hybrid';
+  readonly hybridFallback?: boolean;
+  // D-180: true when the Converse path answered but could not save the turn, so the next follow-up
+  // in this session lacks it. Absent otherwise.
+  readonly sessionSaveFailed?: boolean;
 }
 
 // External-boundary port (ADR-0019/ADR-0012): the production adapter writes to CloudWatch or

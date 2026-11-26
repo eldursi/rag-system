@@ -229,30 +229,37 @@ and the Answer policy do not change when the adapter changes.
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TB
     Q[Query]
-    subgraph Now["S3VectorsRetrieval - default"]
-        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context<br/>input-output guardrail in-call - D-99]
-    end
-    subgraph Next["ConverseGeneration - generationPath converse, D-100"]
-        RET[Retrieve via<br/>knowledge-base-retrieval.ts]
+    subgraph Now["ConverseGeneration - default, D-100, D-180"]
+        HYB[hybrid: embed the question,<br/>QueryVectors vector + keyword<br/>hybrid-retrieval.ts - default]
+        SEM[semantic: Retrieve via<br/>knowledge-base-retrieval.ts<br/>retrievalMode semantic]
         RR[optional Rerank eu-central-1<br/>only with rerankerModelArn]
-        CNV[Converse<br/>citation markers 1 to k]
-        RET --> RR --> CNV
+        CNV[Converse<br/>citation markers 1 to k<br/>input-output guardrail in-call]
+        HYB --> RR
+        SEM --> RR
+        RR --> CNV
+    end
+    subgraph Back["S3VectorsRetrieval - rollback"]
+        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context<br/>input-output guardrail in-call - D-99]
     end
     D[Draft<br/>text · Evidence · retrieval trace]
     POL[Answer policy]
 
-    Q -->|default| RAG --> D
-    Q -->|converse| RET
+    Q -->|default| HYB
+    Q -.->|semantic| SEM
+    Q -.->|generationPath<br/>retrieve-and-generate| RAG --> D
     CNV --> D
     D --> POL
 ```
 
-**Justification.** RetrieveAndGenerate returns cited references only, without scores. The Converse path
+**Justification.** Converse with hybrid retrieval is the default (D-180, ADR-0017 amendment of
+2026-11-26). Bedrock Knowledge Bases have no hybrid search on S3 Vectors, so the Lambda calls the index
+itself. While the full-text field builds, the query runs vector-only and the audit record says
+`hybridFallback`. RetrieveAndGenerate is the rollback. It returns cited references only, without scores. The Converse path
 traces every retrieved result with its score and a `cited` flag (D-68, D-76, D-100). Its prompt numbers the
 passages, and the answer cites them as markers. An unknown marker, or no marker, gives an empty Draft. Then
 the Answer policy refuses. Rerank runs in eu-central-1, the only EU Region that has it. Grounding is checked
-once, in the Answer policy, never in-call (D-49). The in-call guardrail on RetrieveAndGenerate does no
-grounding (D-99).
+once, in the Answer policy, never in-call (D-49). The in-call guardrail on both paths does no
+grounding (D-99, D-180).
 
 ---
 
@@ -307,21 +314,28 @@ flowchart TB
 ## 11. Current - provisioning and deploy-time checks
 
 What CDK builds natively, and where the EU residency rule is checked (D-45, D-56, D-67). The KB and the
-other resources are native. The 1 exception is opt-in. Context `invocationLogging=on` adds 1
-`AwsCustomResource` that sets Bedrock model invocation logging. CloudFormation has no resource type for it
-(`infra/constructs/invocation-logging-construct.ts`, D-153). The legacy custom resources are gone (D-109).
+other resources are native. There are 2 exceptions:
+
+- `TextSearchConfig`, always on, is 1 `AwsCustomResource` that turns on full-text search on the vector
+  index (`UpdateMetadataConfiguration`). The native CloudFormation property fails in eu-west-1 with a 403
+  (`infra/constructs/s3-vectors-kb-construct.ts`, D-180).
+- Context `invocationLogging=on` adds 1 `AwsCustomResource` that sets Bedrock model invocation logging.
+  CloudFormation has no resource type for it (`infra/constructs/invocation-logging-construct.ts`, D-153). The legacy custom resources are gone (D-109).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours, generationPath,<br/>rerankerModelArn, guardrailTier,<br/>embeddingModelArn] --> SYN{cdk synth}
+    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours, generationPath,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var - D-104] --> SYN
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
-    SYN -->|unknown apiProtection,<br/>generationPath or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
+    SYN -->|unknown apiProtection,<br/>generationPath, retrievalMode<br/>or guardrailTier, hybrid without<br/>converse, env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
     PRE[deploy-dev.sh --preflight /<br/>pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
     RES -->|all in<br/>ALLOWED_MODEL_REGIONS| DEP[deploy]
     RES -->|any other Region| REF[refuse]
+    REV[pnpm run deploy:review -<br/>production] --> IDXM{indexModeVerdict<br/>vector index mode - D-180}
+    IDXM -->|ENHANCED, or no<br/>index yet - warn| DEP
+    IDXM -->|any other mode| REF
 ```
 
 **Justification.**
@@ -334,6 +348,11 @@ flowchart TD
   file does not list. The Lambda fails at cold start when a required variable is missing (D-104).
 - The embedding model is context `embeddingModelArn` (default Titan Text Embeddings V2). A change replaces the
   Knowledge Base and needs a full re-ingest (D-22, D-104).
+- Hybrid search runs only on an `ENHANCED` vector index. `pnpm run deploy:review` reads the index mode with
+  the S3 Vectors SDK and refuses any other mode. On a first deploy there is no index yet, so it only warns
+  (`indexModeVerdict`, `scripts/deploy-production.ts`, D-180).
+- The dev preflight (`scripts/deploy-dev.sh`, check 4d) reads the live query API. It fails on an `EDGE` API
+  without `--context queryApiMigration=regional-first`, because that API needs 2 deploys (D-169).
 
 ---
 

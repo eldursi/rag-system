@@ -5,6 +5,7 @@
 // runs `cdk diff` and writes a review artifact that binds the synthesized templates (M8(c), D-168); `deploy` runs only in GitLab CI and only for the
 // revision, config hash, account, stacks and template hash that artifact names. A laptop deploys dev only.
 import { execFileSync } from 'node:child_process';
+import { GetIndexCommand, S3VectorsClient } from '@aws-sdk/client-s3vectors';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -140,6 +141,41 @@ function assertCostTag(config: DeploymentConfig): void {
   console.log(`${verdict.level.toUpperCase()} ${verdict.message}`);
 }
 
+// D-180: hybrid search runs only on an ENHANCED index; on a CLASSIC index every full-text query is
+// rejected. CloudFormation has no index-mode property and AWS CLI 2.36 hides the field (D-106), so the
+// mode is read with the SDK. `mode` is undefined when no index could be read. On a first deploy the
+// stack creates the index in a new vector bucket, which defaults to ENHANCED, so that only warns.
+export function indexModeVerdict(mode: string | undefined, stackExists: boolean): CostTagVerdict {
+  if (mode === 'ENHANCED') return { level: 'pass', message: 'vector index mode is ENHANCED (hybrid search can run)' };
+  if (mode === undefined && !stackExists) {
+    return { level: 'warn', message: 'vector index mode: no index yet (first deploy); a new vector bucket defaults to ENHANCED. Run deploy:review again after the deploy' };
+  }
+  const shown = mode ?? 'unreadable';
+  return { level: 'fail', message: `vector index mode is ${shown}, not ENHANCED: hybrid search would fail. Change it in place with the S3 Vectors UpdateIndexMode API (no re-ingestion); see DEPLOYER.md` };
+}
+
+function vectorIndexArn(region: string): string | undefined {
+  try {
+    const out = execFileSync('aws', ['cloudformation', 'list-stack-resources', '--stack-name', 'RagIngestionStack', '--region', region,
+      '--query', "StackResourceSummaries[?ResourceType=='AWS::S3Vectors::Index'].PhysicalResourceId", '--output', 'text'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return out.startsWith('arn:') ? out : undefined;
+  } catch { return undefined; }
+}
+
+async function assertIndexMode(config: DeploymentConfig): Promise<void> {
+  const indexArn = vectorIndexArn(config.region);
+  let mode: string | undefined;
+  if (indexArn) {
+    try {
+      mode = (await new S3VectorsClient({ region: config.region }).send(new GetIndexCommand({ indexArn }))).index?.indexMode;
+    } catch { mode = undefined; }
+  }
+  const verdict = indexModeVerdict(mode, stackExists('RagIngestionStack', config.region));
+  if (verdict.level === 'fail') throw new Error(verdict.message);
+  console.log(`${verdict.level.toUpperCase()} ${verdict.message}`);
+}
+
 // D-56: resolve every model ARN and refuse any destination region outside the allowed set,
 // before CDK runs. Prints each model's destination regions for the reviewer.
 function assertModelResidency(config: DeploymentConfig): void {
@@ -159,7 +195,9 @@ function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
   execFileSync('pnpm', ['exec', ...args], { stdio: 'inherit' });
 }
 
-export function main(args: string[]): void {
+// Every refusal before the review branch throws synchronously (the tests rely on it); only the review
+// branch returns a promise, because the index-mode read (D-180) is an SDK call.
+export function main(args: string[]): void | Promise<void> {
   const command = args[0] as Command | undefined;
   if (!command || !['validate', 'review', 'deploy'].includes(command)) usage();
   // Refuse the thing that can be refused for free, FIRST: a gate that needs nothing must not queue
@@ -180,11 +218,13 @@ export function main(args: string[]): void {
   if (command === 'review') {
     const reviewOutput = option(args, '--review-output');
     if (!reviewOutput) usage();
-    assertCostTag(config);
-    assertModelResidency(config);
-    runCdk('diff', config);
-    writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks, templatesSha256: synthesizedTemplatesSha256(config) });
-    return;
+    return (async () => {
+      assertCostTag(config);
+      await assertIndexMode(config);
+      assertModelResidency(config);
+      runCdk('diff', config);
+      writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks, templatesSha256: synthesizedTemplatesSha256(config) });
+    })();
   }
   const reviewInput = option(args, '--review-input');
   if (!reviewInput) usage();
@@ -198,13 +238,16 @@ export function main(args: string[]): void {
 // `pnpm run deploy:*` passes the script path as argv[1], so comparing the resolved file URL keeps
 // every existing invocation working; a test importing the module matches nothing and runs nothing.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    main(process.argv.slice(2));
-  } catch (error) {
-    // Print only the refusal message: each refusal is a safety property and says what to do, and a
-    // stack trace hides that line. main() still THROWS, which is what the tests assert against.
+  // Print only the refusal message: each refusal is a safety property and says what to do, and a
+  // stack trace hides that line. main() still THROWS (or rejects), which is what the tests assert against.
+  // exitCode, not exit(): exit() can truncate a pending stdout write (runCdk streams through it).
+  const refuse = (error: unknown): void => {
     console.error(error instanceof Error ? error.message : String(error));
-    // exitCode, not exit(): exit() can truncate a pending stdout write (runCdk streams through it).
     process.exitCode = 1;
+  };
+  try {
+    void Promise.resolve(main(process.argv.slice(2))).catch(refuse);
+  } catch (error) {
+    refuse(error);
   }
 }

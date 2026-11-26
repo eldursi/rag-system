@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
 import { ACCOUNT_ID, assertEuModelArn, parseEmbeddingModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
-import { parseGenerationPath, parseGuardrailTier, type GenerationPath, type GuardrailTier } from './constructs/query-api-construct.js';
+import { parseGenerationPath, parseGuardrailTier, parseRetrievalMode, type GenerationPath, type GuardrailTier, type RetrievalMode } from './constructs/query-api-construct.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -56,6 +56,8 @@ export interface DeploymentConfig {
     readonly anomalyMonitorArn?: string;
     // D-104 (D-99/D-100 left these to dev context): optional; unset -> the stack defaults.
     readonly generationPath?: GenerationPath;
+    // D-180: the retriever on the Converse path; unset -> 'hybrid'.
+    readonly retrievalMode?: RetrievalMode;
     readonly rerankerModelArn?: string;
     readonly guardrailTier?: GuardrailTier;
     // One-way door (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
@@ -141,7 +143,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     'opsAlertEmail',
   ], 'context', ['answerabilityModelArn', 'generationTemperature', 'generationMaxOutput', 'apiProtection', 'indexWarnAfterHours',
     'dailyBudgetUsd', 'monthlyBudgetUsd', 'organizationManagementAccount', 'anomalyMonitorArn',
-    'generationPath', 'rerankerModelArn', 'guardrailTier', 'embeddingModelArn']);
+    'generationPath', 'retrievalMode', 'rerankerModelArn', 'guardrailTier', 'embeddingModelArn']);
   const dailyCap = positiveInteger(context.dailyCap, 'context.dailyCap');
   const allowedOrigins = strings(context.allowedOrigins, 'context.allowedOrigins');
   parseOrigins(allowedOrigins, []);
@@ -190,6 +192,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
   }
   // D-104: optional so existing reviewed configs stay valid.
   const generationPath = context.generationPath === undefined ? undefined : parseGenerationPath(string(context.generationPath, 'context.generationPath'));
+  const retrievalMode = context.retrievalMode === undefined ? undefined : parseRetrievalMode(string(context.retrievalMode, 'context.retrievalMode'));
   const guardrailTier = context.guardrailTier === undefined ? undefined : parseGuardrailTier(string(context.guardrailTier, 'context.guardrailTier'));
   let rerankerModelArn: string | undefined;
   if (context.rerankerModelArn !== undefined) {
@@ -225,6 +228,7 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
       ...(organizationManagementAccount !== undefined ? { organizationManagementAccount } : {}),
       ...(anomalyMonitorArn !== undefined ? { anomalyMonitorArn } : {}),
       ...(generationPath !== undefined ? { generationPath } : {}),
+      ...(retrievalMode !== undefined ? { retrievalMode } : {}),
       ...(rerankerModelArn !== undefined ? { rerankerModelArn } : {}),
       ...(guardrailTier !== undefined ? { guardrailTier } : {}),
       ...(embeddingModelArn !== undefined ? { embeddingModelArn } : {}),
@@ -309,6 +313,7 @@ export function contextArguments(config: DeploymentConfig): string[] {
     ...(c.organizationManagementAccount !== undefined ? ['--context', `organizationManagementAccount=${c.organizationManagementAccount}`] : []),
     ...(c.anomalyMonitorArn !== undefined ? ['--context', `anomalyMonitorArn=${c.anomalyMonitorArn}`] : []),
     ...(c.generationPath !== undefined ? ['--context', `generationPath=${c.generationPath}`] : []),
+    ...(c.retrievalMode !== undefined ? ['--context', `retrievalMode=${c.retrievalMode}`] : []),
     ...(c.rerankerModelArn !== undefined ? ['--context', `rerankerModelArn=${c.rerankerModelArn}`] : []),
     ...(c.guardrailTier !== undefined ? ['--context', `guardrailTier=${c.guardrailTier}`] : []),
     ...(c.embeddingModelArn !== undefined ? ['--context', `embeddingModelArn=${c.embeddingModelArn}`] : []),

@@ -29,8 +29,8 @@ answer engine sits behind it and returns the same thing: a **Draft**.
 
 | Adapter | When it runs | What it does |
 |---|---|---|
-| `S3VectorsRetrieval` | Default (`GENERATION_PATH=retrieve-and-generate`) | 1 `RetrieveAndGenerate` call on the S3 Vectors Knowledge Base. It also sends the input-output guardrail in the call (D-99). |
-| `ConverseGeneration` | Experiment, off by default (`GENERATION_PATH=converse`, D-100) | `Retrieve`, an optional Rerank, then `Converse`. It sends no guardrail. |
+| `ConverseGeneration` | Default (`GENERATION_PATH=converse`, D-100, D-180) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStorePort`. |
+| `S3VectorsRetrieval` | Rollback (`GENERATION_PATH=retrieve-and-generate`) | 1 `RetrieveAndGenerate` call on the S3 Vectors Knowledge Base. It also sends the input-output guardrail in the call (D-99). Bedrock keeps its follow-up sessions (D-120). |
 
 `src/compose.ts` picks the adapter. It is the only file that names adapters (AGENTS.md rule 3).
 `answer-generation-seam.test.ts` checks that every adapter returns the same Draft shape.

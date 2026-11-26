@@ -54,13 +54,14 @@ Optional settings for after this guide, each set only when the human asks:
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query` (D-83). Each run asks every golden case, so it can spend the
   whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
-- `generationPath=converse`: an experiment, off by default (D-100). The answer comes from
-  `Retrieve` then `Converse` instead of `RetrieveAndGenerate`. This path does not use the
-  input-output guardrail. Unset means `retrieve-and-generate`.
-- `rerankerModelArn=<foundation-model ARN in eu-central-1>`: used only with
-  `generationPath=converse`. It adds a Rerank step, which sends the question and the retrieved
-  passages to eu-central-1, the only EU Region with Rerank (D-100). The deploy residency check does
-  not resolve this ARN yet (D-104). A production config refuses any other Region (D-111).
+- `generationPath=retrieve-and-generate`: the rollback (D-100, D-180). The answer then comes from 1
+  `RetrieveAndGenerate` call with a Bedrock session. Unset means `converse`, the default: retrieval,
+  then `Converse` with the input-output guardrail and the `ConversationTable` for follow-ups.
+- `retrievalMode=semantic`: the Converse path uses the Knowledge Base `Retrieve` instead of hybrid
+  search (D-180). Unset means `hybrid`. `hybrid` with `generationPath=retrieve-and-generate` fails synth.
+- `rerankerModelArn=<foundation-model ARN in eu-central-1>`: used only on the Converse path. It adds
+  a Rerank step, which sends the question and the retrieved passages to eu-central-1, the only EU
+  Region with Rerank (D-100). The deploy residency check does not resolve this ARN yet (D-104). A production config refuses any other Region (D-111).
 - `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so
   a guardrail check can run in another EU Region (D-99). The grounding filter stays Classic,
   because CloudFormation has no tier setting for it. Unset means `classic`.
@@ -194,7 +195,7 @@ A human does this in the AWS console. An agent cannot.
 4. Submit the Anthropic use case form once for the account (Model catalog, Anthropic).
 5. Wait until both models show access granted. This takes a few minutes.
 
-Without both models, the Knowledge Base cannot be created and `RetrieveAndGenerate` fails.
+Without both models, the Knowledge Base cannot be created and every answer fails.
 
 **Worked when:** this command prints `AUTHORIZED AVAILABLE AVAILABLE` for each of the 2 model ids:
 
@@ -264,6 +265,10 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
   Explorer, the line is a `WARN`.
 - The alert check finds the `OpsAlerts` topic. Before the first deploy it is a `PASS` ("first
   deploy"). After it, the line is a `WARN` until the human confirms the email (Step 12).
+- The query API check (check 4d, D-169) reads the live API with `aws apigateway get-rest-api`. Before the
+  first deploy it is a `PASS` ("no query API yet"). It is a `FAIL` on an `EDGE` API without
+  `--context queryApiMigration=regional-first`, and on that flag when the API already has the new TLS policy.
+  See "Redeploy of an existing dev API" below.
 
 **Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
@@ -446,9 +451,15 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   check fails with "Cannot find module '@backstage/backend-plugin-api'" until the install has run.
 - **Redeploy of an existing dev API: the endpoint change (ticket 64, D-169).** This applies only to a dev
   API that a deploy from before D-169 created. A first deploy has no `EDGE` API, so the company account
-  (`DEPLOYER.md`) does not need this note. The deploy that carries the change turns the REST API from
-  `EDGE` into `REGIONAL`. It also requires TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`, access
-  mode `BASIC`).
+  (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
+  1 update, so the change takes 2 deploys. The preflight reads the live API and fails on an `EDGE` API
+  with this fix:
+  1. Deploy with `--context queryApiMigration=regional-first`. This turns the REST API from `EDGE` into
+     `REGIONAL` and keeps the old policy `TLS_1_0`.
+  2. Deploy again without that context. This sets TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`,
+     access mode `BASIC`).
+  The dev account did these 2 deploys on 2026-11-26. After deploy 2 the API was `REGIONAL` with that
+  policy and `BASIC`; TLS 1.2 connected and TLS 1.1 was refused (D-180).
   The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
   stays, so the URL is expected to stay the same `[VERIFY]`. After that deploy, read the API URL again from the
   stack output `QueryApiEndpoint...` (the command in Step 13). If it differs from the URL that Backstage

@@ -12,10 +12,18 @@ To find a document rather than code, use the [documentation map](../documentatio
 
 Live, read 2026-11-26. This is the only dev status block. Other pages link here and do not repeat it.
 
-- Dev account: `RagRetrievalStack` last deployed 2026-11-26 00:38 UTC, the query Lambda only (D-163).
-  `RagIngestionStack` is unchanged since 2026-11-25.
-- Built, not in dev yet: the feedback email (D-167; the dev account has no `FeedbackNotifyFn`) and the
-  REGIONAL API with TLS 1.2 or 1.3 (D-169, dev proof open).
+- Dev account: `RagIngestionStack` last deployed 2026-11-26 17:19 UTC, with full-text search on the vector
+  index (D-180). `RagRetrievalStack` last deployed 2026-11-26 17:55 UTC.
+- Dev answer path: the new default. The query Lambda reads `GENERATION_PATH` = `converse` and
+  `RETRIEVAL_MODE` = `hybrid`, with no reranker (D-180). The live A/B ran before this deploy, on `semantic` and `hybrid`.
+- Proven in dev (2026-11-26, after the fix below): a question, a follow-up in the same session, a
+  guardrail block and an unknown session all answer as designed. The audit records show `retrievalMode`
+  = `hybrid` and the same `sessionHash` on both turns; `ConversationTable` holds the 2 turns.
+- Fixed in dev: the first deploy on the new default (17:55 UTC) gave every question 502 `retrieval/permanent`
+  (`AccessDenied` on `s3vectors:QueryVectors`): the grant sat inside the `rerankerModelArn` check. The grant
+  now depends only on hybrid running (`query-api-construct.ts`); redeployed the same evening.
+- In dev since 2026-11-26: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC` (D-169, proven,
+  D-180), and the feedback email function `FeedbackNotifyFn` (D-167; 1 email per thumbs-down not yet proven `[VERIFY]`).
 - Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 sample pages, indexed with
   semantic chunking, and 10 Confluence sample pages under `confluence/`, loaded by hand (D-179). It has 0 exact-lookup rows. The index watermark is 2026-11-18, so answers show "stale".
 - Dev sync: the GitLab token gets HTTP 401. Only the ExportAll failure path ran (2026-11-26, D-163).
@@ -49,16 +57,18 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 
 | Stack | Owns | Entry point |
 |---|---|---|
-| `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the Source Lock items), Knowledge Base on S3 Vectors, 2 exporter Lambdas, ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
-| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost and feedback tables, audit log group, dashboard and alarms, Budgets and circuit breaker, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn` on the feedback table stream, D-167), optional eval schedule, optional `InvocationLogging` (context `invocationLogging`, D-153) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
+| `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the Source Lock items), Knowledge Base on S3 Vectors (full-text search on the chunk text through the custom resource `TextSearchConfig`, D-180), 2 exporter Lambdas, ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
+| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost, feedback and conversation tables (`ConversationTable`, D-180), audit log group, dashboard and alarms, Budgets and circuit breaker, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn` on the feedback table stream, D-167), optional eval schedule, optional `InvocationLogging` (context `invocationLogging`, D-153) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
 | `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` (D-51) | `infra/web-stack.ts` `buildDocsStack` |
 
 `RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
-table, the freshness table and its sources, and the ops topic.
+table, the freshness table and its sources, the ops topic, and for hybrid search the vector index ARN and
+the embedding model ARN (D-180).
 
 ## Flow
 
-The query path and the ops path. The query Lambda reads 2 DynamoDB tables and writes 3 stores. A new
+The query path and the ops path. The query Lambda reads 2 DynamoDB tables, reads and writes the
+conversation table, and writes 3 stores. A new
 thumbs-down in the feedback table starts `FeedbackNotifyFn`, which emails `OpsAlerts` (D-167).
 
 ```mermaid
@@ -68,7 +78,9 @@ flowchart TD
     BP --> AG["API Gateway<br/>POST /query"]
     AG --> QL["Query Lambda<br/>freshness, cost guard, exact lookup,<br/>generate, answer policy, audit"]
   end
-  QL -->|"RetrieveAndGenerate"| KB["Knowledge Base<br/>S3 Vectors"]
+  QL -->|"QueryVectors, hybrid<br/>(default, D-180)"| VI["S3 Vectors index"]
+  QL -.->|"RetrieveAndGenerate<br/>(rollback)"| KB["Knowledge Base<br/>S3 Vectors"]
+  QL -->|"reads and writes<br/>the last 3 turns"| CT["Conversation table"]
   QL -->|"reads"| RD["Exact table,<br/>freshness and control table"]
   QL -->|"writes"| WR["Cost table, feedback table,<br/>audit log group"]
   subgraph Ops path
@@ -114,13 +126,13 @@ every answer through the single answer gate.
 | Freshness gate | Reads the Source Watermarks. A watermark older than 48 h adds a stale warning to the answer (D-75). An urgent withdrawal pause blocks every answer. | `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate` |
 | Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction (D-138). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 40 (`DEFAULT_DAILY_CAP`, the dev value, D-177), production 125 (D-147). | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` |
 | Exact lookup | Finds exact identifiers. A failed lookup fails soft (D-98). | `src/adapters/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
-| Generation | Bedrock `RetrieveAndGenerate` on the Knowledge Base, with the tagged `eu.` model profile (D-107), the input-output guardrail (D-99, D-125) and a Bedrock session for follow-ups (D-120, D-122). The prompt is a bundled file (D-129). Option `generationPath=converse`: Retrieve, optional rerank in eu-central-1, Converse (D-100, off by default). | `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; option `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; prompt `infra/prompts/generation-prompt.txt` |
+| Generation | Default (D-180): hybrid search on the S3 Vectors index (1 embedding, 1 `QueryVectors` with a vector and a keyword part), optional rerank in eu-central-1, then `Converse` with the tagged `eu.` model profile (D-107) and the input-output guardrail (D-99, D-125). Follow-ups: the last 3 turns in `ConversationTable`, 24 h. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve`. Rollback `generationPath=retrieve-and-generate`: 1 `RetrieveAndGenerate` call with a Bedrock session (D-120, D-122) and the bundled prompt file (D-129). | `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; `src/adapters/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/adapters/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore`; rollback `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`, prompt `infra/prompts/generation-prompt.txt` |
 | Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Optional answerability judge (context `answerabilityCheck`). | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/adapters/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/adapters/bedrock/bedrock-answerability.ts` `BedrockAnswerability` |
 | Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). An answer fails closed when the audit write fails. | `src/modules/serving/handler.ts` `writeAudit`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
 | Feedback | `POST /feedback` stores 1 verdict per answer in the feedback table. | `src/modules/serving/feedback-handler.ts` `handleFeedback`; `src/adapters/dynamo/dynamo-feedback.ts` `DynamoFeedback` |
-| Feedback email | A second Lambda, `FeedbackNotifyFn`, with its own composition root (D-167). The feedback table stream starts it only for `verdict = down`. It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day: counter item `notify-cap#<date>` in the cost table. A failed batch goes to `FeedbackNotifyFailureQueue` (14 days). Built, not deployed. | `src/adapters/notify/feedback-notify-entry.ts` `handler`; `src/modules/serving/feedback-notify.ts` `notifyThumbsDown`; `src/adapters/dynamo/dynamo-notify-cap.ts` `DynamoNotifyCap`; `src/adapters/sns/sns-ops-notifier.ts` `SnsOpsNotifier`; CDK `infra/constructs/feedback-notify-construct.ts` `FeedbackNotifyConstruct` |
+| Feedback email | A second Lambda, `FeedbackNotifyFn`, with its own composition root (D-167). The feedback table stream starts it only for `verdict = down`. It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day: counter item `notify-cap#<date>` in the cost table. A failed batch goes to `FeedbackNotifyFailureQueue` (14 days). Deployed in dev; the email is not yet proven `[VERIFY]`. | `src/adapters/notify/feedback-notify-entry.ts` `handler`; `src/modules/serving/feedback-notify.ts` `notifyThumbsDown`; `src/adapters/dynamo/dynamo-notify-cap.ts` `DynamoNotifyCap`; `src/adapters/sns/sns-ops-notifier.ts` `SnsOpsNotifier`; CDK `infra/constructs/feedback-notify-construct.ts` `FeedbackNotifyConstruct` |
 
-**Other files.** `src/modules/ports/` (9 AWS-free port files); `contracts/query-response.contract.json`
+**Other files.** `src/modules/ports/` (10 AWS-free port files); `contracts/query-response.contract.json`
 (the wire contract); `frontend/apps/standalone/` (local dev harness, not deployed).
 
 **Docs.** `src/AGENTS.md`; `frontend/AGENTS.md`; `frontend/packages/backstage-plugin-rag/README.md`;

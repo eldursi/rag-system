@@ -49,11 +49,14 @@ stack defaults:
 Both budgets see spend only after the `project` cost-allocation tag is active, which takes up to
 48 h. Budgets data updates up to 3 times a day, so the daily question cap stays the real-time limit.
 
-Models and the generation path take 4 optional settings (D-104; D-99 and D-100 left them to dev
+Models and the generation path take 5 optional settings (D-104, D-180; D-99 and D-100 left them to dev
 context). Unset keeps the stack defaults. Validation refuses an unknown value:
 
-- `context.generationPath` (default `retrieve-and-generate`): `converse` turns on the Converse
-  experiment (D-100).
+- `context.generationPath` (default `converse`, D-180): `retrieve-and-generate` is the rollback to 1
+  `RetrieveAndGenerate` call (D-100).
+- `context.retrievalMode` (default `hybrid` on the `converse` path, D-180): `semantic` uses the Knowledge
+  Base `Retrieve` instead of the S3 Vectors hybrid search. `hybrid` with `retrieve-and-generate` fails synth.
+  `pnpm run deploy:review` refuses a vector index that is not `ENHANCED` (`indexModeVerdict`).
 - `context.rerankerModelArn` (default unset): a foundation-model ARN in an allowed EU region, used
   only on the `converse` path. The ARN must be in eu-central-1, the only EU Region with Rerank (D-111). The production
   residency check (`scripts/deploy-production.ts`) does not resolve this ARN yet (D-104 open item).

@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in the EU (the stacks in eu-west-1).
   A 28-minute talk for engineers who may not know RAG yet: about 25 minutes of slides and a live demo, then questions on the summary slide.
-  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25. ExportAll ran once there on 2026-11-26 and took the failure path (GitLab token 401); IngestAll has not run yet. 7 backup slides follow the summary, after a divider.
+  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25. ExportAll ran once there on 2026-11-26 and took the failure path (GitLab token 401); IngestAll has not run yet. Since D-180 (2026-11-26) the answer path is Converse with hybrid search on S3 Vectors; RetrieveAndGenerate is the rollback. 7 backup slides follow the summary, after a divider.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -153,6 +153,7 @@ The chunk text on the left is quoted from sample-corpus/runbooks/incident-respon
 The 4 numbers are the first 4 of the real Titan V2 output for this chunk (InvokeModel amazon.titan-embed-text-v2:0, dimensions 1024, normalize true, eu-west-1, 2026-11-26). The input was the Escalation path section of sample-corpus/runbooks/incident-response.md; the KB's semantic chunker may cut it differently.
 Keyword miss: the word "communications" appears in no file of sample-corpus/ (grep -w, 2026-11-25); the runbook says "comms". Checked live, 2026-11-26: "Who owns the communications during an incident?" found the incident runbook first (score 0.670). Idea: Pamela Fox's "vocabulary gap" slide (rag-talk-visuals note, section 1.1). The real chunk next to its numbers: Willison and Tsou (sections 1.6, 1.3).
 The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-explainers-2026-11-19.md, section 1.8).
+"We come back to that": the slide "We gave up keyword search, then S3 Vectors added it". Since D-180 (2026-11-26) the live search is hybrid: it also matches keywords and fuses both rankings. The map shows the vector half.
 -->
 
 ---
@@ -163,7 +164,7 @@ clicks: 8
 
 <WorkedExample :step="$clicks" />
 
-<p class="def tight">Amazon Bedrock is the AWS service that runs the model, the search and the checks.</p>
+<p class="def tight">Amazon Bedrock is the AWS service that runs the models and the checks.</p>
 <p class="def tight">Grounding checks that the retrieved passages support the answer.</p>
 
 <!--
@@ -174,7 +175,7 @@ I ask it live later, in the demo.
 Click 1: the question, as an employee typed it.
 "What is the incident response process and who owns it?"
 Click 2: an embedding model turns the question into 1024 numbers. It is Titan Text Embeddings V2.
-Click 3: the search finds the 12 closest chunks. 2 come from the current runbook: the escalation path and the owner.
+Click 3: the search finds the 12 best chunks. 2 come from the current runbook: the escalation path and the owner.
 A third chunk is close too: an old runbook that names a different team.
 That page is marked deprecated, which means withdrawn. The search filter drops it, so we do not give a wrong owner.
 Click 4: the model gets the question, the numbered passages, and a rule: use only these passages and cite them.
@@ -183,16 +184,16 @@ Click 5: the model writes a draft. It cites passage 1.
 Click 6: the grounding check scores how well the passages support the draft.
 At 0.7 or more, the draft passes. Below 0.7, the user gets the refusal.
 Click 7: the recorded answer. The SRE team owns the process. It links to 1 page, the runbook.
-Click 8: steps 2 to 5 are 1 call to Amazon Bedrock, RetrieveAndGenerate.
+Click 8: today steps 2 and 3 are our own search in S3 Vectors. Steps 4 and 5 are 1 call to Amazon Bedrock.
 2 more calls check the answer: the grounding check, and a judge, a small model call that asks whether the draft answers the question.
-Bedrock is the AWS service that runs the model, the search and the checks.
+Bedrock is the AWS service that runs the models and the checks.
 
 Sources:
 The live check: docs/archive/verification-2026-11-18.md, check 2.2. The draft box quotes the recorded answer with 1 cut (…); the answer box says the same in 5 words.
 Embedding: Titan Text Embeddings V2, 1024 numbers (D-106). Box 2 shows the first 2 of the real Titan V2 numbers for the question (InvokeModel, dimensions 1024, normalize true, eu-west-1, 2026-11-26). Top 12: numberOfResults, default 12 (src/adapters/bedrock/s3-vectors-retrieval.ts; D-106).
-Calls: RetrieveAndGenerate does the embedding, the search and the draft in 1 Bedrock call. Then AnswerPolicy.finalise runs the grounding check (ApplyGuardrail, threshold 0.7: DEFAULT_GROUNDING_THRESHOLD, infra/constructs/query-api-construct.ts:54) and, only if that passes, the answerability judge (a Converse call; on unless ANSWERABILITY_CHECK is off, src/compose.ts:218-223; src/modules/answering/answer-policy.ts). The judge turns a grounded non-answer into the refusal.
+Calls: on 2026-11-18, RetrieveAndGenerate did the embedding, the search and the draft in 1 Bedrock call. Since D-180 (2026-11-26) the default is Converse with hybrid search: 1 Titan V2 embedding and 1 S3 Vectors QueryVectors call (src/adapters/s3vectors/hybrid-retrieval.ts), then 1 Converse call (src/adapters/bedrock/converse-generation.ts). Dev runs it: the query Lambda has GENERATION_PATH converse and RETRIEVAL_MODE hybrid (read 2026-11-26, last modified 17:55 UTC). Then AnswerPolicy.finalise runs the grounding check (ApplyGuardrail, threshold 0.7: DEFAULT_GROUNDING_THRESHOLD, infra/constructs/query-api-construct.ts) and, only if that passes, the answerability judge (a Converse call; on unless ANSWERABILITY_CHECK is off, src/compose.ts:250-256; src/modules/answering/answer-policy.ts). The judge turns a grounded non-answer into the refusal. "12 best", not "12 closest": the hybrid search fuses the vector and the keyword rankings (D-180).
 The old page: sample-corpus/runbooks/incident-response-legacy.md, metadata deprecated: true; the retrieval filter drops it (D-25, ADR-0010).
-On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129; the slide "Sonnet 4.5 was Legacy, so Haiku 4.5"). Dev runs the bundled prompt file since the 2026-11-25 deploys: the query Lambda code is the branch head, and createProductionApp always loads it (src/compose.ts, loadBundledGenerationPrompt). The call is RetrieveAndGenerate, the default.
+On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129; the slide "Sonnet 4.5 was Legacy, so Haiku 4.5"). Dev runs the bundled prompt file since the 2026-11-25 deploys: the query Lambda code is the branch head, and createProductionApp always loads it (src/compose.ts, loadBundledGenerationPrompt). That prompt file serves the RetrieveAndGenerate rollback. On the Converse path the rule is the system prompt in src/adapters/bedrock/converse-generation.ts (SYSTEM_PROMPT): use only the numbered passages and cite them as [1], [2].
 -->
 
 ---
@@ -215,12 +216,12 @@ This is the part that solves the linking problem.
 Every answer links to the pages it used, so you can open a page and check.
 Sometimes no passage supports an answer. Then the service says "I couldn't find a grounded answer in the docs."
 You can trust a linked answer only because the service is also willing to say no.
-And you can ask a follow-up. "New conversation" starts again.
+And you can ask a follow-up. We keep a conversation for 24 hours. "New conversation" starts again.
 
 Sources:
 Citations are per answer, not per statement (answer-policy.ts). A GitLab citation opens the file in GitLab (ingestion/gitlab_export/gitlab_client.py, the /-/blob/ URL). A refusal is HTTP 200 with refused set to true (FR-2, docs/requirements.md). The card shows only its number and the title as a link (D-119); the index age is on the answer, as the stale-index banner.
-Follow-ups (D-120, ticket 70): a Bedrock session; the browser sends the session id back in x-rag-session-id. The thread lives in the browser tab, so a reload ends it.
-Deploy 11 (2026-11-19, dev, mode none) showed follow-ups and the stale-session restart work (docs/owner-checklist.md rows 8.2, 8.3). Not measured: how long Bedrock keeps a session (re:Post says 24 hours; the API reference is silent). Not run live: the secret-header session binding (row 8.5). A short follow-up may be refused more often, because the grounding check sees it as typed.
+Follow-ups (D-180, amends D-120): our own DynamoDB table, ConversationTable, keeps the last 3 turns of a session; a TTL deletes them 24 hours after the last turn (src/adapters/dynamo/dynamo-conversation-store.ts). A follow-up is first rewritten into a standalone question for the search; the guardrail and the answer get the original text. The browser sends the session id back in x-rag-session-id. The thread lives in the browser tab, so a reload ends it.
+Deploy 11 (2026-11-19, dev, mode none) showed follow-ups and the stale-session restart work on the old Bedrock session (docs/owner-checklist.md rows 8.2, 8.3). A live follow-up on the new table is not recorded in D-180 [VERIFY]. Not run live: the secret-header session binding (row 8.5, D-122, unchanged). The grounding check still sees a follow-up as typed, so a short follow-up may be refused more often.
 The screenshot is the real chat component against a stub API, made on 2026-11-19. It is not a live answer.
 -->
 
@@ -232,7 +233,7 @@ clicks: 1
 # 2 paths, no servers
 
 <ArchDiagram scene="full" :step="$clicks">
-  <p class="def arch-def">A Knowledge Base is the Bedrock part that indexes our pages and searches them.</p>
+  <p class="def arch-def">A Knowledge Base is the Bedrock part that cuts our pages into chunks and indexes them.</p>
   <p class="def arch-def">A guardrail is a set of policies that Bedrock applies to the question and the answer.</p>
 </ArchDiagram>
 
@@ -241,22 +242,23 @@ clicks: 1
 Say:
 Here is the whole system, in 2 steps.
 First the question path, the blue arrows 1 to 7. It answers in a few seconds.
-This is the blue row of slide 4: the Knowledge Base searches S3 Vectors, our vector store, and Haiku writes the answer.
+This is the blue row of slide 4: our Lambda searches S3 Vectors, our vector store, and Haiku writes the answer.
 On the left, outside AWS: Backstage, our developer portal, where an employee asks.
 Inside AWS, our stacks are in 1 Region, eu-west-1. The model call can run in another EU Region.
-2 words on screen are new. A Knowledge Base is the Bedrock part that indexes and searches.
+2 words on screen are new. A Knowledge Base is the Bedrock part that indexes our pages.
 A guardrail is a set of policies that Bedrock applies. We come back to both.
 Click 1: the sync path, the green dashed arrows A to F. It refreshes the pages twice a day.
 GitLab and Confluence, where the pages live, are bottom left.
-The 2 paths meet in 2 places: DynamoDB and the Bedrock Knowledge Base.
+The 2 paths meet in 2 places: DynamoDB and S3 Vectors.
 There is no server and no container. We use only managed services.
 The next slides walk through both paths.
 
 Sources:
-If asked: the answerability judge, a direct model call from the Query Lambda, is not drawn (no room).
+If asked: the answerability judge, a direct model call from the Query Lambda, is not drawn (no room). Nor is the Titan V2 embedding of the question, 1 Bedrock call just before the search (D-180).
+Question path since D-180 (2026-11-26): the Lambda calls S3 Vectors itself (QueryVectors, hybrid), because a Bedrock Knowledge Base offers no hybrid search on S3 Vectors; the Knowledge Base now only indexes (the sync path). RetrieveAndGenerate through the Knowledge Base is the rollback (context generationPath=retrieve-and-generate).
 If asked: EventBridge Scheduler (03:00 and 12:00 UTC) starts ExportAll, ExportAll starts IngestAll, Secrets Manager holds the GitLab and Confluence tokens, and CloudWatch Logs holds the audit log.
 Stacks: RagRetrievalStack and RagIngestionStack. Services: API Gateway, Lambda, Step Functions, DynamoDB, Bedrock, S3, S3 Vectors (docs/system/architecture.md, section 5).
-DynamoDB holds the daily cap, the pause switch, the DynamoDB locks and the watermarks.
+DynamoDB holds the daily cap, the pause switch, the DynamoDB locks, the watermarks and, since D-180, the follow-up turns (ConversationTable, 24 h).
 Model Region: the eu. inference profile can route a call to another EU Region (AGENTS.md rule 1; infra/model-residency.ts).
 No server: infra/ declares no EC2 instance, ECS service or Fargate task (grep of infra/ on 2026-11-25). The Scheduler times are in the caption of the sync slide, not on the diagram, so the labels fit at 24 pt.
 -->
@@ -285,7 +287,7 @@ Sources:
 If asked: It sends only a hash of the user, not the name.
 If asked: The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 If asked: The backend also limits each user: 1 question at a time and 10 a minute. API Gateway adds a limit of 3 requests a second.
-POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
+POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120; stored in our ConversationTable since D-180). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
 1 Lambda (D-53). 3 checks in 2 tables (the caption in components/ArchDiagram.vue says "checks 3 things first"). Pause: the operator's urgent-withdrawal pause, set only by an operator, never by the sync (D-75; docs/RUNBOOK.md, "Urgent withdrawal pause"). DynamoFreshnessGate reads the pause item with a consistent BatchGet before the cost guard (src/adapters/dynamo/dynamo-freshness-gate.ts:57-60); paused gives 503 freshness/paused. Cap (D-138): 1 strongly consistent GetItem on the kill-switch item (dynamo-cost-guard.ts:5-8; engaged gives 429 cost/kill-switch), then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
 Limits (D-139, D-141; the stage throttle and the cost guard are live-checked in dev on 2026-11-25; the Backstage limits need a Backstage host): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call, but its Lambda keeps running, so it keeps its place in the total of 18. Stage throttle 3 requests a second, burst 10 (D-141). Live check: a burst of 40 parallel requests still gets past the stage burst, and the Lambda throttles (500); the Backstage backend retries that 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
 -->
@@ -295,7 +297,7 @@ transition: fade
 clicks: 4
 ---
 
-# Now it costs money: 1 Bedrock call answers, 2 checks follow
+# Now it costs money: 1 search, 1 answer, 2 checks
 
 <ArchDiagram scene="ask2" :step="$clicks" />
 
@@ -303,9 +305,9 @@ clicks: 4
 [min 11.75] 4 clicks.
 Say:
 Only now does the request cost money. This is the blue row of slide 4, on real services.
-Click 1, step 4: 1 Bedrock call, RetrieveAndGenerate. It searches and writes in 1 managed call.
-Guardrail 1 screens the question inside this call.
-Click 2, step 5: Bedrock finds the 12 closest chunks in S3 Vectors, drops deprecated pages, and Haiku writes a draft.
+Click 1, step 4: our Lambda searches S3 Vectors itself. Titan turns the question into numbers.
+1 query finds the 12 best chunks, by meaning and by keyword, and drops deprecated pages.
+Click 2, step 5: 1 Bedrock call, Converse. Guardrail 1 screens the question inside this call, and Haiku writes a draft.
 Click 3, step 6: the Lambda sends the passages, the question and the draft to the second guardrail.
 It scores how well the passages support the answer. Below 0.7, the user gets the refusal.
 Then a judge, 1 more small model call, asks whether the draft really answers the question.
@@ -314,10 +316,12 @@ We write 1 audit record first. If that write fails, the user gets an error, not 
 The next slide opens up the guardrails.
 
 Sources:
-If asked: On a follow-up, Bedrock first reads the earlier turns.
-If asked: Not drawn, no room: the Query Lambda also calls a Bedrock model directly, as the answerability judge. It is on unless ANSWERABILITY_CHECK is off (src/compose.ts:218-223), and it turns a grounded non-answer into a refusal. The audit record goes to the CloudWatch log group /rag/audit-retrieval.
-A prompt attack is refused in about 1 second (latencyMs 990, deploy 9 addendum). Grounding: AnswerPolicy.finalise, the only answer check (D-49). Audit fail-closed: NFR-5. Session: D-120.
-Live on 2026-11-18: a grounded question got 1 citation; "What is the capital of France?" was refused (verification 2.2, 2.3).
+If asked: On a follow-up, the Lambda first reads the last 3 turns from DynamoDB, and 1 small model call rewrites the question for the search (D-180).
+If asked: Why not RetrieveAndGenerate any more? Through a Knowledge Base, S3 Vectors has no hybrid search. RetrieveAndGenerate stays as the rollback, 1 context setting away (generationPath=retrieve-and-generate; D-180).
+If asked: Not drawn, no room: the Query Lambda also calls a Bedrock model directly, as the answerability judge. It is on unless ANSWERABILITY_CHECK is off (src/compose.ts:250-256), and it turns a grounded non-answer into a refusal. The audit record goes to the CloudWatch log group /rag/audit-retrieval.
+Path (D-180, live in dev since 2026-11-26 17:55 UTC: GENERATION_PATH converse, RETRIEVAL_MODE hybrid): src/adapters/s3vectors/hybrid-retrieval.ts (1 Titan V2 embedding, 1 QueryVectors with the vector and a BM25 text query on AMAZON_BEDROCK_TEXT, fused with RRF, deprecated filtered, top 12), then src/adapters/bedrock/converse-generation.ts (1 Converse call with the input-output guardrail and its trace; only the question is guard content). While the text field is BUILDING the search runs vector-only and the audit record says hybridFallback: true. Cost per question: still 1 unit of the daily cap; the embedding and QueryVectors add about 0 USD a month at the dev cap (D-180).
+A prompt attack was refused in about 1 second on RetrieveAndGenerate (latencyMs 990, deploy 9 addendum). Grounding: AnswerPolicy.finalise, the only answer check (D-49). Audit fail-closed: NFR-5. Follow-ups: D-180 (amends D-120).
+Live on 2026-11-18 (RetrieveAndGenerate): a grounded question got 1 citation; "What is the capital of France?" was refused (verification 2.2, 2.3). Live on 2026-11-26 (Converse, hybrid): 2 judged runs over the golden cases (D-180).
 -->
 
 ---
@@ -335,10 +339,10 @@ clicks: 4
   <div class="pol"><b>Automated Reasoning</b><em>not used</em></div>
 </div>
 
-<MiniFlow :width="900" colour="#0972D3" :numbered="false" :focus="[[], [0], [2], [3], []][$clicks]" :items="[
+<MiniFlow :width="900" colour="#0972D3" :numbered="false" :focus="[[], [1], [2], [3], []][$clicks]" :items="[
+  { name: 'Search', icon: 's3vectors', lines: ['12 best chunks', 'meaning, keyword'] },
   { name: 'Guardrail 1', icon: 'guardrails', lines: ['on the question', 'blocks attacks'] },
-  { name: 'Search, draft', icon: 'kb', lines: ['12 closest chunks', 'Haiku 4.5 writes'] },
-  { name: 'Guardrail 1', icon: 'guardrails', lines: ['on the answer', 'masks 6 types'] },
+  { name: 'Guardrail 1', icon: 'guardrails', lines: ['on the draft', 'masks 6 types'] },
   { name: 'Guardrail 2', icon: 'guardrails', lines: ['grounding check', 'score 0.7 or more'] },
 ]" />
 
@@ -352,8 +356,8 @@ clicks: 4
 [min 12.75] 4 clicks.
 Say:
 Bedrock Guardrails has 6 policy types. We use the 3 outlined at the top, in 2 guardrails.
-Click 1: guardrail 1 checks the question with 5 content filters and a prompt-attack filter. A blocked question costs no model call.
-Click 2: the same guardrail masks 6 types of data in the answer, such as passwords and AWS keys.
+Click 1: inside the Bedrock call, guardrail 1 checks the question with 5 content filters and a prompt-attack filter. A blocked question gets no draft.
+Click 2: the same guardrail masks 6 types of data in Haiku's draft, such as passwords and AWS keys.
 It does not mask names, email, phone or username. People ask the docs who to contact.
 Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets the refusal.
 Click 4: the user sees 1 of 2 texts, and no citations.
@@ -367,10 +371,10 @@ If asked: Sexual content and hate are at HIGH. Violence, insults and misconduct 
 If asked: the 3 unused policy types: denied topics (tried, removed, D-155), word filters, and Automated Reasoning checks (report only).
 AWS: Guardrails helps "detect and filter undesirable content and protect sensitive information that might be present in user inputs or model responses" (Bedrock User Guide, guardrails.html and guardrails-how.html, checked 2026-11-18). Types: content filters (harmful categories and prompt attacks), denied topics, word filters, sensitive information (PII, block or replace with a tag such as {PASSWORD}), contextual grounding, Automated Reasoning checks (report only).
 infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Content filters: INPUT_CONTENT_FILTERS, SEXUAL and HATE at HIGH, VIOLENCE, INSULTS and MISCONDUCT at MEDIUM (query-api-construct.ts:68). Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
-Guardrail 1: rag-input-output-guardrail-s3-vectors, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:116; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
+Guardrail 1: rag-input-output-guardrail-s3-vectors, inside the Converse call since D-180 (only the question is guard content, not the passages; inside RetrieveAndGenerate on the rollback path); prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:116; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
 Guardrail 2: rag-grounding-guardrail-s3-vectors, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
 Both READY in the live check (deploy 9 addendum, check 3).
-The flow draws search and draft as 1 box: they are 1 RetrieveAndGenerate call, and 4 boxes keep the labels at 24 pt.
+The flow: the search (our QueryVectors call, D-180) comes first; the draft sits between the 2 guardrail-1 boxes, because the guardrail and Haiku run in 1 Converse call. 4 boxes keep the labels at 24 pt. A blocked question has already cost 1 embedding and 1 QueryVectors call, about 0 USD (D-180).
 -->
 
 ---
@@ -399,7 +403,7 @@ Click 8: no guess, in 1.9 seconds.
 Sources:
 Slide added 2026-11-26 (owner decision: the mirror image of slide 6, after slide 11).
 The record: /rag/audit-retrieval in dev, eu-west-1, read with Logs Insights on 2026-11-26: "timestamp":"2026-11-26T00:39:55.055Z", "queryText":"What is the office Wi-Fi password policy for guests at the Lisbon site?", "tier":"answer", "outcome":"refused", "status":200, "traceId":"bbf0bf50-1fae-458f-b611-3fdbbe22525e", "trace":[{"step":0,"type":"no-evidence"}], "citedUris":[], "contextUsagePercent":0, "latencyMs":1901, "retrievalTrace":[], "sessionRestarted":false. It is the only run of this question after the D-163 deploy at 00:38 UTC, when the refusal screenshot was taken.
-no-evidence: the reply cites no retrieved reference, and no guardrail acted (D-108; S3VectorsRetrieval.toDraft, src/adapters/bedrock/s3-vectors-retrieval.ts). AnswerPolicy.finalise then refuses before ApplyGuardrail, because there are 0 citations (src/modules/answering/answer-policy.ts). So there is no grounding score; the slide shows none. RetrieveAndGenerate returns only the cited references, so we do not know which 12 chunks the search found. No page in sample-corpus/ mentions Wi-Fi, Lisbon or guests (grep, 2026-11-26).
+no-evidence: the reply cites no retrieved reference, and no guardrail acted (D-108; S3VectorsRetrieval.toDraft, src/adapters/bedrock/s3-vectors-retrieval.ts). AnswerPolicy.finalise then refuses before ApplyGuardrail, because there are 0 citations (src/modules/answering/answer-policy.ts). So there is no grounding score; the slide shows none. This record is from the RetrieveAndGenerate path, before dev switched to Converse and hybrid search at 17:55 UTC that day (D-180). RetrieveAndGenerate returns only the cited references, so we do not know which 12 chunks the search found; the Converse path lists all 12 in retrievalTrace. Before the talk, ask the question once on the new path [VERIFY that it still refuses]. Dev now also holds 10 Confluence sample pages (D-179); none mentions Wi-Fi or Lisbon. No page in sample-corpus/ mentions Wi-Fi, Lisbon or guests (grep, 2026-11-26).
 If asked: the stage can change from run to run. The same question at 00:21:51 UTC (traceId 1fc752d8-88c7-4696-9c75-4bbebf53909a) cited gitlab/meridian/handbook/README.md, and the answerability judge refused it: "trace":[{"step":0,"type":"answerability","detail":"NO_ANSWER"}], latencyMs 2593. Either way the user sees the same sentence.
 Response shape: bruno/README.md, "What a refusal can mean"; REFUSAL_TEXT. The body never says why; trace goes to the audit record only (D-36).
 Alarm: ObservabilityRefusalRateAlarm, 50 % or more of the questions refused over 1 hour, at least 5 questions in the hour (docs/RUNBOOK.md; infra/constructs/observability-construct.ts). It notifies the OpsAlerts SNS topic (opsAlarm, infra/constructs/ops-alarm.ts). Audit retention 1 month (docs/system/data-flow-inventory.md).
@@ -435,7 +439,9 @@ Mode none: ADR-0019 (owner decision 2026-11-18): no IP allowlist, no authenticat
 Mode secret-header: ADR-0020, D-95: the API accepts only requests with the shared header x-rag-proxy-secret. It is a shared secret, not access per user.
 Production: deployment/production.json has no apiProtection key, so the mode stays none (DEFAULT_API_PROTECTION, infra/api-protection.ts). DEPLOYER.md, "Questions for the owner", question 1, asks the owner to decide.
 Audit: answered requests fail closed, "No audit means no answer" (ADR-0019, audit policy; NFR-5). Log group /rag/audit-retrieval, 1 month (RetentionDays.ONE_MONTH); fields include the timestamp, the source IP and the query text; no answer text (docs/system/data-flow-inventory.md, table and notes 1 and 7).
-If asked: in mode none, whoever holds a session id can continue that conversation; the session is bound to x-rag-user only in mode secret-header (D-122). Per-user sign-in needs a new design and a new ADR (ADR-0010).
+If asked: in mode none, whoever holds a session id can continue that conversation; the session is bound to x-rag-user only in mode secret-header (D-122, unchanged by D-180). Per-user sign-in needs a new design and a new ADR (ADR-0010).
+If asked: follow-up turns, question and answer text, stay 24 h in ConversationTable, then the DynamoDB TTL deletes them (D-180). It is personal data, kept 24 h.
+If asked: the API is REGIONAL and accepts only TLS 1.2 or 1.3 (SecurityPolicy_TLS13_1_2_2021_06, endpoint access mode BASIC; D-169). The existing dev API moved from EDGE in 2 deploys; afterwards TLS 1.2 connects and TLS 1.1 is refused (live, 2026-11-26; D-169 amendment, D-180 "Also proven in dev"). A new API, as in production, needs 1 deploy.
 -->
 
 ---
@@ -477,15 +483,16 @@ clicks: 4
 Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
-Click 2, step E: the vectors go into S3 Vectors. In dev the 11 sample pages are indexed with semantic chunks, 0 failed.
+Click 2, step E: the vectors go into S3 Vectors. In dev 21 sample pages are indexed with semantic chunks: 11 GitLab pages and 10 Confluence pages, 0 failed.
 Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
 The watermark is the record in DynamoDB of the last complete sync of a source.
 Answers show stale if it is older than 48 hours.
-Click 4: the 2 paths meet in DynamoDB and in the Knowledge Base, and nowhere else.
+Click 4: the 2 paths meet in DynamoDB and in S3 Vectors. The sync writes the vectors; the question path searches them.
 
 Sources:
 If asked: In 1 line: they run in batches with checkpoints, and a first import of 960 projects takes about 6 hours, an assumption.
 Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev; ran on the 11 sample pages (live, 2026-11-26: job of 2026-11-25 17:35 UTC, 11 scanned, 11 new, 0 failed); not run on real company pages. Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22). The dev watermark is still 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401; live, 2026-11-26). An upload test (live, 2026-11-26): a new page in S3 was indexed (1 new, 0 failed), found at score 0.835 and answered with its citation; after delete and reindex it was gone (1 deleted).
+Confluence samples (D-179): 10 hand-written pages in export_view HTML, loaded into dev by hand; ingestion job Q2SFVDZL8G: 10 scanned, 10 indexed, 0 failed (live, 2026-11-26). The KB also writes each chunk's text into AMAZON_BEDROCK_TEXT, which the keyword half of the hybrid search reads (D-180).
 Only a complete export with a finished KB job records the watermark; a source can still be recorded as partial (ingestion/common/lease.py). Stale after 48 hours: D-75.
 -->
 
@@ -522,6 +529,7 @@ If asked: A sync twice a day keeps the index about a day old, even if 1 run fail
 If asked: Its Confluence connector could not do a change-only sync or hide a deprecated page.
 Managed KB live on 2026-06-23, 10 of 10 documents (ADR-0011 update); its limits: managed-services review, item 6. Own KB: ADR-0015, ADR-0017, reconfirmed in D-52. Old Managed KB code deleted (D-109).
 The reason (ADR-0017 amendment of 2026-11-25, D-148, D-149): we own the vector store. A Managed KB keeps its store "managed completely by Bedrock" (kb-build-managed.html, read 2026-11-25). Owning it gives control (a visible index, semantic chunking), EU certainty (Titan V2 in eu-west-1) and RetrieveAndGenerate with sessions.
+If asked: owning the store paid off on 26 November. S3 Vectors added hybrid search, a Knowledge Base cannot use it on S3 Vectors, and our Lambda now queries the index itself (D-180; the next slide). RetrieveAndGenerate is now the rollback.
 Cost is a minor factor (D-148): at about 25 daily users a Managed KB costs about 3 to 8 USD a month (ADR-0017 amendment). Per question: ours 0.0114 USD, a Managed KB with Retrieve + Converse 0.0124 USD (docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"). The old line "77 against 59 USD at 9,000 questions" is the old 100-user model (docs/system/alternatives-and-cost.md, row "9,000 (old model)"); the deck no longer uses it.
 Connectors: on our KB type the Confluence connector works only with OpenSearch Serverless, and since 2026-09-30 no new one can be created. Engine: 1 engine, 2 adapters (D-50). Twice a day: D-39; the owner's bar is 1 update a day. Webhooks also add a GitLab Premium dependency.
 -->
@@ -530,12 +538,12 @@ Connectors: on our KB type the Confluence connector works only with OpenSearch S
 clicks: 4
 ---
 
-# We gave up keyword search
+# We gave up keyword search, then S3 Vectors added it
 
-<p class="chose">S3 Vectors costs little and runs in eu-west-1, but it searches by meaning only.</p>
+<p class="chose">July: S3 Vectors searched by meaning only. 16 Nov: it added keyword search.</p>
 
 <div class="opts tight four">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>S3 Vectors</b><span>Semantic only; cents to a few USD a month</span><em>Chosen</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>S3 Vectors</b><span>Meaning only in July; hybrid since 16 Nov</span><em>Chosen</em></div>
   <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>OpenSearch Serverless</b><span>Hybrid, billed every hour</span><em>Rejected</em></div>
   <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Aurora pgvector</b><span>Hybrid, a database to run</span><em>Rejected</em></div>
   <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>MongoDB Atlas</b><span>Hybrid, a third party</span><em>Rejected</em></div>
@@ -547,23 +555,32 @@ clicks: 4
   <p><b>Hybrid search</b> does both</p>
 </div>
 
-<p class="small center">We have vector search only. For a code like SRE-204, a lookup table adds pages tagged with it as related links.</p>
+<p class="small center">Our test, 8 exact-code questions: right page first in 5, not 4. IDN-388: rank 10 to 2.<br>AWS judges: same relevance, slightly better correctness. The default since 26 Nov.</p>
 
 <!--
 [min 18.5] 4 clicks.
 Say:
 The 3 boxes at the bottom say what each kind of search is good at. Hybrid search runs both together.
-Click 1: S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month at our size. It is semantic only.
-Click 2: OpenSearch Serverless gives hybrid search, but it bills every hour, even when idle.
-Click 3: Aurora with pgvector gives hybrid search, but it has a cost floor and is a database to run.
-Click 4: MongoDB Atlas gives hybrid search, but it is a cluster that runs all the time, and a third party.
-So a ticket code such as SRE-204 is our weak spot. A lookup table adds related links, but the answer still comes from vector search.
-The golden set will show if such questions fail.
+Click 1: in July we chose S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month. But it searched by meaning only.
+Clicks 2 to 4: the stores with hybrid search bill every hour, need a database to run, or are a third party.
+So we gave up keyword search. Exact codes such as SRE-204 were our weak spot.
+On 16 November S3 Vectors added hybrid search. Bedrock Knowledge Bases cannot use it on S3 Vectors yet, so our Lambda queries the index itself.
+The owner's rule: hybrid, unless the judges rank it lower.
+On 8 exact-code questions, the right page came first 5 times, not 4. IDN-388 moved from rank 10 to 2.
+The judges gave the same relevance and slightly better correctness.
+Faithfulness dipped on 1 question that semantic search always refused. Since 26 November, hybrid is the default.
 
 Sources:
-Title: option (b) of the phrasing review. Option (a), "cents a month", is only the low end: ADR-0017 says "cents to a few dollars a month".
+Title: was "We gave up keyword search" (option (b) of the phrasing review); extended on 2026-11-26 with D-180. "Cents to a few dollars a month": ADR-0017.
+Launch: S3 Vectors full-text (BM25) and hybrid search, 16 Nov 2026: QueryVectors with queryVector and queryTexts, fused with RRF (D-180, the AWS What's New post). A Knowledge Base still offers no HYBRID search type on an S3 Vectors store (kb-test-config.html; D-180). Research: .claude/reports/s3-vectors-hybrid-search-2026-11-26.md. ADR-0017 amendment of 2026-11-26: accepted risk 1, "retrieval that is only semantic", is closed.
+Index: full-text search on AMAZON_BEDROCK_TEXT, the chunk text the KB writes; no new index, no re-embed; NonFilterableMetadataKeys unchanged (D-22). Dev: the field is ACTIVE, the index ENHANCED (D-180).
+Evidence (dev, 2026-11-26, D-180): retrieval A/B over 25 golden cases (scripts/retrieval-ab.ts; .claude/reports/retrieval-ab-2026-11-26.md): recall@12 equal in every category (25 of 25 both); exact-identifier (8 cases) recall@1 4 to 5, recall@5 7 to 8; IDN-388 (case ce2) rank 10 to 2. Live /query on the Converse path, 2 runs each, AgentCore built-in judges: relevance 1.0 both; exact-identifier faithfulness and correctness 1.0 both; factual correctness 0.929 (semantic) and 0.933 (hybrid); factual faithfulness 1.0 and 0.983. The owner ruled "hybrid unless the judges rank it lower" and flipped on this evidence.
+If asked, the 0.983: it is 1 case (c4). Hybrid answers it correctly with a small inference (judge 0.75); semantic refuses it every time.
+If asked, why a custom resource: CloudFormation's update handler for MetadataConfiguration.TextSearchConfigurations failed in eu-west-1 with 403 "The security token included in the request is invalid" (dev, twice, under an admin role). AWS documents only the SDK, CLI and console for an existing index, so 1 AwsCustomResource makes the documented UpdateMetadataConfiguration call, on that index only. It moves back to the native property when the handler works (D-180).
+If asked, cost: still 1 unit of the daily cap per question; 1 embedding and 1 QueryVectors call add about 0 USD a month at the dev cap (D-180).
+If asked, the golden cases ce1 and ce4 were weak (the page did not hold the answer) and were replaced after the A/B (D-180, "Open").
 S3 Vectors: ADR-0017; index: Titan V2, 1024 dimensions, cosine, top 12, mode ENHANCED (live, D-106). OpenSearch: architecture.md section 6, decision 1. Aurora: ADR-0015. Atlas: about 60 USD a month and up, not yet confirmed.
-Hybrid search through a Bedrock Knowledge Base: the API reference names OpenSearch Serverless for HYBRID (docs/research/why-not-x-and-aws-samples-2026-11-25.md, checked 2026-11-25); whether a KB on RDS or Atlas also offers it is [VERIFY]. A Managed KB also has hybrid search (D-148), but it keeps its own store (D-149). The exact-lookup table in DynamoDB is filled from GitLab front matter and only fills related links (router.ts; alternatives-and-cost.md).
+Hybrid search through a Bedrock Knowledge Base: the API reference names OpenSearch Serverless for HYBRID (docs/research/why-not-x-and-aws-samples-2026-11-25.md, checked 2026-11-25); whether a KB on RDS or Atlas also offers it is [VERIFY]. A Managed KB also has hybrid search (D-148), but it keeps its own store (D-149). The exact-lookup table in DynamoDB is filled from GitLab front matter and still adds related links (router.ts; D-160); it changes neither the search nor the answer.
 What the code does with SRE-204: the classifier detects it as a jira-key (src/modules/router/classifier.ts, /\b[A-Z][A-Z0-9]+-\d+\b/); the router looks it up in the exact table and lists every matching page that the answer does not already cite as a related link (src/modules/router/router.ts, relatedLinks). It changes neither the search nor the answer (D-53, D-98). In the seed corpus SRE-204 tags incident-response.md. The 3-line contrast: Pamela Fox (rag-talk-visuals note, section 1.1).
 -->
 
@@ -642,14 +659,16 @@ Managed KB: live on 2026-06-23 (ADR-0011 update); closed by the owner, the vecto
 Denied topics: D-155, docs/research/denied-topics-trial-2026-11-25.md: 5 rounds, 39 questions plus a held-out set of 8, and a Standard-tier test; the best setup still blocked 4 of 18 fair questions plus 1 of 4 held-out ones. Removed; not tried: topics on the answer side only.
 Custom judge: D-155, fault test A1, 90 Evaluate calls, about 0.34 USD (estimate): built-in Faithfulness and Correctness scored every fault 0.75 or lower and every correct answer 1.0.
 Fine-tuning: backup slide "Why not fine-tune?". Chunks: D-128, ADR-0021; ran on the 11 sample pages, 0 failed (live, 2026-11-26). Sonnet 4.5: the D-45 amendment (2026-11-18, dev account): Sonnet 4.5 is Legacy and Bedrock refuses it; Haiku 4.5 is Active; the 5.x Claude models are not available in this account; production still chooses its model by measurement (ticket 14). D-86 only maps the Legacy error. Backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5". Converter: D-126 (supersedes D-62).
-If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atlas (the slide "We gave up keyword search"); Jira as a source (D-47); an agentic loop (D-142 as amended by D-148; the backup slide "1 search, 1 answer"). Not ruled out: RAG frameworks. D-151 removed the LangChain ban; a library must remove more code than it adds.
+If asked: on sample pages, Bedrock keeps Confluence tables but loses the indentation of code (D-179, 10 hand-written pages in dev). Accept it or store code differently: an open owner decision.
+If asked, replaced rather than ruled out: semantic-only search, by hybrid search on 26 Nov; RetrieveAndGenerate is now the rollback (D-180).
+If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atlas (the slide "We gave up keyword search, then S3 Vectors added it"); Jira as a source (D-47); an agentic loop (D-142 as amended by D-148; the backup slide "1 search, 1 answer"). Not ruled out: RAG frameworks. D-151 removed the LangChain ban; a library must remove more code than it adds.
 -->
 
 ---
 
 # Live: 3 questions to dev
 
-<span class="target">11 sample pages in dev</span>
+<span class="target">21 sample pages in dev</span>
 
 <div class="demo">
   <p><span class="pi">1</span>"How do I roll back a bad deployment?"<span class="tag">1 link</span></p>
@@ -657,7 +676,7 @@ If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atl
   <p><span class="pi">3</span>"What is the office Wi-Fi password policy for guests at the Lisbon site?"<span class="tag">refusal</span></p>
 </div>
 
-<p class="small center">The dev account, the 11 sample pages, the chat page on a laptop</p>
+<p class="small center">The dev account, the 21 sample pages, the chat page on a laptop</p>
 
 <!--
 [min 21.75] Live part under 60 seconds.
@@ -669,11 +688,11 @@ Question 3 is not in our docs. The service must refuse.
 If anything fails, I press the right arrow. The next slide shows the same 3 questions.
 
 Before the talk (the day before and 30 minutes before):
-1. Dev has the 11 sample pages indexed (live, 2026-11-26). Check that no ingestion job has failed since.
+1. Dev has 21 sample pages indexed: 11 GitLab pages (2026-11-25) and 10 Confluence pages (D-179, 2026-11-26). Check that no ingestion job has failed since.
 2. Check the daily cap is not spent (40 a day in dev) and the kill switch is off.
 3. Start the chat page: cd frontend/apps/standalone, then VITE_RAG_API_BASE_URL=<QueryApiEndpoint> pnpm run dev. The endpoint: aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text.
    A browser on localhost gets 403 request/disallowed-origin from dev: dev has no trustedOrigins and no OPTIONS route (seam test D6, live, 2026-11-26). The screenshots of 2026-11-26 used a local proxy. Set that up again, or the demo fails.
-4. Ask the 3 questions once, so you know the answers.
+4. Ask the 3 questions once, so you know the answers. Dev answers on Converse with hybrid search since 26 Nov 17:55 UTC (D-180); the screenshots are from the earlier RetrieveAndGenerate path, so the wording and the link count can differ. Check the "1 link" and "2 links" tags against the new answers [VERIFY].
 
 Sources:
 All 3 questions: live in dev, 2026-11-26, after the citation-link fix D-163 (deployed 00:38 UTC); screenshots on the next slide. Refusal text: REFUSAL_TEXT (src/modules/answering/answer-policy.ts).
@@ -720,7 +739,7 @@ How to retake the screenshots:
 5. Save them as presentation/slidev/public/ui-dev-answer.png, ui-dev-related.png and ui-dev-refusal.png.
 
 Sources:
-Screenshots: dev, 2026-11-26, after the citation-link fix D-163 (deployed 00:38 UTC), 1280 x 800, cropped to the answer card. The UI's own light panels are the real product. "Related pages: Feature Flag Register" came from temporary exact-lookup test rows, since deleted (the table has 0 rows; the real sync fills it).
+Screenshots: dev, 2026-11-26, after the citation-link fix D-163 (deployed 00:38 UTC), 1280 x 800, cropped to the answer card. They show the RetrieveAndGenerate path; dev switched to Converse with hybrid search at 17:55 UTC that day (D-180). Retake them before the talk if the live answers differ. The UI's own light panels are the real product. "Related pages: Feature Flag Register" came from temporary exact-lookup test rows, since deleted (the table has 0 rows; the real sync fills it).
 4th screenshot, not shown: public/ui-dev-paused.png, the kill switch on: 429, titled "Service paused" (D-159).
 Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 -->
@@ -733,14 +752,14 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
   <div class="stat"><strong>1,427</strong><span>tests passed</span><small>26 Nov</small></div>
   <div class="stat"><strong>125</strong><span>failure modes listed</span><small>26 Nov</small></div>
   <div class="stat"><strong>57/63</strong><span>live checks passed</span><small>26 Nov; 6 findings</small></div>
-  <div class="stat"><strong>11/11</strong><span>sample pages indexed</span><small>semantic chunks, 0 failed</small></div>
+  <div class="stat"><strong>21/21</strong><span>sample pages indexed</span><small>11 GitLab, 10 Confluence</small></div>
 </div>
 
 <div class="now compact single">
-  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, pause, audit log</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p></div>
+  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, pause, audit log</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p><p>Hybrid search ranks exact codes higher</p></div>
 </div>
 
-<p class="quality">Answer quality: not measured yet. The golden set needs approved answers.</p>
+<p class="quality">Answer quality: judged on sample pages only. The golden set needs approved answers.</p>
 <p class="def agentcore">AgentCore is an AWS service for building and running agents; we use only its Evaluations judges, offline.</p>
 
 <!--
@@ -749,22 +768,25 @@ Say:
 4 numbers, each with its date and source.
 1,427 tests passed on 26 November, across the TypeScript, ingestion and eval suites. We list 125 ways the system can fail.
 On 26 November we ran 63 live checks against dev. 57 passed.
-Today all 11 sample pages are indexed with semantic chunks.
-On 26 November we uploaded a new page, found it, and deleted it again. The index followed each step.
+All 21 sample pages are indexed: 11 from GitLab and 10 from Confluence.
+On the Confluence pages, Bedrock kept the tables but lost the indentation of code.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
-And 1 honest line: we have not measured answer quality yet. The golden set needs approved answers first.
-Today we use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
+And 1 honest line: we have judged answer quality only on sample pages. The golden set needs approved answers first.
+We use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
 
 Sources:
 If asked: the 6 findings led to 1 code fix: citations now link to the page. The other 5 are doc fixes, known limits and 1 open check.
 Seam tests, live, 2026-11-26 (docs/live-proof-2026-11-26.md, D-163): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
-1,427: the green checkpoint at commit 2e739d6, 26 Nov: vitest (pnpm run check) 1052 tests, 1051 passed; ingestion unittest 304 passed; eval unittest 72 passed. 1051 + 304 + 72 = 1,427. If asked about the 1 vitest failure: it is the doctor test, which flags iCloud conflict copies (such as "file 2.ts") on my laptop; it is not a code fault. Before that: 1008 vitest tests at 84d67e3. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
+21 of 21 (live, 2026-11-26): the 11 GitLab sample pages (ingestion job 2026-11-25 17:35 UTC, 11 new, 0 failed) and the 10 Confluence sample pages (D-179: ingestion job Q2SFVDZL8G, 10 scanned, 10 indexed, 0 failed; each of the 13 answerable cases has its page at rank 1 with Retrieve). What the Bedrock parser does with Confluence export_view HTML (D-179): tables become Markdown tables with the cells kept; code keeps its line breaks but loses its indentation, so YAML and Python lose their meaning; panel labels are dropped, their text kept; images keep the alt text, not the link. The pages are hand-written, not captured from a live site. Accepting the code loss is an open owner decision.
+Hybrid search (D-180, live in dev since 2026-11-26 17:55 UTC): on 8 exact-code questions the right page came first in 5, not 4; IDN-388 rank 10 to 2; recall@12 equal. The AgentCore judges, 2 runs each: relevance 1.0 both; factual correctness 0.929 and 0.933; factual faithfulness 1.0 and 0.983 (1 case, c4, that semantic search refuses every time). "Judged on sample pages only": those runs, on the golden cases over the sample pages; no approved company answers exist yet.
+Also proven live on 2026-11-26: the API is REGIONAL with TLS 1.2 or 1.3; TLS 1.1 is refused (D-169 amendment, D-180).
+1,427: the green checkpoint at commit 2e739d6, 26 Nov: vitest (pnpm run check) 1052 tests, 1051 passed; ingestion unittest 304 passed; eval unittest 72 passed. 1051 + 304 + 72 = 1,427. If asked about the 1 vitest failure: it is the doctor test, which flags iCloud conflict copies (such as "file 2.ts") on my laptop; it is not a code fault. Before that: 1008 vitest tests at 84d67e3. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11 GitLab pages: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md). The stat was 11/11 until the Confluence samples (D-179).
 AgentCore: eval/score.py --judge agentcore calls the 4 AgentCore built-in judges per answered case; Faithfulness gates, the others are reported (D-154, D-155). It runs offline, never in the query Lambda.
 Title: was "Proven in dev, and not yet" (option b); the gaps moved to their own slide on 2026-11-26.
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
-Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mode none (D-120, owner-checklist rows 8.2, 8.3). Also not proven: the Bedrock session lifetime, the secret-header mode and session binding, alert email delivery, a GitLab CI run, tagged spend.
+Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mode none, on the old Bedrock session (D-120, owner-checklist rows 8.2, 8.3). Follow-ups now use our own ConversationTable, 24 h (D-180); a live follow-up on it is not recorded [VERIFY]. Also not proven: the secret-header mode and session binding, alert email delivery, a GitLab CI run, tagged spend. The test count 1,427 is from before the D-180 tests were added.
 -->
 
 ---
@@ -779,7 +801,7 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
   <div class="ritem"><span class="n">5</span><span>A real Backstage host</span><span class="tag">needs a host</span></div>
   <div class="ritem"><span class="n">6</span><span>A golden set of approved answers</span><span class="tag">needs answers</span></div>
   <div class="ritem"><span class="n">7</span><span>A production account</span><span class="tag">platform team</span></div>
-  <div class="ritem"><span class="n">8</span><span>Images and diagrams</span><span class="tag">not built</span></div>
+  <div class="ritem"><span class="n">8</span><span>Attachments, images and diagrams</span><span class="tag">not built</span></div>
 </div>
 
 <!--
@@ -792,11 +814,11 @@ So the lookup table for ticket codes is empty, and the index age still says 18 N
 5: no Backstage host runs our plugins yet.
 6: the golden set, test questions with approved answers. The tool exists, and a script now drafts candidate questions. The approved answers do not exist yet.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
-8: the index is text only.
+8: the index holds page text only, no attachments and no images.
 
 Sources:
-Live, 2026-11-26: the exact-lookup table has 0 rows and the index watermark is 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401). No Confluence space is set in dev (verification 6b). API mode none: ADR-0019. Images: D-71, ticket 62.
-If asked: the old "Next" items. 1: run the new sync on GitLab and Confluence; the first run also gives the real timing. 3: the golden set sets the 0.7 threshold and decides the Converse path. 4 and 5: with the platform team, service accounts, so no token belongs to a person, and a company AWS account, then the first sync of real company pages.
+Live, 2026-11-26: the exact-lookup table has 0 rows and the index watermark is 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401). No Confluence space is set in dev (verification 6b); the 10 Confluence sample pages were loaded by hand and must go before a real space syncs there (D-179, sample-confluence/README.md). API mode none: ADR-0019. Attachments and images: D-71 (attachment capture deleted), ticket 62.
+If asked: the old "Next" items. 1: run the new sync on GitLab and Confluence; the first run also gives the real timing. 3: the golden set sets the 0.7 threshold. (The Converse path is decided: the A/B and the judges made it the default on 26 Nov, D-180.) 4 and 5: with the platform team, service accounts, so no token belongs to a person, and a company AWS account, then the first sync of real company pages.
 If asked: in the shared-secret mode the Backstage backend adds a secret, and the API refuses any other caller. Real per-user sign-in needs a new design.
 The sync on screen is design 69 Shape C.
 Sync: design 69 Shape C, slices 69a to 69e built (D-133); slice 69g (Confluence as rendered HTML, D-126) built and deployed to dev on 2026-11-25, never run on real Confluence. Secret header: ADR-0020. deployment/production.json has no apiProtection key, so production stays in mode none (DEFAULT_API_PROTECTION, infra/api-protection.ts) until the owner decides; DEPLOYER.md, "Questions for the owner", question 1, asks. Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
@@ -808,8 +830,8 @@ Sync: design 69 Shape C, slices 69a to 69e built (D-133); slice 69g (Confluence 
 
 <div class="areas">
   <div class="area"><h3>An MCP server, chosen</h3><p>Cursor and Kiro ask the docs as a tool, through AgentCore Gateway.</p><p class="need">Not built, not in the first release. It keeps the cap and the checks.</p></div>
-  <div class="area"><h3>Images and diagrams</h3><p>Index the pictures on a page, not only its text.</p><p class="need">A test on 10 real diagrams first. A new embedding model means a new index.</p></div>
-  <div class="area"><h3>Rewrite and judge</h3><p>Split a compound question (built, off). Judge answers offline.</p><p class="need">Needs the golden set. An agent loop stays closed.</p></div>
+  <div class="area"><h3>Attachments and images</h3><p>Index the files and pictures on a page, not only its text.</p><p class="need">A test on 10 real diagrams first. A new embedding model means a new index.</p></div>
+  <div class="area"><h3>Rewrite and judge</h3><p>Follow-ups are rewritten today. Next: split compound questions, judge offline.</p><p class="need">Needs the golden set. An agent loop stays closed.</p></div>
 </div>
 
 <p class="def tight">MCP is an open protocol that lets AI agents call tools, such as our ask-the-docs API.</p>
@@ -821,15 +843,15 @@ Say:
 1: an MCP server, so coding agents such as Cursor and Kiro can ask the docs as a tool.
 AgentCore Gateway runs it and calls our same API. So every agent answer keeps the grounding check, the masking, the cap and the audit record.
 It is not built yet, and it is not part of the MVP.
-2: images and diagrams. Today we index text only. A spike comes first: quality and cost on 10 real diagrams.
-3: rewrite and judge the question. Splitting a compound question is built and switched off.
+2: attachments and images. Today we index page text only. A spike comes first: quality and cost on 10 real diagrams.
+3: rewrite and judge the question. A follow-up is already rewritten into a standalone question. Splitting a compound question is next.
 A full agent loop stays closed. A backup slide gives the 4 reasons.
 The golden set decides all 3.
 
 Sources:
 MCP: D-162 (2026-11-26, owner): built on Amazon Bedrock AgentCore Gateway, an API Gateway stage target pointing at POST /query; we write the tool definition, AWS runs the MCP endpoint. It supersedes "Gateway or our own SDK code: undecided" in D-154. Not built, not MVP (D-154); first clients Cursor and Kiro. Because the Gateway calls /query, every agent answer keeps the grounding check, PII masking, the daily cap and the audit record. [VERIFY] the company counts a Gateway-hosted MCP as our own (D-152). Today AgentCore is used only as AgentCore Evaluations, offline on a laptop (D-154, D-155). AgentCore in eu-west-1: available (docs/research/agentcore-fit-2026-11-25.md, read 2026-11-25).
-Images: D-71 (attachment capture deleted; re-adding starts from a new ticket), ticket 62 (a new embedding model is a one-way door: it replaces the index and re-embeds every page).
-Rewrite and judge: QUERY_DECOMPOSITION, default off (src/compose.ts:189, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"). Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142 as amended by D-148 (decision-log, "Amended" bullet): the reason no longer rests on cost; it needs a Managed KB (AgenticRetrieveStream), its guardrails cannot mask, the cost per question varies (an estimate of 1.6 to 3.5 times; docs/research/why-not-native-aws-2026-11-25.md, D-148 "Corrected figure"), and no evidence shows a need. Backup slide "1 search, 1 answer". Closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
+Attachments and images: D-71 (attachment capture deleted; re-adding starts from a new ticket), ticket 62 (a new embedding model is a one-way door: it replaces the index and re-embeds every page).
+Rewrite and judge: the follow-up rewrite is on, on the Converse path (D-180, converse-generation.ts REWRITE_SYSTEM_PROMPT). QUERY_DECOMPOSITION exists only on the RetrieveAndGenerate rollback path, default off (src/compose.ts:221, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"); the default Converse path has no split yet. Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142 as amended by D-148 (decision-log, "Amended" bullet): the reason no longer rests on cost; it needs a Managed KB (AgenticRetrieveStream), its guardrails cannot mask, the cost per question varies (an estimate of 1.6 to 3.5 times; docs/research/why-not-native-aws-2026-11-25.md, D-148 "Corrected figure"), and no evidence shows a need. Backup slide "1 search, 1 answer". Closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
 If asked (the old "Later" slide): more sources, each 1 adapter on the shared engine; Lucid and SharePoint not researched; Jira comes back only with a service account and per-user access (D-47: an unauthenticated read would bypass ADR-0010). Teams add their own GitLab group with 1 line in catalog-info.yaml: a proposal (design 57 v3, ticket 57, annotation rag.internal/rag-index: "true").
 -->
 
@@ -947,29 +969,30 @@ clicks: 3
 
 # Sonnet 4.5 was Legacy, so Haiku 4.5
 
-<p class="chose">RetrieveAndGenerate searches and writes in 1 call; the model is configuration.</p>
+<p class="chose">Converse writes from our own hybrid search; the model is configuration.</p>
 
 <div class="opts tight">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 call; our prompt file, Bedrock's citations</span><em>Chosen</em></div>
-  <div v-click class="opt risk" :class="{ decided: $clicks >= 3 }"><b>Retrieve + Converse</b><span>Our own prompt and citation parser; built, off</span><em>Open</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Converse</b><span>After our hybrid search; default since 26 Nov</span><em>Chosen</em></div>
+  <div v-click class="opt risk" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 managed call; no hybrid search on S3 Vectors</span><em>Rollback</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Claude Haiku 4.5</b><span>Fast, low cost; Sonnet 4.5 was marked Legacy</span><em>Chosen</em></div>
 </div>
 
 <!--
 [backup] 3 clicks. Show only on request.
 Say:
-Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
-Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
-Click 2: the other path calls Retrieve, then the Converse API, with our own prompt and citation parser.
-It is built and switched off. The golden set decides it, or we delete it.
+Click 1: since 26 November our Lambda runs the hybrid search, then 1 Converse call writes the answer.
+Our own parser checks that each citation names a passage we sent.
+Click 2: RetrieveAndGenerate searches and writes in 1 managed call. It was the default until 26 November.
+Through a Knowledge Base it cannot run hybrid search on S3 Vectors. So it is now the rollback, 1 setting away.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
 We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
 
 Sources:
+If asked: Our first custom prompt for RetrieveAndGenerate returned empty citations, so every answer was refused. It lacked a required placeholder.
 If asked: The built code now ships our own prompt file, with that placeholder. Dev ran the built-in one on 18 November; since the 2026-11-25 deploys it runs the bundled prompt file.
 Title: option (b) of the phrasing review. Option (a), "1 call to Bedrock", is not true per question: the grounding check and the judge are 2 more calls (worked example).
-GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; deployed to dev 2026-11-25, D-129 heading). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
-Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
+GENERATION_PATH converse and RETRIEVAL_MODE hybrid since D-180 (2026-11-26; live in dev, query Lambda environment read 2026-11-26); rollback: context generationPath=retrieve-and-generate. Converse system prompt: SYSTEM_PROMPT in src/adapters/bedrock/converse-generation.ts; an unknown citation marker, or none, makes the draft refusal-eligible (D-37). RetrieveAndGenerate prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; deployed to dev 2026-11-25, D-129 heading). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
+Converse path: src/adapters/bedrock/converse-generation.ts (D-100, made the default by D-180); the Rerank step in eu-central-1 runs only when a reranker ARN is configured.
 Sonnet 4.5: "This Model is marked by provider as Legacy" (the D-45 amendment, 2026-11-18; D-86 maps that error). Haiku 4.5 is Active in our account; the 5.x Claude models are not available; production still chooses its model by measurement (D-45 amendment, ticket 14). Regions: the eu. profiles route only to 6 EU Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1 (live ListInferenceProfiles, eu-west-1, 2026-11-26; EU_INFERENCE_REGIONS in infra/config.ts; D-164). The deploy check in infra/model-residency.ts allows 8 European Regions; London (eu-west-2) and Zurich (eu-central-2) are in that list, but no eu. profile routes to them. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->
 
@@ -1090,4 +1113,5 @@ D-142 as amended by D-148 (owner, 2026-11-25; docs/decision-log.md, D-142 "Amend
 1.6 to 3.5 times: docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users", the same-day correction: with the 3,000-token tool set AWS documents, the Harness costs 51.19 to 108.66 USD a month against 31.44 today. The first run (1,000 tokens) gave 1.2 to 2.7 times; D-148 "Corrected figure" (2026-11-26) records the correction. Both are script output from the AWS Price List API, eu-west-1, with assumed token counts ("Assumptions, not measured").
 Reopen (D-142, ADR-0017 risk 3): multi-part, comparison or multi-hop questions fail in the cutover check or the golden set (ticket 13); then a new ADR picks a custom loop, for example with Strands. A Managed KB for an agentic lane is no longer an option: D-149 closed the Managed KB. Either must keep AnswerPolicy.finalise as the only grounding gate, count each model call against the cap, keep PII masking and prove EU residency. AGENTS.md rule 5.
 If asked: it is not a technical limit. It is an owner decision on control and evidence (AGENTS.md rule 5; qa-prep Q14).
+If asked: a follow-up adds 1 rewrite call before the search (D-180). That is still 1 search and 1 answer, not a loop.
 -->

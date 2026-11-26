@@ -30,7 +30,8 @@ Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFor
 | Logical ID | Resource | Detail |
 |---|---|---|
 | `VectorBucket` | `AWS::S3Vectors::VectorBucket` (`CfnVectorBucket`) | The vector store. Deletes only when empty |
-| `VectorIndex` | `AWS::S3Vectors::Index` (`CfnIndex`) | `dataType: float32`, `dimension: 1024`, `distanceMetric: cosine`; `nonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT','AMAZON_BEDROCK_METADATA','url','title','commit']` |
+| `VectorIndex` | `AWS::S3Vectors::Index` (`CfnIndex`) | `dataType: float32`, `dimension: 1024`, `distanceMetric: cosine`; `nonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT','AMAZON_BEDROCK_METADATA','url','title','commit']`. Full-text (BM25) search on `AMAZON_BEDROCK_TEXT`, set by `TextSearchConfig` ([D-180](../decision-log.md#d-180)) |
+| `TextSearchConfig` | `AwsCustomResource` (CDK-provided Lambda, `installLatestAwsSdk: true`, log group `TextSearchConfigLogs`) | Calls S3 Vectors `UpdateMetadataConfiguration` to add the full-text field on the index. Its role may call only that action, on this index. The CloudFormation update handler for this field fails in eu-west-1, so the custom resource stands in until it works (D-180) |
 | `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS`; embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2 ([D-104](../decision-log.md#d-104), a one-way door) |
 | `KbRole` | IAM role assumed by `bedrock.amazonaws.com` (scoped by `aws:SourceAccount` and `ArnLike aws:SourceArn` on `knowledge-base/*`, D-144) | `s3vectors:` Get/List/Put/Query/DeleteVectors + GetVectorBucket/GetIndex on this bucket+index; `bedrock:InvokeModel` on the embedding model; S3 read on the indexed prefixes only |
 | `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab-sem`, inclusion prefix `gitlab/` |
@@ -43,8 +44,9 @@ after data-source creation; a change must also change the `-sem` name suffix.
 
 > There is **no OpenSearch Serverless collection, no Aurora/pgvector, no Pinecone**. The vector store
 > is S3 Vectors, and `docs/17_secrets_and_tokens.md` states it explicitly: "No OpenSearch / reranker
-> credentials - S3 Vectors is semantic-only (ADR-0017)". The optional Rerank step on the Converse
-> path (D-100) is a Bedrock API call under the query role, not a separate store or credential.
+> credentials". Hybrid search (keyword plus vector) runs on the S3 Vectors index itself (`QueryVectors`,
+> D-180). The optional Rerank step on the Converse path (D-100) is a Bedrock API call under the query
+> role, not a separate store or credential.
 
 ### 2. Amazon Bedrock — Guardrails
 A guardrail is a Bedrock filter that checks text. There are 2, both in
@@ -61,8 +63,8 @@ A guardrail is a Bedrock filter that checks text. There are 2, both in
   attacks (HIGH) and 5 kinds of harmful content (BLOCK; sexual and hate HIGH, violence, insults and misconduct
   MEDIUM, D-125). It masks 6 types of personal data in the
   answer (ANONYMIZE; not names, D-118; not emails, phones or usernames, D-125). D-125 is in dev since 2026-11-25. It has no grounding filter. `S3VectorsRetrieval` sends it with each
-  RetrieveAndGenerate call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`). The Converse path does not
-  use it.
+  RetrieveAndGenerate call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`). `ConverseGeneration` sends it in
+  each answer `Converse` call, with only the question as guard content ([D-180](../decision-log.md#d-180)).
 
 Context `guardrailTier` sets the tier: `classic` (default) or `standard`. `standard` adds the EU
 guardrail profile `eu.guardrail.v1:0` (`crossRegionConfig`) to both guardrails, and gives the
@@ -71,7 +73,8 @@ has no tier setting for the contextual-grounding filter, so grounding stays Clas
 Each version description names the tier, so a tier change cuts new versions.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
-- `RetrieveAndGenerate` - `src/adapters/bedrock/s3-vectors-retrieval.ts`. It sets
+- `RetrieveAndGenerate` - `src/adapters/bedrock/s3-vectors-retrieval.ts`, the rollback path since
+  [D-180](../decision-log.md#d-180) (context `generationPath=retrieve-and-generate`). It sets
   `orchestrationConfiguration.queryTransformationConfiguration.type = 'QUERY_DECOMPOSITION'` when enabled.
   A follow-up question sends the caller's `sessionId`, so Bedrock continues that conversation
   ([D-120](../decision-log.md#d-120)). When Bedrock refuses the session id, the adapter asks once more
@@ -79,11 +82,15 @@ Each version description names the tier, so a tier change cuts new versions.
   shares with the Converse path are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (top-k and a
   `notEquals` metadata filter on `deprecated` for freshness).
 - `ApplyGuardrail`, `Converse` - `src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`.
-- `Retrieve`, `Converse`, `Rerank` - `src/adapters/bedrock/converse-generation.ts`, only with
-  context `generationPath=converse` ([D-100](../decision-log.md#d-100)). `Rerank` runs only when
+- `Converse`, `Rerank`, and `Retrieve` with `retrievalMode=semantic` - `src/adapters/bedrock/converse-generation.ts`,
+  the default path (context `generationPath=converse`, [D-100](../decision-log.md#d-100), D-180). `Converse`
+  carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
+  (`ANSWERABILITY_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
   `src/adapters/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
-  type, so the query role gets it on `*`, and only on this path.
+  type, so the query role gets it on `*`, and only when a reranker is set.
+- `InvokeModel` on the Knowledge Base's embedding model (`EMBEDDING_MODEL_ARN`) - `src/adapters/s3vectors/hybrid-retrieval.ts`,
+  in mode `hybrid` (the default on Converse, D-180): 1 embedding of the question per request.
 - `StartIngestionJob`, `GetIngestionJob` - `infra/constructs/ingest-all-construct.ts` (IngestAll). A
   `ConflictException` or `ServiceQuotaExceededException` from `StartIngestionJob` is retried
   (`KB_BUSY_RETRY`), then the source is skipped; no code calls `ListIngestionJobs`.
@@ -97,10 +104,15 @@ Each version description names the tier, so a tier change cuts new versions.
 
 ### 5. Amazon S3 Vectors
 See §1 - `CfnVectorBucket` + `CfnIndex` in `infra/constructs/s3-vectors-kb-construct.ts`. This is the
-system's vector database.
+system's vector database. The query Lambda calls `QueryVectors` on the index directly in mode `hybrid`
+(`src/adapters/s3vectors/hybrid-retrieval.ts`, [D-180](../decision-log.md#d-180)): the query vector plus a
+full-text query on `AMAZON_BEDROCK_TEXT`, fused by S3 Vectors with RRF, with `deprecated` pages filtered out.
+While the full-text field is `BUILDING`, it runs vector-only and the audit record says `hybridFallback: true`.
+`deploy:review` reads the index mode with the SDK (`GetIndex`) and refuses a production index that is not
+`ENHANCED` (`indexModeVerdict`, `scripts/deploy-production.ts`).
 
 ### 6. Amazon DynamoDB
-All `PAY_PER_REQUEST`, partition key `pk` (string).
+All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (`sessionId`).
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
@@ -108,6 +120,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
 | `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`, design 69). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index` ([D-75](../decision-log.md#d-75)). |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a 👎 (D-155). `ttl` expires it after 30 days (`src/adapters/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` (D-167) |
+| `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path ([D-180](../decision-log.md#d-180)): 1 item per session (`sessionId`), the last 3 turns, `ttl` 24 h after the last turn (`src/adapters/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
@@ -121,6 +134,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`, D-83): runs the golden set through `/query` and reads the audit records |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 | `AwsCustomResource` provider | CDK-provided | `infra/constructs/invocation-logging-construct.ts` (`aws-cdk-lib/custom-resources`) | Opt-in (context `invocationLogging=on`, D-153): calls `PutModelInvocationLoggingConfiguration` |
+| `AwsCustomResource` provider (`TextSearchConfig`) | CDK-provided | `infra/constructs/s3-vectors-kb-construct.ts` | Always: calls S3 Vectors `UpdateMetadataConfiguration` to turn on full-text search on the index (D-180) |
 
 The 2 Python Lambdas share `infra/constructs/python-export-lambda.ts` (helper function, not an L3
 construct, deliberately - so logical IDs of the stateful log groups never move).
@@ -269,6 +283,8 @@ The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike a
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
 S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each exporter gets only its own sync state: `ingestion-state/gitlab/*` or `ingestion-state/confluence-manifest.json` (D-175).
 `FeedbackNotifyFn` may call `dynamodb:UpdateItem` on `CostTable` only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the kill switch or the question counter (D-167).
+The query role has `dynamodb:GetItem` and `dynamodb:PutItem` on `ConversationTable` only, and `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN, never a wildcard (D-180).
+The `TextSearchConfig` custom resource may call only `s3vectors:UpdateMetadataConfiguration`, on that index (D-180).
 
 ### 19. AWS CloudFormation / CDK
 `cdk.json` runs `pnpm exec tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the
@@ -291,13 +307,13 @@ anything for it. Not a runtime dependency.
 
 | Identifier (exact string as found) | Role | Where |
 |---|---|---|
-| `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it ([D-104](../decision-log.md#d-104)); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index | `infra/constructs/s3-vectors-kb-construct.ts` |
-| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` (D-56, D-107). Feeds `RetrieveAndGenerate` **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it ([D-104](../decision-log.md#d-104)); `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index. The query Lambda embeds the question with the same model (`EMBEDDING_MODEL_ARN`, passed from `RagIngestionStack`, D-180) | `infra/constructs/s3-vectors-kb-construct.ts` |
+| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set ([D-100](../decision-log.md#d-100)). A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, [D-45](../decision-log.md#d-45); Sonnet 4.5 is Legacy and refused, D-52). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` (D-56, D-107). Feeds `Converse` (the default path, D-180) or `RetrieveAndGenerate` (the rollback), the follow-up rewrite when no `answerabilityModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
-**No reranking model is used on the default path.** `docs/17_secrets_and_tokens.md` states that S3 Vectors
-is semantic-only. The accuracy levers in code are `QUERY_DECOMPOSITION`, the `deprecated` metadata
-filter and `numberOfResults`. A reranker runs only in the Converse experiment, when
+**No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
+(`retrievalMode=hybrid`, the default, D-180), `QUERY_DECOMPOSITION` (RetrieveAndGenerate only), the
+`deprecated` metadata filter and `numberOfResults`. A reranker runs only on the Converse path, when
 `rerankerModelArn` is set (D-100).
 
 > Strings such as `arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-haiku`,
@@ -351,7 +367,8 @@ version parameter, which is infrastructure, not app config.
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
 `generationMaxTokens`, `generationTemperature`, `queryDecomposition`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
-`answerabilityCheck`, `generationPath`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
+`answerabilityCheck`, `generationPath`, `retrievalMode` (D-180), `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
+`queryApiMigration` (`regional-first`, D-169),
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `invocationLogging` (`on` or `off`, D-153), `docsStack`. The list is `grep tryGetContext infra`.
 
@@ -361,7 +378,7 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME` | `MODEL_ARN`, `IO_GUARDRAIL_*` and `FRESHNESS_REQUIRED_SOURCES` (optional in the contract, but compose requires them), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME` | `MODEL_ARN`, `IO_GUARDRAIL_*` and `FRESHNESS_REQUIRED_SOURCES` (optional in the contract, but compose requires them), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `PARTITION_KEY_NAME`, `KILL_SWITCH_KEY`.
 
@@ -415,7 +432,7 @@ no tag can partition them:
 
 | Shared thing | Why it stays shared | Effect if the co-tenant is busy |
 |---|---|---|
-| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `RetrieveAndGenerate` / `Retrieve` can be **throttled** by project-agent's Bedrock traffic - surfaced as retrieval errors / raised latency, not as a budget breach |
+| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse`, `RetrieveAndGenerate` / `Retrieve` and the query embedding can be **throttled** by project-agent's Bedrock traffic - surfaced as retrieval errors / raised latency, not as a budget breach |
 | **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the circuit breaker itself; each exporter reserves 1 instance (design 69 D20) |
 | **Service quotas generally** (CloudFormation stacks, S3 buckets, Secrets Manager secrets, SNS topics…) | Per account | Quota exhaustion by either project fails the other's deploy |
 | **IAM / blast radius** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |
@@ -429,8 +446,8 @@ Separate AWS accounts are the only real fix for these; the tag filter is deliber
 
 This list records what the system does not use, so nobody adds it by assumption.
 The system has **no OpenSearch Serverless**, **no Aurora/pgvector**, **no
-Pinecone/Neptune/RDS vector store** and **no reranking model on the default path** (the Converse
-experiment can call Bedrock Rerank, D-100). It has **no Cognito or SSO on `/query`** and no IP
+Pinecone/Neptune/RDS vector store** and **no reranking model by default** (the Converse
+path calls Bedrock Rerank only when `rerankerModelArn` is set, D-100). It has **no Cognito or SSO on `/query`** and no IP
 allowlist (ADR-0019). It has **no WAF** and **no KMS CMK by default**
 (S3-managed encryption today; a CMK for the audit log is ticket 66). The opt-in invocation logging
 (context `invocationLogging=on`, D-153) creates 1 KMS key for its log group. **No

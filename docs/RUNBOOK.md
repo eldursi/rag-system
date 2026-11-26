@@ -30,8 +30,8 @@ This table lists the stacks and what each one owns. The ids change when a stack 
 
 | Stack | Owns | Key IDs (read live - they change on recreate) |
 |---|---|---|
-| `RagIngestionStack` | corpus bucket, S3 Vectors KB, exact table, exporters, the ExportAll and IngestAll state machines | KB id, gitlab/confluence data-source ids |
-| `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and kill switch, 2 guardrails, audit, query console (dev only) | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
+| `RagIngestionStack` | corpus bucket, S3 Vectors KB (full-text search on the index, set by the `TextSearchConfig` custom resource, D-180), exact table, exporters, the ExportAll and IngestAll state machines | KB id, gitlab/confluence data-source ids |
+| `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and kill switch, 2 guardrails, audit, `ConversationTable` for follow-ups (D-180), query console (dev only) | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
 
 To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
 KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
@@ -97,6 +97,9 @@ the automatic checks that the pipeline defines for every change. The pipeline is
 Repeat this test the same way if `smoke.mjs` changes.
 
 ## Generation prompt dev check (D-129)
+
+This check applies to the rollback path only (`generationPath=retrieve-and-generate`). The default Converse
+path (D-180) does not read this file: its prompt is `SYSTEM_PROMPT` in `src/adapters/bedrock/converse-generation.ts`.
 
 The dev deploy sends the custom generation prompt `infra/prompts/generation-prompt.txt` to Bedrock
 (`RetrieveAndGenerate`). Production ships the same file: there is no switch (D-129). The risk is empty citations: a template without
@@ -614,9 +617,10 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   The record deliberately does **not** hold text snippets. The URI identifies the document. Copying
   document text into a second store would give that text a second retention policy.
 
-  **A follow-up question (D-120, D-122).** A turn that ran in a Bedrock conversation session also
-  carries `sessionHash`, `sessionRestarted` and `sessionOwnerMismatch`. `sessionHash` is the SHA-256
-  of Bedrock's session id; the record never holds the id. To find every turn of 1 conversation:
+  **A follow-up question (D-120, D-122, D-180).** A turn that ran in a conversation session also
+  carries `sessionHash`, `sessionRestarted` and `sessionOwnerMismatch`. The session is an item in
+  `ConversationTable` on the default Converse path, or a Bedrock session on the rollback. `sessionHash` is
+  the SHA-256 of the session id; the record never holds the id. To find every turn of 1 conversation:
 
     1. Take the `sessionId` that the user's browser received.
     2. In mode `secret-header`, keep only the part before the `~`.
@@ -627,6 +631,12 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
       a token that does not belong to the caller).
     - `sessionOwnerMismatch: true` means the token was sealed for another user or under an old proxy secret.
       The reader sees no message (failure mode Q7.14).
+    - `sessionSaveFailed: true` means the answer was served, but the turn was not saved. The next follow-up
+      lacks it (Converse path, failure mode Q7.17).
+
+  **The retriever (D-180).** A Converse-path record carries `retrievalMode` (`hybrid` or `semantic`).
+  `hybridFallback: true` means the full-text field was not ready, so the search ran vector-only (failure
+  mode Q7.15). Many records with it after a deploy mean the field is still building.
 
 ## Weekly report: questions the corpus cannot answer (D-171)
 The RAG service owner (a role, not a person) runs this report by hand every Monday in the CloudWatch console.
@@ -797,6 +807,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 | Situation | Action | Time | Caveat |
 |---|---|---|---|
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | About 30 seconds: the stack holds only Lambda and API settings | There is 1 engine and no engine switch to roll back to (D-127) |
+| Bad answers from hybrid search or the Converse path (D-180) | Deploy `RagRetrievalStack` with `--context retrievalMode=semantic` (Converse, vector-only), or with `--context generationPath=retrieve-and-generate` (the earlier default). In production, set the same key in `deployment/production.json`. | About 30 seconds | On `retrieve-and-generate`, open conversations restart: Bedrock keeps those sessions, not `ConversationTable` |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the evidence. `RETAIN` on a table is not a backup. |
 
 - **API URL change.** No old endpoint exists to roll back to (`RagStack` is deleted, D-109). When the API URL
@@ -810,7 +821,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 - **How to recover each table.** This answers the previous point. We traced it to the code, so
   nobody has to guess during an incident. Production uses point-in-time recovery (PITR: a
   continuous DynamoDB backup that restores a new table to an earlier moment) for `FeedbackTable`
-  and `FreshnessTable` (D-115). The other 2 tables do not need it:
+  and `FreshnessTable` (D-115). The other 3 tables do not need it:
 
   | Table | If you lost it |
   | --- | --- |
@@ -818,6 +829,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | `FreshnessTable` | PITR restores the pause, watermarks and locks to a new table. A re-sync rebuilds only the watermarks. **See the warning below.** |
   | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **kill switch** (`pk='killswitch'`, deliberately no TTL). **See the warning below.** |
   | `FeedbackTable` | PITR restores verdicts that still exist within its 35-day window. Raw verdicts carry a 30-day TTL by design (D-26), so nothing older exists to restore. |
+  | `ConversationTable` | Open conversations restart. Each item expires 24 h after its last turn anyway (D-180). |
 
 - **WARNING - replacing a table silently DISENGAGES the latched control that it holds.** Each of the
   2 safety latches is a single row. Both treat a missing row as "not engaged":
@@ -890,12 +902,15 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   exports 1 batch of projects per exporter call and saves its state every 200 documents. A first
   import that hits the 24-hour ExportAll timeout resumes from its last save on the next run, and
   Confluence keeps syncing (D-98). Failure mode: `docs/system/failure-modes.md` D3.10.
-- **A follow-up after Bedrock forgets the session can fail with 502** (D-122). Deploy 11 (2026-11-19): a made-up session id restarted the conversation, so the pattern matches. Bedrock's exact text is not in the audit after a successful retry.
+- **A follow-up after Bedrock forgets the session can fail with 502** (D-122). This applies to the rollback
+  path only (`generationPath=retrieve-and-generate`, D-180). Deploy 11 (2026-11-19): a made-up session id restarted the conversation, so the pattern matches. Bedrock's exact text is not in the audit after a successful retry.
   The query Lambda asks once more without the session id only when Bedrock's error message contains
   "session" (`SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`). If Bedrock's
   message does not, each follow-up in that thread gets 502 until the reader presses "New
   conversation". Read the audit `errorDetail` (the id is replaced by `[session id]`) and change the
   pattern. Failure mode: `docs/system/failure-modes.md` Q7.12.
+- **2 follow-ups at the same moment in 1 session drop 1 turn** (D-180). Each request reads the same stored
+  window, and the last write wins. Failure mode: `docs/system/failure-modes.md` Q7.18.
 
 ## Teardown (dev)
 AWS deletes a vector bucket only when the bucket is **empty**. After any ingestion, the bucket is not

@@ -58,7 +58,7 @@ The status comes from the code and tests, not from the docs' aspirations.
 | FR-IDX-01 | Delegate parsing, chunking and embedding to the Bedrock Knowledge Base with **semantic chunking (512 tokens, buffer 1, breakpoint percentile 95; ADR-0021, D-128)** and the embedding model from context `embeddingModelArn` (default **Titan Text Embeddings V2**, 1024 dimensions, float32). | Implemented | `infra/constructs/s3-vectors-kb-construct.ts` (`SEMANTIC`, `maxTokens: 512`, `bufferSize: 1`, `breakpointPercentileThreshold: 95`), `tests/fitness/stack-ownership.fitness.test.ts` ("owns the S3 Vectors index with the pinned parameters") |
 | FR-IDX-02 | Store vectors in an **S3 Vectors** index fronted by a classic `VECTOR` Knowledge Base, with **one single-prefix data source per indexed prefix** (`gitlab/`, `confluence/`). | Implemented | `infra/constructs/s3-vectors-kb-construct.ts`, `infra/config.ts` (`INDEXED_PREFIXES`), `tests/fitness/stack-ownership.fitness.test.ts` ("one single-prefix data source per indexed prefix") |
 | FR-IDX-03 | Keep ingestion state (manifests) **outside** the indexed prefixes so they are never crawled. | Implemented | `infra/config.ts` (`INDEXED_PREFIXES` excludes `ingestion-state/`), `ingestion/README.md` |
-| FR-IDX-05 | Combine keyword (BM25) and semantic retrieval (hybrid search with RRF). | Planned | `docs/14_rag_quality_roadmap.md` ("Genuinely blocked by S3 Vectors - would reverse ADR-0017"); explicitly deferred, no code |
+| FR-IDX-05 | Combine keyword (BM25) and semantic retrieval (hybrid search with RRF). | Implemented | D-180: full-text search on `AMAZON_BEDROCK_TEXT` (`infra/constructs/s3-vectors-kb-construct.ts`, custom resource `TextSearchConfig`); 1 `QueryVectors` with a vector and a keyword part (`src/adapters/s3vectors/hybrid-retrieval.ts` `hybridRetriever`), the default on the Converse path. ADR-0017 amendment 2026-11-26.<br>**How we know:** Test: `src/adapters/s3vectors/hybrid-retrieval.test.ts`, `tests/hybrid-search-index.test.ts`, `tests/hybrid-retrieval-wiring.test.ts`. Live 11-26 (D-180): the field is `ACTIVE`, the index `ENHANCED`; the retrieval A/B over 25 golden cases raised exact-identifier recall@1 from 4 to 5. The current dev state is in [system map](system-map.md), "Where it runs". |
 
 ---
 
@@ -69,12 +69,12 @@ The status comes from the code and tests, not from the docs' aspirations.
 | FR-RET-01 | Classify each query deterministically and attach any **identifiers** it contains (`jira-key`, `feature-flag`, `route`, `service-repo`). Every query takes the one `answer` lane (D-53, D-155). | Implemented | `src/modules/router/classifier.ts`, `src/modules/router/classifier.test.ts`, `contracts/query-response.contract.json` (`reachableLanes`), `tests/lane-reachability.test.ts` |
 | FR-RET-02 | Run the **exact-identifier lookup** only when the classifier finds identifiers. A lookup fault fails soft: the answer ships without `related` links, and the audit record keeps the fault in `lookupFault` (D-98). | Implemented | `src/modules/router/router.ts` (`steps`), `src/modules/router/router.test.ts`, `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 | FR-RET-03 | Return an exact hit that the answer does not cite as a `related` link (`{ title, url }`), never as a citation (D-53). | Implemented | `src/modules/router/router.ts` (`relatedLinks`), `src/modules/router/router.test.ts`, `contracts/query-response.contract.json` (`relatedLinkFields`)<br>**How we know:** Test: `src/modules/router/router.test.ts` "returns an uncited exact hit under related, not as a citation". Live 11-18: "An identifier question gets an answer." |
-| FR-RET-04 | On the answer lane, authorize the call through the cost guard **before** retrieval, then run `RetrieveAndGenerate` (default) or `Retrieve` and `Converse` (`generationPath=converse`, D-100). | Implemented | `src/modules/router/router.ts` (`steps`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/converse-generation.ts` + their `.test.ts` |
-| FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`S3VectorsRetrieval`, `ConverseGeneration`) chosen by `GENERATION_PATH`; both pass one seam suite (D-68, D-100). | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` ("AnswerGenerationPort is a real seam: 2 production adapters") |
+| FR-RET-04 | On the answer lane, authorize the call through the cost guard **before** retrieval, then run retrieval and `Converse` (the default, D-180) or `RetrieveAndGenerate` (the rollback, `generationPath=retrieve-and-generate`, D-100). 1 question uses 1 cap unit, whatever the number of calls (D-180). | Implemented | `src/modules/router/router.ts` (`steps`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/converse-generation.ts` + their `.test.ts`, `src/modules/router/router.test.ts` |
+| FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`S3VectorsRetrieval`, `ConverseGeneration`) chosen by `GENERATION_PATH` (default `converse`, D-180); both pass one seam suite (D-68, D-100). | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` ("AnswerGenerationPort is a real seam: 2 production adapters") |
 | FR-RET-06 | Allow retrieval breadth (top-k) to be configured without a code change, defaulting to **12** results. | Implemented | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`numberOfResults` → `NUMBER_OF_RESULTS`), `tests/fitness/stack-ownership.fitness.test.ts` |
 | FR-RET-07 | Suppress documents flagged `deprecated: true` from retrieval by default, with an env toggle to disable the filter. | Implemented | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`notEquals {key:'deprecated', value:true}`), `src/adapters/bedrock/knowledge-base-retrieval.test.ts` |
-| FR-RET-08 | Decompose compound questions into sub-queries natively (`QUERY_DECOMPOSITION`) when enabled. | Partial | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`queryDecomposition`), `src/compose.ts`; **default OFF and unmeasured** (`docs/14_rag_quality_roadmap.md` R2) |
-| FR-RET-11 | Rerank retrieved passages before generation. | Partial | Only on the Converse path (`generationPath=converse` with `rerankerModelArn`, D-100): `src/adapters/bedrock/converse-generation.ts`, `src/adapters/bedrock/client.ts` (`RERANK_REGION`, eu-central-1). Off by default; the default path has no reranker, because eu-west-1 has none (ADR-0015 amendment). Ticket 21 measures it. |
+| FR-RET-08 | Decompose compound questions into sub-queries natively (`QUERY_DECOMPOSITION`) when enabled. | Partial | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`queryDecomposition`), `src/compose.ts`; **default OFF and unmeasured** (`docs/14_rag_quality_roadmap.md` R2). Only on the rollback path `retrieve-and-generate`; the default Converse path has no decomposition (D-180). |
+| FR-RET-11 | Rerank retrieved passages before generation. | Partial | Only on the Converse path, the default (D-180), and only with `rerankerModelArn` set (D-100): `src/adapters/bedrock/converse-generation.ts`, `src/adapters/bedrock/client.ts` (`RERANK_REGION`, eu-central-1). Off by default, because eu-west-1 has no Rerank (ADR-0015 amendment). Ticket 21 measures it. |
 
 ---
 
@@ -90,17 +90,20 @@ The status comes from the code and tests, not from the docs' aspirations.
 | FR-ANS-06 | Return a **response v2 envelope** on every `/query` response - `lane`, `latencyMs`, `traceId`, plus `degraded` (always `false`, D-53), `contextUsagePercent` and `index: { updatedAt, stale, partial }` (D-75) on answers. | Implemented | `src/modules/serving/handler.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs` (asserts the envelope) |
 | FR-ANS-07 | Map typed domain errors exhaustively to HTTP-style statuses (429 cost, 503 operator pause, 502 backend, 504 timeout; the edge returns 400 for invalid input) and **never throw across a module boundary**. | Implemented | `src/modules/serving/handler.ts` (`statusForError` + `assertNever`), `src/core/result/result.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts` |
 | FR-ANS-08 | Validate and bound request input at the edge - non-empty `text` ≤ 4000 chars (the grounding check sees at most the first 1,000; `QUERY_MAX_CHARS` in `src/adapters/bedrock/guardrails-grounding.ts`), a required client-supplied idempotency key ≤ 256 chars, JSON-object body. | Implemented | `src/adapters/serving/lambda-handler.ts`, `src/adapters/serving/lambda-handler.test.ts`<br>**How we know:** Test: `src/adapters/serving/lambda-handler.test.ts` "rejects a missing idempotency key with 400", "rejects text over the max length with 400". Live 11-18: the Bruno run passed "400 on a missing idempotency key" (step 9). |
-| FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Partial | Built (D-120, D-122). Live in dev: the stale-id retry (deploy 11) and a real follow-up (2026-11-26). Open: an expired id, the exact Bedrock error text, mode `secret-header`. Evidence in the list "FR-ANS-09 evidence" below this table. |
+| FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Partial | Built (D-120, D-122; on the default Converse path, D-180). Live in dev on `RetrieveAndGenerate`: the stale-id retry (deploy 11) and a real follow-up (2026-11-26). Open: a live follow-up on the Converse path, an expired id, the exact Bedrock error text, mode `secret-header`. Evidence in the list "FR-ANS-09 evidence" below this table. |
 | FR-ANS-10 | Stream generated answers to the client. | Planned | Precluded by the API Gateway REST requirement (ADR-0019); no code |
 | FR-ANS-11 | Answer from a stale, never-synced or unreadable index and say so: every answer and Refusal carries `index: { updatedAt, stale, partial }`; only the operator pause blocks (503 `freshness/paused`). `stale` is true when `updatedAt` is `null` or older than `indexWarnAfterHours` (default 48) (D-75). | Implemented | `src/modules/router/router.ts`, `contracts/query-response.contract.json` (`indexFields`), `tests/fitness/query-response-contract.fitness.test.ts`, `frontend/packages/rag-chat-core/src/answer-view.ts` (the index age the UI shows)<br>**How we know:** Test: `src/modules/serving/handler.test.ts` "answers from a stale index and marks it stale", "answers from a partial index and marks it partial"; `frontend/packages/rag-chat-core/test/answer-view.test.ts` "warns when the index is stale". Not yet proven: a completed real sync, then 48 hours without one. |
-| FR-ANS-12 | Refuse a question that looks like a **prompt attack** (200 `refused: true` with `GUARDRAIL_BLOCK_TEXT`), and mask 6 types of personal data in an answer. Names, emails, phones and usernames are not masked (D-99, D-118, D-125; D-125 in dev since 2026-11-25). | Implemented | `infra/constructs/query-api-construct.ts` (`InputOutputGuardrail`, `OUTPUT_PII_ENTITIES`), ADR-0008; see NFR-SEC-15 and NFR-SEC-17<br>**How we know:** Test: `src/modules/serving/handler.test.ts` "refuses a question the input guardrail blocked, and audits the guardrail kind (ticket 15)"; `tests/fitness/guardrail-version.fitness.test.ts` "masks PII in the answer (ANONYMIZE on output only) and carries no grounding filter", "does not mask NAME, EMAIL, PHONE or USERNAME, and still masks the other 6 entities (D-125)". Live: a prompt attack was refused on deploy 8 ([verification](../archive/verification-2026-11-18.md) 2.6). Live 11-26: a prompt attack was refused, and the audit trace is `guardrail-intervened/input` (D-108); an offline `ApplyGuardrail` call masked the card, address and NI number. Not yet proven: output masking in a live answer (that answer was refused by grounding, D-163 item D5). |
+| FR-ANS-12 | Refuse a question that looks like a **prompt attack** (200 `refused: true` with `GUARDRAIL_BLOCK_TEXT`), and mask 6 types of personal data in an answer. Names, emails, phones and usernames are not masked (D-99, D-118, D-125; D-125 in dev since 2026-11-25). On the default Converse path the same guardrail runs in the Converse call (D-180). | Implemented | `infra/constructs/query-api-construct.ts` (`InputOutputGuardrail`, `OUTPUT_PII_ENTITIES`), ADR-0008; see NFR-SEC-15 and NFR-SEC-17<br>**How we know:** Test: `src/modules/serving/handler.test.ts` "refuses a question the input guardrail blocked, and audits the guardrail kind (ticket 15)"; `tests/fitness/guardrail-version.fitness.test.ts` "masks PII in the answer (ANONYMIZE on output only) and carries no grounding filter", "does not mask NAME, EMAIL, PHONE or USERNAME, and still masks the other 6 entities (D-125)". Live: a prompt attack was refused on deploy 8 ([verification](../archive/verification-2026-11-18.md) 2.6). Live 11-26: a prompt attack was refused, and the audit trace is `guardrail-intervened/input` (D-108); an offline `ApplyGuardrail` call masked the card, address and NI number. Not yet proven: output masking in a live answer (that answer was refused by grounding, D-163 item D5), and a live block on the Converse path (test: `src/adapters/bedrock/converse-generation.test.ts`). |
 
 **FR-ANS-09 evidence** (D-120, D-122):
 
-- **How it works:** a follow-up sends `x-rag-session-id`, and `RetrieveAndGenerate` continues the Bedrock session.
+- **How it works:** a follow-up sends `x-rag-session-id`. On the default Converse path, `ConverseGeneration` reads the
+  last 3 turns from `ConversationTable` (TTL 24 h) and rewrites the question into a standalone one for retrieval (D-180).
+  On the rollback path, `RetrieveAndGenerate` continues the Bedrock session.
 - **Mode `secret-header`:** the session is sealed for 1 signed-in user.
 - **Code:** `src/adapters/serving/lambda-handler.ts` (`SESSION_HEADER`), `src/modules/serving/session-binding.ts`,
-  `src/adapters/bedrock/s3-vectors-retrieval.ts`, `frontend/packages/rag-chat-core/src/conversation.ts`.
+  `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/converse-generation.ts`,
+  `src/adapters/dynamo/dynamo-conversation-store.ts`, `frontend/packages/rag-chat-core/src/conversation.ts`.
 - **Tests:** `src/modules/router/router.test.ts` "hands the caller session to generation and returns the session
   the turn ended in", "another user's token starts a new session: 200, never a 4xx, and the mismatch is in the audit
   record"; `frontend/packages/rag-chat-ui/test/useRagConversation.test.tsx`.
@@ -112,7 +115,7 @@ The status comes from the code and tests, not from the docs' aspirations.
     - An expired session id.
     - Bedrock's exact error text: the audit record has no `errorDetail` after a successful retry.
     - The user binding in mode `secret-header` (owner checklist row 8.5; dev runs mode `none`).
-- **Limit:** the Converse path keeps no session.
+- **Limit:** on the Converse path, 2 requests at the same moment in 1 session: the last write wins and 1 turn drops (D-180).
 
 ---
 
@@ -216,7 +219,7 @@ The requirements whose failure would most directly break the product charter
 - *Verified by:* `src/modules/router/router.test.ts`.
 
 ### FR-RET-05 — Retrieval is a real seam
-- Both `S3VectorsRetrieval` and `ConverseGeneration` implement `AnswerGenerationPort` and are selected by `GENERATION_PATH`; an unknown value throws at cold start.
+- Both `S3VectorsRetrieval` and `ConverseGeneration` implement `AnswerGenerationPort` and are selected by `GENERATION_PATH` (default `converse`, D-180); an unknown value throws at cold start. On the Converse path, `RETRIEVAL_MODE` selects the hybrid or the semantic retriever.
 - No module outside `src/adapters/**` imports an AWS SDK package.
 - *Verified by:* `tests/fitness/adapters.fitness.test.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts`, `src/compose.test.ts`.
 
@@ -293,13 +296,13 @@ The requirements whose failure would most directly break the product charter
 | Area | Implemented | Partial | Planned | Unverified | Total |
 |---|---:|---:|---:|---:|---:|
 | Ingestion (`FR-ING`) | 9 | 4 | 0 | 0 | 13 |
-| Indexing (`FR-IDX`) | 3 | 0 | 1 | 0 | 4 |
+| Indexing (`FR-IDX`) | 4 | 0 | 0 | 0 | 4 |
 | Retrieval (`FR-RET`) | 7 | 2 | 0 | 0 | 9 |
 | Answering (`FR-ANS`) | 10 | 1 | 1 | 0 | 12 |
 | Evaluation (`FR-EVAL`) | 5 | 5 | 0 | 0 | 10 |
 | Frontend (`FR-UX`) | 8 | 1 | 0 | 0 | 9 |
 | Cost/Access/Ops (`FR-OPS`) | 10 | 1 | 0 | 0 | 11 |
-| **Total** | **52** | **14** | **2** | **0** | **68** |
+| **Total** | **53** | **14** | **1** | **0** | **68** |
 
 ---
 
@@ -310,7 +313,7 @@ The requirements whose failure would most directly break the product charter
     - The AgentCore judges score faithfulness, correctness and relevance, but are not calibrated (`eval/builtin_judges.py`).
     - Context recall has no scorer.
     - The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set.
-2. **The golden set does not cover the real corpus.** 9 starter cases over `sample-corpus/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 13). Every quality claim in the docs rests on those 9 cases.
+2. **The golden set does not cover the real corpus.** 28 starter cases over `sample-corpus/` and the Confluence samples in `sample-confluence/` (D-179, D-180) versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 13). Every quality claim in the docs rests on those 28 cases.
 3. **Capabilities that are switched off by default.** Confluence export and the 2 Step Functions sync machines are built. They stay inert until `confluenceSpaces` / `gitlabProjects` are set (`infra/ingestion-stack.ts`).
 4. **The corpus is text only.** No requirement covers images or attachments (ticket 62).
 5. **No requirement covers per-user identity, per-document authorization, or PII handling of stored data.**
@@ -335,6 +338,16 @@ These are left out on purpose. Adding one starts with a new decision.
 - **Non-EU models.** `global.` and non-EU profiles are refused at deploy. Source: D-45, AGENTS.md rule 1.
 - **Attachments.** Attachments are not exported. Source: D-71; `tests/no-attachment-extraction.test.ts`.
 
+### Future work, not MVP
+
+The owner wants these after the MVP (owner, 2026-11-26). Each one starts with a new decision.
+
+- **Attachments and images.** Index Confluence attachments and the images in pages. Today the exporter
+  writes page text only (D-71), and the Bedrock default parser drops images and keeps only their alt text
+  (D-179). This reverses D-71 and needs a parser choice (a parsing configuration is a one-way door, D-22).
+- **An MCP server.** Let coding tools ask the corpus through the Model Context Protocol. The earlier
+  decisions are D-152 (only our own server), D-154 (later, Cursor and Kiro first) and D-162 (on AgentCore Gateway).
+
 ---
 
 ## 12. How the system compares with common RAG practice
@@ -344,9 +357,9 @@ model write the answer from them. The retrieval is close to "naive RAG"; the ans
 
 | Stage | Ours | Common practice | Open ticket |
 |---|---|---|---|
-| Retrieval | The question is embedded once. The top 12 passages are taken by meaning only. Chunking is `SEMANTIC` (ADR-0021). | Hybrid (keyword plus vector) search; see [alternatives and cost](alternatives-and-cost.md#accuracy-evidence). | Ticket 21: measure reranking and query decomposition against today's path |
-| Reranker | None on the default path. A reranker exists only on the Converse path, which is off (D-100). | A reranker re-orders passages by relevance (Anthropic, Contextual Retrieval, 2024). | Ticket 21 |
-| Follow-up questions | They continue a Bedrock `RetrieveAndGenerate` session (D-120). | n/a | none |
+| Retrieval | Hybrid search: the question is embedded once, and 1 S3 Vectors query merges a keyword (BM25) and a vector ranking with RRF. The top 12 passages go on (D-180). Chunking is `SEMANTIC` (ADR-0021). | Hybrid (keyword plus vector) search; see [alternatives and cost](alternatives-and-cost.md#accuracy-evidence). | Ticket 21: measure reranking and query decomposition against today's path |
+| Reranker | None by default. The Converse path reranks only when `rerankerModelArn` is set (D-100, D-180). | A reranker re-orders passages by relevance (Anthropic, Contextual Retrieval, 2024). | Ticket 21 |
+| Follow-up questions | The last 3 turns are kept for 24 h, and a follow-up is rewritten into a standalone question for retrieval (D-180). The rollback path continues a Bedrock session (D-120). | n/a | none |
 | Answering | An exact-ID lookup adds related links. Deprecated documents are filtered out. A cite-or-refuse gate runs 1 grounding check and an answerability judge. | "Naive RAG" answers from whatever it retrieved. | none |
 | Visibility and brakes | Every answer shows the index age. An audit record keeps the retrieval trace. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY]`. | none |
 | Evaluation | Not yet measured against a golden set. | A measured golden set (ADR-0002). | Tickets 13 and 42 |

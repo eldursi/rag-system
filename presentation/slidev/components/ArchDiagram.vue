@@ -22,7 +22,7 @@ const nodes: Node[] = [
   { id: 'backstage', x: 110, y: 180, name: 'Backstage', sub: 'employee asks', icon: 'backstage', w: 216, ext: true },
   { id: 'apigw', x: 376, y: 180, name: 'API Gateway', sub: 'POST /query', icon: 'apigw', w: 204 },
   { id: 'lambda', x: 650, y: 180, name: 'Query Lambda', sub: 'each question', icon: 'lambda', w: 233 },
-  { id: 'bedrock', x: 1186, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'searches our pages', above: 'Haiku 4.5 writes', icon: 'kb', w: 279 },
+  { id: 'bedrock', x: 1186, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'indexes our pages', above: 'Haiku 4.5 writes', icon: 'kb', w: 279 },
   { id: 'vectors', x: 1469, y: 180, name: 'S3 Vectors', sub: 'vector store', icon: 's3vectors', w: 174 },
   { id: 'dynamo', x: 819, y: 395, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 248 },
   { id: 'guard', x: 1040, y: 395, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 173 },
@@ -45,8 +45,9 @@ const edges: Edge[] = [
   { id: 'q1', path: 'q', n: '1', d: 'M162,180 L322,180', at: [246, 180] },
   { id: 'q2', path: 'q', n: '2', d: 'M428,180 L596,180', at: [506, 180] },
   { id: 'q3', path: 'q', n: '3', d: 'M732,300 L732,357', at: [700, 326] },
-  { id: 'q4', path: 'q', n: '4', d: 'M702,160 L1132,160', at: [880, 160] },
-  { id: 'q5', path: 'q', n: '5', d: 'M1238,160 L1415,160', at: [1354, 160] },
+  // D-180: the Lambda searches S3 Vectors itself (4, over the top), then 1 Bedrock call writes (5).
+  { id: 'q4', path: 'q', n: '4', d: 'M650,142 L650,96 L1469,96 L1469,142', at: [940, 96] },
+  { id: 'q5', path: 'q', n: '5', d: 'M702,160 L1132,160', at: [880, 160] },
   { id: 'q6', path: 'q', n: '6', d: 'M702,196 L1010,196 L1010,357', at: [1010, 280] },
   { id: 'q7', path: 'q', n: '7', d: 'M580,300 L580,325 L110,325 L110,302', at: [180, 325] },
   { id: 'qA', path: 'q', n: '', d: 'M764,236 L848,236' },
@@ -89,8 +90,8 @@ const scenes: Record<string, Step[]> = {
   ],
   ask2: [
     { nodes: ['lambda', 'bedrock', 'vectors', 'guard', 'backstage', 'cw'], edges: ['q4', 'q5', 'q6', 'q7', 'qA'], path: 'q', say: 'Steps 4 to 7: find the passages, write the answer, check it, reply' },
-    { nodes: ['bedrock', 'guard'], edges: ['q4'], n: '4', path: 'q', say: 'One Bedrock call, RetrieveAndGenerate; a guardrail screens the question' },
-    { nodes: ['vectors'], edges: ['q5'], n: '5', path: 'q', say: 'Bedrock finds the 12 closest passages in S3 Vectors and writes a draft' },
+    { nodes: ['vectors'], edges: ['q4'], n: '4', path: 'q', say: 'The Lambda searches S3 Vectors itself: 12 passages, by meaning and by keyword' },
+    { nodes: ['bedrock', 'guard'], edges: ['q5'], n: '5', path: 'q', say: 'One Bedrock call: a guardrail screens the question, Haiku 4.5 writes a draft' },
     { nodes: ['guard'], edges: ['q6'], n: '6', path: 'q', say: 'Grounding: below 0.7 means a refusal. Then a judge asks: does it answer the question?' },
     { nodes: ['backstage', 'cw'], edges: ['q7', 'qA'], n: '7', path: 'q', say: 'The answer goes back with its citations; the audit goes to CloudWatch' },
   ],
@@ -105,7 +106,7 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['sfn', 'ingest', 'corpus', 'bedrock'], edges: ['sStart', 'sD', 'sDjob'], n: 'D', path: 's', say: 'ExportAll starts IngestAll, which starts 1 ingestion job per source' },
     { nodes: ['vectors'], edges: ['sE'], n: 'E', path: 's', say: 'The vectors are stored in the S3 Vectors index' },
     { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock' },
-    { all: true, say: 'Both paths meet in 2 places: DynamoDB and the Knowledge Base' },
+    { all: true, say: 'Both paths meet in 2 places: DynamoDB and S3 Vectors' },
   ],
 }
 
@@ -120,9 +121,9 @@ const nodeClass = (id: string) => (hidden(SYNC_NODES.has(id)) ? 'gone' : dimmed.
 const edgeClass = (id: string) => (hidden(id.startsWith('s')) ? 'gone' : dimmed.value && !focusEdges.value.has(id) ? 'dim' : '')
 const syncShown = computed(() => current.value.only !== 'q')
 const labels: Record<string, string> = {
-  full: 'The architecture: our stacks run in 1 Region, eu-west-1, and the model call stays in the EU. Question path, steps 1 to 7: Backstage, API Gateway, the Query Lambda, which checks DynamoDB, the Bedrock Knowledge Base, which searches S3 Vectors, our vector store, while Haiku 4.5 writes the answer, the guardrails, and the audit log in CloudWatch. Sync path, steps A to F: Scheduler, ExportAll, the exporters with tokens in Secrets Manager, the S3 bucket, IngestAll, the Knowledge Base and S3 Vectors, and DynamoDB.',
+  full: 'The architecture: our stacks run in 1 Region, eu-west-1, and the model call stays in the EU. Question path, steps 1 to 7: Backstage, API Gateway, the Query Lambda, which checks DynamoDB and searches S3 Vectors, our vector store, by meaning and by keyword, then Bedrock, where Haiku 4.5 writes the answer, the guardrails, and the audit log in CloudWatch. Sync path, steps A to F: Scheduler, ExportAll, the exporters with tokens in Secrets Manager, the S3 bucket, IngestAll, the Bedrock Knowledge Base, which indexes the pages into S3 Vectors, and DynamoDB.',
   ask1: 'The question path, steps 1 to 3: Backstage, API Gateway and the Query Lambda, which checks the pause switch and the daily cap in DynamoDB before any paid call.',
-  ask2: 'The question path, steps 4 to 7: 1 Bedrock call searches S3 Vectors and writes a draft, the grounding guardrail checks it, and the answer goes back with citations; the audit goes to CloudWatch.',
+  ask2: 'The question path, steps 4 to 7: the Lambda searches S3 Vectors, 1 Bedrock call writes a draft, the grounding guardrail checks it, and the answer goes back with citations; the audit goes to CloudWatch.',
   sync1: 'The sync path, steps A to C: Scheduler starts ExportAll, the exporters read only changed pages from GitLab and Confluence with tokens from Secrets Manager, and write them to the S3 bucket.',
   sync2: 'The sync path, steps D to F: IngestAll starts 1 ingestion job per source, the vectors go into S3 Vectors, and the watermark goes into DynamoDB.',
 }

@@ -206,6 +206,14 @@ export function parseOnOff(value: unknown, name: string): boolean | undefined {
   throw new Error(`${name} context must be on or off (got ${JSON.stringify(value)})`);
 }
 
+// Context `queryApiMigration` (D-169): `regional-first` is deploy 1 of 2 for an API that is still EDGE.
+// API Gateway refuses the endpoint type and the enhanced security policy in 1 update. Unset = end state.
+export function parseQueryApiMigration(value: unknown): 'regional-first' | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (value === 'regional-first') return value;
+  throw new Error(`queryApiMigration must be "regional-first" or unset (got ${JSON.stringify(value)})`);
+}
+
 export function parsePositiveInteger(value: unknown, fallback: number, name: string): number {
   if (value === undefined) return fallback;
   const n = typeof value === 'number' ? value : Number(String(value).trim());

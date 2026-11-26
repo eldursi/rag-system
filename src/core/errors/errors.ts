@@ -44,6 +44,11 @@ export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: str
 // Lambda, off the /feedback path, so it is not in AppError either.
 export type FeedbackNotifyError = { kind: 'notify/backend-unavailable'; message: string };
 
+// The Converse path's conversation turns (D-180). Not in AppError: a session fault fails soft inside
+// ConverseGeneration (a new session, or the answer without a saved turn), so it never reaches the
+// caller. It reaches the audit record only as a trace event or `sessionSaveFailed`.
+export type ConversationStoreError = { kind: 'conversation/backend-unavailable'; message: string };
+
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
 // The serving layer's own failure. NOT a port failure: this is what an unexpected exception

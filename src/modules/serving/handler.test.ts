@@ -15,6 +15,9 @@ import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
 import { S3VectorsRetrieval } from '../../adapters/bedrock/s3-vectors-retrieval.js';
+import { ConverseGeneration } from '../../adapters/bedrock/converse-generation.js';
+import { FakeConversationStore } from '../../adapters/fake/fake-conversation-store.js';
+import { sealSession, sessionHash } from './session-binding.js';
 import type { AuditLogPort } from '../ports/audit-log-port.js';
 
 // The real classifier, wrapped in a spy so a test can count how often a request is classified.
@@ -604,6 +607,51 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(JSON.stringify(res.body)).not.toContain('retrievalTrace');
   });
 
+  // D-180 (Codex review C1): which retriever ran, and whether hybrid fell back to vector-only, reach
+  // the audit record on the answered AND the refused path. A fallback must never be silent (D-53).
+  it('records the retrieval mode and a hybrid fallback, answered and refused, never in the response', async () => {
+    const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { mode: 'hybrid' as const, fallback: true as const } };
+    const router = (grounded: boolean) => new Router({
+      generation: new FakeAnswerGeneration(draft),
+      exactLookup: new FakeExactLookup(),
+      costGuard: new FakeCostGuard(),
+      freshnessGate: new FakeFreshnessGate(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding(grounded)),
+    });
+    for (const grounded of [true, false]) {
+      const audit = new FakeAuditLog();
+      const res = await handleQuery(router(grounded), audit, { text: 'how long are logs retained?', idempotencyKey: `mode-${grounded}` });
+      expect(audit.events[0]).toMatchObject({ outcome: grounded ? 'answered' : 'refused', retrievalMode: 'hybrid', hybridFallback: true });
+      expect(JSON.stringify(res.body)).not.toMatch(/retrievalMode|hybridFallback/);
+    }
+    const plain = new FakeAuditLog();
+    await handleQuery(createFakeRouter(), plain, { text: 'how long are logs retained?', idempotencyKey: 'mode-none' });
+    expect(plain.events[0]!.retrievalMode).toBeUndefined();
+    expect(plain.events[0]!.hybridFallback).toBeUndefined();
+  });
+
+  // D-180 (Codex review C6): a Converse answer whose turn could not be saved still goes out; the
+  // audit record says so, on the answered AND the refused path, never the response.
+  it('records a failed session save, answered and refused, never in the response', async () => {
+    const draft = { ...FakeAnswerGeneration.defaultDraft(), sessionSaveFailed: true as const };
+    for (const grounded of [true, false]) {
+      const router = new Router({
+        generation: new FakeAnswerGeneration(draft),
+        exactLookup: new FakeExactLookup(),
+        costGuard: new FakeCostGuard(),
+        freshnessGate: new FakeFreshnessGate(),
+        answerPolicy: new AnswerPolicy(new FakeGrounding(grounded)),
+      });
+      const audit = new FakeAuditLog();
+      const res = await handleQuery(router, audit, { text: 'how long are logs retained?', idempotencyKey: `save-${grounded}` });
+      expect(audit.events[0]).toMatchObject({ outcome: grounded ? 'answered' : 'refused', sessionSaveFailed: true });
+      expect(JSON.stringify(res.body)).not.toContain('sessionSaveFailed');
+    }
+    const plain = new FakeAuditLog();
+    await handleQuery(createFakeRouter(), plain, { text: 'how long are logs retained?', idempotencyKey: 'save-none' });
+    expect(plain.events[0]!.sessionSaveFailed).toBeUndefined();
+  });
+
   it('records the trace on a refusal too, where it matters most', async () => {
     const audit = new FakeAuditLog();
     await handleQuery(createFakeRouter({ grounded: false }), audit, { text: 'how long are logs retained?', idempotencyKey: 'diag-3' });
@@ -712,3 +760,65 @@ describe('answerability fail-open is audited (L4)', () => {
   });
 });
 
+
+// D-180 (Codex review C6): the Converse path keeps conversations in its own store. The handler seals
+// its session ids exactly as it seals RetrieveAndGenerate's (D-122), and a follow-up with a rewrite
+// still takes 1 cost-guard unit (C10).
+describe('conversations on the Converse path (D-180)', () => {
+  const binding = (owner: string) => ({ owner, secret: 'the-shared-proxy-secret' });
+  function converseRouter() {
+    const store = new FakeConversationStore();
+    const model = {
+      async send(command: unknown) {
+        const system = (command as { input?: { system?: { text?: string }[] } }).input?.system?.[0]?.text ?? '';
+        const text = /standalone/.test(system) ? 'logs in production?' : 'Logs are retained for 90 days. [1]';
+        return { output: { message: { role: 'assistant', content: [{ text }] } } };
+      },
+    };
+    const kb = { async send() { return { retrievalResults: [{ content: { text: 'Logs are retained for 90 days.' }, location: { s3Location: { uri: 's3://docs/logging.md' } }, score: 0.9 }] }; } };
+    const costGuard = new FakeCostGuard();
+    const charged = vi.spyOn(costGuard, 'authorizeAgenticCall');
+    const router = new Router({
+      generation: new ConverseGeneration(kb, model, { knowledgeBaseId: 'kb', modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test', conversations: store }),
+      exactLookup: new FakeExactLookup(),
+      costGuard,
+      freshnessGate: new FakeFreshnessGate(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
+    return { router, store, charged };
+  }
+  const token = (res: QueryResponse) => ('sessionId' in res.body ? res.body.sessionId : undefined) as string;
+
+  it("seals the session, continues the owner's follow-up with 1 cost unit, and restarts another user's token", async () => {
+    const { router, store, charged } = converseRouter();
+    const audit = new FakeAuditLog();
+
+    const first = await handleQuery(router, audit, { text: 'how long are logs kept?', idempotencyKey: 'c1' }, binding('alice'));
+    const sealed = token(first);
+    const id = store.saved[0]!.sessionId;
+    expect(sealed).toBe(sealSession(id, binding('alice')));
+    expect(audit.events[0]).toMatchObject({ outcome: 'answered', sessionHash: sessionHash(id), sessionRestarted: false });
+
+    const followUp = await handleQuery(router, audit, { text: 'and in production?', idempotencyKey: 'c2', sessionId: sealed }, binding('alice'));
+    expect(token(followUp)).toBe(sealed);
+    expect(store.saved[1]!.sessionId).toBe(id);
+    expect(store.saved[1]!.turns.map((t) => t.turnNumber)).toEqual([1, 2]);
+    expect(audit.events[1]).toMatchObject({ sessionHash: sessionHash(id), sessionRestarted: false });
+    expect(charged).toHaveBeenCalledTimes(2);
+
+    const stolen = await handleQuery(router, audit, { text: 'and in production?', idempotencyKey: 'c3', sessionId: sealed }, binding('bob'));
+    expect(stolen.status).toBe(200);
+    expect(token(stolen)).not.toBe(sealed);
+    expect(store.reads).toHaveLength(1);
+    expect(audit.events[2]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
+  });
+
+  it('an expired session id is a 200 in a new session, restarted, never an error', async () => {
+    const { router } = converseRouter();
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(router, audit, { text: 'and in production?', idempotencyKey: 'c4', sessionId: 'expired-1' });
+    expect(res.status).toBe(200);
+    expect(token(res)).not.toBe('expired-1');
+    expect(audit.events[0]).toMatchObject({ outcome: 'answered', sessionRestarted: true });
+  });
+});

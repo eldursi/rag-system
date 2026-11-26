@@ -27,7 +27,10 @@ case "$1 $2" in
   "sts get-caller-identity") echo "{\\"Account\\":\\"\${FAKE_ACCOUNT:-${ACCOUNT}}\\"}" ;;
   "cloudformation describe-stacks")
     case "$*" in
-      *RagIngestionStack*|*RagRetrievalStack*) [ "\${FAKE_OUR_STACKS:-no}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
+      *RagRetrievalStack*)
+        if [ -n "\${FAKE_API_TYPE:-}" ]; then echo '{"Stacks":[{"StackName":"RagRetrievalStack","Outputs":[{"OutputKey":"QueryApiEndpoint0403CC38","OutputValue":"https://abc123defg.execute-api.eu-west-1.amazonaws.com/prod/"}]}]}'
+        else [ "\${FAKE_OUR_STACKS:-no}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; }; fi ;;
+      *RagIngestionStack*) [ "\${FAKE_OUR_STACKS:-no}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
       *) [ "\${FAKE_BOOTSTRAP:-yes}" = yes ] && echo '{"Stacks":[]}' || { echo "does not exist" >&2; exit 254; } ;;
     esac ;;
   "cloudformation describe-stack-resources")
@@ -36,6 +39,8 @@ case "$1 $2" in
       missing) echo '{"StackResources":[{"LogicalResourceId":"CostTable","PhysicalResourceId":"t","ResourceType":"AWS::DynamoDB::Table","ResourceStatus":"CREATE_COMPLETE"}]}' ;;
       *) echo "An error occurred (ValidationError) when calling the DescribeStackResources operation: Stack with id RagRetrievalStack does not exist" >&2; exit 254 ;;
     esac ;;
+  "apigateway get-rest-api")
+    echo "{\\"id\\":\\"abc123defg\\",\\"endpointConfiguration\\":{\\"types\\":[\\"\${FAKE_API_TYPE}\\"]},\\"securityPolicy\\":\\"\${FAKE_API_POLICY:-TLS_1_0}\\"}" ;;
   "bedrock get-inference-profile")
     echo '{"inferenceProfileArn":"${PROFILE_ARN}","type":"SYSTEM_DEFINED","models":[{"modelArn":"arn:aws:bedrock:eu-west-1::foundation-model/anthropic.fake-v1:0"},{"modelArn":"arn:aws:bedrock:eu-central-1::foundation-model/anthropic.fake-v1:0"}]}' ;;
   "bedrock get-foundation-model-availability")
@@ -103,7 +108,7 @@ describe('deploy-dev.sh --preflight', () => {
     // Residency (D-56) runs through the existing function on the resolved profile ARN.
     expect(stdout).toContain('model residency: every destination region is allowed');
     const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
-    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|cloudformation describe-stack-resources|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors|sns list-topics|sns list-subscriptions-by-topic)$/);
+    for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|cloudformation describe-stack-resources|apigateway get-rest-api|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors|sns list-topics|sns list-subscriptions-by-topic)$/);
   });
 
   it('passes the lifecycle check and the 1-token probe of the profile ARN', async () => {
@@ -286,6 +291,46 @@ describe('deploy-dev.sh --preflight', () => {
       expect(code).toBe(0);
       expect(stdout).toContain('PASS modelArn is an application inference profile; the stack uses it as it is');
       expect(calls).not.toContain('describe-stack-resources');
+    });
+  });
+
+  // D-169: API Gateway refuses the endpoint type and the enhanced TLS policy in 1 update, so an API that
+  // is still EDGE needs 2 deploys. The preflight reads the live API and names the deploy to run.
+  describe('query API endpoint migration (D-169)', () => {
+    const MIGRATE = [...GOOD, '--context', 'queryApiMigration=regional-first'];
+
+    it('passes on a first deploy (no stack): the API is created with the end state', async () => {
+      const { code, stdout, calls } = await preflight(GOOD);
+      expect(code).toBe(0);
+      expect(stdout).toContain('PASS no query API yet: it is created REGIONAL with TLS 1.2 or 1.3 in 1 deploy');
+      expect(calls).not.toContain('apigateway');
+    });
+
+    it('fails on an EDGE API without the flag, with the 2-deploy fix', async () => {
+      const { code, stdout, calls } = await preflight(GOOD, { FAKE_API_TYPE: 'EDGE' });
+      expect(code).toBe(1);
+      expect(calls).toContain('apigateway get-rest-api --rest-api-id abc123defg');
+      expect(stdout).toContain('FAIL query API abc123defg is EDGE: API Gateway refuses the endpoint type and the TLS policy in 1 update (D-169)');
+      expect(stdout).toContain('fix: deploy with --context queryApiMigration=regional-first, then deploy again without it');
+    });
+
+    it('passes on an EDGE API with the flag and names the second deploy', async () => {
+      const { code, stdout } = await preflight(MIGRATE, { FAKE_API_TYPE: 'EDGE' });
+      expect(code).toBe(0);
+      expect(stdout).toContain('PASS query API abc123defg is EDGE: this deploy changes only the endpoint type; deploy again without queryApiMigration');
+    });
+
+    it('fails with the flag once the API has the enhanced policy (the flag would remove it)', async () => {
+      const { code, stdout } = await preflight(MIGRATE, { FAKE_API_TYPE: 'REGIONAL', FAKE_API_POLICY: 'SecurityPolicy_TLS13_1_2_2021_06' });
+      expect(code).toBe(1);
+      expect(stdout).toContain('FAIL query API abc123defg already has SecurityPolicy_TLS13_1_2_2021_06: queryApiMigration=regional-first would remove it');
+      expect(stdout).toContain('fix: deploy without --context queryApiMigration');
+    });
+
+    it('passes on a REGIONAL API without the flag (deploy 2 or later)', async () => {
+      const { code, stdout } = await preflight(GOOD, { FAKE_API_TYPE: 'REGIONAL' });
+      expect(code).toBe(0);
+      expect(stdout).toContain('PASS query API abc123defg is REGIONAL (TLS_1_0): this deploy sets the D-169 end state');
     });
   });
 

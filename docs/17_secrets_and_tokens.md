@@ -132,7 +132,7 @@ Rotating a token = another `put-secret-value` (no redeploy).
 ## 6. What is NOT needed (avoid over-provisioning)
 - **Only 2 stacks.** You deploy only `RagIngestionStack` + `RagRetrievalStack`.
 - **No SSO/Cognito** for the MVP `/query` (public API, no IP allowlist - ADR-0019). Backstage brings its own SSO if you use that leg.
-- **No OpenSearch / reranker credentials** - S3 Vectors is semantic-only (ADR-0017). The optional Rerank step of the Converse experiment (D-100) is a Bedrock call under the query role's IAM grant, not a credential.
+- **No OpenSearch / reranker credentials** - hybrid search runs on the S3 Vectors index under the query role's IAM grant (D-180). The optional Rerank step on the Converse path (D-100) is a Bedrock call under the same role, not a credential.
 
 ## Security posture recap
 - Tokens live only in Secrets Manager; rotate via `put-secret-value`.

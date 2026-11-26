@@ -103,3 +103,9 @@ That review corrects the reason given under "Why".
   that requirement.
 - **Update (2026-11-25, D-151):** "no LangChain/LangGraph" under "What stays true" no longer holds. No framework is
   banned by name; AGENTS.md rule 11 applies its code test to every library.
+
+## Amendment - 2026-11-26 - hybrid search replaces accepted risk 1 (D-180)
+
+- **Accepted risk 1 is closed.** S3 Vectors has had full-text and hybrid search since 16 Nov 2026. The Knowledge Base still has no `HYBRID` search type on S3 Vectors, so the query Lambda calls `QueryVectors` itself, on the Converse path, which is now the default ([D-180](../decision-log.md#d-180)).
+- **The DynamoDB exact tier stays,** but for a different reason: it gives deterministic "Related pages" links with the 1-owner rule (D-98, D-160). It is no longer a compensating control for semantic-only search.
+- **The default path is no longer `RetrieveAndGenerate`.** It stays as the rollback (`generationPath=retrieve-and-generate`). Bedrock sessions on that path stay as they were; the Converse path keeps follow-ups in its own table (D-180).

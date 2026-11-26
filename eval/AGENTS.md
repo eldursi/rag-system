@@ -1,6 +1,6 @@
 # eval/ - answer and refusal regression harness
 
-A regression signal over `../sample-corpus/`, not a release gate: the cases and bars are not calibrated (ADR-0002).
+A regression signal over `../sample-corpus/` and the Confluence sample pages in `../sample-confluence/` (D-179), not a release gate: the cases and bars are not calibrated (ADR-0002).
 Every case goes through the deployed `/query`, so the scores describe what users get (D-83).
 Rules: see the root AGENTS.md.
 
@@ -23,12 +23,16 @@ Rules: see the root AGENTS.md.
 - `general-use-gate.mjs` - validates a general-use evidence record (ADR-0002); it fails closed.
   `validate-general-use-gate.mjs` is its CLI; `general-use-gate.example.json` must stay invalid.
 - `../infra/lambdas/eval-runner` - the opt-in scheduled run (context `evalSchedule`, off by default, D-83).
+- `../scripts/retrieval-ab.ts` - the offline retrieval A/B, semantic against hybrid (D-180). For each golden case with an
+  `expectSource`, it runs both retrievers of the query Lambda and reports recall@1, @5 and @12 per category. It calls
+  `Retrieve`, `InvokeModel` and `QueryVectors` only, not `/query`, so it uses no daily-cap units. It does not judge answers.
 
 ## Entry points
 - `pnpm run eval:live` (needs `RAG_BASE_URL`; `RAG_AUDIT_LOG_GROUP` adds the audit record).
 - `python3 eval/score.py --observations run.json [--judge agentcore]` (or env `EVAL_JUDGE=agentcore`; needs boto3 and
   `bedrock-agentcore:Evaluate`).
 - `pnpm run eval:gate:validate <record.json>`.
+- Retrieval A/B (dev, by hand): `KNOWLEDGE_BASE_ID=... VECTOR_INDEX_ARN=... EMBEDDING_MODEL_ARN=... pnpm exec tsx scripts/retrieval-ab.ts [report.md]`.
 - `python3 eval/draft_golden_set.py` (needs boto3, env `DRAFT_MODEL_ARN`, and `bedrock:InvokeModel` on that profile and its models).
   See "Drafting golden-set candidates" below.
 
@@ -65,7 +69,8 @@ Owner approval:
   Run: `cd eval && python3 -m unittest discover -s tests -t .`
 - `tests/general-use-gate.test.mjs` - the gate fails closed (`pnpm run eval:gate:test`, part of `pnpm run check`).
 - `../tests/live-eval-script.test.ts` - the live runner against a stub API.
-- `../tests/golden-set-corpus.test.ts` - every golden-set case still hits the seeded corpus.
+- `../tests/golden-set-corpus.test.ts` - every golden-set case still hits the seeded corpus (a Confluence case through its sidecar `url`, D-179).
+- `../tests/retrieval-ab.test.ts` - the A/B script's rank and recall summary (D-180).
 
 ## Gotchas
 - A live run spends real model calls and the org-wide daily cap; a 429 is the cap, not a regression.

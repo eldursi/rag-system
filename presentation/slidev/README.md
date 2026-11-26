@@ -147,13 +147,13 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 7 | Every answer links to its pages | min 8 |
 | 8 | 2 paths, no servers | min 9.25 |
 | 9 | No paid call until the cap says yes | min 10.25 |
-| 10 | Now it costs money: 1 Bedrock call answers, 2 checks follow | min 11.75 |
+| 10 | Now it costs money: 1 search, 1 answer, 2 checks | min 11.75 |
 | 11 | No supporting passage, no answer (the 6 policy types, our 2 guardrails; 4 clicks) | min 12.75 |
 | 12 | An example the docs cannot answer (8 clicks) | min 13.5 |
 | 13 | Every employee may read every page we index | min 14.25 |
 | 14 | Copy only what changed | min 15 |
 | 15 | Index, then record the watermark | min 16 |
-| 16-18 | Our own Knowledge Base, our own exporters. We gave up keyword search. A count cap acts at once; budgets come hours late | min 19.75 |
+| 16-18 | Our own Knowledge Base, our own exporters. We gave up keyword search, then S3 Vectors added it. A count cap acts at once; budgets come hours late | min 19.75 |
 | 19 | Ruled out, and why | min 20.25 |
 | 20 | Live: 3 questions to dev | min 21.75 |
 | 21 | The same 3 questions, as screenshots (only if the demo fails) | min 21.75 |
@@ -169,7 +169,8 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 ## The live demo and its screenshots
 
 Slide 20 is the live demo; slide 21 holds the same 3 questions as screenshots, 1 per click (2 clicks).
-The screenshots are real dev answers of 2026-11-26, taken after the citation-link fix D-163, at
+The screenshots are real dev answers of 2026-11-26, taken after the citation-link fix D-163 and before dev
+switched to Converse with hybrid search at 17:55 UTC (D-180), so they show the RetrieveAndGenerate path, at
 1280 x 800 and cropped to the answer card: `public/ui-dev-answer.png`, `ui-dev-related.png`,
 `ui-dev-refusal.png`. `ui-dev-paused.png` (the kill switch, 429 "Service paused") is kept but not
 shown. The "Related pages" link in `ui-dev-related.png` came from temporary exact-lookup test rows;

@@ -235,6 +235,19 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(authorizations).toBe(1);
   });
 
+  // D-180 (Codex C10): 1 daily-cap unit per /query, whatever the retriever did inside. A hybrid
+  // retrieval, and a hybrid retrieval that fell back to vector-only, each take exactly 1 counter call.
+  it('meters a hybrid answer and a hybrid fallback with exactly 1 cost-guard call each', async () => {
+    for (const retrieval of [{ mode: 'hybrid' as const }, { mode: 'hybrid' as const, fallback: true as const }]) {
+      let authorizations = 0;
+      const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+      const generation = new FakeAnswerGeneration({ ...FakeAnswerGeneration.defaultDraft(), retrieval });
+      const res = await ask(new Router(deps({ generation, costGuard })), 'What is IDN-412?');
+      expect(res.status, JSON.stringify(retrieval)).toBe(200);
+      expect(authorizations, JSON.stringify(retrieval)).toBe(1);
+    }
+  });
+
   // A kill-switch block surfaces as cost/kill-switch (not cost/over-cap), so the audit log
   // records the right cause.
   it('maps a kill-switch block to cost/kill-switch', async () => {

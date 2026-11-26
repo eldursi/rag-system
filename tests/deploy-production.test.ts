@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { main, option, readReview, assertReviewed, assertTemplatesMatch, templatesSha256, costTagVerdict, type ReviewArtifact } from '../scripts/deploy-production.js';
+import { main, option, readReview, assertReviewed, assertTemplatesMatch, templatesSha256, costTagVerdict, indexModeVerdict, type ReviewArtifact } from '../scripts/deploy-production.js';
 import { readDeploymentConfig } from '../infra/deployment-config.js';
 
 const CONFIG = 'deployment/production.json';
@@ -177,6 +177,38 @@ describe('deploy gate: review refuses while the project cost tag is inactive (D-
     const source = readFileSync('scripts/deploy-production.ts', 'utf8');
     const review = source.slice(source.indexOf("if (command === 'review')"));
     const check = review.indexOf('assertCostTag(config)');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(review.indexOf("runCdk('diff', config)"));
+  });
+});
+
+// D-180: hybrid search needs an ENHANCED index; a CLASSIC index rejects every full-text query.
+// CloudFormation has no index-mode property, so `deploy:review` reads it with the raw API.
+describe('deploy gate: review refuses a CLASSIC vector index (D-180)', () => {
+  it('passes when the index is ENHANCED', () => {
+    expect(indexModeVerdict('ENHANCED', true).level).toBe('pass');
+  });
+
+  it('refuses a CLASSIC index and names the in-place fix', () => {
+    const verdict = indexModeVerdict('CLASSIC', true);
+    expect(verdict.level).toBe('fail');
+    expect(verdict.message).toMatch(/CLASSIC.*UpdateIndexMode.*DEPLOYER\.md/);
+  });
+
+  it('refuses when the stack exists but the mode cannot be read', () => {
+    expect(indexModeVerdict(undefined, true).level).toBe('fail');
+  });
+
+  it('only warns on a first deploy: the stack creates the index in a new bucket, which defaults to ENHANCED', () => {
+    const verdict = indexModeVerdict(undefined, false);
+    expect(verdict.level).toBe('warn');
+    expect(verdict.message).toMatch(/first deploy/);
+  });
+
+  it('is called in the review branch, before cdk diff', () => {
+    const source = readFileSync('scripts/deploy-production.ts', 'utf8');
+    const review = source.slice(source.indexOf("if (command === 'review')"));
+    const check = review.indexOf('await assertIndexMode(config)');
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(review.indexOf("runCdk('diff', config)"));
   });

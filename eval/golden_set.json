@@ -24,6 +24,11 @@
     { "id": "c11", "category": "factual", "query": "what support tier do we have with Northwind Payments?", "expectSource": "spaces/OPS/pages/99003/Payment+vendor+contacts", "expectAnswerContains": "Enterprise" },
     { "id": "c12", "category": "factual", "query": "when does the end-of-year code freeze start?", "expectSource": "spaces/OPS/pages/99004/Release+calendar+2026", "expectAnswerContains": "14 December 2026" },
     { "id": "c13", "category": "factual", "query": "which service ships release R20?", "expectSource": "spaces/OPS/pages/99004/Release+calendar+2026", "expectAnswerContains": "ledger-service" },
+    { "id": "ce1", "category": "exact-identifier", "query": "what does the /incident declare command do?", "expectSource": "spaces/OPS/pages/99001/SEV+levels+and+paging+matrix", "expectAnswerContains": "SEV1" },
+    { "id": "ce2", "category": "exact-identifier", "query": "what does IDN-388 change?", "expectSource": "spaces/ENG/pages/98004/Auth+token+lifetimes", "expectAnswerContains": "revokes" },
+    { "id": "ce3", "category": "exact-identifier", "query": "which service listens on port 6432?", "expectSource": "spaces/ENG/pages/98001/Payments+platform+ports+and+endpoints", "expectAnswerContains": "payments-db" },
+    { "id": "ce4", "category": "exact-identifier", "query": "what does ./scripts/canary-gate.sh check?", "expectSource": "spaces/ENG/pages/98002/Checkout+API+deployment+commands", "expectAnswerContains": "error" },
+    { "id": "ce5", "category": "exact-identifier", "query": "what does the checkout_write_freeze flag do?", "expectSource": "spaces/OPS/pages/99002/Payments+database+failover+runbook", "expectAnswerContains": "Payments are paused" },
     { "id": "r3", "category": "refusal", "query": "what was the request rate limit of the v1 feature flag service API?", "shouldRefuse": true }
   ]
 }

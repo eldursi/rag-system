@@ -69,15 +69,16 @@ Terms such as Tombstone, Knowledge Base, embedding, reranker and sidecar are def
 3. **Query pipeline.** It decides which evidence a question uses. It owns these steps:
     - freshness admission (only the operator pause blocks, D-75);
     - query classification and the exact-identifier `related` links (D-53);
-    - semantic retrieval, metadata filters and the deprecation rule;
+    - hybrid retrieval (vector plus keyword search on S3 Vectors, D-180), metadata filters and the deprecation rule;
     - the citation check, the grounding check and the Refusal.
 
-    The default path has no reranking stage. The Converse experiment adds an optional one (D-100).
+    A reranking stage is optional on the Converse path (context `rerankerModelArn`, D-100).
 
 4. **Serving and interaction.** It exposes the controlled `/query` API. The frontends are the Backstage widget
     and page with their backend plugin, and a local standalone app (D-90). Each one calls that API. None talks
-    to Bedrock or a vector store. A follow-up question continues a Bedrock session through the header
-    `x-rag-session-id`. In mode `secret-header` the session belongs to 1 signed-in user (D-120, D-122).
+    to Bedrock or a vector store. A follow-up question sends the header `x-rag-session-id`. On the default
+    path the query Lambda keeps the last 3 turns in `ConversationTable` (24 hours, D-180). On the rollback
+    path a Bedrock session holds them. In mode `secret-header` the session belongs to 1 signed-in user (D-120, D-122).
 
 ## 3. The 2 stacks, the clients and the quality controls
 
@@ -87,7 +88,7 @@ A stack is 1 group of AWS resources that deploys together.
 | Part | What it holds | Planes | Why this boundary exists |
 |---|---|---|---|
 | `RagIngestionStack` (owns the evidence) | Exporters, S3 corpus, metadata, exact index, source-freshness controls, Bedrock Knowledge Base and the 2 sync machines | 1 and 2 | Source writes, deletes and indexing must move together. Query traffic must not change them. |
-| `RagRetrievalStack` (owns the judgment) | `/query`, retrieval and grounding, cost controls, audit and feedback | 3 and 4 | Failures and spend controls that users see deploy apart from ingestion. |
+| `RagRetrievalStack` (owns the judgment) | `/query`, retrieval and grounding, cost controls, audit, feedback and the follow-up turns (`ConversationTable`, D-180) | 3 and 4 | Failures and spend controls that users see deploy apart from ingestion. |
 | Clients | Backstage plugin, standalone SPA, or the same-origin diagnostic console | 4 | All clients use the controlled API. None gets direct Bedrock or datastore access. |
 | Quality and operations | Tests, CloudWatch audit and alarms, SNS operations topic, runbooks, and the evaluation through `/query` (D-83; its bars are not set yet, ticket 13). Scoring can use the AgentCore built-in judges, opt-in (`eval/score.py --judge agentcore`, D-155) | All | A cited answer alone does not prove safe operation or useful quality. |
 
@@ -109,8 +110,9 @@ stack.
 **This page describes the code in this repository. It does not claim which resources run in an AWS
 account.** The current branch is verified locally only, and that does not authorise a deployment. For the
 exact status, see [`docs/decision-log.md`](decision-log.md). For the remaining work, see the tickets under
-`.scratch/`. The 2 target stacks run in the dev account. They were last redeployed on 2026-11-25 (first dated
-proof: [live proof](live-proof-2026-11-18.md)). No production account is deployed.
+`.scratch/`. The 2 target stacks run in the dev account (first dated proof: [live proof](live-proof-2026-11-18.md)).
+What dev runs now, and its open faults, is in 1 place: the [system map, "Where it runs"](system/system-map.md#where-it-runs).
+No production account is deployed.
 
 The service accepts a question at `/query`. It returns grounded citations or a refusal.
 
@@ -118,11 +120,11 @@ The service accepts a question at `/query`. It returns grounded citations or a r
 
 | Service | Role in this implementation | Why it is used / deliberate limit |
 |---|---|---|
-| Amazon Bedrock Knowledge Bases + S3 Vectors | Managed chunking (`SEMANTIC`, ADR-0021), embedding (model from context `embeddingModelArn`, default Titan Text Embeddings V2, D-104), vector retrieval and answer generation over the S3 corpus | No vector cluster to operate, and the S3 evidence spine stays. S3 Vectors is semantic-only and has no in-region reranker. Exact lookup and grounding compensate. The Converse experiment (context `generationPath`, off by default) can rerank in eu-central-1 (D-100). |
+| Amazon Bedrock Knowledge Bases + S3 Vectors | Managed chunking (`SEMANTIC`, ADR-0021), embedding (model from context `embeddingModelArn`, default Titan Text Embeddings V2, D-104) and vector storage over the S3 corpus. The query Lambda calls the S3 Vectors index for hybrid search (vector plus BM25 keyword, D-180). | No vector cluster to operate, and the S3 evidence spine stays. The KB has no hybrid search type on S3 Vectors, so our code calls `QueryVectors` itself. There is no in-region reranker. The Converse path can rerank in eu-central-1 with context `rerankerModelArn` (D-100). |
 | Amazon S3 | Private corpus of GitLab Markdown, Confluence rendered HTML (D-126) and typed metadata sidecars | Cheap, durable source-of-truth evidence that can be re-indexed. Public access is blocked and SSL is enforced. |
 | AWS Lambda | Node query and API functions, Python source exporters | Fits bounded request and export tasks without an always-on service. The query Lambda is capped at 25 seconds and keeps time for the audit write. |
 | AWS Step Functions Standard | The 2 sync machines (D-133). ExportAll exports every source (1 branch per source). IngestAll then runs the ingestion job, polls to a final status and commits each source. The exporter Lambda's `commit` and `release` actions hold the lock and the watermark (D-70). | Durable orchestration and polling for up to 24 hours exceed Express limits. It prevents overlapping source writers. It does not make an incomplete export fresh. |
-| Amazon DynamoDB | Exact identifiers, source watermark, pause and lock control, daily cost guard, and feedback | Pay-per-request state with conditional and transactional writes. These protect exact lookups, the withdrawal pause, overlap exclusion and spend admission. The cost guard uses no transaction (D-138); the sync lock commit does. Exact reads are strongly consistent. Every question uses the daily cap (D-53). |
+| Amazon DynamoDB | Exact identifiers, source watermark, pause and lock control, daily cost guard, feedback, and the follow-up turns of the Converse path (`ConversationTable`, TTL 24 h, D-180) | Pay-per-request state with conditional and transactional writes. These protect exact lookups, the withdrawal pause, overlap exclusion and spend admission. The cost guard uses no transaction (D-138); the sync lock commit does. Exact reads are strongly consistent. Every question uses the daily cap (D-53). |
 | API Gateway REST | `POST /query`, `POST /feedback`, and the same-origin `GET /` diagnostic UI (dev only) | 1 controlled browser boundary. Context `apiProtection` is `none` (default, ADR-0019) or `secret-header` (ADR-0020). Cross-origin browser access is off unless exact trusted origins are set. This is not SSO. |
 | CloudWatch Logs and metrics + SNS | 1-month audit and operational retention, and operations notices | Makes request outcomes and failures visible. The freshness heartbeat is sent only after the durable watermark write. |
 | AWS Budgets + dedicated SNS + breaker Lambda | Project-tagged monthly cost backstop that latches the DynamoDB kill switch. A daily budget and an anomaly monitor only alert (D-84). | A second, independent spend limit. The topic policy and the breaker check the source. The kill switch needs an explicit reset. |
@@ -131,7 +133,7 @@ The service accepts a question at `/query`. It returns grounded citations or a r
 | Amazon Bedrock AgentCore Evaluations | Offline, opt-in judge: `eval/score.py --judge agentcore` runs 4 built-in judges on a run's output (D-154, D-155) | A managed judge, with no code to keep. It deploys no infrastructure. |
 | AWS KMS + Bedrock invocation logging | Opt-in (context `invocationLogging=on`, D-153): Bedrock logs each model call to `/rag/bedrock-invocations`, encrypted with its own KMS key | The records hold prompts and answers, so they get a KMS key, 30-day retention and masking. Off by default. |
 | CloudFront | Serves this docs site from a private S3 bucket, only in `RagDocsStack` (`--context docsStack=true`, D-51) | No public bucket. Not part of the query path. |
-| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the `RetrieveAndGenerate` call. It blocks prompt attacks and harmful questions. It masks 6 types of personal data in answers, not names, emails, phones or usernames (D-99, D-118, D-125; deployed to dev 2026-11-25). | 1 grounding check gives the same refusal gate on every answer path. Its threshold still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
+| Bedrock Guardrails | 2 guardrails. The grounding guardrail checks each answer after generation (`ApplyGuardrail`). The input-output guardrail runs inside the generation call: `Converse` by default, `RetrieveAndGenerate` on the rollback (D-180). It blocks prompt attacks and harmful questions. It masks 6 types of personal data in answers, not names, emails, phones or usernames (D-99, D-118, D-125; deployed to dev 2026-11-25). | 1 grounding check gives the same refusal gate on every answer path. Its threshold still needs real evaluation data. Context `guardrailTier` picks `classic` (default) or `standard`. |
 
 ## 6. Current runtime contract
 
@@ -169,9 +171,10 @@ Open verification items:
 
 ## 8. One-paragraph rationale
 
-OpenSearch is excluded on cost, so affordable **hybrid search** is not available. S3 Vectors gives managed
-vector storage, similarity search, metadata filters and Bedrock Knowledge Bases integration. Its
-semantic-only retrieval (no reranker in eu-west-1) is an accepted handicap (ADR-0017 risk). The durable
+OpenSearch is excluded on cost. S3 Vectors gives managed
+vector storage, similarity search, metadata filters and Bedrock Knowledge Bases integration. Since
+16 Nov 2026 it also has full-text and hybrid search, which the query Lambda calls itself (D-180, ADR-0017
+amendment). No reranker in eu-west-1 stays an accepted handicap (ADR-0017 risk). The durable
 architecture is these 5 parts: the S3 evidence spine, the metadata contract, the query pipeline, the
 evaluation harness and CDK stack ownership.
 
@@ -196,7 +199,9 @@ comments, tests or ADRs.
 - **Native provisioning shapes exist end to end.** CloudFormation `AWS::Bedrock::KnowledgeBase` accepts
   `Type: S3_VECTORS` + `S3VectorsConfiguration`. The `AWS::S3Vectors` L1s ship in aws-cdk-lib ≥ 2.260.0
   (installed in this repo).
-- **A Bedrock KB on S3 Vectors is semantic-only.** Hybrid search is documented for OpenSearch Serverless only.
+- **A Bedrock KB on S3 Vectors has no `HYBRID` search type.** The S3 Vectors index itself has full-text and
+  hybrid search (`QueryVectors` with `queryTexts`) since 16 Nov 2026. The query Lambda calls it directly
+  (checked 2026-11-26, D-180).
 - **Through Bedrock Knowledge Bases, custom metadata is capped at 1 KB and 35 keys per vector.** The looser
   raw-service limits (2 KB filterable, 40 KB total, 50 keys) do not apply here (D-25). There are no
   `startsWith` or `stringContains` filters, and embeddings are float32 only.
@@ -229,15 +234,15 @@ Never write a custom resource for it.
 |---|---|
 | CDK shape | 2 stacks: `RagIngestionStack` and `RagRetrievalStack` (ADR-0016). |
 | Chunking, embedding, vector store | Bedrock KB on S3 Vectors (ADR-0017), `SEMANTIC` chunking (ADR-0021). |
-| Hybrid search and reranking | S3 Vectors is semantic-only. Exact Match, metadata filters and evaluation compensate. |
-| Answer generation | Behind `AnswerGenerationPort` (D-68). `S3VectorsRetrieval` is the default. `ConverseGeneration` is an experiment (D-100). |
+| Hybrid search and reranking | Hybrid search on S3 Vectors through `QueryVectors`, the default (`retrievalMode`, D-180). Rerank is optional, in eu-central-1 (D-100). |
+| Answer generation | Behind `AnswerGenerationPort` (D-68). `ConverseGeneration` is the default (D-180). `S3VectorsRetrieval` is the rollback (D-100). |
 | Confluence ingestion | Custom Confluence-to-S3 export of rendered page HTML for every space (D-50, D-126). |
 | GitLab ingestion | Custom export to S3 through the shared Python engine. Step Functions owns the downstream sync (D-133). |
 | Exact-identifier lookup | DynamoDB exact index, because vector retrieval is weak on exact IDs, flags, routes and error codes. Hits become `related` links (D-53). |
 | Jira | No Jira source ([D-47](decision-log.md#d-47)). |
 | Cost cap | Org-wide cap, kill switch, and a check against the measured bill. Every question counts against the cap (D-53). |
 | Evaluation harness | Every case runs through `/query` (D-83). Scoring can use the AgentCore built-in judges, opt-in (`eval/score.py --judge agentcore`, D-155). It gates the **org-wide rollout** once the owner sets the golden set and bars (ticket 13). |
-| Grounding check | 1 `AnswerPolicy` on every path. No in-call grounding guardrail ([D-49](decision-log.md#d-49)). The in-call input-output guardrail does no grounding (D-99). |
+| Grounding check | 1 `AnswerPolicy` on every path. No in-call grounding guardrail ([D-49](decision-log.md#d-49)). The in-call input-output guardrail does no grounding (D-99, D-180). |
 | Document-level access control | None. All indexed docs are employee-readable (ADR-0010). Keep restricted content out of the index until per-user identity and document-level filters are designed and proven. |
 
 ## 12. The decoupling design (so you can change things around)
@@ -245,10 +250,11 @@ Never write a custom resource for it.
 Answer generation goes through `AnswerGenerationPort` (D-68). **Ports** define contracts. **Adapters** hold the
 AWS specifics. 2 adapters can deploy:
 
-- `S3VectorsRetrieval`, the default, calls `RetrieveAndGenerate`.
-- `ConverseGeneration`, off by default, is in `src/adapters/bedrock/converse-generation.ts` (D-100).
+- `ConverseGeneration`, the default, is in `src/adapters/bedrock/converse-generation.ts` (D-100, D-180).
+  It retrieves with hybrid search (`src/adapters/s3vectors/hybrid-retrieval.ts`) or the KB `Retrieve`.
+- `S3VectorsRetrieval`, the rollback, calls `RetrieveAndGenerate`.
 
-`GENERATION_PATH` (context `generationPath`) picks 1 of the 2. So `AnswerGenerationPort` stays a real seam.
+`GENERATION_PATH` (context `generationPath`) picks 1 of the 2. Unset means `converse`. So `AnswerGenerationPort` stays a real seam.
 
 **Terms used in these docs and the architecture reviews:**
 
@@ -263,15 +269,15 @@ AWS specifics. 2 adapters can deploy:
   implementation.
 - **Seam:** a point where you can swap 1 implementation for another without changing callers. A port is a
   seam. A seam is **real** when it has 2 genuine production adapters. `AnswerGenerationPort` **is a real seam**
-  between `S3VectorsRetrieval` and `ConverseGeneration` (D-100). A fake never counts as a production adapter.
+  between `ConverseGeneration` and `S3VectorsRetrieval` (D-100, D-180). A fake never counts as a production adapter.
 - **Leverage:** how many call sites 1 interface change reaches. **Locality:** related logic, and so its bugs,
   stays in 1 module instead of many.
 
 **Ports (stable, no AWS types in core):**
 
 - `AnswerGenerationPort.generate(query) -> Result<Draft, RetrievalError>` (D-68). A `Draft` holds the generated
-  text, the Evidence and the retrieval trace. There is 1 adapter per generation path (`S3VectorsRetrieval`,
-  `ConverseGeneration`). `Query` carries filters, freshness and deprecation requirements, and an optional
+  text, the Evidence and the retrieval trace. There is 1 adapter per generation path (`ConverseGeneration`,
+  `S3VectorsRetrieval`). `Query` carries filters, freshness and deprecation requirements, and an optional
   `userId`. The MVP does not use `userId`: ADR-0010 excludes restricted content, and ADR-0019 has no per-user
   authentication.
 - `ExactLookupPort.lookup(identifiers) -> Result<ExactMatch[], LookupError>`: DynamoDB adapter.
@@ -284,8 +290,9 @@ AWS specifics. 2 adapters can deploy:
   writes the source IP, timestamp, query text, routed Tier, outcome and status, and error kind to CloudWatch.
   The MVP needs it because it has no SSO or per-user audit.
 - Grounding and the graceful Refusal live in the **`AnswerPolicy` module** (`src/modules/answering`). It
-  applies the guardrail on every path (section 15). It is *not* a generation-backend port. Generation is
-  managed (ADR-0012).
+  applies the guardrail on every path (section 15). It is *not* a generation-backend port (ADR-0012).
+- `ConversationStorePort.recent(sessionId)` and `save(sessionId, turns)`: the follow-up turns of the
+  Converse path. It has a DynamoDB adapter and a fake. A fault fails soft (D-180).
 - Ingestion is not a TypeScript port. Python owns ingestion end to end. Its seam is the `SourceAdapter` and
   `ObjectStore` Protocols in `ingestion/common/engine.py` (D-50).
 
@@ -303,8 +310,9 @@ AWS specifics. 2 adapters can deploy:
 src/
   core/        result/ entities/ errors/ (+ assertNever)
   modules/     router/ answering/ serving/ ports/
-  adapters/    bedrock/ (S3VectorsRetrieval, ConverseGeneration, guardrails, answerability)
-               dynamo/ (exact, cost, freshness, feedback) cloudwatch/ serving/ secrets/
+  adapters/    bedrock/ (ConverseGeneration, S3VectorsRetrieval, guardrails, answerability)
+               s3vectors/ (hybridRetriever, D-180)
+               dynamo/ (exact, cost, freshness, feedback, conversation) cloudwatch/ serving/ secrets/
                fake/ + aws-send-client.ts (the shared `send(command)` shape)
                + aws-client-config.ts (Region, retry budget) + request-deadline.ts
   compose.ts   # composition root (fake + production wiring)
@@ -351,15 +359,16 @@ for `related` links. They do not choose a lane.
 
 ## 15. Accuracy stack
 
-1. **Semantic (vector) retrieval.** The chosen S3 Vectors engine has **no hybrid or keyword search and no
-   reranker on its default path**. Amazon and Cohere Rerank are absent in eu-west-1. Both are **accepted
-   handicaps** in ADR-0015 and ADR-0017 (accepted risks 1-2). The Converse experiment (off by default, D-100)
-   can rerank in eu-central-1. Ticket 21 decides whether it stays. The in-region levers are a larger top-k and
+1. **Hybrid retrieval.** The default path fuses a vector query and a BM25 keyword query on the S3 Vectors
+   index with RRF (D-180). This closed ADR-0017 accepted risk 1 (amendment of 2026-11-26). In the dev A/B
+   over 25 golden cases, exact-identifier recall@1 went from 4 to 5. Amazon and Cohere Rerank are absent in
+   eu-west-1, an **accepted handicap** (ADR-0017 accepted risk 2). The Converse path can rerank in
+   eu-central-1 with `rerankerModelArn` (D-100). Ticket 21 decides whether it stays. The in-region levers are a larger top-k and
    prompt-side ordering. Exact lookup (item 2) adds `related` links. It adds no evidence to the answer (D-53).
 2. **Exact lookup.** Fixed coverage of identifiers, returned as `related` links (D-53).
 3. **Guardrails contextual grounding.** On every path, the Answer policy applies grounding **after retrieval**
-   (`ApplyGuardrail`), once per answer (D-49). The in-call input-output guardrail on `RetrieveAndGenerate` does
-   no grounding (D-99). Contextual grounding needs **all 3** inputs: `grounding_source` (evidence), **`query`**
+   (`ApplyGuardrail`), once per answer (D-49). The in-call input-output guardrail on `Converse` and on
+   `RetrieveAndGenerate` does no grounding (D-99, D-180). Contextual grounding needs **all 3** inputs: `grounding_source` (evidence), **`query`**
    and `guard_content` (answer).
 4. **1 Answer policy on every path (the real grounding mechanism).** Every answer runs through 1
    `AnswerPolicy` module (the 1 lane, D-53). It calls `ApplyGuardrail` with the query, the evidence and the

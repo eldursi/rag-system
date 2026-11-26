@@ -64,13 +64,14 @@ Read the page before the talk; quote its numbers, not these.
 7. **Why S3 Vectors, and not a Managed KB, OpenSearch or pgvector?**
    The owner wants the vector store to be our own S3 vector bucket. A Managed Knowledge Base keeps its
    own store, "managed completely by Bedrock", so it cannot meet that (D-149). Owning the store gives
-   control: a visible index, semantic chunking, Titan embeddings that run in eu-west-1, and
-   `RetrieveAndGenerate` with sessions, which a Managed KB does not support. Cost is a minor reason at
+   control: a visible index, semantic chunking, Titan embeddings that run in eu-west-1, and since
+   2026-11-26 hybrid search through our own `QueryVectors` call (D-180). Cost is a minor reason at
    25 users: a Managed KB would add a few USD a month. We started in June on a Managed KB; it also has
    no GitLab connector. Against the other stores, S3 Vectors has no cluster and costs cents a month at
    this size, while OpenSearch Serverless bills by the hour even when idle and Aurora pgvector adds a
-   cost floor and a database to run. The price we accept is semantic-only search and our own
-   exporters; the index mode is ENHANCED, verified live.
+   cost floor and a database to run. Until 2026-11-26 the price was semantic-only search; S3 Vectors
+   added hybrid search on 16 Nov, and it is our default since 26 Nov (D-180, Q13). The price now is our
+   own exporters and our own search call; the index mode is ENHANCED, verified live.
    Backing: deck slides 16 and 17; ADR-0015, ADR-0017 (amendments of 2026-11-25), D-52, D-149;
    `docs/research/why-not-native-aws-2026-11-25.md`.
 
@@ -91,11 +92,13 @@ Read the page before the talk; quote its numbers, not these.
 10. **What is not proven yet?**
     A full sync against a real company GitLab project and Confluence space (the dev GitLab token
     gets HTTP 401, and no Confluence space is set; so the exact-lookup table has 0 rows and the index
-    watermark is still 2026-11-18, `stale: true`; live, 2026-11-26). Dev does hold the 11 sample pages,
-    indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed),
+    watermark is still 2026-11-18, `stale: true`; live, 2026-11-26). Dev does hold 21 sample pages:
+    11 GitLab pages, indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed),
+    and 10 hand-written Confluence pages loaded by hand (D-179: 10 indexed, 0 failed; Bedrock keeps tables
+    and loses the indentation of code),
     and an upload test indexed, found (score 0.835) and deleted a new page (live, 2026-11-26). Also not proven: the GitLab CI pipeline's first run and the secret-header mode in a deployed account.
     The 48-hour stale warning was seen live: `index.stale:true` on the answers and the stale-index banner in the UI (2026-11-26). Follow-up questions are built and tested but not run on a deployed
-    account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
+    account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work on the old Bedrock session. Since D-180 the turns live in our own DynamoDB table for 24 hours; a live follow-up on it is not recorded `[VERIFY]`. Answer quality is judged only on sample pages (D-180), not on approved company answers.
     Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
     (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
     Backing: `docs/archive/verification-2026-11-18.md` "Not proven and why"; `docs/live-proof-2026-11-26.md`; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
@@ -104,9 +107,9 @@ Read the page before the talk; quote its numbers, not these.
     Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), an owner decision on the secret-header mode for production (built, D-95 and ADR-0020; per-user
     access would need a new design), the first real sync of company GitLab and Confluence, and the
     first month of real cost under the active cost tag (dev since 2026-11-25; the company account is still to do). Later: images and architecture diagrams (a research
-    spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
+    spike first, ticket 62), attachments (capture deleted, D-71), Lucid diagrams (not researched yet), Jira and other sources (Jira was
     removed by D-47 and returns only with per-user access), team opt-in by `catalog-info.yaml`
-    (design 57 v3, a proposal) and the Converse A/B (ticket 21). The MCP server is decided: AgentCore Gateway with an API Gateway stage target on `POST /query`, first clients Cursor and Kiro; not built, not MVP (D-162, 2026-11-26).
+    (design 57 v3, a proposal). The Converse path is decided: it is the default since 2026-11-26 (D-180). The MCP server is decided: AgentCore Gateway with an API Gateway stage target on `POST /query`, first clients Cursor and Kiro; not built, not MVP (D-162, 2026-11-26).
     Backing: deck slides 23 and 24 ("8 gaps", "3 areas to explore next"); tickets 57, 62, 63, 21; D-47, D-95, D-162.
 
 12. **How does my team get its docs in?**
@@ -117,14 +120,19 @@ Read the page before the talk; quote its numbers, not these.
     Next phase: one annotation line in the repo's `catalog-info.yaml`.
     Backing: ADR-0010, `DEPLOYER.md` section 3, design 57 v3.
 
-13. **Why no hybrid search?**
-    Hybrid search runs a keyword search and a vector search together. Through a Bedrock Knowledge
-    Base, the API reference names OpenSearch Serverless for `HYBRID` search and gives other stores
-    `SEMANTIC` only (read 2026-11-25); OpenSearch Serverless bills compute all the time. S3 Vectors
-    itself added hybrid search in November 2026, but the Knowledge Base does not offer it on S3 Vectors
-    `[VERIFY]`. A Managed Knowledge Base has hybrid search, but it cannot use our own store (D-149). The exact index in DynamoDB only adds optional related links; it does not change retrieval or the answer.
-    Identifier retrieval quality is an evaluation risk, and we revisit if the golden set shows identifier questions failing.
-    Backing: `docs/research/rag-best-practices-check-2026-11-18.md` (practice 12, deviation 1).
+13. **Do you have hybrid search?**
+    Yes, since 2026-11-26. Hybrid search runs a keyword search and a vector search together. Until then
+    we had vector search only: in July S3 Vectors searched by meaning only, and the stores with hybrid
+    search cost more or needed a cluster. On 16 Nov 2026 S3 Vectors added full-text (BM25) and hybrid
+    search, fused with RRF. A Bedrock Knowledge Base still offers no `HYBRID` search on an S3 Vectors
+    store, so our query Lambda embeds the question with Titan V2 and calls `QueryVectors` itself, then
+    1 Converse call writes the answer. `RetrieveAndGenerate` is the rollback. The evidence (dev,
+    2026-11-26): on 8 exact-code questions the right page came first in 5, not 4; IDN-388 moved from rank
+    10 to 2; recall@12 was equal. The AgentCore judges, 2 runs each: relevance equal, correctness slightly
+    up, faithfulness 1.0 against 0.983, from 1 case that semantic search refuses every time. The owner's
+    rule was "hybrid unless the judges rank it lower". The exact index in DynamoDB still adds related
+    links; it does not change the search or the answer.
+    Backing: D-180; ADR-0017 amendment of 2026-11-26 (accepted risk 1 closed); `.claude/reports/retrieval-ab-2026-11-26.md`; deck slide 17.
 
 14. **Is this agentic RAG?**
     No: it is retrieval with a grounding check, 1 search and 1 answer per question, and every answer
@@ -168,11 +176,12 @@ Read the page before the talk; quote its numbers, not these.
     (owner decision, 2026-11-19).
 
 17. **What is the system prompt?**
-    We send our own prompt. It is 1 file in the query Lambda package, and dev and production use the
-    same file (D-129). Dev has run it since the deploys of 2026-11-25; before that the live system used
-    Bedrock's built-in knowledge-base prompt. The template must contain `$search_results$` and
+    We send our own prompt. On the default Converse path (D-180) it is `SYSTEM_PROMPT` in
+    `src/adapters/bedrock/converse-generation.ts`: use only the numbered passages and cite them as [1], [2];
+    our parser refuses a draft with an unknown citation or none. The `RetrieveAndGenerate` rollback uses
+    1 prompt file in the query Lambda package (D-129); that template must contain `$search_results$` and
     `$output_format_instructions$`, or Bedrock returns no citations.
-    Backing: backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5"; `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100, D-129.
+    Backing: backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5"; `src/adapters/bedrock/converse-generation.ts`; `src/adapters/bedrock/s3-vectors-retrieval.ts`; D-58, D-100, D-129, D-180.
 
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence so no token
@@ -180,13 +189,14 @@ Read the page before the talk; quote its numbers, not these.
     Backing: deck slide 23; `DEPLOYER.md`.
 
 19. **Does it remember the conversation? Can I ask a follow-up?**
-    Yes. A follow-up continues a Bedrock session: Bedrock creates the session id on the first answer,
-    the browser sends it back in the header `x-rag-session-id`, and Bedrock reads the earlier turns in
-    the same call. "New conversation" forgets the thread. Limits: the thread lives in memory in one
-    browser tab, so a reload ends it; how long Bedrock keeps a session is not measured (deploy 11 did not test it; AWS re:Post says 24 hours); a short follow-up may be refused more often, because the
-    grounding check sees it as typed. It costs 1 question of the daily cap per turn, plus the extra
-    tokens of the rewrite.
-    Backing: deck slide 7; D-120; `docs/research/bedrock-rag-sessions-2026-11-18.md`.
+    Yes. Since D-180 the turns live in our own DynamoDB table, `ConversationTable`: the last 3 turns of a
+    session, deleted by TTL 24 hours after the last turn. The browser sends the session id back in the
+    header `x-rag-session-id`. A follow-up is first rewritten into a standalone question for the search;
+    the guardrail and the answer get the original text. "New conversation" forgets the thread. Limits:
+    the thread lives in memory in one browser tab, so a reload ends it; the grounding check sees the
+    follow-up as typed, so a short follow-up may be refused more often. It costs 1 question of the daily
+    cap per turn, plus 1 small rewrite call. In mode `none` whoever holds a session id can continue it (D-122).
+    Backing: deck slide 7; D-120, D-180; `src/adapters/dynamo/dynamo-conversation-store.ts`.
 
 20. **Are our Backstage TechDocs in the index?**
     Only through GitLab. Backstage itself is not a source: it is where you ask, through the chat widget
@@ -198,7 +208,7 @@ Read the page before the talk; quote its numbers, not these.
     `/-/blob/` citation URL); `.scratch/architecture-review-2026-11/backstage-host-brief.md`; ADR-0010.
 
 21. **Why not use the native AWS services, such as AgentCore?**
-    Most of the path is native already: a Bedrock Knowledge Base, `RetrieveAndGenerate` with its sessions,
+    Most of the path is native already: a Bedrock Knowledge Base for indexing, S3 Vectors hybrid search, Converse,
     Guardrails for PII masking and the grounding check, AWS Budgets and the API Gateway throttle. Our own
     code is the freshness gate, the daily cap, the exact lookup, the audit record, the exporters and the
     Backstage per-user limits. A review on 2026-11-25, at 25 daily users, checked each native option.
@@ -206,7 +216,7 @@ Read the page before the talk; quote its numbers, not these.
     cost per question, and the Gateway Knowledge Base tool accepts only a Managed Knowledge Base. AgentCore Gateway
     can front our REST API. Its per-user limits need a per-user token and fail open, so they cannot hold
     "1 question in flight per user". Memory and Identity solve problems we do not have. A Managed
-    Knowledge Base would add hybrid search and a reranker, but it keeps its own store, and the owner
+    Knowledge Base would add a reranker (S3 Vectors now has hybrid search itself, D-180), but it keeps its own store, and the owner
     requires our own S3 vector bucket (D-149). We do adopt AgentCore Evaluations to judge answer
     quality (ticket 73); today it is the only AgentCore part we use, offline on a laptop (D-154, D-155).
     AgentCore Gateway turns APIs into MCP tools for agents, with per-user identity, rate limits and traces.
@@ -220,8 +230,8 @@ Read the page before the talk; quote its numbers, not these.
     Backing: `docs/research/why-not-native-aws-2026-11-25.md`; `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-148; D-149; D-142; D-151; D-152; D-162; ADR-0017 (amendments of 2026-11-25).
 
 22. **Why not Strands Agents or LangChain?**
-    Both are frameworks for agents that choose tools in a loop. Our answer path is fixed code: 1 Bedrock
-    call, then 1 grounding check. For a fixed order of steps, the Strands docs describe a "workflow" as
+    Both are frameworks for agents that choose tools in a loop. Our answer path is fixed code: 1 search,
+    1 Bedrock call, then 1 grounding check. For a fixed order of steps, the Strands docs describe a "workflow" as
     plain code that calls agents in order, so Strands would wrap our 1 call and remove no code. LangChain
     would add 3 packages around that call and still leave the cap, the grounding check and the audit to
     us, so it fails our rule "use a library when it removes more code than it adds" (AGENTS.md rule 11). If the golden set shows that multi-part questions fail, a loop

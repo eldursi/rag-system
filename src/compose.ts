@@ -15,11 +15,14 @@ import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js'
 import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
 import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
+import { hybridRetriever } from './adapters/s3vectors/hybrid-retrieval.js';
+import { makeS3VectorsClient } from './adapters/s3vectors/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
 import { DynamoFreshnessGate } from './adapters/dynamo/dynamo-freshness-gate.js';
 import { makeDynamoDocumentClient, makeDynamoReadClient } from './adapters/dynamo/client.js';
 import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
+import { DynamoConversationStore } from './adapters/dynamo/dynamo-conversation-store.js';
 import type { FeedbackPort } from './modules/ports/feedback-port.js';
 import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
 import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
@@ -156,14 +159,27 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   }
 
   // Answer generation (AnswerGenerationPort, D-68) on the one engine, the classic KB on S3 Vectors
-  // (ADR-0017; the managed-KB engine was removed, D-127). GENERATION_PATH (ticket 16, D-100) is an
-  // experiment switch: unset = RetrieveAndGenerate, the default and the
-  // rollback; `converse` = Retrieve, optional Rerank (RERANKER_MODEL_ARN set), Converse.
+  // (ADR-0017; the managed-KB engine was removed, D-127). GENERATION_PATH (ticket 16, D-100, D-180):
+  // `converse` (the default since D-180) = retrieve (hybrid by default), optional Rerank
+  // (RERANKER_MODEL_ARN set), Converse; `retrieve-and-generate` = RetrieveAndGenerate, the rollback.
   const generationPath = required('GENERATION_PATH');
   if (generationPath !== 'retrieve-and-generate' && generationPath !== 'converse') {
     throw new Error(`GENERATION_PATH must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(generationPath)})`);
   }
+  // D-180: the retriever on the Converse path. `hybrid` (unset on Converse, the default) = S3 Vectors
+  // QueryVectors on the index, with the query embedded by the KB's own model; `semantic` = the KB
+  // Retrieve inside ConverseGeneration. Unset on RetrieveAndGenerate means no retriever (the rollback
+  // needs no second variable). An unknown mode, or an explicit hybrid on RetrieveAndGenerate, fails here.
+  const retrievalMode = config.optional('RETRIEVAL_MODE') ?? (generationPath === 'converse' ? 'hybrid' : 'semantic');
+  if (retrievalMode !== 'semantic' && retrievalMode !== 'hybrid') {
+    throw new Error(`RETRIEVAL_MODE must be 'semantic' or 'hybrid' (got ${JSON.stringify(retrievalMode)})`);
+  }
+  if (retrievalMode === 'hybrid' && generationPath !== 'converse') {
+    throw new Error("RETRIEVAL_MODE 'hybrid' needs GENERATION_PATH 'converse'");
+  }
   const rerankerModelArn = config.optional('RERANKER_MODEL_ARN');
+  const numberOfResults = optionalPositiveInt('NUMBER_OF_RESULTS');
+  const suppressDeprecated = config.optional('SUPPRESS_DEPRECATED') !== 'false';
   const generation =
     generationPath === 'converse'
       ? new ConverseGeneration(
@@ -172,10 +188,26 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
           {
             knowledgeBaseId,
             modelArn,
-            numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
-            suppressDeprecated: config.optional('SUPPRESS_DEPRECATED') !== 'false',
+            numberOfResults,
+            suppressDeprecated,
             generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
             generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
+            ...(retrievalMode === 'hybrid'
+              ? {
+                  retriever: hybridRetriever(deadlineAwareClient(makeBedrockRuntimeClient()), deadlineAwareClient(makeS3VectorsClient()), {
+                    indexArn: required('VECTOR_INDEX_ARN'),
+                    embeddingModelArn: required('EMBEDDING_MODEL_ARN'),
+                    numberOfResults,
+                    suppressDeprecated,
+                  }),
+                }
+              : {}),
+            // D-180: follow-up conversations, 24 h per turn; the standalone-question rewrite may run on the
+            // cheaper answerability model, else on MODEL_ARN.
+            conversations: new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') }),
+            rewriteModelArn: config.optional('ANSWERABILITY_MODEL_ARN'),
+            // D-180 (C3): the same non-grounding input-output guardrail as RetrieveAndGenerate (D-99).
+            inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
           },
           rerankerModelArn ? { client: deadlineAwareClient(makeBedrockRerankClient()), modelArn: rerankerModelArn } : undefined,
         )

@@ -22,7 +22,8 @@ Need a page that is not in a path? Use the [documentation map](documentation-map
 ## What the system does
 
 - **Answers:** a grounded answer with citations back to the source document, or a graceful refusal when the corpus cannot support an answer.
-- **Follow-ups:** a follow-up in the same chat keeps the earlier turns in mind (D-120).
+- **Follow-ups:** a follow-up in the same chat keeps the earlier turns in mind (D-120, D-180).
+- **Search:** hybrid search finds a passage by its words and by its meaning (D-180).
 - **Route:** Backstage is the intended route: a chat widget plus a backend plugin that checks sign-in and forwards to the API.
 - **Protection modes:** the API is public by default (`apiProtection: none`, ADR-0019). The optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020).
 - **Cost and sync:** 1 org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
@@ -105,6 +106,7 @@ The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in 
 | A delivered test alarm | ⏳ Not yet proven. The email subscription was confirmed. | 2026-11-18 |
 | Tagged spend in Cost Explorer | ⏳ Not yet proven. The `project` cost tag is active. | 2026-11-25 |
 | Changes since 2026-11-18 (follow-up questions, names no longer masked, bundled allowlists, ExportAll and IngestAll, per-user limits) | ⏳ Not yet proven live: [owner checklist](owner-checklist.md) section 8. | - |
+| Converse with hybrid search, the default path (D-180) | ✅ Measured in dev with `/query` on 2026-11-26. The dev state after the deploy on the new default: [Where it runs](system/system-map.md#where-it-runs). | 2026-11-26 |
 
 ## Status model
 
@@ -121,7 +123,7 @@ Use this status model while reading the rest of the docs:
 
 ## The one hinge decision
 
-The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): semantic-only retrieval, no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The Converse experiment can call a reranker in eu-central-1 (D-100); ticket 21 decides whether it stays.
+The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. Semantic-only retrieval is closed: the default path is Converse with hybrid (keyword plus vector) search on the S3 Vectors index ([D-180](decision-log.md#d-180), ADR-0017 amendment 2026-11-26). The Converse path can call a reranker in eu-central-1 when one is set (D-100).
 
 ## Still to prove in the target account
 

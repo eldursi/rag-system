@@ -9,14 +9,20 @@ Rules: see the root AGENTS.md.
 - `modules/router/` - the Query pipeline: `Router.run` returns one `QueryOutcome` (D-69).
 - `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5, D-49).
 - `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
-- `adapters/` - AWS code: `bedrock/`, `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
+- `adapters/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever, D-180), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
   `fake/` holds test doubles; a fake is not a production adapter (ADR-0012).
 - `adapters/secrets/extension-secret.ts` - reads the `secret-header` value once per cold start through the
   Parameters and Secrets Lambda Extension; a failed read is not kept (ADR-0020, D-95).
 - `adapters/aws-client-config.ts` - the one region and the retry budgets: 1 attempt for writes and model calls, 3 for
   the DynamoDB read client (`makeDynamoReadClient`: kill switch, freshness; D-86, D-138).
   `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1 (D-100).
-- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the Converse experiment: Retrieve, optional Rerank, Converse (D-100).
+- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the default path since D-180: retrieve, optional Rerank, Converse with the
+  input-output guardrail, and follow-ups from the conversation store (D-100, D-180).
+- `adapters/s3vectors/hybrid-retrieval.ts` - `hybridRetriever`, the default retriever (`RETRIEVAL_MODE=hybrid`, D-180): 1 embedding with
+  the KB's model, then 1 S3 Vectors `QueryVectors` with a vector and a keyword (BM25) part. While the full-text field builds, it
+  runs vector-only and the audit record says `hybridFallback`. `RETRIEVAL_MODE=semantic` uses the KB `Retrieve` (`semanticRetriever`).
+- `adapters/dynamo/dynamo-conversation-store.ts` - `DynamoConversationStore`, the `ConversationStorePort` adapter: 1 item per
+  session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and `PutItem` only (D-180).
 - `compose.ts` - the composition root of the query Lambda (rule 3 names 2 roots; the other is `adapters/notify/feedback-notify-entry.ts`). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
   A new variable goes in that file first.
@@ -29,8 +35,10 @@ Rules: see the root AGENTS.md.
 
 ## Seams
 - `AnswerGenerationPort` is the only real seam. One engine, the classic KB on S3 Vectors (ADR-0017, D-127).
-  `GENERATION_PATH` selects `S3VectorsRetrieval` (RetrieveAndGenerate, the default) or `ConverseGeneration` (D-100).
+  `GENERATION_PATH` selects `ConverseGeneration` (the default since D-180) or `S3VectorsRetrieval` (RetrieveAndGenerate, the rollback, D-100).
+  On the Converse path, `RETRIEVAL_MODE` selects the retriever: `hybrid` (the default) or `semantic` (D-180).
 - Both S3 Vectors adapters share `adapters/bedrock/knowledge-base-retrieval.ts`: search settings and the one result-to-Passage mapping (D-68).
+  The hybrid retriever maps each vector through the same `toPassage` (D-180).
 - Every other port has one production adapter and one fake.
 
 ## Tests that pin the rules
@@ -40,7 +48,8 @@ Rules: see the root AGENTS.md.
 - `adapters/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
 - `adapters/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes (D-95).
 - `../tests/fitness/no-aws-in-core`, `adapters`, `wiring`, `query-response-contract` (`*.fitness.test.ts`) - layering and wiring.
-- `../tests/fitness/env-contract.fitness.test.ts` - compose reads nothing outside the env contract (D-104).
+- `../tests/fitness/env-contract.fitness.test.ts` - compose reads nothing outside the env contract (D-104). It also pins the Converse + hybrid default (D-180).
+- `adapters/s3vectors/hybrid-retrieval.test.ts`, `adapters/dynamo/dynamo-conversation-store.test.ts`, `../tests/hybrid-retrieval-wiring.test.ts` - the hybrid retriever, the conversation store and their wiring (D-180).
 
 ## Gotchas
 - A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
@@ -51,7 +60,8 @@ Rules: see the root AGENTS.md.
 - Exact-lookup hits are `related` links, never citations (D-53). A lookup fault fails soft: no `related`,
   and the fault goes to `lookupFault` on the audit record only (D-98).
 - `S3VectorsRetrieval` sends the input-output guardrail in-call (D-99). It does no grounding: grounding
-  stays the one check in `AnswerPolicy`. `ConverseGeneration` sends no guardrail.
+  stays the one check in `AnswerPolicy`. `ConverseGeneration` sends the same guardrail in the Converse call, with only
+  the question as guard content; an output intervention goes on to grounding (D-180).
   A guardrail block (the blocked-input message, read by exact text in `toDraft`) is an empty Draft with
   `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT` (ticket 72, D-155).
 - Module tests can import `adapters/fake/`; production module code cannot.
@@ -61,4 +71,6 @@ Rules: see the root AGENTS.md.
   and a token sealed for someone else starts a new session. `S3VectorsRetrieval` sends the id to Bedrock or starts
   a new session (a malformed id, or 1 retry when Bedrock's error names the session), never an error. The audit record
   keeps `sessionHash` (SHA-256 of the id, never the raw id), `sessionRestarted` and `sessionOwnerMismatch`.
-  `ConverseGeneration` has no session.
+  `ConverseGeneration` keeps its own sessions in `ConversationTable` (D-180). A follow-up is rewritten into a standalone
+  question for retrieval only. A store fault fails soft: a read fault starts a new session; a save fault sets
+  `sessionSaveFailed` on the audit record. The audit record also keeps `retrievalMode` and `hybridFallback`.

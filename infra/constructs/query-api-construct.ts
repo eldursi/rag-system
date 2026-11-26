@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { apiProtection, parseApiProtection } from '../api-protection.js';
-import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV, EU_INFERENCE_REGIONS } from '../config.js';
+import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV, EU_INFERENCE_REGIONS, parseQueryApiMigration } from '../config.js';
 import { guardrailProfileArn, guardrailProfileDestinations } from '../model-residency.js';
 import envContract from '../../contracts/query-lambda-env.contract.json' with { type: 'json' };
 
@@ -133,6 +133,8 @@ export interface QueryApiConstructProps {
   readonly indexWarnAfterHours?: number;
   // /feedback verdict store (eval harvesting, ADR-0002).
   readonly feedbackTable: ITable;
+  // Converse-path follow-up conversations (D-180): GetItem the session, PutItem it back.
+  readonly conversationTable: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
   readonly dailyCap: number;
@@ -151,11 +153,19 @@ export interface QueryApiConstructProps {
   readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE (D-57)
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS (D-57)
   readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)
-  // Ticket 16 (D-100): the Converse generation experiment. -> GENERATION_PATH, always stated;
-  // default 'retrieve-and-generate' (the rollback). The reranker ARN (eu-central-1) is written
+  // Ticket 16 (D-100), D-180: the generation path -> GENERATION_PATH, always stated; default
+  // 'converse' since D-180, 'retrieve-and-generate' is the rollback. The reranker ARN (eu-central-1) is written
   // only on the converse path, where it turns the Rerank step on.
   readonly generationPath?: GenerationPath;
   readonly rerankerModelArn?: string;
+  // D-180: the retriever on the converse path -> RETRIEVAL_MODE (unset = 'hybrid'), with the index
+  // ARN and the KB's embedding model from IngestionStack -> VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN.
+  // RETRIEVAL_MODE and the index grant exist only on the converse path. The 2 ARNs are written on every
+  // path: the index ARN is a strong cross-stack export, and dropping its import on a rollback to
+  // retrieve-and-generate would fail the RagIngestionStack deploy (export still in use).
+  readonly retrievalMode?: RetrievalMode;
+  readonly vectorIndexArn?: string;
+  readonly embeddingModelArn?: string;
   // Ops-alerts topic (D-76), separate from the cost topic. When provided, alarms on API
   // 5xx, Query Lambda errors/throttles/p95-duration publish here.
   readonly opsTopic?: ITopic;
@@ -172,11 +182,23 @@ export interface QueryApiConstructProps {
 
 export type GenerationPath = 'retrieve-and-generate' | 'converse';
 
-// Context `generationPath` (D-100): unset = 'retrieve-and-generate'; anything else unknown fails synth.
+// Context `generationPath` (D-100, D-180): unset = 'converse' (the default since D-180);
+// 'retrieve-and-generate' is the rollback; anything else unknown fails synth.
 export function parseGenerationPath(value: unknown): GenerationPath {
-  if (value === undefined || value === null || value === '') return 'retrieve-and-generate';
+  if (value === undefined || value === null || value === '') return 'converse';
   if (value === 'retrieve-and-generate' || value === 'converse') return value;
   throw new Error(`generationPath must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(value)})`);
+}
+
+export type RetrievalMode = 'semantic' | 'hybrid';
+
+// Context `retrievalMode` (D-180): unset = undefined, which the Converse path reads as 'hybrid' (the
+// default since D-180) and RetrieveAndGenerate ignores, so the rollback needs no second flag.
+// Anything else unknown fails synth.
+export function parseRetrievalMode(value: unknown): RetrievalMode | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value === 'semantic' || value === 'hybrid') return value;
+  throw new Error(`retrievalMode must be 'semantic' or 'hybrid' (got ${JSON.stringify(value)})`);
 }
 
 export class QueryApiConstruct extends Construct {
@@ -193,7 +215,17 @@ export class QueryApiConstruct extends Construct {
     if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
     const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
-    const converse = props.generationPath === 'converse';
+    // Unset = 'converse', the same default the environment below writes (D-180).
+    const converse = (props.generationPath ?? 'converse') === 'converse';
+    // D-180: hybrid runs only inside ConverseGeneration and needs the index and the KB's embedding model.
+    if (props.retrievalMode === 'hybrid' && !converse) {
+      throw new Error("retrievalMode 'hybrid' needs generationPath 'converse' (RetrieveAndGenerate has no hybrid retriever)");
+    }
+    // The retriever that actually runs: unset on the Converse path means hybrid (the D-180 default).
+    const hybrid = converse && (props.retrievalMode ?? 'hybrid') === 'hybrid';
+    if (hybrid && (!props.vectorIndexArn || !props.embeddingModelArn)) {
+      throw new Error("retrievalMode 'hybrid' needs vectorIndexArn and embeddingModelArn from IngestionStack");
+    }
 
     // Guardrail: contextual grounding, BLOCK-only (AGENTS.md rule 5, ADR-0008). The GROUNDING threshold
     // is a moderate-high placeholder - calibrated later with the eval harness (ADR-0002).
@@ -354,6 +386,7 @@ export class QueryApiConstruct extends Construct {
         FRESHNESS_REQUIRED_SOURCES: freshnessSources.join(','),
         INDEX_WARN_AFTER_HOURS: String(props.indexWarnAfterHours ?? DEFAULT_INDEX_WARN_AFTER_HOURS),
         FEEDBACK_TABLE_NAME: props.feedbackTable.tableName,
+        CONVERSATION_TABLE_NAME: props.conversationTable.tableName,
         DAILY_CAP: String(props.dailyCap),
         ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
         GUARDRAIL_ID: guardrail.attrGuardrailId,
@@ -370,8 +403,11 @@ export class QueryApiConstruct extends Construct {
         ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
         ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
         ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
-        GENERATION_PATH: props.generationPath ?? 'retrieve-and-generate',
+        GENERATION_PATH: props.generationPath ?? 'converse',
         ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
+        ...(converse ? { RETRIEVAL_MODE: props.retrievalMode ?? 'hybrid' } : {}),
+        ...(props.vectorIndexArn ? { VECTOR_INDEX_ARN: props.vectorIndexArn } : {}),
+        ...(props.embeddingModelArn ? { EMBEDDING_MODEL_ARN: props.embeddingModelArn } : {}),
       }),
     });
 
@@ -395,6 +431,12 @@ export class QueryApiConstruct extends Construct {
     );
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
     props.feedbackTable.grantWriteData(queryFn); // PutItem for /feedback verdicts
+    // D-180: only the 2 calls DynamoConversationStore makes (a strongly consistent GetItem, a PutItem).
+    queryFn.addToRolePolicy(new PolicyStatement({
+      effect: Effect.ALLOW,
+      actions: ['dynamodb:GetItem', 'dynamodb:PutItem'],
+      resources: [props.conversationTable.tableArn],
+    }));
     proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
 
     // Bedrock grants (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
@@ -432,8 +474,19 @@ export class QueryApiConstruct extends Construct {
     // too, D-106) are already granted; Rerank is the one new action. bedrock:Rerank has no resource
     // type, so '*' is its only possible scope, and AWS's own policy uses it (confirmed 2026-11-18,
     // docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 2).
-    if (converse) {
+    // Only when a reranker is configured (D-180: Converse is the default path, and an unused grant is
+    // not least privilege).
+    if (converse && props.rerankerModelArn) {
       queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
+    }
+    // D-180 (C11): the hybrid retriever's QueryVectors (with a filter and returnMetadata, which also
+    // need GetVectors) on the one index, never a wildcard, and only when hybrid runs (the default on
+    // the Converse path). The query embedding is InvokeModel on the KB's model in eu-west-1, already
+    // covered by the EU foundation-model grant above.
+    if (hybrid && props.vectorIndexArn) {
+      queryFn.addToRolePolicy(
+        new PolicyStatement({ effect: Effect.ALLOW, actions: ['s3vectors:QueryVectors', 's3vectors:GetVectors'], resources: [props.vectorIndexArn] }),
+      );
     }
 
     // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
@@ -471,9 +524,15 @@ export class QueryApiConstruct extends Construct {
     // `RestApiProps` has no security policy prop in this aws-cdk-lib, so the L1 escape hatch sets it.
     // AWS refuses an update from TLS_1_0 to the legacy TLS_1_2, so the enhanced policy with the same
     // TLS 1.2 and 1.3 ciphers is used; an enhanced policy requires an endpoint access mode (D-169).
+    // An API that is still EDGE (dev, created before D-169) needs 2 deploys: API Gateway refuses the
+    // endpoint type and the enhanced policy in 1 update. Context `queryApiMigration=regional-first`
+    // (deploy 1) changes only the endpoint type and keeps the legacy policy; deploy 2 (no flag) adds
+    // the policy. A new API is created with the end state in 1 deploy.
     const cfnApi = api.node.defaultChild as CfnRestApi;
-    cfnApi.securityPolicy = 'SecurityPolicy_TLS13_1_2_2021_06';
-    cfnApi.endpointAccessMode = 'BASIC';
+    if (parseQueryApiMigration(this.node.tryGetContext('queryApiMigration')) !== 'regional-first') {
+      cfnApi.securityPolicy = 'SecurityPolicy_TLS13_1_2_2021_06';
+      cfnApi.endpointAccessMode = 'BASIC';
+    }
     // The deployment hash covers methods and resources, not these API properties. Salt it so the
     // stage gets a new deployment when they change (the endpoint-type migration asks for a redeploy).
     api.latestDeployment?.addToLogicalId({ endpointTypes: ['REGIONAL'], securityPolicy: cfnApi.securityPolicy, endpointAccessMode: cfnApi.endpointAccessMode });
