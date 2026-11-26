@@ -26,7 +26,7 @@ from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.confluence_client import ConfluenceHttpSource
 from confluence_export.models import ConfluencePage, PageSummary
 from gitlab_export import content
-from gitlab_export.adapter import GitLabAdapter
+from gitlab_export.adapter import COMPARE_MAX_PATHS, GITLAB_DIFF_FILES_LIMIT, GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource, in_scope
 from gitlab_export.models import Diff, GitLabFile, ProjectHead, SourceDoc
 from tests.fakes import export_all
@@ -356,6 +356,21 @@ class TestGitLabClient(unittest.TestCase):
         http_sync(self.api, self.store)
         self.assertEqual(self.api.kinds(), ["project", "branches", "compare", "tree", "files"])
         self.assertEqual(self.store.objects[key("b.md")], b"# b v2\n")
+
+
+    def test_a_compare_at_the_gitlab_diff_file_limit_without_the_flag_walks_the_tree(self):
+        # M4: GitLab may cut the diffs list at its file limit; a deleted file past the cut would stay indexed.
+        self.api.sha = "s2"
+        del self.api.files["b.md"]  # b.md is deleted; the cut list does not show it
+        diffs = [{"old_path": f"n{i}.txt", "new_path": f"n{i}.txt", "new_file": False,
+                  "renamed_file": False, "deleted_file": False} for i in range(GITLAB_DIFF_FILES_LIMIT)]
+        self.api.compare_reply = {"diffs": diffs, "compare_timeout": False}
+        http_sync(self.api, self.store)
+        self.assertEqual(self.api.kinds(), ["project", "branches", "compare", "tree"])
+        self.assertNotIn(key("b.md"), self.store.objects)
+
+    def test_the_compare_cap_stays_below_the_gitlab_diff_file_limit(self):
+        self.assertLess(COMPARE_MAX_PATHS, GITLAB_DIFF_FILES_LIMIT)
 
 
 # --- Confluence ----------------------------------------------------------------------------------

@@ -26,6 +26,11 @@ from .ports import GitLabSource
 
 # 500 paths at the 80 a minute pacer take 375 s, under 1 exporter call (900 s).
 COMPARE_MAX_PATHS = 500
+# GitLab cuts a compare at "Maximum diff files": default 1000, maximum 3000 (self-managed; not
+# configurable on GitLab.com). https://docs.gitlab.com/administration/diff_limits/ (read 2026-11-26).
+# The docs do not say that a cut list sets ``compare_timeout``, so a list this long is never trusted.
+# COMPARE_MAX_PATHS must stay below it (D-165).
+GITLAB_DIFF_FILES_LIMIT = 1000
 
 
 class GitLabAdapter:

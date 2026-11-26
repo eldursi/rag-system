@@ -12,14 +12,14 @@ Close or consciously decline each item below, 1 commit per item, test first. Tak
 Every box is ticked, or struck through with the D- entry that declines it.
 
 ### Medium
-- [ ] **M4** A truncated GitLab compare loses changes and deletions `[VERIFY]` (does GitLab set `compare_timeout` on truncation?). `ingestion/gitlab_export/gitlab_client.py:117-144`, `adapter.py:76`, `97-109`. Fix: walk the tree when `len(diffs)` reaches the diff limit; test a truncated list without the flag (`test_change_only_sync.py:367-370` covers only the flag).
+- [x] **M4** (covered by the 500-path cap, D-165) A truncated GitLab compare loses changes and deletions `[VERIFY]` (does GitLab set `compare_timeout` on truncation?). `ingestion/gitlab_export/gitlab_client.py:117-144`, `adapter.py:76`, `97-109`. Fix: walk the tree when `len(diffs)` reaches the diff limit; test a truncated list without the flag (`test_change_only_sync.py:367-370` covers only the flag).
 - [x] ~~**M5**~~ (closed as designed, D-157) `index.updatedAt` is fresh while 1 scope is stale. `src/adapters/dynamo/dynamo-freshness-gate.ts:99-121`, `ingestion/common/lease.py:98-108`, D-74. Fix: write `oldestStaleSince` (minimum `lastGoodSync` of stale scopes) into the watermark and use it in `updatedAt` and `stale`; test that joins a stale scope with `updatedAt`.
 - [x] **M7** (covered by D-107 and D-146, D-157) The money backstop cannot see model spend on a system inference profile. `infra/deployment-config.ts:15` accepts `inference-profile/`; `deploy-dev.sh:176-180` only warns. Fix: in `assertDeployableProductionConfig` require `application-inference-profile` for `modelArn` and `answerabilityModelArn`; fail the production review when the `project` tag is not `Active`.
 - [ ] **M8** Production CI gaps. (a) `.gitlab-ci.yml:24` pipes the pnpm installer to `sh` in jobs that hold production credentials: use a pinned image or Corepack with a checksum (failure-modes P9). (b) The deploy jobs gate only on `$DEPLOYMENT_ENABLED`: add `$CI_COMMIT_REF_PROTECTED == "true"` (D-87 open owner decision; `scripts/deploy-production.ts:94`). (c) The review artifact does not bind the synthesized template or the `cdk diff` (`deploy-production.ts:112`).
 - [x] ~~**M9**~~ (declined: all company projects are private; token access is the gate, D-157) Ingestion does not enforce "employee-readable". `visibility` and `archived` are read but unused (D-77). Fix: skip and Tombstone a project whose `visibility` is `private` unless the config allows it; document that the Confluence service account must have an ordinary employee's rights (ADR-0010; S5).
 
 ### Low
-- [ ] **L1** `contextUsagePercent` is about 100 % by construction (only cited passages are counted). `src/adapters/retrieval/s3-vectors-retrieval.ts:149-157`, `handler.ts:173-177`. Rename the field or drop it, with the dashboard and console meter.
+- [x] ~~**L1**~~ (closed as out of date, owner 2026-11-26) `contextUsagePercent` is about 100 % by construction (only cited passages are counted). `src/adapters/retrieval/s3-vectors-retrieval.ts:149-157`, `handler.ts:173-177`. Rename the field or drop it, with the dashboard and console meter.
 - [ ] **L6** `sourceIp` is the proxy's IP. In ticket 55 (attribution).
 
 ## Test seam

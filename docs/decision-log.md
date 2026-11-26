@@ -16,6 +16,14 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-165"></a>
+### D-165 🟢 A truncated GitLab compare walks the tree; the compare cap stays below GitLab's file limit *(2026-11-26, owner cleared M4 of ticket 56)*
+- **Finding.** M4 said a compare cut at GitLab's diff limit could lose changes and deletions without `compare_timeout`.
+- **Docs.** The compare API page says `compare_timeout` means "the comparison exceeded size limits or timed out" and "The `diffs` array might be incomplete" ([GitLab repositories API](https://docs.gitlab.com/api/repositories/), read 2026-11-26). It does not say that a cut at the file limit sets the flag `[VERIFY]`. "Maximum diff files" is 1000 by default and 3000 at most, and GitLab.com does not let you change it ([GitLab diff limits](https://docs.gitlab.com/administration/diff_limits/), read 2026-11-26).
+- **Decision.** The adapter already walks the tree when a compare lists more than `COMPARE_MAX_PATHS` (500) paths. 500 is below the default limit of 1000, so the adapter never trusts a cut list. No behaviour changes.
+- **Built.** The constant `GITLAB_DIFF_FILES_LIMIT` (1000) in `ingestion/gitlab_export/adapter.py`. 2 tests in `ingestion/tests/test_change_only_sync.py`: a 1000-path compare without the flag walks the tree and tombstones the deleted file; `COMPARE_MAX_PATHS` stays below the limit. A mutation (`COMPARE_MAX_PATHS = 5000`) makes both tests fail.
+- **Residual risk.** A self-managed admin who sets "Maximum diff files" to 500 or less can still cause a silent cut. The adapter cannot detect it. Keep the GitLab limit at its default, or lower `COMPARE_MAX_PATHS` to match.
+
 <a id="d-163"></a>
 ### D-163 🟢 Citations link to the page URL; live seam tests of 2026-11-26 *(2026-11-26, owner asked to "test as much as we can"; record [live-proof-2026-11-26.md](live-proof-2026-11-26.md))*
 - **Seam tests.** 63 live checks in dev, 57 pass: API edge, answer path, pause/kill switch/cap (none charge the cap), related links from an exact row, the ExportAll failure path on the 401 token (lock taken and released, email, alarm, source left stale), Bruno 22 of 22. Every changed state was restored and read back.
