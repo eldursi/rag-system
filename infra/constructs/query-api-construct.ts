@@ -23,7 +23,7 @@ import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { apiProtection, parseApiProtection } from '../api-protection.js';
-import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV } from '../config.js';
+import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV, EU_INFERENCE_REGIONS } from '../config.js';
 import { guardrailProfileArn, guardrailProfileDestinations } from '../model-residency.js';
 import envContract from '../../contracts/query-lambda-env.contract.json' with { type: 'json' };
 
@@ -376,17 +376,30 @@ export class QueryApiConstruct extends Construct {
     });
 
     // Least-privilege data access.
-    props.exactTable.grantReadData(queryFn);
+    // The code only calls BatchGetCommand on these 2 tables (exact lookup, freshness gate), so grant
+    // BatchGetItem alone: no Scan, no Query (D-164).
+    queryFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:BatchGetItem'],
+        resources: [props.exactTable.tableArn, freshnessTable.tableArn],
+      }),
+    );
     // GetItem (kill switch, strongly consistent) + UpdateItem (day counter); no transaction (D-138).
-    props.costTable.grantReadWriteData(queryFn);
-    freshnessTable.grantReadData(queryFn); // BatchGet pause + source watermarks before every answer
+    queryFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
+        resources: [props.costTable.tableArn],
+      }),
+    );
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
     props.feedbackTable.grantWriteData(queryFn); // PutItem for /feedback verdicts
     proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
 
     // Bedrock grants (ADR-0017): Retrieve + RetrieveAndGenerate against the classic KB, plus
     // model invocation for the generation step. The eu. inference profile ROUTES ACROSS EU
-    // regions, so the underlying foundation-model grant is region-wildcarded. LIVE-VERIFIED at the
+    // regions, so the underlying foundation-model grant names the 6 EU Regions (EU_INFERENCE_REGIONS, D-164). LIVE-VERIFIED at the
     // first dev deploy (2026-07-28): RetrieveAndGenerate with an inference-profile ARN also needs
     // `bedrock:GetInferenceProfile` on the profile to RESOLVE it (without it: "Not authorized to
     // call GetInferenceProfile"). Actions split by resource: model/profile actions target models
@@ -407,7 +420,7 @@ export class QueryApiConstruct extends Construct {
           guardrail.attrGuardrailArn,
           ioGuardrail.attrGuardrailArn,
           ...guardrailProfileResources,
-          `arn:aws:bedrock:*::foundation-model/*`,
+          ...EU_INFERENCE_REGIONS.map((region) => `arn:aws:bedrock:${region}::foundation-model/*`),
           ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
           ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
           ...(props.modelSourceArns ?? []),
@@ -415,7 +428,7 @@ export class QueryApiConstruct extends Construct {
       }),
     );
     // Converse path only (D-100): Retrieve and InvokeModel (Converse, and the reranker model in
-    // eu-central-1 through the region-wildcarded foundation-model grant above, which Rerank needs
+    // eu-central-1 through the EU-Region foundation-model grant above, which Rerank needs
     // too, D-106) are already granted; Rerank is the one new action. bedrock:Rerank has no resource
     // type, so '*' is its only possible scope, and AWS's own policy uses it (confirmed 2026-11-18,
     // docs/research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md section 2).

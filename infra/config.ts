@@ -84,6 +84,17 @@ export const INDEXED_PREFIXES = [CORPUS_PREFIX, CONFLUENCE_PREFIX] as const;
 // Data residency for model calls: prompts carry retrieved document text. A geography-prefixed
 // inference profile (`global.`, `us.`, `apac.` ...) routes outside the EU; only `eu.` stays inside it.
 // Un-prefixed ids (in-region profiles, foundation models) are left to the region checks.
+// The 6 EU Regions the `eu.` inference profile routes to (read live 2026-11-18, D-164). The query
+// role grants foundation-model invocation only in these Regions, not in `*`.
+export const EU_INFERENCE_REGIONS = [
+  'eu-north-1',
+  'eu-west-3',
+  'eu-south-1',
+  'eu-south-2',
+  'eu-west-1',
+  'eu-central-1',
+] as const;
+
 export function assertEuModelArn(arn: string, name: string): void {
   const profile = /:inference-profile\/([a-z-]+)\.[a-z0-9-]+\.[^/]+$/.exec(arn); // <geo>.<provider>.<model>
   if (profile && profile[1] !== 'eu') {

@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { EU_INFERENCE_REGIONS } from '../../infra/config.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 
 function template(): Template {
@@ -36,5 +37,22 @@ describe('fitness: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
         FiltersConfig: Match.arrayWith([Match.objectLike({ Type: 'GROUNDING', Action: 'BLOCK' })]),
       },
     });
+  });
+
+  // D-164: the eu. profile routes to 6 EU Regions; the model grant names them, never `*`.
+  it('grants foundation-model ARNs only in the EU_INFERENCE_REGIONS, with no wildcard Region', () => {
+    const json = JSON.stringify(template().toJSON());
+    expect(json).not.toContain('arn:aws:bedrock:*::foundation-model');
+    for (const region of EU_INFERENCE_REGIONS) expect(json).toContain(`arn:aws:bedrock:${region}::foundation-model/*`);
+    const regions = [...json.matchAll(/arn:aws:bedrock:([a-z0-9*-]+)::foundation-model/g)].map((m) => m[1]);
+    expect(new Set(regions)).toEqual(new Set(EU_INFERENCE_REGIONS));
+  });
+
+  // D-164: the query Lambda only BatchGets the exact and freshness tables (no Scan, no Query).
+  it('grants no dynamodb:Scan or dynamodb:Query on any role', () => {
+    const json = JSON.stringify(template().toJSON());
+    expect(json).not.toContain('dynamodb:Scan');
+    expect(json).not.toContain('dynamodb:Query');
+    expect(json).toContain('dynamodb:BatchGetItem');
   });
 });

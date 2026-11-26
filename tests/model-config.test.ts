@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
+import { EU_INFERENCE_REGIONS } from '../infra/config.js';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../infra/retrieval-stack.js';
 
@@ -145,7 +146,7 @@ describe('the tagged application inference profile is part of the stack', () => 
       .flatMap((s: any) => [s.Resource].flat());
     expect(invokeResources).toContainEqual(arnOf(id));
     expect(invokeResources).toContain(GEN);
-    expect(invokeResources).toContain('arn:aws:bedrock:*::foundation-model/*');
+    for (const region of EU_INFERENCE_REGIONS) expect(invokeResources).toContain(`arn:aws:bedrock:${region}::foundation-model/*`);
   });
 
   // The name changes with the source: CloudFormation replaces the profile when ModelSource

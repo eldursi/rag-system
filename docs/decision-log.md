@@ -16,6 +16,15 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-164"></a>
+### D-164 🟢 Query role: foundation models in 6 EU Regions, DynamoDB without Scan or Query; output filters stay NONE *(2026-11-26, owner cleared ticket 68 items 1 and 2; owner decision on item 4)*
+- **Model ARNs.** The query role granted `arn:aws:bedrock:*::foundation-model/*`. It now grants the 6 Regions the `eu.` inference profiles route to: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1. 1 constant, `EU_INFERENCE_REGIONS` in `infra/config.ts`, next to `assertEuModelArn`, defines them. The construct derives the ARNs from it.
+- **Live check.** `ListInferenceProfiles` (SYSTEM_DEFINED, eu-west-1, 2026-11-26): the widest `eu.` profile set is exactly these 6 Regions (the Claude 4.5 and later profiles, Cohere Embed v4). No `eu.` profile routes to another Region.
+- **DynamoDB.** The query Lambda calls only `BatchGetCommand` on the exact and freshness tables, and `GetCommand` and `UpdateCommand` on the cost table. `grantReadData` and `grantReadWriteData` also granted `Scan` and `Query`. Explicit statements replace them: `BatchGetItem` on the 2 read tables, `GetItem` and `UpdateItem` on the cost table (D-138).
+- **Test.** `tests/fitness/query-api-iam.fitness.test.ts` fails if a foundation-model ARN has a `*` Region, if the Regions differ from the constant, or if `dynamodb:Scan` or `dynamodb:Query` appears. `tests/model-config.test.ts` now expects 1 ARN per Region.
+- **Output content filters stay NONE (owner decision).** [D-99](#d-99) set them to NONE; [D-125](#d-125) changed only the input filters. Rejected alternative: MEDIUM on output, because it can block a correct answer that quotes, for example, a security-incident page. Answers come only from approved pages and pass the grounding check ([D-49](#d-49)).
+- **Open.** Whether the caller needs the embedding model for `Retrieve` `[VERIFY]`; the eu-west-1 foundation-model grant keeps the current coverage. Not deployed: the deployer runs the dev smoke test.
+
 <a id="d-165"></a>
 ### D-165 🟢 A truncated GitLab compare walks the tree; the compare cap stays below GitLab's file limit *(2026-11-26, owner cleared M4 of ticket 56)*
 - **Finding.** M4 said a compare cut at GitLab's diff limit could lose changes and deletions without `compare_timeout`.

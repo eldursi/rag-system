@@ -1,6 +1,6 @@
 # 68 — Tighten the query role, and decide the output content filters
 
-Status: ready-for-agent
+Status: ready-for-human (built, D-164; open: the dev deploy smoke test, deployer)
 Blocked by: none
 Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 5; rows SEC03-BP01, GENSEC01, GENSEC02
 Spec: ../spec.md (Implementation Decisions)
@@ -34,10 +34,10 @@ Spec: ../spec.md (Implementation Decisions)
    decision-log entry either way. If filters are turned on, add the golden-set result.
 
 ## Done when
-- [ ] Fitness tests pin the EU Region list on `foundation-model` ARNs and the absence of `dynamodb:Scan` on the query role.
+- [x] Fitness tests pin the EU Region list on `foundation-model` ARNs and the absence of `dynamodb:Scan` on the query role.
 - [x] The trust policy has `aws:SourceArn`, with a test (done by D-144, `infra/constructs/s3-vectors-kb-construct.ts:104`).
 - [ ] A dev deploy answers a question after the change (smoke test).
-- [ ] Decision-log entry: the output-filter choice, with alternatives.
+- [x] Decision-log entry: the output-filter choice, with alternatives.
 
 ## Comments
 - 2026-11-18: filed from the best-practices check.
