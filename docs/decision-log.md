@@ -17,11 +17,12 @@ prose. If you are about to re-argue something, check here first.
 ---
 
 <a id="d-163"></a>
-### D-163 🟢 Citations link to the page URL; live seam tests of 2026-11-26 *(2026-11-26, owner asked to "test as much as we can"; report `.claude/reports/live-seam-tests-2026-11-26.md`)*
+### D-163 🟢 Citations link to the page URL; live seam tests of 2026-11-26 *(2026-11-26, owner asked to "test as much as we can"; record [live-proof-2026-11-26.md](live-proof-2026-11-26.md))*
 - **Seam tests.** 63 live checks in dev, 57 pass: API edge, answer path, pause/kill switch/cap (none charge the cap), related links from an exact row, the ExportAll failure path on the 401 token (lock taken and released, email, alarm, source left stale), Bruno 22 of 22. Every changed state was restored and read back.
 - **Fixed (D2).** Citations carried `s3://` URIs, so the chat showed titles with no link and a cited page could repeat under Related pages. `toPassage` (`src/adapters/bedrock/knowledge-base-retrieval.ts`) now takes `sourceUri` from the sidecar `url` (the page URL), else the S3 location; `key` stays the S3 object key. Tests failed first (3), then passed. Audit `citedUris` now holds page URLs.
 - **Corrected (D3).** An over-cap sidecar does not fail the whole ingestion job: 36 keys fail that 1 document and `KbIngestionFailure` alarms; a sidecar file over 1 KB is skipped silently (0 failed, no alarm). `AGENTS.md` updated. The exporter quarantines at 921 bytes and 30 keys, so it stays under both.
 - **Noted.** D1: Bruno `dev` environment now has the dev URL. D4: restoring an older S3 object version is not reindexed; upload the file again. D6: the local standalone harness cannot call the dev API from a browser (no trusted origins, no OPTIONS route). D5: output PII masking not shown live (that answer was refused by grounding, score 0.47) `[VERIFY]`. A reused idempotency key charges the cap again (by design); a manually set kill switch raises no alarm.
+- **Deployed to dev 2026-11-26 00:38 UTC** (query Lambda only). Live: a citation carries `https://gitlab.example.com/meridian/handbook/-/blob/main/runbooks/incident-response.md`; the UI shows citation cards as links and Related pages without the cited page. Seen once right after the deploy: "How do I roll back a bad deployment?" was refused by grounding (score 0.58, threshold 0.7) although it passed before; the draft text varies run to run. Measure the refusal rate with the golden set before changing the threshold `[VERIFY]`.
 
 <a id="d-162"></a>
 ### D-162 🟢 The MCP server is built on AgentCore Gateway *(2026-11-26, owner; ticket 76; settles the "Gateway or our own code" question of [D-154](#d-154))*
