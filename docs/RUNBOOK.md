@@ -562,7 +562,9 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   **Diagnosing a 👎 report.** A 👎 report is negative feedback from a user. The audit record carries
   `sourceIp`, `queryText`, `tier`, `outcome`, `status`, `traceId` and `errorDetail`. (`errorDetail`
   holds the AWS message or the pause reason, which the response deliberately withholds.) For an
-  answer, the record also carries `citedUris` and `contextUsagePercent`. These last 2 fields let you
+  answer, the record also carries `citedUris` and `contextUsagePercent`. `citedUris` are page URLs
+  (the S3 URI only when a page has no `url`, D-163); match a cited page to the retrieval trace by
+  `retrievalTrace[].key`, not by comparing strings with `citedUris`. These 2 fields let you
   tell the 2 failure modes apart:
 
   | what you see | what it means |

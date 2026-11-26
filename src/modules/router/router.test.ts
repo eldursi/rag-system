@@ -110,6 +110,34 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(res.body).toMatchObject({ related: [] });
   });
 
+  // Live defect D2 (2026-11-26): a citation's sourceUri is the page URL and its key the S3 object
+  // key; the exact row holds the same page URL, so the cited page is not repeated under related.
+  it('does not list a cited page under related when the exact hit has the same page URL', async () => {
+    const pageUrl = 'https://gitlab.example.com/meridian/handbook/-/blob/main/engineering/incident-response.md';
+    const generation: AnswerGenerationPort = {
+      async generate() {
+        const draft = FakeAnswerGeneration.defaultDraft();
+        return ok({
+          ...draft,
+          evidence: {
+            ...draft.evidence,
+            passages: [{ text: 'Page the on-call engineer.', sourceUri: pageUrl, key: 'gitlab/handbook/engineering/incident-response.md', title: 'Incident Response Runbook' }],
+            citations: [{ startIndex: 0, endIndex: 5, passageRef: 0 }],
+          },
+        });
+      },
+    };
+    const exactLookup: ExactLookupPort = {
+      async lookup(identifiers) {
+        return ok([{ identifier: identifiers[0], passage: { text: 'Exact row text', sourceUri: pageUrl, title: 'Incident Response Runbook' } }]);
+      },
+    };
+    const res = await ask(new Router(deps({ generation, exactLookup })), 'status of PROJ-1234');
+    if (!('answer' in res.body)) throw new Error('expected an answer body');
+    expect(res.body.citations.map((c) => c.sourceUri)).toEqual([pageUrl]);
+    expect(res.body.related).toEqual([]);
+  });
+
   it('charges the daily cap for an identifier question like any other', async () => {
     const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
     const first = await ask(router, 'status of PROJ-1234');

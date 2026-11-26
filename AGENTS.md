@@ -42,7 +42,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   distinct passage text once = D-156; review follow-ups (M5 as designed, M7 covered, M9 declined: all company repos are
   private) = D-157; production needs at least 1 source = D-158; the kill switch titled "Service paused" = D-159;
   the chat shows related links = D-160; docs reading path, user journeys, readable diagrams, no grey = D-161;
-  the MCP server on AgentCore Gateway = D-162.
+  the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -128,8 +128,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Chunking is `SEMANTIC` (512 tokens, buffer 1, breakpoint 95; ADR-0021, D-128). A chunking change
   must also change the data source name suffix (now `-sem`), or the replacement collides with the old name.
 - Sidecar metadata budget: a Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per
-  vector, not the raw S3 Vectors 2 KB filterable and 50 keys. An over-cap vector fails the whole
-  ingestion job (D-25, D-44).
+  vector, not the raw S3 Vectors 2 KB filterable and 50 keys (D-25, D-44). Live in dev (2026-11-26, D-163):
+  36 keys fail that 1 document (the job completes, `KbIngestionFailure` alarms); a sidecar file over
+  1 KB is skipped silently (0 failed, no alarm). The exporter quarantines at 921 bytes and 30 keys.
 - A custom generation prompt must contain `$search_results$` and `$output_format_instructions$`,
   or citations come back empty and every answer refuses.
 

@@ -81,7 +81,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     ).toBe('QUERY_DECOMPOSITION');
   });
 
-  it('maps citations location-first with metadata fallback, preserving span offsets', async () => {
+  it('maps citations to the page URL with the S3 key, falling back to the location, preserving span offsets', async () => {
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse), CONFIG);
     const result = await adapter.generate({ text: 'q' });
     expect(result.ok).toBe(true);
@@ -89,7 +89,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     // Moved here from Evidence.generatedAnswer (ticket 47): the generated text is the Draft's text.
     expect(result.value.text).toBe('The deploy freeze starts Friday.');
     expect(result.value.evidence.passages).toEqual([
-      { text: 'Deploy freeze policy…', sourceUri: 's3://corpus/policy.md', key: 'policy.md', title: 'Deploy Policy' },
+      { text: 'Deploy freeze policy…', sourceUri: 'https://gitlab/policy', key: 'policy.md', title: 'Deploy Policy' },
       { text: 'Calendar entry…', sourceUri: 's3://corpus/cal.md', key: 'cal.md' },
     ]);
     // RetrieveAndGenerate exposes only cited references, without scores.

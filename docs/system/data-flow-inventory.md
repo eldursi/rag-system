@@ -77,7 +77,7 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 
 Notes on the table:
 
-1. **Answers.** The audit record holds the outcome, `citedUris`, context usage, the retrieval trace, the
+1. **Answers.** The audit record holds the outcome, `citedUris` (the page URLs, or the S3 URI when a page has no `url`; D-163), context usage, the retrieval trace, the
    `trace` events and any `lookupFault` (D-98, D-105), not the answer text. On the default path the
    input-output guardrail masks 6 types of personal data in the answer before it is returned (D-99, D-118,
    D-125). Names are not masked (D-118). Emails, phone numbers and usernames from the corpus appear in

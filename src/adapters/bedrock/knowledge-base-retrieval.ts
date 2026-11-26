@@ -42,17 +42,23 @@ export function objectKey(uri: string): string {
   return match ? match[1]! : uri;
 }
 
-// Location-first: `location` is the API-guaranteed source; sidecar metadata keys
-// are the fallback for the URI and the only source for title and modified date.
+// Two pointers per passage (live defect D2, 2026-11-26):
+//   - `sourceUri`, the reader's link: the page URL the exporter writes to the sidecar `url`, else the
+//     S3 location. The chat links only http(s) (D-119), and the related-links dedupe compares it with
+//     the exact row's page URL (D-160).
+//   - `key`, the internal id (retrieval trace): the S3 object key from `location`, else the sidecar
+//     source URI, else the `url` itself.
 export function toPassage(result: KnowledgeBaseResult): Passage {
   const meta = (result.metadata ?? {}) as Record<string, unknown>;
-  const sourceUri =
-    result.location?.s3Location?.uri ?? asString(meta['x-amz-bedrock-kb-source-uri']) ?? asString(meta.url);
+  const location = result.location?.s3Location?.uri ?? asString(meta['x-amz-bedrock-kb-source-uri']);
+  const pageUrl = asString(meta.url);
+  const sourceUri = pageUrl ?? location;
+  const keySource = location ?? pageUrl;
   const title = asString(meta.title);
   const modifiedAt = asNumber(meta.modified_at);
   return {
     text: result.content?.text ?? '',
-    ...(sourceUri ? { sourceUri, key: objectKey(sourceUri) } : {}),
+    ...(sourceUri && keySource ? { sourceUri, key: objectKey(keySource) } : {}),
     ...(title ? { title } : {}),
     ...(modifiedAt !== undefined ? { modifiedAt } : {}),
     ...(typeof result.score === 'number' ? { score: result.score } : {}),

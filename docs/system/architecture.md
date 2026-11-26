@@ -555,7 +555,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
    `secret-header`). `toAuditRecord` builds the audit record (`src/modules/serving/handler.ts`).
 10. The audit record goes to CloudWatch. It carries tier, outcome, status, error kind,
     `errorDetail`, `traceId` and `trace` (on a Refusal and on an answer, D-105).
-    It adds `lookupFault` when the exact lookup failed (D-98). For an answer it adds `citedUris` and
+    It adds `lookupFault` when the exact lookup failed (D-98). For an answer it adds `citedUris` (page URLs, D-163) and
     `contextUsagePercent`. When the turn ran in a Bedrock conversation
     session, it also adds `sessionHash` (a SHA-256 of the session id, never the id itself),
     `sessionRestarted` and `sessionOwnerMismatch` (D-120, D-122). **A request
