@@ -1,6 +1,6 @@
 # 39 — Exact identifiers through a metadata filter (experiment)
 
-Status: ready-for-agent
+Status: ready-for-human (code part built, D-166; the live filter test needs a real GitLab sync by the deploying agent)
 Blocked by: none
 Plan row: R26 (simplify)
 Spec: ../spec.md
