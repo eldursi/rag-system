@@ -291,7 +291,7 @@ prose. If you are about to re-argue something, check here first.
   4. It makes several model calls for each question, and its results carry no relevance score. With `maxAgentIteration` below 4 it behaves like 1 search at the agentic price.
   5. The post's own measurement: 1 search for a question with 6 parts covered 4 of 6 parts with 5 results, and 6 of 6 with 10 results. Our default is 12 results (`src/adapters/bedrock/s3-vectors-retrieval.ts`).
   6. AWS recommends measuring the question mix first, then routing only multi-part questions to the planner.
-- **How to reopen** (ADR-0017 risk 3). The trigger is evidence: multi-part, comparison or multi-hop questions fail in the cutover check or in the golden set (ticket 13). Then a new ADR chooses 1 of 2 options: (a) a custom loop with Strands, approved in advance by the ADR-0014 amendment; (b) a Managed Knowledge Base used only for an agentic lane, with routing by question shape. Either option must keep `AnswerPolicy.finalise` as the only grounding gate, count each model call against the cost cap, keep PII masking and prove EU residency. LangChain and LangGraph stay banned (ADR-0014, AGENTS.md rule 11).
+- **How to reopen** (ADR-0017 risk 3). The trigger is evidence: multi-part, comparison or multi-hop questions fail in the cutover check or in the golden set (ticket 13). Then a new ADR chooses 1 of 2 options: (a) a custom loop with Strands, approved in advance by the ADR-0014 amendment; (b) a Managed Knowledge Base used only for an agentic lane, with routing by question shape. Either option must keep `AnswerPolicy.finalise` as the only grounding gate, count each model call against the cost cap, keep PII masking and prove EU residency. No package is banned: LangChain, LangGraph, Strands or another library is considered if it removes more code than it adds ([D-151](#d-151), AGENTS.md rule 11; owner 2026-11-26).
 - **Status on 2026-11-25.** No evidence either way: the dev corpus is empty (GitLab token 401), and the golden set has no approved answers.
 - **Under independent review (owner, 2026-11-25).** The reasons above lean on ADR-0017 and D-127, which agents wrote. The owner asked for an independent assessment of native AWS options (Amazon Bedrock AgentCore, a Managed Knowledge Base with agentic retrieval) against the real constraints, and expects to be asked "why not native AWS?". Until that review, treat this entry as the recorded position, not a settled verdict.
 - **Independent review written (2026-11-25):** [why-not-native-aws-2026-11-25.md](research/why-not-native-aws-2026-11-25.md). It agrees on the facts and disagrees on the weight of cost (point 1 there).
@@ -1982,7 +1982,7 @@ Source-owner approval required before enabling any source org-wide. No document-
 
 <a id="d-17"></a>
 ### D-17 🟢 Library strategy: hand-roll only the tiny `Result` core (ADR-0014)
-Use a library when it removes more code than it adds. No `langchain`/`langgraph`. *(Amended
+Use a library when it removes more code than it adds. No `langchain`/`langgraph` *(ban removed by [D-151](#d-151))*. *(Amended
 2026-07-12: Strands Agents pre-sanctioned if a future slice needs a real multi-tool loop; serving
 path stays framework-free until then - see [[S8]].)*
 
