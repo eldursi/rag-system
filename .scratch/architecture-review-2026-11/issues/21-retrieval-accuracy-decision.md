@@ -19,6 +19,6 @@ Stay on Knowledge Base + S3 Vectors (owner decision: cost). Measure two levers o
 Query behaviour (RetrievalPort adapter tests) + quality.
 
 ## Notes
-Managed Knowledge Base and S3 Vectors native hybrid search are out of scope: the first is ruled out by cost, the second is not reachable through a Knowledge Base.
+Managed Knowledge Base and S3 Vectors native hybrid search are out of scope: the first is closed because we keep our own vector store, not by cost (D-148, D-149), the second is not reachable through a Knowledge Base.
 
 ## Comments
