@@ -17,7 +17,7 @@ Live, read 2026-11-26. This is the only dev status block. Other pages link here 
 - Built, not in dev yet: the feedback email (D-167; the dev account has no `FeedbackNotifyFn`) and the
   REGIONAL API with TLS 1.2 or 1.3 (D-169, dev proof open).
 - Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 sample pages, indexed with
-  semantic chunking. It has 0 exact-lookup rows. The index watermark is 2026-11-18, so answers show "stale".
+  semantic chunking, and 10 Confluence sample pages under `confluence/`, loaded by hand (D-179). It has 0 exact-lookup rows. The index watermark is 2026-11-18, so answers show "stale".
 - Dev sync: the GitLab token gets HTTP 401. Only the ExportAll failure path ran (2026-11-26, D-163).
   IngestAll has not run.
 - Dev daily cap: 40 questions. The query Lambda reads `DAILY_CAP` = 40. It is also the code default

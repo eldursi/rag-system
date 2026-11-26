@@ -17,6 +17,20 @@ import { join } from 'node:path';
 import { repoPath } from './support/live-docs.js';
 
 const CORPUS = repoPath(join('sample-corpus'));
+const CONFLUENCE = repoPath(join('sample-confluence', 'corpus'));
+
+// A GitLab case names a path in sample-corpus/. A Confluence case names the end of the page URL
+// (`spaces/<SPACE>/pages/<id>/<Title>`), because the citation link is the sidecar `url` (D-163).
+// Returns the text a reader sees: Confluence HTML loses its tags.
+function sourceText(expectSource: string): string {
+  const page = /^spaces\/([^/]+)\/pages\/(\d+)\//.exec(expectSource);
+  if (!page) return readFileSync(join(CORPUS, expectSource), 'utf8');
+  const file = join(CONFLUENCE, page[1]!, `${page[2]}.html`);
+  const sidecar = JSON.parse(readFileSync(`${file}.metadata.json`, 'utf8'));
+  const url: string = sidecar.metadataAttributes.url.value.stringValue;
+  if (!url.endsWith(expectSource)) throw new Error(`${file} has url ${url}, not ...${expectSource}`);
+  return readFileSync(file, 'utf8').replace(/<[^>]+>/g, ' ');
+}
 
 type Case = { id: string; category: string; query: string; expectSource?: string; expectAnswerContains?: string };
 
@@ -39,15 +53,15 @@ describe('every golden case still matches the corpus it was written against', ()
 
   it.each(sourced.map((c) => [c.id, c] as const))('%s cites a document that exists', (_id, c) => {
     expect(
-      () => readFileSync(join(CORPUS, c.expectSource!), 'utf8'),
-      `${c.id} expects ${c.expectSource}, which is not in sample-corpus/`,
+      () => sourceText(c.expectSource!),
+      `${c.id} expects ${c.expectSource}, which is not in sample-corpus/ or sample-confluence/corpus/`,
     ).not.toThrow();
   });
 
   it.each(sourced.filter((c) => c.expectAnswerContains).map((c) => [c.id, c] as const))(
     '%s expects text the cited document actually contains',
     (_id, c) => {
-      const body = readFileSync(join(CORPUS, c.expectSource!), 'utf8').replace(/\s+/g, ' ');
+      const body = sourceText(c.expectSource!).replace(/\s+/g, ' ');
       expect(
         body.toLowerCase(),
         `${c.id} expects the answer to contain ${JSON.stringify(c.expectAnswerContains)}, but ` +
