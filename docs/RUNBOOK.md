@@ -630,6 +630,27 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   `FeedbackNotifyFn`, which emails the alarm inbox (`OpsAlerts`, `source: feedback`), at most 25 times a
   UTC day (ticket 71, D-124). See "Feedback emails" above. Items still expire after 30 days.
 
+## Weekly report: questions the corpus cannot answer (D-171)
+The RAG service owner (a role, not a person) runs this report by hand every Monday in the CloudWatch console.
+
+1. Open CloudWatch, Logs Insights, "Queries", and choose "RAG unanswered questions (run for 7 days)".
+2. Set the time range to the last 7 days. A saved query keeps no time range, so you must set it.
+3. Run it. It selects the log group `/rag/audit-retrieval` itself.
+
+How to read it:
+- Each row is 1 question (lower case, trimmed). `asks` is how many times people asked it. `lastAsked` is the latest time.
+- The rows are refused questions whose first trace event is `no-evidence` (no cited passage) or `answerability`
+  (the model judged the passages insufficient). Blocks (`guardrail-intervened/*`) are not in the list.
+- A high `asks` count means a real gap. Treat a question that holds 2 or more asks in 1 sentence as a multi-part question.
+  Refused multi-part questions are the early signal for the D-142 evidence (no agentic loop). Note them for the owner.
+
+From a gap to a fix:
+- The answer is missing from the docs: send the question to the content owner of the source. The owner adds or fixes the page. The next sync indexes it.
+- The page exists but the system still refuses: add a golden-set case for the question (ticket 13) and look at retrieval.
+
+Privacy: the result shows question text. Read it in the console only. Do not copy it into email, chat or a file.
+The log group keeps records for 1 month (D-167). The report has no schedule, export or dashboard widget.
+
 ## Operational-readiness drill (destination account only)
 
 The code sets up the controls below. But **this runbook is not evidence that anyone has tested

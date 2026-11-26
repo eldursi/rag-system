@@ -1,6 +1,6 @@
 # 80 — Weekly "unanswered questions" report from refusals
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Plan row: research `docs/research/agentic-rag-uses-2026-11-26.md`, B2 (rank 2); owner 2026-11-26: "file a ticket"
 Spec: ../spec.md
@@ -25,3 +25,4 @@ Why not native: Logs Insights is the native tool; the fields already exist.
 
 ## Comments
 - 2026-11-26: filed from the agentic RAG research (owner chose it).
+- 2026-11-26: built as D-171. `UnansweredQuestionsQuery` in `ObservabilityConstruct`; test `tests/unanswered-questions-query.test.ts`; RUNBOOK section added. `rag-no-references` no longer exists (D-108 renamed it `no-evidence`), so the filter uses `no-evidence` and `answerability`.

@@ -45,6 +45,14 @@ prose. If you are about to re-argue something, check here first.
 - **Tests.** `tests/toolchain-pnpm.test.ts` requires the hash in `packageManager` and forbids `curl | sh` in CI. `tests/deploy-production.test.ts` covers the hash and the refusal.
 - **Not here.** M8 (b) became ticket 78 (branch preview stacks).
 
+<a id="d-171"></a>
+### D-171 🟢 A saved Logs Insights query lists the questions the corpus cannot answer *(2026-11-26, owner decisions; ticket 80)*
+- **Built.** `UnansweredQuestionsQuery`, a `QueryDefinition` in `ObservabilityConstruct` (`infra/constructs/observability-construct.ts`) on the audit log group `/rag/audit-retrieval`. It filters `outcome = 'refused'` and `trace.0.type in ['no-evidence', 'answerability']`, groups by `tolower(trim(queryText))`, and shows `asks` and `lastAsked`, sorted by `asks` desc, limit 100. A saved query keeps no time range, so its name says "run for 7 days".
+- **Names checked in `src/`.** `no-evidence` (`converse-generation.ts`, `s3-vectors-retrieval.ts`) and `answerability` (`bedrock-answerability.ts`) exist. `rag-no-references` does not: D-108 renamed it to `no-evidence` on all engines, so the filter omits it. `guardrail-intervened/*` stays out on purpose: those are blocks, not gaps.
+- **Privacy.** The result shows question text, so it is read only in the CloudWatch console. No dashboard widget, export, email or new IAM (D-167; 1-month retention).
+- **Use.** The RAG service owner runs it every Monday (`docs/RUNBOOK.md`). It is also the early signal for D-142: refused multi-part questions.
+- **Test.** `tests/unanswered-questions-query.test.ts`.
+
 <a id="d-170"></a>
 ### D-170 🟢 `contextUsagePercent` stays as it is; review item L1 closed as out of date *(2026-11-26, owner accepted the recommendation; ticket 56 L1)*
 - **Finding.** L1 said `contextUsagePercent` is about 100 % by construction, because only cited passages are counted.

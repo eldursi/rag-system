@@ -9,7 +9,7 @@ import { Duration } from 'aws-cdk-lib';
 import {
   Dashboard, GraphWidget, MathExpression, Metric, TreatMissingData, type IMetric,
 } from 'aws-cdk-lib/aws-cloudwatch';
-import { FilterPattern, MetricFilter, type ILogGroup } from 'aws-cdk-lib/aws-logs';
+import { FilterPattern, MetricFilter, QueryDefinition, QueryString, type ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { RestApi } from 'aws-cdk-lib/aws-apigateway';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -63,6 +63,24 @@ export class ObservabilityConstruct extends Construct {
       });
       return filter.metric({ period, statistic: 'Sum' });
     };
+
+    // Ticket 80, D-171: the weekly unanswered-questions report. A saved query stores no time range,
+    // so the name says "7 days" and the person who runs it picks that range. It is read in the console
+    // only: it shows question text, so no widget, export or email (D-167, 1-month retention).
+    new QueryDefinition(this, 'UnansweredQuestionsQuery', {
+      queryDefinitionName: 'RAG unanswered questions (run for 7 days)',
+      queryString: new QueryString({
+        filterStatements: [
+          "outcome = 'refused'",
+          // The first trace event is the refusal reason. `guardrail-intervened/*` is left out on purpose.
+          "trace.0.type in ['no-evidence', 'answerability']",
+        ],
+        stats: 'count(*) as asks, max(@timestamp) as lastAsked by tolower(trim(queryText)) as question',
+        sort: 'asks desc',
+        limit: 100,
+      }),
+      logGroups: [props.auditLogGroup],
+    });
 
     const answered = fromAudit('Answered', FilterPattern.stringValue('$.outcome', '=', 'answered'));
     const refused = fromAudit('Refused', FilterPattern.stringValue('$.outcome', '=', 'refused'));
