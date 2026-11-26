@@ -16,6 +16,16 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-166"></a>
+### D-166 🟡 Front-matter identifiers go into the KB sidecar as a filterable list *(2026-11-26, owner cleared the code part of ticket 39; the live test waits for real GitLab data)*
+- **Built.** The GitLab sidecar gets an `identifiers` attribute of type `STRING_LIST` (`build_sidecar`, `ingestion/gitlab_export/content.py`; `typed_attributes`, `ingestion/common/metadata.py`). Each element is `Identifier.key` (`kind#value`), the same key the exact table uses. Both come from 1 parser, `parse_identifiers`.
+- **Limits.** At most 10 identifiers, in front-matter order: Bedrock `stringListValue` takes 1 to 10 items ([MetadataAttributeValue](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent_MetadataAttributeValue.html), read 2026-11-26). A document with no identifiers gets no key. The sidecar budget wins: the builder drops identifiers from the end until the sidecar is at most 921 bytes, so identifiers never quarantine a document. The attribute costs 1 key and 67 bytes, plus each identifier's length plus 3.
+- **One-way door kept.** `NON_FILTERABLE_METADATA_KEYS` (`infra/constructs/s3-vectors-kb-construct.ts`) does not change. A key the list does not name is filterable ([S3 Vectors metadata filtering](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-metadata-filtering.html), read 2026-11-26). A new test pins the list.
+- **Unchanged.** The query path and the exact table. The exact table still gets every identifier; it indexes an identifier only when exactly 1 eligible document owns it. A future filter must AND `deprecated` with `identifiers`.
+- **After deploy.** The next sync rewrites the sidecar of each document that declares identifiers, and those documents re-embed once. Other sidecars keep the same bytes.
+- **Open `[VERIFY]`.** (1) A `STRING_LIST` sidecar ingests through the KB on S3 Vectors: documented, but only `STRING`, `NUMBER` and `BOOLEAN` are live-proven here. Watch `KbIngestionFailure` after the deploy. (2) Whether the 35-key cap counts a list as 1 key. (3) Whether a KB `equals` filter matches a list element. (4) The index is still `ENHANCED`. The live test over 10 identifier fixtures settles (1), (3) and (4).
+- **Tests.** `ingestion/tests/test_sidecar_identifiers.py` (9 tests).
+
 <a id="d-164"></a>
 ### D-164 🟢 Query role: foundation models in 6 EU Regions, DynamoDB without Scan or Query; output filters stay NONE *(2026-11-26, owner cleared ticket 68 items 1 and 2; owner decision on item 4)*
 - **Model ARNs.** The query role granted `arn:aws:bedrock:*::foundation-model/*`. It now grants the 6 Regions the `eu.` inference profiles route to: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1. 1 constant, `EU_INFERENCE_REGIONS` in `infra/config.ts`, next to `assertEuModelArn`, defines them. The construct derives the ARNs from it.

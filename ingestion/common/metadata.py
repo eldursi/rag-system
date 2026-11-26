@@ -11,7 +11,8 @@ from typing import Optional
 def typed_attributes(attributes: dict[str, object]) -> dict:
     """Build the **typed** ``metadataAttributes`` the S3 connector requires (CONFIRMED against AWS
     docs kb-managed-ds-s3: each attribute is ``{value:{type:…, <typed>Value: …}}``, not a flat
-    key→string map). Maps ``str→STRING``, ``bool→BOOLEAN``, ``int/float→NUMBER``; ``None`` values
+    key→string map). Maps ``str→STRING``, ``bool→BOOLEAN``, ``int/float→NUMBER``,
+    ``list/tuple of str→STRING_LIST`` (ticket 39, Bedrock ``MetadataAttributeValue``); ``None`` values
     are DROPPED (an absent optional attribute - e.g. an unknown ``modified_at`` - is simply omitted).
     Shared by the GitLab and Confluence sidecar builders so ``deprecated`` is present on every
     indexed doc, which the retrieval de-emphasis filter relies on. The typed form is live-proven
@@ -27,6 +28,8 @@ def typed_attributes(attributes: dict[str, object]) -> dict:
             typed[key] = {"value": {"type": "BOOLEAN", "booleanValue": value}}
         elif isinstance(value, (int, float)):
             typed[key] = {"value": {"type": "NUMBER", "numberValue": value}}
+        elif isinstance(value, (list, tuple)):
+            typed[key] = {"value": {"type": "STRING_LIST", "stringListValue": [str(v) for v in value]}}
         else:
             typed[key] = {"value": {"type": "STRING", "stringValue": str(value)}}
     return typed

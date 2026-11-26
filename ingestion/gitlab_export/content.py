@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
+from common.engine import SIDECAR_MAX_BYTES
 from common.metadata import parse_epoch, serialize_sidecar
 
 from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
@@ -17,6 +18,8 @@ S3_PREFIX = "gitlab"
 # document store; 64 KiB leaves ample room for identifiers and provenance.
 MAX_EXACT_EVIDENCE_BYTES = 64 * 1024
 _EXACT_EVIDENCE_TRUNCATION_MARKER = "\n\n[Exact evidence excerpt truncated]\n"
+# Ticket 39: a sidecar `stringListValue` holds 1 to 10 items (Bedrock MetadataAttributeValue).
+MAX_SIDECAR_IDENTIFIERS = 10
 
 
 def normalize(text: str) -> str:
@@ -162,7 +165,14 @@ def _front_matter_modified_epoch(meta: dict[str, str]) -> Optional[int]:
 
 def build_sidecar(doc: SourceDoc) -> str:
     """Serialize the KB metadata sidecar (``<file>.metadata.json``): ``source``, ``commit``,
-    ``url``, ``title``, ``deprecated`` (always present, the retrieval filter key) and ``modified_at``.
+    ``url``, ``title``, ``deprecated`` (always present, the retrieval filter key), ``modified_at``
+    and ``identifiers``.
+
+    ``identifiers`` (ticket 39) is a filterable ``STRING_LIST`` of the declared front-matter
+    identifiers as ``Identifier.key`` (``kind#value``), the exact-table key. It is absent when the
+    document declares none (a string list needs 1 to 10 items) and holds the first
+    ``MAX_SIDECAR_IDENTIFIERS``. The budget wins: identifiers are dropped from the end until the
+    sidecar fits ``SIDECAR_MAX_BYTES``, so identifiers never quarantine a document.
 
     ``repo`` and ``path`` are absent on purpose (D-44): the 1 KB per-vector metadata cap fails the
     whole ingestion job, and ``url`` already holds both. ``commit`` and ``source`` are kept (D-44).
@@ -177,4 +187,9 @@ def build_sidecar(doc: SourceDoc) -> str:
         "deprecated": _front_matter_deprecated(meta),
         "modified_at": _front_matter_modified_epoch(meta),
     }
-    return serialize_sidecar(attributes)
+    identifiers = [i.key for i in doc.identifiers[:MAX_SIDECAR_IDENTIFIERS]]
+    while True:
+        sidecar = serialize_sidecar({**attributes, "identifiers": identifiers or None})
+        if not identifiers or len(sidecar.encode("utf-8")) <= SIDECAR_MAX_BYTES:
+            return sidecar
+        identifiers.pop()
