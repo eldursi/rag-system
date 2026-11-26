@@ -16,6 +16,16 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-167"></a>
+### D-167 🟡 A thumbs-down sends an email through the FeedbackTable stream, at most 25 a day *(2026-11-26, owner decisions: email only, thumbs-down only, `OpsAlerts`, cap 25, counter in `CostTable`, `@aws-sdk/client-sns` approved; ticket 71; not deployed)*
+- **Built.** `FeedbackTable` gets a `NEW_AND_OLD_IMAGES` stream. `FeedbackNotifyFn` (`infra/constructs/feedback-notify-construct.ts`) reads it: filter `verdict = down`, batch 25, window 300 s, 2 retries, `LATEST`, failed batches to `FeedbackNotifyFailureQueue`. The pure logic is `src/modules/serving/feedback-notify.ts`; the adapters are in `src/adapters/{notify,sns,dynamo}/`; the entry has its own composition root and does not touch the query Lambda or its env contract (D-104).
+- **Behaviour.** A change whose old image was already `down` sends nothing. 1 conditional `UpdateItem` on `pk = notify-cap#<UTC date>` (ttl 2 days) allows 25 emails a UTC day; the first refusal sends 1 closing line, then nothing until 00:00 UTC. 1 message per batch to `OpsAlerts` with the attribute `source = feedback`. The subject has only the count; the body has up to 5 reports with `traceId`, `category` and `comment`. Never `sourceIp` or the question.
+- **Why the counter is in `CostTable`.** The `FeedbackTable` key is the traceId, which any caller of the public `/feedback` route chooses (ADR-0019), so a caller could overwrite a counter there. Only our code writes `CostTable` keys, and an IAM `dynamodb:LeadingKeys` condition limits the notifier to `notify-cap#*`.
+- **Evidence.** CloudFormation `StreamSpecification`: "Update requires: No interruption". The synthesized template keeps `FeedbackTable`'s logical id and changes only `StreamSpecification`. The ops topic reuses the existing ingestion export: no new export.
+- **Alternatives.** A: the `/feedback` handler publishes (adds a failure mode to a public endpoint, no digest). C: EventBridge Pipes to SNS (no cap, no repeat skip, no `source` attribute). A separate topic (owner chose `OpsAlerts`, D-124). The counter in `FeedbackTable` (a caller can collide with it). The ops topic as failure destination (emails raw invocation metadata).
+- **Cost.** 1 new dependency, `@aws-sdk/client-sns`. 25 emails a day is at most 775 a month. A failed publish that retries uses 1 cap slot per attempt.
+- **Alarm.** `FeedbackNotifyErrorsAlarm` (31 alarms). **Open `[VERIFY]` in dev:** `cdk diff` shows `FeedbackTable` updated, not replaced; 1 thumbs-down gives 1 email in about 6 minutes.
+
 <a id="d-169"></a>
 ### D-169 🟡 The REST API is REGIONAL and accepts TLS 1.2 or 1.3 only *(2026-11-26, owner decisions "TLS 1.2 + REGIONAL" and "Enhanced + BASIC"; ticket 64; dev proof open)*
 - **Problem.** Live dev API `0qzntenr1c` (`GetRestApis`, 2026-11-26): `EDGE`, `securityPolicy: TLS_1_0`. It accepts TLS 1.0 and 1.1, and an edge endpoint can end the caller's TLS at a CloudFront location outside the EU.

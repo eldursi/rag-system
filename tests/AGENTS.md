@@ -32,7 +32,7 @@ Rules: see the root AGENTS.md.
   `fitness/source-record`, `ingest-all-construct.test.ts`, `ingestion-engine-synth.test.ts`;
   `export-allowlist-synth.test.ts` (the allowlists ship as bundled files, not env vars, D-121; the staged temp
   folder is removed, D-123).
-- Alarms: `fitness/alarm-names` pins the 30 alarm logical ids across both stacks, and each id has a row in the runbook alarm table (D-114, D-115, D-133).
+- Alarms: `fitness/alarm-names` pins the 31 alarm logical ids across both stacks, and each id has a row in the runbook alarm table (D-114, D-115, D-133).
 - Toolchain: `toolchain-pnpm.test.ts`, `toolchain-version.test.ts`, `doctor-script.test.ts`.
 - Deployer docs: `deploy-guide.test.ts`, `doc-drift.test.ts`, `doc-unsafe-commands.test.ts`; the Bruno
   collection under `../bruno/`: `bruno-collection.test.ts`.

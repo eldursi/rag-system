@@ -64,7 +64,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
   `tests/fitness/sync-machines.fitness.test.ts`, `tests/fitness/alarm-names.fitness.test.ts` (+3 alarms per source),
   `tests/ingest-all-construct.test.ts`, `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
-- **Alarms** → defined in 8 files in `infra/constructs/`: `observability-construct.ts`,
+- **Alarms** → defined in 9 files in `infra/constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
   `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
   `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 3 per sync machine),
   `s3-vectors-kb-construct.ts`. Full table:

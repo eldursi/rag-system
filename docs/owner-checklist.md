@@ -43,8 +43,8 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 30 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
-| 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently. Nobody is notified of a new 👎 today; ticket 71 designs an email notice to the alarm inbox, with the comment in the body (D-124) | | |
+| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 31 alarms | Dev alerts go to the owner's personal email (confirmed 2026-11-18); the runbook says what to do, not who | | |
+| 5.2 | Who reads the feedback (👎 reports) and the refusal-rate alarm | Without a reader, quality drifts silently. A new 👎 emails the alarm inbox, with the category and comment in the body, at most 25 a day (ticket 71, D-124) | | |
 | 5.4 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
 | 5.5 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 12:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms. This is expected until a real token exists (the afternoon run on 2026-11-18, under the old schedule, showed it). On 2026-11-25 the dev corpus was still empty because of the 401 | | |
 
@@ -52,9 +52,9 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 6.6 | Ticket 71, question 4: is a limit of 10 feedback emails a day right? | One 👎 may be the only signal on a quiet day, but the public endpoint can be flooded. Recommendation: 10 | | |
+| 6.6 | Ticket 71, question 4: is a limit of 10 feedback emails a day right? | One 👎 may be the only signal on a quiet day, but the public endpoint can be flooded. Recommendation: 10 | 2026-11-26 | 25 a day (`FEEDBACK_NOTIFY_DAILY_MAX`) |
 
-Ticket 71 is `.scratch/architecture-review-2026-11/issues/71-feedback-notifications.md` (design only, not built).
+Ticket 71 is `.scratch/architecture-review-2026-11/issues/71-feedback-notifications.md` (built; not yet deployed).
 
 ## 7. Sync at company scale
 

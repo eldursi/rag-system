@@ -1,6 +1,6 @@
 # 71 — Feedback that reaches the owner (email first, SMS optional)
 
-Status: ready-for-agent
+Status: ready-for-human (built, D-167; open: the dev deploy proof, deployer)
 Blocked by: none
 Plan row: owner question 2026-11-19 ("the feedback mechanism needs to be wired into SMS or something so I get a notification, otherwise what's the point?"); handoff `20261119-0010`, section 4
 Spec: ../spec.md (Operations)
@@ -237,3 +237,5 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
   show it next to the comment.
 - 2026-11-26 (owner): build email now. Thumbs-down only (design B), to the existing `OpsAlerts` topic
   (`opsAlertEmail`), daily cap 25 (`FEEDBACK_NOTIFY_DAILY_MAX` default 25, not 10). Question 4 is closed.
+- 2026-11-26 (owner): `@aws-sdk/client-sns` approved; the counter lives in `CostTable` (a caller chooses
+  `FeedbackTable` keys). Built (D-167). Open: the dev proof (1 thumbs-down, 1 email; no table replacement).

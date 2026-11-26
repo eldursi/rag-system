@@ -39,10 +39,11 @@ const EXPECTED = [
   'IngestionQuarantineAlarm',
   'IngestionStaleProjectAlarm',
   'S3VectorsKbKbIngestionFailureAlarm',
-  // RagRetrievalStack (12)
+  // RagRetrievalStack (13): ticket 71 (D-167) added FeedbackNotifyErrorsAlarm.
   'CostControlBreakerUnrecognisedAlarm',
   'CostControlCircuitBreakerErrorsAlarm',
   'CostControlKillSwitchEngagedAlarm',
+  'FeedbackNotifyErrorsAlarm',
   'ObservabilityAuditDeliveryFailedAlarm',
   'ObservabilityBedrockThrottlesAlarm',
   'ObservabilityCapReachedAlarm',
@@ -71,9 +72,9 @@ function alarmIds(): string[] {
 describe('fitness: the alarm set is pinned by name (D-114)', () => {
   const ids = alarmIds();
 
-  it('synthesizes exactly the 30 pinned alarms', () => {
+  it('synthesizes exactly the 31 pinned alarms', () => {
     expect(ids).toEqual(EXPECTED);
-    expect(ids).toHaveLength(30);
+    expect(ids).toHaveLength(31);
   });
 
   it('every alarm named in docs/RUNBOOK.md exists in the synth', () => {

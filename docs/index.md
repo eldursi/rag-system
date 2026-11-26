@@ -38,7 +38,7 @@ Need a page that is not in a path? Use the [documentation map](documentation-map
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category (D-155). Nobody is notified of a new report yet: ticket 71 plans an email to the alarm inbox, with no SMS (D-124).</span>
+    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category (D-155). A new 👎 sends an email to the alarm inbox, at most 25 a day, with no SMS (ticket 71, D-124).</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>

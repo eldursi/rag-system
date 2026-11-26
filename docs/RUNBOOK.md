@@ -478,7 +478,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
   subscription. `./scripts/deploy-dev.sh --preflight` shows a warning while the subscription is
   `PendingConfirmation` (D-94).
-- The table lists all 30 alarms (D-114, D-115). The Alarm column gives the logical id without its
+- The table lists all 31 alarms (D-114, D-115). The Alarm column gives the logical id without its
   8-character suffix. The console name is `<stack>-<logical id>-<suffix>`, so search the console for
   the id in the table. Where GitLab and Confluence each have an alarm, 1 row holds both ids: the
   first is GitLab, the second is Confluence. Most alarms fire on the first event (a count of 1 or
@@ -499,6 +499,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `CostControlKillSwitchEngagedAlarm` | The circuit breaker set the kill switch after the monthly budget reached 100 %. Every question gets 429 `cost/kill-switch` until someone resets it. | Confirm the spend in the Billing console. Reset only after a cost review: see "Emergency stop - kill switch" above. |
   | `CostControlCircuitBreakerErrorsAlarm` | The circuit breaker Lambda failed. A budget breach may then not engage the kill switch. | Read the breaker's log. If a budget breach is happening, engage the kill switch by hand ("Emergency stop", above). Report the error to the builder. |
   | `CostControlBreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage (D-97). | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
+  | `FeedbackNotifyErrorsAlarm` | The function that emails thumbs-down reports (`FeedbackNotifyFn`) failed at least once in 5 minutes. Users are not affected, but the owner may miss complaints. | Open the log group of `FeedbackNotifyFn`. An SNS `AuthorizationError` or `NotFound` points to the topic permission or the `OPS_TOPIC_ARN` env var. A DynamoDB error points to the cost table and its `notify-cap#<date>` item. Missed reports stay in `FeedbackTable` for 30 days: look for items with `verdict = down` by `timestamp`. See "Feedback emails" below. |
   | `IngestionExportErrorsAlarm`, `ConfluenceIngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
   | `IngestionExportDurationAlarm`, `ConfluenceIngestionExportDurationAlarm` | An exporter call ran for 720 s or more (80 % of its 15-minute timeout, design 69 D23). It may still succeed. The next slow batch may time out (note 2). | Read the `RAG_INGEST_SCOPE_DONE` lines in the exporter log: they give the calls and the time per scope. Repeated alarms on the same scope mean the scope weights in `contracts/sync-protocol.contract.json` are too low: report it to the builder. |
   | `IngestionStaleProjectAlarm`, `ConfluenceIngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents (D-74). Metric: `StaleProjects-<source>`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
@@ -559,6 +560,24 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - The Backstage limits: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total.
     - What each failure returns and shows: [failure modes, error overview](system/failure-modes.md#error-overview).
 
+  **Feedback emails.** A new thumbs-down sends an email to `OpsAlerts`, the alarm inbox (ticket 71).
+  The message has the attribute `source = feedback`, so a mail rule can sort it.
+
+    - The stream of `FeedbackTable` starts `FeedbackNotifyFn`. Only items with `verdict = down` start it.
+      It waits up to 5 minutes and sends 1 email per batch.
+    - The subject gives only the count. The body gives the count, the time range, the table name and up to
+      5 reports, each with its `traceId`, `category` and `comment`. It never shows `sourceIp` or the question.
+    - A repeated thumbs-down on the same answer sends nothing.
+    - The cap: at most 25 emails per UTC day (`FEEDBACK_NOTIFY_DAILY_MAX` on `FeedbackNotifyFn`). The counter is
+      the item `pk = notify-cap#<YYYY-MM-DD>` in the cost table, kept 2 days. The first refused email of the day
+      becomes 1 line, "Daily notification limit reached". Then no email until 00:00 UTC.
+    - To read the full report, open `FeedbackTable` in the console and get the item `pk = <traceId>`.
+      To read the question, search `/rag/audit-retrieval` for the `traceId` (see the next point).
+    - A batch that fails 3 times goes to the queue `FeedbackNotifyFailureQueue` (shard and sequence numbers
+      only, kept 14 days). The reports themselves stay in `FeedbackTable`.
+    - To turn the emails off, disable the event source mapping of `FeedbackNotifyFn`. Setting
+      `FEEDBACK_NOTIFY_DAILY_MAX` to `0` still sends the 1 closing line a day. A redeploy restores both.
+
   **Diagnosing a 👎 report.** A 👎 report is negative feedback from a user. The audit record carries
   `sourceIp`, `queryText`, `tier`, `outcome`, `status`, `traceId` and `errorDetail`. (`errorDetail`
   holds the AWS message or the pause reason, which the response deliberately withholds.) For an
@@ -598,12 +617,9 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - `sessionOwnerMismatch: true` means the token was sealed for another user or under an old proxy secret.
       The reader sees no message (failure mode Q7.14).
 
-  **Nobody is told about a new 👎.** `POST /feedback` writes 1 item to `FeedbackTable` and sends no
-  message. Read the table to see reports; items expire after 30 days. Ticket 71
-  (`.scratch/architecture-review-2026-11/issues/71-feedback-notifications.md`) designs an email notice.
-  The owner decided (D-124): the email goes to the alarm inbox (`OpsAlerts`, `source: feedback`) and has
-  the comment in the body, never in the subject. It has no question text and no `sourceIp`, and there is
-  no SMS for now. It is not built, and the daily limit (10) is still open (`owner-checklist.md`, row 6.6).
+  **A new 👎 sends an email.** `POST /feedback` writes 1 item to `FeedbackTable`; the table stream starts
+  `FeedbackNotifyFn`, which emails the alarm inbox (`OpsAlerts`, `source: feedback`), at most 25 times a
+  UTC day (ticket 71, D-124). See "Feedback emails" above. Items still expire after 30 days.
 
 ## Operational-readiness drill (destination account only)
 

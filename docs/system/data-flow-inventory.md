@@ -20,11 +20,12 @@ flowchart TD
   L --> A["Audit log: question and source IP, 1 month"]
   L --> B["Bedrock, EU Regions: prompt and answer, not stored by this repo"]
   L --> F["Feedback table: comment and source IP, 30 days"]
+  F --> E["Thumbs-down email to the alarm inbox: comment, no source IP, kept by the inbox"]
   B --> S["Bedrock session: earlier turns, about 24 h [VERIFY]"]
   B --> I["Invocation log, only if invocationLogging=on: 1 month"]
   classDef personal stroke:#c53030,stroke-width:3px
   classDef transit stroke:#2b6cb0,stroke-width:3px
-  class A,F,S,I personal
+  class A,F,S,I,E personal
   class B transit
 ```
 
@@ -58,7 +59,7 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 |---|---|---|---|---|
 | Query text | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Humans with CloudWatch Logs read access. `OWNER:` access role for humans. |
 | Answers | Returned to the caller only; the audit record holds no answer text (note 1). | Not stored; the audit fields follow the 1-month rule | Query Lambda | The caller |
-| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `retentionDays` default 30); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Operator through the console or the eval harvest. `OWNER:` access role for humans. No notification (note 3). |
+| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `retentionDays` default 30); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Operator through the console or the eval harvest. `OWNER:` access role for humans. `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
 | Citation snippets | Returned in the response only; the text lives in the corpus bucket and the vector index (note 4) | Not stored outside the corpus | Query Lambda | The caller |
 | Source exports in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`; SSE-S3, public access blocked, SSL enforced (note 5) | Versioned (D-105); old versions 30 days (note 6) | GitLab and Confluence export Lambdas (`Ingestion`, `ConfluenceIngestion` constructs) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
 | Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1) | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `RetrieveAndGenerate`, or `Retrieve` on the Converse path (D-100) |
@@ -86,9 +87,13 @@ Notes on the table:
    `category` is 1 of 4 fixed keys (`not-factually-correct`, `outdated`, `missing-source`, `other`), allowed
    only with verdict `down` (ticket 74, D-154). It holds no free text and has the same table and the same
    30-day `ttl` as the comment.
-3. **Feedback notification.** No notification is sent today. Ticket 71 designs an email to the alarm inbox
-   that copies counts, `traceId` values and the comment (in the body, not the subject). It never copies
-   `sourceIp` or the question text (owner decision D-124; no SMS for now; not built).
+3. **Feedback notification (ticket 71).** `FeedbackNotifyFn` reads the `FeedbackTable` stream (kept 24 h by
+   DynamoDB) and emails thumbs-down reports to `OpsAlerts`, the alarm inbox. The email copies counts, the time
+   range, up to 5 `traceId` values with their `category` and `comment` (in the body, not the subject). It never
+   copies `sourceIp` or the question text (owner decision D-124; no SMS). The email is a copy outside the 30-day
+   rule, in an inbox this repo does not control, and it cannot be edited later; the owner accepts this. The
+   daily cap counter is the item `notify-cap#<date>` in the cost table: a number and a `ttl` of 2 days, no
+   personal data. A failed batch leaves only shard and sequence numbers in `FeedbackNotifyFailureQueue` (14 days).
 4. **Citation snippets.** The audit record stores source URIs, because "a snippet would copy document text
    into a second store" (`audit-log-port.ts`).
 5. **Confluence pages** are stored as rendered HTML (D-126), so a user mention is the person's display name.

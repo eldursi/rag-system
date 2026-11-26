@@ -40,6 +40,10 @@ export type AnswerabilityError = { kind: 'answerability/backend-unavailable'; me
 // part of the /query error union.
 export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: string };
 
+// Feedback notification (ticket 71): the email to the ops topic on a new thumbs-down. Its own
+// Lambda, off the /feedback path, so it is not in AppError either.
+export type FeedbackNotifyError = { kind: 'notify/backend-unavailable'; message: string };
+
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
 // The serving layer's own failure. NOT a port failure: this is what an unexpected exception

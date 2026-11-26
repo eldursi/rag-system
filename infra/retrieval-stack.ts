@@ -5,7 +5,7 @@
 import { Annotations, App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
 import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
-import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
+import { Table, AttributeType, BillingMode, StreamViewType } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -15,6 +15,7 @@ import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
 import { InvocationLoggingConstruct } from './constructs/invocation-logging-construct.js';
+import { FeedbackNotifyConstruct } from './constructs/feedback-notify-construct.js';
 import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn, COST_TAG_KEY, COST_TAG_VALUE, unitPrices, priceKeyOf } from './config.js';
 import { assertEuWest1 } from './region.js';
 import type { IngestionStack } from './ingestion-stack.js';
@@ -89,6 +90,9 @@ export class RetrievalStack extends Stack {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (adapter writes it)
+      // Ticket 71: the stream feeds the feedback notifier. Adding it is an in-place update
+      // (CloudFormation StreamSpecification: "Update requires: No interruption").
+      stream: StreamViewType.NEW_AND_OLD_IMAGES,
       // D-115: point-in-time recovery in production only; verdicts cannot be rebuilt.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
@@ -159,6 +163,12 @@ export class RetrievalStack extends Stack {
       organizationManagementAccount: parseBoolean(this.node.tryGetContext('organizationManagementAccount'), false),
       anomalyMonitorArn: (this.node.tryGetContext('anomalyMonitorArn') as string | undefined) || undefined,
     });
+
+    // A new thumbs-down emails the ops topic, at most 25 a day (ticket 71). The topic is the same
+    // IngestionStack export the alarms above already import, so this adds no new cross-stack export.
+    if (props.opsTopic) {
+      new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, capTable: costTable, opsTopic: props.opsTopic });
+    }
 
     // Bedrock model invocation logging (D-153), opt-in: 1 setting per account and Region.
     if (parseOnOff(this.node.tryGetContext('invocationLogging'), 'invocationLogging')) {
