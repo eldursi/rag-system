@@ -563,6 +563,11 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   **Feedback emails.** A new thumbs-down sends an email to `OpsAlerts`, the alarm inbox (ticket 71).
   The message has the attribute `source = feedback`, so a mail rule can sort it.
 
+
+  [![Animation of the feedback email: a thumbs-down goes from FeedbackTable through FeedbackNotifyFn to 1 email in OpsAlerts](assets/animations/feedback-email.gif)](assets/animations/feedback-email.gif)
+
+  *Animation, 5 steps (built, not deployed): 1 the thumbs-down is stored; 2 the stream starts FeedbackNotifyFn; 3 the daily cap; 4 the email to OpsAlerts.*
+
     - The stream of `FeedbackTable` starts `FeedbackNotifyFn`. Only items with `verdict = down` start it.
       It waits up to 5 minutes and sends 1 email per batch.
     - The subject gives only the count. The body gives the count, the time range, the table name and up to

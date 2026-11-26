@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in the EU (the stacks in eu-west-1).
   A 28-minute talk for engineers who may not know RAG yet: about 25 minutes of slides and a live demo, then questions on the summary slide.
-  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 3 backup slides follow the summary.
+  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 6 backup slides follow the summary, after a divider.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -824,7 +824,7 @@ layout: center
 
 <!--
 [backup] Not part of the 28 minutes.
-The 5 slides after this one: Why not fine-tune?, Read-only tokens (the exporters), Sonnet 4.5 was Legacy, ExportAll, IngestAll. ExportAll and IngestAll moved here on 2026-11-25 (best-practices review, fix 1); the other 3 on 2026-11-26, to pay for the slides on what we ruled out, the gaps and the next areas. The old "Later" slide merged into "3 areas to explore next".
+The 6 slides after this one: Why not fine-tune?, Read-only tokens (the exporters), Sonnet 4.5 was Legacy, ExportAll, IngestAll, and the feedback email (added 2026-11-26, D-167). ExportAll and IngestAll moved here on 2026-11-25 (best-practices review, fix 1); the other 3 on 2026-11-26, to pay for the slides on what we ruled out, the gaps and the next areas. The old "Later" slide merged into "3 areas to explore next".
 -->
 
 ---
@@ -976,4 +976,33 @@ Click 4: the lock lasts 24 hours 30 minutes, longer than the 24 hour timeout.
 Sources:
 Design 69 v5, section 3.3, D-134 and D-136: IngestAll timeout 24 h; KB_BUSY_RETRY 6 retries; no poll limit (D18). GetIngestionJob: 30 s timeout, 4 retries (States.Timeout, BedrockAgent.InternalServerException, BedrockAgent.ServiceUnavailableException), 5 s backoff 2 with full jitter, at most 75 s of wait; past that it goes to NotifyHold. The Step Functions name of a 503 is [VERIFY]. Unknown job outcome alerts and holds the lock. A failed source does not stop the next one (D-98).
 Freshness alarm: 22 h (D-137). Lock: 24 h + 30 min margin = 24 h 30 min (SOURCE_LOCK, sync-timing.ts). Rendered HTML: D12, D-126. Not run live yet.
+-->
+
+---
+clicks: 4
+---
+
+# A thumbs-down lands in the alarm inbox
+
+<span class="target">Built, not deployed yet</span>
+
+<FeedbackFlow :step="$clicks" />
+
+<!--
+[backup] 4 clicks. Show only on request.
+Say:
+This is built and tested, but not deployed yet. No email has gone out.
+A thumbs-down now reaches us by email, at most 25 a day.
+Click 1: a thumbs-down goes to POST /feedback. The same Query Lambda writes 1 item to FeedbackTable.
+Click 2: the table stream starts a second function, FeedbackNotifyFn. Only thumbs-down items start it.
+It waits up to 5 minutes and sends 1 email per batch. A repeat on the same answer sends nothing.
+Click 3: a counter in CostTable allows 25 emails a UTC day. Then 1 closing line, then silence until midnight UTC.
+Click 4: the email goes to OpsAlerts, our alarm inbox. It has the traceId, the category and the comment.
+It never has the IP address or the question. To read the question, search the audit log by traceId.
+A batch that fails 3 times goes to a failure queue, and an alarm fires.
+
+Sources:
+docs/decision-log.md D-167 (owner decisions 2026-11-26, ticket 71, not deployed); docs/RUNBOOK.md "Feedback emails".
+infra/constructs/feedback-notify-construct.ts: filter verdict = down, batch 25, window 300 s, 2 retries, FeedbackNotifyFailureQueue, FeedbackNotifyErrorsAlarm.
+Why the counter is in CostTable: the FeedbackTable key is the traceId, which any caller of /feedback chooses (D-167).
 -->

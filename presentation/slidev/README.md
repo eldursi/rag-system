@@ -25,7 +25,7 @@ pnpm run dev
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
 projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
-`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 5 backup slides follow
+`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 6 backup slides follow
 it, after a divider; show them only when someone asks. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
@@ -58,6 +58,11 @@ pnpm run build         # static site in dist/ (open it through a web server)
 The PDF export needs the `playwright-chromium` package. It is a dev dependency here, so
 `pnpm install` brings it. Each PDF page shows the last step of its slide.
 
+The docs embed 4 animated GIFs made from these slides, in the light theme, in `docs/assets/animations/`:
+`architecture-full.gif` (slide 8), `question-path.gif` (slides 9 and 10), `sync-path.gif` (slides 13 and 14)
+and `feedback-email.gif` (slide 31). Each has 1 frame per click, cropped to the diagram and its caption. When
+one of these slides changes, make its GIF again. Open each step at `http://localhost:3030/#/<slide>?clicks=<n>`.
+
 The static site uses hash URLs (`/#/7`), so any static web server can host `dist/`. To check it
 locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0.0.1:8848/`.
 
@@ -78,7 +83,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   boxes and arrows are in focus and which caption appears under the diagram.
 - Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline, and
   everything else drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom. The first
-  time a diagram appears (slide 8, backup slide 29) it is shown whole, with nothing dimmed. The opening and RAG
+  time a diagram appears (slide 8, backup slides 29 and 31) it is shown whole, with nothing dimmed. The opening and RAG
   diagrams (slides 2, 3, 4 and 6) end with a last click that shows the whole diagram again, because
   the PDF shows the last step.
 - `components/SyncV5.vue` draws the sync of design 69 Shape C (backup slides 29 and 30, updated 2026-11-19 to
@@ -86,6 +91,10 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
   "Add DynamoDB lock", "Remove DynamoDB lock", "publish to SNS
   OpsAlerts (email)", "Record the watermark in DynamoDB".
+- `components/FeedbackFlow.vue` draws the feedback email (backup slide 31, D-167, built, not deployed) in the
+  ArchDiagram style: 4 clicks walk the thumbs-down from `POST /feedback` to `FeedbackTable`, the stream to
+  `FeedbackNotifyFn`, the daily cap in `CostTable`, and 1 email to `OpsAlerts`. Step 0 shows it whole. The same
+  viewBox and sizes as ArchDiagram (1600 at 900 px). The failure path (queue and alarm) is red and dashed.
 - `components/MiniFlow.vue` draws the small left-to-right flows (slide 12 and backup slide 27). At 900 px it takes at
   most 4 boxes; with 5 the labels fall under 24 pt. `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.
@@ -139,6 +148,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 24 | 3 points, 1 ask (questions on this slide) | min 28 (30 at the latest) |
 | 25 | Backup (divider) | backup |
 | 26-30 | Why not fine-tune? Read-only tokens, listed sources only. Sonnet 4.5 was Legacy, so Haiku 4.5. ExportAll copies the pages in batches. IngestAll indexes 1 source at a time | backup |
+| 31 | A thumbs-down lands in the alarm inbox (4 clicks; built, not deployed) | backup |
 
 ## The live demo and its screenshots
 

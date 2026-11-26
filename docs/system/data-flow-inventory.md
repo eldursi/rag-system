@@ -94,6 +94,11 @@ Notes on the table:
    rule, in an inbox this repo does not control, and it cannot be edited later; the owner accepts this. The
    daily cap counter is the item `notify-cap#<date>` in the cost table: a number and a `ttl` of 2 days, no
    personal data. A failed batch leaves only shard and sequence numbers in `FeedbackNotifyFailureQueue` (14 days).
+
+
+    [![Animation of the feedback email: a thumbs-down goes from FeedbackTable through FeedbackNotifyFn to 1 email in OpsAlerts](../assets/animations/feedback-email.gif)](../assets/animations/feedback-email.gif)
+
+    *Animation, 5 steps (built, not deployed): 1 the thumbs-down is stored; 2 the stream starts FeedbackNotifyFn; 3 the daily cap; 4 the email to OpsAlerts.*
 4. **Citation snippets.** The audit record stores source URIs, because "a snippet would copy document text
    into a second store" (`audit-log-port.ts`).
 5. **Confluence pages** are stored as rendered HTML (D-126), so a user mention is the person's display name.

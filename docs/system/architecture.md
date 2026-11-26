@@ -476,6 +476,11 @@ Refusal is a `200` with `refused: true` and 1 of 2 texts. `REFUSAL_TEXT` is
 **There is no ECS/Fargate and no container anywhere in this system.** Every compute unit is Lambda,
 Step Functions or a browser. The deliverable asked for this statement.
 
+
+[![Animation of the architecture diagram from the talk: the question path 1 to 7, then the sync path A to F added](../assets/animations/architecture-full.gif)](../assets/animations/architecture-full.gif)
+
+*Animation, 2 steps (talk slide 8): first the question path 1 to 7, then the sync path A to F joins it.*
+
 | Where | What | Evidence |
 |---|---|---|
 | **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted | `frontend/apps/standalone/` |
@@ -507,6 +512,11 @@ Deployment rule: laptop deploys **dev only**; production goes through CI behind 
 gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-65)).
 
 ### The query path, end to end
+
+
+[![Animation of the question path: each click outlines the next step from Backstage to the answer](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+
+*Animation, 9 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 4 to 7 the Bedrock call, the checks and the reply.*
 
 1. Browser (SPA, Backstage plugin, or the built-in console) `POST`s `{ text }` with an
    `x-idempotency-key` header. A follow-up question also sends the `sessionId` of the last answer
@@ -569,6 +579,11 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
     `src/modules/ports/feedback-port.ts`).
 
 ### The ingestion path, end to end
+
+
+[![Animation of the sync path: each click outlines the next step from Scheduler to the watermark](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+
+*Animation, 9 steps (talk slides 13 and 14): A to C copy the changed pages to S3; D to F index them and record the watermark.*
 
 At 03:00 and 12:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
 [D-133](../decision-log.md#d-133); `infra/constructs/export-all-construct.ts`). A Parallel state runs

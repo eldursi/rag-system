@@ -1,7 +1,7 @@
 # The rag-system talk
 
 A 28-minute conference talk for about 120 engineers (principal, senior and platform), including
-people who have not met RAG yet. It has 24 slides, then 6 backup slides (a divider and 5). The 24 slides take 25 minutes, then questions until minute 28 (30 at the latest).
+people who have not met RAG yet. It has 24 slides, then 7 backup slides (a divider and 6). The 24 slides take 25 minutes, then questions until minute 28 (30 at the latest).
 Every fact on a slide comes from a dated page in `docs/`, and each speaker note names that page under "Sources".
 
 | File | What it is |
@@ -27,7 +27,7 @@ Every fact on a slide comes from a dated page in `docs/`, and each speaker note 
 | 22 | The 8 gaps, and what unblocks each | minute 23.25 |
 | 23 | 3 areas to explore next | minute 24.25 |
 | 24 | 3 points, 1 ask; questions on this slide | minute 25, then questions until minute 28 (30 at the latest) |
-| 25-30 | Backup: a divider, then why not fine-tune, read-only tokens and listed sources, Sonnet 4.5 and Haiku 4.5, ExportAll, IngestAll. Show them only when someone asks | no time mark |
+| 25-31 | Backup: a divider, then why not fine-tune, read-only tokens and listed sources, Sonnet 4.5 and Haiku 4.5, ExportAll, IngestAll, and the feedback email (built, not deployed, D-167). Show them only when someone asks | no time mark |
 
 Each note starts with a time mark such as `[min 12]`: the minute you should reach at the end of
 that slide. Then comes "Say:" (what you say, about 2,800 words in all, about 130 words a minute)
@@ -48,7 +48,7 @@ an internal-docs assistant).
 `docs/verification-2026-11-18.md`, `docs/live-proof-2026-11-18.md`,
 `docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-141) and
 `docs/diagrams/aws-architecture-2026-11-19.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
-`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (13, 14) draw design 69 Shape C (D-133), deployed to dev on 2026-11-25 and not yet run on real data. The next-phase slide quotes the draft design 57 v3
+`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (13, 14) draw design 69 Shape C (D-133), deployed to dev on 2026-11-25 and not yet run on real data. The feedback-email backup slide (31) draws D-167 and `docs/RUNBOOK.md` "Feedback emails"; it is built, not deployed, and the slide says so. The next-phase slide quotes the draft design 57 v3
 (`.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v3.md`). It is a proposal,
 not a built feature, and the slide says so. The guardrail slides use
 `infra/constructs/query-api-construct.ts`; the connection slides use `ingestion/gitlab_export/` and

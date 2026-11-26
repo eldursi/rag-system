@@ -10,6 +10,10 @@
 - **Schedule.** 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`, step 2).
 - **Emails.** The content owner gets no message from the system. The operator gets the alert emails.
 
+[![Animation of the sync path: each click outlines the next step from Scheduler to the watermark](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+
+*Animation, 9 steps (talk slides 13 and 14): A to C copy the changed pages to S3; D to F index them and record the watermark.*
+
 **Part 1 of 7 - from the save to the next sync.**
 
 ```mermaid

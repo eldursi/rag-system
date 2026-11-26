@@ -39,6 +39,10 @@ default, D-63). The optional mode `secret-header` (ADR-0020, D-95) admits only c
 `x-rag-proxy-secret` header. In practice that is the Backstage backend plugin. Backstage is the intended
 route. Only mode `secret-header` enforces it.
 
+[![Animation of the architecture diagram from the talk: the question path 1 to 7, then the sync path A to F added](../assets/animations/architecture-full.gif)](../assets/animations/architecture-full.gif)
+
+*Animation, 2 steps (talk slide 8): first the question path 1 to 7, then the sync path A to F joins it.*
+
 **Part 1 of 4 - the employee asks through Backstage.**
 
 ```mermaid
@@ -574,6 +578,10 @@ the engine sets `deprecated: true` in its stored sidecar. A sidecar is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
+[![Animation of the sync path: each click outlines the next step from Scheduler to the watermark](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+
+*Animation, 9 steps (talk slides 13 and 14): A to C copy the changed pages to S3; D to F index them and record the watermark.*
+
 **Part 1 of 6 - ExportAll takes the lock and plans the batches.**
 
 ```mermaid
@@ -748,6 +756,10 @@ Key behaviours:
   header `x-rag-session-id`, and RetrieveAndGenerate continues that Bedrock session. In mode
   `secret-header` the `sessionId` is a token sealed for the signed-in user (`x-rag-user`); a token
   for anyone else starts a new session. The audit record keeps only `sessionHash`, a SHA-256 of the id.
+
+[![Animation of the question path: each click outlines the next step from Backstage to the answer](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+
+*Animation, 9 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 4 to 7 the Bedrock call, the checks and the reply.*
 
 **Part 1 of 4 - the request is checked.**
 
