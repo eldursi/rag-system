@@ -73,6 +73,7 @@ nav:
       - The system on AWS, 1 picture: aws-architecture.html
       - Parts and where their code is: system/system-map.md
       - Glossary: CONTEXT.md
+      - Rules for builders, AGENTS.md: agent-rules.md
       - Requirements, short list: requirements.md
   - How it works:
       - Architecture overview, the 4 planes: 01_architecture.md
@@ -91,6 +92,7 @@ nav:
       - Personal data and retention: system/data-flow-inventory.md
       - Documentation map: documentation-map.md
   - Deploy:
+      - Deployer guide, company account: deployer-guide.md
       - Dev account from a laptop: deploy-dev-from-a-laptop.md
       - Secrets and tokens: 17_secrets_and_tokens.md
       - Connect GitLab and Confluence: 13_connecting_data_sources.md

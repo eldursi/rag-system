@@ -465,6 +465,16 @@ against anything that holds real data. The same 3 steps are in [RUNBOOK.md](RUNB
   `QueryApiEndpoint` output. To check the plugins first, run `pnpm run backstage:install` once in
   `frontend/`, then `pnpm run backstage:check`. The 2 plugins have their own lock files, so the
   check fails with "Cannot find module '@backstage/backend-plugin-api'" until the install has run.
+- **Redeploy of an existing dev API: the endpoint change (ticket 64, D-169).** This applies only to a dev
+  API that a deploy from before D-169 created. A first deploy has no `EDGE` API, so the company account
+  (`DEPLOYER.md`) does not need this note. The deploy that carries the change turns the REST API from
+  `EDGE` into `REGIONAL`. It also requires TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`, access
+  mode `BASIC`).
+  The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
+  stays, so the URL is expected to stay the same `[VERIFY]`. After that deploy, read the API URL again from the
+  stack output `QueryApiEndpoint...` (the command in Step 13). If it differs from the URL that Backstage
+  holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
+  restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
 - **Optional: the secret header (ADR-0020, D-95).** Do this only when the human asks for it. It
   stops anonymous callers from using up the daily cap.
   1. Redeploy with `--context apiProtection=secret-header`. `RagRetrievalStack` creates a secret

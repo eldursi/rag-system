@@ -12,14 +12,14 @@ This page draws 5 things that no other page draws:
 
 Every diagram shows the ADR-0017 **S3 Vectors engine**, split into `RagIngestionStack` and
 `RagRetrievalStack`. The diagrams describe the code in this repository. The 2 stacks also run in the dev
-account (last redeployed 2026-11-25, D-136 to D-141).
+account: what runs there now is in [Where it runs](system/system-map.md#where-it-runs).
 
 ## Status legend
 
 | Label | Meaning |
 |---|---|
 | **Current** | Built in this repository. Verified locally only, until destination acceptance is recorded. |
-| **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet. |
+| **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet, or is built and waits for its live proof. |
 
 ## Sections 1 to 7 and 13 moved
 
@@ -34,7 +34,7 @@ These sections drew the same things as other pages. Each line says where the pic
 | 5. Plane 4, serving | [System diagrams](system/diagrams.md), section 5 (parts 1 and 4); for a person: [Journey 1](system/journey-employee.md) |
 | 6. System context | [System diagrams](system/diagrams.md), section 1 |
 | 7. Component and adapter structure | [System diagrams](system/diagrams.md), section 2 |
-| 13. The stack set | [System diagrams](system/diagrams.md), section 3 (part 10) |
+| 13. The stack set | [System diagrams](system/diagrams.md), section 3 (part 11) |
 
 ---
 
@@ -356,7 +356,7 @@ flowchart TD
 
 ## 12. Planned - tickets that will change these diagrams
 
-Not built. Each box names the diagram it will change. "Query sequence" is [System diagrams](system/diagrams.md) section 5. "Context view" is its section 1.
+Not built, or built with the live proof open (the box says which). Each box names the diagram it will change. "Query sequence" is [System diagrams](system/diagrams.md) section 5. "Context view" is its section 1.
 
 **Part 1 of 3 - the path to the verified dev deploy (00f).**
 
@@ -367,9 +367,8 @@ flowchart LR
     T13[13 - golden set and bars]
     T00F[00f - verified dev deploy in a new account]
     T14[14 - model choice by measurement]
-    T39[39 - exact-ID metadata filter]
+    T39[39 - exact-ID metadata filter<br/>code built D-166, live test open]
     T42[42 - answerability judge on evidence - query sequence]
-    T56[56 - review medium and low backlog]
     T73[73 - AgentCore Evaluations, step 3 calibration]
     T13 --> T14
     T13 --> T21 --> T00F
@@ -378,7 +377,6 @@ flowchart LR
     T14 --> T00F
     T39 --> T00F
     T42 --> T00F
-    T56 --> T00F
 ```
 
 **Part 2 of 3 - the path to production go-live (34).**
@@ -400,7 +398,7 @@ flowchart LR
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart LR
-    T68[68 - tighten the query role and the output filters - query sequence]
+    T68[68 - query role and output filters - query sequence<br/>built D-164, dev smoke test open]
     T75[75 - cost of each request in the audit record - query sequence]
     T76[76 - own MCP server, later - context view]
     T77[77 - Backstage to API auth with Entra ID, research - query sequence]
@@ -409,5 +407,6 @@ flowchart LR
 ```
 
 **Justification.** The blockers come from each ticket's `Blocked by` line in
-`.scratch/architecture-review-2026-11/issues/` (read 2026-11-25). Tickets 68, 75 and 76 have no blocker.
+`.scratch/architecture-review-2026-11/issues/` (read 2026-11-26). Ticket 56 is done and deleted, so it no longer blocks 00f.
+Tickets 68, 75 and 76 have no blocker.
 Ticket 77 waits for the owner's details, not for a ticket. Ticket 73 waits for ticket 13 in its step 3 only.

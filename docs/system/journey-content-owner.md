@@ -102,17 +102,21 @@ flowchart TD
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-  I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"] --> J{"Job COMPLETE, no failures,<br/>and the export was complete?"}
-  J -->|"yes"| WM["Source Watermark written<br/>the change is answerable"]
-  J -->|"no"| ALERT["Operator gets an alarm email<br/>watermark stays old"]
-  ALERT --> AGE{"No new watermark<br/>for 48 h?"}
-  AGE -->|"yes"| WARNUI["Employees see:<br/>The index may be out of date."]
+  I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"] --> J{"Job COMPLETE<br/>with 0 failed documents?"}
+  J -->|"no: FAILED, STOPPED<br/>or failed documents"| ALERT["Operator gets a failure email<br/>watermark stays old"]
+  J -->|"yes"| E{"Was the export<br/>complete?"}
+  E -->|"yes"| WM["Source Watermark written<br/>the change is answerable"]
+  E -->|"no"| INC["No email, lock released<br/>watermark stays old"]
+  ALERT --> AGE{"No new watermark<br/>for about 22 h?"}
+  INC --> AGE
+  AGE -->|"yes"| FA["Freshness alarm email<br/>to the operator"]
+  FA --> WARNUI["After 48 h employees see:<br/>The index may be out of date."]
   AGE -->|"no"| WAIT["Next sync tries again"]
 
   classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class WM good
-  class ALERT,WARNUI warn
+  class ALERT,INC,FA,WARNUI warn
 ```
 
 **Part 7 of 7 - content that must disappear now.**

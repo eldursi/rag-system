@@ -1,7 +1,7 @@
 # Dependencies
 
-**Full list here.** The short version, with why each language and package is here, is
-[Languages and dependencies](languages-and-dependencies.md).
+**Full list here, the only one** (D-173). Why the repo uses 2 languages, and the rule for a new
+dependency, is in [Languages and dependencies](languages-and-dependencies.md).
 
 Every package this repo declares, why it is here, and what the lock files resolve.
 Grounded in: `package.json`, `pnpm-lock.yaml`, `frontend/package.json`,
@@ -51,7 +51,7 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 | Package manager | pnpm, pinned by `packageManager` (`pnpm install --frozen-lockfile` in CI) | `package.json`, `.gitlab-ci.yml`, `pnpm-lock.yaml` |
 | Node (CI) | `node:24` image | `.gitlab-ci.yml` |
 | Node (frontend floor) | `engines.node >= 24` (D-157) | `frontend/package.json` |
-| Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts` |
+| Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts`, `feedback-notify-construct.ts` |
 | Python (Lambda runtime) | `Runtime.PYTHON_3_14` | `infra/constructs/python-export-lambda.ts` |
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
@@ -65,7 +65,7 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-All 5 resolve to the same pinned SDK version. The Node Lambdas **bundle** them
+6 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-sns` resolves to 3.1177.0 (added by D-167). The Node Lambdas **bundle** them
 (`bundling: { externalModules: [] }`) instead of the runtime's built-in SDK. This is deliberate: the
 pinned SDK version ships, not the runtime's.
 
@@ -74,8 +74,9 @@ pinned SDK version ships, not the runtime's.
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `RetrieveAndGenerate`, `Rerank` (`src/adapters/bedrock/{s3-vectors-retrieval,converse-generation,knowledge-base-retrieval}.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding) and `Converse` (answerability judge, Converse path) (`src/adapters/bedrock/{guardrails-grounding,bedrock-answerability,converse-generation}.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`) |
-| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback |
+| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback / the feedback email's daily counter |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so adapters never touch raw `AttributeValue` (`src/adapters/dynamo/client.ts`) |
+| `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/adapters/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`, D-167) |
 
 ## Backend / infra — dev dependencies
 
@@ -85,7 +86,7 @@ pinned SDK version ships, not the runtime's.
 | `aws-cdk` | `^2.1148.1` | 2.1148.1 | The `cdk` CLI (`synth`/`diff`/`deploy`/`bootstrap` package scripts) |
 | `constructs` | `^10.8.1` | 10.8.1 | CDK construct base classes |
 | `esbuild` | `^0.28.2` | 0.28.2 | Bundles each Node Lambda (`NodejsFunction`) at synth |
-| `typescript` | `^6.0.3` | 6.0.3 | `pnpm run typecheck` (`tsc --noEmit`) |
+| `typescript` | `^6.0.3` | 6.0.3 | `pnpm run typecheck` (`tsc --noEmit`). Version 6, not 7: `typescript-eslint` does not support 7 yet (D-66) |
 | `tsx` | `^4.23.15` | 4.23.15 | Runs `infra/app.ts` directly as the CDK app |
 | `vitest` | `^5.1.1` | 5.1.1 | Unit + fitness tests (`tests/fitness/*.fitness.test.ts`) |
 | `eslint` | `^10.15.0` | 10.15.0 | Flat-config lint |
@@ -212,7 +213,7 @@ Medium = a version drift can break a build; Low = upkeep only.
 | 5 | **Pre-1.0 packages on the delivery path.**<br>Backstage pre-1.0 packages can break in minor bumps.<br>`@backstage/theme` is the sharper risk: the plugin does **not** declare it.<br>It arrives through `core-components`, so a minor bump there can move it.<br>Nothing in this repo pins it.<br>The internal packages `@rag/chat-core` and `@rag/chat-ui` are `0.1.0`.<br>The `/query` and `/feedback` contract types live in this 0.x package, used by 2 UIs. | `@backstage/core-components 0.18.10` (D-140), `@backstage/theme 0.7.3` | Medium | The lock file of each plugin |
 | 6 | **Node 24 for build and run.**<br>CI builds and tests on `node:24`.<br>The frontend floor is `>=24` since [D-157](../decision-log.md#d-157) (was `>=20`).<br>Every Node Lambda is pinned to `NODEJS_24_X`.<br>Bundling runs on the CI or laptop Node.<br>So a Node API missing from the Lambda runtime fails only at cold start, not in `pnpm run check`. | Node.js | Low | Same major on all 3 |
 | 7 | **The frontend has older tooling than the root.**<br>The root has `vitest 5.1.1` and TypeScript 6.0.3 (D-66).<br>The frontend roots have `vitest 2.1.9` and TypeScript 5.9.3.<br>The standalone app builds with Vite 8 and runs on Node 24.<br>D-66 left `frontend/` to a follow-up. | `vitest`, `typescript` | Low | Review row FE-8 |
-| 8 | **Every Node Lambda bundles its own AWS SDK.**<br>`bundling: { externalModules: [] }` is set on the query Lambda, the circuit breaker and the eval runner.<br>The pinned `@aws-sdk/*` clients go *into* each artifact.<br>Effects: larger cold-start artifacts.<br>An AWS SDK CVE needs a **redeploy of every function**, not only a runtime rollover. | `@aws-sdk/*` | Low | Deliberate: the pinned SDK version ships |
+| 8 | **Every Node Lambda bundles its own AWS SDK.**<br>`bundling: { externalModules: [] }` is set on the query Lambda, the circuit breaker, the eval runner and `FeedbackNotifyFn`.<br>The pinned `@aws-sdk/*` clients go *into* each artifact.<br>Effects: larger cold-start artifacts.<br>An AWS SDK CVE needs a **redeploy of every function**, not only a runtime rollover. | `@aws-sdk/*` | Low | Deliberate: the pinned SDK version ships |
 | 9 | **`boto3==1.44.5` is a pin that nothing deploys.**<br>It is for local parity only.<br>The deployed Python Lambdas use the boto3 of the `PYTHON_3_14` runtime.<br>So local tests and production use different SDK versions, by design.<br>This is safe while the calls are long-stable S3, DynamoDB and Secrets Manager operations.<br>A newer API can break it. | `boto3` | Low | Use only long-stable APIs |
 | 10 | **Vendored Mermaid has no dependency tracking.**<br>A 3.4 MB minified bundle sits in `docs/javascripts/`.<br>`pnpm audit` and Dependabot-style tools cannot see it.<br>A refresh is a manual re-vendor.<br>The vendored woff2 fonts are the same.<br>It is real third-party code with no update path except memory. | `mermaid.min.js` 11.16.0, fonts | Low | Acceptable for an internal docs site |
 | 11 | **The root lint is thin.**<br>`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`.<br>The only enforced rule is the no-AWS-imports-in-core ban.<br>Root lint excludes `frontend/**`.<br>`frontend/` has its own ESLint 9 config, with the `jsx-a11y` and `react-hooks` plugins. | `eslint`, `typescript-eslint` | Low | `tests/fitness/no-aws-in-core.fitness.test.ts` |

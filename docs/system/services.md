@@ -15,7 +15,7 @@ Everything is pinned to **`eu-west-1`** (invariant #1, asserted in every stack c
 | Stack (CFN name) | Built by | Role |
 |---|---|---|
 | `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine - corpus, exporters, **S3 Vectors KB**, the 2 sync machines and their schedule, shared ops SNS |
-| `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine - `/query` + `/feedback`, cost guard, guardrail, audit |
+| `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine - `/query` + `/feedback`, cost guard, guardrail, audit, the feedback email (D-167) |
 | `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
 
 ---
@@ -104,10 +104,10 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts` |
+| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/adapters/dynamo/dynamo-notify-cap.ts`, D-167) |
 | `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
 | `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`, design 69). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index` ([D-75](../decision-log.md#d-75)). |
-| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a 👎 (D-155). `ttl` expires it after 30 days (`src/adapters/dynamo/dynamo-feedback.ts`) |
+| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a 👎 (D-155). `ttl` expires it after 30 days (`src/adapters/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` (D-167) |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
@@ -115,6 +115,7 @@ All `PAY_PER_REQUEST`, partition key `pk` (string).
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `QueryApi/UiFn` | `NODEJS_24_X`, 10 s, 128 MB | same → `infra/ui/handler.mjs` | Static query console on `GET /`, stdlib-only, no SDK, so it shares the API's one URL. **Dev only**: absent from the production template |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
+| `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/adapters/notify/feedback-notify-entry.ts` | The feedback email (D-167). The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency 1 | `infra/constructs/ingestion-construct.ts` → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by ExportAll and IngestAll with 1 protocol action at a time (`ingestion/common/protocol.py`). Saves the sync state every 200 documents; no time budget (design 69, D-133) |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency 1 | `infra/constructs/confluence-ingestion-construct.ts` → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
 | `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`, D-83): runs the golden set through `/query` and reads the audit records |
@@ -158,7 +159,7 @@ Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS to
 `QueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `BedrockThrottlesAlarm`, `RefusalRateAlarm`,
 `AuditDeliveryFailedAlarm`, the exporter `ExportErrorsAlarm` (Lambda `Errors`, D-87), sync
 failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridge target-DLQ alarm,
-`CircuitBreakerErrorsAlarm` and `KillSwitchEngagedAlarm`.
+`CircuitBreakerErrorsAlarm`, `KillSwitchEngagedAlarm` and `FeedbackNotifyErrorsAlarm` (`FeedbackNotifyFn` `Errors` ≥ 1 in 5 min, `infra/constructs/feedback-notify-construct.ts`, D-167).
 
 These alarms fire on the first event:
 
@@ -177,13 +178,16 @@ These alarms fire on the first event:
 ### 11. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
-| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. |
+| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. `FeedbackNotifyFn` also publishes the thumbs-down emails here, with the attribute `source = feedback` (D-167). |
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 12. Amazon SQS
 The sync machines invoke the exporters synchronously, so the exporters have no DLQ (D-87, D-135).
 The sync schedule has a DLQ, `ExportAll/ScheduleDlq`, with `ExportAllScheduleDlqAlarm`
 (`infra/constructs/export-all-construct.ts`).
+The feedback email has a failure destination, `FeedbackNotify/FailureQueue` (`FeedbackNotifyFailureQueue`):
+14 days, SQS-managed encryption, SSL enforced. It gets only the shard and sequence numbers of a stream batch
+that failed 3 times, no item data (`infra/constructs/feedback-notify-construct.ts`, D-167).
 
 ### 13. Amazon EventBridge Scheduler
 1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,12 * * ? *)` in UTC - **03:00 and 12:00 UTC**
@@ -260,6 +264,7 @@ The stacks use roles and inline policies throughout. The code documents the nota
 The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike aws:SourceArn` condition on `knowledge-base/*` (confused-deputy guard, D-144).
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
 S3 grants are per-prefix (`gitlab/*`, `confluence/*`, `ingestion-state/*`).
+`FeedbackNotifyFn` may call `dynamodb:UpdateItem` on `CostTable` only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the kill switch or the question counter (D-167).
 
 ### 19. AWS CloudFormation / CDK
 `cdk.json` runs `pnpm exec tsx infra/app.ts`. `cdk bootstrap` is a documented prerequisite (creates the

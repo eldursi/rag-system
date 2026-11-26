@@ -410,7 +410,7 @@ The system limits the number of questions for the whole organisation each day (U
 
 | Setting | Default | Dev | Production | Where you set it |
 |---|---|---|---|---|
-| `dailyCap` | 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) | 40 (`DAILY_CAP=40`, `scripts/try-it.sh`; the dev deploy passes `--context dailyCap=40`) | 125 (`deployment/production.json`, D-147) | Context `dailyCap` (ADR-0005/0007) |
+| `dailyCap` | 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) | 10 by default; 40 only when the operator passes `--context dailyCap=40` by hand (the live dev account runs 40, read 2026-11-26; `scripts/try-it.sh` assumes `DAILY_CAP=40`) | 125 (`deployment/production.json`, D-147) | Context `dailyCap` (ADR-0005/0007) |
 
 - **Shared, not per user.** It is a hard ceiling that all users share, not a fair-use limit per person.
   One caller can use all of it. Raise it only after you review the measured cost in tokens and the fairness.
@@ -560,7 +560,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - The Backstage limits: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total.
     - What each failure returns and shows: [failure modes, error overview](system/failure-modes.md#error-overview).
 
-  **Feedback emails.** A new thumbs-down sends an email to `OpsAlerts`, the alarm inbox (ticket 71).
+  **Feedback emails.** A new thumbs-down sends an email to `OpsAlerts`, the alarm inbox (ticket 71, D-167).
   The message has the attribute `source = feedback`, so a mail rule can sort it.
 
 
@@ -626,10 +626,6 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - `sessionOwnerMismatch: true` means the token was sealed for another user or under an old proxy secret.
       The reader sees no message (failure mode Q7.14).
 
-  **A new 👎 sends an email.** `POST /feedback` writes 1 item to `FeedbackTable`; the table stream starts
-  `FeedbackNotifyFn`, which emails the alarm inbox (`OpsAlerts`, `source: feedback`), at most 25 times a
-  UTC day (ticket 71, D-124). See "Feedback emails" above. Items still expire after 30 days.
-
 ## Weekly report: questions the corpus cannot answer (D-171)
 The RAG service owner (a role, not a person) runs this report by hand every Monday in the CloudWatch console.
 
@@ -649,7 +645,7 @@ From a gap to a fix:
 - The page exists but the system still refuses: add a golden-set case for the question (ticket 13) and look at retrieval.
 
 Privacy: the result shows question text. Read it in the console only. Do not copy it into email, chat or a file.
-The log group keeps records for 1 month (D-167). The report has no schedule, export or dashboard widget.
+The log group keeps records for 1 month. The report has no schedule, export or dashboard widget.
 
 ## Operational-readiness drill (destination account only)
 

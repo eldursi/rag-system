@@ -24,8 +24,8 @@ the ADR-0017 target engine: `RagIngestionStack` plus `RagRetrievalStack`.
 | [5. Sequence: query to answer](#5-sequence-query-to-answer) | What happens, step by step, to 1 question? |
 | [6. Data flow: a document becomes a retrievable chunk](#6-data-flow-a-document-becomes-a-retrievable-chunk) | How does 1 GitLab file become a passage that an answer can cite? |
 
-> **Status boundary:** these are the current CDK and runtime design, not proof of deployed resources. The 2
-> target stacks were last redeployed to the dev account on 2026-11-25 (D-136 to D-141). The first dated live
+> **Status boundary:** these are the current CDK and runtime design, not proof of deployed resources. What runs
+> in the dev account now is in 1 place: [Where it runs](system-map.md#where-it-runs) on the system map. The first dated live
 > proof is [live proof 2026-11-18](../live-proof-2026-11-18.md). The sources are GitLab Markdown and
 > Confluence pages as rendered HTML (D-126).
 
@@ -139,15 +139,17 @@ graph TD
 ## 2. Components and dependency edges
 
 The hexagonal shape of `src/`. Read the arrows as "depends on".
-**`modules/` points only at `ports/`, and only `adapters/` touch AWS**; `compose.ts` is the one
-place that names adapters. `AnswerGenerationPort` is the one real seam (D-68). A seam is the
+**`modules/` points only at `ports/`, and only `adapters/` touch AWS**. 2 composition roots name
+adapters (AGENTS.md rule 3, D-173): `compose.ts` for the query Lambda (parts 1 to 4) and
+`notify/feedback-notify-entry.ts` for the feedback email Lambda `FeedbackNotifyFn` (parts 5 and 6, D-167).
+`src/modules/ports/` holds 9 port files: 8 for the query Lambda and 1 with the 2 ports of the feedback email. `AnswerGenerationPort` is the one real seam (D-68). A seam is the
 one place where you can swap one implementation for another. Each adapter behind it returns a
 Draft: the answer text, its Evidence and a retrieval trace. There are 2 adapters. Context
 `generationPath` picks between them: RetrieveAndGenerate (the default) or Converse (an
 experiment, D-100). `compose.ts` reads its settings only through `readConfig`, which is built
 from `contracts/query-lambda-env.contract.json` (D-104).
 
-**Part 1 of 4 - who depends on whom: the edge, the composition root and the application.**
+**Part 1 of 6 - who depends on whom: the edge, the composition root and the application.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -184,7 +186,7 @@ graph TD
     RTR --> POL
 ```
 
-**Part 2 of 4 - the application calls ports, and everything points at `core/`.**
+**Part 2 of 6 - the application calls the query Lambda's 8 ports, and everything points at `core/`.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -227,7 +229,7 @@ graph LR
     ports --> CORE
 ```
 
-**Part 3 of 4 - adapters implement the ports.**
+**Part 3 of 6 - adapters implement the ports.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -272,7 +274,7 @@ graph LR
     adapters --> CORE
 ```
 
-**Part 4 of 4 - the composition root names the adapters.**
+**Part 4 of 6 - the query Lambda's composition root names the adapters.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -304,6 +306,61 @@ graph LR
     CMP --> ASEC
 ```
 
+
+**Part 5 of 6 - the second composition root names its adapters (the feedback email, D-167).**
+`FeedbackNotifyFn` runs on the `FeedbackTable` stream. Its entry does not import `compose.ts` and does not
+read the query Lambda env contract.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+graph TD
+    FNE["Composition root 2 - notify/feedback-notify-entry.ts - FeedbackNotifyFn handler, reads 4 env vars"]
+
+    subgraph notify["Stream decoder - src/adapters/notify"]
+        FST["feedback-stream.ts - toFeedbackChanges"]
+    end
+
+    subgraph modules["Application - src/modules, no AWS"]
+        FNM["serving/feedback-notify.ts - notifyThumbsDown, skips a repeated down, daily cap"]
+    end
+
+    subgraph adapters["Adapters - src/adapters, AWS confined here"]
+        ACAP["dynamo/dynamo-notify-cap.ts - 1 counter per UTC day in CostTable"]
+        ASNS["sns/sns-ops-notifier.ts - publish to OpsAlerts"]
+    end
+
+    FNE --> FST
+    FNE --> FNM
+    FNE --> ACAP
+    FNE --> ASNS
+```
+
+**Part 6 of 6 - the feedback email calls 2 ports, and 2 adapters implement them.** For tests,
+`fake/fake-feedback-notify.ts` implements both ports.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+graph TD
+    subgraph modules["Application - src/modules, no AWS"]
+        FNM["serving/feedback-notify.ts - notifyThumbsDown"]
+    end
+
+    subgraph ports["Ports - src/modules/ports/feedback-notify-port.ts, no AWS"]
+        PCAP["NotifyCapPort"]
+        POPS["OpsNotifierPort"]
+    end
+
+    subgraph adapters["Adapters - src/adapters, AWS confined here"]
+        ACAP["dynamo/dynamo-notify-cap.ts"]
+        ASNS["sns/sns-ops-notifier.ts"]
+    end
+
+    FNM --> PCAP
+    FNM --> POPS
+    ACAP -.implements.-> PCAP
+    ASNS -.implements.-> POPS
+```
+
 ---
 
 ## 3. Deployment
@@ -323,7 +380,7 @@ list, and synth fails on a variable the list does not name. The embedding model 
 turns text into vectors for search) is context `embeddingModelArn`, default Titan Text Embeddings
 V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22, D-104).
 
-**Part 1 of 10 - the sync machines and the exporters.**
+**Part 1 of 11 - the sync machines and the exporters.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -347,7 +404,7 @@ graph TD
     SFI -->|"StartIngestionJo<br/>b and poll"| KB
 ```
 
-**Part 2 of 10 - what the exporters and the Knowledge Base use.**
+**Part 2 of 11 - what the exporters and the Knowledge Base use.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -376,7 +433,7 @@ graph LR
     LCF -.->|"read token"| CFT
 ```
 
-**Part 3 of 10 - alarms of the ingestion stack.**
+**Part 3 of 11 - alarms of the ingestion stack.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -400,7 +457,7 @@ graph LR
     KB -.->|"documents failed<br/>in an ingestion<br/>job"| OPS
 ```
 
-**Part 4 of 10 - the query Lambda calls the models and the guardrails.**
+**Part 4 of 11 - the query Lambda calls the models and the guardrails.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -417,7 +474,7 @@ graph LR
     QFN -->|"ApplyGuardrail"| GR
 ```
 
-**Part 5 of 10 - the API, the console and the environment contract.**
+**Part 5 of 11 - the API, the console and the environment contract.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -434,7 +491,7 @@ graph TD
     ENVC -->|"queryLambdaEnvironment<br/>writes env at synth"| QFN
 ```
 
-**Part 6 of 10 - the query Lambda reads the Knowledge Base, Rerank and the secret.**
+**Part 6 of 11 - the query Lambda reads the Knowledge Base, Rerank and the secret.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -457,7 +514,7 @@ graph LR
     QFN -.->|"read once per<br/>cold start"| SEC
 ```
 
-**Part 7 of 10 - the query Lambda and its state.**
+**Part 7 of 11 - the query Lambda and its state.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -481,7 +538,7 @@ graph LR
     QFN -->|"audit record"| AUD
 ```
 
-**Part 8 of 10 - alarms and observability of the retrieval stack.**
+**Part 8 of 11 - alarms and observability of the retrieval stack.** The stack has 13 alarms: these 9, `FeedbackNotifyErrorsAlarm` in part 9 and the 3 cost alarms in part 10.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -503,7 +560,33 @@ graph TD
     QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
 
-**Part 9 of 10 - the budget breaker.**
+**Part 9 of 11 - the feedback email (D-167).** A new thumbs-down becomes at most 1
+email per batch to `OpsAlerts`, at most 25 a UTC day. The query Lambda and `/feedback` do not change.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+graph TD
+    subgraph ret["RagRetrievalStack - owns the judgment"]
+        FB["DynamoDB FeedbackTable - NEW_AND_OLD_IMAGES stream"]
+        FNF["Lambda FeedbackNotifyFn - Node 24, 30 s, batch 25, window 300 s, 2 retries"]
+        COST["DynamoDB CostTable - 1 notify-cap counter per UTC day, at most 25"]
+        FQ["SQS FeedbackNotifyFailureQueue - failed batches, 14 days"]
+        ALM["CloudWatch FeedbackNotifyErrorsAlarm - 1 error in 5 min"]
+    end
+
+    subgraph ing["RagIngestionStack - owns the evidence"]
+        OPS["SNS OpsAlerts"]
+    end
+
+    FB -->|"stream, verdict<br/>down only"| FNF
+    FNF -->|"1 conditional<br/>UpdateItem per email"| COST
+    FNF -.->|"a batch that<br/>fails 3 times"| FQ
+    FNF -.->|"Errors"| ALM
+    FNF -->|"1 email per batch,<br/>source = feedback"| OPS
+    ALM -.-> OPS
+```
+
+**Part 10 of 11 - the budget breaker.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -529,7 +612,7 @@ graph TD
     ANOM -.->|"anomaly"| OPS
 ```
 
-**Part 10 of 10 - the opt-in parts and the docs stack.** AgentCore Evaluations deploys nothing: a laptop runs it
+**Part 11 of 11 - the opt-in parts and the docs stack.** AgentCore Evaluations deploys nothing: a laptop runs it
 offline, opt-in, on the eval runner's output (D-154, D-155).
 
 ```mermaid

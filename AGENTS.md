@@ -45,7 +45,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163;
   the query role in 6 EU Regions without Scan = D-164; the truncated GitLab compare walks the tree = D-165; identifiers as a `STRING_LIST` sidecar attribute = D-166;
   a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 = D-169;
-  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172.
+  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172; the docs-sweep owner decisions (rule 3 names 2 composition roots, dev cap 10, 1 home per duplicate) = D-173.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -65,7 +65,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   (`infra/config.ts`); its pacer rate and scope weights under `plan.sources` in `contracts/sync-protocol.contract.json`;
   its name in `SyncSource` (`sync-timing.ts`); its key in `grantSourceLease` (`python-export-lambda.ts`).
   Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
-  `tests/fitness/sync-machines.fitness.test.ts`, `tests/fitness/alarm-names.fitness.test.ts` (+3 alarms per source),
+  `tests/fitness/sync-machines.fitness.test.ts`, `tests/fitness/alarm-names.fitness.test.ts` (+5 alarms per source: ExportErrors, ExportDuration, Quarantine, StaleProject and `IngestAllSourceFreshnessAlarm<source>`),
   `tests/ingest-all-construct.test.ts`, `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
 - **Alarms** → defined in 9 files in `infra/constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
   `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
@@ -93,7 +93,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    and `assertEuModelArn` (`infra/config.ts`). `./scripts/deploy-dev.sh --preflight` and
    `pnpm run deploy:review` run the model Region check (`infra/model-residency.ts`).
 3. **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`; `src/modules` imports
-   nothing from `src/adapters`. `src/compose.ts` is the only place that names adapters.
+   nothing from `src/adapters`. Only 2 composition roots name adapters: `src/compose.ts` (the query Lambda) and
+   `src/adapters/notify/feedback-notify-entry.ts` (`FeedbackNotifyFn`, D-167).
 4. **Errors are values.** Ports return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
 5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
    (D-49). Contextual grounding needs all 3 inputs: source, query, answer. No answer path runs an

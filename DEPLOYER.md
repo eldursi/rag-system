@@ -1,13 +1,13 @@
 # Deployer guide: deploy rag-system to the company AWS account
 
-> New to the repo? The map of all parts is [docs/system/system-map.md](docs/system/system-map.md).
+> New to the repo? The map of all parts is [docs/system/system-map.md][system-map].
 
 > **Read this first**
 >
 > 1. Deployer for the company account: read this page only. Follow it from top to bottom.
-> 2. Developer deploying to a dev account from a laptop: [docs/deploy-dev-from-a-laptop.md](docs/deploy-dev-from-a-laptop.md). Never use it for the company account.
-> 3. Operator: [docs/RUNBOOK.md](docs/RUNBOOK.md) and [docs/system/failure-modes.md](docs/system/failure-modes.md). Production changes go only through GitLab CI.
-> 4. Builder (changes code): [AGENTS.md](AGENTS.md), then [docs/system/architecture.md](docs/system/architecture.md).
+> 2. Developer deploying to a dev account from a laptop: [docs/deploy-dev-from-a-laptop.md][dev-guide]. Never use it for the company account.
+> 3. Operator: [docs/RUNBOOK.md][runbook] and [docs/system/failure-modes.md][failure-modes]. Production changes go only through GitLab CI.
+> 4. Builder (changes code): [AGENTS.md][agents], then [docs/system/architecture.md][architecture].
 > 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
 > 6. `modelArn` is the `eu.` system profile. CDK makes the tagged copy, and `MODEL_ARN` is the ARN of that copy (D-107).
 > 7. The sync runs at 03:00 and 12:00 UTC. `apiProtection` is `none` or `secret-header`.
@@ -27,6 +27,7 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 - The production deploy runs only in GitLab CI (the GitLab pipeline), never from a laptop.
 - You deploy exactly 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. A stack is a group of AWS
   resources that is created and updated together. The deploy job refuses any other list.
+- The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only (D-169). A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
 
 ### Where the AWS commands run
 
@@ -408,7 +409,7 @@ flowchart TD
 
    3. A second deploy fails while the Knowledge Base `rag-s3v-kb` or the log group
       `/rag/audit-retrieval` exists. Stop and report (section 8) with both outputs. The human cleans
-      up by [docs/manual-cdk-deployment.md](docs/manual-cdk-deployment.md), "Stop conditions and
+      up by [docs/manual-cdk-deployment.md][manual-cdk], "Stop conditions and
       rollback". If section 6 names the cause, fix `deployment/production.json` as it says. Then
       start again at step 2.
 
@@ -446,14 +447,6 @@ flowchart TD
    - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
      prints the value.
-
-    **API URL after the endpoint change (ticket 64, D-169).** The REST API changes from `EDGE` to
-    `REGIONAL` and requires TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`, access mode `BASIC`).
-    The policy change takes about 15 minutes; the API answers while `apiStatus` is `UPDATING`.
-    The API id stays, so the URL is expected to stay `[VERIFY]`. On the deploy that carries this change, read the API URL again
-    from the stack output `QueryApiEndpoint...` (the command in section 5). If it differs from the URL
-    that Backstage holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin
-    config and restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
 
 10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
@@ -576,7 +569,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Worked when: the human confirms that the policy is attached to the operator roles.
 
 6. **The 2026-11-26 release checks.** Run the scenarios in
-   [docs/test-scenarios-2026-11-26.md](docs/test-scenarios-2026-11-26.md). These 4 must pass:
+   [docs/test-scenarios-2026-11-26.md][test-scenarios]. These 4 must pass:
    - **64, TLS and URL.** `apiStatus` is `AVAILABLE`, the policy is `SecurityPolicy_TLS13_1_2_2021_06`, TLS 1.1 fails, TLS 1.2 answers.
    - **71, email.** 1 thumbs-down gives 1 email in about 6 minutes.
    - **39, ingestion.** After the next sync, `S3VectorsKbKbIngestionFailureAlarm` is `OK` and 0 documents failed.
@@ -584,7 +577,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 
    - Worked when: the 4 checks pass. The page holds the commands and the expected output.
 
-Optional, mode `none` only: the Bruno collection, by [bruno/README.md](bruno/README.md), "Against
+Optional, mode `none` only: the Bruno collection, by `bruno/README.md`, "Against
 production".
 
 Report every command and its output.
@@ -606,7 +599,7 @@ Report every command and its output.
 | `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
-| `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md](docs/RUNBOOK.md). An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
+| `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md][runbook]. An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
 | `S3VectorsKbKbIngestionFailureAlarm` or failed documents after the identifiers change | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change (D-166). |
 | No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the daily cap of 25 is used, or the function failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check `FeedbackNotifyFailureQueue` and `FeedbackNotifyErrorsAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
@@ -614,9 +607,9 @@ Report every command and its output.
 
 ## 7. Where the details live
 
-- [frontend/packages/backstage-plugin-rag/README.md](frontend/packages/backstage-plugin-rag/README.md): the Backstage install and the proxy secret (section 4, step 9).
-- [docs/manual-cdk-deployment.md](docs/manual-cdk-deployment.md): the cleanup after a failed first deploy, for the human.
-- [docs/RUNBOOK.md](docs/RUNBOOK.md): each alarm and its first action, after the handover.
+- `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the proxy secret (section 4, step 9).
+- [docs/manual-cdk-deployment.md][manual-cdk]: the cleanup after a failed first deploy, for the human.
+- [docs/RUNBOOK.md][runbook]: each alarm and its first action, after the handover.
 
 ---
 
@@ -633,3 +626,13 @@ console actions in section 2. Stop and report when anything else would need to c
 
 Report: the section and step number, the exact command, and its full output. Do not guess. Do not
 work around a refusal.
+
+<!-- Link targets for the reference-style links above. The docs site (docs/deployer-guide.md) redefines them from docs/. -->
+[system-map]: docs/system/system-map.md
+[dev-guide]: docs/deploy-dev-from-a-laptop.md
+[runbook]: docs/RUNBOOK.md
+[failure-modes]: docs/system/failure-modes.md
+[agents]: AGENTS.md
+[architecture]: docs/system/architecture.md
+[manual-cdk]: docs/manual-cdk-deployment.md
+[test-scenarios]: docs/test-scenarios-2026-11-26.md

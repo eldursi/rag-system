@@ -14,8 +14,8 @@ Pick your row. Each row gives a reading path. Open the steps in order.
 | **Content owner** (writes the pages in GitLab or Confluence) | 1. [Journey 2: a content owner edits](system/journey-content-owner.md) → 2. [Connect data sources](13_connecting_data_sources.md) |
 | **New team member** | 1. [User journeys](system/journeys.md) → 2. [The system on AWS, 1 picture](aws-architecture.html) → 3. [System map](system/system-map.md)<br>Then: [System diagrams](system/diagrams.md), [Glossary](CONTEXT.md) |
 | **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
-| **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [`AGENTS.md`](https://github.com/eldursi/rag-system/blob/main/AGENTS.md) (repo root, not on this site) |
-| **Deployer** (configures and deploys) | 1. [`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md) (repo root, not on this site) → 2. [Secrets and tokens](17_secrets_and_tokens.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
+| **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [Builder rules (`AGENTS.md`)](agent-rules.md) |
+| **Deployer** (configures and deploys) | 1. [Deployer guide (`DEPLOYER.md`)](deployer-guide.md) → 2. [Secrets and tokens](17_secrets_and_tokens.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
 
 Need a page that is not in a path? Use the [documentation map](documentation-map.md). It lists every document.
 
@@ -38,7 +38,7 @@ Need a page that is not in a path? Use the [documentation map](documentation-map
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category (D-155). A new 👎 sends an email to the alarm inbox, at most 25 a day, with no SMS (ticket 71, D-124).</span>
+    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category (D-155). A new 👎 sends an email to the alarm inbox, at most 25 a day, with no SMS (D-167).</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>
@@ -96,19 +96,15 @@ See the [user journeys](system/journeys.md) for each person step by step, the [A
 
 ## Status at a glance
 
-The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. One engine is live in dev, and it is the chosen architecture:
+The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. One engine is live in dev, and it is the chosen architecture. The current dev state (last deploys, corpus, daily cap) is in 1 place: [Where it runs](system/system-map.md#where-it-runs), at the top of the system map.
 
 | Part | Status | Since |
 |---|---|---|
 | **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) | ✅ Built and **deployed to dev**. First dated proof: [live proof 2026-11-18](live-proof-2026-11-18.md). | 2026-11-18 |
-| Last dev redeploy, `RagRetrievalStack` | Redeployed with guardrail version 5, no denied topics (D-155, D-156). | 2026-11-26 00:01 UTC |
-| Last dev redeploy, `RagIngestionStack` | Redeployed with the code at `main` of that day. | 2026-11-25 |
-| Dev corpus | Empty: the GitLab token returns 401. | - |
 | A real GitLab or Confluence sync | ⏳ Not yet proven live: it needs a source token. | - |
 | A delivered test alarm | ⏳ Not yet proven. The email subscription was confirmed. | 2026-11-18 |
 | Tagged spend in Cost Explorer | ⏳ Not yet proven. The `project` cost tag is active. | 2026-11-25 |
 | Changes since 2026-11-18 (follow-up questions, names no longer masked, bundled allowlists, ExportAll and IngestAll, per-user limits) | ⏳ Not yet proven live: [owner checklist](owner-checklist.md) section 8. | - |
-| The 2 sync machines ExportAll and IngestAll (ticket 69, D-133) | ⏳ Deployed to dev, never run on a real source. They run at 03:00 and 12:00 UTC, export in batches and save a checkpoint every 200 documents, so a large first sync resumes on the next run. | - |
 
 ## Status model
 

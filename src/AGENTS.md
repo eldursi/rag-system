@@ -1,6 +1,6 @@
-# src/ - the query Lambda
+# src/ - the query Lambda and the feedback email Lambda
 
-TypeScript, Node 24, ESM. One Lambda serves `POST /query` and `POST /feedback`.
+TypeScript, Node 24, ESM. The query Lambda serves `POST /query` and `POST /feedback`. A 2nd Lambda, `FeedbackNotifyFn`, reads the FeedbackTable stream and sends the thumbs-down email (D-167).
 Rules: see the root AGENTS.md.
 
 ## What lives here
@@ -9,7 +9,7 @@ Rules: see the root AGENTS.md.
 - `modules/router/` - the Query pipeline: `Router.run` returns one `QueryOutcome` (D-69).
 - `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5, D-49).
 - `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
-- `adapters/` - AWS code: `bedrock/`, `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge).
+- `adapters/` - AWS code: `bedrock/`, `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
   `fake/` holds test doubles; a fake is not a production adapter (ADR-0012).
 - `adapters/secrets/extension-secret.ts` - reads the `secret-header` value once per cold start through the
   Parameters and Secrets Lambda Extension; a failed read is not kept (ADR-0020, D-95).
@@ -17,12 +17,13 @@ Rules: see the root AGENTS.md.
   the DynamoDB read client (`makeDynamoReadClient`: kill switch, freshness; D-86, D-138).
   `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1 (D-100).
 - `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the Converse experiment: Retrieve, optional Rerank, Converse (D-100).
-- `compose.ts` - the only file that names adapters (rule 3). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
+- `compose.ts` - the composition root of the query Lambda (rule 3 names 2 roots; the other is `adapters/notify/feedback-notify-entry.ts`). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
   A new variable goes in that file first.
 
 ## Entry points
 - Lambda: `adapters/serving/entry.ts` → `adapters/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
+- 2nd Lambda, `FeedbackNotifyFn` (D-167): `adapters/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own composition root. It reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query Lambda contract (D-104). It uses the port `modules/ports/feedback-notify-port.ts`, `adapters/dynamo/dynamo-notify-cap.ts` and `adapters/sns/sns-ops-notifier.ts`.
 - Edge order (`lambda-handler.ts`): in mode `secret-header`, the `x-rag-proxy-secret` check (403 `request/forbidden`), then the origin check, then the body parse (ADR-0020).
 - Pipeline (`modules/router/router.ts`): freshness gate → cost guard → exact lookup → generate → Answer policy.
 

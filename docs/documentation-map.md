@@ -34,6 +34,8 @@ The talk audience starts at `presentation/README.md` (not on this site).
 | `CLAUDE.md` and the 6 folder `CLAUDE.md` files | How does Claude Code load the rules? Each file imports the `AGENTS.md` next to it. | current reference |
 | `CONTEXT.md` | What does each project term mean, and which words must I avoid? | current reference |
 | [Glossary page](CONTEXT.md) (in `docs/`) | Where is the glossary on this site? It includes the root `CONTEXT.md`. | current reference |
+| [Builder rules page](agent-rules.md) (in `docs/`) | Where are the repo rules on this site? It includes the root `AGENTS.md`. | current reference |
+| [Deployer guide page](deployer-guide.md) (in `docs/`) | Where is the deployer guide on this site? It includes the root `DEPLOYER.md`. | how-to |
 | [Documentation map](documentation-map.md) | Which document answers my question? (this page) | current reference |
 | [System map](system/system-map.md) | Which part does what, and where is its code? | current reference |
 | [Code tour](system/code-tour.md) | Which file and symbol handle each step of 1 question? | current reference |

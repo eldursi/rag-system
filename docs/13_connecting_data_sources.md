@@ -42,17 +42,20 @@ flowchart TD
   X --> B["S3 corpus bucket<br/>gitlab/ and confluence/"]
   B --> IA["IngestAll<br/>StartIngestionJob, 1 source at a time"]
   IA --> P{"Poll every 60 s:<br/>job in a final state?"}
-  P -->|"COMPLETE"| OK["Commit the Source Watermark"]
-  P -->|"failed"| AL["Email to OpsAlerts"]
+  P -->|"COMPLETE, 0 failed,<br/>export complete"| OK["Commit the Source Watermark"]
+  P -->|"COMPLETE, 0 failed,<br/>export incomplete"| REL["Release the lock, no email<br/>freshness alarm after about 22 h"]
+  P -->|"FAILED, STOPPED<br/>or failed documents"| AL["Email to OpsAlerts"]
 
   classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
+  classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   classDef bad fill:#f08a9633,stroke:#b8323f,stroke-width:2px
   class OK good
+  class REL warn
   class AL bad
 ```
 
 Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
-`infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts`. Both machines alert `OpsAlerts` on failure.
+`infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts` (`IngestionDone?-<source>`, `ExportWasComplete?-<source>`). Both machines alert `OpsAlerts` on failure. An incomplete export sends no email: `IngestAllSourceFreshnessAlarm<source>` fires after about 22 h without a new watermark (`FRESHNESS_ALARM_WINDOW_HOURS`, D-137).
 
 ### Sizing: what 1 run covers (design 69 v5.3, section 7)
 

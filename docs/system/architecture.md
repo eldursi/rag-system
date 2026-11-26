@@ -9,7 +9,7 @@
 > [Known gaps or drift](#8-known-gaps-or-drift). Where nothing in the repo proves a claim, it is
 > marked **[unverified]**. Diagrams for everything here live in
 > [`diagrams.md`](diagrams.md). [`code-tour.md`](code-tour.md) traces one question through the code. It also lists the seams and "where to change
-> what". [`languages-and-dependencies.md`](languages-and-dependencies.md) lists the 2 languages and every dependency.
+> what". [`languages-and-dependencies.md`](languages-and-dependencies.md) explains the 2 languages; [`dependencies.md`](dependencies.md) lists every dependency.
 >
 > This page describes the **current repository shape**. It does not claim that an AWS account contains
 > those resources. Authoritative current status is [`docs/decision-log.md`](../decision-log.md);
@@ -42,18 +42,26 @@ grounding policy, cost control, audit and the API edge, not a hand-built vector 
 
 Four styles compose, each with concrete evidence in the tree:
 
-**a. Hexagonal (ports and adapters), strictly enforced.** Eight port interfaces live in
+**a. Hexagonal (ports and adapters), strictly enforced.** Nine port files live in
 `src/modules/ports/` (`answer-generation-port.ts`, `exact-lookup-port.ts`, `cost-guard-port.ts`,
 `freshness-gate-port.ts`, `grounding-port.ts`, `answerability-port.ts`, `audit-log-port.ts`,
-`feedback-port.ts`). Every one is AWS-free: it speaks only in domain types from
+`feedback-port.ts`, `feedback-notify-port.ts`). The last one holds the 2 ports of the feedback email,
+`NotifyCapPort` and `OpsNotifierPort` ([D-167](../decision-log.md#d-167)). Every one is AWS-free: it speaks only in domain types from
 `src/core/entities/entities.ts` and `Result` from `src/core/result/result.ts`. All AWS SDK use is
 confined to `src/adapters/**` - `src/adapters/bedrock/`, `dynamo/`, `cloudwatch/`,
-`serving/`, `secrets/`, plus `fake/` test doubles. The rule is machine-enforced twice: an ESLint
+`serving/`, `secrets/`, `notify/`, `sns/`, plus `fake/` test doubles. The rule is machine-enforced twice: an ESLint
 `no-restricted-imports` rule and the fitness test `tests/fitness/no-aws-in-core.fitness.test.ts`
 (AGENTS.md rule 3).
 
-**b. A single composition root.** `src/compose.ts` `createProductionApp(env)` is the one place
-that names concrete adapters. It reads configuration from environment variables. It returns
+**b. Two composition roots, 1 for each Lambda in `src/`.** Only these 2 files name concrete adapters (AGENTS.md
+rule 3, [D-173](../decision-log.md#d-173)):
+
+- `src/compose.ts` `createProductionApp(env)` for the query Lambda.
+- `src/adapters/notify/feedback-notify-entry.ts` for `FeedbackNotifyFn`, the feedback email
+  ([D-167](../decision-log.md#d-167)). It builds `DynamoNotifyCap` and `SnsOpsNotifier` from its own 4
+  environment variables. It does not import `compose.ts` and does not read the query Lambda env contract (D-104).
+
+`createProductionApp` reads configuration from environment variables. It returns
 `{ router, auditLog, feedback }`, plus `proxySecret` in mode `secret-header` (D-95). The same file declares the `ProductionApp` shape.
 `createFakeRouter()` in the same file builds the same object graph entirely on fakes, so the whole query path runs
 with zero AWS.
@@ -94,24 +102,26 @@ adapters, `S3VectorsRetrieval` and `ConverseGeneration` (D-100).
 | Layer | Path | Owns |
 |---|---|---|
 | Core | `src/core/` | `result/result.ts` (the ~20-line `Result` + `match`), `entities/entities.ts` (ubiquitous language), `errors/errors.ts` (the `AppError` union), `assert.ts` (`assertNever`) |
-| Ports | `src/modules/ports/` | The eight AWS-free contracts |
+| Ports | `src/modules/ports/` | The nine AWS-free port files |
 | Router | `src/modules/router/` | `classifier.ts` (deterministic identifier detection), `router.ts` (the one answer lane: freshness gate, cost guard, exact lookup for `related` links, retrieve, Answer policy) |
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
-| Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`), `session-binding.ts` (binds a follow-up session to `x-rag-user`, [D-122](../decision-log.md#d-122)), `request-deadline.ts` (the per-request deadline) |
-| Adapters | `src/adapters/` | `bedrock/` (2 answer-generation adapters: `s3-vectors-retrieval.ts` and `converse-generation.ts` (D-100); grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, freshness gate, feedback), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
+| Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`), `feedback-notify.ts` (`notifyThumbsDown`: skips a repeated down, keeps the daily cap, builds 1 email per batch, D-167), `session-binding.ts` (binds a follow-up session to `x-rag-user`, [D-122](../decision-log.md#d-122)), `request-deadline.ts` (the per-request deadline) |
+| Adapters | `src/adapters/` | `bedrock/` (2 answer-generation adapters: `s3-vectors-retrieval.ts` and `converse-generation.ts` (D-100); grounding, answerability; `client.ts` pins the Rerank client to eu-central-1), `dynamo/` (exact lookup, cost guard, freshness gate, feedback, `dynamo-notify-cap.ts`: the feedback email's daily counter), `cloudwatch/` (audit), `serving/` (API Gateway edge + Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension, D-95), `notify/` (`feedback-notify-entry.ts`, the 2nd composition root, and `feedback-stream.ts`, which decodes the stream records), `sns/` (`sns-ops-notifier.ts`: publishes to `OpsAlerts`), `fake/` (test fakes); `aws-client-config.ts` defines the region and the 1-attempt retry budget once (D-86) |
 
-**Public surface.** Three exported entry points matter:
+**Public surface.** Four exported entry points matter:
 `src/adapters/serving/entry.ts` (`handler` - the Lambda export, dispatching `/feedback` vs
 `/query` on `event.resource`), `src/compose.ts` (`createProductionApp` and
-`createFakeRouter`). Everything else is internal to the layer. `compose.ts` reads
+`createFakeRouter`), and `src/adapters/notify/feedback-notify-entry.ts` (`handler` - the
+`FeedbackNotifyFn` export). Everything else is internal to the layer. `compose.ts` reads
 the environment through `readConfig`, which is built from
 `contracts/query-lambda-env.contract.json`. A missing required variable fails at cold start and
 names it ([D-104](../decision-log.md#d-104)). It also reads the Lambda platform variable
 `LAMBDA_TASK_ROOT` to find the bundled generation prompt.
 
-**Dependencies.** Five AWS SDK v3 clients, all pinned `^3.1170.0`: `client-bedrock-agent-runtime`,
-`client-bedrock-runtime`, `client-cloudwatch-logs`, `client-dynamodb`,
-`lib-dynamodb` (the `"dependencies"` block of `package.json`). No RAG
+**Dependencies.** Six AWS SDK v3 packages: `client-bedrock-agent-runtime`,
+`client-bedrock-runtime`, `client-cloudwatch-logs`, `client-dynamodb` and `lib-dynamodb` at
+`^3.1170.0`, and `client-sns` at `^3.1177.0` (D-167) (the `"dependencies"` block of `package.json`;
+the table is in [dependencies.md](dependencies.md)). No RAG
 framework: none removes more code than it adds for a 1-call path (AGENTS.md rule 11; no framework is
 banned by name, D-151). Adapters share one hand-rolled narrow client shape,
 `src/adapters/aws-send-client.ts` (`AwsSendClient.send`), which is what makes them mockable without
@@ -168,14 +178,16 @@ split of §2d and one optional docs-site stack (see the stack-count table in §2
    two exporters, the 2 Step Functions sync machines (ExportAll, IngestAll) with their schedule,
    the `SyncNoRedrive` managed policy and the shared `OpsAlerts` SNS topic.
 2. `RagRetrievalStack` (`infra/retrieval-stack.ts`) - cost table, feedback table, audit log
-   group, `QueryApiConstruct`, `ObservabilityConstruct` (dashboard and query alarms), cost control.
+   group, `QueryApiConstruct`, `ObservabilityConstruct` (dashboard and query alarms), cost control,
+   `FeedbackNotifyConstruct` (the feedback email, D-167; only when the stack gets the ops topic, which
+   `buildRetrievalStack` always passes). The feedback table has a `NEW_AND_OLD_IMAGES` stream for it.
    2 opt-in constructs: `InvocationLoggingConstruct` (context `invocationLogging`,
    [D-153](../decision-log.md#d-153)) and `EvaluationScheduleConstruct` (context `evalSchedule`).
 3. `RagDocsStack` (`infra/web-stack.ts`, `buildDocsStack`) - CloudFront + private S3 static docs
    site, added **only by** `--context docsStack=true` (`infra/app.ts`, D-51), so a build folder never
    changes `cdk synth`. There is no chat-app stack.
 
-`infra/constructs/` holds 11 constructs and 5 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`, `sync-steps.ts`, `sync-timing.ts`).
+`infra/constructs/` holds 12 constructs and 5 helper files (`python-export-lambda.ts`, `ops-alarm.ts`, `log-retention.ts`, `sync-steps.ts`, `sync-timing.ts`).
 `invocation-logging-construct.ts` turns on Bedrock model invocation logging (D-153). It makes a KMS key,
 the log group `/rag/bedrock-invocations` (30 days, with a data-protection policy that masks personal data),
 the role that Bedrock uses to write, and 1 `AwsCustomResource`. CloudFormation has no resource type for this setting.
@@ -190,7 +202,7 @@ is the one stack-level region check. `infra/api-protection.ts` is the registry o
 ingestion, isProd)`, `buildDocsStack` - all exported so fitness tests can build
 stacks cheaply without a full synth.
 
-### 3.4 `frontend/` — three delivery surfaces and a Backstage backend plugin (separate pnpm workspace)
+### 3.4 `frontend/` — the Backstage plugins, the shared chat packages and a local harness (separate pnpm workspace)
 
 `frontend/package.json` is its own workspace root, independent of the CDK workspace at repo root.
 
@@ -496,11 +508,12 @@ Step Functions or a browser. The deliverable asked for this statement.
 | **Lambda (Node 24)** | `QueryFn` - composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` - stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker - validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
+| **Lambda (Node 24)** | `FeedbackNotifyFn` - the feedback email ([D-167](../decision-log.md#d-167)), 30 s, 256 MB. The `FeedbackTable` stream starts it only for `verdict = down` (batch 25, window 300 s, 2 retries). It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day (counter item `notify-cap#<date>` in `CostTable`; its role may update only those keys). A batch that still fails goes to the SQS queue `FeedbackNotifyFailureQueue` (14 days, shard and sequence numbers only) | `infra/constructs/feedback-notify-construct.ts`, `src/adapters/notify/feedback-notify-entry.ts` |
 | **Lambda (Node 24, opt-in)** | `eval-runner` - a scheduled evaluation run through `/query`, 15 minutes; it also reads `/rag/audit-retrieval`. An EventBridge `Rule` starts it. Only with context `evalSchedule` (D-83) | `infra/constructs/evaluation-schedule-construct.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each (design 69 D20); each has a bounded-retention log group and no DLQ (D-135) | `infra/constructs/python-export-lambda.ts` |
 | **Step Functions (Standard)** | 2 sync machines (design 69 v5.3, D-133). **ExportAll**: a Parallel state with 1 branch per source (add the lock, export the batch plan in an inline Map, summarise, remove the lock), then starts IngestAll with the same execution name. **IngestAll**: per source, 1 at a time: add the lock, `StartIngestionJob`, poll every 60 s, commit or release, heartbeat. Standard, not Express, because ingestion-job polling exceeds Express's 5-minute cap. 24 h timeout each (backstops); redrive denied by the `SyncNoRedrive` managed policy | `infra/constructs/export-all-construct.ts`, `infra/constructs/ingest-all-construct.ts`, `infra/constructs/sync-steps.ts`, `infra/constructs/sync-timing.ts` |
 | **EventBridge Scheduler** | 1 schedule, `cron(0 3,12 * * ? *)` UTC (`SYNC_SCHEDULE_HOURS_UTC`), flexible window off, 2 retries within 1 h, then a 14-day SQS DLQ; its role may start ExportAll only | `infra/constructs/export-all-construct.ts` |
-| **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
+| **DynamoDB** | `ExactIndexTable` + `FreshnessTable` (ingestion), `CostTable` + `FeedbackTable` (retrieval), all `PAY_PER_REQUEST`. `FeedbackTable` has a `NEW_AND_OLD_IMAGES` stream for `FeedbackNotifyFn` (D-167) | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
 | **S3** | Corpus bucket (SSE-S3, block-public, enforce-SSL, versioned; old versions expire after 30 days, [D-105](../decision-log.md#d-105)), S3 vector bucket, one private docs-site bucket (`RagDocsStack`, opt-in) | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` |
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) - audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
 | **CloudWatch Logs + KMS (opt-in)** | `/rag/bedrock-invocations` (30 days, KMS key, data-protection policy), a Bedrock delivery role and 1 `AwsCustomResource` that sets model invocation logging. Only with context `invocationLogging=on` (D-153) | `infra/constructs/invocation-logging-construct.ts` |
@@ -584,7 +597,8 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 11. The user can `POST /feedback` with the `traceId` and an up/down verdict, stored in
     `FeedbackTable` for later harvesting into the eval golden set. It never touches retrieval, cost,
     or the answer path (`infra/constructs/query-api-construct.ts`,
-    `src/modules/ports/feedback-port.ts`).
+    `src/modules/ports/feedback-port.ts`). A new thumbs-down also starts `FeedbackNotifyFn` through
+    the table stream, which emails `OpsAlerts` (D-167; see the topology table above).
 
 ### The ingestion path, end to end
 
@@ -718,9 +732,10 @@ between them at `src/compose.ts`. A third adapter means one new class
 in `src/adapters/bedrock/` and one new branch here. Nothing in `modules/` or `core/` changes.
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
-one-file change plus one line in the composition root: `ExactLookupPort`, `CostGuardPort`,
-`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`. Only
-`RagRetrievalStack` has a feedback table.
+one-file change plus one line in a composition root: `ExactLookupPort`, `CostGuardPort`,
+`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort` (root
+`src/compose.ts`); `NotifyCapPort` and `OpsNotifierPort` (root
+`src/adapters/notify/feedback-notify-entry.ts`, D-167). Only `RagRetrievalStack` has a feedback table.
 
 **Feature flags, all env-driven.** `src/compose.ts` reads them, except `TRUSTED_ORIGINS`, which
 `src/adapters/serving/entry.ts` reads (D-86). The file
@@ -736,19 +751,9 @@ No variable is read that infrastructure cannot set: `tests/fitness/env-contract.
 
 **CDK seams.** `IngestAllConstruct` takes a `SyncBranch[]` (a list with 1 entry per source). `ExportAll` takes the same list as `{source, exportFn}` (D-133).
 `INDEXED_PREFIXES` (`infra/config.ts`) drives data-source creation, KB role grants and the seed path
-together. A third source needs more than 1 array entry:
-
-1. A Python adapter and composition root in `ingestion/<source>_export/` (see "Python seams" below).
-2. A per-source construct, like `infra/constructs/confluence-ingestion-construct.ts`. It makes the
-   exporter Lambda and its per-source alarms.
-3. The source's S3 prefix in `INDEXED_PREFIXES`, so the KB gets a data source for it.
-4. In `infra/ingestion-stack.ts`: the construct, its data source id, and its entry in `branches`.
-5. Its pacer rate and scope weights under `plan.sources` in `contracts/sync-protocol.contract.json`,
-   and its name in `SyncSource` (`infra/constructs/sync-timing.ts`).
-6. Extended tests: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
-   `tests/fitness/sync-machines.fitness.test.ts`, `tests/ingest-all-construct.test.ts`,
-   `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`, and the pinned alarm list in
-   `tests/fitness/alarm-names.fitness.test.ts` (D-114).
+together. A third source needs more than 1 array entry. The full checklist (files to change and tests to
+extend) lives in 1 place: the **Ingestion** bullet of "Where to look" in
+[`AGENTS.md`](../agent-rules.md#where-to-look) ([D-173](../decision-log.md#d-173)).
 
 `StaticSiteConstruct` serves the docs site (`RagDocsStack`); there is no chat-app stack.
 

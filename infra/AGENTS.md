@@ -8,7 +8,8 @@ Rules: see the root AGENTS.md.
 - `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters, the 2 sync machines
   (ExportAll, IngestAll; design 69, D-133), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
-  context `guardrailTier`, D-99), cost guard, audit log, dashboard.
+  context `guardrailTier`, D-99), cost guard, audit log, dashboard, and the feedback email: the `FeedbackTable` stream,
+  `FeedbackNotifyFn` and its alarm (`constructs/feedback-notify-construct.ts`, only when the ops topic exists; D-167).
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
   (`eval-runner`, context `evalSchedule`, D-83). Every KB is native CloudFormation (rule 12, D-109). The 1 custom
   resource for Bedrock is `InvocationLoggingConstruct` (context `invocationLogging=on`): CloudFormation has no type for

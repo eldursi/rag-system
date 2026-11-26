@@ -1,6 +1,6 @@
 # System map
 
-As of 2026-11-25: `main` with decisions up to D-161.
+As of 2026-11-26: `main` with decisions up to D-172.
 
 One page to find where things live. The system has 3 paths: query, sync and ops. Each box names its
 code entry point as a file and a symbol. Paths in backticks are repo-relative (the convention of
@@ -8,11 +8,22 @@ code entry point as a file and a symbol. Paths in backticks are repo-relative (t
 Duplicate files named like `engine 2.py` are iCloud copies; ignore them.
 To find a document rather than code, use the [documentation map](../documentation-map.md).
 
-**Where it runs** (live, read 2026-11-26):
+## Where it runs
 
-- Dev account: `RagRetrievalStack` last deployed 2026-11-26 00:38 UTC (D-163); `RagIngestionStack` unchanged since 2026-11-25.
-- Dev Knowledge Base: the 11 sample pages, indexed with semantic chunking; 0 exact-lookup rows; index watermark 2026-11-18, so answers show "stale". The real sync has not run: the GitLab token gets HTTP 401.
-- Dev daily cap: 40 questions. Production: not deployed; CI has not run.
+Live, read 2026-11-26. This is the only dev status block. Other pages link here and do not repeat it.
+
+- Dev account: `RagRetrievalStack` last deployed 2026-11-26 00:38 UTC, the query Lambda only (D-163).
+  `RagIngestionStack` is unchanged since 2026-11-25.
+- Built, not in dev yet: the feedback email (D-167; the dev account has no `FeedbackNotifyFn`) and the
+  REGIONAL API with TLS 1.2 or 1.3 (D-169, dev proof open).
+- Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 sample pages, indexed with
+  semantic chunking. It has 0 exact-lookup rows. The index watermark is 2026-11-18, so answers show "stale".
+- Dev sync: the GitLab token gets HTTP 401. Only the ExportAll failure path ran (2026-11-26, D-163).
+  IngestAll has not run.
+- Dev daily cap: 40 questions. The operator passed `--context dailyCap=40` by hand; the query Lambda reads
+  `DAILY_CAP` = 40. The code default is 10 (`DEFAULT_DAILY_CAP`, `infra/config.ts`). `scripts/deploy-dev.sh`
+  never sets the cap, so a plain redeploy sets 10. `scripts/try-it.sh` assumes 40.
+- Production: not deployed; CI has not run. Production cap: 125 (D-147).
 
 ## Planes, paths and stages
 
@@ -40,7 +51,7 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 | Stack | Owns | Entry point |
 |---|---|---|
 | `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the Source Lock items), Knowledge Base on S3 Vectors, 2 exporter Lambdas, ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
-| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost and feedback tables, audit log group, dashboard and alarms, Budgets and circuit breaker, Cost Anomaly Detection, optional eval schedule, optional `InvocationLogging` (context `invocationLogging`, D-153) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
+| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost and feedback tables, audit log group, dashboard and alarms, Budgets and circuit breaker, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn` on the feedback table stream, D-167), optional eval schedule, optional `InvocationLogging` (context `invocationLogging`, D-153) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
 | `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` (D-51) | `infra/web-stack.ts` `buildDocsStack` |
 
 `RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
@@ -48,7 +59,8 @@ table, the freshness table and its sources, and the ops topic.
 
 ## Flow
 
-The query path and the ops path. The query Lambda reads 2 DynamoDB tables and writes 3 stores.
+The query path and the ops path. The query Lambda reads 2 DynamoDB tables and writes 3 stores. A new
+thumbs-down in the feedback table starts `FeedbackNotifyFn`, which emails `OpsAlerts` (D-167).
 
 ```mermaid
 flowchart TD
@@ -65,7 +77,12 @@ flowchart TD
     BU["AWS Budgets"] --> CB["Circuit breaker"]
     CB --> KS["Kill switch item"]
   end
+  subgraph Feedback email
+    FN["FeedbackNotifyFn<br/>at most 25 emails a day"]
+  end
   KS -.-> QL
+  WR -.->|"feedback table stream,<br/>thumbs-down only"| FN
+  FN --> SNS
 ```
 
 The sync path. IngestAll calls the exporters too: `commit` writes the Source Watermark.
@@ -96,14 +113,15 @@ every answer through the single answer gate.
 | Query Lambda | Node 24, timeout 25 s, reserved concurrency 20. Reads its env through `contracts/query-lambda-env.contract.json` (D-104). | `src/adapters/serving/entry.ts` `handler`; `src/compose.ts` `createProductionApp`; `src/adapters/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `handleQuery`, `statusForError` |
 | Router, the 1 answer lane | Runs the steps in this order: freshness gate, cost guard, exact lookup, generation, answer policy (D-53). | `src/modules/router/router.ts` `Router.run` |
 | Freshness gate | Reads the Source Watermarks. A watermark older than 48 h adds a stale warning to the answer (D-75). An urgent withdrawal pause blocks every answer. | `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate` |
-| Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction (D-138). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 10, production 125 (D-147), dev 40. | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` |
+| Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction (D-138). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 10 (`DEFAULT_DAILY_CAP`), production 125 (D-147). Dev runs at 40 only because the operator passed it by hand (see [Where it runs](#where-it-runs)). | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` |
 | Exact lookup | Finds exact identifiers. A failed lookup fails soft (D-98). | `src/adapters/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
 | Generation | Bedrock `RetrieveAndGenerate` on the Knowledge Base, with the tagged `eu.` model profile (D-107), the input-output guardrail (D-99, D-125) and a Bedrock session for follow-ups (D-120, D-122). The prompt is a bundled file (D-129). Option `generationPath=converse`: Retrieve, optional rerank in eu-central-1, Converse (D-100, off by default). | `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`; option `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; prompt `infra/prompts/generation-prompt.txt` |
 | Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Optional answerability judge (context `answerabilityCheck`). | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/adapters/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/adapters/bedrock/bedrock-answerability.ts` `BedrockAnswerability` |
 | Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). An answer fails closed when the audit write fails. | `src/modules/serving/handler.ts` `writeAudit`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
 | Feedback | `POST /feedback` stores 1 verdict per answer in the feedback table. | `src/modules/serving/feedback-handler.ts` `handleFeedback`; `src/adapters/dynamo/dynamo-feedback.ts` `DynamoFeedback` |
+| Feedback email | A second Lambda, `FeedbackNotifyFn`, with its own composition root (D-167). The feedback table stream starts it only for `verdict = down`. It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day: counter item `notify-cap#<date>` in the cost table. A failed batch goes to `FeedbackNotifyFailureQueue` (14 days). Built, not deployed. | `src/adapters/notify/feedback-notify-entry.ts` `handler`; `src/modules/serving/feedback-notify.ts` `notifyThumbsDown`; `src/adapters/dynamo/dynamo-notify-cap.ts` `DynamoNotifyCap`; `src/adapters/sns/sns-ops-notifier.ts` `SnsOpsNotifier`; CDK `infra/constructs/feedback-notify-construct.ts` `FeedbackNotifyConstruct` |
 
-**Other files.** `src/modules/ports/` (8 AWS-free interfaces); `contracts/query-response.contract.json`
+**Other files.** `src/modules/ports/` (9 AWS-free port files); `contracts/query-response.contract.json`
 (the wire contract); `frontend/apps/standalone/` (local dev harness, not deployed).
 
 **Docs.** `src/AGENTS.md`; `frontend/AGENTS.md`; `frontend/packages/backstage-plugin-rag/README.md`;
@@ -121,7 +139,8 @@ every answer through the single answer gate.
 [D-127](../decision-log.md#d-127) dead code removed, [D-129](../decision-log.md#d-129) prompt file,
 [D-138](../decision-log.md#d-138) cost guard without a transaction,
 [D-139](../decision-log.md#d-139) backend limits and stage throttle,
-[D-140](../decision-log.md#d-140) Backstage pins, [D-141](../decision-log.md#d-141) burst 10 and 1 retry.
+[D-140](../decision-log.md#d-140) Backstage pins, [D-141](../decision-log.md#d-141) burst 10 and 1 retry,
+[D-167](../decision-log.md#d-167) feedback email.
 
 ## Path 2: Sync
 
@@ -160,8 +179,8 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 
 | Box | What it does | Entry point |
 |---|---|---|
-| CloudWatch alarms | Defined in 8 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event (D-94). The freshness alarm fires after 22 h of silence (D-137). | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
-| SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
+| CloudWatch alarms | Defined in 9 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event (D-94). The freshness alarm fires after 22 h of silence (D-137). | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
+| SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. It also carries the thumbs-down emails, with the attribute `source = feedback` (D-167). | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
 | Dashboard | 1 dashboard: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price (D-153). 1 saved Logs Insights query lists the refused questions the corpus cannot answer; the RAG service owner runs it every Monday (D-171, `docs/RUNBOOK.md`). | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
 | AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 50 USD) at 100 % actual trips the kill switch (D-84). Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
 | Circuit breaker and kill switch | Writes the kill-switch item in the cost table. The cost guard then returns 429 `cost/kill-switch`. The chat shows the title "Service paused" (D-159). | `infra/lambdas/circuit-breaker/index.ts` `handler`, `engageKillSwitch` |
@@ -172,7 +191,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 
 **Decision IDs.** [D-76](../decision-log.md#d-76) one ops topic, [D-84](../decision-log.md#d-84) monthly budget trips the kill switch,
 [D-94](../decision-log.md#d-94) alarms on the first event, [D-114](../decision-log.md#d-114) alarm names pinned,
-[D-115](../decision-log.md#d-115) a runbook row per alarm.
+[D-115](../decision-log.md#d-115) a runbook row per alarm, [D-167](../decision-log.md#d-167) feedback email.
 
 ## Support
 

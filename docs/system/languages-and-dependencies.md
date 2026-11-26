@@ -1,12 +1,12 @@
 # Languages and dependencies
 
-**Short version here.** The full package list, with resolved versions and risk notes, is
-[Dependencies](dependencies.md).
+**Languages here, packages there.** Every package, with its range, resolved version, purpose and risk
+notes, is listed once: in [Dependencies](dependencies.md) (D-173).
 
-This page says which languages the repository uses, why, and what each dependency is for.
+This page says which languages the repository uses, why, and which rule decides each dependency.
 
 - Facts were first checked at commit `03bb0f5` on 2026-11-18.
-- Later changes (to 2026-11-25) are included. Their rows carry no separate stamp.
+- Later changes (to 2026-11-26) are included. Their rows carry no separate stamp.
 - For the path a question takes through the code, read the [code tour](code-tour.md).
 
 ## 2 languages
@@ -50,54 +50,14 @@ The rule for every dependency is AGENTS.md rule 11 (ADR-0014):
 - No framework is banned by name (D-151).
 - A new dependency needs the owner's approval.
 
-### Runtime dependencies (`package.json`, `dependencies`)
+### Where each dependency is listed
 
-| Package | Range | What it is for | Where it is imported |
-|---|---|---|---|
-| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | `RetrieveAndGenerate` and `Retrieve` on the Knowledge Base; Rerank | `src/adapters/bedrock/` (`client.ts`, `s3-vectors-retrieval.ts`, `converse-generation.ts`, `knowledge-base-retrieval.ts`) |
-| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | `Converse` and `ApplyGuardrail` (the grounding check and the answerability judge) | `src/adapters/bedrock/` (`client.ts`, `guardrails-grounding.ts`, `bedrock-answerability.ts`, `converse-generation.ts`) |
-| `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | Writing the audit record; reading it back in the evaluation runner | `src/adapters/cloudwatch/`; `infra/lambdas/eval-runner/index.ts`; `eval/run_live_eval.mjs` |
-| `@aws-sdk/client-dynamodb` | `^3.1170.0` | The low-level DynamoDB client under the document client | `src/adapters/dynamo/client.ts`; `infra/lambdas/circuit-breaker/index.ts` |
-| `@aws-sdk/lib-dynamodb` | `^3.1170.0` | The cost guard, freshness gate, exact lookup and feedback tables | `src/adapters/dynamo/`; `infra/lambdas/circuit-breaker/index.ts`; `scripts/freshness-control.ts` |
+| Dependency group | Section of [Dependencies](dependencies.md) |
+|---|---|
+| Runtime packages of the backend and CDK (`package.json`, `dependencies`): 6 AWS SDK v3 packages | "Backend / infra — runtime dependencies" |
+| Development packages of the backend and CDK (`devDependencies`) | "Backend / infra — dev dependencies" |
+| Frontend workspace and the 2 Backstage plugins | "Frontend workspace (`frontend/`)" and the plugin sections after it |
+| Python: the docs toolchain and the ingestion Lambdas | "Python — docs toolchain" and "Python — ingestion Lambdas" |
 
-AGENTS.md rule 3 keeps every `@aws-sdk` import in `src/adapters/**` and `infra/**`.
-
-### Development dependencies (`package.json`, `devDependencies`)
-
-- `typescript` `^6.0.3`: the compiler (`pnpm run typecheck`). Version 6, not 7, because `typescript-eslint` does not support 7 yet (D-66).
-- `typescript-eslint` `^8.73.0` and `eslint` `^10.15.0`: the lint, including the layering rule.
-- `vitest` `^5.1.1`: the test runner for `src/`, `infra/` and `tests/`.
-- `aws-cdk` `^2.1148.1`: the CDK command line (`cdk synth`, `cdk diff`, `cdk deploy`).
-- `aws-cdk-lib` `^2.277.0` and `constructs` `^10.8.1`: the CDK library the stacks are written with.
-- `esbuild` `^0.28.2`: bundles each Node.js Lambda (`NodejsFunction`) at synth time.
-- `tsx` `^4.23.15`: runs TypeScript scripts directly (`deploy:production`, `freshness:control`, `cdk.json`).
-- `@types/node` `^24.19.2`: Node.js types, pinned to the Lambda runtime's major version.
-
-### Frontend (`frontend/`, its own pnpm workspace)
-
-| Package | Version | What it is for |
-|---|---|---|
-| `react`, `react-dom` | `^18.3.1` | The chat UI (`@rag/chat-ui`) and the local harness (`frontend/apps/standalone`). `@rag/chat-core` needs only React as a peer. |
-| `react-markdown` | `^10.1.0` (plugin: `10.1.0`) | Renders the answer text. |
-| `@material-ui/core`, `@material-ui/icons`, `@material-ui/lab` | `^4.12.4`, `^4.11.3`, `4.0.0-alpha.61` | MUI v4, the component set the Backstage frontend plugin `@internal/plugin-rag` must match. |
-| `@backstage/core-components`, `@backstage/core-plugin-api` | `^0.18.10`, `^1.12.6` (D-140) | The frontend plugin `@internal/plugin-rag` (the chat widget and page). |
-| `@backstage/backend-plugin-api`, `express` | `^1.9.1` (D-140), `4.22.3` | The backend plugin `@internal/plugin-rag-backend` (the proxy route behind Backstage sign-in). |
-| `vite`, `@vitejs/plugin-react` | `^8.1.5`, `^6.0.4` | Builds the local harness. |
-| `vitest`, `@testing-library/*`, `jsdom` | `^2.1.9` and others | Frontend tests. |
-| `eslint`, `typescript` | `^9.39.5`, `^5.5.4` | Lint and typecheck. They are older majors than the repo root: the frontend is a separate workspace with its own lock file. |
-
-The 2 Backstage plugins are their own pnpm roots with their own lock files. Run
-`pnpm run backstage:install` once before `pnpm run backstage:check`.
-
-### Python
-
-- **Tests:** the standard library `unittest` only, with in-memory fakes. No extra test packages and
-  no AWS calls (`ingestion/requirements.txt`).
-- **`boto3==1.44.5`** in `ingestion/requirements.txt`: only for local runs, so a developer's machine
-  matches the Lambda runtime. The deployed Lambda uses the runtime's own `boto3`.
-
-### Documentation
-
-`requirements-docs.txt` pins the docs site packages: `mkdocs==1.6.1`, `mkdocs-material==9.7.7` (the
-theme) and `pymdown-extensions==10.21.3` (Markdown extensions). `mkdocs build --strict` is the only
-check of documentation links. Install them with `python3 -m pip install -r requirements-docs.txt`.
+AGENTS.md rule 3 keeps every `@aws-sdk` import in `src/adapters/**` and `infra/**`. `mkdocs build --strict`
+is the only check of documentation links (`requirements-docs.txt`).
