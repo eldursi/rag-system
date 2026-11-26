@@ -188,13 +188,13 @@ refusal); export with `--with-clicks` to get all 3. To retake them:
 
 ## Design rules this deck follows
 
-From `docs/research/architecture-presentation-practices-2026-11-18.md` and the owner:
+From `docs/archive/research/architecture-presentation-practices-2026-11-18.md` and the owner:
 
 - At most 25 words of body text per slide; the rest is in the notes.
 - Titles (owner, 2026-11-25): option (a) of the slide phrasing review of 2026-11-25 (not in the repo),
   option (b) where a number in (a) did not hold. A mix of short labels and claims, 1 line each; no
   repeated "What X is" or "Consideration N:" frames. Style rules for new on-screen text:
-  `docs/research/slide-phrasing-2026-11-25.md`. A term gets 1 on-screen line where it first appears
+  `docs/archive/research/slide-phrasing-2026-11-25.md`. A term gets 1 on-screen line where it first appears
   (`<p class="def">`): RAG (slide 3), vector (slide 4), Amazon Bedrock and grounding (slide 6), Knowledge Base and guardrail (slide 8), golden set (slide 11), watermark (slide 15), AgentCore (slide 22), MCP (slide 24).
   No glossary slide.
 - 1 architecture diagram for the whole talk. Each click outlines the next step in the order the

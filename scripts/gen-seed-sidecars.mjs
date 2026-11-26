@@ -2,7 +2,7 @@
 // exercises the same freshness/citation metadata path the real GitLab exporter produces
 // (ingestion/gitlab_export/content.py build_sidecar + common/metadata.py). Without these, the seed
 // indexes with `numberOfMetadataDocumentsScanned: 0` and freshness-priority + rich citations stay
-// inert (found at the first live deploy, 2026-07-28).
+// inert (found at the first live deploy).
 //
 // This is the SEED equivalent of the exporter: the real exporter reads each doc's front-matter for
 // title/date/deprecated; here we read front-matter title + assign a deterministic modified_at per

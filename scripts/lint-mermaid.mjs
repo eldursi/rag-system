@@ -16,7 +16,7 @@
 // in `pnpm run check` catches it. Verified by hand instead - the recipe, because it is quick and
 // not obvious: `mkdocs build` puts a bundled Mermaid at `site/javascripts/mermaid.min.js`; open
 // any built docs page, then `await mermaid.parse(src)` each fenced block - it throws on
-// exactly the errors this script cannot see. All 23 blocks under `docs/` parsed clean on 2026-09-28.
+// exactly the errors this script cannot see.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -57,7 +57,7 @@ for (const file of markdownFiles(DOCS_DIR)) {
 
 if (findings.length > 0) {
   console.error("Mermaid lint: found semicolon(s) inside mermaid block(s).");
-  console.error("Mermaid reads `;` as a statement separator - replace it (e.g. with an em-dash).\n");
+  console.error("Mermaid reads `;` as a statement separator - replace it (for example with a comma or a hyphen).\n");
   for (const f of findings) console.error(`  ${f.file}:${f.line}: ${f.text}`);
   console.error(`\n${findings.length} issue(s).`);
   process.exit(1);

@@ -1,5 +1,15 @@
 # Design 57 v3: GitLab discovery by group - discovery adds, never removes on its own
 
+> **Superseded in place (owner decision, 2026-11-26). Rewrite before any build of ticket 57.** This design
+> still relies on things that changed:
+>
+> - It uses the time budget (D-96). D-133 superseded D-96: there is no `remaining_ms` and no `BUDGET_RESERVE_MS`.
+> - The ids D-110 and D3.10 are already taken by other entries.
+> - The pacer is 80 requests a minute (`contracts/sync-protocol.contract.json`).
+> - The state key moved to `ingestion-state/gitlab/` (D-175).
+>
+> The text below is the 2026-11-18 draft, kept as it was.
+
 Status: draft v3 for owner review (2026-11-18). Not built.
 GitLab API facts come from `docs/research/gitlab-discovery-api-2026-11-18.md` ("the research").
 `[VERIFY]` marks a fact that no primary source or live run confirms. Section 6 lists them.

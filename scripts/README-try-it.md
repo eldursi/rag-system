@@ -29,7 +29,7 @@ AWS_PROFILE=<your dev profile> ./scripts/try-it.sh --yes
 
 ## Questions cost money
 
-Each call to `POST /query` is 1 question. The whole organisation can ask 40 questions per day (the daily cap).
+Each call to `POST /query` is 1 question. The whole organisation can ask 40 questions per day (the daily cap) only when the operator set `--context dailyCap=40` by hand when deploying. The default is 10 (`DEFAULT_DAILY_CAP`, D-173); the script assumes 40.
 After the cap, the API answers 429 until midnight UTC. A normal run spends 8 questions: 4 in stages 3 to 5 and 4 in the Bruno run.
 Stage 9 adds 2 more calls if you choose it.
 

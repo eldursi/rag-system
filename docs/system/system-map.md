@@ -1,6 +1,6 @@
 # System map
 
-As of 2026-11-26: `main` with decisions up to D-175.
+As of 2026-11-26: `main` with decisions up to D-176.
 
 One page to find where things live. The system has 3 paths: query, sync and ops. Each box names its
 code entry point as a file and a symbol. Paths in backticks are repo-relative (the convention of

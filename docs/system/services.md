@@ -154,26 +154,30 @@ Gateway. A request without the right `x-rag-proxy-secret` header gets 403 `reque
   masks personal data on read. A Bedrock delivery role writes to it. `infra/constructs/invocation-logging-construct.ts`.
 
 ### 10. Amazon CloudWatch (alarms)
-Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK:
-`KbIngestionFailureAlarm`, `Api5xxAlarm`, `QueryFnErrorsAlarm`, `QueryFnThrottlesAlarm`,
-`QueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `BedrockThrottlesAlarm`, `RefusalRateAlarm`,
-`AuditDeliveryFailedAlarm`, the exporter `ExportErrorsAlarm` (Lambda `Errors`, D-87), sync
-failed/timed-out/aborted alarms, `SourceFreshnessAlarm-<branch>`, the EventBridge target-DLQ alarm,
-`CircuitBreakerErrorsAlarm`, `KillSwitchEngagedAlarm` and `FeedbackNotifyErrorsAlarm` (`FeedbackNotifyFn` `Errors` ≥ 1 in 5 min, `infra/constructs/feedback-notify-construct.ts`, D-167).
+Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK.
+The ids below are the logical ids pinned in `tests/fitness/alarm-names.fitness.test.ts`.
+
+- `RagIngestionStack` (18): `S3VectorsKbKbIngestionFailureAlarm`; per exporter, `IngestionExportErrorsAlarm`,
+  `IngestionExportDurationAlarm`, `IngestionQuarantineAlarm`, `IngestionStaleProjectAlarm` and the 4
+  `ConfluenceIngestion...` twins; per sync machine, `ExportAll` and `IngestAll` with
+  `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm` and `AbortedExecutionsAlarm`;
+  `ExportAllScheduleDlqAlarm`; `IngestAllSourceFreshnessAlarmgitlab` and `IngestAllSourceFreshnessAlarmconfluence`.
+- `RagRetrievalStack` (13): `QueryApiApi5xxAlarm`, `QueryApiQueryFnErrorsAlarm`, `QueryApiQueryFnThrottlesAlarm`,
+  `QueryApiQueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `ObservabilityBedrockThrottlesAlarm`,
+  `ObservabilityRefusalRateAlarm`, `ObservabilityAuditDeliveryFailedAlarm`, `CostControlCircuitBreakerErrorsAlarm`,
+  `CostControlKillSwitchEngagedAlarm`, `FeedbackNotifyErrorsAlarm` (`FeedbackNotifyFn` `Errors` >= 1 in 5 min,
+  `infra/constructs/feedback-notify-construct.ts`, D-167) and the 3 alarms below.
 
 These alarms fire on the first event:
 
-- `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm` (`infra/constructs/observability-construct.ts`):
-  metric filters on `/rag/audit-retrieval` for `errorKind` `cost/over-cap` and `retrieval/permanent`,
-  Sum ≥ 1 in 5 min (D-94).
-- `BreakerUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
+- `ObservabilityCapReachedAlarm` and `ObservabilityPermanentRetrievalErrorsAlarm`
+  (`infra/constructs/observability-construct.ts`): metric filters on `/rag/audit-retrieval` for `errorKind`
+  `cost/over-cap` and `retrieval/permanent`, Sum >= 1 in 5 min (D-94).
+- `CostControlBreakerUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
   delivery it cannot read as a Budgets message (`RAG_BREAKER_UNRECOGNISED`, D-97).
 - Per exporter (`infra/constructs/python-export-lambda.ts`): quarantine (`RAG_INGEST_QUARANTINE`), stale
-  project or space (`RAG_INGEST_PROJECT_STALE`) and `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of
-  the timeout, design 69 D23).
-- Per sync machine (`executionAlarms` in `infra/constructs/ops-alarm.ts`): failed, timed out and aborted
-  executions; `SourceFreshnessAlarm-<source>` (`infra/constructs/ingest-all-construct.ts`) and
-  `ScheduleDlqAlarm` (`infra/constructs/export-all-construct.ts`).
+  project or space (`RAG_INGEST_PROJECT_STALE`) and the `ExportDurationAlarm` (`Duration` Maximum at 720 s,
+  80 % of the timeout, design 69 D23).
 
 ### 11. Amazon SNS
 | Logical ID | File | Purpose |
@@ -250,7 +254,7 @@ target budgets. `tests/fitness/wiring.fitness.test.ts` asserts it on the 2 targe
 > do, the filter matches **no spend at all**. So the budget never reaches 100 %, the circuit
 > breaker never fires, and the money backstop is **inert rather than wrong-but-loud**. Activation
 > applies only to usage recorded *after* you switch it on. It does not backfill. It can take up
-> to **24 h** to take effect. Verify with a tag-scoped Cost Explorer query before relying on the
+> to **48 h** to take effect (24 h to appear, then 24 h to activate; ADR-0018). Verify with a tag-scoped Cost Explorer query before relying on the
 > breaker. See `docs/deploy-dev-from-a-laptop.md` "Account steps that CDK cannot do, and why".
 
 ### 17. Amazon CloudFront + AWS Certificate-free default domain
@@ -315,14 +319,8 @@ filter and `numberOfResults`. A reranker runs only in the Converse experiment, w
 
 ## CI/CD and docs hosting
 
-- **CI: GitLab CI** (`.gitlab-ci.yml`) - 3 stages: `validate`, `review`, `deploy`. The `validate`
-  jobs need no AWS credentials: `backend` (`pnpm install --frozen-lockfile` then `pnpm run check`:
-  `tsc --noEmit` → `eslint .` → `lint:mermaid` → `vitest run` → the gate test → `cdk synth`; `cdk.out/`
-  kept 1 day on failure), the ingestion and harness Python tests, the offline score gate,
-  `documentation` (`mkdocs build --strict`), `frontend` and `backstage-plugin`. `deployment:review` and
-  `deployment:production` run only when `DEPLOYMENT_ENABLED` is set and never on a merge request
-  (D-103). Each job is described in [`ci-pipeline.md`](../ci-pipeline.md). The pipeline has not run in
-  GitLab yet. No GitHub Actions workflows exist.
+- **CI: GitLab CI** (`.gitlab-ci.yml`) is defined but has not run yet. The stages, jobs and gates are in
+  [`ci-pipeline.md`](../ci-pipeline.md) (D-103).
 - **Deploy**: `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, diffs by default,
   checks the account read-only with `--preflight`, deploys with `--deploy`; D-67).
 - **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL`)

@@ -126,7 +126,7 @@ Rotating a token = another `put-secret-value` (no redeploy).
 ## 5. Frontend config (not secrets)
 | Where | Value |
 |---|---|
-| Standalone app | build-time env `VITE_RAG_API_BASE_URL` = the `RagRetrievalStack.QueryApiEndpoint` (the `/query` API base). The API is public (ADR-0019), so the browser needs no IP setup. |
+| Standalone app | build-time env `VITE_RAG_API_BASE_URL` = the `RagRetrievalStack.QueryApiEndpoint` (the `/query` API base). The API must be in mode `none` (ADR-0019) and list the page's origin in context `allowedOrigins` (D-86); otherwise the browser gets 403. |
 | Backstage plugins | `app-config.yaml`: `rag.apiBaseUrl` (required) is the `QueryApiEndpoint` output; the backend plugin `@internal/plugin-rag-backend` checks the Backstage sign-in and forwards `/query` and `/feedback` there (D-90, D-91). `rag.proxySecret` (optional, a Backstage secret) is sent as `x-rag-proxy-secret` in API mode `secret-header` (D-95). The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce the Backstage route in mode `none` (ADR-0019). Install guide: `frontend/packages/backstage-plugin-rag/README.md`. |
 
 ## 6. What is NOT needed (avoid over-provisioning)

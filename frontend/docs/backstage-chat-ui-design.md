@@ -1,6 +1,6 @@
 # Ask the docs in Backstage: UX design
 
-Status: design, 2026-11-18. Decisions: D-60, D-78, D-89, D-90, D-91.
+Status: built, updated 2026-11-26. Decisions: D-60, D-78, D-89, D-90, D-91, D-143, D-155, D-159, D-160.
 Copy source: the D-89 versions of `@rag/chat-core` and `@rag/chat-ui`, plus the D-91 change below.
 
 ## 1. Purpose and scope
@@ -262,5 +262,3 @@ It does not add:
 5. "Thanks — reported" also shows after a thumbs-up, which reports nothing.
 6. After "Stop", the Stop button unmounts and focus can drop. Proposed: move focus to the field.
 7. Below 600 px, Backstage shows a bottom navigation bar [VERIFY]. A 24 px inset can put the Fab on it.
-8. The host brief names `plugins/chat-assistant` and `ChatAssistantWidget`. This design uses
-   the fixed names `@internal/plugin-rag` and `RagChatWidget` (D-90).

@@ -76,6 +76,7 @@ The decision stands. The text above stays as written. Some facts that it rests o
     - Accepted risk 2 (no reranker): an experiment can now rerank through Bedrock Rerank in eu-central-1 on the Converse path (D-100, off by default). The default `RetrieveAndGenerate` path still has no reranker. The A/B measurement is ticket 21.
     - "Stays deployed and keeps serving": the legacy `RagStack` now synthesizes only with `--context legacyStack=true` (D-105). Ticket 25 still deletes it after the cutover check.
 - **Update (2026-11-25, D-109, D-127): the legacy path is deleted.** The legacy `RagStack` and the managed-KB custom resource no longer exist (D-109), and the managed-KB adapter code is gone (D-127). "Stays deployed and keeps serving" and the soak no longer apply: nothing runs the old engine. Dev was deployed on 2026-11-25 with the S3 Vectors engine. Its corpus is empty (the GitLab token returns 401), so the 30-question cutover check has not run.
+- **Update 2026-11-26:** the 11 sample pages are indexed in dev. The real GitLab source still gets HTTP 401. The cutover check has not run.
 
 ## Amendment - 2026-11-25 - the reason is owning the vector store, not cost
 

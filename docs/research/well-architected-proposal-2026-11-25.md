@@ -4,6 +4,8 @@ The owner asked (2026-11-25): check the proposals for tickets 73, 75 and 77 agai
 AWS Well-Architected Framework, then propose an architecture, with diagrams. This page is a dated record and a
 proposal. Nothing is built, and no AWS resource changed. The owner decides.
 
+**Follow-up 2026-11-26.** D-153 built the cost widget and shelved Entra sign-in. D-155 settled the judge.
+
 **Method.** 3 research agents read the Well-Architected pillars and lenses (security, cost, operations), each with
 the system facts and none of our proposals. The chief of staff checked the decisive quotes in the AWS docs and ran
 read-only checks in dev. Background: [Evaluations input](agentcore-evaluations-input-2026-11-25.md),

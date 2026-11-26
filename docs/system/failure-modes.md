@@ -228,14 +228,16 @@ stateDiagram-v2
   StartJob --> Poll: job started
   Poll --> Held: status unreadable (D6.2a)
   Poll --> Failed: job failed (D6.2)
-  Poll --> Commit: COMPLETE
-  Commit --> Watermark: export complete
-  Commit --> NoWatermark: export incomplete (D4.3)
+  Poll --> ExportWasComplete: COMPLETE, 0 failed documents
+  ExportWasComplete --> Commit: export complete
+  ExportWasComplete --> NoCommit: export incomplete (D4.3)
+  Commit: Commit - watermark written, lock released
+  NoCommit: Lock released, no commit
   SkippedBusy --> [*]
   Held --> [*]
   Failed --> [*]
-  Watermark --> [*]
-  NoWatermark --> [*]
+  Commit --> [*]
+  NoCommit --> [*]
 ```
 
 - Not drawn: a machine that hits its 24 h timeout stops in any state. No email runs, and the lock stays until it
@@ -566,7 +568,7 @@ Notes:
 | C1 | The `project` cost-allocation tag is not active. Both budgets filter on it (`infra/config.ts` `COST_TAG_FILTER`, `cost-control-construct.ts` `costFilters`), so they match nothing and never notify or trip. | The money backstop is off. The query cap still bounds spend. | Preflight: WARN on a first deploy (no stack yet), FAIL once `RagIngestionStack` or `RagRetrievalStack` exists (`deploy-dev.sh` `preflight_deploy`, check 8; D-145). `pnpm run deploy:review` applies the same rule and refuses to write the review (D-146). | `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1`. | design | **Medium** | ticket 02 (`ready-for-human`). |
 | C2 | The monthly budget reaches 100 % ACTUAL. The breaker engages the kill-switch (`cost-control-construct.ts` `MonthlyBudget`); the item has no TTL and stays across the month boundary until reset (`docs/RUNBOOK.md` "Emergency stop - kill-switch"). | Every user gets 429 `cost/kill-switch`. | `CostControlKillSwitchEngagedAlarm` (`cost-control-construct.ts` `KillSwitchEngagedAlarm`). | R3 (a Budgets notification). | none | Low | - |
 | C3 | AWS changes the Budgets message wording. The breaker cannot identify it, declines, and logs `budget-notification-not-engaged` with `RAG_BREAKER_UNRECOGNISED` (`infra/lambdas/circuit-breaker/index.ts` `identifyBudgetMessage`, `handleBudgetEvent`). | The money backstop does not trip until an operator acts. | `CostControlBreakerUnrecognisedAlarm` on the first such line (`cost-control-construct.ts` `BreakerUnrecognisedFilter`, D-97). Tests: `tests/circuit-breaker.test.ts`. | R3 with a message that lacks "AWS Budget Notification". | test missing | Low | a captured real Budgets message as the test fixture. |
-| C4 | Budgets data updates up to 3 times a day (`cost-control-construct.ts` header comment). | Spend can pass the limit before the trip. Bounded by the query cap. | none | None. | none | Low | - |
+| C4 | AWS updates Budgets data "up to three times a day ... typically 8-12 hours after the previous update" (ADR-0007; `cost-control-construct.ts` header comment). | Spend can pass the limit before the trip. Bounded by the query cap. | none | None. | none | Low | - |
 | C5 | Failed requests still spend allowance (Q5.5). | See Q5.5. | none | R10. | - | - | See Q5.5. Ticket 55. |
 | C6 | Bedrock throughput and Lambda concurrency are per account and shared with the other project (architecture §6, decision 6). `ObservabilityBedrockThrottlesAlarm` counts every model in the Region (`observability-construct.ts` `BedrockThrottlesAlarm`), so it can page for the other project (inferred). | Shared throttling; noisy alarm. | `ObservabilityBedrockThrottlesAlarm`. | None. | none | Low | - |
 | C7 | The circuit breaker Lambda fails (an error or a missing permission on the cost table). The kill switch is not set on a budget breach (`cost-control-construct.ts` `CircuitBreakerErrorsAlarm`). | The money backstop does not trip until an operator acts. The query cap still bounds spend. | `CostControlCircuitBreakerErrorsAlarm` on the first error in 5 minutes. | None. | test missing | Low | no probe makes the breaker fail on purpose. |
@@ -581,7 +583,7 @@ Notes:
 | S3 | The `Origin` check is not access control: a caller that omits `Origin` passes (`lambda-handler.ts` `makeApiGatewayHandler`, D-86). | None beyond S1. | Tests. | R9. | none | - | (documented) |
 | S4 | Prompt injection through an indexed document. Anyone who can commit to an allowlisted project or edit an allowlisted space can place instructions in retrieved text. Grounding checks support, not intent (inferred). (more in the notes) | Steered answers with real citations. | none | Commit a test page with an instruction sentence; ask a question that retrieves it. | design | **Medium** | the question filter is D-99; the 20 prompt-injection golden-set cases are not written yet. |
 | S5 | No document-level ACL. A page readable by the Confluence service account but restricted for most employees is still indexed (AGENTS.md rule 7, ADR-0010). | Restricted text reaches every caller. | none | Restrict a test page for a group but not for the service account; run R5; ask about it. | design | **Medium** | process control on the service account's access (ADR-0010). |
-| S6 | `POST /feedback` accepts any `traceId` and any verdict without auth (`src/modules/serving/feedback-handler.ts` `handleFeedback`). | Spam can poison eval harvesting (ADR-0002). | none | `curl` `/feedback` with a made-up `traceId`. | design | Low | ticket 13. Tickets 55 and 56 (M3). |
+| S6 | `POST /feedback` accepts any `traceId` and any verdict without auth (`src/modules/serving/feedback-handler.ts` `handleFeedback`). | Spam can poison eval harvesting (ADR-0002). | none | `curl` `/feedback` with a made-up `traceId`. | design | Low | ticket 13. Ticket 55 (M3). |
 | S7 | Any principal with `lambda:InvokeFunction` on an exporter can send any protocol action, for example `release` or `commit` (`ingestion/common/protocol.py` `run_action`). (more in the notes) | Bounded by IAM. | none | None. | none | Low | - |
 | S8 | The audit log keeps question text and source IP for 1 month (Q9.2). | Personal data retention. | none | `aws logs tail /rag/audit-retrieval`. | design | Low | ticket 33 (data-flow inventory). |
 | S9 | Budgets topic confused deputy. Prevented by `aws:SourceAccount` and `aws:SourceArn` conditions and by message validation (`cost-control-construct.ts` `BudgetAlarmTopic` policy, breaker `infra/lambdas/circuit-breaker/index.ts` `identifyBudgetNotification`; D-87). | None. | Tests: `tests/circuit-breaker.test.ts`, `tests/fitness/cost-controls.fitness.test.ts`. | R3 with a wrong `TopicArn`: the breaker declines. | none | - | - |
@@ -668,7 +670,7 @@ seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${A
   -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
 ```
 
-Expected: `200` until the day's count reaches the deployed `dailyCap` (40 in dev, 125 in production), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
+Expected: `200` until the day's count reaches the deployed `dailyCap` (dev 10 by default, 40 only if set by hand, 125 in production, D-173), then `429` (`cost/over-cap`). Any `5xx` is Q2.2 or Q7.2.
 
 **R2. DynamoDB conditional failure on a seeded counter.**
 

@@ -1,11 +1,11 @@
 # Q&A preparation and rehearsal plan
 
-For the 25-30 minute talk to about 120 engineers (2026-11-19). The 23 questions a principal or
+For the 25-30 minute talk to about 120 engineers (2026-11-19). The 22 questions a principal or
 platform engineer, or someone new to RAG, is most likely to ask, each with a short answer and the
 page that backs it.
 Read the page before the talk; quote its numbers, not these.
 
-## The 23 hardest questions
+## The 22 hardest questions
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
@@ -35,7 +35,7 @@ Read the page before the talk; quote its numbers, not these.
    Backing: `docs/system/architecture.md` (AnswerPolicy), D-49, D-99, D-108.
 
 4. **What does a question cost, and what limits the spending?**
-   About 1 cent per question on Haiku 4.5 (about 0.011 USD, D-147). Dev caps at 40 a day, about
+   About 1 cent per question on Haiku 4.5 (about 0.011 USD, D-147). Dev caps at 40 a day (set by hand with `--context dailyCap=40`; the code default is 10, D-173), about
    10 USD a month. Production caps at 125 a day with a 263 USD monthly budget: about 31 USD a month
    expected, 43 USD at the cap every day (D-147). We count questions because AWS Budgets data comes
    8 to 12 hours late (ADR-0007). A DynamoDB counter stops the day at the daily cap (429), a monthly
@@ -48,7 +48,7 @@ Read the page before the talk; quote its numbers, not these.
    The sync runs twice a day; a failed source releases its lock, keeps the last good watermark, and
    the other source still runs. Answers keep coming from the last index, marked `index.stale`
    after 48 hours. `index.partial` shows only when the last committed source record says partial,
-   and an alarm pages the on-call. Nothing is deleted on a failure.
+   and an alarm emails the `OpsAlerts` topic (no pager, no on-call). Nothing is deleted on a failure.
    In the new sync (design 69 Shape C, deck backup slides ExportAll and IngestAll; deployed to dev on 2026-11-25, no run on real pages yet; the ExportAll failure path ran once on 2026-11-26 on the 401 token, released the lock, sent the email and left the source stale, D-163), a batch that
    times out is marked incomplete and the later batches still run (D-136). Any other failure stops only
    its own source. The next run resumes from the last checkpoint (saved every 200 documents). If IngestAll cannot tell what a
@@ -56,7 +56,7 @@ Read the page before the talk; quote its numbers, not these.
    Backing: `docs/system/failure-modes.md` D1-D3, D-98, D-74, D-75; design 69 v5, section 6; D-133, D-134, D-136.
 
 6. **Why not fine-tune a model or just use a huge context window?**
-   The corpus changes twice a day, so a fine-tuned model is stale the day it ships, and it cannot
+   The index refreshes twice a day (D-137), so a fine-tuned model is stale the day it ships, and it cannot
    cite. We have not measured the size or cost of all pages in 1 prompt. It would be much larger than
    retrieved context, and it still cannot say which page an answer came from. Retrieval with citations is a design that can cite and refuse.
    Backing: `docs/requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
@@ -98,7 +98,7 @@ Read the page before the talk; quote its numbers, not these.
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
     Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
     (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; `docs/live-proof-2026-11-26.md`; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
+    Backing: `docs/archive/verification-2026-11-18.md` "Not proven and why"; `docs/live-proof-2026-11-26.md`; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
 
 11. **What comes next?**
     Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), an owner decision on the secret-header mode for production (built, D-95 and ADR-0020; per-user
@@ -136,9 +136,7 @@ Read the page before the talk; quote its numbers, not these.
     our own store; its guardrails cannot mask personal data; a loop costs an estimate of 1.6 to 3.5
     times as much per question, and the cost varies; and no evidence shows a need. Cost alone is no longer the reason. Agentic RAG, where the model
     plans sub-queries and searches several times, reopens only with evidence that multi-part
-    questions fail, and then through a new ADR (D-142). Bedrock's own agentic retrieval does not fit
-    today: it needs a Managed Knowledge Base, its guardrails can block but not mask personal data,
-    and the Region of its planner model is not stated. We retrieve 12 chunks per question; in AWS's
+    questions fail, and then through a new ADR (D-142). We retrieve 12 chunks per question; in AWS's
     own example, 10 chunks already covered all 6 parts of a comparison question.
     Backing: D-142; ADR-0017 risk 3; https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/agentic-ai.html; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
     Knowledge Bases" (read 2026-11-25); D-148; deck slide 24 and backup slide 33; Amazon Bedrock Agents user guide, "Augment response generation for your
@@ -185,8 +183,7 @@ Read the page before the talk; quote its numbers, not these.
     Yes. A follow-up continues a Bedrock session: Bedrock creates the session id on the first answer,
     the browser sends it back in the header `x-rag-session-id`, and Bedrock reads the earlier turns in
     the same call. "New conversation" forgets the thread. Limits: the thread lives in memory in one
-    browser tab, so a reload ends it; how long Bedrock keeps a session is not verified until a dev
-    deploy (AWS re:Post says 24 hours); a short follow-up may be refused more often, because the
+    browser tab, so a reload ends it; how long Bedrock keeps a session is not measured (deploy 11 did not test it; AWS re:Post says 24 hours); a short follow-up may be refused more often, because the
     grounding check sees it as typed. It costs 1 question of the daily cap per turn, plus the extra
     tokens of the rewrite.
     Backing: deck slide 7; D-120; `docs/research/bedrock-rag-sessions-2026-11-18.md`.
@@ -212,8 +209,15 @@ Read the page before the talk; quote its numbers, not these.
     Knowledge Base would add hybrid search and a reranker, but it keeps its own store, and the owner
     requires our own S3 vector bucket (D-149). We do adopt AgentCore Evaluations to judge answer
     quality (ticket 73); today it is the only AgentCore part we use, offline on a laptop (D-154, D-155).
-    AgentCore Gateway is the chosen base for our own MCP server, not built yet (D-162; question 23).
-    Backing: `docs/research/why-not-native-aws-2026-11-25.md`; D-148; D-149; D-142; ADR-0017 (amendments of 2026-11-25).
+    AgentCore Gateway turns APIs into MCP tools for agents, with per-user identity, rate limits and traces.
+    Our users ask through Backstage, not through an agent, so for the launch nothing would call it. As a front
+    door for Backstage alone it does not beat what we have: its limits are approximate and fail open. It is the
+    chosen next step for agents: the owner decided on 2026-11-26 (D-162) that our MCP server runs on
+    AgentCore Gateway, an API Gateway stage target pointing at `POST /query`; we write the tool
+    definition, AWS runs the MCP endpoint. First clients: Cursor and Kiro. Not built, not MVP.
+    `[VERIFY]` the company counts a Gateway-hosted MCP as our own (D-152). Every call would still pass our
+    grounding check, PII masking, cap and audit, for under 0.10 USD a month, with the company's Entra ID as the identity provider.
+    Backing: `docs/research/why-not-native-aws-2026-11-25.md`; `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-148; D-149; D-142; D-151; D-152; D-162; ADR-0017 (amendments of 2026-11-25).
 
 22. **Why not Strands Agents or LangChain?**
     Both are frameworks for agents that choose tools in a loop. Our answer path is fixed code: 1 Bedrock
@@ -223,17 +227,6 @@ Read the page before the talk; quote its numbers, not these.
     us, so it fails our rule "use a library when it removes more code than it adds" (AGENTS.md rule 11). If the golden set shows that multi-part questions fail, a loop
     reopens through a new ADR (D-142), and a Strands loop is the option approved in advance.
     Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (Why not X?); D-142.
-
-23. **Why not AgentCore Gateway?**
-    Gateway turns APIs into MCP tools for agents, with per-user identity, rate limits and traces. Our
-    users ask through Backstage, not through an agent, so for the launch nothing would call it. It is the
-    chosen next step for agents: the owner decided on 2026-11-26 (D-162) that our MCP server runs on
-    AgentCore Gateway, an API Gateway stage target pointing at `POST /query`; we write the tool
-    definition, AWS runs the MCP endpoint. First clients: Cursor and Kiro. Not built, not MVP.
-    `[VERIFY]` the company counts a Gateway-hosted MCP as our own (D-152). Every call would still pass our grounding check, PII masking, cap and audit, for under
-    0.10 USD a month, with the company's Entra ID as the identity provider. As a front door for Backstage
-    alone it does not beat what we have: its limits are approximate and fail open.
-    Backing: `docs/research/why-not-x-and-aws-samples-2026-11-25.md` (The case for AgentCore Gateway); D-151; D-152; D-162.
 
 ## Rehearsal plan
 

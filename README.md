@@ -75,8 +75,8 @@ mkdocs build --strict                                          # the ONLY check 
 **`pnpm run check` alone is not "the repo is green".**
 
 - It does not touch the frontend (a separate workspace with its own lockfile) or the documentation build.
-- A broken doc link kept CI red for 9 commits before anyone ran `mkdocs`.
-- The commands above are what CI runs. The subshells are deliberate: each returns you to the repository root.
+- A broken doc link is caught only by `mkdocs build --strict`, so run it by hand.
+- The commands above are what the CI pipeline defines (`docs/ci-pipeline.md`). The pipeline has not run yet. The subshells are deliberate: each returns you to the repository root.
 - Run `backstage:install` before `backstage:check`. Without it the check fails with "Cannot find module '@backstage/backend-plugin-api'".
 
 **Read the test count, not just the exit code.**
@@ -126,7 +126,7 @@ light and dark themes. `mkdocs build --strict` is the link check.
 
 Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, what is live, and the reading map). Key entry points:
 
-- [`docs/requirements.md`](docs/requirements.md) - the functional and non-functional requirements, each with its evidence.
+- [`docs/system/functional-requirements.md`](docs/system/functional-requirements.md) and [`docs/system/non-functional-requirements.md`](docs/system/non-functional-requirements.md) - the requirements, each with its evidence. [`docs/requirements.md`](docs/requirements.md) maps the old short IDs to them.
 - [`AGENTS.md`](AGENTS.md) - agent rules and navigation; `CLAUDE.md` imports it.
 - [`docs/decision-log.md`](docs/decision-log.md) - the numbered decisions; current status lives here and in the tickets under `.scratch/`.
 - [`docs/01_architecture.md`](docs/01_architecture.md) - architecture, ports, CDK reality.

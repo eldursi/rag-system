@@ -44,7 +44,7 @@ check_model_residency() {
   pnpm exec tsx infra/model-residency.ts "$@"
 }
 
-# Deploy preflight (ticket 00d, D-67): read-only checks of every account-level input a deploy needs.
+# Deploy preflight (D-67): read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, the cost tag is a WARN on a first deploy and a FAIL once our stacks exist (D-145),
 # exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).

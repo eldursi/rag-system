@@ -1,6 +1,6 @@
 # ADR-0021 - Semantic chunking on both Knowledge Base data sources
 
-- **Status:** accepted (owner decision, 2026-11-19). Not deployed as of 2026-11-19.
+- **Status:** accepted; deployed to dev 2026-11-25 (D-128).
 - **Supersedes:** the fixed-size chunking choice (`FIXED_SIZE`, 512 tokens, 20 % overlap) of the
   S3 Vectors build design (D-22).
 - **Amends:** [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md) (the data sources of the
@@ -68,3 +68,7 @@ source per indexed prefix"): strategy, the 3 values and the names.
 ## Update - 2026-11-25 - dev deployed
 
 Dev deployed on 2026-11-25 with the `-sem` data sources (`infra/constructs/s3-vectors-kb-construct.ts`). The dev corpus is still empty (the GitLab token returns 401), so the open checks above have not run. The cost figure stays `[VERIFY]`.
+
+## Update 2026-11-26
+
+The dev Knowledge Base now holds the 11 sample pages (ingestion job `KQTPTW08QN`: 11 indexed, 0 failed), chunked with semantic chunking. The 2 open checks above (0 failed documents, no repeated text between adjacent chunks): status unrecorded. The real GitLab source still gets HTTP 401.

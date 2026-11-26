@@ -74,7 +74,7 @@ nav:
       - Parts and where their code is: system/system-map.md
       - Glossary: CONTEXT.md
       - Rules for builders, AGENTS.md: agent-rules.md
-      - Requirements, short list: requirements.md
+      - Requirements index (old IDs): requirements.md
   - How it works:
       - Architecture overview, the 4 planes: 01_architecture.md
       - Diagrams, 6 views from the code: system/diagrams.md
@@ -131,14 +131,12 @@ nav:
       - Test scenarios 2026-11-26 (not yet run): test-scenarios-2026-11-26.md
       - Live seam tests 2026-11-26: live-proof-2026-11-26.md
       - Live proof 2026-11-18: live-proof-2026-11-18.md
-      - Deploy 8 verification 2026-11-18: verification-2026-11-18.md
       - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
       - Codex readability review 2026-11-26: reviews/codex-readability-review-2026-11-26.md
       - AWS diagram files for slides: diagrams/README.md
       - Research 2026-11-26:
           - Agentic RAG uses: research/agentic-rag-uses-2026-11-26.md
       - Research 2026-11-25:
-          - Modern frontend stack: research/frontend-modern-stack-2026-11-25.md
           - AWS blogs sweep: research/aws-blogs-sweep-2026-11-25.md
           - AgentCore fit: research/agentcore-fit-2026-11-25.md
           - Why not native AWS?: research/why-not-native-aws-2026-11-25.md
@@ -154,9 +152,6 @@ nav:
           - Scoped Bedrock logging: research/scoped-bedrock-logging-2026-11-25.md
           - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
           - Denied topics trial: research/denied-topics-trial-2026-11-25.md
-          - AWS RAG talk structures: research/aws-rag-talk-structures-2026-11-25.md
-          - Presentation practices: research/presentation-practices-2026-11-25.md
-          - Slide phrasing: research/slide-phrasing-2026-11-25.md
           - RAG talk visuals: research/rag-talk-visuals-2026-11-25.md
       - Research 2026-11-19:
           - Conversation context verdict: research/bedrock-conversation-context-verdict-2026-11-19.md
@@ -172,12 +167,17 @@ nav:
           - Guardrail tiers, Rerank, S3 Vectors: research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
           - Confluence labels and cost tag: research/confluence-labels-and-cost-tag-2026-11-18.md
           - Managed-services review: research/managed-services-review-2026-11-18.md
-          - Presenting an architecture: research/architecture-presentation-practices-2026-11-18.md
           - How AWS explains RAG: research/rag-talks-and-aws-diagram-style-2026-11-18.md
           - KB ingestion orchestration: research/kb-ingestion-orchestration-2026-11-18.md
           - RAG best practices check: research/rag-best-practices-check-2026-11-18.md
           - Bedrock sessions: research/bedrock-rag-sessions-2026-11-18.md
       - Archive:
+          - Deploy 8 verification 2026-11-18: archive/verification-2026-11-18.md
+          - Modern frontend stack: archive/research/frontend-modern-stack-2026-11-25.md
+          - AWS RAG talk structures: archive/research/aws-rag-talk-structures-2026-11-25.md
+          - Presentation practices: archive/research/presentation-practices-2026-11-25.md
+          - Slide phrasing: archive/research/slide-phrasing-2026-11-25.md
+          - Presenting an architecture: archive/research/architecture-presentation-practices-2026-11-18.md
           - Final Improvements: archive/plans/final-improvements-plan.md
           - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
 

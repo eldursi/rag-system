@@ -1,6 +1,6 @@
 # Confluence rendered HTML or our Markdown
 
-We read every source below on 2026-11-19, at repo HEAD `8ae8952`. This page is not listed in `mkdocs.yml`.
+We read every source below on 2026-11-19, at repo HEAD `8ae8952`.
 
 **Verdict: switch to `body-format=export_view`, behind 1 gate.** We found no proven blocker.
 The switch deletes about 560 lines (the converter and its 34 tests). Confluence returns no Markdown, so the only

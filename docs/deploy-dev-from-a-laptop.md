@@ -427,34 +427,13 @@ If the account, the region, the stack list or the diff is not what you expect, s
 
 ## What it costs
 
-The deploy creates billable resources. These guards limit the spend (D-84):
-
-1. A monthly budget of 50 USD (`monthlyBudgetUsd`), filtered on the `project` tag. At 100 % of
-   actual spend it trips the kill switch. It works only after Step 14.
-2. A daily budget of 20 USD (`dailyBudgetUsd`) and a Cost Anomaly subscription. They only email
-   OpsAlerts.
-3. A daily cap on questions, default 10 per UTC day. Every question counts. Past it, `/query`
-   returns 429 and `CapReachedAlarm` emails OpsAlerts.
-4. A kill switch. It stops `/query` answering, not ingestion. Until the tag is active, nothing
-   trips it. Engage it by hand as `docs/RUNBOOK.md` describes (Emergency stop).
+The guards (budgets, daily cap, kill switch) are described in [RUNBOOK.md](RUNBOOK.md), "Cost cap".
+The monthly budget works only after Step 14. Until the tag is active, nothing trips the kill switch.
 
 ## Tear down
 
-```bash
-pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev
-```
-
-The first run can end with `DELETE_FAILED`: AWS deletes a vector bucket only when it is empty. Delete
-the index inside it, then run the destroy again:
-
-```bash
-aws s3vectors list-vector-buckets --region eu-west-1
-aws s3vectors list-indexes --region eu-west-1 --vector-bucket-name <BUCKET_NAME>
-aws s3vectors delete-index --region eu-west-1 --vector-bucket-name <BUCKET_NAME> --index-name <INDEX_NAME>
-```
-
-Then check S3 and CloudFormation for leftovers. Anything left still bills. Never run `cdk destroy`
-against anything that holds real data. The same 3 steps are in [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)".
+See [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)". The first destroy can end with `DELETE_FAILED`: delete the
+S3 Vectors index first, then run it again. Never destroy a stack that holds real data.
 
 ---
 
@@ -475,16 +454,8 @@ against anything that holds real data. The same 3 steps are in [RUNBOOK.md](RUNB
   stack output `QueryApiEndpoint...` (the command in Step 13). If it differs from the URL that Backstage
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
-- **Optional: the secret header (ADR-0020, D-95).** Do this only when the human asks for it. It
-  stops anonymous callers from using up the daily cap.
-  1. Redeploy with `--context apiProtection=secret-header`. `RagRetrievalStack` creates a secret
-     whose logical ID contains `ProxySecret`.
-  2. In AWS, keep that secret's generated value or set a new one with `put-secret-value`, through a
-     file, as for the source tokens.
-  3. In the Backstage host, set the same value as `rag.proxySecret` (see the plugin README).
-  4. Expect 403 `request/forbidden` from `scripts/smoke.mjs`, the query console, the live
-     evaluation and the scheduled evaluation from now on: they send no secret header. Ask a
-     question through Backstage instead. Rotation: see `docs/RUNBOOK.md` (API protection secret).
+- **Optional: the secret header (ADR-0020, D-95).** Do this only when the human asks for it. The
+  steps, the 403 effect on the smoke test and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4. "Deploy with real sources"
@@ -502,18 +473,10 @@ none of them to finish Steps 1 to 15.
 
 ## The stacks
 
-`infra/` synthesizes **2** stacks by default (`cdk list`). One more stack is opt-in by a context flag:
-the docs site `RagDocsStack` (`--context docsStack=true`, D-51).
-
-| Stack | What it holds |
-|---|---|
-| **`RagIngestionStack`** | The corpus bucket, the GitLab and Confluence text exporters, the exact-lookup table, the S3 Vectors Knowledge Base, the 2 Standard Step Functions sync machines (ExportAll, IngestAll) and the shared `OpsAlerts` SNS topic. |
-| **`RagRetrievalStack`** | The `/query` REST API (public in mode `none`, ADR-0019), the cost guard, the Answer policy (the one grounding check, D-49), the audit log and the query console (dev only, ticket 20). It depends one way on `RagIngestionStack`. |
-
-Because there are 2 stacks, a bare `cdk deploy` does not work. Name both stacks. Do not use `--all`.
-`RagRetrievalStack` needs `modelArn` on every deploy: without it the query Lambda fails at cold start
-(`missing required env var: MODEL_ARN`), and a redeploy that drops the flag takes the live API down.
-`./scripts/deploy-dev.sh` always passes it, which is why it is the only deploy path in this guide.
+The stacks and what each holds are in [services.md](system/services.md). Two rules are unique to dev:
+`RagRetrievalStack` needs `modelArn` on every deploy, or the query Lambda fails at cold start
+(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it, so it is the only
+deploy path in this guide.
 
 ## Account steps that CDK cannot do, and why
 
@@ -525,54 +488,20 @@ Because there are 2 stacks, a bare `cdk deploy` does not work. Name both stacks.
 | Cost tag (Step 14) | See "Why this matters" below. |
 | Source tokens | Put into the secrets CDK creates, after the deploy. A dev deploy works without them, but it answers questions only after 1 configured source has a real token and 1 completed sync (D-72). |
 
-**Why this matters (the cost tag).** `buildApp()` puts the tag `project=rag-system` on every resource
-(`infra/app.ts`). Both budgets filter on `user:project$rag-system` (`COST_TAG_FILTER`,
-`infra/config.ts`). The monthly budget trips the kill switch; the daily budget only alerts (D-84).
-The filter keeps another project in the same account from tripping our kill switch with its own spend
-(ADR-0018). Until the tag is **active**, the filter matches no spend at all. The monthly budget never
-reaches 100 %, the circuit breaker never runs, and nothing warns you. Activation covers only usage
-after it is switched on. Check with a Cost Explorer query filtered on the tag `project = rag-system`
-before you rely on the breaker.
+**Why this matters (the cost tag).** See [ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md). Until the tag is active, the budget filter
+matches no spend and the circuit breaker never runs.
 
 ## Deploy lessons from 2026-11-18
 
-The first dev deploy needed 6 attempts. These 4 lessons came out of it. The full record is
+The first dev deploy needed 6 attempts. The 4 lessons and the full record are in
 [live-proof-2026-11-18.md](live-proof-2026-11-18.md), "Deploy lessons".
-
-| What happened | Lesson and fix |
-|---|---|
-| Attempts 1 and 2 stopped at the CDK IAM approval prompt: no terminal was attached. | No terminal means `--deploy --yes`, for a person who read the preview (Step 11). |
-| Attempt 3 deployed, but `/query` returned 502. | A query path needs a source: 1 configured source gives the Lambda something to enforce and creates the sync machines (D-35, D-72). |
-| Attempt 5: Bedrock refused a model "marked by provider as Legacy", though the account listed it as available. | A Legacy model is refused. The default is now Claude Haiku 4.5 (D-45 amendment). The preflight checks the lifecycle and sends 1 probe token. The error maps to `retrieval/permanent` (D-86). |
-| Attempt 5 rolled back on "Limit exceeded" for the Cost Anomaly monitor. | An account holds 1 AWS-services monitor. Pass `anomalyMonitorArn` to subscribe to it (D-84 amendment). The preflight flags it. |
-
-Two more facts from the same day:
-
-- **Secret-header mode breaks the smoke test.** With `apiProtection=secret-header`, the smoke script,
-  the live evaluation and the query console send no header and get 403 `request/forbidden` (D-95).
-- **Tear-down fails once.** Delete the S3 Vectors index first, then run `cdk destroy` again ("Tear down" above).
 
 ## Context flags
 
-Each flag is a `--context key=value` argument. `./scripts/deploy-dev.sh` passes extra arguments on to
-CDK. Unset means the default.
-
-| Flag | Applies to | Default | Purpose |
-|---|---|---|---|
-| `allowedOrigins` | Retrieval | _(none)_ | CSV of exact cross-origin browser callers. Empty disables cross-origin access; the same-origin diagnostic console (dev only) and the Backstage server-side proxy still work. |
-| `modelArn` | Retrieval | _(none)_ | **Required.** The `eu.` inference profile for generation (dev default Claude Haiku 4.5). The stack makes the tagged copy (D-107). `deploy-dev.sh` reads it from Bedrock. |
-| `gitlabProjects` | Ingestion | _(none)_ | CSV of employee-readable repos to ingest (ADR-0010); empty = no GitLab sync. CDK writes it into the exporter package as `allowed-projects.json`, not an env var (D-121). |
-| `confluenceSpaces` | Ingestion | _(none)_ | CSV of Confluence space keys; empty = no Confluence sync. Shipped as `allowed-spaces.json` (D-121). |
-| `gitlabBaseUrl` | Ingestion | `https://gitlab.com` | A self-managed GitLab base URL. |
-| `dailyCap` | Retrieval | `10` | Org-wide question cap per UTC day; every question counts (D-53). Raise only after measured token cost (ADR-0007). |
-| `groundingThreshold` | Retrieval | 0.7 | Answer policy grounding threshold. Range (0, 1]: 0 is refused, because it would block nothing while the guardrail still reports itself as on. Provisional until calibrated (ADR-0008). |
-| `numberOfResults` / `suppressDeprecated` | Retrieval | 12 / `true` | How many passages the Knowledge Base returns, and whether deprecated documents are filtered out. |
-| `env=prod` | all | `dev` | RETAIN for data and the Knowledge Base, plus termination protection. Production only, through CI. |
-| `docsStack` | app | `false` | Adds the docs site `RagDocsStack` (D-51). |
-| `generationPath`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`, `apiProtection`, `evalSchedule`, `anomalyMonitorArn` | Retrieval | see "Optional settings" | Described in "Deployer-editable settings" above. |
-
-This table lists the common flags. Every query Lambda setting, with the context key that sets it, is
-in `contracts/query-lambda-env.contract.json` (column `contextKey`, D-104).
+Each flag is a `--context key=value` argument. `./scripts/deploy-dev.sh` passes extra arguments on to CDK.
+The key list is in [services.md](system/services.md), "Secrets & configuration". Every query Lambda
+setting, with the context key that sets it, is in `contracts/query-lambda-env.contract.json`
+(column `contextKey`, D-104).
 
 ## Deploy with real sources (builder, after owner approval)
 

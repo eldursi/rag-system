@@ -1,4 +1,4 @@
-// P8b general-use gate: validates the *record of evidence*, not an LLM or a live service. The
+// ADR-0002 Gate 2 (org-wide launch) evidence gate: validates the *record of evidence*, not an LLM or a live service. The
 // actual judge, human calibration and experimental observations happen in the destination
 // environment; this small validator makes their absence fail closed in review/CI without placing
 // raw employee queries in the repository.
@@ -73,7 +73,7 @@ function validateCaseSet(value) {
   if (typeof caseSet.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(caseSet.sha256)) {
     throw new Error('caseSet.sha256 must be a SHA-256 hex digest');
   }
-  // P6b retains raw feedback/audit information for one month. Evaluation harvesting must stay
+  // The one-month retention rule (D-26) keeps raw feedback/audit information for one month. Evaluation harvesting must stay
   // inside that window; a derived set may be retained only under its separately recorded policy.
   integer(caseSet.rawQueryRetentionDays, 'caseSet.rawQueryRetentionDays', { min: 1, max: 30 });
   validateDerivedDatasetPolicy(caseSet.derivedDatasetPolicy);
@@ -119,7 +119,7 @@ function validateRegressionGate(value) {
 }
 
 /**
- * Throws unless the record has every P8b decision/evidence reference required for an endorsed
+ * Throws unless the record has every ADR-0002 Gate 2 decision/evidence reference required for an endorsed
  * general-use release. Structural validity never proves that the referenced records are true;
  * reviewers still inspect their controlled evidence and target-account outputs.
  */

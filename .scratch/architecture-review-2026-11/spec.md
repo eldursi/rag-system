@@ -7,9 +7,11 @@ Evidence and rationale: `docs/plans/architecture-review-2026-11-plan.md` (rows R
 
 ## Problem Statement
 
+Historical, as of 2026-11-18; see D-109, D-126 and D-128.
+
 Colleagues will ask questions inside the company Backstage portal and expect a cited answer from
 approved GitLab Markdown and Confluence pages, or an honest Refusal. The system works in dev on a
-10-document seed corpus, but it is not ready for real use:
+11 sample pages, but it is not ready for real use:
 
 - **Cost is not under real control.** The tag-scoped daily budget probably never sees model spend,
   there is no monthly budget or anomaly alert, and answer length and temperature are not set.
@@ -43,7 +45,7 @@ Citation resolution, cost cap, Tombstones, EU residency) and:
 3. Remove what has no user: the Jira live tier, attachment extraction, the IP
    allowlist, the CloudFront web app, per-file hash manifests; later, the exact-ID table and the
    answerability judge if evidence shows they add nothing.
-4. Fix the two accuracy defects first: every question is generated, grounded and capped, with exact-lookup hits returned as related links; Confluence converts to Markdown that keeps tables, code and links. One grounding check per answer.
+4. Fix the two accuracy defects first: every question is generated, grounded and capped, with exact-lookup hits returned as related links; Confluence pages are stored as rendered HTML (D-126), which keeps tables, code and links. One grounding check per answer.
 5. Make quality measurable through the API, then improve it on evidence: golden set and judge,
    a cheaper model, stronger guardrails, a Converse path, structure-aware chunking, query
    rewriting and EU reranking.
@@ -110,7 +112,7 @@ Citation resolution, cost cap, Tombstones, EU residency) and:
 57. As a developer, I want the response contract to pin every field, so that a renamed field fails a test.
 58. As a developer, I want one agent instruction file, so that CLAUDE.md and AGENTS.md cannot disagree.
 59. As a developer, I want every ticket to state its completion check, so that I never guess when it is done.
-60. As an employee, I want Confluence tables, code blocks and links preserved, so that answers about ports, commands and runbooks are correct.
+60. As an employee, I want Confluence tables, code blocks and links preserved, so that answers about ports, commands and runbooks are correct (Confluence is stored as rendered HTML, D-126).
 61. As the owner, I want one grounding check per answer and every answered question counted against the cap, so that cost is predictable.
 62. As a developer, I want generation behind one seam with two adapters, so that the Converse path and reranking are adapters, not branches inside retrieval.
 63. As a developer, I want each new response field to change one module, so that the response and audit record cannot drift.
@@ -144,15 +146,15 @@ Citation resolution, cost cap, Tombstones, EU residency) and:
 - **Exact identifiers**: keep the exact-ID table until a live test on the `ENHANCED` index shows a filtered Retrieve (`equals` on a list attribute) finds every identifier fixture; then delete the table and its writer.
 - **Evaluation** runs only through `/query`: Citation recall on both paths; retrieval recall@k on the Converse path (the trace exists, D-100; the runner does not read it yet) from the per-question trace (read by the runner from the audit log by `traceId` with IAM credentials; never returned by the public API), Refusal correctness and an LLM judge for faithfulness and relevance; scheduled and gated in CI. The direct-Retrieve runner and the retrieval-parameters contract are removed. Each audit record carries the retrieval trace: retrieved keys, scores where available, cited flags. RetrieveAndGenerate returns only cited references without scores; Retrieve (Converse path) returns every result with its score; no second Retrieve call is added.
 - **Router**: every question takes the answer lane: generated, checked by the Answer policy and counted against the daily cap. The exact lookup still runs on detected identifiers; a document it finds that is not cited is returned as a `related` link, not as Evidence, because RetrieveAndGenerate generates only from Knowledge Base results. Supplying exact documents as Evidence is decided on the Converse path. The frontend does not draw `related` yet (D-89).
-- **One grounding check**: contextual grounding runs only in the Answer policy (`ApplyGuardrail`). The in-call guardrail is removed now (it holds only grounding) and returns with ticket 15 as a separate non-grounding guardrail that RetrieveAndGenerate applies to the question (prompt attack, content filters) and the answer (PII masking).
+- **One grounding check**: contextual grounding runs only in the Answer policy (`ApplyGuardrail`). The non-grounding guardrail is live inside RetrieveAndGenerate: it applies to the question (prompt attack, content filters) and to the answer (PII masking).
 - **Module shape (2026-11-18 architecture review)**: (1) answer generation is its own module with a real seam: today's RetrieveAndGenerate adapter and the Converse adapter (ticket 16), both on one Knowledge Base retrieval module that maps results to Passages with keys and, where available, scores; both adapters pass one shared seam test suite until the legacy one is deleted; the retrieval port no longer carries generated text; Rerank is a step inside the Converse adapter, not a port. (2) The router becomes a Query pipeline (freshness gate → cost guard → exact lookup → generate → Answer policy) returning one outcome; the response and the audit record are two projections of it; answered requests audit fail-closed, rejected requests best effort, stated in ADR-0019. (3) The shared ingestion engine is the only writer of the source record (`lock#` lease and `source#` watermark with `partial`); the workflow invokes an engine commit (after a `COMPLETE` job with zero document failures and a complete export: one transaction checks lease ownership, writes the watermark and releases the lease) and an engine release on failure paths; `contracts/source-record.contract.json` pins the record for the Python writer and the TypeScript reader. (4) `rag-chat-core` owns one answer view-model; each frontend surface renders it.
-- **Answer gate**: Citations required + Guardrails grounding; the runtime answerability judge stays only if the golden set shows it improves Refusal correctness or faithfulness enough to pay for its model call.
+- **Answer gate**: Citations required + Guardrails grounding; the runtime answerability judge is on today; ticket 42 decides whether it stays, on whether the golden set shows it improves Refusal correctness or faithfulness enough to pay for its model call.
 - **Guardrails**: Standard tier through the EU guardrail profile is a switch (`guardrailTier`, default `classic`, D-99); the grounding filter stays Classic (D-106); grounding limits in eu-west-1: query 1,000, source 50,000 (service quota, not the 100,000 on the prose page), response 5,000 characters; the ApplyGuardrail call already clamps them.
 - **Access**: the IP allowlist is removed; reserved concurrency, throttling and the cost cap stay; ADR-0019 records it. API protection becomes a configuration switch `apiProtection` (ticket 52): `none` in the test account, plus `secret-header` (D-95, ADR-0020). The target account's own pattern is still unconfirmed; if it is IAM signing, that is a new ticket.
 - **Removals**: the Jira live tier and attachment extraction are deleted with decision-log entries; re-adding either starts from a new ticket.
 - **Infrastructure cleanup**: the query construct requires an explicit engine and freshness table; optional static stacks are added only by explicit context flags; the CloudFront chat app is removed.
 - **Shared env contract**: one data file lists every query-Lambda variable with required/optional and default; infrastructure writes from it and the composition root reads from it.
-- **Package manager**: pnpm instead of npm (owner, 2026-11-18), pnpm 12, pinned by a `packageManager` field (pnpm switches itself to the pinned version; installed once with the standalone installer, no Corepack); `allowBuilds` in `pnpm-workspace.yaml` rules on every dependency build script, at least `esbuild`, because the default `strictDepBuilds` fails the install otherwise; scripts are called as `pnpm run <name>` because built-in commands such as `pnpm deploy` win over same-named scripts; done first in ticket 00c so every later ticket uses it.
+- **Package manager**: pnpm instead of npm (owner, 2026-11-18), pnpm 12, pinned by a `packageManager` field (pnpm switches itself to the pinned version; CI installs it with Corepack and the pinned hash, D-168; laptops use the standalone installer that `scripts/doctor.sh` prints); `allowBuilds` in `pnpm-workspace.yaml` rules on every dependency build script, at least `esbuild`, because the default `strictDepBuilds` fails the install otherwise; scripts are called as `pnpm run <name>` because built-in commands such as `pnpm deploy` win over same-named scripts; done first in ticket 00c so every later ticket uses it.
 - **Agent readiness (tickets 00a–00f, first in build order)**: CLAUDE.md becomes `@AGENTS.md` plus Claude-only notes (Claude Code reads AGENTS.md only when no CLAUDE.md exists in the folder or above it); the `docs/05` mirror is deleted; `.claude/settings.local.json` is untracked and a reviewed `.claude/settings.json` adds allow/ask/deny rules and a hook that blocks non-dev `cdk deploy`; `.python-version`, a pinned docs requirements file and `scripts/doctor.sh`; `deploy-dev.sh --preflight` checks account id, region, CDK bootstrap, model availability (inference profile → base models → `get-foundation-model-availability`; Anthropic use case via `PutUseCaseForModelAccess`) and alert email, read-only, each failure with its fix, and only warns on the cost tag (it appears after the first deploy and, in an Organization, is activated in the management account); settings deny every deploy entry point except `deploy-dev.sh`, while production protection stays in CI and IAM; the new-account guide uses one model name, marks human-only steps and has one exact expected smoke result; the dev account id and live URLs leave current docs. The plan, spec, tickets and cited reports are committed before cloning. The embedding model id becomes configuration (ticket 26).
 
 ## Testing Decisions
@@ -171,7 +173,7 @@ Citation resolution, cost cap, Tombstones, EU residency) and:
 ## Out of Scope
 
 - API authentication, SSO and per-user document permissions (owner decision, revisit before wider rollout). This is a confidentiality risk, not only a cost risk: anyone who finds the URL can read the approved corpus through answers. The cheap controls (a proxy-injected secret header; a private API endpoint reached through a VPC endpoint) are recorded in the ADR (ticket 11); the owner chose to keep the API public for now (2026-11-18).
-- Managed Knowledge Base (owner decision: cost), and S3 Vectors native hybrid search (not reachable through a Knowledge Base).
+- Managed Knowledge Base (owner decision: the vector store must be our own S3 vector bucket, D-149), and S3 Vectors native hybrid search (not reachable through a Knowledge Base `[VERIFY]`).
 - GitLab webhooks and real-time sync (nightly is enough).
 - Multi-region or disaster recovery, VPC endpoints and customer-managed KMS keys.
 - Agentic multi-hop retrieval and new data sources beyond GitLab and Confluence.

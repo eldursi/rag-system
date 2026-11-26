@@ -19,7 +19,8 @@ export const REQUEST_TIMEOUT_MS = 35_000;
 // then gets believed. These cases are counted separately and make the run inconclusive.
 export function diagnose(status) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
-  if (status === 403) return 'the API refused the request (access denied)';
+  // Mode `none` only: in `secret-header` this runner gets 403 (ADR-0020).
+  if (status === 403) return 'the API refused the request (access denied; API mode `secret-header` refuses this runner, ADR-0020)';
   if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged';
   if (status === 503) return 'answering is PAUSED: an operator pause is set (503 freshness/paused; a stale index still answers, D-75)';
   if (status >= 500) return 'a backend failure - check the query Lambda logs and the traceId';
@@ -118,8 +119,6 @@ export async function runLiveEval({
     log(`${ok ? 'PASS' : 'FAIL'}  [${c.category}] ${c.id}: ${c.query.slice(0, 55)}${ok ? '' : '  <- ' + why}`);
   }
 
-  // The audit record carries the retrieval trace (keys, scores where available, cited flags), so
-  // retrieval recall@k on the Converse path (ticket 16) is computed from it without a runner change.
   if (readAuditRecord) {
     let missing = 0;
     for (const o of observations) {

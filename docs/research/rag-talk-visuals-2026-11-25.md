@@ -11,8 +11,8 @@ This note does not repeat the sources of 5 earlier notes. It cites them only for
 - `docs/research/rag-intro-explainers-2026-11-19.md` (IBM, NVIDIA, Pinecone, LangChain docs, LlamaIndex, MongoDB, Google MLCC)
 - `docs/research/rag-internal-docs-talks-2026-11-19.md`
 - `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`
-- `docs/research/aws-rag-talk-structures-2026-11-25.md`
-- `docs/research/slide-phrasing-2026-11-25.md`
+- `docs/archive/research/aws-rag-talk-structures-2026-11-25.md`
+- `docs/archive/research/slide-phrasing-2026-11-25.md`
 
 ## How to read this note
 
@@ -381,5 +381,5 @@ step by step" (`WorkedExample.vue`), "Why we retrieve instead of fine-tuning", "
 - Videos (Jamil, LangChain, 3Blue1Brown, Keen) were not watched. Their visual claims are `[VERIFY]`.
 - Searches found no NDC, GOTO, QCon or Devoxx newcomer RAG deck with a downloadable PDF.
 - The AI Engineer Summit and re:Invent decks were not searched in this pass; re:Invent decks are in
-  `aws-rag-talk-structures-2026-11-25.md`.
+  `../archive/research/aws-rag-talk-structures-2026-11-25.md`.
 - Downloaded files live in `/private/tmp/claude-501/rag-decks/` (not kept in the repo).

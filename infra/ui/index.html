@@ -6,8 +6,9 @@
 <meta name="robots" content="noindex" />
 <title>RAG console</title>
 <style>
-  /* Single deliberate dark theme - this is an internal query console (ADR-0019: public API,
-     no per-user auth), so it commits to one calm, high-contrast dark surface. */
+  /* Single deliberate dark theme - this is an internal dev query console, so it commits to one
+     calm, high-contrast dark surface. It sends no proxy secret, so it works only in apiProtection
+     mode none: in mode secret-header, POST /query returns 403 (ADR-0020). */
   :root {
     --ground: #0a0a0b;
     --surface: #141417;
@@ -16,7 +17,6 @@
     --text: #ededf0;
     --muted: #8b8b93;
     --accent: #5b9dff;
-    --accent-dim: rgba(91, 157, 255, 0.14);
     --good: #3fb950;
     --warn: #d29922;
     --critical: #f85149;
@@ -45,11 +45,6 @@
   }
   header h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; font-weight: 650; }
   header p { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; }
-  .engine {
-    margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
-    color: var(--accent); background: var(--accent-dim); border: 1px solid rgba(91,157,255,0.28);
-    padding: 5px 10px; border-radius: 999px; white-space: nowrap;
-  }
 
   /* Cards */
   .card {
@@ -172,14 +167,13 @@
         <h1>RAG console</h1>
         <p>Grounded answers over internal docs - GitLab &amp; Confluence</p>
       </div>
-      <span class="engine" id="engine">S3 Vectors engine</span>
     </header>
 
     <div class="card">
       <form id="ask-form">
         <textarea id="q" placeholder="Ask a question about the internal docs - e.g. &quot;How do our services depend on each other?&quot; or &quot;status of PROJ-1234&quot;" maxlength="4000" required></textarea>
         <div class="row">
-          <span class="hint" id="hint">Answers are grounded in the indexed corpus. The console refuses rather than guess.</span>
+          <span class="hint">Answers are grounded in the indexed corpus. The console refuses rather than guess.</span>
           <button type="submit" class="ask" id="ask-btn">Ask</button>
         </div>
       </form>
@@ -197,6 +191,8 @@
   var q = document.getElementById("q");
   var btn = document.getElementById("ask-btn");
   var result = document.getElementById("result");
+  // The exact refusal text of a guardrail block (contracts/query-response.contract.json, D-155).
+  var GUARDRAIL_BLOCK_TEXT = "I can't help with this request.";
 
   // The page is served from the same API Gateway stage as /query (e.g. .../prod/). Resolve the
   // POST target relative to the stage regardless of trailing slash so it never guesses the host.
@@ -224,19 +220,18 @@
     } catch (e) { return null; }
   }
 
-  // Derive a real source-system badge from the citation URI (no fabricated freshness date - the
-  // modified_at field is a future addition, so we label what we actually know: the source system).
+  // Derive the source-system badge from the citation URI. The freshness date is a separate badge
+  // (formatDate, from the citation's modifiedAt).
   function sourceLabel(uri) {
     if (!uri) return "Source";
     var u = uri.toLowerCase();
     if (u.indexOf("gitlab") !== -1) return "GitLab";
     if (u.indexOf("/wiki") !== -1 || u.indexOf("atlassian") !== -1 || u.indexOf("confluence") !== -1) return "Confluence";
-    if (u.indexOf("jira") !== -1) return "Jira";
     return "Source";
   }
 
-  // Format an epoch-seconds timestamp as a short local date for the citation freshness badge
-  // (slice 6). Returns "" for a missing/invalid value so the badge is simply omitted.
+  // Format an epoch-seconds timestamp as a short local date for the citation freshness badge.
+  // Returns "" for a missing/invalid value so the badge is simply omitted.
   function formatDate(epochSeconds) {
     if (!epochSeconds) return "";
     var d = new Date(epochSeconds * 1000);
@@ -287,27 +282,27 @@
       row("lane", d.lane) +
       row("latency", d.latencyMs + " ms") +
       row("context used", (d.contextUsagePercent != null ? d.contextUsagePercent + "%" : "-")) +
-      row("degraded", String(!!d.degraded)) +
       row("trace id", d.traceId || "-") +
       "</dl></details>";
   }
 
   function renderAnswer(body) {
     if (body.refused) {
+      // D-155: a guardrail block has no wire flag; its fixed text is the signal (contract `guardrailBlockText`).
+      var sub = body.answer === GUARDRAIL_BLOCK_TEXT
+        ? "Outside what I can answer: a guardrail blocked this request."
+        : "No passage in the corpus grounded this question, so the console refused rather than guess.";
       result.innerHTML =
         '<div class="card"><div class="notice refuse">' +
           '<span class="badge refuse"><span class="badge-dot"></span>refused</span>' + indexHtml(body.index) +
           '<div class="body"><p>' + escapeHtml(body.answer) + "</p>" +
-          '<p class="sub">No passage in the corpus grounded this question, so the console refused rather than guess.</p></div>' +
+          '<p class="sub">' + sub + '</p></div>' +
         "</div>" + diagHtml(body) + "</div>";
       return;
     }
-    var degradedBadge = body.degraded
-      ? '<span class="badge warn"><span class="badge-dot"></span>degraded</span>'
-      : "";
     result.innerHTML =
       '<div class="card">' +
-        '<div class="answer-head"><h2>Answer</h2>' + degradedBadge + indexHtml(body.index) + meterHtml(body.contextUsagePercent) + "</div>" +
+        '<div class="answer-head"><h2>Answer</h2>' + indexHtml(body.index) + meterHtml(body.contextUsagePercent) + "</div>" +
         '<div class="answer-text">' + escapeHtml(body.answer) + "</div>" +
         citationsHtml(body.citations) +
         diagHtml(body) +
@@ -323,7 +318,7 @@
         '<div class="body"><p>' + escapeHtml(msg) + "</p>" +
         '<p class="sub">' + escapeHtml(kind) + "</p></div>" +
       "</div>" +
-      (body && body.traceId ? diagHtml({ lane: body.lane || "-", latencyMs: body.latencyMs || 0, degraded: false, traceId: body.traceId }) : "") +
+      (body && body.traceId ? diagHtml({ lane: body.lane || "-", latencyMs: body.latencyMs || 0, traceId: body.traceId }) : "") +
       "</div>";
   }
 

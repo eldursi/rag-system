@@ -6,7 +6,8 @@ For each answered case, `Evaluate` runs 4 built-in judges, 1 per call, on the 3 
 - `Builtin.Faithfulness` gates the case: a score of `FAITHFULNESS_FAILS_AT` (0.75) or lower fails it.
 - `Builtin.Correctness` (with the expected answer as a reference input) and `Builtin.ResponseRelevance`
   are reported per case and as per-category means. They gate only where `bars.json` has a `judge` bar.
-- `Builtin.Refusal` is reported only. The exact `refused` check in `scoring.py` is the refusal gate.
+- `Builtin.Refusal` is reported only. It labels answered cases only, because `scoring.score_run` sends
+  no refusal case to the judges (D-155). The exact `refused` check in `scoring.py` is the refusal gate.
 
 `Evaluate` takes the evaluator id, never an ARN, and 1 evaluator per call:
 https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_Evaluate.html (read 2026-11-25).

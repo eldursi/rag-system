@@ -98,7 +98,7 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['sched', 'sfn', 'export', 'sources', 'secrets', 'corpus'], edges: ['sS', 'sA', 'sB', 'sSec', 'sC'], path: 's', say: 'Steps A to C: at 03:00 and 12:00 UTC, copy the pages that changed' },
     { nodes: ['sched', 'sfn', 'export'], edges: ['sS', 'sA'], n: 'A', path: 's', say: 'Scheduler starts ExportAll, which adds a DynamoDB lock and starts each exporter' },
     { nodes: ['sources', 'export', 'secrets'], edges: ['sB', 'sSec'], n: 'B', path: 's', say: 'The exporter reads its token in Secrets Manager, then asks only for what changed' },
-    { nodes: ['corpus'], edges: ['sC'], n: 'C', path: 's', say: 'Changed pages go to the S3 bucket; deleted pages are marked deleted' },
+    { nodes: ['corpus'], edges: ['sC'], n: 'C', path: 's', say: 'Changed pages go to the S3 bucket; deleted pages are removed from the bucket' },
   ],
   sync2: [
     { nodes: ['sfn', 'ingest', 'corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sStart', 'sD', 'sDjob', 'sE', 'sF'], path: 's', say: 'Steps D to F: ExportAll starts IngestAll, which indexes the pages and records the progress' },

@@ -1,6 +1,6 @@
 # Design 69 v5.3: Shape C, each workflow with its own lock, no caps
 
-Status: built in slices 69a-69e (D-130 to D-133, D-135); not deployed. The code is the truth where it differs.
+Status: built in slices 69a-69e (D-130 to D-133, D-135); deployed to dev 2026-11-25; the failure path ran 2026-11-26; the success path has not run. The code is the truth where it differs.
 
 > **Amendment 2026-11-25 (owner approved; D-136, D-137).** This amendment overrides the sections it
 > names. It is the design record that `tests/fitness/sync-machines.fitness.test.ts` and
@@ -67,7 +67,7 @@ Words used here:
 | D6 | v5.3: a weight-based batch plan with **no cap**. The plan makes as many batches as the list needs. | Owner decision. The first full import ends in 1 run (section 7). Rejected: K = 6 (8 runs for GitLab; Codex 5 starvation). |
 | D7 | Checkpoint every N = 200 documents inside a scope. A Lambda timeout is a normal error. | Section 8. |
 | D8 | v5.3: lock expiry 24 h 30 min (section 6.2). Drop `lastRun`. | Recomputed for 24 h backstops. |
-| D9 | v5.3: 1 **EventBridge Scheduler** schedule, `cron(0 3,15 * * ? *)`, UTC, flexible window off, 2 retries, 1 h event age, the DLQ. It replaces the 2 rules. | AWS: "Scheduled rules are a legacy feature of EventBridge." "We recommend that you use Scheduler to invoke targets on a schedule." (SR E1). |
+| D9 | v5.3: 1 **EventBridge Scheduler** schedule, `cron(0 3,12 * * ? *)`, UTC, flexible window off, 2 retries, 1 h event age, the DLQ. It replaces the 2 rules. | AWS: "Scheduled rules are a legacy feature of EventBridge." "We recommend that you use Scheduler to invoke targets on a schedule." (SR E1). |
 | D10 | 4 fitness tests change on purpose (slice 69e). The exporter gets no `dynamodb:UpdateItem`. | Section 11. |
 | D12 | Confluence stores rendered HTML (`export_view`, `.html`). Slice 69g, independent. | `docs/research/confluence-rendered-html-vs-markdown-2026-11-19.md`. |
 | D13 | Keep the content-SHA write gate beside the version check. | A new version with the same text is fetched but not written, so not embedded again. |
@@ -191,7 +191,7 @@ source. Both times are true lower bounds, so the age is overstated, never unders
 ### 4.1 Shape
 
 ```
-EventBridge Scheduler cron(0 3,15 * * ? *) UTC (2 retries, 1 h event age, DLQ)
+EventBridge Scheduler cron(0 3,12 * * ? *) UTC (2 retries, 1 h event age, DLQ)
   -> ExportAll (Standard, timeout 24 h)
        Exports (Parallel, 1 branch per source, generated)
          AddLock-<s> -> Acquired?-<s>
@@ -221,7 +221,7 @@ All states use JSONPath. Logs at `ERROR`, as today. Every Choice comparison sits
 | `AddLock-<s>` | Task, exporter `acquire` | Adds the export hold and plans the batches (section 7). | `LAMBDA_SERVICE_RETRY`, `EXPORTER_BUSY_RETRY` | `Lambda.TooManyRequestsException` -> `Skipped-<s>`; `States.ALL` -> `ReleaseLockOnFailure-<s>` |
 | `Acquired?-<s>` | Choice | `acquired == true` and `IsPresent batches[0]` -> `ExportBatches-<s>`; `acquired == false` -> `Skipped-<s>`; default -> `ReleaseLockOnFailure-<s>` | - | - |
 | `ExportBatches-<s>` | Map, inline, `MaxConcurrency: 1` | 1 iteration per batch, in plan order. `ResultPath: $.lock.batches` replaces the plan, so the state never holds both. | none | `States.ALL` -> `ReleaseLockOnFailure-<s>` |
-| `ExportBatch-<s>` | Task, exporter `exportBatch`, the only state in the iteration | Exports 1 batch. `TimeoutSeconds: 960`. | `EXPORTER_BUSY_RETRY` only. No `Lambda.*` service retry: the call may have run (`invocation-retries.html`). | none (the Map catch) |
+| `ExportBatch-<s>` | Task, exporter `exportBatch`, the only state in the iteration | Exports 1 batch. `TimeoutSeconds: 960`. | `EXPORTER_BUSY_RETRY` only. No `Lambda.*` service retry: the call may have run (`invocation-retries.html`). | Timeouts: `BatchTimedOut-<s>` (see amendment 1, D-136). Other errors: the Map catch |
 | `Summarise-<s>` | Task, exporter `summarise` | Pure Python. Turns batch results into 1 outcome. `startedAt.$: $$.Execution.StartTime`. | as `AddLock` | `States.ALL` -> `ReleaseLockOnFailure-<s>` |
 | `SourceOutcome?-<s>` | Choice | `ok` or `incomplete`, with `IsPresent export` -> `RemoveLock-<s>`; default -> `ReleaseLockOnFailure-<s>` | - | - |
 | `RemoveLock-<s>` | Task, exporter `release` | Removes the export hold. | as `AddLock` | `States.ALL` -> `NotifyFailure-<s>` |
@@ -266,7 +266,7 @@ Inside the Map, 1 iteration per source (D-98: a failed source never stops the ne
 | `StartIngestionJob` | `bedrockagent:startIngestionJob`. `ClientToken` = SHA-256 of owner and source. `TimeoutSeconds: 30`. | `START_JOB_THROTTLE_RETRY`, then `KB_BUSY_RETRY` | `BedrockAgent.ConflictException`, `BedrockAgent.ServiceQuotaExceededException` -> `ReleaseLock` -> `Skipped`; `States.ALL` -> `NotifyFailure` |
 | `JobStarted?` | `IsPresent` job id -> `WaitIngestion`; default -> `NotifyFailure` | - | - |
 | `WaitIngestion` | Wait 60 s | - | - |
-| `GetIngestionJob` | `TimeoutSeconds: 10` | none | `BedrockAgent.ThrottlingException` -> `WaitIngestion`; `States.ALL` -> `NotifyFailure` |
+| `GetIngestionJob` | `TimeoutSeconds: 30` (amended, D-136) | 4 retries on transient errors (see amendment 2) | `BedrockAgent.ThrottlingException` -> `WaitIngestion`; `States.ALL` -> `NotifyFailure` |
 | `IngestionDone?` | `COMPLETE` and `NumberOfDocumentsFailed == 0` -> `ExportWasComplete?`; `FAILED`, `STOPPED`, other `COMPLETE`, no status -> `NotifyFailure`; default (running) -> `WaitIngestion` | - | - |
 | `ExportWasComplete?` | `export.exportComplete == true` -> `CommitSource`; default -> `ReleaseLock` -> `IngestedIncomplete` | - | - |
 | `CommitSource` | Exporter `commit` (section 3.5). | `LAMBDA_SERVICE_RETRY`, `EXPORTER_BUSY_RETRY`, then 2 retries on `States.TaskFailed` (idempotent, D-70) | `States.ALL` -> `NotifyFailure` |
@@ -412,15 +412,15 @@ The run skips that source and publishes nothing (D27). `acquire` writes the log 
 
 Why no email:
 
-- In the first import, a held lock 12 h later is normal (6 h export plus unmeasured jobs).
+- In the first import, a held lock 9 h or 15 h later is normal (6 h export plus unmeasured jobs).
 - Every abnormal cause already emails: a machine timeout (`...TimedOutExecutionsAlarm`), a
   failed release (`NotifyFailure`), a stuck source (`SourceFreshnessAlarm-<s>`).
 - Alternative: 1 note per skipped source. Rejected: during the first import it sends routine mail.
 
 The old rule "the schedule gap must exceed the machine timeout" goes. The skip rule replaces it.
 The freshness alarm stops deriving from the machine timeout. It uses a new constant
-`HEALTHY_RUN_HOURS = 4` (a steady-state run is under 1 h). Window: 12 h gap + 4 h + 2 h margin
-= **18 h**, as today, below the 48 h stale warning. Before the first commit the alarm is in
+`HEALTHY_RUN_HOURS = 4` (a steady-state run is under 1 h). Window: longest gap 15 h + 4 h + 2 h margin
+= 21 h, rounded up to **22 h** (D-137, amendment 3), below the 48 h stale warning. Before the first commit the alarm is in
 ALARM, as today (`TreatMissingData.BREACHING`).
 
 ### 6.4 Execution history (25,000 events)
@@ -501,11 +501,12 @@ documents (20 checkpoints). Its source fails for that run; the next run finishes
 
 ## 9. Failure handling
 
-The rule: a batch that fails stops its source for this run. The other source carries on.
+The rule: a batch that fails stops its source for this run. The other source carries on. A batch that only times out is the exception: it returns `complete: false` and the later batches still run (amendment 1, D-136).
 
 | Failure | What happens | Lock | Email, alarm |
 |---|---|---|---|
-| A batch times out (`Sandbox.Timedout`) or raises | The Map fails and starts no later batch. `ReleaseLockOnFailure-<s>` -> `NotifyFailure-<s>`. | Removed once the call has ended (3.4) | 1 email; `IngestionExportErrorsAlarm`; `ExportAllFailedExecutionsAlarm` |
+| A batch times out (`Sandbox.Timedout`) | Amended (D-136): `BatchTimedOut-<s>` returns `complete: false`; later batches still run; IngestAll ingests without a watermark. |
+| A batch raises another error | The Map fails and starts no later batch. `ReleaseLockOnFailure-<s>` -> `NotifyFailure-<s>`. | Removed once the call has ended (3.4) | 1 email; `IngestionExportErrorsAlarm`; `ExportAllFailedExecutionsAlarm` |
 | A batch call runs over 720 s | It may still succeed. | held | `<exporter>DurationAlarm` |
 | `AddLock`, `Summarise` or `RemoveLock` fails | Release path | Removed | 1 email |
 | The lock is held, or the exporter stays busy | `Skipped-<s>` | Not touched | none (6.3) |
@@ -574,7 +575,7 @@ commands (`AGENTS.md`) and records the test counts. No slice deploys to producti
   scope, `-<s>` on every per-source id, so no clash with today's machine.
 - Done when: the simulator passes the cases below; both machines synthesize in 1 stack.
 - Tests (`tests/fitness/sync-machines.fitness.test.ts`): both ok; GitLab batch 3 of 48 times out
-  (batches 4 to 48 never start; 1 release; Confluence ok); lock held -> `Skipped`, no SNS call;
+  (amended, D-136: batches 4 to 48 still run, the batch returns `complete: false`; Confluence ok); lock held -> `Skipped`, no SNS call;
   `AddLock` throttled past the retrier -> `Skipped`; release throttled 3 times, then runs;
   the `Exports` catch (both releases, then `NotifyExportsAborted`); `StartIngestAll` returns
   `ExecutionAlreadyExists` -> treated as started; `StartIngestAll` fails -> email, no release call.
@@ -597,7 +598,7 @@ commands (`AGENTS.md`) and records the test counts. No slice deploys to producti
 ### 69e: Shape C cutover (3 days)
 
 - What:
-  1. 1 Scheduler schedule targets ExportAll (D9): `CfnSchedule`, `cron(0 3,15 * * ? *)`,
+  1. 1 Scheduler schedule targets ExportAll (D9): `CfnSchedule`, `cron(0 3,12 * * ? *)`,
      `ScheduleExpressionTimezone: UTC`, flexible window `OFF`, retry 2, event age 3,600 s, the
      DLQ, a role with `states:StartExecution` on ExportAll only. Delete the 2 rules,
      `sync-workflow-construct.ts`, `NightlySchedule` and its props.
@@ -610,7 +611,7 @@ commands (`AGENTS.md`) and records the test counts. No slice deploys to producti
   6. Alarms: remove 2 `BudgetStop` and 6 `SyncWorkflow*`; add 11: ExportAll and IngestAll
      failed, timed out and aborted (6); the schedule DLQ (1); 2 source freshness; 2 exporter
      `Duration` Maximum >= 720 s (`IngestionExportDurationAlarm`, `ConfluenceIngestionExportDurationAlarm`).
-     27 becomes **30**.
+     At slice 69e, 27 becomes **30**.
   7. Docs: `docs/RUNBOOK.md` (a row per new alarm id, D-114, D-115; "redrive is denied";
      "a skipped source is normal while another run holds it"; "after a 24 h timeout, stop the KB
      job before a rerun"); `DEPLOYER.md` (account concurrency at least 122; attach `SyncNoRedrive`);
@@ -627,7 +628,7 @@ commands (`AGENTS.md`) and records the test counts. No slice deploys to producti
      `ingest#` plus the execution name; a skipped source neither indexes nor releases; no
      machine writes DynamoDB.
   3. `env-contract.fitness.test.ts`: `SOURCE_LEASE_SECONDS == SOURCE_LOCK`.
-  4. `alarm-names.fitness.test.ts`: the list of 30 (`RagIngestionStack` 18, `RagRetrievalStack` 12).
+  4. `alarm-names.fitness.test.ts`: at slice 69e, the list of 30 (`RagIngestionStack` 18, `RagRetrievalStack` 12).
 
 ### 69g: Confluence as rendered HTML (0.75 day, independent)
 
@@ -647,7 +648,7 @@ Cost (US East prices; Ireland `[VERIFY]`), steady state, 60 runs a month:
 | Step Functions | about 190 transitions | $0.29 | $0.29 |
 | Lambda (512 MB) | about 930 GB-s | $0.93 | $0.93 |
 | KB scan, embedding, S3, S3 Vectors, Logs, DynamoDB | unchanged | $4.07 | $4.07 |
-| Alarms: 30, not 28 | | $0.30 | $0.10 |
+| Alarms at slice 69e: 30, not 28 | | $0.30 | $0.10 |
 | EventBridge Scheduler: 60 invocations | | $0.00 (free tier) `[VERIFY]` | - |
 | Reserved concurrency | | $0.00 | - |
 | **Total** | | **about $5.60** | $5.40 |
@@ -662,14 +663,14 @@ Risks the owner accepts with v5.3:
 | R2 | An admin role can invoke an exporter action (D3). | It could release a lock or export out of turn. | Owner check on the lock; allowlist check (D15). Same as today. |
 | R3 | No gate and no load test (D4). | A live behaviour first shows in production. | Each such case ends in a failed or skipped source and an email, never a wrong watermark. |
 | R4 | Weights are guesses. | Slower import, or timeouts. | `RAG_INGEST_SCOPE_DONE` gives real calls per scope. |
-| R5 | A failed batch stops its source for the run. | Progress waits 12 h. | The next run resumes from the checkpoint. |
+| R5 | A failed batch stops its source for the run. | Progress waits until the next run (9 h or 15 h). | The next run resumes from the checkpoint. |
 | R6 | A busy KB returns another error than `ConflictException` `[VERIFY]`. | The source fails, not skips. | The next run retries. |
 | R7 | A body and its sidecar half written at a timeout. | 1 document with an old sidecar for up to 12 h `[VERIFY]`. | The next run rewrites it. |
 | R9 | A deploy removes a scope during a run. | That batch fails; its source fails for the run. | The next run plans from the new list. |
 | R10 | New: a long first import overlaps the next scheduled run. | That run skips the held source, silently. | None needed: the holder finishes the work. |
 | R11 | New: a KB job outlives the 24 h IngestAll timeout. | The lock expires 30 min later; a new export can write while the old job reads. | `IngestAllTimedOutExecutionsAlarm`; runbook: stop the job before a rerun. |
 | R12 | New: reserved concurrency needs an account limit of at least 122. | The deploy fails in a small account. | `DEPLOYER.md` check; a quota increase request. |
-| R13 | New: a heavy new scope first in the plan times out every run. | Known scopes after it wait until it finishes. | Each run moves it at least 200 documents; the freshness alarm at 18 h. |
+| R13 | New: a heavy new scope first in the plan times out every run. | Known scopes after it wait until it finishes. | Each run moves it at least 200 documents; the freshness alarm at 22 h (D-137). |
 | R14 | New: a watermark goes back when an older run commits after a newer one (3.5). | The age is overstated. | Safe direction; rare (manual runs only). |
 
 Rollback: redeploy the commit before 69e inside the deploy window. The old machine returns. A lock

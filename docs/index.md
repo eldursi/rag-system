@@ -10,7 +10,7 @@ Pick your row. Each row gives a reading path. Open the steps in order.
 
 | You are | Your reading path |
 |---|---|
-| **Owner** (decides scope, cost and risk) | 1. [System map](system/system-map.md) (what runs now, what is open) → 2. [Requirements](requirements.md) → 3. [User journeys](system/journeys.md) → 4. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
+| **Owner** (decides scope, cost and risk) | 1. [System map](system/system-map.md) (what runs now, what is open) → 2. [Requirements](system/functional-requirements.md) ([non-functional](system/non-functional-requirements.md)) → 3. [User journeys](system/journeys.md) → 4. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
 | **Content owner** (writes the pages in GitLab or Confluence) | 1. [Journey 2: a content owner edits](system/journey-content-owner.md) → 2. [Connect data sources](13_connecting_data_sources.md) |
 | **New team member** | 1. [System map](system/system-map.md) → 2. [User journeys](system/journeys.md) → 3. [The system on AWS, 1 picture](aws-architecture.html)<br>Then: [System diagrams](system/diagrams.md), [Glossary](CONTEXT.md) |
 | **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |

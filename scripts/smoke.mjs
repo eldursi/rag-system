@@ -2,7 +2,8 @@
 // an out-of-corpus question is refused, and a request without an idempotency key is rejected. The
 // dev-only GET / console is not probed (D-51). Node stdlib only.
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/smoke.mjs
-// The API is public (ADR-0019). Exits non-zero when ANY check fails, and runs every check before it
+// This script works against API mode `none` only (ADR-0019); in `secret-header` mode it gets 403 (ADR-0020).
+// The API is public in that mode. Exits non-zero when ANY check fails, and runs every check before it
 // exits: the faults after a deploy arrive together, so the summary counts all of them.
 
 // Validate the RAW value, not the normalised one. This guard used to test `base` after
@@ -83,7 +84,7 @@ async function post(text, idempotencyKey) {
 // broken". Saying which is the whole value of a smoke test you run while tired.
 function diagnose(status) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
-  if (status === 403) return 'the API refused the request (access denied) - check what sits in front of it - not a deploy failure';
+  if (status === 403) return 'the API refused the request (access denied) - check what sits in front of it (API mode `secret-header` refuses this script, ADR-0020) - not a deploy failure';
   if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged - not a deploy failure';
   if (status === 503) return 'answering is paused by the operator (D-75), or the pause state could not be read (freshness/backend-unavailable) - not a deploy failure';
   if (status === 502) return 'a backend failure - check the query Lambda logs and the traceId';

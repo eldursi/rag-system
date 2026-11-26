@@ -8,7 +8,6 @@ This page draws 5 things that no other page draws:
 | [9. The answer generation seam](#9-current-the-answer-generation-seam) | What each adapter behind `AnswerGenerationPort` does |
 | [10. Cost control](#10-current-cost-control) | The daily cap, the monthly budget and the kill switch |
 | [11. Provisioning and deploy-time checks](#11-current-provisioning-and-deploy-time-checks) | What `cdk synth` and the deploy tools check, and where the EU rule is checked |
-| [12. Planned tickets](#12-planned-tickets-that-will-change-these-diagrams) | The tickets that will change these diagrams |
 
 Every diagram shows the ADR-0017 **S3 Vectors engine**, split into `RagIngestionStack` and
 `RagRetrievalStack`. The diagrams describe the code in this repository. The 2 stacks also run in the dev
@@ -19,24 +18,8 @@ account: what runs there now is in [Where it runs](system/system-map.md#where-it
 | Label | Meaning |
 |---|---|
 | **Current** | Built in this repository. Verified locally only, until destination acceptance is recorded. |
-| **Planned** | A ticket in `.scratch/architecture-review-2026-11/issues/` that is not built yet, or is built and waits for its live proof. |
 
-## Sections 1 to 7 and 13 moved
-
-These sections drew the same things as other pages. Each line says where the picture is now.
-
-| Was | Now |
-|---|---|
-| 1. Four-plane architecture at a glance | [Architecture overview](01_architecture.md), section 1 |
-| 2. Plane 1, change-only source sync | [System diagrams](system/diagrams.md), section 4 (part 2) and section 6 (part 1); for a person: [Journey 2](system/journey-content-owner.md) |
-| 3. Plane 2, processing and indexing | [System diagrams](system/diagrams.md), section 4 (part 3) and section 6 |
-| 4. Plane 3, the Query pipeline | [System diagrams](system/diagrams.md), section 5; for a person: [Journey 1](system/journey-employee.md) |
-| 5. Plane 4, serving | [System diagrams](system/diagrams.md), section 5 (parts 1 and 4); for a person: [Journey 1](system/journey-employee.md) |
-| 6. System context | [System diagrams](system/diagrams.md), section 1 |
-| 7. Component and adapter structure | [System diagrams](system/diagrams.md), section 2 |
-| 13. The stack set | [System diagrams](system/diagrams.md), section 3 (part 11) |
-
----
+Sections 1 to 7 and 13 now live in [System diagrams](system/diagrams.md) and [Architecture overview](01_architecture.md).
 
 ## 8. Current - the sync machines, one source
 
@@ -354,78 +337,4 @@ flowchart TD
 
 ---
 
-## 12. Planned - tickets that will change these diagrams
-
-Not built, or built with the live proof open (the box says which). Each box names the diagram it will change. "Query sequence" is [System diagrams](system/diagrams.md) section 5. "Context view" is its section 1.
-
-**Part 1 of 4 - the path to the verified dev deploy (00f).**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart LR
-    T21[21 - retrieval accuracy: query rewriting and reranking on evidence<br/>live A/B of the 2 paths - section 9]
-    T13[13 - golden set and bars]
-    T00F[00f - verified dev deploy in a new account]
-    T14[14 - model choice by measurement]
-    T39[39 - exact-ID metadata filter<br/>code built D-166, live test open]
-    T42[42 - answerability judge on evidence - query sequence]
-    T73[73 - AgentCore Evaluations, step 3 calibration]
-    T13 --> T14
-    T13 --> T21 --> T00F
-    T13 --> T42
-    T13 --> T73
-    T14 --> T00F
-    T39 --> T00F
-    T42 --> T00F
-```
-
-**Part 2 of 4 - the path to production go-live (34).**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart LR
-    T13[13 - golden set and bars]
-    T14[14 - model choice by measurement]
-    T02[02 - verify tagged model spend]
-    T34[34 - production go-live]
-    T02 --> T34
-    T13 --> T34
-    T14 --> T34
-```
-
-**Part 3 of 4 - tickets with no blocker, and the one that waits for the owner.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart LR
-    T68[68 - query role and output filters - query sequence<br/>built D-164, dev smoke test open]
-    T75[75 - cost of each request in the audit record - query sequence]
-    T76[76 - own MCP server, later - context view]
-    T77[77 - Backstage to API auth with Entra ID, research - query sequence]
-    OWN[owner details of the Backstage auth setup]
-    OWN --> T77
-```
-
-**Part 4 of 4 - waiting for an owner decision or the next phase.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart LR
-    OWN2[owner decision]
-    T55[55 - floods below the cap and per-caller fairness - query sequence]
-    T57[57 - GitLab discovery by group, future proposal - ingestion]
-    T62[62 - images and diagrams in the corpus, next phase - ingestion]
-    T78[78 - branch preview stacks, design review - context view]
-    OWN2 --> T55
-    OWN2 --> T57
-    OWN2 --> T62
-    OWN2 --> T78
-```
-
-**Justification.** The blockers come from each ticket's `Blocked by` line in
-`.scratch/architecture-review-2026-11/issues/` (read 2026-11-26). Ticket 56 is done and deleted, so it no longer blocks 00f.
-Tickets 68, 75 and 76 have no blocker.
-Ticket 77 waits for the owner's details, not for a ticket. Ticket 73 waits for ticket 13 in its step 3 only.
-Not drawn here: tickets 64, 69 and 71 are built and the diagrams already show them; only their dev proof is open
-(the deployer). Tickets 33, 60, 63, 66 and 67 change no diagram: they are data-inventory, account and cost-tag
-work for a human.
+Planned work: see the `Status:` lines of the tickets in `.scratch/architecture-review-2026-11/issues/`.

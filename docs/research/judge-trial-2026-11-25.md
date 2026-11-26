@@ -2,6 +2,7 @@
 
 Ticket 73, D-153. Owner, 2026-11-25: "Do both sides and then I can decide which one to remove and which one to
 keep." This page is the dated record of the first run in dev. The owner decides; nothing is removed yet.
+Update 2026-11-26: D-155 settled this. The custom judge and `eval/judge.py` are removed.
 
 **Setup.** Dev account, eu-west-1. The dev Knowledge Base held the 11 sample-corpus documents (ingestion job
 `KQTPTW08QN`: 11 indexed, 0 failed). The eval harness sent all 9 golden-set questions to the dev `/query` (9 daily-cap

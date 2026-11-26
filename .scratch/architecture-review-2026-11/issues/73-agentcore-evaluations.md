@@ -1,6 +1,6 @@
 # 73 — Judge answer quality with AgentCore Evaluations (owner decision 2026-11-25)
 
-Status: needs-info
+Status: ready-for-human (only step 3 is left: about 30 hand labels, kappa, sealed holdout)
 Blocked by: 13 (step 3, calibration, needs the owner's golden set); steps 1, 2 and 4 are done (D-155)
 Plan row: owner decision 2026-11-25 ([D-149](../../../docs/decision-log.md#d-149)); research `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
 Spec: ../spec.md (Evaluation)
@@ -34,11 +34,12 @@ https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_Evaluation
    Lambda: a separate ticket if step 1 shows it works.
 
 ## Done when
-- [ ] Step 1 result recorded with the request shape that works (or the reason it cannot work).
-- [ ] Evaluators exist as CDK resources in `RagRetrievalStack` (or a reason they cannot), with an `eu.` judge model.
-- [ ] A golden-set run shows AgentCore and `judge.py` scores side by side.
-- [ ] `docs/system/data-flow-inventory.md` names what Evaluations stores (questions, answers, spans in CloudWatch) and its retention.
-- [ ] Decision-log entry; green checkpoint with test counts.
+- [x] Step 1 result recorded with the request shape that works (D-155, `docs/research/judge-trial-2026-11-25.md`).
+- [x] Evaluators: the built-in judges need no CDK resource. The custom judge, `judge.py` and the side-by-side run were dropped by the owner decision (D-155).
+- [x] `docs/system/data-flow-inventory.md` names what Evaluations stores (1 `[VERIFY]` is left: what AWS keeps after an on-demand `Evaluate`).
+- [x] Decision-log entry (D-155).
+- [ ] Step 3: about 30 hand labels, Cohen's kappa against the built-in judges, and a sealed holdout.
+- [ ] Green checkpoint with test counts after step 3.
 
 ## Cost
 Custom evaluator 0.0015 USD per evaluation plus judge-model tokens; built-in evaluators 2.40 USD per million

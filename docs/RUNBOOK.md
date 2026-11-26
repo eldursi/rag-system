@@ -39,7 +39,7 @@ KB means Knowledge Base: the Amazon Bedrock service that reads the documents and
 ## Deploy a change
 > **Dev only; production goes only through GitLab CI.** The laptop commands below are for a dev
 > account. In production, change `deployment/production.json` in a merge request and run the 2
-> GitLab deploy jobs (`DEPLOYER.md` section 4).
+> GitLab deploy jobs (`DEPLOYER.md` section 4). These jobs are defined but have never run (D-103).
 
 Run the commands below in order. The first one must pass before you deploy.
 
@@ -51,6 +51,8 @@ pnpm exec cdk diff RagIngestionStack RagRetrievalStack --context modelArn=<ARN>
 # used only for the static docs-site stack (deploy-dev-from-a-laptop.md). That stack has IAM
 # resources too, but all of them are CDK boilerplate. A change to its bucket policy is applied
 # without showing you.
+# Exception: `deploy-dev.sh --yes` sets approval `never`. Use it only after a human has read the diff
+# (scripts/deploy-dev.sh, the `--yes` flag).
 pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change \
   --context modelArn=<eu. inference-profile ARN>
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
@@ -80,7 +82,7 @@ idempotency key is a unique value that lets the system spot a repeated request.)
 A Bruno collection holds ready-made manual calls to `/query`, `/feedback` and the development console. Find it in `bruno/rag-system/` (see `bruno/README.md`).
 
 **CI verification jobs (`stage: validate` in `.gitlab-ci.yml`).** CI means continuous integration:
-the automatic checks that GitLab runs on every change. The jobs are `backend`, `ingestion`, `eval-harness`,
+the automatic checks that the pipeline defines for every change. The pipeline is defined but has never run yet (D-103). The jobs are `backend`, `ingestion`, `eval-harness`,
 `eval-gate`, `documentation`, `frontend` and `backstage-plugin`. You can run each job by hand with the command in its definition.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
@@ -99,7 +101,7 @@ Repeat this test the same way if `smoke.mjs` changes.
 The dev deploy sends the custom generation prompt `infra/prompts/generation-prompt.txt` to Bedrock
 (`RetrieveAndGenerate`). Production ships the same file: there is no switch (D-129). The risk is empty citations: a template without
 `$output_format_instructions$` makes every grounded answer refused. Run the check once after the
-dev deploy that carries D-129. Use the Bruno collection (`bruno/README.md`) or `curl` with a fresh `idempotencyKey`.
+dev deploy that carries D-129. Result: unrecorded. Use the Bruno collection (`bruno/README.md`) or `curl` with a fresh `idempotencyKey`.
 
 The API turns Bedrock's `retrievedReferences` into `citations`. An answer with empty references has no
 citations, so the API refuses it. For each call, read `refused` and `citations.length` in the response body.
@@ -650,7 +652,7 @@ The log group keeps records for 1 month. The report has no schedule, export or d
 ## Operational-readiness drill (destination account only)
 
 The code sets up the controls below. But **this runbook is not evidence that anyone has tested
-them**. Before pilot traffic, Hiba records the date, the person who acted, the command output and
+them**. Before pilot traffic, the owner records the date, the person who acted, the command output and
 any failed step for each item. This does not promise any response time or out-of-hours cover.
 
 1. Replace `opsAlertEmail` in `deployment/production.json` and deploy through the reviewed GitLab
@@ -795,15 +797,12 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 | Situation | Action | Time | Caveat |
 |---|---|---|---|
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | About 30 seconds: the stack holds only Lambda and API settings | There is 1 engine and no engine switch to roll back to (D-127) |
-| Cutover rollback (future): a cutover moves users from the old endpoint to the new one | Set `rag.apiBaseUrl` in the `app-config.yaml` of the Backstage host back to the old value, then restart the Backstage backend | 1 step (ADR-0017) | The switch is **not in this repo**. Check `rag.transport` first (below). |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the evidence. `RETAIN` on a table is not a backup. |
 
-- **Cutover switch.** The backend plugin `@internal/plugin-rag-backend` reads `rag.apiBaseUrl` (D-90). Set it
-  to the stage of `RagRetrievalStack` or to the old endpoint it replaces. For install and configuration
-  steps, see `frontend/packages/backstage-plugin-rag/README.md`.
-- **Before you conclude that the switch did nothing, check `rag.transport`.** With `rag.transport: proxy`,
-  the widget uses the Backstage proxy fallback. Then the switch is `proxy.endpoints` -> `/rag` -> `target`
-  instead. Change the one that is in force. Do not change both without checking.
+- **API URL change.** No old endpoint exists to roll back to (`RagStack` is deleted, D-109). When the API URL
+  changes (for example D-169), update `rag.apiBaseUrl` in the Backstage host config. With
+  `rag.transport: proxy`, change `proxy.endpoints` -> `/rag` -> `target` instead. Change the one in force.
+  See `frontend/packages/backstage-plugin-rag/README.md`.
 - **Corpus and ingestion state.** The next sync brings the S3 objects, the exact index and the manifest
   forward to the correct state. If you doubt the integrity of the corpus, set the urgent-withdrawal pause
   first (it blocks every answer, see above). Then investigate. Answering stays closed until you resume it
@@ -837,15 +836,11 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   After the deploy, engage it again and confirm that it reads back.**
 
 ## Known operational caveats (live-found)
-- **A sidecar that is too large is quarantined before it reaches Bedrock.** The limit of a Bedrock
-  Knowledge Base is **1 KB of custom metadata and 35 keys per vector**
-  ([D-25](decision-log.md#d-25) as amended). One sidecar over the limit fails the whole ingestion
-  job. So the function `check_sidecar_cap` in the engine quarantines a document before any write
-  when its sidecar is over 921 bytes or 30 keys. It gives the reason `sidecar-over-cap`
-  ([D-61](decision-log.md#d-61) amendment). The system does not index the document. An older
-  version stays in S3, but its sidecar turns `deprecated: true`, so it is not cited (D-101). Answers carry `index.partial: true`, and the alarm `QuarantineAlarm` fires. The
-  cause is usually a long **URL or title**. **Fix it at the source.** Shorten the title or path, or
-  remove that document from the approved scope. The measured margin is recorded and tested in
+- **A sidecar that is too large is quarantined before it reaches Bedrock.** The alarms
+  `IngestionQuarantineAlarm` and `ConfluenceIngestionQuarantineAlarm` fire, and answers carry
+  `index.partial: true`. The cause is usually a long **URL or title**. **Fix it at the source.** Shorten the
+  title or path, or remove that document from the approved scope. The cap rule (1 KB and 35 keys,
+  quarantine at 921 bytes and 30 keys) is in `AGENTS.md`, "One-way doors". The margin is tested in
   `ingestion/tests/test_sidecar_size_budget.py`.
 - **Some settings of the Knowledge Base and the index can be set only once. To change them, you must
   destroy and recreate** (D-22). Suppose you change the non-filterable keys of the S3 Vectors index

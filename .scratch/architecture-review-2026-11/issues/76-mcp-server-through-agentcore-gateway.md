@@ -1,7 +1,7 @@
 # 76 — An MCP server for "ask the docs" (our own MCP; later, not MVP)
 
 Status: needs-info
-Blocked by: none. Owner input: the first MCP client, and MVP or later. Company concern is MCP servers written by others; our own is allowed (owner, D-152; confirm with the policy owner `[VERIFY]`)
+Blocked by: none. Open: the company policy check `[VERIFY]` and the identity-provider choice. AgentCore Gateway is chosen (D-162); first clients are Cursor and Kiro (D-154). Company concern is MCP servers written by others; our own is allowed (owner, D-152)
 Plan row: owner idea 2026-11-25 (D-150); "The case for AgentCore Gateway" in `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
 Spec: ../spec.md (Access)
 
@@ -22,12 +22,13 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
 - Per-user rate limits on `$.context.jwt.sub` (approximate, fail open; release notes, 2026-08).
 
 ## Done when
-- [ ] The owner names the first client and chooses option 1 (AgentCore Gateway) or option 2 (our own server with the MCP TypeScript SDK), D-152.
-- [ ] The company's policy owner confirms that the chosen option counts as our own MCP.
+- [x] The owner names the first clients (Cursor and Kiro, D-154) and AgentCore Gateway is chosen (D-162).
+- [ ] The company's policy owner confirms that the Gateway counts as our own MCP `[VERIFY]` (D-152).
+- [ ] The identity provider for the MCP clients is chosen (Entra ID, Cognito or IAM; part of ticket 77).
 - [ ] A dev pilot: 1 Gateway, 1 API Gateway stage target, 20 golden-set questions through MCP match the REST answers.
 
 ## Comments
-- 2026-11-25 (D-152): owner: "If it's a custom MCP that I write, it should be fine." Unblocked. Option 2 is our own MCP server with `modelcontextprotocol/typescript-sdk` (v2.4.0, 2026-10-23).
+- 2026-11-25 (D-152): owner: "If it's a custom MCP that I write, it should be fine." Unblocked. Own-server code with `modelcontextprotocol/typescript-sdk` (v2.4.0, 2026-10-23) was the other option; AgentCore Gateway was chosen later (D-162).
 - 2026-11-25 (D-151): owner asked whether Backstage should call the Gateway too, long term. Answer: yes, once MCP is allowed, 1 Gateway can front both (Backstage through an HTTP passthrough target, agents through MCP), with 1 Entra ID token check. API Gateway must then accept only the Gateway (IAM), or there are 2 doors. Not before MCP is allowed.
 - 2026-11-25 (late evening, D-154): owner: not MVP ("the MCP isn't MVP right now"); first clients Cursor and Kiro; AgentCore Gateway or our own code with the MCP TypeScript SDK: undecided. The identity provider for MCP clients is part of the shelved Entra work (ticket 77), a to-do. Plan and diagrams: the handoff of 2026-11-25 18:14, sections 3.3, 7 and 8 (Phase B).
 - 2026-11-25 (night, D-155): the plan for when this ticket starts (moved here from the session handoff of 2026-11-25
@@ -37,7 +38,7 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
   - B0, owner gate (1 batch): the first client (Cursor or Kiro, D-154); the identity provider (Entra ID, which needs
     2 app registrations and an Entra admin; Cognito; or IAM); "one way in": production API mode `secret-header`, with
     the Gateway sending the secret (and dev too?); the company policy owner confirms the Gateway counts as our own
-    MCP (D-152); option 1 (AgentCore Gateway) or option 2 (our own server, MCP TypeScript SDK).
+    MCP (D-152). The option is decided: AgentCore Gateway (D-162).
   - B1, research refresh (subagent, medium effort): API Gateway stage target versus HTTP passthrough for 1 tool
     `ask_the_docs`; the outbound `API_KEY` header for `x-rag-proxy-secret`; putting the token's `sub` into
     `x-rag-user` (interceptor Lambda?); MCP client sign-in with the chosen identity provider (OAuth 2.1 with PKCE; Entra

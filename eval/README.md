@@ -1,8 +1,8 @@
-# Eval harness (`eval/`) - deterministic regression + P8b evidence gate
+# Eval harness (`eval/`) - deterministic regression + ADR-0002 Gate 2 evidence gate
 
 The starter runners here are **not** an endorsed-general-use release gate. They score sample-corpus
 retrieval/refusal behavior and preserve useful regression mechanics, but their cases and bars are
-not calibrated real-query evidence. ADR-0002 allows an experimental trial before P8b; promotion
+not calibrated real-query evidence. ADR-0002 allows an experimental trial before Gate 2 (the org-wide launch gate); promotion
 from that trial requires a calibrated judge, human-label evidence, approved category bars,
 harvested regressions and an explicit owner decision.
 
@@ -40,7 +40,7 @@ have that*", so the refusal score is a lower bound.
 - `fixtures/` - a small golden set, bars and two observations documents (at bar, below bar) for the
   scorer's tests and the CI `eval-gate` job. Not owner inputs.
 - `tests/` - scorer and judge unit tests (stdlib unittest, fake client, zero AWS).
-- `general-use-gate.mjs` - small fail-closed validator for the P8b evidence record. It validates
+- `general-use-gate.mjs` - small fail-closed validator for the ADR-0002 Gate 2 evidence record. It validates
   references and retention declarations; it does **not** claim the referenced judge or human work
   happened.
 - `general-use-gate.example.json` - intentionally invalid placeholder template. It must fail until
@@ -60,14 +60,14 @@ RAG_BASE_URL=".../prod/" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval \
 # 4 Evaluate calls per answered case; the question, answer and passages go to AgentCore in eu-west-1)
 python3 eval/score.py --observations run.json --judge agentcore
 
-# P8b only: this test protects the fail-closed evidence-record contract.
+# Gate 2 only: this test protects the fail-closed evidence-record contract.
 pnpm run eval:gate:test
 
-# P8b only: validate a controlled approved record. The checked-in example must fail.
+# Gate 2 only: validate a controlled approved record. The checked-in example must fail.
 pnpm run eval:gate:validate /secure/path/general-use-gate.json
 ```
 
-## P8b promotion record
+## Gate 2 promotion record
 
 Keep raw employee questions out of this repository. A controlled promotion record supplies only
 references and a case-set SHA-256, and `eval:gate:validate` requires all of the following before it
@@ -84,18 +84,10 @@ The validator is intentionally structural: it prevents missing evidence from bei
 green gate, but reviewers must inspect the referenced controlled evidence and actual GitLab CI run.
 The placeholder file stays rejected and is not a gate configuration.
 
-## Historical starter run (2026-06-23, against the deployed KB)
-- Retrieval: **factual 2/2, exact-identifier 3/3, multi-hop 2/2** (100%). The corpus retrieves the
-  right docs across categories.
-- Refusal: **1/2** → **LAUNCH GATE FAILED** (exit 1), correctly. Finding: refusal is
-  **non-deterministic** on borderline queries (the same query refused in one run, answered with a
-  safe inline decline in another). This is a real calibration item (threshold + judge), and the gate
-  catching it is the harness doing its job - *do not* lower the bar to make it pass.
-
 ## Still needed before this can help gate general use
 
 - A source-owner-approved harvested real-query regression set over the trial corpus (not an
-  invented starter set), retained under the explicit P8b policy.
+  invented starter set), retained under the explicit Gate 2 retention policy.
 - Calibrated numeric bars and a human-reviewed judge protocol.
 - Controlled evidence records that satisfy `general-use-gate.mjs` and an actual GitLab CI run that
   invokes the approved regression check. The local validator test alone is not that run.
@@ -121,3 +113,6 @@ eval-gated router scope (ADR-0002). The behaviour is pinned by
 measurement of the exact lane. Two of its three cases take the answer lane, like every other case. Read the overall
 rate, not that category, until the golden set is curated — which is **E1**, an owner task. The
 labels have not been changed here: re-categorising cases silently would move a recorded baseline.
+
+## Note: the first starter run (2026-06-23, historical)
+Against the deployed KB on 2026-06-23: retrieval 7/7 (factual 2/2, exact-identifier 3/3, multi-hop 2/2); refusal 1/2, so the launch gate failed, correctly. Refusal was non-deterministic on borderline queries. The bar was not lowered. This run is not in `docs/decision-log.md`; it predates the current `/query`-only runner (D-83).

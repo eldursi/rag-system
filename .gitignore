@@ -11,10 +11,6 @@ site/
 __pycache__/
 *.pyc
 
-# Bake-off spike outputs (throwaway - not committed)
-spikes/bakeoff/questions.json
-spikes/bakeoff/results.csv
-
 # Agent worktrees: git places these INSIDE the repo, and they are other checkouts,
 # not content. Committing them creates embedded repositories that clones cannot resolve.
 .claude/worktrees/

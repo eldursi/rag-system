@@ -25,7 +25,7 @@ OUT - anything not listed here; new items get their own row first. Review follow
 | OD5 | Cost is very important. | R1-R4 first. |
 | OD6 | Prefer AWS managed services where OD1 allows. | Shapes R2, R13, R14, R16. |
 | OD7 | Stay on Knowledge Base + S3 Vectors because it is cheaper, although the AWS docs now recommend Managed Knowledge Base. | R14 measures query rewriting and Frankfurt reranking instead of switching engine. |
-| OD8 | Nightly batch updates are enough; no webhooks. GitLab is gitlab.com. | R8 is change-only polling. |
+| OD8 | Nightly batch updates are enough (now twice a day, D-137); no webhooks. GitLab is gitlab.com. | R8 is change-only polling. |
 | OD9 | Simplicity: remove anything without a user or without measured value. | R26. |
 
 ## How to execute a row

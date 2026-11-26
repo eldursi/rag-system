@@ -1,6 +1,6 @@
 # AWS architecture diagram
 
-This folder holds 1 slide-ready picture of the rag-system on AWS, in several file formats.
+This folder holds 1 slide-ready picture of the rag-system on AWS, in several file formats, and 1 picture of the sync design.
 It shows the system as of 2026-11-26 (dev deployed; the sync ran only its failure path, because the GitLab token gets HTTP 401; the feedback email is built, not deployed). The file names keep the 2026-11-19 date. The code in `infra/` is the source of truth.
 The other sources are `docs/system/diagrams.md`, `docs/system/services.md`, `docs/system/architecture.md`,
 `docs/system/data-flow-inventory.md` and decisions D-98 to D-106, D-133 and D-167 in `docs/decision-log.md`.
@@ -31,6 +31,8 @@ The picture has 3 lanes:
 | `aws-architecture-2026-11-19.svg` | The light picture as a vector file, cut from the HTML page. Use it where the picture must scale. |
 | `aws-architecture-2026-11-19.png` | The light picture, 2400 x 1780 px, white background. Use it on a light slide. |
 | `aws-architecture-2026-11-19-dark.png` | The dark picture, 2400 x 1780 px. Use it on a dark slide. |
+| `sync-design-69-v5-2026-11-19.svg` | The sync design (design 69 v5) as a vector file. `presentation/slidev/components/SyncV5.vue` uses it. |
+| `sync-design-69-v5-2026-11-19.png` | The same sync design picture as a PNG. |
 
 ## Icons
 

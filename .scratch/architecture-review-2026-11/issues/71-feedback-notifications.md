@@ -18,8 +18,8 @@ Today's facts (read from the repo on 2026-11-19):
   (`infra/ingestion-stack.ts`). It has one email subscription (context `opsAlertEmail`). Only alarms
   publish to it.
 - The route is public in mode `none` (ADR-0019). Anyone with the URL can post any number of
-  verdicts, up to the stage throttle of 20 requests per second (`query-api-construct.ts`,
-  `STAGE_THROTTLE_RATE`). Any notification path must stay quiet under that traffic.
+  verdicts, up to the stage throttle of 3 requests per second, burst 10 (`query-api-construct.ts`,
+  `STAGE_THROTTLE_RATE`, D-141). Any notification path must stay quiet under that traffic.
 - The item holds `traceId`, `verdict` (`up` or `down`), `timestamp`, optional `comment` (up to 2000
   characters of free text) and optional `sourceIp`. The same `traceId` written again replaces the item
   (last write wins), so one answer can produce many stream events.
@@ -43,8 +43,8 @@ Recommended design (option B below):
      loop for 24 hours.
 3. The Lambda counts, caps and publishes:
    - skip a record whose old image was already `down` (a repeated post of the same answer is not new),
-   - take 1 conditional `UpdateItem` on a counter item `pk = notify-cap#<UTC date>` in the same table
-     (`ttl` 2 days). Allow at most `FEEDBACK_NOTIFY_DAILY_MAX` emails per UTC day (default 10),
+   - take 1 conditional `UpdateItem` on a counter item `pk = notify-cap#<UTC date>` in `CostTable`
+     (`ttl` 2 days; a caller chooses `FeedbackTable` keys, D-167). Allow at most `FEEDBACK_NOTIFY_DAILY_MAX` emails per UTC day (default 25, `DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX`, D-167),
    - on the first refusal of the day, send one final line "daily notification limit reached; N more
      thumbs-down are in the table" and then stay silent until the next UTC day,
    - publish 1 message to the ops topic with a message attribute `source = feedback` (so an SMS
@@ -104,11 +104,11 @@ Cost evidence (official pages read on 2026-11-19):
 - Pipes: each 64 KB payload chunk is 1 request; the page's example is $0.40 per million requests
   (aws.amazon.com/eventbridge/pricing). Filtered-out events are not billed.
 - SNS: the free tier includes 1,000 email deliveries per month (aws.amazon.com/sns/pricing). The price
-  per email above that is not on the page text I could read `[VERIFY]`. With a cap of 10 per day the
-  maximum is 310 per month, inside the free tier.
+  per email above that is not on the page text I could read `[VERIFY]`. With a cap of 25 per day the
+  maximum is 775 per month, inside the free tier.
 - Lambda: at most 12 invocations per hour from the batching window, on a small function. Well inside
   the Lambda free tier `[VERIFY in the bill after the first month]`.
-- Expected total: $0.00 per month for email. Hard ceiling with the default cap: 310 emails, still
+- Expected total: $0.00 per month for email. Hard ceiling with the default cap: 775 emails, still
   free-tier.
 
 ## Email first, SMS optional
@@ -158,39 +158,35 @@ per-message price (unverified), bounded by the $1 default spend limit unless rai
 1. Filter: only `verdict = down` reaches the Lambda.
 2. Window: 1 email per 5 minutes at most per batch (up to 12 per hour).
 3. Dedupe: a record whose old image was already `down` is skipped.
-4. Daily cap: at most `FEEDBACK_NOTIFY_DAILY_MAX` (default 10) emails per UTC day, enforced by 1
+4. Daily cap: at most `FEEDBACK_NOTIFY_DAILY_MAX` (default 25) emails per UTC day, enforced by 1
    conditional write. One closing line on the first refusal.
 The cap value is an env var of the new Lambda, set from a CDK context key `feedbackNotifyDailyMax`
 only if the owner asks to tune it; otherwise a constant. No other new context key is added.
 
 ## Done when
-- [ ] Owner confirms the recommendation, the message content and the default cap (questions below).
-- [ ] A failing test first: a pure module test in `src/modules/serving/` shows (a) only `down` records
+- [x] Owner confirms the recommendation, the message content and the default cap (questions below; D-124, 2026-11-26).
+- [x] A failing test first (D-167): a pure module test in `src/modules/serving/` shows (a) only `down` records
       become a notice, (b) a repeated `down` is skipped, (c) the text has the count, the time range, up
       to 5 `traceId` values with their comments in the body, never a comment in the subject, and never
       the `sourceIp` (use a comment `COMMENT-TEXT` and an IP: the comment appears in the body only, the
       IP nowhere), (d) a batch of 100 gives 1 message.
-- [ ] A cap test with a fake counter: the 10th email of the day sends, the 11th does not, the first
+- [x] A cap test with a fake counter: the 25th email of the day sends, the 26th does not, the first
       refusal sends exactly one closing line, the next day starts again.
-- [ ] An adapter test with a stubbed client (as `dynamo-feedback.test.ts`): the counter uses a
+- [x] An adapter test with a stubbed client (as `dynamo-feedback.test.ts`): the counter uses a
       conditional `UpdateItem`; a condition failure is "cap reached", not an exception; an SNS failure
       returns a typed error and does not throw across the boundary (rule 4).
-- [ ] A synth test (`tests/`): `FeedbackTable` has a stream; the event source mapping has the `down`
+- [x] A synth test (`tests/`): `FeedbackTable` has a stream; the event source mapping has the `down`
       filter, batch size 25, window 300 seconds, 2 retries and a failure destination; the Lambda role can
       publish only to the ops topic and write only to `FeedbackTable`; the topic ARN reaches the
       Lambda; `FeedbackNotifyErrorsAlarm` exists. No `Publish` permission is added to the query Lambda.
-- [ ] The fitness test `alarm-names.fitness.test.ts` lists the new alarm and `docs/RUNBOOK.md` has its
+- [x] The fitness test `alarm-names.fitness.test.ts` lists the new alarm and `docs/RUNBOOK.md` has its
       row (see next section). `pnpm run check` passes with counts recorded.
 - [ ] `cdk diff` for `RagRetrievalStack` shows no replacement of `FeedbackTable` (record the output).
-- [ ] The query Lambda's behaviour is unchanged: `feedback-handler.test.ts` and `lambda-handler.test.ts`
+- [x] The query Lambda's behaviour is unchanged: `feedback-handler.test.ts` and `lambda-handler.test.ts`
       pass without edits.
-- [ ] A check that no reader of `FeedbackTable` breaks on the counter item (it has no `verdict`).
-      Today `scripts/smoke.mjs` and the Bruno requests only post; the eval harvest described in ADR-0002
-      is not in this repo, so state in the ticket comment how a future harvest must skip `notify-cap#`
-      keys.
-- [ ] `docs/system/data-flow-inventory.md` updated (the notifier, the email copy, the counter item) and
+- [x] `docs/system/data-flow-inventory.md` updated (the notifier, the email copy, the counter item) and
       `docs/system/architecture.md` alarm table updated; `mkdocs build --strict` passes.
-- [ ] A decision-log entry (next free D- number from the chief of staff) with the alternatives and the
+- [x] A decision-log entry (D-167) (next free D- number from the chief of staff) with the alternatives and the
       evidence above.
 - [ ] Deployer step, proved once in the dev account only by the owner: post one thumbs-down, receive
       one email within about 6 minutes; post 12 in a row, receive at most 1 more. (Subagents make no AWS
@@ -215,8 +211,7 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
    `OpsAlerts` with a `source: feedback` attribute. No new topic.
 3. ~~SMS?~~ Answered 2026-11-19 (D-124): no SMS for now. The SMS add-on is out of this ticket's
    build; a new ticket can add it later.
-4. Is a limit of 10 emails per day right? One thumbs-down may be the only signal you get on a quiet
-   day, but a public endpoint can be flooded.
+4. ~~Is a limit of 10 emails per day right?~~ Answered 2026-11-26: the cap is 25 a day (D-167).
 
 ## Not in scope
 - Notifying on thumbs-up, or on comments only.
@@ -231,7 +226,7 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
 - 2026-11-19: owner answered question 1 (D-124): the email includes the comment. "What the message
   contains" and the first "Done when" test changed to match.
 - 2026-11-19: owner answered questions 2 and 3 (D-124): reuse the alarm inbox (`OpsAlerts`); no SMS
-  for now. Question 4 (the cap of 10 a day) stays open.
+  for now. ~~Question 4 (the cap of 10 a day) stays open.~~ Closed 2026-11-26: cap 25.
 - 2026-11-25 (night, D-155): ticket 74 added an optional `category` to each feedback item (1 of 4 keys:
   `not-factually-correct`, `outdated`, `missing-source`, `other`; thumbs-down only). The email design must
   show it next to the comment.

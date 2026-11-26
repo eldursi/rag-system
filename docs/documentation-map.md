@@ -68,7 +68,7 @@ and the sync design picture ([PNG](diagrams/sync-design-69-v5-2026-11-19.png),
 
 | Document | What it answers | Kind |
 |---|---|---|
-| [Requirements](requirements.md) | What must the system do, in a short list with evidence? | current reference |
+| [Requirements index](requirements.md) | Where did an old requirement ID (FR-1, NFR-1) move? The requirements live in the functional and non-functional lists. | current reference |
 | [Functional requirements](system/functional-requirements.md) | What must the system do, by capability, with status? | current reference |
 | [Non-functional requirements](system/non-functional-requirements.md) | How well must the system behave, with status? | current reference |
 
@@ -166,7 +166,7 @@ The ADRs (architecture decision records):
 | Document | What it answers | Kind |
 |---|---|---|
 | [Live proof 2026-11-18](live-proof-2026-11-18.md) | What did the first dev deploy prove? | dated record |
-| [Live verification 2026-11-18](verification-2026-11-18.md) | What did the live check of deploy 8 show? | dated record |
+| [Live verification 2026-11-18](archive/verification-2026-11-18.md) | What did the live check of deploy 8 show? | dated record |
 | [AWS best practices check 2026-11-18](aws-best-practices-2026-11-18.md) | How did the system score against Well-Architected? | dated record |
 | [Codex readability review 2026-11-26](reviews/codex-readability-review-2026-11-26.md) | Can a new owner follow the repo? An independent Codex pass, checked by Claude. | dated record |
 | [Open suggestions 2026-11-25](research/scalability-review-2026-11-25.md) | Which scale and stack changes did the review suggest? | dated record |
@@ -180,7 +180,7 @@ The ADRs (architecture decision records):
 | [Backstage to API auth with Entra ID](research/backstage-entra-m2m-auth-2026-11-25.md) | How should the Backstage backend prove itself to our API? (2026-11-25, ticket 77) | dated record |
 | [Sync failure isolation and per-user throttling](research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md) | How to isolate a failed batch and limit each user? (2026-11-25) | dated record |
 | [Cost guard concurrency and retries](research/cost-guard-concurrency-and-retries-2026-11-25.md) | Can the cost guard read strongly and retry safely? (2026-11-25) | dated record |
-| [Modern frontend stack](research/frontend-modern-stack-2026-11-25.md) | Backstage UI or shadcn? Superseded by the owner decision (2026-11-25). | dated record |
+| [Modern frontend stack](archive/research/frontend-modern-stack-2026-11-25.md) | Backstage UI or shadcn? Superseded by the owner decision (2026-11-25). | dated record |
 | [AWS blogs sweep](research/aws-blogs-sweep-2026-11-25.md) | Which recent AWS blog posts matter here? (2026-11-25) | dated record |
 | [Why not X? and aws-samples](research/why-not-x-and-aws-samples-2026-11-25.md) | Why not Strands, LangChain, AgentCore Gateway or other products? What can aws-samples teach us? Assumptions audit (2026-11-25) | dated record |
 | [Why not native AWS?](research/why-not-native-aws-2026-11-25.md) | Should AgentCore, AgentCore Gateway or a Managed Knowledge Base replace what we built? Independent review at 25 users (2026-11-25) | dated record |
@@ -201,7 +201,7 @@ The ADRs (architecture decision records):
 | [Guardrail tiers, Rerank IAM, S3 Vectors](research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md) | Which guardrail tier, Rerank grant and index mode apply? (2026-11-18) | dated record |
 | [Confluence labels and cost tag](research/confluence-labels-and-cost-tag-2026-11-18.md) | How do Confluence labels and cost tag activation work? (2026-11-18) | dated record |
 | [GitLab discovery API](research/gitlab-discovery-api-2026-11-18.md) | Which GitLab and Backstage API facts hold? (2026-11-18) | dated record |
-| [Presenting an architecture](research/architecture-presentation-practices-2026-11-18.md) | How to present an architecture to 120 engineers? (2026-11-18) | dated record |
+| [Presenting an architecture](archive/research/architecture-presentation-practices-2026-11-18.md) | How to present an architecture to 120 engineers? (2026-11-18) | dated record |
 | [How AWS explains RAG](research/rag-talks-and-aws-diagram-style-2026-11-18.md) | How does AWS explain RAG and draw diagrams? (2026-11-18) | dated record |
 
 ## Presentation

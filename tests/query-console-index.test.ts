@@ -39,3 +39,66 @@ describe('the dev console shows the index status (L8)', () => {
     expect(PAGE.match(/indexHtml\(body\.index\)/g)?.length).toBe(2); // answer and Refusal
   });
 });
+
+// Dead-code removal (owner, 2026-11-26): the console must not show parts the system no longer has,
+// and a guardrail block must not be explained as a grounding refusal (D-155).
+const CONTRACT = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../contracts/query-response.contract.json', import.meta.url)), 'utf8'),
+) as { guardrailBlockText: string };
+
+function lift(name: string): string {
+  const match = new RegExp(`\\n {2}function ${name}\\([^)]*\\) \\{\\n[\\s\\S]*?\\n {2}\\}\\n`).exec(PAGE);
+  expect(match, `infra/ui/index.html defines function ${name}`).not.toBeNull();
+  return match![0];
+}
+
+function renderRefusal(answer: string): string {
+  const constLine = /\n {2}var GUARDRAIL_BLOCK_TEXT = [^\n]*\n/.exec(PAGE)?.[0] ?? '';
+  const result = { innerHTML: '' };
+  const src = [constLine, lift('escapeHtml'), lift('indexHtml'), lift('diagHtml'), lift('renderAnswer')].join('\n');
+  new Function('result', `${src}\nreturn renderAnswer;`)(result)({
+    answer, refused: true, citations: [], lane: 'answer', latencyMs: 1, traceId: 't',
+  });
+  return result.innerHTML;
+}
+
+describe('the dev console shows no dead parts', () => {
+  it('has no engine badge (engine switch removed, D-127)', () => {
+    expect(PAGE).not.toMatch(/id="engine"|class="engine"|\.engine\s*\{|S3 Vectors engine/);
+  });
+
+  it('has no Jira source label (no Jira source, D-47)', () => {
+    expect(PAGE).not.toMatch(/jira/i);
+  });
+
+  it('has no degraded badge or row (degraded is always false)', () => {
+    expect(PAGE).not.toMatch(/degraded/i);
+  });
+
+  it('has no unused hint id', () => {
+    expect(PAGE).not.toMatch(/id="hint"/);
+  });
+
+  it('has no stale comments', () => {
+    expect(PAGE).not.toMatch(/future addition|slice 6/);
+    expect(PAGE).toMatch(/secret-header/); // the header comment says the console needs mode none (ADR-0020)
+  });
+});
+
+describe('the dev console labels a guardrail block (D-155)', () => {
+  it('uses the contract text', () => {
+    expect(PAGE).toContain(`var GUARDRAIL_BLOCK_TEXT = ${JSON.stringify(CONTRACT.guardrailBlockText)};`);
+  });
+
+  it('does not explain a guardrail block as a grounding refusal', () => {
+    const html = renderRefusal(CONTRACT.guardrailBlockText);
+    expect(html).toContain('Outside what I can answer');
+    expect(html).not.toMatch(/No passage in the corpus grounded/);
+  });
+
+  it('still explains an ordinary refusal as a grounding refusal', () => {
+    const html = renderRefusal('Not enough information.');
+    expect(html).toMatch(/No passage in the corpus grounded/);
+    expect(html).not.toContain('Outside what I can answer');
+  });
+});

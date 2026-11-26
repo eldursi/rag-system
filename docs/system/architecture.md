@@ -19,8 +19,8 @@
 
 ## 1. What the system is
 
-An internal Retrieval-Augmented Generation service over approved GitLab Markdown, Confluence page
-text, designed for AWS in `eu-west-1`. There is no Jira tier ([D-47](../decision-log.md#d-47)). Confluence attachments are not
+An internal Retrieval-Augmented Generation service over approved GitLab Markdown and Confluence pages
+(rendered HTML, [D-126](../decision-log.md#d-126)), designed for AWS in `eu-west-1`. There is no Jira tier ([D-47](../decision-log.md#d-47)). Confluence attachments are not
 exported ([D-71](../decision-log.md#d-71)). A colleague posts a natural-language question to a single `/query` HTTP
 endpoint. The colleague gets back a grounded answer with resolved citations. If the
 corpus cannot support an answer, the colleague gets an honest refusal (`README.md`, `src/modules/answering/answer-policy.ts`). The design intent is to refuse rather than guess.
@@ -503,7 +503,7 @@ Step Functions or a browser. The deliverable asked for this statement.
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
 | **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set (D-90 to D-93, D-95); limits `/query` per user and in total (D-139) | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **Browser (dev only)** | Built-in query console at `GET /` of the REST API itself - served from the API, not CloudFront, so one URL (and, later, one protection switch) covers both. The production template has no `GET /` and no `UiFn` (`tests/query-console.test.ts`) | `infra/constructs/query-api-construct.ts` |
-| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, throttle 3 rps / 10 burst (below the 20 Lambda slots, D-139, D-141). CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
+| **API Gateway (REST)** | `POST /query`, `POST /feedback`, `GET /` (dev only), stage `prod`, REGIONAL endpoint, TLS 1.2 or 1.3 (D-169, built, dev proof open), throttle 3 rps / 10 burst (below the 20 Lambda slots, D-139, D-141). CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **API Gateway resource policy** | None. The API is public and unauthenticated; there is no IP allowlist (ADR-0019, [D-48](../decision-log.md#d-48)). `apiProtection` context has 2 modes (D-63): `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-proxy-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020, D-95) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
 | **Lambda (Node 24)** | `QueryFn` - composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | `UiFn` - stdlib-only static console, 10 s, 128 MB, dev only | `infra/constructs/query-api-construct.ts` |

@@ -15,21 +15,16 @@ import json
 from typing import Any, Mapping
 
 SCOPE_NAME = "opentelemetry.instrumentation.rag_system"
-# What our API returns as a refusal has no text; the judges need one.
-REFUSAL_TEXT = "I cannot answer this from the documentation."
 TOOL_NAME = "search_documentation"
 
 
 def reference_answer(case: Mapping[str, Any]) -> str | None:
-    """The expected answer of a golden-set case, or None when the case states none."""
-    if case.get("shouldRefuse"):
-        return "The documentation does not answer this question, so the assistant should refuse."
+    """The expected answer of a golden-set case, or None when the case states none.
+
+    Only answered cases reach the judges (`scoring.score_run`), so a refusal case needs no reference.
+    """
     fragment = case.get("expectAnswerContains")
     return f"The answer states: {fragment}." if fragment else None
-
-
-def _answer_text(obs: Mapping[str, Any]) -> str:
-    return obs.get("answer") or (REFUSAL_TEXT if obs.get("refused") else "")
 
 
 def _passages(obs: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -45,7 +40,7 @@ def agentcore_spans(case: Mapping[str, Any], obs: Mapping[str, Any], *, session_
     """3 spans in 1 trace: agent turn, search (tool call) and model call."""
     trace_id = _hex_id(f"{session_id}/{case['id']}", 32)
     agent_id, tool_id, chat_id = (_hex_id(f"{trace_id}/{n}", 16) for n in ("agent", "tool", "chat"))
-    question, answer = case["query"], _answer_text(obs)
+    question, answer = case["query"], obs.get("answer") or ""
     passages = "\n\n".join(f"[{i + 1}] {c['snippet']}" for i, c in enumerate(_passages(obs))) or "No passages found."
 
     def span(span_id: str, name: str, start: int, end: int, attributes: dict[str, Any],

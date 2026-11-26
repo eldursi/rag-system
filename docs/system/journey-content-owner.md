@@ -58,7 +58,7 @@ flowchart TD
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
   H{"What happened<br/>to the page?"}
-  H -->|"new"| W1["Write body and sidecar to S3<br/>add its exact identifiers"]
+  H -->|"new"| W1["Write body and sidecar to S3<br/>add its exact identifiers (GitLab only)"]
   H -->|"changed"| SHA{"Bytes differ from<br/>the stored SHA?"}
   SHA -->|"no"| NOW["No write"]
   SHA -->|"yes"| W2["Overwrite body and sidecar"]
@@ -75,7 +75,7 @@ flowchart TD
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
   H{"What happened<br/>to the page?"}
-  H -->|"deleted or renamed away"| TOMB["Tombstone: delete the S3 object<br/>and its exact rows"]
+  H -->|"deleted or renamed away"| TOMB["Tombstone: delete the S3 object<br/>and its exact rows (GitLab only)"]
   H -->|"marked deprecated"| DEP["Sidecar gets deprecated true<br/>retrieval filter drops the page"]
   TOMB --> I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"]
   DEP --> I
@@ -89,7 +89,7 @@ flowchart TD
   H{"What happened<br/>to the page?"}
   H -->|"cannot be read"| Q{"Why?"}
   Q -->|"temporary fault"| INC["Old copy kept, run incomplete<br/>Source Watermark withheld"]
-  Q -->|"over 1 MB, not UTF-8,<br/>or sidecar over cap"| QUAR["Quarantine: old copy kept,<br/>marked deprecated, exact rows deleted"]
+  Q -->|"over 1 MB, not UTF-8,<br/>or sidecar over cap"| QUAR["Quarantine: old copy kept,<br/>marked deprecated,<br/>exact rows deleted (GitLab only)"]
   INC --> I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"]
   QUAR --> I
 

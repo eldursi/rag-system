@@ -1,6 +1,6 @@
 # Confluence Cloud v2 labels and cost allocation tag activation
 
-We read every source below on 2026-11-18. This page is not listed in `mkdocs.yml`.
+We read every source below on 2026-11-18.
 A Confluence label is a tag on a page, for example `deprecated`. A cost allocation tag is an AWS tag that you switch on, so that it shows in cost reports.
 
 Primary source for part 1 is the Confluence Cloud REST v2 OpenAPI spec,

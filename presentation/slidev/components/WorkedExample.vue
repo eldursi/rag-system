@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The worked-example slide: 1 real question followed from start to finish, on the seed corpus.
 // The question and the answer text are the live check of 2026-11-18
-// (docs/verification-2026-11-18.md, check 2.2). The chunk text is quoted from
+// (docs/archive/verification-2026-11-18.md, check 2.2). The chunk text is quoted from
 // sample-corpus/runbooks/incident-response.md and incident-response-legacy.md; the legacy page has
 // deprecated: true in its metadata, so the retrieval filter drops it (D-25, ADR-0010).
 // The order follows LangChain's running question and MongoDB's worked example

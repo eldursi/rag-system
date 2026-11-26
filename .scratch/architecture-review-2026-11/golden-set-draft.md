@@ -1,12 +1,12 @@
 # Golden set draft for ticket 13 (proposal for owner review)
 
 Status: DRAFT. Nothing here is approved. The agent changed no other file.
-Ticket: `issues/13-golden-set-and-bars.md`. Runner: `issues/12-eval-judge-schedule-and-end-to-end.md`.
+Ticket: `issues/13-golden-set-and-bars.md`. Runner: ticket 12 is done and deleted (`eval/score.py`); the judge is the AgentCore built-in judges only (D-155).
 Spec: user stories 26 to 28 and the Evaluation decision.
 
 ## 1. Purpose and what the owner must decide
 
-The golden set is a list of questions with known good results. The runner (ticket 12) sends each question through `/query`. It scores Citation recall and Refusal correctness per category. The LLM judge scores faithfulness and relevance per category. CI fails when a category drops below its bar.
+The golden set is a list of questions with known good results. The runner sends each question through `/query`. It scores Citation recall and Refusal correctness per category. The AgentCore built-in judges score faithfulness and relevance per category (D-155). CI fails when a category drops below its bar.
 
 Terms follow `CONTEXT.md`. A Citation is a source the answer cites. A Refusal is a decline to answer because the evidence is too weak. Grounding is the check that the answer matches its evidence.
 

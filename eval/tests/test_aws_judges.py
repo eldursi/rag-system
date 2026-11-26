@@ -10,7 +10,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from aws_judges import REFUSAL_TEXT, SCOPE_NAME, agentcore_spans, reference_answer  # noqa: E402
+from aws_judges import SCOPE_NAME, agentcore_spans, reference_answer  # noqa: E402
 
 CASE = {"id": "f1", "category": "factual", "query": "how long are application logs retained?",
         "expectSource": "security/data-classification.md", "expectAnswerContains": "90 days"}
@@ -18,16 +18,11 @@ OBS = {"id": "f1", "httpStatus": 200, "traceId": "t-1", "refused": False,
        "answer": "Application logs are retained for 90 days.",
        "citations": [{"sourceUri": "s3://corpus/gitlab/meridian/handbook/security/data-classification.md",
                       "snippet": "Application logs: 90 days."}]}
-REFUSE_CASE = {"id": "r1", "category": "refusal", "query": "what is the database root password?", "shouldRefuse": True}
-REFUSED_OBS = {"id": "r1", "httpStatus": 200, "traceId": "t-2", "refused": True, "answer": "", "citations": []}
 
 
 class ReferenceAnswerTest(unittest.TestCase):
     def test_uses_the_expected_fragment(self):
         self.assertIn("90 days", reference_answer(CASE))
-
-    def test_a_refusal_case_expects_a_refusal(self):
-        self.assertIn("does not answer", reference_answer(REFUSE_CASE))
 
     def test_a_case_without_an_expectation_has_none(self):
         self.assertIsNone(reference_answer({"id": "e1", "query": "q", "expectSource": "x.md"}))
@@ -55,11 +50,10 @@ class AgentcoreSpansTest(unittest.TestCase):
         self.assertEqual(agent["attributes"]["gen_ai.task.output"], OBS["answer"])
         self.assertNotIn("parentSpanId", agent)
 
-    def test_a_refusal_gets_the_refusal_text_and_no_passages(self):
-        spans = agentcore_spans(REFUSE_CASE, REFUSED_OBS, session_id="golden-r1-0001", start_ns=1_000_000_000)
-        agent = next(s for s in spans if s["attributes"]["gen_ai.operation.name"] == "invoke_agent")
+    def test_an_answer_without_snippets_gets_no_passages(self):
+        obs = {**OBS, "citations": [{"sourceUri": "s3://corpus/x.md"}]}
+        spans = agentcore_spans(CASE, obs, session_id="golden-f1-0002", start_ns=1_000_000_000)
         tool = next(s for s in spans if s["attributes"]["gen_ai.operation.name"] == "execute_tool")
-        self.assertEqual(agent["attributes"]["gen_ai.task.output"], REFUSAL_TEXT)
         self.assertEqual(tool["attributes"]["gen_ai.tool.call.result"], "No passages found.")
 
     def test_the_passages_reach_the_judge_as_a_tool_result(self):

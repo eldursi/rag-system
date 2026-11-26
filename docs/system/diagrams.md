@@ -734,7 +734,7 @@ sequenceDiagram
             EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
             opt an older version is stored - D-101
                 EX->>S3: set deprecated true in its stored sidecar
-                EX->>DDB: delete its exact rows
+                EX->>DDB: delete its exact rows (GitLab only)
             end
         else readable
             EX->>S3: put body and sidecar only if SHA changed

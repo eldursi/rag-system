@@ -154,7 +154,7 @@ newcomers find hard? The answer shapes slides 2 to 7 of the talk (`presentation/
    named axes as a teaching device and says the real index has 1024 numbers, not 2.
 5. **1 real question followed end to end** (LangChain's running question, MongoDB's example).
    The deck uses the live question of 2026-11-18, "What is the incident response process and who
-   owns it?" (`docs/verification-2026-11-18.md`, check 2.2), on the seed page
+   owns it?" (`docs/archive/verification-2026-11-18.md`, check 2.2), on the seed page
    `sample-corpus/runbooks/incident-response.md`.
 6. **1 line for the experts on the alternatives**: fine-tuning (Pinecone, IBM Think, MongoDB:
    costly, slow to update, no source to cite) and a long prompt (Pinecone "stuffing the context

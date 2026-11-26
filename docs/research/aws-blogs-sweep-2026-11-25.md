@@ -20,7 +20,7 @@ Row IDs come from [scalability-review-2026-11-25.md](scalability-review-2026-11-
 - Date: 2026-06-17
 - URL: https://aws.amazon.com/blogs/aws/introducing-amazon-bedrock-managed-knowledge-base-for-faster-more-accurate-enterprise-ai-applications/
 - Summary: A fully managed RAG pipeline. Launch connectors are S3, SharePoint, Confluence, Web Crawler, Google Drive and OneDrive. Regions include Europe (Dublin). Pricing has 2 parts: indexed data size and retrievals.
-- What it means for us: adds, to ING-* (ING-9, ING-10). A native Confluence connector could replace our Confluence exporter and its scale problems. It does not cover GitLab. Our exporter has custom rules (D-121 allowlists, D-126 rendered HTML) that the connector may not match `[VERIFY]`. Cost is also unproven against S3 Vectors.
+- What it means for us: adds, to ING-* (ING-9, ING-10). A native Confluence connector could replace our Confluence exporter and its scale problems. It does not cover GitLab. Our exporter has custom rules (D-121 allowlists, D-126 rendered HTML) that the connector may not match `[VERIFY]`. Cost is also unproven against S3 Vectors. Update 2026-11-26: Managed KB is closed (D-149).
 
 ### Amazon S3 Vectors now supports metadata pre-filtering for higher recall on filtered searches
 - Date: 2026-09-30
@@ -164,7 +164,7 @@ Row IDs come from [scalability-review-2026-11-25.md](scalability-review-2026-11-
 
 ## Top 5 takeaways, ranked by impact
 
-1. **Managed Knowledge Base now has a Confluence connector and a Dublin Region (2026-06-17).** It may remove the Confluence exporter and its ING-1, ING-3, ING-10 risks. Run a cost and fidelity test against D-121 and D-126 first. GitLab stays on the custom exporter.
+1. **Managed Knowledge Base now has a Confluence connector and a Dublin Region (2026-06-17).** It may remove the Confluence exporter and its ING-1, ING-3, ING-10 risks. Run a cost and fidelity test against D-121 and D-126 first. GitLab stays on the custom exporter. Update 2026-11-26: Managed KB is closed (D-149).
 2. **API Gateway REST response streaming (2025-11-19).** It allows progress events and removes the 29 s limit with no API type change. It supports KB-10, UI-4 and UI-8. Keep the answer-after-gate rule.
 3. **Bedrock service tiers (2025-11-18).** Priority may ease peak throttling (KB-9). Flex may cut judge and eval cost. Check `eu.` support first.
 4. **Step Functions Distributed Map and Lambda durable functions.** Distributed Map confirms ING-9. Set `MaxConcurrency` low. Durable functions are an alternative for ING-1 and ING-10, not a replacement for D-133.

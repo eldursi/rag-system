@@ -52,6 +52,8 @@ The decision (two stacks, one-way dependency) stands, and the text above stays a
 - **Conditional, ticket 17 (chunking, not built).** The A/B test of chunking (ticket 17) may adopt section objects. If it does, IngestionStack gets a second, experimental Knowledge Base. That KB has its own S3 Vectors index and a sibling prefix `gitlab-sections/`. The list of ownership in this ADR must then name them. If the A/B test does not adopt them, this amendment needs no change.
 - **Update (2026-11-18, doc review).** The legacy `RagStack` is now opt-in: `infra/app.ts` builds it only with `--context legacyStack=true` (D-105). A plain `cdk synth` or `--all` builds the 2 target stacks only. Ticket 25 still deletes it after the cutover. Ticket 17 (chunking) is still not built (`Status: ready-for-agent`), so the conditional bullet above stays as it is.
 - **Update (2026-11-25, D-109, D-133): 3 statements above no longer hold.**
-    - The legacy `RagStack` and the `legacyStack` flag are deleted (D-109). `infra/app.ts` builds the 2 target stacks, `RagIngestionStack` and `RagRetrievalStack`, plus the optional docs and web stacks.
+    - The legacy `RagStack` and the `legacyStack` flag are deleted (D-109). `infra/app.ts` builds the 2 target stacks, `RagIngestionStack` and `RagRetrievalStack`, plus the optional `RagDocsStack` (`infra/app.ts`).
     - `sync-workflow-construct.ts` is gone. 2 state machines replaced the sync machine (D-133): ExportAll (`infra/constructs/export-all-construct.ts`, schedule 03:00 and 12:00 UTC, D-137) and IngestAll (`infra/constructs/ingest-all-construct.ts`). Ingestion jobs still run one at a time against the 1 Knowledge Base.
     - The conditional bullet on chunking (ticket 17) is closed: both data sources use semantic chunking ([ADR-0021](0021-semantic-chunking-on-both-kb-data-sources.md), D-128). No section-object Knowledge Base exists.
+
+**Amendment 2026-11-26:** "nightly" above now means 2 runs a day, at 03:00 and 12:00 UTC (D-137).

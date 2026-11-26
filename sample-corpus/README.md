@@ -5,8 +5,8 @@ title: Meridian Engineering Handbook
 # Meridian Engineering Handbook
 
 A fictional internal knowledge base used as a **sample corpus** for the RAG system: realistic,
-employee-readable docs (the kind GitLab/Confluence would hold) for ingestion tests, the bake-off,
-and seeding a Knowledge Base data source. All content here is invented.
+employee-readable docs (the kind GitLab/Confluence would hold) for ingestion tests, the golden set,
+and seeding a Knowledge Base data source in dev. The bake-off is closed. All content here is invented.
 
 ## How this maps to the system
 - Files use the GitLab-ingestion **front-matter contract**: a leading `---` fence with `title:` and
