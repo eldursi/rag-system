@@ -9,11 +9,11 @@
 // Everything here tests a REFUSAL. A deploy gate is only worth what it declines.
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { main, option, readReview, assertReviewed, costTagVerdict, type ReviewArtifact } from '../scripts/deploy-production.js';
+import { main, option, readReview, assertReviewed, assertTemplatesMatch, templatesSha256, costTagVerdict, type ReviewArtifact } from '../scripts/deploy-production.js';
 import { readDeploymentConfig } from '../infra/deployment-config.js';
 
 const CONFIG = 'deployment/production.json';
@@ -32,6 +32,7 @@ const validArtifact: ReviewArtifact = {
   configSha256: sha256,
   accountId: config.expectedAccountId,
   targetStacks: config.targetStacks,
+  templatesSha256: 'c'.repeat(64),
 };
 
 describe('deploy gate: a production deploy cannot be started outside CI', () => {
@@ -178,5 +179,77 @@ describe('deploy gate: review refuses while the project cost tag is inactive (D-
     const check = review.indexOf('assertCostTag(config)');
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(review.indexOf("runCdk('diff', config)"));
+  });
+});
+
+// M8(c) (D-168): the review artifact binds the synthesized CloudFormation templates, so the deploy job
+// refuses when the code it synthesizes is not the code the reviewer saw. Only the top-level
+// `*.template.json` files of cdk.out are hashed: asset folders are not, because every template names
+// its assets by content hash (the S3 key and image tag in the template), so a changed asset changes
+// its template.
+function templateDir(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'rag-templates-'));
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+  return dir;
+}
+
+describe('deploy gate: templatesSha256 is stable and sensitive', () => {
+  const base = { 'A.template.json': '{"a":1}', 'B.template.json': '{"b":2}' };
+
+  it('returns 64 hex characters, the same on every call', () => {
+    const dir = templateDir(base);
+    expect(templatesSha256(dir)).toMatch(/^[0-9a-f]{64}$/);
+    expect(templatesSha256(dir)).toBe(templatesSha256(dir));
+  });
+
+  it('does not depend on the order the files were written', () => {
+    const reversed = templateDir({ 'B.template.json': base['B.template.json'], 'A.template.json': base['A.template.json'] });
+    expect(templatesSha256(reversed)).toBe(templatesSha256(templateDir(base)));
+  });
+
+  it('changes when a template changes', () => {
+    const changed = templateDir({ ...base, 'B.template.json': '{"b":3}' });
+    expect(templatesSha256(changed)).not.toBe(templatesSha256(templateDir(base)));
+  });
+
+  it('changes when a template is added, removed or renamed', () => {
+    const reference = templatesSha256(templateDir(base));
+    expect(templatesSha256(templateDir({ ...base, 'C.template.json': '{}' }))).not.toBe(reference);
+    expect(templatesSha256(templateDir({ 'A.template.json': base['A.template.json'] }))).not.toBe(reference);
+    expect(templatesSha256(templateDir({ 'A.template.json': base['A.template.json'], 'Z.template.json': base['B.template.json'] }))).not.toBe(reference);
+  });
+
+  it('ignores files that are not templates (manifest, assets, folders)', () => {
+    const dir = templateDir({ ...base, 'manifest.json': '{"x":1}', 'tree.json': '{}' });
+    mkdirSync(join(dir, 'asset.abc123'));
+    writeFileSync(join(dir, 'asset.abc123', 'index.js'), 'x');
+    expect(templatesSha256(dir)).toBe(templatesSha256(templateDir(base)));
+  });
+
+  it('refuses a folder with no template rather than hashing nothing', () => {
+    expect(() => templatesSha256(templateDir({ 'manifest.json': '{}' }))).toThrow(/no CloudFormation template/);
+  });
+});
+
+describe('deploy gate: the deploy refuses when the templates differ from the review', () => {
+  it('accepts the same hash', () => {
+    expect(() => assertTemplatesMatch(validArtifact, validArtifact.templatesSha256)).not.toThrow();
+  });
+
+  it('refuses a different hash with a message that says what to do', () => {
+    expect(() => assertTemplatesMatch(validArtifact, 'd'.repeat(64))).toThrow(/synthesized templates differ from the reviewed templates.*run the review job again/s);
+  });
+
+  it('refuses an artifact that carries no template hash', () => {
+    const { templatesSha256: _dropped, ...old } = validArtifact;
+    expect(() => readReview(tmpFile('r.json', JSON.stringify(old)))).toThrow(/unsupported review artifact shape/);
+  });
+
+  it('is wired: review stores the hash, the production step checks it before the CDK call', () => {
+    const source = readFileSync('scripts/deploy-production.ts', 'utf8');
+    expect(source).toContain('templatesSha256: synthesizedTemplatesSha256(config)');
+    const check = source.indexOf('assertTemplatesMatch(review, synthesizedTemplatesSha256');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(source.indexOf("runCdk('deploy', config)"));
   });
 });

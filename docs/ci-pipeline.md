@@ -26,8 +26,10 @@ jobs need no AWS credentials, and they run at the same time.
 
 The file also holds 2 shared snippets. Jobs reuse them with `!reference`:
 
-- `.pnpm-setup` installs pnpm, the package manager that installs the project's dependencies. It installs the
-  version named in `packageManager` in `package.json`. It uses the standalone installer, not Corepack.
+- `.pnpm-setup` activates pnpm, the package manager that installs the project's dependencies, with Corepack
+  (the tool that ships with Node 24 and downloads the pinned package manager). `packageManager` in
+  `package.json` names the exact version and its sha512 hash. Corepack refuses a download that does not match
+  the hash. No downloaded script runs in a shell (D-168).
 - `.awscli-v2-setup` installs AWS CLI v2 (the AWS command-line tool) from the official zip (D-97). It then
   checks, without network access, that the `bedrock` and `s3vectors` commands exist.
 
@@ -47,7 +49,10 @@ A gate is a rule that must pass before a job can run. These 6 gates protect the 
 5. **Protected environment.** `deployment:production` uses `environment: production`. Protect that environment in GitLab.
 6. **Review artifact.** The review job saves its result in a file called the review artifact.
    `deploy-production.ts` accepts only the revision, configuration hash, account and stacks that
-   `deployment:review` recorded. It also refuses to run outside GitLab CI.
+   `deployment:review` recorded. It also refuses to run outside GitLab CI. The artifact holds a SHA-256
+   hash of the synthesized CloudFormation templates (the `*.template.json` files that `cdk synth` writes).
+   The deploy job synthesizes again and stops with "the synthesized templates differ from the reviewed
+   templates" if the hash differs. Then run the review job again (D-168).
 
 Open item (D-87): `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTECTED == "true"`. For now, gate 4 does this job.
 
@@ -59,7 +64,7 @@ Open item (D-87): `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTE
 | AWS identity | Protected variables or a role the job can assume | The YAML defines no `id_tokens` block and no role variable. The deployer must supply a short-lived identity: protected CI/CD variables, or a role the runner already has. OIDC needs an `id_tokens` block in the YAML, which is a code change: stop and report. The rights it needs are listed in `DEPLOYER.md`, section 2, item 7. |
 | `EVAL_OBSERVATIONS` | Variable (optional) | Path of an observations file from a live run. Unset: `eval-gate` checks only that the gate can fail. |
 | `deployment/production.json` | In the repo | Must hold reviewed, non-placeholder facts. See `deployment/README.md`. |
-| Runner | GitLab project | Docker executor with network access to `docker.io`, `get.pnpm.io`, `awscli.amazonaws.com` and the package registry. |
+| Runner | GitLab project | Docker executor with network access to `docker.io`, `registry.npmjs.org`, `awscli.amazonaws.com` and the package registry. |
 
 The project URL in the `.gitlab-ci.yml` header is a comment. It does not route anywhere, and GitLab ignores it. The deployer does not edit it. A CI run is proven by a pipeline in the real project, not by that comment.
 
@@ -85,7 +90,7 @@ Do not run `deploy:production` locally. Do not set `GITLAB_CI` yourself.
 
 A local check cannot prove these points. Each one needs a real pipeline run.
 
-- The `get.pnpm.io` installer works for the pinned pnpm on `node:24`, and `PNPM_HOME` stays on `PATH` across script lines.
+- `corepack enable` works on `node:24` and `node:24-bookworm`, and Corepack downloads the pinned pnpm and accepts its hash.
 - AWS CLI v2 installs on `node:24-bookworm` and the offline command check passes.
 - `pnpm run check` and `cdk synth` pass on a clean runner, and the `frontend` build order holds.
 - The protected variable, protected environment and manual approval behave as described.

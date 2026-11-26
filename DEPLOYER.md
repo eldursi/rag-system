@@ -155,7 +155,7 @@ Do each check below. Write down every value: section 3 uses them.
 
 7. **The GitLab project and the CI identity.** A human with the Maintainer role sets these in the
    company GitLab project. The pipeline file `.gitlab-ci.yml` cannot set them.
-   - **A runner.** It is a Docker executor that can reach `docker.io`, `get.pnpm.io`,
+   - **A runner.** It is a Docker executor that can reach `docker.io`, `registry.npmjs.org`,
      `awscli.amazonaws.com` and the npm package registry.
    - **Untagged jobs.** No job in `.gitlab-ci.yml` has `tags:`. In **Settings, CI/CD, Runners**, the
      runner must show "Run untagged jobs". If no such runner exists, stop and report: adding `tags:`
@@ -340,7 +340,8 @@ jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
 ## 4. Deploy through GitLab CI
 
 The 2 deploy jobs are manual: a person clicks **Run** in the GitLab pipeline page. The review job
-writes `deployment-review.json`. The deploy job deploys only what it names.
+writes `deployment-review.json`. The deploy job deploys only what it names, including a hash of the
+synthesized templates.
 
 ```mermaid
 flowchart TD
@@ -586,6 +587,7 @@ Report every command and its output.
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, item 7) |
 | `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
+| `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 
 ---
 

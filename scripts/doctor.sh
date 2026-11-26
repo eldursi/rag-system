@@ -21,7 +21,7 @@ else fail "node not found" "nvm install $want_node && nvm use $want_node"; fi
 
 # pnpm: the installed version must equal the "packageManager" pin. Checked from a neutral directory,
 # because inside the repo pnpm switches itself to the pinned version and would always match.
-want_pnpm=$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' package.json)
+want_pnpm=$(sed -n 's/.*"packageManager": *"pnpm@\([^"+]*\)[^"]*".*/\1/p' package.json)
 install_pnpm="curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=$want_pnpm sh -"
 if have pnpm; then
   got_pnpm=$(cd "${TMPDIR:-/tmp}" && pnpm --version 2>/dev/null)

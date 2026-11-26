@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { repoPath } from './support/live-docs.js';
 
 const read = (path: string) => readFileSync(repoPath(path), 'utf8');
-const PNPM_PIN = /^pnpm@12\.\d+\.\d+$/;
+// D-168: the pin carries the sha512 of the pnpm tarball (hex), which Corepack checks on download.
+const PNPM_PIN = /^pnpm@12\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/;
 
 describe('pnpm replaces npm', () => {
   it.each(['package-lock.json', 'frontend/package-lock.json', 'frontend/packages/backstage-plugin-rag/package-lock.json'])(
@@ -27,7 +28,7 @@ describe('pnpm replaces npm', () => {
 
   it.each(['package.json', 'frontend/package.json'])('%s pins an exact pnpm version in packageManager', (file) => {
     const pkg = JSON.parse(read(file)) as { packageManager?: string };
-    expect(pkg.packageManager, `${file} needs "packageManager": "pnpm@<exact version>"`).toMatch(PNPM_PIN);
+    expect(pkg.packageManager, `${file} needs "packageManager": "pnpm@<exact version>+sha512.<hex>" (D-168)`).toMatch(PNPM_PIN);
   });
 
   it('the root and frontend pin the same pnpm version', () => {
@@ -63,6 +64,14 @@ describe('pnpm replaces npm', () => {
     const ci = read('.gitlab-ci.yml');
     expect(ci).toContain('pnpm install --frozen-lockfile');
     expect(ci).toContain('pnpm run check');
+  });
+
+  it('CI activates pnpm with Corepack and never pipes a downloaded installer to a shell (D-168)', () => {
+    const ci = read('.gitlab-ci.yml');
+    const commands = ci.split('\n').filter((line) => !line.trim().startsWith('#'));
+    expect(commands.filter((line) => /(curl|wget)\b.*\|\s*(env\s+\S+\s+)*(ba|z)?sh\b/.test(line)), 'no curl | sh in CI').toEqual([]);
+    expect(commands.join('\n')).toContain('corepack enable');
+    expect(commands.join('\n')).not.toContain('get.pnpm.io');
   });
 
   it('no current file tells anyone to run npm or npx', () => {

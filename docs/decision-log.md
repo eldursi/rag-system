@@ -16,6 +16,16 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-168"></a>
+### D-168 🟢 CI installs pnpm with Corepack and a pinned hash; the review artifact binds the templates *(2026-11-26, owner decisions on review items M8 (a) and (c), ticket 56; supersedes the "no Corepack" part of [D-46](#d-46))*
+- **M8 (a).** `.gitlab-ci.yml` piped the pnpm installer to `sh` in jobs that hold production credentials. `.pnpm-setup` now runs `corepack enable`. `packageManager` in `package.json` and `frontend/package.json` pins `pnpm@12.11.2+sha512.<hex>`; the hex is `npm view pnpm@12.11.2 dist.integrity` (base64) as hex. Corepack refuses a tarball that does not match: a local test with a corrupted hash failed ([Corepack README](https://github.com/nodejs/corepack/blob/main/README.md), read 2026-11-26). No downloaded script runs in a shell. The runner needs `registry.npmjs.org`, no longer `get.pnpm.io`.
+- **Node 25.** Node 25 no longer ships Corepack ([Node.js Corepack docs](https://nodejs.org/docs/latest-v24.x/api/corepack.html), read 2026-11-26). When the CI image moves past Node 24, install Corepack as a pinned package.
+- **Laptops.** `scripts/doctor.sh` strips the `+sha512` suffix before it compares versions; its fix hint stays the standalone installer (owner, 2026-11-26).
+- **M8 (c).** The review artifact holds `templatesSha256`: SHA-256 over the sorted top-level `*.template.json` files in `cdk.out`, each as name plus the file's SHA-256 (`templatesSha256`, `scripts/deploy-production.ts`). Asset folders stay out, because each template names its assets by content hash. The deploy job synthesizes again and refuses on a mismatch with "the synthesized templates differ from the reviewed templates". Fix: run the review job again.
+- **Determinism.** 2 local synths of the same commit gave the same hash for both stacks (2026-11-26). Same check in CI `[VERIFY]` (first real pipeline run).
+- **Tests.** `tests/toolchain-pnpm.test.ts` requires the hash in `packageManager` and forbids `curl | sh` in CI. `tests/deploy-production.test.ts` covers the hash and the refusal.
+- **Not here.** M8 (b) became ticket 78 (branch preview stacks).
+
 <a id="d-170"></a>
 ### D-170 🟢 `contextUsagePercent` stays as it is; review item L1 closed as out of date *(2026-11-26, owner accepted the recommendation; ticket 56 L1)*
 - **Finding.** L1 said `contextUsagePercent` is about 100 % by construction, because only cited passages are counted.

@@ -17,12 +17,14 @@ stages:
   - review
   - deploy
 
-# pnpm is installed once per job with the standalone installer (no Corepack). The version is read
-# from `packageManager` in package.json, so CI and developers use the same one.
+# pnpm comes from Corepack, which ships with Node 24. `packageManager` in package.json names the exact
+# version and its sha512 hash, so Corepack refuses a tarball that does not match (D-168). Nothing
+# downloaded runs in a shell. The version is the same for CI and developers.
 .pnpm-setup:
   script:
-    - curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION="$(node -p "require('./package.json').packageManager.split('@')[1]")" sh -
-    - export PNPM_HOME="$HOME/.local/share/pnpm" && export PATH="$PNPM_HOME:$PATH"
+    - export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+    - corepack enable
+    - pnpm --version
 
 # AWS CLI v2 from the official installer. Debian's `awscli` package is v1 or too old: it lacks the
 # `bedrock` and `s3vectors` commands that scripts/doctor.sh and the model residency check need (D-97).

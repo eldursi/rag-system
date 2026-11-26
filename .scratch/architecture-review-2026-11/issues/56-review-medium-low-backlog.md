@@ -1,6 +1,6 @@
 # 56 — Adversarial review backlog: remaining Medium and Low findings
 
-Status: ready-for-agent
+Status: done (M4 D-165, M8 D-168, L1 D-170, M5 M7 M9 D-157; L6 lives in ticket 55)
 Blocked by: none
 Plan row: adversarial review 2026-11-18
 Spec: ../spec.md
@@ -15,7 +15,7 @@ Every box is ticked, or struck through with the D- entry that declines it.
 - [x] **M4** (covered by the 500-path cap, D-165) A truncated GitLab compare loses changes and deletions `[VERIFY]` (does GitLab set `compare_timeout` on truncation?). `ingestion/gitlab_export/gitlab_client.py:117-144`, `adapter.py:76`, `97-109`. Fix: walk the tree when `len(diffs)` reaches the diff limit; test a truncated list without the flag (`test_change_only_sync.py:367-370` covers only the flag).
 - [x] ~~**M5**~~ (closed as designed, D-157) `index.updatedAt` is fresh while 1 scope is stale. `src/adapters/dynamo/dynamo-freshness-gate.ts:99-121`, `ingestion/common/lease.py:98-108`, D-74. Fix: write `oldestStaleSince` (minimum `lastGoodSync` of stale scopes) into the watermark and use it in `updatedAt` and `stale`; test that joins a stale scope with `updatedAt`.
 - [x] **M7** (covered by D-107 and D-146, D-157) The money backstop cannot see model spend on a system inference profile. `infra/deployment-config.ts:15` accepts `inference-profile/`; `deploy-dev.sh:176-180` only warns. Fix: in `assertDeployableProductionConfig` require `application-inference-profile` for `modelArn` and `answerabilityModelArn`; fail the production review when the `project` tag is not `Active`.
-- [ ] **M8** Production CI gaps. (a) `.gitlab-ci.yml:24` pipes the pnpm installer to `sh` in jobs that hold production credentials: use a pinned image or Corepack with a checksum (failure-modes P9). (b) The deploy jobs gate only on `$DEPLOYMENT_ENABLED`: add `$CI_COMMIT_REF_PROTECTED == "true"` (D-87 open owner decision; `scripts/deploy-production.ts:94`). (c) The review artifact does not bind the synthesized template or the `cdk diff` (`deploy-production.ts:112`).
+- [x] **M8** ((a) and (c) built, D-168; (b) is ticket 78) Production CI gaps. (a) `.gitlab-ci.yml:24` pipes the pnpm installer to `sh` in jobs that hold production credentials: use a pinned image or Corepack with a checksum (failure-modes P9). (b) The deploy jobs gate only on `$DEPLOYMENT_ENABLED`: add `$CI_COMMIT_REF_PROTECTED == "true"` (D-87 open owner decision; `scripts/deploy-production.ts:94`). (c) The review artifact does not bind the synthesized template or the `cdk diff` (`deploy-production.ts:112`).
 - [x] ~~**M9**~~ (declined: all company projects are private; token access is the gate, D-157) Ingestion does not enforce "employee-readable". `visibility` and `archived` are read but unused (D-77). Fix: skip and Tombstone a project whose `visibility` is `private` unless the config allows it; document that the Confluence service account must have an ordinary employee's rights (ADR-0010; S5).
 
 ### Low

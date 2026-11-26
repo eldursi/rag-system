@@ -2,18 +2,19 @@
 // deploy-production.ts: the only production deploy path (docs/manual-cdk-deployment.md).
 // `validate` checks the config shape; `review` checks the live account, the `project` cost tag (D-146)
 // and model residency (D-56),
-// runs `cdk diff` and writes a review artifact; `deploy` runs only in GitLab CI and only for the
-// revision, config hash, account and stacks that artifact names. A laptop deploys dev only.
+// runs `cdk diff` and writes a review artifact that binds the synthesized templates (M8(c), D-168); `deploy` runs only in GitLab CI and only for the
+// revision, config hash, account, stacks and template hash that artifact names. A laptop deploys dev only.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
 import { ACCOUNT_ID, COST_TAG_KEY } from '../infra/config.js';
 import { awsCliInferenceProfileResolver, checkModelResidency, guardrailProfileArn, residencyReport } from '../infra/model-residency.js';
 
 type Command = 'validate' | 'review' | 'deploy';
-export interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; }
+export interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; readonly templatesSha256: string; }
 
 function usage(): never {
   throw new Error('Usage: deploy-production.ts <validate|review|deploy> --config <path> [--review-output <path>|--review-input <path>]');
@@ -58,7 +59,8 @@ export function readReview(path: string): ReviewArtifact {
   if (!value || typeof value !== 'object') throw new Error(`${path} is not a review artifact`);
   const artifact = value as Partial<ReviewArtifact>;
   if (artifact.version !== 1 || typeof artifact.revision !== 'string' || typeof artifact.configSha256 !== 'string' ||
-    typeof artifact.accountId !== 'string' || !Array.isArray(artifact.targetStacks)) throw new Error(`${path} has an unsupported review artifact shape`);
+    typeof artifact.accountId !== 'string' || !Array.isArray(artifact.targetStacks) ||
+    typeof artifact.templatesSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(artifact.templatesSha256)) throw new Error(`${path} has an unsupported review artifact shape`);
   return artifact as ReviewArtifact;
 }
 
@@ -68,6 +70,38 @@ export function assertReviewed(artifact: ReviewArtifact, configSha256: string, c
   if (artifact.accountId !== config.expectedAccountId || artifact.targetStacks.join(',') !== config.targetStacks.join(',')) {
     throw new Error('review artifact target does not match deployment configuration');
   }
+}
+
+// M8(c) (D-168): the review binds the synthesized CloudFormation templates. The hash covers the top-level
+// `*.template.json` files of the CDK output folder, in sorted name order, each as name + SHA-256 of its
+// bytes. It leaves out asset folders, `manifest.json` and `tree.json`: a template names every asset by
+// content hash, so a changed asset changes its template, and the manifest holds paths and versions
+// that do not describe what CloudFormation receives.
+export function templatesSha256(dir: string): string {
+  const names = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.template.json'))
+    .map((entry) => entry.name)
+    .sort();
+  if (names.length === 0) throw new Error(`no CloudFormation template found in ${dir}; the synth step produced nothing to bind`);
+  const hash = createHash('sha256');
+  for (const name of names) hash.update(`${name}\0${createHash('sha256').update(readFileSync(join(dir, name))).digest('hex')}\n`);
+  return hash.digest('hex');
+}
+
+export function assertTemplatesMatch(artifact: ReviewArtifact, actual: string): void {
+  if (artifact.templatesSha256 !== actual) {
+    throw new Error(`the synthesized templates differ from the reviewed templates (reviewed ${artifact.templatesSha256}, now ${actual}); run the review job again and approve the new diff`);
+  }
+}
+
+const CDK_OUT = 'cdk.out';
+
+// Synthesizes the target stacks with the deployment context into a fresh folder, then hashes it.
+// A fresh folder keeps a stale template from an earlier run out of the hash.
+function synthesizedTemplatesSha256(config: DeploymentConfig): string {
+  rmSync(CDK_OUT, { recursive: true, force: true });
+  execFileSync('pnpm', ['exec', 'cdk', 'synth', '--quiet', ...config.targetStacks, ...contextArguments(config), '--output', CDK_OUT], { stdio: 'inherit' });
+  return templatesSha256(CDK_OUT);
 }
 
 // D-146 (ticket 63): the D-145 rule of `deploy-dev.sh --preflight`, check 8. Without an Active
@@ -149,12 +183,14 @@ export function main(args: string[]): void {
     assertCostTag(config);
     assertModelResidency(config);
     runCdk('diff', config);
-    writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks });
+    writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks, templatesSha256: synthesizedTemplatesSha256(config) });
     return;
   }
   const reviewInput = option(args, '--review-input');
   if (!reviewInput) usage();
-  assertReviewed(readReview(resolve(reviewInput)), sha256, config);
+  const review = readReview(resolve(reviewInput));
+  assertReviewed(review, sha256, config);
+  assertTemplatesMatch(review, synthesizedTemplatesSha256(config));
   runCdk('deploy', config);
 }
 
