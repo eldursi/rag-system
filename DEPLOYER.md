@@ -257,7 +257,7 @@ Replace each `<…>` by the rule below the block.
   |---|---|---|
   | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or leave both unset (an empty list and the placeholder URL). A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source |
   | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair | Confluence is not a source |
-  | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 50 or less (the default is 50) |
+  | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84, D-178) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
 - Keep the other values as shown. Leave every other optional key out. Never set `generationPath`,

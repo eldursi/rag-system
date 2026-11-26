@@ -16,12 +16,19 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-178"></a>
+### D-178 🟢 The default monthly budget is 84 USD *(2026-11-26, owner decision: "Fine, 84 USD")*
+- **Problem.** D-177 set the default cap to 40. The default monthly budget stayed 50 USD, under the `DEPLOYER.md` rule for 40 a day (40 x 30 x 0.07 = 84). Real dev spend is about 10 USD a month (D-147 price); the rule is the worst case.
+- **Change.** `DEFAULT_MONTHLY_BUDGET_USD` (`infra/config.ts`) is 84; `CostControlConstruct` uses it when context `monthlyBudgetUsd` is absent. Production is unchanged (263, D-147). The 100 % ACTUAL trip of the kill switch is unchanged (D-84). The daily budget stays 20 USD (40 x 0.07 = 2.8, under 20).
+- **Tests.** `tests/fitness/cost-controls.fitness.test.ts` pins 84 on the synthesized budget and checks the rule for the defaults (both failed at 50 first). The new check writes the rule as `x 7 / 100`: in floating point 40 x 30 x 0.07 is 84.00000000000001, which rounds up to 85. ADR-0007 amended.
+- **Docs.** RUNBOOK, DEPLOYER rule table, services, system map, requirements, journey, deployment README, slide 18 and its note, and the AWS picture (drawio, HTML, SVG, both PNGs re-rendered with headless Chrome) say 84. History (D-84, ADR-0018, research notes) keeps 50.
+
 <a id="d-177"></a>
 ### D-177 🟢 The dev daily cap is 40 everywhere: `DEFAULT_DAILY_CAP` is 40 *(2026-11-26, owner decision: "Just have the dev cap be 40 all around")*
 - **Problem.** The code default was 10, but the live dev account ran 40 because the operator passed `--context dailyCap=40` by hand (D-173). The docs had to explain "10 by default, 40 only by hand" in about 25 places, and a plain redeploy would have dropped dev to 10.
 - **Change.** `DEFAULT_DAILY_CAP` (`infra/config.ts`) is 40. Production is unchanged: `deployment/production.json` must set `dailyCap` (125, D-147). The fitness test `tests/fitness/cost-controls.fitness.test.ts` now pins 40 (it failed at 10 first), with the ADR-0007 amendment of 2026-11-26.
 - **Docs and comments.** Every current doc, slide, the Q&A, script and code comment now says dev 40, the default. The "set by hand" wording is gone. Dated records (live proofs, research notes, this log) keep the old numbers. `src/adapters/fake/fake-cost-guard.ts` keeps its own local default of 10: it is a test double, not a deploy setting.
-- **Open.** The default monthly budget is 50 USD (`cost-control-construct.ts`). The `DEPLOYER.md` sizing rule (`dailyCap` x 30 x 0.07) gives 84 USD for 40 a day. The rule is checked only on `deployment/production.json`; dev spend at 40 a day is about 10 USD a month (D-147 price). Owner to decide whether the dev default budget changes.
+- **Open, closed by D-178.** The default monthly budget was 50 USD, under the `DEPLOYER.md` rule for 40 a day; D-178 sets 84.
 
 <a id="d-176"></a>
 ### D-176 🟢 Stale-files sweep: requirements in 1 home, 6 pages archived, dead console and eval code removed, about 70 stale lines fixed *(2026-11-26, owner decisions after a read-only sweep by 8 agents)*

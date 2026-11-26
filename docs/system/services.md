@@ -228,7 +228,7 @@ the old value until they recycle.
 
 ### 16. AWS Budgets
 `CostControl/MonthlyBudget` (`CfnBudget`) - `budgetType: COST`, `timeUnit: MONTHLY`, default limit
-**50 USD** (context `monthlyBudgetUsd`), notification `ACTUAL > 100 %` → the breaker SNS topic → the
+**84 USD** (context `monthlyBudgetUsd`, `DEFAULT_MONTHLY_BUDGET_USD`, D-178), notification `ACTUAL > 100 %` → the breaker SNS topic → the
 circuit-breaker Lambda → kill-switch item in DynamoDB. ACTUAL above 50 % and 80 % and FORECASTED above
 100 % go to OpsAlerts. `CostControl/DailyBudget` - `timeUnit: DAILY`, default limit **20 USD** (context
 `dailyBudgetUsd`), `ACTUAL > 100 %` → OpsAlerts only: it alerts and never trips the kill-switch (D-84).
@@ -403,7 +403,7 @@ The space allowlist is the bundled file `allowed-spaces.json` (D-121).
 project-agent's live `IngestionStack`**.
 
 **What the cost tag fixes.** A `CfnBudget` with **no `costFilters`** is *account-wide* in AWS
-Budgets. project-agent's spend would then count against this project's monthly 50 USD ceiling (§16).
+Budgets. project-agent's spend would then count against this project's monthly budget ceiling (§16).
 At 100 % the notification drives the circuit-breaker Lambda to write the kill-switch item.
 `DynamoCostGuard` then blocks every cost-incurring path. So **project-agent's bill could take
 rag-system's `/query` offline**. The `user:project$rag-system` tag filter plus the app-wide

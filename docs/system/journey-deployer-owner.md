@@ -141,11 +141,11 @@ flowchart TD
 ```
 
 **The cap, budget and model keys** (step 3b). Source: `infra/deployment-config.ts` (`parseDeploymentConfig`);
-`infra/config.ts` (`DEFAULT_DAILY_CAP`); `cost-control-construct.ts` (the `?? 50` and `?? 20` defaults).
+`infra/config.ts` (`DEFAULT_DAILY_CAP`); `cost-control-construct.ts` (`DEFAULT_MONTHLY_BUDGET_USD` 84 and the `?? 20` default).
 
 | Key | Rule | Default without the key |
 |---|---|---|
 | `dailyCap` | A positive integer | 40 questions a day (D-177) |
-| `monthlyBudgetUsd` | At least `dailyCap` x 30 x 0.07 (`DEPLOYER.md`) | 50 USD a month |
+| `monthlyBudgetUsd` | At least `dailyCap` x 30 x 0.07 (`DEPLOYER.md`) | 84 USD a month (D-178) |
 | `dailyBudgetUsd` | `dailyCap` x 0.07, rounded up, when over 20 (`DEPLOYER.md`) | 20 USD a day, alert only (D-84) |
 | `modelArn` | An `eu.` inference profile; a non-EU model is refused | None: production must set it |

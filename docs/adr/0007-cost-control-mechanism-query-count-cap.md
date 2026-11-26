@@ -81,3 +81,10 @@ This amendment replaces the 2026-06-22 update's "checks the item with a `Conditi
 The owner set the dev cap to 40 everywhere. `DEFAULT_DAILY_CAP` (`infra/config.ts`) is now 40, not 10. Only dev
 deploys use the default: production must set `dailyCap` in `deployment/production.json` (125, D-147), and
 `parseDeploymentConfig` refuses a production config without it. `tests/fitness/cost-controls.fitness.test.ts` pins 40.
+
+## Amendment - the default monthly budget is 84 USD (accepted 2026-11-26, D-178)
+
+The default monthly budget (`DEFAULT_MONTHLY_BUDGET_USD`, `infra/config.ts`) is 84 USD, not 50 USD. It covers a month
+at the default cap of 40 by the `DEPLOYER.md` rule (40 x 30 x 0.07 = 84). The amendment of 2026-11-18 above still
+holds: 100 % ACTUAL of the monthly budget trips the kill switch. `tests/fitness/cost-controls.fitness.test.ts` pins 84
+and checks the rule for the defaults.

@@ -23,6 +23,7 @@ import {
   COST_TAG_FILTER,
   COST_TAG_KEY,
   COST_TAG_VALUE,
+  DEFAULT_MONTHLY_BUDGET_USD,
   KILL_SWITCH_ENGAGED_LOG_EVENT,
 } from '../config.js';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +40,7 @@ export interface CostControlConstructProps {
   // Daily cost alert (USD, context `dailyBudgetUsd`, default 20). Alert-only since D-84: it
   // notifies the ops topic and never trips the kill-switch.
   readonly dailyBudgetUsd?: number;
-  // Monthly cost ceiling (USD, context `monthlyBudgetUsd`, default 50). 100% ACTUAL trips the
+  // Monthly cost ceiling (USD, context `monthlyBudgetUsd`, default 84, D-178). 100% ACTUAL trips the
   // kill-switch (D-84).
   readonly monthlyBudgetUsd?: number;
   // Context `organizationManagementAccount`. AWS allows a cost-allocation-tag anomaly monitor only
@@ -204,7 +205,7 @@ export class CostControlConstruct extends Construct {
       budget: {
         budgetType: 'COST',
         timeUnit: 'MONTHLY',
-        budgetLimit: { amount: props.monthlyBudgetUsd ?? 50, unit: 'USD' },
+        budgetLimit: { amount: props.monthlyBudgetUsd ?? DEFAULT_MONTHLY_BUDGET_USD, unit: 'USD' },
         costFilters,
       },
       notificationsWithSubscribers: [

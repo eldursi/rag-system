@@ -165,7 +165,7 @@ aws dynamodb get-item --table-name "$COST_TABLE" \
 While the switch is engaged, `/query` returns **HTTP 429 `cost/kill-switch`** (verified 2026-07-28).
 The chat shows the title "Service paused" (D-159). Two budgets watch the spending:
 
-- The monthly budget (ACTUAL 100 % of `monthlyBudgetUsd`: default 50 USD, production 263 USD, D-147)
+- The monthly budget (ACTUAL 100 % of `monthlyBudgetUsd`: default 84 USD (D-178), production 263 USD, D-147)
   engages the switch by itself. It does this through the circuit-breaker Lambda.
 - The daily budget (`dailyBudgetUsd`, default 20 USD) and the Cost Anomaly subscription only send an
   alert to OpsAlerts, the shared notification topic for operators ([D-84](decision-log.md#d-84)).

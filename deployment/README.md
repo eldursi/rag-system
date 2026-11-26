@@ -32,7 +32,7 @@ mode. If the target account uses another pattern (for example IAM or a private A
 Cost controls take 4 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
 stack defaults:
 
-- `context.monthlyBudgetUsd` (default 50): the tag-scoped monthly budget. It alerts OpsAlerts at
+- `context.monthlyBudgetUsd` (default 84, D-178): the tag-scoped monthly budget. It alerts OpsAlerts at
   50 % and 80 % actual and 100 % forecast, and trips the kill-switch at 100 % actual.
 - `context.dailyBudgetUsd` (default 20): the tag-scoped daily budget. It only alerts OpsAlerts.
 - `context.organizationManagementAccount` (default `false`): set `true` only when the destination

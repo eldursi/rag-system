@@ -1,6 +1,6 @@
 # System map
 
-As of 2026-11-26: `main` with decisions up to D-177.
+As of 2026-11-26: `main` with decisions up to D-178.
 
 One page to find where things live. The system has 3 paths: query, sync and ops. Each box names its
 code entry point as a file and a symbol. Paths in backticks are repo-relative (the convention of
@@ -181,7 +181,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 | CloudWatch alarms | Defined in 9 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event (D-94). The freshness alarm fires after 22 h of silence (D-137). | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
 | SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. It also carries the thumbs-down emails, with the attribute `source = feedback` (D-167). | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
 | Dashboard | 1 dashboard: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price (D-153). 1 saved Logs Insights query lists the refused questions the corpus cannot answer; the RAG service owner runs it every Monday (D-171, `docs/RUNBOOK.md`). | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
-| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 50 USD) at 100 % actual trips the kill switch (D-84). Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
+| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 84 USD, D-178) at 100 % actual trips the kill switch (D-84). Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
 | Circuit breaker and kill switch | Writes the kill-switch item in the cost table. The cost guard then returns 429 `cost/kill-switch`. The chat shows the title "Service paused" (D-159). | `infra/lambdas/circuit-breaker/index.ts` `handler`, `engageKillSwitch` |
 | Eval schedule (optional) | Runs the eval harness through `/query` on a schedule; only with context `evalSchedule` (D-83). Scoring can use the AgentCore Evaluations built-in judges, opt-in and offline: `eval/score.py --judge agentcore` (D-154, D-155). | `infra/constructs/evaluation-schedule-construct.ts`; `infra/lambdas/eval-runner/index.ts` |
 

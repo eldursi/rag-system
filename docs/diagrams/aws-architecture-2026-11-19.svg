@@ -380,7 +380,7 @@
     </g>
 </svg>
 <text class="nt" x="1750" y="1295.0" text-anchor="middle">AWS Budgets</text>
-<text class="ns" x="1750" y="1317.0" text-anchor="middle">defaults: monthly 50 USD, daily 20 USD;</text>
+<text class="ns" x="1750" y="1317.0" text-anchor="middle">defaults: monthly 84 USD, daily 20 USD;</text>
 <text class="ns" x="1750" y="1338.0" text-anchor="middle">production sets monthlyBudgetUsd 263 (D-147)</text>
 <text class="ns" x="1750" y="1359.0" text-anchor="middle">tag project=rag-system</text>
 <svg class="ic" x="2114.0" y="1199.0" width="72" height="72" viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">

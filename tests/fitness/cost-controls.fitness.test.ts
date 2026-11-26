@@ -13,7 +13,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
-import { BREAKER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
+import { BREAKER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
 import {
   handleBudgetEvent,
   identifyBudgetNotification,
@@ -255,8 +255,15 @@ describe('fitness: cost controls - the day-one daily cap (#14)', () => {
     const config = JSON.parse(readFileSync(new URL('../../deployment/production.json', import.meta.url), 'utf8'));
     const { dailyCap, monthlyBudgetUsd } = config.context;
     expect(Number.isInteger(dailyCap) && dailyCap > 0).toBe(true);
-    // 50 is the construct's default when the key is absent (cost-control-construct.ts, `?? 50`).
-    expect(monthlyBudgetUsd ?? 50).toBeGreaterThanOrEqual(Math.ceil(dailyCap * 30 * 0.07));
+    // DEFAULT_MONTHLY_BUDGET_USD is the construct's default when the key is absent.
+    expect(monthlyBudgetUsd ?? DEFAULT_MONTHLY_BUDGET_USD).toBeGreaterThanOrEqual(Math.ceil(dailyCap * 30 * 0.07));
+  });
+
+  // D-178: the same rule for the defaults a dev deploy uses (cap 40, D-177).
+  it('the default monthly budget covers a month at the default cap (D-178)', () => {
+    expect(DEFAULT_MONTHLY_BUDGET_USD).toBe(84);
+    // Whole-number form of × 0.07: 40 * 30 * 0.07 is 84.00000000000001 in floating point.
+    expect(DEFAULT_MONTHLY_BUDGET_USD).toBeGreaterThanOrEqual(Math.ceil((DEFAULT_DAILY_CAP * 30 * 7) / 100));
   });
 });
 
@@ -293,10 +300,10 @@ const isBreakerTopic = (address: unknown): boolean => JSON.stringify(address) ==
 const isOpsTopic = (address: unknown): boolean => JSON.stringify(address).includes('OpsAlerts');
 
 describe('fitness: cost controls - the monthly budget owns the automatic stop (D-84)', () => {
-  it('a monthly budget scoped to the project cost-allocation tag exists, default 50 USD', () => {
+  it('a monthly budget scoped to the project cost-allocation tag exists, default 84 USD (D-178)', () => {
     const monthly = budget('MONTHLY');
     expect(monthly.Budget.CostFilters?.TagKeyValue).toEqual(['user:project$rag-system']);
-    expect(monthly.Budget.BudgetLimit.Amount).toBe(50);
+    expect(monthly.Budget.BudgetLimit.Amount).toBe(84);
   });
 
   it('carries exactly 4 notifications: ACTUAL 50/80/100 and FORECASTED 100', () => {

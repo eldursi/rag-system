@@ -48,7 +48,7 @@ export interface DeploymentConfig {
     readonly apiProtection?: ApiProtectionMode;
     // D-75: hours after which /query reports the index stale; unset -> 48.
     readonly indexWarnAfterHours?: number;
-    // D-84: optional; unset -> the stack defaults (20 / 50 USD, member account).
+    // D-84: optional; unset -> the stack defaults (20 / 84 USD, D-178, member account).
     readonly dailyBudgetUsd?: number;
     readonly monthlyBudgetUsd?: number;
     readonly organizationManagementAccount?: boolean;

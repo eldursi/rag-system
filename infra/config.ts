@@ -52,6 +52,9 @@ export const ACCOUNT_ID = /^\d{12}$/;
 // D-177: 40 a day, the dev value. Only dev deploys use this default: production must set dailyCap
 // (deployment/production.json, 125, D-147).
 export const DEFAULT_DAILY_CAP = 40;
+// D-178: the monthly budget a deploy gets without context `monthlyBudgetUsd`. It covers a month at
+// DEFAULT_DAILY_CAP by the DEPLOYER.md rule (40 x 30 x 0.07 = 84). 100 % ACTUAL trips the kill switch (D-84).
+export const DEFAULT_MONTHLY_BUDGET_USD = 84;
 
 // Term the circuit-breaker Lambda logs when it ENGAGES the kill-switch, and the term the
 // CloudWatch metric filter in CostControlConstruct greps its log group for. Shared here so both

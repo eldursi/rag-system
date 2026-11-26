@@ -578,7 +578,7 @@ clicks: 4
 <p class="small pair-head">dev / production</p>
 <div class="opts tight four pair">
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Daily cap</b><span>Counts questions; then HTTP 429 until midnight UTC</span><em>40 / 125</em></div>
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Monthly budget</b><span>Turns answering off; its data lags 8 to 12 h</span><em>$50 / $263</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Monthly budget</b><span>Turns answering off; its data lags 8 to 12 h</span><em>$84 / $263</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Alerts</b><span>Daily budget, cost anomaly; email only</span><em>$20 · $10</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Cost tag</b><span>Active in dev since 25 Nov. The budget stop can fire.</span><em>Active</em></div>
 </div>
@@ -599,7 +599,7 @@ Click 4, the cost tag: the budgets count only spend with our project tag. It bec
 
 Sources:
 Title and the dev and production values: owner decision B2 (2026-11-26; slides content review, change 3).
-Dev: DAILY_CAP 40, the code default since D-177 (read from the query Lambda environment, 2026-11-25; owner decision to show 40); monthly budget 50 USD and daily budget 20 USD, the defaults (infra/constructs/cost-control-construct.ts:39-44). The code default cap is 10 (DEFAULT_DAILY_CAP, infra/config.ts; D-173).
+Dev: DAILY_CAP 40, the code default since D-177 (read from the query Lambda environment, 2026-11-25; owner decision to show 40); monthly budget 84 USD (D-178) and daily budget 20 USD, the defaults (infra/config.ts DEFAULT_MONTHLY_BUDGET_USD; infra/constructs/cost-control-construct.ts).
 Production: deployment/production.json, dailyCap 125 and monthlyBudgetUsd 263 (D-147: about 25 daily users x 5; 125 x 30 x 0.07, rounded up). dailyBudgetUsd is not set, so it stays 20 USD. Expected spend: about 0.011 USD a question, about 31 USD a month at 125 questions on 22 working days, 43 USD at the cap every day (D-147; docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"). The budget rule (0.07 USD a question) is about 6 times the expected cost, so the kill switch is a backstop (D-147).
 Why a count cap: AWS says Budgets data is "updated up to three times a day ... typically 8-12 hours after the previous update" (ADR-0007, "Why"; budgets-managing-costs.html). The count cap is the hard limit in real time; the monthly budget is the backstop (ADR-0007).
 Dev cost: docs/system/alternatives-and-cost.md, "The cost model", pricing of 2026-11-18: Haiku 4.5 list price 1 USD in and 5 USD out per million tokens; 6,000 input and 500 output tokens per question. At the cap of 40 a day: 40 x 30 x 0.0085 USD = about 10.2 USD a month (2.55 USD at the default of 10). The EU price is confirmed: the AWS Price List API gives the eu. profile in eu-west-1 at 1.10 USD in and 5.50 USD out per million tokens, 10 % above list (docs/research/cost-per-request-2026-11-25.md, "Measured cost of 1 question"). That gives about 11 USD a month at the cap of 40, so "about 10" holds. A measured question on the sample corpus cost about 0.007 USD, grounding and judge included (same file).
