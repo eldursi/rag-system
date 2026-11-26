@@ -159,7 +159,7 @@ The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-expl
 clicks: 8
 ---
 
-# Who owns incident response? 1 real question
+# An example question, from start to finish
 
 <WorkedExample :step="$clicks" />
 
@@ -169,7 +169,7 @@ clicks: 8
 <!--
 [min 7.5] 8 clicks.
 Say:
-This is 1 real question. We recorded it on 18 November, before the redeploy.
+Here is an example. We asked this question on 18 November, before the redeploy.
 I ask it live later, in the demo.
 Click 1: the question, as an employee typed it.
 "What is the incident response process and who owns it?"

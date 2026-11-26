@@ -140,7 +140,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 3 | The model has never read our docs (3 assistants) | min 2.75 |
 | 4 | 2 phases: index ahead of time, answer in seconds | min 4 |
 | 5 | Embeddings put similar passages close together | min 5.25 |
-| 6 | Who owns incident response? 1 real question (8 clicks) | min 7.5 |
+| 6 | An example question, from start to finish (8 clicks) | min 7.5 |
 | 7 | Every answer links to its pages | min 8 |
 | 8 | 2 paths, no servers | min 9.25 |
 | 9 | No paid call until the cap says yes | min 10.25 |
