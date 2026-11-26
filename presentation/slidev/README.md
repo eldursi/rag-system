@@ -25,7 +25,7 @@ pnpm run dev
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
 projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
-`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 6 backup slides follow
+`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 7 backup slides follow
 it, after a divider; show them only when someone asks. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
@@ -95,7 +95,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   ArchDiagram style: 4 clicks walk the thumbs-down from `POST /feedback` to `FeedbackTable`, the stream to
   `FeedbackNotifyFn`, the daily cap in `CostTable`, and 1 email to `OpsAlerts`. Step 0 shows it whole. The same
   viewBox and sizes as ArchDiagram (1600 at 900 px). The failure path (queue and alarm) is red and dashed.
-- `components/MiniFlow.vue` draws the small left-to-right flows (slide 12 and backup slide 27). At 900 px it takes at
+- `components/MiniFlow.vue` draws the small left-to-right flows (slide 11 and backup slide 27). At 900 px it takes at
   most 4 boxes; with 5 the labels fall under 24 pt. `colour` sets
   the path colour (green sync, blue question) and `labels` the circle labels.
 - The opening and the RAG introduction have 5 components in the same style (white background, thin grey boxes,
@@ -135,10 +135,11 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 8 | 2 paths, no servers | min 9.25 |
 | 9 | No paid call until the cap says yes | min 10.25 |
 | 10 | Now it costs money: 1 Bedrock call answers, 2 checks follow | min 11.75 |
-| 11-12 | Bedrock Guardrails offers 6 policies; we use 3. Our 2 guardrails | min 13.5 |
+| 11 | No supporting passage, no answer (the 6 policy types, our 2 guardrails; 4 clicks) | min 12.75 |
+| 12 | Every employee may read every page we index | min 13.5 |
 | 13 | Copy only what changed | min 14.25 |
 | 14 | Index, then record the watermark | min 15.5 |
-| 15-17 | Our own Knowledge Base, our own exporters. We gave up keyword search. At most about 10 USD a month today | min 19.25 |
+| 15-17 | Our own Knowledge Base, our own exporters. We gave up keyword search. A count cap acts at once; budgets come hours late | min 19.25 |
 | 18 | Ruled out, and why | min 20 |
 | 19 | Live: 3 questions to dev | min 21.5 |
 | 20 | The same 3 questions, as screenshots (only if the demo fails) | min 21.5 |
@@ -149,6 +150,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 25 | Backup (divider) | backup |
 | 26-30 | Why not fine-tune? Read-only tokens, listed sources only. Sonnet 4.5 was Legacy, so Haiku 4.5. ExportAll copies the pages in batches. IngestAll indexes 1 source at a time | backup |
 | 31 | A thumbs-down lands in the alarm inbox (4 clicks; built, not deployed) | backup |
+| 32 | 1 search, 1 answer: why there is no agent loop | backup |
 
 ## The live demo and its screenshots
 
@@ -179,7 +181,7 @@ From `docs/research/architecture-presentation-practices-2026-11-18.md` and the o
   option (b) where a number in (a) did not hold. A mix of short labels and claims, 1 line each; no
   repeated "What X is" or "Consideration N:" frames. Style rules for new on-screen text:
   `docs/research/slide-phrasing-2026-11-25.md`. A term gets 1 on-screen line where it first appears
-  (`<p class="def">`): RAG (slide 3), vector (slide 4), Amazon Bedrock and grounding (slide 6), Knowledge Base and guardrail (slide 8), golden set (slide 12), watermark (slide 14), AgentCore (slide 21), MCP (slide 23).
+  (`<p class="def">`): RAG (slide 3), vector (slide 4), Amazon Bedrock and grounding (slide 6), Knowledge Base and guardrail (slide 8), golden set (slide 11), watermark (slide 14), AgentCore (slide 21), MCP (slide 23).
   No glossary slide.
 - 1 architecture diagram for the whole talk. Each click outlines the next step in the order the
   request or the page travels and shows its caption under the diagram. The note uses the same

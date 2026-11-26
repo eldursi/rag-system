@@ -9,19 +9,22 @@ Read the page before the talk; quote its numbers, not these.
 
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1 and the vectors sit in an S3 Vectors bucket there. Model calls use
-   the `eu.` inference profile. The deploy refuses any destination outside the 8 European Regions
-   in `infra/model-residency.ts`: eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2,
-   eu-north-1, eu-south-1 and eu-south-2. London and Zurich are in Europe but not in the EU.
-   The owner decides separately whether to tighten the list. Prompts are not logged by Bedrock.
-   Backing: `docs/system/data-flow-inventory.md`, D-45, D-56.
+   the `eu.` inference profile. A live check on 2026-11-26 shows that the `eu.` profiles route only
+   to 6 EU Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1. The
+   query role may call models only in those 6 (D-164). The deploy check in `infra/model-residency.ts`
+   allows 8 European Regions; London and Zurich are on that list, but no `eu.` profile routes there.
+   Why EU only: the owner's rule, our data stays in the EU (D-45). Prompts are not logged by Bedrock.
+   Backing: `docs/system/data-flow-inventory.md`, D-45, D-56, D-164.
 
 2. **Why is there no per-user authorisation?**
    The corpus rule replaces it: only sources a source owner has attested as readable by every
    employee are indexed (ADR-0010). The API is reached through Backstage's backend plugin, and the
-   shared-secret mode (`secret-header`, ADR-0020) is built and intended for the company account.
-   The repository default is mode `none`, so it is not enabled until the deploy sets it. Restricted
-   content is a new architecture, not a setting.
-   Backing: ADR-0010, ADR-0019, ADR-0020, `docs/owner-checklist.md` row 2.1.
+   shared-secret mode (`secret-header`, ADR-0020) is built. The repository default is mode `none`,
+   and `deployment/production.json` sets no `apiProtection`, so production stays in mode `none` until
+   the owner decides (DEPLOYER.md, owner question 1). In mode `none` anyone who learns the URL can read
+   the corpus (ADR-0019). Every answer writes an audit record first (question text and IP, 1 month);
+   no audit record, no answer. Restricted content is a new architecture, not a setting.
+   Backing: deck slide 12; ADR-0010, ADR-0019, ADR-0020, `docs/system/data-flow-inventory.md`, `docs/owner-checklist.md` row 2.1.
 
 3. **How do you stop hallucinations?**
    Every answer passes one grounding check: a Bedrock guardrail checks the answer against the
@@ -31,12 +34,14 @@ Read the page before the talk; quote its numbers, not these.
    Backing: `docs/system/architecture.md` (AnswerPolicy), D-49, D-99, D-108.
 
 4. **What does a question cost, and what limits the spending?**
-   About 1 cent of model tokens per question on Haiku 4.5 at list price, which is roughly 77 USD a
-   month at 9,000 questions. A DynamoDB counter stops the day at the daily cap (429), a monthly
+   About 1 cent per question on Haiku 4.5 (about 0.011 USD, D-147). Dev caps at 40 a day, about
+   10 USD a month. Production caps at 125 a day with a 263 USD monthly budget: about 31 USD a month
+   expected, 43 USD at the cap every day (D-147). We count questions because AWS Budgets data comes
+   8 to 12 hours late (ADR-0007). A DynamoDB counter stops the day at the daily cap (429), a monthly
    budget trips a breaker that turns answering off, and Cost Anomaly Detection emails on a spike.
    The Backstage backend also limits each user to 1 question in flight and 10 a minute, and the
    whole service to 18 in flight (D-139). The cap check is 1 strongly consistent read plus 1 conditional write (D-138).
-   Backing: `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
+   Backing: deck slide 17; `deployment/production.json`; D-147; ADR-0007; `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
 
 5. **What happens when GitLab or Confluence is down?**
    The sync runs twice a day; a failed source releases its lock, keeps the last good watermark, and
@@ -95,7 +100,7 @@ Read the page before the talk; quote its numbers, not these.
     Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slides 21 and 22 ("Proven live in dev", "8 gaps, and what unblocks each").
 
 11. **What comes next?**
-    Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), turn on the secret-header mode in the company deploy (built, D-95 and ADR-0020; per-user
+    Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), an owner decision on the secret-header mode for production (built, D-95 and ADR-0020; per-user
     access would need a new design), the first real sync of company GitLab and Confluence, and the
     first month of real cost under the active cost tag (dev since 2026-11-25; the company account is still to do). Later: images and architecture diagrams (a research
     spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
@@ -125,15 +130,17 @@ Read the page before the talk; quote its numbers, not these.
     passes `AnswerPolicy.finalise` or becomes a refusal. AWS describes an agent as a model with tools
     "orchestrated in a loop", where the model selects the tool (Generative AI Lens, "Agentic AI",
     read 2026-11-25). In our system the code fixes the order of steps, retrieval always runs, and the
-    model chooses nothing. The API's `lane` value was `agentic`, a leftover name from before D-53; D-155 renamed it to `answer`. That is the owner's choice of cost and
-    control over the highest accuracy (ADR-0017), not a technical limit. Agentic RAG, where the model
+    model chooses nothing. The API's `lane` value was `agentic`, a leftover name from before D-53; D-155 renamed it to `answer`. It is an owner decision, not a technical limit.
+    Since D-148 the reasons are: Bedrock's agentic retrieval needs a Managed Knowledge Base, and we keep
+    our own store; its guardrails cannot mask personal data; a loop costs 1.2 to 2.7 times as much per
+    question, and the cost varies; and no evidence shows a need. Cost alone is no longer the reason. Agentic RAG, where the model
     plans sub-queries and searches several times, reopens only with evidence that multi-part
     questions fail, and then through a new ADR (D-142). Bedrock's own agentic retrieval does not fit
     today: it needs a Managed Knowledge Base, its guardrails can block but not mask personal data,
     and the Region of its planner model is not stated. We retrieve 12 chunks per question; in AWS's
     own example, 10 chunks already covered all 6 parts of a comparison question.
     Backing: D-142; ADR-0017 risk 3; https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/agentic-ai.html; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
-    Knowledge Bases" (read 2026-11-25); deck slide 23; Amazon Bedrock Agents user guide, "Augment response generation for your
+    Knowledge Bases" (read 2026-11-25); D-148; deck slide 23 and backup slide 32; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
 
@@ -154,9 +161,10 @@ Read the page before the talk; quote its numbers, not these.
     address, password, 2 AWS key types, card number and UK national insurance number. It does not
     mask email, phone or username: people ask the docs who to contact (D-125). It does not mask
     names: team names are also first names (D-118). Guardrail 2 scores whether the passages support the answer; below 0.7 it blocks. A
-    blocked question or answer reaches the user as "I couldn't find a grounded answer in the docs."
-    with no citations.
-    Backing: deck slides 11 and 12; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
+    question blocked by guardrail 1 reaches the user as "I can't help with this request." (titled
+    "Outside what I can answer"). A grounding stop gives "I couldn't find a grounded answer in the docs."
+    Both come with no citations. 0.7 is a first value; the golden set will calibrate it (ADR-0008).
+    Backing: deck slide 11; `src/modules/answering/answer-policy.ts` (`GUARDRAIL_BLOCK_TEXT`, `REFUSAL_TEXT`, D-155); ADR-0008; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
     D-118, D-125 (`docs/decision-log.md`). The deck shows the D-125 settings as the live settings
     (owner decision, 2026-11-19).
 

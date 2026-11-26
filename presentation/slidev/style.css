@@ -221,3 +221,27 @@ table.tried td:last-child { color: var(--deck-amber); font-weight: 700; white-sp
 .shot-big img { display: block; margin: 0 auto; border: 1px solid var(--deck-line); border-radius: 8px; }
 
 .demo p .tag { white-space: nowrap; }
+
+/* Guardrail slide: the 6 policy types as 1 row above the flow (used outlined, unused dashed amber) */
+.policies.row { grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin: 0.2rem 0 0.6rem; }
+.policies.row .pol { padding: 0.3rem 0.5rem; gap: 0; text-align: center; align-content: center; }
+.policies.row .pol b { font-size: 17px; line-height: 1.2; }
+.policies.row .pol em { font-size: 17px; }
+.def.first-value { margin-top: 0.5rem; }
+.def.first-value b { color: var(--deck-amber); }
+
+/* Access slide: 3 cards, the open risk in amber, then the audit line */
+.areas.access { margin-top: 2rem; }
+.areas.access .area p { font-size: 20px; }
+.area.risk { border: 2px solid var(--deck-amber); }
+.area.risk h3 { color: var(--deck-amber); }
+.audit { display: flex; align-items: center; gap: 1rem; margin-top: 1.6rem; border: 2px solid var(--deck-accent); border-radius: 10px; padding: 0.7rem 1.2rem; }
+.audit img { width: 48px; height: 48px; flex: none; }
+.audit p { margin: 0; font-size: 21px; }
+.audit b { color: var(--deck-accent); }
+
+/* Cost slide: each row shows 2 values, dev / production */
+.small.pair-head { text-align: right; margin: 0.9rem 1rem 0 0; font-weight: 700; }
+.opts.tight.pair { margin-top: 0.3rem; }
+.opts.pair .opt { grid-template-columns: 12rem 1fr 9.5rem; }
+.opts.pair .opt em { font-size: 21px; white-space: nowrap; }

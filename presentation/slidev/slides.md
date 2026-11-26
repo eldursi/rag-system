@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in the EU (the stacks in eu-west-1).
   A 28-minute talk for engineers who may not know RAG yet: about 25 minutes of slides and a live demo, then questions on the summary slide.
-  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 6 backup slides follow the summary, after a divider.
+  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 7 backup slides follow the summary, after a divider.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -277,8 +277,8 @@ The same diagram. The outlined part is what I talk about.
 Click 1: an employee asks in Backstage. The Backstage backend sends the question to our API.
 It sends only a hash of the user, not the name. Bad input gets an error before any paid work.
 Click 2: 1 Lambda function handles every question.
-Click 3: before any paid call, the Lambda reads 2 things in DynamoDB.
-Is answering paused while the index is updated? Then the answer is 503. Is the kill switch on? Then it is 429, titled "Service paused".
+Click 3: before any paid call, the Lambda checks 3 things in DynamoDB.
+Did an operator pause answering, to withdraw a page at once? Then the answer is 503. Is the kill switch on? Then it is 429, titled "Service paused".
 Is the daily cap reached? Then the answer is 429 until midnight UTC.
 
 Sources:
@@ -286,7 +286,7 @@ If asked: It sends only a hash of the user, not the name.
 If asked: The counter is 1 conditional update, so 2 questions at the cap cannot both pass.
 If asked: The backend also limits each user: 1 question at a time and 10 a minute. API Gateway adds a limit of 3 requests a second.
 POST /query with the question, an idempotency key, a SHA-256 user hash (D-93) and, on a follow-up, the session id (D-120). Bad JSON, empty text or more than 4000 characters: 400 (FR-22).
-1 Lambda (D-53). Pause: DynamoFreshnessGate reads the pause item with a consistent BatchGet before the cost guard (src/adapters/dynamo/dynamo-freshness-gate.ts:57-60); paused gives 503 freshness/paused. Cap (D-138): 1 strongly consistent GetItem on the kill-switch item (dynamo-cost-guard.ts:5-8; engaged gives 429 cost/kill-switch), then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
+1 Lambda (D-53). 3 checks in 2 tables (the caption in components/ArchDiagram.vue says "checks 3 things first"). Pause: the operator's urgent-withdrawal pause, set only by an operator, never by the sync (D-75; docs/RUNBOOK.md, "Urgent withdrawal pause"). DynamoFreshnessGate reads the pause item with a consistent BatchGet before the cost guard (src/adapters/dynamo/dynamo-freshness-gate.ts:57-60); paused gives 503 freshness/paused. Cap (D-138): 1 strongly consistent GetItem on the kill-switch item (dynamo-cost-guard.ts:5-8; engaged gives 429 cost/kill-switch), then 1 conditional UpdateItem on the day counter; no transaction; retry on throttling only. If DynamoDB is down: no answer and no spend (NFR-7).
 Limits (D-139, D-141; the stage throttle and the cost guard are live-checked in dev on 2026-11-25; the Backstage limits need a Backstage host): Backstage backend per user 1 in flight, 10 a minute, burst 5; 18 in flight in total; over a limit 429 with Retry-After 5; a closed tab aborts the call, but its Lambda keeps running, so it keeps its place in the total of 18. Stage throttle 3 requests a second, burst 10 (D-141). Live check: a burst of 40 parallel requests still gets past the stage burst, and the Lambda throttles (500); the Backstage backend retries that 500 once. The limits are in memory per backend process, so with R replicas they are R times higher [VERIFY the replica count].
 -->
 
@@ -311,7 +311,7 @@ It scores how well the passages support the answer. Below 0.7, the user gets the
 Then a judge, 1 more small model call, asks whether the draft really answers the question.
 Click 4, step 7: the answer goes back with its citations and the age of the index.
 We write 1 audit record first. If that write fails, the user gets an error, not the answer.
-The next 2 slides open up the guardrails.
+The next slide opens up the guardrails.
 
 Sources:
 If asked: On a follow-up, Bedrock first reads the earlier turns.
@@ -321,40 +321,19 @@ Live on 2026-11-18: a grounded question got 1 citation; "What is the capital of 
 -->
 
 ---
-
-# Bedrock Guardrails offers 6 policies; we use 3
-
-<div class="policies">
-  <div class="pol on"><b>Content filters</b><span>hate, violence, prompt attack</span><em>question</em></div>
-  <div class="pol"><b>Denied topics</b><span>subjects to refuse</span><em>not used</em></div>
-  <div class="pol"><b>Word filters</b><span>blocked words</span><em>not used</em></div>
-  <div class="pol on"><b>Sensitive information</b><span>block or mask personal data</span><em>answer</em></div>
-  <div class="pol on"><b>Contextual grounding</b><span>answer supported by sources?</span><em>answer</em></div>
-  <div class="pol"><b>Automated Reasoning</b><span>logic rules</span><em>not used</em></div>
-</div>
-
-<p class="refusal">Guardrail 1 covers the question and the answer. Guardrail 2 covers grounding.</p>
-
-<!--
-[min 12.25]
-Say:
-Bedrock Guardrails is a managed set of safety checks that you configure.
-It checks the question first. If a check stops the question, the model is never called, so there is no model charge.
-Then it checks the answer, and can block it or mask parts of it.
-There are 6 policy types. We use the 3 outlined ones, in 2 guardrails.
-
-Sources:
-AWS: it helps "detect and filter undesirable content and protect sensitive information that might be present in user inputs or model responses" (Bedrock User Guide, guardrails.html and guardrails-how.html, checked 2026-11-18).
-Types: content filters (harmful categories and prompt attacks), denied topics, word filters, sensitive information (PII, block or replace with a tag such as {PASSWORD}), contextual grounding, Automated Reasoning checks (report only).
--->
-
----
 clicks: 4
 ---
 
-# Our 2 guardrails
+# No supporting passage, no answer
 
-<div class="gap-top" />
+<div class="policies row">
+  <div class="pol on"><b>Content filters</b></div>
+  <div class="pol on"><b>Sensitive info</b></div>
+  <div class="pol on"><b>Grounding</b></div>
+  <div class="pol"><b>Denied topics</b><em>not used</em></div>
+  <div class="pol"><b>Word filters</b><em>not used</em></div>
+  <div class="pol"><b>Automated Reasoning</b><em>not used</em></div>
+</div>
 
 <MiniFlow :width="900" colour="#0972D3" :numbered="false" :focus="[[], [0], [2], [3], []][$clicks]" :items="[
   { name: 'Guardrail 1', icon: 'guardrails', lines: ['on the question', 'blocks attacks'] },
@@ -367,30 +346,62 @@ clicks: 4
 
 <p class="small center">Names, email, phone and username are not masked. 5 content filters, 3 of them at MEDIUM.</p>
 
-<p class="def tight">A golden set is a list of test questions with approved answers.</p>
+<p class="def tight first-value"><b>0.7 is a first value.</b> A golden set, test questions with approved answers, will set it.</p>
 
 <!--
-[min 13.5] 4 clicks.
+[min 12.75] 4 clicks.
 Say:
-This is the question path again, with the 2 guardrails in place.
-Click 1: guardrail 1 checks the question. It runs 5 content filters and a prompt-attack filter.
-Click 2: the same guardrail checks the answer. It masks 6 types of data, such as passwords and AWS keys.
+Bedrock Guardrails has 6 policy types. We use the 3 outlined at the top, in 2 guardrails.
+Click 1: guardrail 1 checks the question with 5 content filters and a prompt-attack filter. A blocked question costs no model call.
+Click 2: the same guardrail masks 6 types of data in the answer, such as passwords and AWS keys.
 It does not mask names, email, phone or username. People ask the docs who to contact.
 Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets the refusal.
 Click 4: the user sees 1 of 2 texts, and no citations.
-A grounding stop gives "I couldn't find a grounded answer in the docs."
-A block by guardrail 1 gives "I can't help with this request." The chat window titles it "Outside what I can answer".
-Open point: we have not calibrated 0.7 yet. That needs the golden set: test questions with approved answers.
+0.7 is a first value, not yet calibrated. A golden set will set it: test questions with approved answers.
 If asked: the score varies from run to run for the same question. A rollback question scored 0.58, under 0.7, right after it passed (live, 2026-11-26). So we measure with the golden set before we change the threshold.
 
 Sources:
+Title and the merge of the old slides 11 and 12: .claude/reports/slides-content-review-2026-11-26.md, changes 1 and 4 (owner, 2026-11-26). 0.7 is provisional and uncalibrated: ADR-0008 ("We treat the exact threshold as provisional"; "The provisional grounding threshold (0.7) is still uncalibrated"); groundingThreshold 0.7 in deployment/production.json.
 If asked: At HIGH, normal ops words such as "kill the process" can be blocked.
 If asked: Sexual content and hate are at HIGH. Violence, insults and misconduct are at MEDIUM.
+If asked: the 3 unused policy types: denied topics (tried, removed, D-155), word filters, and Automated Reasoning checks (report only).
+AWS: Guardrails helps "detect and filter undesirable content and protect sensitive information that might be present in user inputs or model responses" (Bedrock User Guide, guardrails.html and guardrails-how.html, checked 2026-11-18). Types: content filters (harmful categories and prompt attacks), denied topics, word filters, sensitive information (PII, block or replace with a tag such as {PASSWORD}), contextual grounding, Automated Reasoning checks (report only).
 infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Content filters: INPUT_CONTENT_FILTERS, SEXUAL and HATE at HIGH, VIOLENCE, INSULTS and MISCONDUCT at MEDIUM (query-api-construct.ts:68). Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
 Guardrail 1: rag-input-output-guardrail-s3-vectors, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:109; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
 Guardrail 2: rag-grounding-guardrail-s3-vectors, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
-Both READY in the live check (deploy 9 addendum, check 3). Calibration: ADR-0008.
+Both READY in the live check (deploy 9 addendum, check 3).
 The flow draws search and draft as 1 box: they are 1 RetrieveAndGenerate call, and 4 boxes keep the labels at 24 pt.
+-->
+
+---
+
+# Every employee may read every page we index
+
+<div class="areas access">
+  <div class="area"><h3>Approved sources only</h3><p>Each source owner confirms that every employee may read it.</p><p class="need">So no answer needs a check per user.</p></div>
+  <div class="area risk"><h3>Today: no sign-in</h3><p>Mode <b>none</b>: anyone with the URL can read what we index.</p><p class="need">An accepted risk. In effect, the corpus is public.</p></div>
+  <div class="area"><h3>Secret header: built</h3><p>Mode <b>secret-header</b>: only the Backstage backend can call the API.</p><p class="need">The owner decides it for production.</p></div>
+</div>
+
+<div class="audit"><img src="/icons/logs.svg" alt="" /><p>The audit log keeps each question and IP for 1 month. <b>No audit record, no answer.</b></p></div>
+
+<!--
+[min 13.5]
+Say:
+Who may ask, and what can they read?
+Left: we index only sources whose owner confirms that every employee may read them. So no answer needs a check per user.
+Middle: today the API has no sign-in. Anyone with the URL can read what we index. The owner accepted that risk.
+Right: a shared-secret mode is built. Then only the Backstage backend can call the API. The owner decides it for production.
+Bottom: each answer first writes 1 audit record, with the question and the IP, kept 1 month. No record, no answer.
+
+Sources:
+Slide added 2026-11-26 (owner decision B1; .claude/reports/slides-content-review-2026-11-26.md, change 1).
+Corpus rule: ADR-0010 (index only what every employee may read; a written attestation by each source owner before a source is turned on; no document-level ACL). Its 2026-11-18 amendment: "employee-readable" is a rule about the corpus, not the network.
+Mode none: ADR-0019 (owner decision 2026-11-18): no IP allowlist, no authentication; Backstage is the intended route, not an enforced boundary; "anyone who learns the URL can read the corpus. In effect, the corpus is public." AGENTS.md rule 8.
+Mode secret-header: ADR-0020, D-95: the API accepts only requests with the shared header x-rag-proxy-secret. It is a shared secret, not access per user.
+Production: deployment/production.json has no apiProtection key, so the mode stays none (DEFAULT_API_PROTECTION, infra/api-protection.ts). DEPLOYER.md, "Questions for the owner", question 1, asks the owner to decide.
+Audit: answered requests fail closed, "No audit means no answer" (ADR-0019, audit policy; NFR-5). Log group /rag/audit-retrieval, 1 month (RetentionDays.ONE_MONTH); fields include the timestamp, the source IP and the query text; no answer text (docs/system/data-flow-inventory.md, table and notes 1 and 7).
+If asked: in mode none, whoever holds a session id can continue that conversation; the session is bound to x-rag-user only in mode secret-header (D-122). Per-user sign-in needs a new design and a new ADR (ADR-0010).
 -->
 
 ---
@@ -453,8 +464,8 @@ clicks: 4
 
 # Our own Knowledge Base, our own exporters
 
-<p class="chose">The price: we write the loading, and pay 77, not 59, USD a month at 9,000 questions.</p>
-<p class="small sub">Managed KB: AWS runs the store and the connectors. Our own KB: we choose the store and load it.</p>
+<p class="chose">The reason: our vectors stay in our own S3 vector bucket.</p>
+<p class="small sub">Managed KB: AWS runs the store and the connectors. Ours: we choose the store, and we write the loading.</p>
 
 <div class="opts tight four">
   <div v-click class="opt lose" :class="{ decided: $clicks >= 4 }"><b>Managed KB</b><span>AWS picks the store; no GitLab connector</span><em>Rejected</em></div>
@@ -470,8 +481,8 @@ A knowledge base, in Bedrock, is the managed part that indexes and searches for 
 Click 1: we started in June on a Managed Knowledge Base. AWS runs the store and offers connectors.
 It worked fast. But we cannot choose its store, and Bedrock has no GitLab connector.
 Click 2: in July the owner chose a Knowledge Base that we own, on S3 Vectors.
-The reasons: low storage cost and full control. The price: we write our own exporters.
-A Managed KB is cheaper to run, 59 against 77 USD a month at 9,000 questions. We chose control.
+The reason: the owner wants the vectors in our own S3 vector bucket. A Managed KB keeps its own store.
+The price: we write our own exporters. At our size, the cost is about the same.
 Click 3: no Knowledge Base at all was rejected. It is the most code to own.
 Click 4: webhooks would update within minutes. But they need a public route into the system, and nobody asked for minutes.
 
@@ -479,7 +490,8 @@ Sources:
 If asked: A sync twice a day keeps the index about a day old, even if 1 run fails.
 If asked: Its Confluence connector could not do a change-only sync or hide a deprecated page.
 Managed KB live on 2026-06-23, 10 of 10 documents (ADR-0011 update); its limits: managed-services review, item 6. Own KB: ADR-0015, ADR-0017, reconfirmed in D-52. Old Managed KB code deleted (D-109).
-Cost trade-off: at Haiku 4.5 prices our generation costs more than the Managed KB, 77 against 59 USD a month at 9,000 questions (docs/system/alternatives-and-cost.md); the owner accepted it.
+The reason (ADR-0017 amendment of 2026-11-25, D-148, D-149): we own the vector store. A Managed KB keeps its store "managed completely by Bedrock" (kb-build-managed.html, read 2026-11-25). Owning it gives control (a visible index, semantic chunking), EU certainty (Titan V2 in eu-west-1) and RetrieveAndGenerate with sessions.
+Cost is a minor factor (D-148): at about 25 daily users a Managed KB costs about 3 to 8 USD a month (ADR-0017 amendment). Per question: ours 0.0114 USD, a Managed KB with Retrieve + Converse 0.0124 USD (docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"). The old line "77 against 59 USD at 9,000 questions" is the old 100-user model (docs/system/alternatives-and-cost.md, row "9,000 (old model)"); the deck no longer uses it.
 Connectors: on our KB type the Confluence connector works only with OpenSearch Serverless, and since 2026-09-30 no new one can be created. Engine: 1 engine, 2 adapters (D-50). Twice a day: D-39; the owner's bar is 1 update a day. Webhooks also add a GitLab Premium dependency.
 -->
 
@@ -520,7 +532,7 @@ The golden set will show if such questions fail.
 Sources:
 Title: option (b) of the phrasing review. Option (a), "cents a month", is only the low end: ADR-0017 says "cents to a few dollars a month".
 S3 Vectors: ADR-0017; index: Titan V2, 1024 dimensions, cosine, top 12, mode ENHANCED (live, D-106). OpenSearch: architecture.md section 6, decision 1. Aurora: ADR-0015. Atlas: about 60 USD a month and up, not yet confirmed.
-Bedrock supports hybrid search only on RDS, OpenSearch Serverless and MongoDB Atlas. The exact-lookup table in DynamoDB is filled from GitLab front matter and only fills related links (router.ts; alternatives-and-cost.md).
+Hybrid search through a Bedrock Knowledge Base: the API reference names OpenSearch Serverless for HYBRID (docs/research/why-not-x-and-aws-samples-2026-11-25.md, checked 2026-11-25); whether a KB on RDS or Atlas also offers it is [VERIFY]. A Managed KB also has hybrid search (D-148), but it keeps its own store (D-149). The exact-lookup table in DynamoDB is filled from GitLab front matter and only fills related links (router.ts; alternatives-and-cost.md).
 What the code does with SRE-204: the classifier detects it as a jira-key (src/modules/router/classifier.ts, /\b[A-Z][A-Z0-9]+-\d+\b/); the router looks it up in the exact table and lists every matching page that the answer does not already cite as a related link (src/modules/router/router.ts, relatedLinks). It changes neither the search nor the answer (D-53, D-98). In the seed corpus SRE-204 tags incident-response.md. The 3-line contrast: Pamela Fox (rag-talk-visuals note, section 1.1).
 -->
 
@@ -528,32 +540,39 @@ What the code does with SRE-204: the classifier detects it as a jira-key (src/mo
 clicks: 4
 ---
 
-# At most about 10 USD a month today
+# A count cap acts at once; budgets come hours late
 
-<p class="chose">At 9,000 questions a month: about 77 USD.</p>
+<p class="chose">Dev: 40 a day, about 10 USD a month. Production: 125 a day, at most about 43 USD.</p>
 
-<div class="opts tight four">
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Daily cap</b><span>Then HTTP 429 until midnight UTC</span><em>40</em></div>
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Monthly budget</b><span>Turns answering off</span><em>$50</em></div>
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Alerts</b><span>Daily budget, cost anomaly</span><em>$20 · $10</em></div>
-  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Cost tag</b><span>Active since 25 Nov. The budget stop can fire.</span><em>Active</em></div>
+<p class="small pair-head">dev / production</p>
+<div class="opts tight four pair">
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Daily cap</b><span>Counts questions; then HTTP 429 until midnight UTC</span><em>40 / 125</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Monthly budget</b><span>Turns answering off; its data lags 8 to 12 h</span><em>$50 / $263</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Alerts</b><span>Daily budget, cost anomaly; email only</span><em>$20 · $10</em></div>
+  <div v-click class="opt win" :class="{ decided: $clicks >= 4 }"><b>Cost tag</b><span>Active in dev since 25 Nov. The budget stop can fire.</span><em>Active</em></div>
 </div>
 
 <!--
 [min 19.25] 4 clicks.
 Say:
-2 numbers. Today the cap allows 40 questions a day for the whole company. That costs at most about 10 USD a month. With no traffic it is near 0.
-At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
-Click 1: the daily cap. After 40 questions, the answer is 429 until midnight UTC. Live, it blocked at the cap (10 on 18 Nov; 40 on 25 Nov).
-Click 2: a 50 USD monthly budget turns answering off.
+Each row has 2 values: dev, then production.
+Dev allows 40 questions a day for the whole company. That costs at most about 10 USD a month.
+Production plans for about 25 users: a cap of 125 a day and a budget of 263 USD. At the cap every day, that is about 43 USD a month.
+Click 1: the daily cap counts questions. After the cap, the answer is 429 until midnight UTC.
+Why count questions? AWS updates budget data only every 8 to 12 hours. A count stops spend at once.
+Click 2: the monthly budget turns answering off. It is the backstop.
 Click 3: a 20 USD daily budget and a cost-anomaly monitor only send email.
-Click 4, the cost tag: the budgets count only spend with our project tag.
-That tag was not active in Billing until 25 November, so both budgets read 0. It is active now; spend appears under it within 24 hours, not for earlier days.
+Click 4, the cost tag: the budgets count only spend with our project tag. It became active in dev on 25 November. Before that, both budgets read 0.
 
 Sources:
-If asked: The slide shows dev: DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40). The code default is 10. Production is 125, with a monthly budget of 263 USD (D-147).
-docs/system/alternatives-and-cost.md, "The cost model", pricing of 2026-11-18: Haiku 4.5 list price 1 USD in and 5 USD out per million tokens; 6,000 input and 500 output tokens per question. At the cap of 40 a day: 40 x 30 x 0.0085 USD = about 10.2 USD a month (2.55 USD at the default of 10). The Bedrock EU price is not yet confirmed. A measured question on the sample corpus cost about 0.007 USD, grounding and judge included (docs/research/cost-per-request-2026-11-25.md), so the cap of 40 a day stays under about 10 USD a month.
-Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. Cost tag: ticket 63; activated 2026-11-25T11:48:46Z in dev account 284455008985 (list-cost-allocation-tags), and the deploy preflight reports "cost-allocation tag project is Active".
+Title and the dev and production values: owner decision B2 (2026-11-26; .claude/reports/slides-content-review-2026-11-26.md, change 3).
+Dev: DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40); monthly budget 50 USD and daily budget 20 USD, the defaults (infra/constructs/cost-control-construct.ts:39-44). The code default cap is 10 (DEFAULT_DAILY_CAP, infra/config.ts).
+Production: deployment/production.json, dailyCap 125 and monthlyBudgetUsd 263 (D-147: about 25 daily users x 5; 125 x 30 x 0.07, rounded up). dailyBudgetUsd is not set, so it stays 20 USD. Expected spend: about 0.011 USD a question, about 31 USD a month at 125 questions on 22 working days, 43 USD at the cap every day (D-147; docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"). The budget rule (0.07 USD a question) is about 6 times the expected cost, so the kill switch is a backstop (D-147).
+Why a count cap: AWS says Budgets data is "updated up to three times a day ... typically 8-12 hours after the previous update" (ADR-0007, "Why"; budgets-managing-costs.html). The count cap is the hard limit in real time; the monthly budget is the backstop (ADR-0007).
+Dev cost: docs/system/alternatives-and-cost.md, "The cost model", pricing of 2026-11-18: Haiku 4.5 list price 1 USD in and 5 USD out per million tokens; 6,000 input and 500 output tokens per question. At the cap of 40 a day: 40 x 30 x 0.0085 USD = about 10.2 USD a month (2.55 USD at the default of 10). The EU price is confirmed: the AWS Price List API gives the eu. profile in eu-west-1 at 1.10 USD in and 5.50 USD out per million tokens, 10 % above list (docs/research/cost-per-request-2026-11-25.md, "Measured cost of 1 question"). That gives about 11 USD a month at the cap of 40, so "about 10" holds. A measured question on the sample corpus cost about 0.007 USD, grounding and judge included (same file).
+If asked: live, the cap blocked at the cap (10 on 18 Nov; 40 on 25 Nov).
+Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. Cost tag: ticket 63; activated 2026-11-25T11:48:46Z in dev account 284455008985 (list-cost-allocation-tags), and the deploy preflight reports "cost-allocation tag project is Active". The company account still needs the tag activated.
+The old line "9,000 questions a month, about 77 USD" was the old 100-user model (alternatives-and-cost.md, row "9,000 (old model)"); replaced on 2026-11-26.
 -->
 
 ---
@@ -568,7 +587,7 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
     <tr><td>Our own LLM judge</td><td>Caught no fault the AWS judges missed</td><td>Dropped (D-155)</td></tr>
     <tr><td>Fine-tuning</td><td>No page to cite; retrain for each change</td><td>Retrieve instead</td></tr>
     <tr><td>Fixed-size chunks</td><td>Cut at 512 tokens, not where meaning changes</td><td>Semantic (D-128)</td></tr>
-    <tr><td>Sonnet 4.5</td><td>Bedrock: "marked by provider as Legacy"</td><td>Haiku 4.5 (D-86)</td></tr>
+    <tr><td>Sonnet 4.5</td><td>Bedrock: "marked by provider as Legacy"</td><td>Haiku 4.5 (D-45)</td></tr>
     <tr><td>Our Confluence converter</td><td>Could not render macros</td><td>Rendered HTML (D-126)</td></tr>
   </tbody>
 </table>
@@ -589,8 +608,8 @@ Sources:
 Managed KB: live on 2026-06-23 (ADR-0011 update); closed by the owner, the vector store must be our own S3 vector bucket (D-149). Amazon Q Business: also closed (D-149; owner "I don't want Q Business"; closed to new customers).
 Denied topics: D-155, docs/research/denied-topics-trial-2026-11-25.md: 5 rounds, 39 questions plus a held-out set of 8, and a Standard-tier test; the best setup still blocked 4 of 18 fair questions plus 1 of 4 held-out ones. Removed; not tried: topics on the answer side only.
 Custom judge: D-155, fault test A1, 90 Evaluate calls, about 0.34 USD (estimate): built-in Faithfulness and Correctness scored every fault 0.75 or lower and every correct answer 1.0.
-Fine-tuning: backup slide "Why not fine-tune?". Chunks: D-128, ADR-0021; ran on the 11 sample pages, 0 failed (live, 2026-11-26). Sonnet 4.5: D-86; backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5". Converter: D-126 (supersedes D-62).
-If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atlas (the slide "We gave up keyword search"); Jira as a source (D-47); an agentic loop (D-142, the next-areas slide). Not ruled out: RAG frameworks. D-151 removed the LangChain ban; a library must remove more code than it adds.
+Fine-tuning: backup slide "Why not fine-tune?". Chunks: D-128, ADR-0021; ran on the 11 sample pages, 0 failed (live, 2026-11-26). Sonnet 4.5: the D-45 amendment (2026-11-18, dev account): Sonnet 4.5 is Legacy and Bedrock refuses it; Haiku 4.5 is Active; the 5.x Claude models are not available in this account; production still chooses its model by measurement (ticket 14). D-86 only maps the Legacy error. Backup slide "Sonnet 4.5 was Legacy, so Haiku 4.5". Converter: D-126 (supersedes D-62).
+If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atlas (the slide "We gave up keyword search"); Jira as a source (D-47); an agentic loop (D-142 as amended by D-148; the backup slide "1 search, 1 answer"). Not ruled out: RAG frameworks. D-151 removed the LangChain ban; a library must remove more code than it adds.
 -->
 
 ---
@@ -697,7 +716,7 @@ Say:
 4 numbers, each with its date and source.
 1008 tests passed on 26 November. We list 125 ways the system can fail.
 On 26 November we ran 63 live checks against dev. 57 passed.
-The 6 findings led to 1 code fix: citations now link to the page. The rest were doc corrections.
+The 6 findings led to 1 code fix: citations now link to the page. The other 5 are doc fixes, known limits and 1 open check.
 Today all 11 sample pages are indexed with semantic chunks.
 On 26 November we uploaded a new page, found it, and deleted it again. The index followed each step.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
@@ -705,7 +724,7 @@ And 1 honest line: we have not measured answer quality yet. The golden set needs
 Today we use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
 
 Sources:
-Seam tests, live, 2026-11-26 (.claude/reports/live-seam-tests-2026-11-26.md): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
+Seam tests, live, 2026-11-26 (.claude/reports/live-seam-tests-2026-11-26.md): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
 1008: pnpm run check at 84d67e3, "Tests 1008 passed (1008)", 96 files, 26 Nov. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
@@ -736,7 +755,7 @@ Say:
 Here is what is missing, with what unblocks each item.
 1 to 3: the real sync has never run. The GitLab token gets 401, and no Confluence space is set.
 So the lookup table for ticket codes is empty, and the index age still says 18 November.
-4: on 26 November anyone with the URL can ask (API mode none, ADR-0019). A shared-secret mode is built, and the company deploy turns it on.
+4: on 26 November anyone with the URL can ask (API mode none, ADR-0019), as slide 12 showed. A shared-secret mode is built. The owner decides whether production turns it on.
 5: no Backstage host runs our plugins yet.
 6: the golden set, test questions with approved answers. The tool exists. The approved answers do not.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
@@ -747,7 +766,7 @@ Live, 2026-11-26: the exact-lookup table has 0 rows and the index watermark is 2
 If asked: the old "Next" items. 1: run the new sync on GitLab and Confluence; the first run also gives the real timing. 3: the golden set sets the 0.7 threshold and decides the Converse path. 4 and 5: with the platform team, service accounts, so no token belongs to a person, and a company AWS account, then the first sync of real company pages.
 If asked: in the shared-secret mode the Backstage backend adds a secret, and the API refuses any other caller. Real per-user sign-in needs a new design.
 The sync on screen is design 69 Shape C.
-Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret header: ADR-0020, apiProtection in deployment/production.json (default none, infra/api-protection.ts). Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
+Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret header: ADR-0020. deployment/production.json has no apiProtection key, so production stays in mode none (DEFAULT_API_PROTECTION, infra/api-protection.ts) until the owner decides; DEPLOYER.md, "Questions for the owner", question 1, asks. Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
 -->
 
 ---
@@ -771,13 +790,13 @@ AgentCore Gateway runs it and calls our same API. So every agent answer keeps th
 It is not built yet, and it is not part of the MVP.
 2: images and diagrams. Today we index text only. A spike comes first: quality and cost on 10 real diagrams.
 3: rewrite and judge the question. Splitting a compound question is built and switched off.
-AWS judges already grade answers offline, on a laptop. A full agent loop is closed today, by an owner decision on cost and control.
+AWS judges already grade answers offline, on a laptop. A full agent loop stays closed. A backup slide gives the 4 reasons.
 The golden set decides all 3.
 
 Sources:
 MCP: D-162 (2026-11-26, owner): built on Amazon Bedrock AgentCore Gateway, an API Gateway stage target pointing at POST /query; we write the tool definition, AWS runs the MCP endpoint. It supersedes "Gateway or our own SDK code: undecided" in D-154. Not built, not MVP (D-154); first clients Cursor and Kiro. Because the Gateway calls /query, every agent answer keeps the grounding check, PII masking, the daily cap and the audit record. [VERIFY] the company counts a Gateway-hosted MCP as our own (D-152). Today AgentCore is used only as AgentCore Evaluations, offline on a laptop (D-154, D-155). AgentCore in eu-west-1: available (docs/research/agentcore-fit-2026-11-25.md, read 2026-11-25).
 Images: D-71 (attachment capture deleted; re-adding starts from a new ticket), ticket 62 (a new embedding model is a one-way door: it replaces the index and re-embeds every page).
-Rewrite and judge: QUERY_DECOMPOSITION, default off (src/compose.ts:189, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"). Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142, closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
+Rewrite and judge: QUERY_DECOMPOSITION, default off (src/compose.ts:189, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"). Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142 as amended by D-148 (decision-log, "Amended" bullet): the reason no longer rests on cost; it needs a Managed KB (AgenticRetrieveStream), its guardrails cannot mask, the cost per question varies (1.2 to 2.7 times), and no evidence shows a need. Backup slide "1 search, 1 answer". Closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
 If asked (the old "Later" slide): more sources, each 1 adapter on the shared engine; Lucid and SharePoint not researched; Jira comes back only with a service account and per-user access (D-47: an unauthenticated read would bypass ADR-0010). Teams add their own GitLab group with 1 line in catalog-info.yaml: a proposal (design 57 v3, ticket 57, annotation rag.internal/rag-index: "true").
 -->
 
@@ -790,7 +809,7 @@ layout: center
 <div class="sum">
   <p><span class="pi">1</span>1 question gets an answer with links to its pages, or a refusal.</p>
   <p><span class="pi">2</span>No paid call runs before the pause switch and the daily cap say yes.</p>
-  <p><span class="pi">3</span>It all runs in the EU on managed services, for about 10 USD a month today.</p>
+  <p><span class="pi">3</span>It all runs in the EU on managed services, for tens of USD a month.</p>
 </div>
 
 <p class="ask"><b>Our ask:</b> service accounts for GitLab and Confluence, and a company AWS account.</p>
@@ -803,14 +822,14 @@ Say:
 3 points to keep.
 1: you ask 1 question, and you get an answer with links, or an honest refusal.
 2: nothing costs money before the pause switch and the cap say yes.
-3: it runs in the EU, on managed services only, for about 10 USD a month today.
+3: it runs in the EU, on managed services only, for tens of USD a month.
 And 1 ask. Today the tokens and the AWS account are personal, and I leave at the end of the year.
 We need service accounts for GitLab and Confluence, and a company AWS account, from the platform team.
 [OWNER: confirm the ask]
 Thank you. Which of these decisions would you challenge?
 
 Sources:
-Point 1 and 2: "Proven live" on the slide "Proven in dev, and not yet" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the overview slide); about 10 USD at the dev cap of 40 a day (the cost slide). The ask: "Next" slide, items 4 and 5 (DEPLOYER.md).
+Point 1 and 2: "Proven live" on the slide "Proven in dev, and not yet" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the overview slide); about 10 USD at the dev cap of 40 a day, at most about 43 USD at the production cap of 125 (D-147; the cost slide). The ask: "Next" slide, items 4 and 5 (DEPLOYER.md).
 Decisions: docs/decision-log.md. The hardest questions and short answers: presentation/qa-prep.md. The backup slides (fine-tuning, exporters, Sonnet to Haiku, ExportAll, IngestAll) follow; show 1 only on request.
 -->
 
@@ -824,7 +843,7 @@ layout: center
 
 <!--
 [backup] Not part of the 28 minutes.
-The 6 slides after this one: Why not fine-tune?, Read-only tokens (the exporters), Sonnet 4.5 was Legacy, ExportAll, IngestAll, and the feedback email (added 2026-11-26, D-167). ExportAll and IngestAll moved here on 2026-11-25 (best-practices review, fix 1); the other 3 on 2026-11-26, to pay for the slides on what we ruled out, the gaps and the next areas. The old "Later" slide merged into "3 areas to explore next".
+The 7 slides after this one: Why not fine-tune?, Read-only tokens (the exporters), Sonnet 4.5 was Legacy, ExportAll, IngestAll, the feedback email (added 2026-11-26, D-167), and why there is no agent loop (added 2026-11-26, D-142 as amended by D-148). ExportAll and IngestAll moved here on 2026-11-25 (best-practices review, fix 1); the other 3 on 2026-11-26, to pay for the slides on what we ruled out, the gaps and the next areas. The old "Later" slide merged into "3 areas to explore next".
 -->
 
 ---
@@ -919,7 +938,7 @@ If asked: The built code now ships our own prompt file, with that placeholder. D
 Title: option (b) of the phrasing review. Option (a), "1 call to Bedrock", is not true per question: the grounding check and the judge are 2 more calls (worked example).
 GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; [VERIFY whether dev runs it]). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
 Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
-Sonnet 4.5: "This Model is marked by provider as Legacy" (D-86). Regions: the profile keeps every call inside the 8 European Regions that infra/model-residency.ts allows (eu-west-1, eu-west-2, eu-west-3, eu-central-1, eu-central-2, eu-north-1, eu-south-1, eu-south-2). London and Zurich are European but not EU. The owner decides separately whether to tighten the list. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
+Sonnet 4.5: "This Model is marked by provider as Legacy" (the D-45 amendment, 2026-11-18; D-86 maps that error). Haiku 4.5 is Active in our account; the 5.x Claude models are not available; production still chooses its model by measurement (D-45 amendment, ticket 14). Regions: the eu. profiles route only to 6 EU Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1 (live ListInferenceProfiles, eu-west-1, 2026-11-26; EU_INFERENCE_REGIONS in infra/config.ts; D-164). The deploy check in infra/model-residency.ts allows 8 European Regions; London (eu-west-2) and Zurich (eu-central-2) are in that list, but no eu. profile routes to them. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->
 
 ---
@@ -1005,4 +1024,35 @@ Sources:
 docs/decision-log.md D-167 (owner decisions 2026-11-26, ticket 71, not deployed); docs/RUNBOOK.md "Feedback emails".
 infra/constructs/feedback-notify-construct.ts: filter verdict = down, batch 25, window 300 s, 2 retries, FeedbackNotifyFailureQueue, FeedbackNotifyErrorsAlarm.
 Why the counter is in CostTable: the FeedbackTable key is the traceId, which any caller of /feedback chooses (D-167).
+-->
+
+---
+
+# 1 search, 1 answer: why there is no agent loop
+
+<div class="road">
+  <div class="ritem"><span class="n">1</span><span>Bedrock's agentic retrieval needs a Managed KB; we keep our own store</span><span class="tag">ADR-0017</span></div>
+  <div class="ritem"><span class="n">2</span><span>Its guardrails can block, but cannot mask personal data</span><span class="tag">masking</span></div>
+  <div class="ritem"><span class="n">3</span><span>A loop costs 1.2 to 2.7 times as much, and the cost varies</span><span class="tag">cost</span></div>
+  <div class="ritem"><span class="n">4</span><span>No evidence yet that multi-part questions fail</span><span class="tag">golden set</span></div>
+</div>
+
+<p class="refusal">It reopens with evidence and a new ADR. It keeps the cap and the grounding check.</p>
+
+<!--
+[backup] Show only on request.
+Say:
+Every question gets 1 search and 1 answer. The model chooses no tools. 4 reasons.
+1: Bedrock's own agentic retrieval needs a Managed Knowledge Base. We keep our own vector store.
+2: its guardrails can block, but they cannot mask personal data. Our answer guardrail masks 6 types.
+3: a loop costs 1.2 to 2.7 times as much per question today, and the cost changes from question to question.
+4: we have no evidence that we need one. The golden set can show it: multi-part questions that fail.
+Cost alone is no longer the reason. At our size the difference is a few USD a month.
+If the evidence comes, a new ADR picks the loop. It must keep the 1 grounding check, the cap and the masking.
+
+Sources:
+D-142 as amended by D-148 (owner, 2026-11-25; docs/decision-log.md, D-142 "Amended" bullet): "Reason 1 no longer rests on cost"; the rule stands because AgenticRetrieveStream needs a Managed Knowledge Base and we keep our own vector store (ADR-0017 amendment of 2026-11-25); its guardrails reject ANONYMIZE, so PII masking would move after the call; a loop makes the cost per question variable (1.2 to 2.7 times today); and no evidence shows a need.
+1.2 to 2.7 times: docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users": today 0.0114 USD a question, AgentCore Harness with 2 model calls 0.0142, with 4 model calls 0.0307 (script output, AWS Price List API, eu-west-1).
+Reopen (D-142, ADR-0017 risk 3): multi-part, comparison or multi-hop questions fail in the cutover check or the golden set (ticket 13); then a new ADR picks a custom loop with Strands or a Managed KB for an agentic lane only. Either must keep AnswerPolicy.finalise as the only grounding gate, count each model call against the cap, keep PII masking and prove EU residency. AGENTS.md rule 5.
+If asked: it is not a technical limit. It is an owner decision on control and evidence (AGENTS.md rule 5; qa-prep Q14).
 -->
