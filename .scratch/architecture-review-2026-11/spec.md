@@ -1,6 +1,6 @@
 # Spec: architecture review 2026-11 — simpler, cheaper, measurable, ready for go-live
 
-Status: the 2026-11 review plan; status lives in each ticket. Most tickets are done and deleted. The sync runs at 03:00 and 12:00 UTC; "nightly" below means that schedule.
+Status: the 2026-11 review plan; status lives in each ticket. Most tickets are done and deleted. On 2026-11-26 no ticket is open to a builder: 14, 21 and 42 wait on ticket 13 (the owner's golden set). The sync runs at 03:00 and 12:00 UTC; "nightly" below means that schedule.
 
 Evidence and rationale: `docs/plans/architecture-review-2026-11-plan.md` (rows R0–R27). Tickets: `issues/` in this folder, numbered; build order follows the
 `Blocked by` lines.

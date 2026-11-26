@@ -133,6 +133,7 @@ nav:
       - Live proof 2026-11-18: live-proof-2026-11-18.md
       - Deploy 8 verification 2026-11-18: verification-2026-11-18.md
       - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
+      - Codex readability review 2026-11-26: reviews/codex-readability-review-2026-11-26.md
       - AWS diagram files for slides: diagrams/README.md
       - Research 2026-11-26:
           - Agentic RAG uses: research/agentic-rag-uses-2026-11-26.md

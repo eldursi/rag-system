@@ -16,6 +16,14 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-174"></a>
+### D-174 🟢 Codex readability review: the API stays in mode `none`, no eval-schedule guard, 3 doc fixes *(2026-11-26, owner decisions after the read-only Codex review; no code change)*
+- **Problem.** An independent, read-only Codex review (`docs/reviews/codex-readability-review-2026-11-26.md`) gave 6 findings. Claude checked each against the repo. 5 needed an owner choice.
+- **API protection.** Production deploys in mode `none`, because `deployment/production.json` sets no `apiProtection`. Codex disagrees with ADR-0019. Owner: keep `none`; ADR-0019 stands. No validator change.
+- **Scheduled evaluation.** In mode `secret-header` the scheduled evaluation gets 403, because its runner sends no secret (ADR-0020). Only a dev `--context evalSchedule` run can hit this: `infra/deployment-config.ts` has no `evalSchedule` key. Owner: leave it; ADR-0020 already records it.
+- **Doc fixes.** `docs/documentation-map.md` no longer names an upper decision bound, so it cannot go stale. `docs/system/system-map.md` says D-173. `AGENTS.md` ("Picking work") says what to do when no ticket qualifies: build nothing and report the blocking owner inputs. `.scratch/architecture-review-2026-11/spec.md` says that on 2026-11-26 tickets 14, 21 and 42 wait on ticket 13. `docs/index.md` puts the system map first for the owner and the new team member.
+- **Lambda memory.** The `[VERIFY]` on the query Lambda memory (`infra/constructs/query-api-construct.ts`) stays open until a load test exists. No change.
+
 <a id="d-173"></a>
 ### D-173 🟢 Docs sweep: rule 3 names 2 composition roots, the dev cap is 10 by default, 1 home per duplicate *(2026-11-26, owner decisions after the read-only docs sweep; no code change)*
 - **Problem.** A sweep of the docs found drift after D-167 (the feedback email), D-163, D-169 and D-172. Four of the findings needed an owner choice.

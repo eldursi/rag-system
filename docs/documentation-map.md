@@ -76,7 +76,7 @@ and the sync design picture ([PNG](diagrams/sync-design-69-v5-2026-11-19.png),
 
 | Document | What it answers | Kind |
 |---|---|---|
-| [Decision log](decision-log.md) | Why was each choice made? Entries D-01 to D-161. | decision |
+| [Decision log](decision-log.md) | Why was each choice made? Entries from D-01, newest at the top. | decision |
 | `docs/adr/` (17 ADRs, listed below) | Which hard-to-reverse decisions hold? ADRs override prose. | decision |
 | [Owner checklist](owner-checklist.md) | Which decisions and actions wait for the owner? | plan |
 
@@ -168,6 +168,7 @@ The ADRs (architecture decision records):
 | [Live proof 2026-11-18](live-proof-2026-11-18.md) | What did the first dev deploy prove? | dated record |
 | [Live verification 2026-11-18](verification-2026-11-18.md) | What did the live check of deploy 8 show? | dated record |
 | [AWS best practices check 2026-11-18](aws-best-practices-2026-11-18.md) | How did the system score against Well-Architected? | dated record |
+| [Codex readability review 2026-11-26](reviews/codex-readability-review-2026-11-26.md) | Can a new owner follow the repo? An independent Codex pass, checked by Claude. | dated record |
 | [Open suggestions 2026-11-25](research/scalability-review-2026-11-25.md) | Which scale and stack changes did the review suggest? | dated record |
 | [Backstage host sign-in](research/backstage-host-auth-2026-11-25.md) | How does the company Backstage sign users in, and what does it mean for our plugins? Owner-reported (2026-11-25) | dated record |
 | [Scoped Bedrock logging](research/scoped-bedrock-logging-2026-11-25.md) | Can Bedrock logging cover only our Knowledge Base or model? What can? (2026-11-25) | dated record |

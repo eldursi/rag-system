@@ -14,7 +14,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 ## Where to look
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
   numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
-  `Blocked by` tickets are done (a ticket that no longer exists is done: done tickets are deleted); its **Done when** list is the completion check. Rationale per ticket:
+  `Blocked by` tickets are done (a ticket that no longer exists is done: done tickets are deleted); its **Done when** list is the completion check. If no ticket qualifies, build nothing: report which owner
+  inputs (tickets with `needs-info`) block the queue. Rationale per ticket:
   `docs/plans/architecture-review-2026-11-plan.md` (row IDs R1-R25).
 - **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
   `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
@@ -45,7 +46,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163;
   the query role in 6 EU Regions without Scan = D-164; the truncated GitLab compare walks the tree = D-165; identifiers as a `STRING_LIST` sidecar attribute = D-166;
   a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 = D-169;
-  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172; the docs-sweep owner decisions (rule 3 names 2 composition roots, dev cap 10, 1 home per duplicate) = D-173.
+  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172; the docs-sweep owner decisions (rule 3 names 2 composition roots, dev cap 10, 1 home per duplicate) = D-173; the Codex readability review (API stays `none`, 3 doc fixes) = D-174.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
