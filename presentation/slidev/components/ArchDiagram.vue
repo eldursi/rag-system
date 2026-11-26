@@ -17,13 +17,13 @@ import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ scene: string, step?: number }>(), { step: 0 })
 
-type Node = { id: string, x: number, y: number, name: string, sub: string, name2?: string, icon?: string, w: number, ext?: boolean, small?: boolean, lock?: boolean }
+type Node = { id: string, x: number, y: number, name: string, sub: string, name2?: string, above?: string, icon?: string, w: number, ext?: boolean, small?: boolean, lock?: boolean }
 const nodes: Node[] = [
   { id: 'backstage', x: 110, y: 180, name: 'Backstage', sub: 'employee asks', icon: 'backstage', w: 216, ext: true },
   { id: 'apigw', x: 360, y: 180, name: 'API Gateway', sub: 'POST /query', icon: 'apigw', w: 210 },
   { id: 'lambda', x: 600, y: 180, name: 'Query Lambda', sub: 'each question', icon: 'lambda', w: 230 },
-  { id: 'bedrock', x: 1100, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'Haiku 4.5', icon: 'kb', w: 270 },
-  { id: 'vectors', x: 1440, y: 180, name: 'S3 Vectors', sub: 'vector index', icon: 's3vectors', w: 210 },
+  { id: 'bedrock', x: 1130, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'searches our pages', above: 'Haiku 4.5 writes', icon: 'kb', w: 300 },
+  { id: 'vectors', x: 1440, y: 180, name: 'S3 Vectors', sub: 'vector store', icon: 's3vectors', w: 210 },
   { id: 'dynamo', x: 760, y: 370, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 250 },
   { id: 'guard', x: 985, y: 370, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 210 },
   { id: 'sfn', x: 370, y: 370, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', w: 240 },
@@ -33,7 +33,7 @@ const nodes: Node[] = [
   { id: 'sched', x: 555, y: 330, name: 'Scheduler', sub: '', icon: 'eventbridge', w: 180, small: true },
   { id: 'cw', x: 850, y: 234, name: 'CloudWatch', sub: 'audit log', icon: 'logs', w: 180, small: true },
   { id: 'secrets', x: 640, y: 620, name: 'Secrets Manager', sub: '', w: 262, small: true, lock: true },
-  { id: 'corpus', x: 1100, y: 560, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 270 },
+  { id: 'corpus', x: 1130, y: 560, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 270 },
 ]
 const SYNC_NODES = new Set(['sfn', 'ingest', 'sources', 'export', 'sched', 'secrets', 'corpus'])
 
@@ -45,17 +45,17 @@ const edges: Edge[] = [
   { id: 'q1', path: 'q', n: '1', d: 'M162,180 L306,180', at: [212, 180] },
   { id: 'q2', path: 'q', n: '2', d: 'M412,180 L546,180', at: [478, 180] },
   { id: 'q3', path: 'q', n: '3', d: 'M740,298 L740,328', at: [704, 318] },
-  { id: 'q4', path: 'q', n: '4', d: 'M652,166 L1046,166', at: [900, 166] },
-  { id: 'q5', path: 'q', n: '5', d: 'M1152,164 L1386,164', at: [1230, 164] },
+  { id: 'q4', path: 'q', n: '4', d: 'M652,166 L1076,166', at: [900, 166] },
+  { id: 'q5', path: 'q', n: '5', d: 'M1182,164 L1386,164', at: [1260, 164] },
   { id: 'q6', path: 'q', n: '6', d: 'M652,196 L965,196 L965,326', at: [965, 236] },
   { id: 'q7', path: 'q', n: '7', d: 'M620,142 L620,124 L110,124 L110,142', at: [580, 124] },
   { id: 'qA', path: 'q', n: '', d: 'M712,228 L816,228' },
   { id: 'sA', path: 's', n: 'A', d: 'M370,492 L370,520', at: [330, 506] },
   { id: 'sB', path: 's', n: 'B', d: 'M162,560 L316,560', at: [212, 560] },
-  { id: 'sC', path: 's', n: 'C', d: 'M424,584 L1046,584', at: [800, 584] },
-  { id: 'sD', path: 's', n: 'D', d: 'M1364,370 L1180,370 L1180,334', at: [1270, 370] },
-  { id: 'sDjob', path: 's', n: 'D', d: 'M1100,520 L1100,334' },
-  { id: 'sE', path: 's', n: 'E', d: 'M1152,206 L1386,206', at: [1300, 206] },
+  { id: 'sC', path: 's', n: 'C', d: 'M424,584 L1076,584', at: [800, 584] },
+  { id: 'sD', path: 's', n: 'D', d: 'M1364,370 L1210,370 L1210,334', at: [1290, 370] },
+  { id: 'sDjob', path: 's', n: 'D', d: 'M1130,520 L1130,334' },
+  { id: 'sE', path: 's', n: 'E', d: 'M1182,206 L1386,206', at: [1310, 206] },
   { id: 'sS', path: 's', n: 'A', d: 'M525,340 L416,340' },
   { id: 'sSec', path: 's', n: 'B', d: 'M600,630 L456,630' },
   { id: 'sStart', path: 's', n: 'D', d: 'M440,492 L440,508 L1540,508 L1540,370 L1442,370' },
@@ -82,16 +82,16 @@ type Step = { nodes?: string[], edges?: string[], n?: string, path?: 'q' | 's', 
 const scenes: Record<string, Step[]> = {
   full: [{ all: true, only: 'q', say: '' }, { all: true, say: '' }],
   ask1: [
-    { nodes: ['backstage', 'apigw', 'lambda', 'dynamo'], edges: ['q1', 'q2', 'q3'], path: 'q', say: 'Steps 1 to 3: the question reaches the Lambda, which checks 2 things first' },
+    { nodes: ['backstage', 'apigw', 'lambda', 'dynamo'], edges: ['q1', 'q2', 'q3'], path: 'q', say: 'Steps 1 to 3: the question reaches the Lambda, which checks 3 things first' },
     { nodes: ['backstage', 'apigw'], edges: ['q1'], n: '1', path: 'q', say: 'Backstage sends the question to POST /query' },
     { nodes: ['lambda'], edges: ['q2'], n: '2', path: 'q', say: 'One Lambda function handles every question' },
-    { nodes: ['dynamo'], edges: ['q3'], n: '3', path: 'q', say: 'Is the service paused? Is the daily cap reached? If so, stop here' },
+    { nodes: ['dynamo'], edges: ['q3'], n: '3', path: 'q', say: 'Paused? Kill switch on? Daily cap reached? If so, stop here' },
   ],
   ask2: [
     { nodes: ['lambda', 'bedrock', 'vectors', 'guard', 'backstage', 'cw'], edges: ['q4', 'q5', 'q6', 'q7', 'qA'], path: 'q', say: 'Steps 4 to 7: find the passages, write the answer, check it, reply' },
     { nodes: ['bedrock', 'guard'], edges: ['q4'], n: '4', path: 'q', say: 'One Bedrock call, RetrieveAndGenerate; a guardrail screens the question' },
     { nodes: ['vectors'], edges: ['q5'], n: '5', path: 'q', say: 'Bedrock finds the 12 closest passages in S3 Vectors and writes a draft' },
-    { nodes: ['guard'], edges: ['q6'], n: '6', path: 'q', say: 'The grounding check: a score below 0.7 means a refusal' },
+    { nodes: ['guard'], edges: ['q6'], n: '6', path: 'q', say: 'Grounding: below 0.7 means a refusal. Then a judge asks: does it answer the question?' },
     { nodes: ['backstage', 'cw'], edges: ['q7', 'qA'], n: '7', path: 'q', say: 'The answer goes back with its citations; the audit goes to CloudWatch' },
   ],
   sync1: [
@@ -120,7 +120,7 @@ const nodeClass = (id: string) => (hidden(SYNC_NODES.has(id)) ? 'gone' : dimmed.
 const edgeClass = (id: string) => (hidden(id.startsWith('s')) ? 'gone' : dimmed.value && !focusEdges.value.has(id) ? 'dim' : '')
 const syncShown = computed(() => current.value.only !== 'q')
 const labels: Record<string, string> = {
-  full: 'The architecture in 1 Region, eu-west-1. Question path, steps 1 to 7: Backstage, API Gateway, the Query Lambda, which checks DynamoDB, the Bedrock Knowledge Base with Haiku 4.5 and S3 Vectors, the guardrails, and the audit log in CloudWatch. Sync path, steps A to F: Scheduler, ExportAll, the exporters with tokens in Secrets Manager, the S3 bucket, IngestAll, the Knowledge Base and S3 Vectors, and DynamoDB.',
+  full: 'The architecture: our stacks run in 1 Region, eu-west-1, and the model call stays in the EU. Question path, steps 1 to 7: Backstage, API Gateway, the Query Lambda, which checks DynamoDB, the Bedrock Knowledge Base, which searches S3 Vectors, our vector store, while Haiku 4.5 writes the answer, the guardrails, and the audit log in CloudWatch. Sync path, steps A to F: Scheduler, ExportAll, the exporters with tokens in Secrets Manager, the S3 bucket, IngestAll, the Knowledge Base and S3 Vectors, and DynamoDB.',
   ask1: 'The question path, steps 1 to 3: Backstage, API Gateway and the Query Lambda, which checks the pause switch and the daily cap in DynamoDB before any paid call.',
   ask2: 'The question path, steps 4 to 7: 1 Bedrock call searches S3 Vectors and writes a draft, the grounding guardrail checks it, and the answer goes back with citations; the audit goes to CloudWatch.',
   sync1: 'The sync path, steps A to C: Scheduler starts ExportAll, the exporters read only changed pages from GitLab and Confluence with tokens from Secrets Manager, and write them to the S3 bucket.',
@@ -167,6 +167,7 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
         </g>
         <text :x="n.x" :y="n.y + 72" text-anchor="middle" style="font-size: 31px" font-weight="600" fill="#16191F">{{ n.name }}</text>
         <text v-if="n.name2" :x="n.x" :y="n.y + 106" text-anchor="middle" style="font-size: 31px" font-weight="600" fill="#16191F">{{ n.name2 }}</text>
+        <text v-if="n.above" :x="n.x" :y="n.y - 44" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#6B40C4">{{ n.above }}</text>
         <text :x="n.x" :y="n.y + (n.name2 ? 140 : 106)" text-anchor="middle" style="font-size: 30px" :font-weight="n.id === 'sources' ? 600 : 400" :fill="n.id === 'sources' ? '#16191F' : '#1E3A5F'">{{ n.sub }}</text>
       </g>
 
@@ -184,7 +185,7 @@ const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0
 
       <!-- focus outline: 1 thin coloured rectangle per focused node -->
       <template v-for="n in nodes" :key="`f-${n.id}`">
-        <rect v-if="focusNodes.has(n.id)" :x="n.x - n.w / 2" :y="n.y - (n.small ? (n.sub ? 38 : 34) : 42)" :width="n.w" :height="n.small ? (n.sub ? 138 : 104) : (n.name2 ? 194 : 160)" rx="8" fill="none" :stroke="focusColour" stroke-width="2.5" />
+        <rect v-if="focusNodes.has(n.id)" :x="n.x - n.w / 2" :y="n.y - (n.small ? (n.sub ? 38 : 34) : (n.above ? 76 : 42))" :width="n.w" :height="n.small ? (n.sub ? 138 : 104) : (n.name2 ? (n.above ? 228 : 194) : 160)" rx="8" fill="none" :stroke="focusColour" stroke-width="2.5" />
       </template>
 
       <!-- numbered circles: black with a bold white label (AWS toolkit rule) -->

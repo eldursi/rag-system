@@ -11,19 +11,20 @@
 // 2 = the question point; 3 = lines to the nearest; 4 = the keyword miss (Fox, section 1.1):
 // "communications" is not in the page, which says "comms", so keyword search misses it.
 // The chunk text is quoted from sample-corpus/runbooks/incident-response.md, "Escalation path".
-// The 4 numbers are illustrative, not real Titan V2 output.
+// The 4 numbers are the first 4 of the real Titan V2 output for this chunk (normalize true, 1024; read 2026-11-26).
 // Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.
-// The points are navy, not grey; the nearest turn blue.
+// The points are navy, not grey; the nearest turn blue. The legacy runbook is close too, but it is
+// deprecated, so the search filter drops it: an amber cross, no line to the question (D-25).
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
 
-type Pt = { x: number, y: number, label: string, side: 'l' | 'r', near?: boolean }
+type Pt = { x: number, y: number, label: string, side: 'l' | 'r', near?: boolean, drop?: boolean }
 const pts: Pt[] = [
   { x: 1170, y: 290, label: 'Escalation path', side: 'l', near: true },
   { x: 1380, y: 260, label: 'Severity levels', side: 'r', near: true },
   { x: 1375, y: 425, label: 'Declaring an incident', side: 'r', near: true },
-  { x: 1180, y: 430, label: 'Legacy runbook', side: 'l', near: true },
+  { x: 1180, y: 430, label: 'Legacy runbook', side: 'l', drop: true },
   { x: 830, y: 150, label: 'Data tiers', side: 'r' },
   { x: 890, y: 215, label: 'Log retention', side: 'r' },
   { x: 810, y: 560, label: 'Day one', side: 'r' },
@@ -33,7 +34,7 @@ const pts: Pt[] = [
 ]
 const Q = { x: 1275, y: 340 }
 const say = computed(() => [
-  'A real chunk of the runbook becomes 1024 numbers; the 4 shown are illustrative',
+  'A real chunk of the runbook becomes 1024 numbers; the first 4 are shown',
   'Each chunk is a point on 1 map; similar meaning sits close together',
   'Your question, "Who owns the communications?", becomes a point too',
   'The nearest points are the passages the model gets (we take 12)',
@@ -45,7 +46,7 @@ const mapOp = computed(() => (props.step >= 1 ? 1 : 0))
 
 <template>
   <div class="em-wrap">
-    <svg class="em" viewBox="0 0 1800 700" role="img" aria-label="1 real chunk of the Incident Response Runbook, the escalation path, becomes 1024 numbers (4 shown, illustrative). Each chunk is a point on a map; points about incidents sit together, apart from points about onboarding, data and deploys. The question Who owns the communications? lands among the incident points. Keyword search misses it, because the page says comms, not communications; vector search finds it." font-family="Inter, Helvetica, Arial, sans-serif">
+    <svg class="em" viewBox="0 0 1800 700" role="img" aria-label="1 real chunk of the Incident Response Runbook, the escalation path, becomes 1024 numbers (the first 4 shown). Each chunk is a point on a map; points about incidents sit together, apart from points about onboarding, data and deploys. The question Who owns the communications? lands among the incident points. Keyword search misses it, because the page says comms, not communications; vector search finds it." font-family="Inter, Helvetica, Arial, sans-serif">
       <rect x="0" y="0" width="1800" height="700" fill="#ffffff" />
 
       <!-- left: 1 real chunk and its numbers -->
@@ -59,9 +60,9 @@ const mapOp = computed(() => (props.step >= 1 ? 1 : 0))
       <polyline points="260,466 270,482 280,466" fill="none" stroke="#1E3A5F" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
       <text x="292" y="472" style="font-size: 33px" fill="#1E3A5F">Titan V2</text>
       <rect x="30" y="490" width="480" height="170" rx="6" fill="#ffffff" stroke="#879196" stroke-width="2.5" />
-      <text x="54" y="538" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F">[0.021, -0.034,</text>
-      <text x="54" y="580" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F"> 0.008, 0.047, …]</text>
-      <text x="54" y="630" style="font-size: 33px" fill="#16191F">of 1024 · <tspan font-weight="700" fill="#B45309">illustrative</tspan></text>
+      <text x="54" y="538" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F">[-0.021, 0.047,</text>
+      <text x="54" y="580" style="font-size: 33px" font-family="Menlo, monospace" fill="#1E3A5F"> 0.030, 0.003, …]</text>
+      <text x="54" y="630" style="font-size: 33px" fill="#16191F">of 1024 · <tspan font-weight="700" fill="#1E3A5F">Titan V2</tspan></text>
 
       <!-- the embedding model turns each chunk into a point -->
       <g :opacity="mapOp" class="fade">
@@ -82,8 +83,10 @@ const mapOp = computed(() => (props.step >= 1 ? 1 : 0))
       </g>
 
       <g v-for="(p, k) in pts" :key="k">
-        <circle :cx="p.x" :cy="p.y" r="13" :fill="step >= 3 && p.near ? '#0972D3' : '#1E3A5F'" />
-        <text :x="p.side === 'r' ? p.x + 22 : p.x - 22" :y="p.y + 11" :text-anchor="p.side === 'r' ? 'start' : 'end'" style="font-size: 33px" fill="#16191F" stroke="#ffffff" stroke-width="6" paint-order="stroke">{{ p.label }}</text>
+        <circle v-if="!p.drop" :cx="p.x" :cy="p.y" r="13" :fill="step >= 3 && p.near ? '#0972D3' : '#1E3A5F'" />
+        <path v-else :d="`M${p.x - 13},${p.y - 13} L${p.x + 13},${p.y + 13} M${p.x + 13},${p.y - 13} L${p.x - 13},${p.y + 13}`" stroke="#B45309" stroke-width="5" stroke-linecap="round" />
+        <text :x="p.side === 'r' ? p.x + 22 : p.x - 22" :y="p.y + 11" :text-anchor="p.side === 'r' ? 'start' : 'end'" style="font-size: 33px" :font-weight="p.drop ? 700 : 400" :fill="p.drop ? '#B45309' : '#16191F'" stroke="#ffffff" stroke-width="6" paint-order="stroke">{{ p.label }}</text>
+        <text v-if="p.drop" :x="p.x - 22" :y="p.y + 51" text-anchor="end" style="font-size: 33px" fill="#B45309" stroke="#ffffff" stroke-width="6" paint-order="stroke">deprecated, dropped</text>
       </g>
 
       <g v-if="step >= 2">

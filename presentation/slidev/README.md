@@ -120,22 +120,22 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 | 2 | Our docs live in 3 tools, with 3 search boxes | min 1.75 |
 | 3 | The model has never read our docs (3 assistants) | min 2.75 |
 | 4 | 2 phases: index ahead of time, answer in seconds | min 4 |
-| 5 | Embeddings put similar passages close together | min 5 |
-| 6 | Who owns incident response? 1 real question (8 clicks) | min 7.25 |
-| 7 | Why not fine-tune? | min 7.75 |
-| 8 | Every answer links to its pages | min 8.25 |
-| 9 | 2 paths, no servers | min 9.25 |
-| 10 | No paid call until the cap says yes | min 10.25 |
-| 11 | Now it costs money: 1 Bedrock call answers, 2 checks follow | min 11.5 |
-| 12-13 | Bedrock offers 6 checks; we run 3. Our 2 guardrails | min 13.25 |
-| 14 | Copy only what changed | min 14.25 |
-| 15 | Index, then record the watermark | min 15.5 |
-| 16 | Read-only tokens, listed sources only | min 16.25 |
-| 17-20 | Our own Knowledge Base, our own exporters. We gave up keyword search. Sonnet 4.5 was Legacy, so Haiku 4.5. At most about 10 USD a month today | min 20.75 |
-| 21 | Live: 3 questions to dev | min 22.25 |
-| 22 | The same 3 questions, as screenshots (only if the demo fails) | min 22.25 |
-| 23 | Proven in dev, and not yet | min 23.25 |
-| 24 | Next: a real sync on real pages | min 24.25 |
+| 5 | Embeddings put similar passages close together | min 5.25 |
+| 6 | Who owns incident response? 1 real question (8 clicks) | min 7.5 |
+| 7 | Why not fine-tune? | min 8 |
+| 8 | Every answer links to its pages | min 8.5 |
+| 9 | 2 paths, no servers | min 9.75 |
+| 10 | No paid call until the cap says yes | min 10.75 |
+| 11 | Now it costs money: 1 Bedrock call answers, 2 checks follow | min 12.25 |
+| 12-13 | Bedrock offers 6 checks; we run 3. Our 2 guardrails | min 14 |
+| 14 | Copy only what changed | min 14.75 |
+| 15 | Index, then record the watermark | min 16 |
+| 16 | Read-only tokens, listed sources only | min 16.75 |
+| 17-20 | Our own Knowledge Base, our own exporters. We gave up keyword search. Sonnet 4.5 was Legacy, so Haiku 4.5. At most about 10 USD a month today | min 21.25 |
+| 21 | Live: 3 questions to dev | min 22.75 |
+| 22 | The same 3 questions, as screenshots (only if the demo fails) | min 22.75 |
+| 23 | Proven in dev, and not yet | min 23.75 |
+| 24 | Next: a real sync on real pages | min 24.75 |
 | 25 | 3 points, 1 ask (questions on this slide) | min 28 (30 at the latest) |
 | 26 | Backup (divider) | backup |
 | 27-29 | ExportAll copies the pages in batches. IngestAll indexes 1 source at a time. Later | backup |
@@ -162,8 +162,7 @@ dev ingest:
 Question 2 shows "Related pages" only if the exact-lookup table holds the seed identifier
 finance/ledger-service and the answer does not cite that page: related links list only uncited
 identifier pages (`src/modules/router/router.ts`, `relatedLinks`) `[VERIFY after the ingest]`.
-The numbers on slides 5 and 6 are illustrative; replace them with real Titan V2 values after
-`aws login`.
+The numbers on slides 5 and 6 are the first values of real Titan V2 output (read 2026-11-26).
 
 ## Design rules this deck follows
 

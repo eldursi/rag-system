@@ -104,6 +104,8 @@ clicks: 3
 
 <RagPhases :step="$clicks" />
 
+<p class="def tight">A vector is the list of numbers for 1 chunk. Close vectors mean similar text.</p>
+
 <!--
 [min 4] 3 clicks.
 Say:
@@ -112,9 +114,9 @@ Click 1, the green row: index. This runs ahead of time, and again after each syn
 We cut each GitLab and Confluence page into chunks, short passages of up to 512 tokens.
 A token is a short piece of a word. The cut falls between sentences, where the meaning changes.
 An embedding model turns each chunk into a list of numbers that stands for its meaning.
-The numbers of both tools go into 1 vector store.
+That list of numbers is a vector. The vectors of both tools go into 1 vector store, S3 Vectors.
 Click 2, the blue row: answer. This runs for each question, in seconds.
-The question becomes numbers too, and we find the 12 closest chunks.
+The question becomes a vector too, and we find the 12 closest chunks.
 The model reads the question and those chunks, and writes an answer with links.
 Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue is the question.
 
@@ -133,7 +135,7 @@ clicks: 4
 <EmbeddingMap :step="$clicks" />
 
 <!--
-[min 5] 4 clicks.
+[min 5.25] 4 clicks.
 Say:
 This is the part that people find hardest, so here is a real example.
 On the left is 1 chunk of our runbook, the escalation path. An embedding model turns it into 1024 numbers.
@@ -141,13 +143,14 @@ These 4 numbers are only an example.
 Click 1: each chunk becomes a point on a map. Chunks about incidents sit together, even when nobody linked their pages.
 Click 2: the question "Who owns the communications?" becomes a point too. It lands among the incident chunks.
 Click 3: the nearest points are the passages the model gets. We take the 12 nearest.
+The old runbook is close too, but it is deprecated, so the search drops it.
 Click 4: the page says "comms", not "communications". A keyword search misses it. The vector search finds it.
 For the experts: an exact code can miss the other way. We come back to that.
 
 Sources:
 The positions are drawn by hand to teach the idea. A real vector has 1024 numbers, not 2 (D-106). Distance: cosine (D-106).
 The chunk text on the left is quoted from sample-corpus/runbooks/incident-response.md, section "Escalation path" (line 16-17; "The IC owns comms"). Where Bedrock puts the chunk boundary is not measured. The real runbook has 217 words, about 300 tokens by my estimate, under the 512-token cap. Semantic chunking cuts where the meaning changes (D-128, ADR-0021). How Bedrock cuts this page is not measured yet [VERIFY at the first semantic ingestion].
-The 4 numbers are illustrative, not Titan V2 output. [OWNER: replace with real Titan V2 values after aws login]
+The 4 numbers are the first 4 of the real Titan V2 output for this chunk (InvokeModel amazon.titan-embed-text-v2:0, dimensions 1024, normalize true, eu-west-1, 2026-11-26). The input was the Escalation path section of sample-corpus/runbooks/incident-response.md; the KB's semantic chunker may cut it differently.
 Keyword miss: the word "communications" appears in no file of sample-corpus/ (grep -w, 2026-11-25); the runbook says "comms". That vector search ranks the escalation chunk near this question is the design claim, not a measured result [VERIFY at the first ingest]. Idea: Pamela Fox's "vocabulary gap" slide (rag-talk-visuals note, section 1.1). The real chunk next to its numbers: Willison and Tsou (sections 1.6, 1.3).
 The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-explainers-2026-11-19.md, section 1.8).
 -->
@@ -163,7 +166,7 @@ clicks: 8
 <p class="def tight">Amazon Bedrock is the AWS service that runs the model, the search and the checks.</p>
 
 <!--
-[min 7.25] 8 clicks.
+[min 7.5] 8 clicks.
 Say:
 This is 1 real question. We recorded it on 18 November, before the redeploy.
 I ask it live later, in the demo.
@@ -180,12 +183,12 @@ Click 6: the grounding check scores how well the passages support the draft.
 At 0.7 or more, the draft passes. Below 0.7, the user gets the refusal.
 Click 7: the recorded answer. The SRE team owns the process. It links to 1 page, the runbook.
 Click 8: steps 2 to 5 are 1 call to Amazon Bedrock, RetrieveAndGenerate.
-The grounding check and the answerability judge are 2 more Bedrock calls.
+2 more calls check the answer: the grounding check, and a judge, a small model call that asks whether the draft answers the question.
 Bedrock is the AWS service that runs the model, the search and the checks.
 
 Sources:
 The live check: docs/verification-2026-11-18.md, check 2.2. The draft box quotes the recorded answer with 1 cut (…); the answer box says the same in 5 words.
-Embedding: Titan Text Embeddings V2, 1024 numbers (D-106). The 3 numbers in box 2 are illustrative, and the box says so. [OWNER: replace with real Titan V2 values after aws login] Top 12: numberOfResults, default 12 (src/adapters/bedrock/s3-vectors-retrieval.ts; D-106).
+Embedding: Titan Text Embeddings V2, 1024 numbers (D-106). Box 2 shows the first 2 of the real Titan V2 numbers for the question (InvokeModel, dimensions 1024, normalize true, eu-west-1, 2026-11-26). Top 12: numberOfResults, default 12 (src/adapters/bedrock/s3-vectors-retrieval.ts; D-106).
 Calls: RetrieveAndGenerate does the embedding, the search and the draft in 1 Bedrock call. Then AnswerPolicy.finalise runs the grounding check (ApplyGuardrail, threshold 0.7: DEFAULT_GROUNDING_THRESHOLD, infra/constructs/query-api-construct.ts:54) and, only if that passes, the answerability judge (a Converse call; on unless ANSWERABILITY_CHECK is off, src/compose.ts:218-223; src/modules/answering/answer-policy.ts). The judge turns a grounded non-answer into the refusal.
 The old page: sample-corpus/runbooks/incident-response-legacy.md, metadata deprecated: true; the retrieval filter drops it (D-25, ADR-0010).
 On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The built code sends our own prompt file with the same rule (D-129; the slide "Sonnet 4.5 was Legacy, so Haiku 4.5"). Dev runs the bundled prompt file since the 2026-11-25 deploys: the query Lambda code is the branch head, and createProductionApp always loads it (src/compose.ts, loadBundledGenerationPrompt). The call is RetrieveAndGenerate, the default.
@@ -202,7 +205,7 @@ On 2026-11-18 the rule came from Bedrock's default knowledge-base prompt. The bu
 </div>
 
 <!--
-[min 7.75]
+[min 8]
 Say:
 1 line each, for those who know RAG already.
 Fine-tuning trains the model on our pages. Every change needs a new training run, and a trained fact has no page to cite.
@@ -229,7 +232,7 @@ Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9)
 </div>
 
 <!--
-[min 8.25]
+[min 8.5]
 Say:
 This is the part that solves the linking problem.
 Every answer links to the pages it used, so you can open a page and check.
@@ -257,10 +260,11 @@ clicks: 1
 </ArchDiagram>
 
 <!--
-[min 9.25] 1 click.
+[min 9.75] 1 click.
 Say:
 Here is the whole system, in 2 steps.
 First the question path, the blue arrows 1 to 7. It answers in a few seconds.
+This is the blue row of slide 4: the Knowledge Base searches S3 Vectors, our vector store, and Haiku writes the answer.
 On the left, outside AWS: Backstage, our developer portal, where an employee asks.
 Inside AWS, our stacks are in 1 Region, eu-west-1. The model call can run in another EU Region.
 2 words on screen are new. A Knowledge Base is the Bedrock part that indexes and searches.
@@ -290,7 +294,7 @@ clicks: 3
 <ArchDiagram scene="ask1" :step="$clicks" />
 
 <!--
-[min 10.25] 3 clicks.
+[min 10.75] 3 clicks.
 Say:
 The same diagram. The outlined part is what I talk about.
 Click 1: an employee asks in Backstage. The Backstage backend sends the question to our API.
@@ -319,7 +323,7 @@ clicks: 4
 <ArchDiagram scene="ask2" :step="$clicks" />
 
 <!--
-[min 11.5] 4 clicks.
+[min 12.25] 4 clicks.
 Say:
 Only now does the request cost money. This is the blue row of slide 4, on real services.
 Click 1, step 4: 1 Bedrock call, RetrieveAndGenerate. It searches and writes in 1 managed call.
@@ -327,6 +331,7 @@ A guardrail is a set of safety checks that Bedrock runs. The first one checks th
 Click 2, step 5: Bedrock finds the 12 closest chunks in S3 Vectors, drops deprecated pages, and Haiku writes a draft.
 Click 3, step 6: the Lambda sends the passages, the question and the draft to the second guardrail.
 It scores how well the passages support the answer. Below 0.7, the user gets the refusal.
+Then a judge, 1 more small model call, asks whether the draft really answers the question.
 Click 4, step 7: the answer goes back with its citations and the age of the index.
 We write 1 audit record first. If that write fails, the user gets an error, not the answer.
 The next 2 slides open up the guardrails.
@@ -354,7 +359,7 @@ Live on 2026-11-18: a grounded question got 1 citation; "What is the capital of 
 <p class="refusal">We run 3 of these checks, in 2 guardrails.</p>
 
 <!--
-[min 12]
+[min 12.75]
 Say:
 Bedrock Guardrails is a managed set of safety checks that you configure.
 It checks the question first. If a check stops the question, the model is never called, so there is no model charge.
@@ -383,10 +388,12 @@ clicks: 4
 
 <p class="refusal">Grounding stops it? <b>"I couldn't find a grounded answer in the docs."</b><br>Guardrail 1 blocks the question? <b>"I can't help with this request."</b></p>
 
-<p class="small center">Email, phone and username are not masked. 3 content filters run at MEDIUM.</p>
+<p class="small center">Email, phone and username are not masked. 5 content filters, 3 of them at MEDIUM.</p>
+
+<p class="def tight">A golden set is a list of test questions with approved answers.</p>
 
 <!--
-[min 13.25] 4 clicks.
+[min 14] 4 clicks.
 Say:
 This is the question path again, with the 2 guardrails in place.
 Click 1: guardrail 1 checks the question. It runs 5 content filters and a prompt-attack filter.
@@ -396,12 +403,12 @@ Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets
 Click 4: the user sees 1 of 2 texts, and no citations.
 A grounding stop gives "I couldn't find a grounded answer in the docs."
 A block by guardrail 1 gives "I can't help with this request." The chat window titles it "Outside what I can answer".
-Open point: we have not calibrated 0.7 yet. That needs the golden set.
+Open point: we have not calibrated 0.7 yet. That needs the golden set: test questions with approved answers.
 
 Sources:
 If asked: At HIGH, normal ops words such as "kill the process" can be blocked.
 If asked: Sexual content and hate are at HIGH. Violence, insults and misconduct are at MEDIUM.
-infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
+infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Content filters: INPUT_CONTENT_FILTERS, SEXUAL and HATE at HIGH, VIOLENCE, INSULTS and MISCONDUCT at MEDIUM (query-api-construct.ts:68). Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
 Guardrail 1: rag-input-output-guardrail-s3-vectors, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:109; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
 Guardrail 2: rag-grounding-guardrail-s3-vectors, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
 Both READY in the live check (deploy 9 addendum, check 3). Calibration: ADR-0008.
@@ -418,7 +425,7 @@ clicks: 3
 <ArchDiagram scene="sync1" :step="$clicks" />
 
 <!--
-[min 14.25] 3 clicks.
+[min 14.75] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
 Click 1, step A: at 03:00 and 12:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
@@ -442,7 +449,7 @@ clicks: 4
 <ArchDiagram scene="sync2" :step="$clicks" />
 
 <!--
-[min 15.5] 4 clicks.
+[min 16] 4 clicks.
 Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
@@ -480,7 +487,7 @@ Only a complete export with a finished KB job records the watermark; a source ca
 </div>
 
 <!--
-[min 16.25]
+[min 16.75]
 Say:
 2 rows, 1 for each source. Both exporters are Python Lambdas on 1 shared engine.
 Top row, GitLab: a token that can only read. It reads only the projects we list, and only Markdown files.
@@ -516,7 +523,7 @@ clicks: 4
 </div>
 
 <!--
-[min 17.5] 4 clicks.
+[min 17.75] 4 clicks.
 Say:
 A knowledge base, in Bedrock, is the managed part that indexes and searches for you.
 Click 1: we started in June on a Managed Knowledge Base. AWS runs the store and offers connectors.
@@ -559,7 +566,7 @@ clicks: 4
 <p class="small center">We have vector search only. For a code like SRE-204, a lookup table adds pages tagged with it as related links.</p>
 
 <!--
-[min 18.5] 4 clicks.
+[min 19] 4 clicks.
 Say:
 The 3 boxes at the bottom say what each kind of search is good at. Hybrid search runs both together.
 Click 1: S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month at our size. It is semantic only.
@@ -591,7 +598,7 @@ clicks: 3
 </div>
 
 <!--
-[min 19.5] 3 clicks.
+[min 20] 3 clicks.
 Say:
 Click 1: RetrieveAndGenerate searches and writes the answer with citations in 1 managed call. It is the live default.
 Our first custom prompt returned empty citations, so every answer was refused. It lacked a required placeholder.
@@ -624,7 +631,7 @@ clicks: 4
 </div>
 
 <!--
-[min 20.75] 4 clicks.
+[min 21.25] 4 clicks.
 Say:
 2 numbers. Today the cap allows 40 questions a day for the whole company. That costs at most about 10 USD a month. With no traffic it is near 0.
 At full use, 9,000 questions a month, it is about 77 USD. That is 100 users who ask 3 questions a day.
@@ -655,7 +662,7 @@ Cap: live proof. Budget kill switch in DynamoDB: D-84. Anomaly monitor: 10 USD. 
 <p class="small center">The dev account, the 11 seed pages, the chat page on a laptop</p>
 
 <!--
-[min 22.25] Live part under 60 seconds.
+[min 22.75] Live part under 60 seconds.
 Say:
 Now the real thing, on the dev account. 3 questions, in under 1 minute.
 Question 1 is the worked example. Watch for the link to the runbook.
@@ -697,7 +704,7 @@ Demo practice: a live part under 60 s, the fallback 1 click away (docs/research/
 </div>
 
 <!--
-[min 22.25] The fallback for the live demo. Skip it when the demo worked.
+[min 22.75] The fallback for the live demo. Skip it when the demo worked.
 Say:
 The demo did not work, so here are the same 3 questions.
 1: an answer with 1 link to the runbook. This one is the real chat page against a stub API, from 19 November.
@@ -738,7 +745,7 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 <p class="def agentcore">Offline, the AgentCore Evaluations built-in judges grade the answers; they are not in the answer path.</p>
 
 <!--
-[min 23.25]
+[min 23.75]
 Say:
 4 numbers, each with its date and source.
 946 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
@@ -770,7 +777,7 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 </div>
 
 <!--
-[min 24.25]
+[min 24.75]
 Say:
 1: the new sync, the green path you saw, is in dev. Its 2 workflows are in the backup slides. It has not run, because the GitLab token is missing. The first run also gives the real timing.
 2: secure the endpoint. Today anyone with the URL can ask.

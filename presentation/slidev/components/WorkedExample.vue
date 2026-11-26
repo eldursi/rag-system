@@ -12,7 +12,7 @@
 // (RetrieveAndGenerate); the grounding check and the answerability judge are 2 more
 // (src/modules/answering/answer-policy.ts, src/compose.ts:218-223).
 // Style: the same boxes, arrows, black numbered circles and focus rule as ArchDiagram.
-// Box 2 shows 3 illustrative numbers, not real Titan V2 output; the box says so.
+// Box 2 shows the first 2 numbers of the real Titan V2 output for the question (read 2026-11-26).
 // Steps: 0 = whole, 1 to 7 = 1 box in focus, 8 = whole again (the PDF shows the last step).
 // Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24 pt at 1920 px.
 import { computed } from 'vue'
@@ -25,15 +25,15 @@ const NAVY = '#1E3A5F'
 const GREEN = '#1D8102'
 const AMBER = '#B45309'
 const Y1 = 10
-const H1 = 360
-const Y2 = 460
-const H2 = 300
+const H1 = 330
+const Y2 = 425
+const H2 = 285
 const G = 70
 const W2 = (1780 - 3 * G) / 4
 const x2 = (i: number) => 10 + i * (W2 + G)
 const boxes: Box[] = [
   { x: 10, y: Y1, w: 520, h: H1, title: 'Question', dashed: true, lines: [{ t: '"What is the incident' }, { t: 'response process and' }, { t: 'who owns it?"' }] },
-  { x: 600, y: Y1, w: 470, h: H1, title: '1024 numbers', lines: [{ t: 'Titan Text' }, { t: 'Embeddings V2' }, { t: '[0.12, -0.40, …]', mono: true, c: NAVY }, { t: 'illustrative values', b: true, c: AMBER }] },
+  { x: 600, y: Y1, w: 470, h: H1, title: '1024 numbers', lines: [{ t: 'Titan Text' }, { t: 'Embeddings V2' }, { t: '[-0.072, 0.027, …]', mono: true, c: NAVY }, { t: 'the first 2 of 1024', c: NAVY }] },
   { x: 1140, y: Y1, w: 650, h: H1, title: '12 closest chunks', lines: [] },
   { x: x2(0), y: Y2, w: W2, h: H2, title: 'Model gets', lines: [{ t: 'Haiku 4.5 reads' }, { t: 'the question,' }, { t: 'the passages and' }, { t: 'the rule: cite them' }] },
   { x: x2(1), y: Y2, w: W2, h: H2, title: 'Draft', lines: [{ t: '"… The incident' }, { t: 'response process' }, { t: 'is owned by the' }, { t: 'SRE team." [1]' }] },
@@ -42,9 +42,9 @@ const boxes: Box[] = [
 ]
 // The chunks inside box 3: 2 from the current runbook, 1 from the deprecated old page.
 const chunks = [
-  { y: Y1 + 88, h: 62, lines: ['Escalation path: on-call, IC'], drop: false },
-  { y: Y1 + 162, h: 62, lines: ['Owner: SRE, SEV1 to SEV3'], drop: false },
-  { y: Y1 + 236, h: 110, lines: ['✕ Old runbook: another team', 'deprecated, so dropped'], drop: true },
+  { y: Y1 + 78, h: 58, lines: ['Escalation path: on-call, IC'], drop: false },
+  { y: Y1 + 146, h: 58, lines: ['Owner: SRE, SEV1 to SEV3'], drop: false },
+  { y: Y1 + 214, h: 104, lines: ['✕ Old runbook: another team', 'deprecated, so dropped'], drop: true },
 ]
 
 const op = (i: number) => (props.step === 0 || props.step >= 8 || props.step === i + 1 ? 1 : 0.4)
@@ -58,7 +58,7 @@ const say = computed(() => [
   'The model writes a draft that cites passage [1]',
   'The grounding check: 0.7 or more passes; below 0.7 the user gets the refusal',
   'The answer goes back with a link to the runbook',
-  'Steps 2 to 5 are 1 Bedrock call; grounding and the answerability judge are 2 more',
+  'Steps 2 to 5 are 1 Bedrock call. 2 more check the answer: grounding, and a judge that asks whether it answers the question.',
 ][Math.min(props.step, 8)])
 
 function head(xt: number, yt: number, dx: number, dy: number) {
@@ -88,8 +88,8 @@ const arrows = computed(() => {
 
 <template>
   <div class="we-wrap">
-    <svg class="we" viewBox="0 0 1800 770" role="img" aria-label="7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook." font-family="Inter, Helvetica, Arial, sans-serif">
-      <rect x="0" y="0" width="1800" height="770" fill="#ffffff" />
+    <svg class="we" viewBox="0 0 1800 720" role="img" aria-label="7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook." font-family="Inter, Helvetica, Arial, sans-serif">
+      <rect x="0" y="0" width="1800" height="720" fill="#ffffff" />
 
       <g v-for="(ar, k) in arrows" :key="`a${k}`" :opacity="Math.min(op(ar.to - 1), op(ar.to))" class="fade">
         <path :d="ar.d" fill="none" stroke="#0972D3" stroke-width="3" stroke-linejoin="round" />
@@ -101,14 +101,14 @@ const arrows = computed(() => {
         <circle :cx="b.x + 34" :cy="b.y + 40" r="24" fill="#232F3E" />
         <text :x="b.x + 34" :y="b.y + 52" text-anchor="middle" style="font-size: 33px" font-weight="700" fill="#ffffff">{{ i + 1 }}</text>
         <text :x="b.x + 70" :y="b.y + 53" style="font-size: 36px" font-weight="700" fill="#16191F">{{ b.title }}</text>
-        <text v-for="(l, k) in b.lines" :key="k" :x="b.x + 24" :y="b.y + 112 + k * 46" :style="{ fontSize: '34px' }" :font-weight="l.b ? 700 : 400" :font-family="l.mono ? 'Menlo, monospace' : undefined" :text-decoration="l.u ? 'underline' : undefined" :fill="l.c ?? '#16191F'">{{ l.t }}</text>
+        <text v-for="(l, k) in b.lines" :key="k" :x="b.x + 24" :y="b.y + 106 + k * 45" :style="{ fontSize: '34px' }" :font-weight="l.b ? 700 : 400" :font-family="l.mono ? 'Menlo, monospace' : undefined" :text-decoration="l.u ? 'underline' : undefined" :fill="l.c ?? '#16191F'">{{ l.t }}</text>
       </g>
 
       <!-- the chunks inside box 3 -->
       <g :opacity="op(2)" class="fade">
         <g v-for="(c, k) in chunks" :key="`c${k}`">
           <rect :x="boxes[2].x + 20" :y="c.y" :width="boxes[2].w - 40" :height="c.h" rx="6" fill="#ffffff" :stroke="c.drop ? AMBER : '#879196'" :stroke-width="c.drop ? 2.5 : 2" :stroke-dasharray="c.drop ? '9 6' : undefined" />
-          <text v-for="(t, j) in c.lines" :key="j" :x="boxes[2].x + 40" :y="c.y + 42 + j * 44" style="font-size: 34px" :font-weight="c.drop && j === 0 ? 700 : 400" :fill="c.drop ? AMBER : '#16191F'">{{ t }}</text>
+          <text v-for="(t, j) in c.lines" :key="j" :x="boxes[2].x + 40" :y="c.y + 40 + j * 44" style="font-size: 34px" :font-weight="c.drop && j === 0 ? 700 : 400" :fill="c.drop ? AMBER : '#16191F'">{{ t }}</text>
         </g>
       </g>
     </svg>
