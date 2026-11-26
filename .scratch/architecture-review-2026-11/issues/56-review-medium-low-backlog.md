@@ -19,7 +19,7 @@ Every box is ticked, or struck through with the D- entry that declines it.
 - [x] ~~**M9**~~ (declined: all company projects are private; token access is the gate, D-157) Ingestion does not enforce "employee-readable". `visibility` and `archived` are read but unused (D-77). Fix: skip and Tombstone a project whose `visibility` is `private` unless the config allows it; document that the Confluence service account must have an ordinary employee's rights (ADR-0010; S5).
 
 ### Low
-- [x] ~~**L1**~~ (closed as out of date, owner 2026-11-26) `contextUsagePercent` is about 100 % by construction (only cited passages are counted). `src/adapters/retrieval/s3-vectors-retrieval.ts:149-157`, `handler.ts:173-177`. Rename the field or drop it, with the dashboard and console meter.
+- [x] ~~**L1**~~ (closed as out of date, D-170) `contextUsagePercent` is about 100 % by construction (only cited passages are counted). `src/adapters/retrieval/s3-vectors-retrieval.ts:149-157`, `handler.ts:173-177`. Rename the field or drop it, with the dashboard and console meter.
 - [ ] **L6** `sourceIp` is the proxy's IP. In ticket 55 (attribution).
 
 ## Test seam

@@ -16,6 +16,13 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-170"></a>
+### D-170 🟢 `contextUsagePercent` stays as it is; review item L1 closed as out of date *(2026-11-26, owner accepted the recommendation; ticket 56 L1)*
+- **Finding.** L1 said `contextUsagePercent` is about 100 % by construction, because only cited passages are counted.
+- **Live evidence.** `/rag/audit-retrieval`, last 30 days, 120 answers (Logs Insights, 2026-11-26): 0 % x60, 100 % x36, 50 % x17, 67 % x5, 75 % x2. The field varies.
+- **What it measures.** The share of retrieved passages that the answer cites, 0 to 100 (`contextUsagePercent`, `src/modules/serving/handler.ts`). `docs/system/architecture.md`, FR-ANS-06, NFR-OBS-08 and `docs/RUNBOOK.md` already say "cited ÷ retrieved passages".
+- **Decision.** Keep the name and the field. Rejected: a rename (it breaks the public response contract, the Backstage plugin and the dashboard for little gain); dropping it (it is the one per-answer signal for a breadth or ranking problem, RUNBOOK).
+
 <a id="d-166"></a>
 ### D-166 🟡 Front-matter identifiers go into the KB sidecar as a filterable list *(2026-11-26, owner cleared the code part of ticket 39; the live test waits for real GitLab data)*
 - **Built.** The GitLab sidecar gets an `identifiers` attribute of type `STRING_LIST` (`build_sidecar`, `ingestion/gitlab_export/content.py`; `typed_attributes`, `ingestion/common/metadata.py`). Each element is `Identifier.key` (`kind#value`), the same key the exact table uses. Both come from 1 parser, `parse_identifiers`.
