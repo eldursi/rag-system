@@ -441,6 +441,14 @@ body {
   box-shadow: none;
   --md-default-fg-color--lightest: transparent;
   --md-mermaid-label-bg-color: var(--rag-surface);
+  /* Sequence diagrams: Material draws the alt/else/loop label box and its text in the accent colour,
+     and the condition text in the edge colour; in dark mode the label read dark on dark. The text
+     takes the page ink in both themes, on a pale teal box (Q7, reader review 2026-11-25). Coloured
+     flowchart nodes need no rule here: their classDefs use pale, translucent fills, and the label
+     keeps Material's theme colour (Q1). */
+  --md-mermaid-sequence-label-fg-color: var(--rag-ink);
+  --md-mermaid-sequence-label-bg-color: var(--rag-teal-soft);
+  --md-mermaid-sequence-loop-fg-color: var(--rag-ink);
 }
 
 .md-footer {

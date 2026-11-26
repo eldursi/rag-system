@@ -9,7 +9,7 @@ A plane is a major part of the system with 1 job. The names follow the [glossary
 Read the picture from the top: content comes in at plane 1, and a question comes in at plane 4.
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 50, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
     subgraph P1["1 · Source sync"]
         SRC[GitLab · Confluence<br/>changed documents only]
@@ -32,10 +32,6 @@ flowchart TD
     SPINE -.exact rows, freshness.-> ROUTER
     API -->|query| ROUTER
     ROUTER -->|one QueryOutcome -<br/>answer or Refusal +<br/>index| API
-    CTRL[Cross-cutting · CDK · eval · alarms · budgets · access] -.governs.-> P1
-    CTRL -.governs.-> P2
-    CTRL -.governs.-> P3
-    CTRL -.governs.-> P4
 ```
 
 | Plane | Its job | Main code | Stack |

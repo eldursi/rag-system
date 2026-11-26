@@ -1,11 +1,16 @@
 # User journeys
 
-These pages follow 3 people through the system, 1 step at a time. The employee asks a question. The content
-owner publishes, changes or removes a page. The deployer and the owner change the settings and deploy.
+These pages follow 3 people through the system, 1 step at a time.
 
-Each journey has its own page with pictures and 1 table. A picture that is too big for 1 screen is cut into
-parts: read the parts in order. The table says what the person sees, what the system does, how long it takes
-and which code proves it.
+- **The employee** asks a question.
+- **The content owner** publishes, changes or removes a page.
+- **The deployer and the owner** change the settings and deploy.
+
+How to read a journey page:
+
+- Each journey has its own page with pictures and 1 table.
+- A picture too big for 1 screen is cut into parts. Read the parts in order.
+- The table says what the person sees, what the system does, how long it takes and which code proves it.
 
 - The code is the source of truth. A fact that the code does not prove is marked `[VERIFY]`.
 - Timing that is not a constant in the code is marked "estimate".
@@ -17,8 +22,11 @@ and which code proves it.
 
 ## The 3 people and where their journeys meet
 
-The journeys meet at 3 places. The corpus connects the content owner to the employee. The API connects the
-employee to the system. The deployment connects the owner and the deployer to both.
+The journeys meet at 3 places:
+
+- **The corpus** connects the content owner to the employee.
+- **The API** connects the employee to the system.
+- **The deployment** connects the owner and the deployer to both.
 
 **Part 1 of 2 - how the employee and the content owner reach the corpus.**
 
@@ -62,17 +70,8 @@ flowchart TD
 
 ## The 3 journeys
 
-| Journey | Who | What the page shows |
-|---|---|---|
-| [1. An employee asks a question](journey-employee.md) | Employee | Every screen from "Ask" to the cited answer. It also shows each stop: busy, paused, the daily cap, blocked and refused. Then the index age, a follow-up question and feedback. |
-| [2. A content owner publishes, changes or removes a page](journey-content-owner.md) | Content owner | How a saved page reaches the answers: the Allowlist, the twice-daily sync, new, changed, deleted, deprecated and unreadable pages, and the longest wait (19 h). |
-| [3. The deployer and the owner](journey-deployer-owner.md) | Deployer and owner | How a source, the cap, the budget and the model are set, then validated and deployed: production through GitLab CI, dev from a laptop. |
-
-**Journey 1** starts in the Backstage chat "Ask the docs". Each check on the way can stop the question, and
-each stop has its own screen. Read it to learn what an employee sees and why.
-
-**Journey 2** starts when a content owner saves a page. There is no webhook: the sync reads the source at 03:00
-and 12:00 UTC. Read it to learn when a change becomes answerable.
-
-**Journey 3** starts with the owner's decisions. The deployer puts them in 1 file and deploys. Read it to learn
-which settings exist and which checks guard a deploy.
+| Journey | Who | Starts at | What the page shows | Read it to learn |
+|---|---|---|---|---|
+| [1. An employee asks a question](journey-employee.md) | Employee | The Backstage chat "Ask the docs" | Every screen from "Ask" to the cited answer. Each stop has its own screen: busy, "Answering is paused", "Service paused" (the kill switch, D-159), the daily cap, blocked, refused, "Something went wrong" and "Request stopped". Then the index age, a follow-up question and feedback. | What an employee sees, and why |
+| [2. A content owner publishes, changes or removes a page](journey-content-owner.md) | Content owner | A saved page. There is no webhook (D-77): the sync reads the source at 03:00 and 12:00 UTC | How a saved page reaches the answers: the Allowlist, the twice-daily sync, new, changed, deleted, deprecated and unreadable pages, and the longest wait (19 h). | When a change becomes answerable |
+| [3. The deployer and the owner](journey-deployer-owner.md) | Deployer and owner | The owner's decisions. The deployer puts them in 1 file and deploys | How a source, the cap, the budget and the model are set, then validated and deployed: production through GitLab CI, dev from a laptop. | Which settings exist, and which checks guard a deploy |

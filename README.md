@@ -1,23 +1,46 @@
 # RAG System
 
-Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**. Colleagues ask natural-language questions in Backstage (a chat widget plus a backend plugin) and get grounded answers with citations, or a refusal. They can ask a follow-up question in the same conversation (D-120). A Bedrock Knowledge Base on S3 Vectors answers; a twice-daily sync exports changed Markdown and page text, and resumes a large first sync across runs. An org-wide daily question cap, monthly budget kill-switch and OpsAlerts alarms limit cost and failure. Decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
+Internal, org-wide, high-accuracy RAG over internal docs (GitLab and Confluence) on AWS **eu-west-1**.
+
+- **Ask:** colleagues ask questions in Backstage (a chat widget plus a backend plugin). They get grounded answers with citations, or a refusal.
+- **Follow-ups:** a follow-up question continues the same conversation (D-120).
+- **Engine:** a Bedrock Knowledge Base on S3 Vectors answers.
+- **Sync:** a twice-daily sync exports changed Markdown and page text. A large first sync resumes across runs.
+- **Limits:** an org-wide daily question cap, a monthly budget kill-switch and OpsAlerts alarms limit cost and failure.
+- **Code:** a decoupled application layer (ports/adapters); IaC in AWS CDK (TypeScript); ingestion in Python.
 
 > **Status:** read [`docs/decision-log.md`](docs/decision-log.md) and the ticket `Status:` lines under `.scratch/`. This file does not hold status.
 
 ## Dev endpoints
 
-In the default API protection mode `none`, `/query` is **public and unauthenticated** (ADR-0019); Backstage is the intended route, not an enforced boundary. The optional mode `secret-header` accepts only requests that carry the shared secret the Backstage backend plugin sends (ADR-0020). URLs and ids change on each recreate: read them from the stack outputs (`QueryApiEndpoint` on `RagRetrievalStack`, the CloudFront URL on `RagDocsStack` when deployed). To deploy to the company account, follow [`DEPLOYER.md`](DEPLOYER.md). For a dev account, follow [`docs/deploy-dev-from-a-laptop.md`](docs/deploy-dev-from-a-laptop.md).
+- **Mode `none` (default):** `/query` is **public and unauthenticated** (ADR-0019). Backstage is the intended route, not an enforced boundary.
+- **Mode `secret-header`:** the API accepts only requests with the shared secret that the Backstage backend plugin sends (ADR-0020).
+- **URLs and ids** change on each recreate. Read them from the stack outputs: `QueryApiEndpoint` on `RagRetrievalStack`, and the CloudFront URL on `RagDocsStack` when deployed.
+- **To deploy:** the company account follows [`DEPLOYER.md`](DEPLOYER.md). A dev account follows [`docs/deploy-dev-from-a-laptop.md`](docs/deploy-dev-from-a-laptop.md).
 
 The generation model is configuration (`modelArn`, D-45). The dev default is Claude Haiku 4.5 (Active). Sonnet 4.5 is Legacy and Bedrock refuses it (D-45, D-52).
 
 ## Architecture at a glance
 
-- **Two-stack split (ADR-0016):** `RagIngestionStack` (corpus bucket, GitLab `.md`-only export + Confluence page-text export, exact-lookup table, S3 Vectors KB, Standard Step Functions sync, shared `OpsAlerts` SNS) and `RagRetrievalStack` (`/query` REST (public, ADR-0019), cost guard, `AnswerPolicy` (the one grounding check, D-49), audit, query console UI). One-way dependency via exported IDs.
-- **Retrieval:** classic `VECTOR` KB on **S3 Vectors** (embedding model from context `embeddingModelArn`, default Titan V2, D-104; `RetrieveAndGenerate` + `eu.` Claude) behind `AnswerGenerationPort` (D-68). An in-call input-output guardrail blocks prompt attacks. It masks 6 types of personal data in answers (it does not mask names, emails, phones or usernames, D-118, D-125). Grounding stays one check in `AnswerPolicy` (D-99). An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
+- **Two-stack split (ADR-0016),** with a one-way dependency via exported IDs:
+  - `RagIngestionStack`: the corpus bucket, the GitLab `.md`-only export, the Confluence page-text export, the exact-lookup table, the S3 Vectors KB, the Standard Step Functions sync and the shared `OpsAlerts` SNS topic.
+  - `RagRetrievalStack`: `/query` REST (public, ADR-0019), the cost guard, `AnswerPolicy` (the one grounding check, D-49), the audit and the query console UI.
+- **Retrieval:** a classic `VECTOR` KB on **S3 Vectors**, behind `AnswerGenerationPort` (D-68).
+  - The embedding model comes from context `embeddingModelArn` (default Titan V2, D-104). Generation is `RetrieveAndGenerate` with an `eu.` Claude profile.
+  - An in-call input-output guardrail blocks prompt attacks. It masks 6 types of personal data in answers. It does not mask names, emails, phones or usernames (D-118, D-125).
+  - Grounding stays 1 check in `AnswerPolicy` (D-99).
+  - An experimental Converse path (Retrieve, optional Rerank in eu-central-1, Converse) sits behind context `generationPath`, off by default (D-100).
 - **Access:** `/query` is an API Gateway REST API. Context `apiProtection` selects `none` (default: no authentication, ADR-0019) or `secret-header` (the shared `x-rag-proxy-secret`, ADR-0020). There is no IP allowlist and no per-user SSO; Backstage sign-in happens in the backend plugin. In mode `secret-header`, a follow-up conversation belongs to the signed-in user. In mode `none`, anyone who holds a session id can continue that conversation (D-122).
-- **Backstage:** `@internal/plugin-rag` (a chat widget and an optional page) and `@internal/plugin-rag-backend` (sign-in check, per-user and total limits, then forward to the API) (D-90 to D-93, D-139). Plugin versions: D-140.
-- **Ingestion:** one Python engine for both sources (D-50) with change-only sync (D-77), 2 sync machines (design 69, D-133): ExportAll exports both sources at the same time in batches, saving every 200 documents, then IngestAll indexes them 1 at a time. A first GitLab import of about 960 projects ends in 1 run. The project and space lists ship as files inside the exporter package, so a list change needs a redeploy (D-121).
-- **Cost and alerts:** org-wide daily question cap, monthly tag-scoped budget that trips the kill-switch, alert-only daily budget (D-84), and OpsAlerts alarms including `CapReached`, `PermanentRetrievalErrors`, `BreakerUnrecognised` and a per-exporter `Duration` alarm (D-94, D-97, D-133).
+- **Backstage** (D-90 to D-93, D-139; plugin versions: D-140):
+  - `@internal/plugin-rag`: a chat widget and an optional page.
+  - `@internal/plugin-rag-backend`: a sign-in check, per-user and total limits, then a forward to the API.
+- **Ingestion:** 1 Python engine for both sources (D-50), with a change-only sync (D-77).
+  - 2 sync machines (design 69, D-133). ExportAll exports both sources at the same time, in batches, and saves every 200 documents. Then IngestAll indexes them 1 at a time.
+  - A first GitLab import of about 960 projects ends in 1 run.
+  - The project and space lists ship as files inside the exporter package. A list change needs a redeploy (D-121).
+- **Cost and alerts:**
+  - An org-wide daily question cap, a monthly tag-scoped budget that trips the kill-switch, and an alert-only daily budget (D-84).
+  - OpsAlerts alarms, for example `CapReached`, `PermanentRetrievalErrors`, `BreakerUnrecognised` and a per-exporter `Duration` alarm (D-94, D-97, D-133).
 - **Corpus rule:** index only content approved for org-wide employee retrieval.
 
 ## Repository layout
@@ -49,15 +72,18 @@ mkdocs build --strict                                          # the ONLY check 
 (cd frontend  && pnpm run backstage:install && pnpm run backstage:check)   # install first: the 2 plugins have their own lock files
 ```
 
-**`pnpm run check` alone is not "the repo is green".** It does not touch the frontend (separate
-workspace, its own lockfile) or the documentation build. A broken doc link kept CI red for nine
-commits before anyone ran `mkdocs`. The commands above are what CI runs. The subshells are
-deliberate: each returns you to the repository root. Run `backstage:install` before
-`backstage:check`: without it the check fails with "Cannot find module '@backstage/backend-plugin-api'".
+**`pnpm run check` alone is not "the repo is green".**
 
-**Read the test count, not just the exit code.** A truncated `node_modules` can make `pnpm run check`
-exit non-zero having run *nothing* (`Test Files no tests`); `pnpm install --frozen-lockfile` fixes that. Compare
-the count with the last green checkpoint, not with a number written here.
+- It does not touch the frontend (a separate workspace with its own lockfile) or the documentation build.
+- A broken doc link kept CI red for 9 commits before anyone ran `mkdocs`.
+- The commands above are what CI runs. The subshells are deliberate: each returns you to the repository root.
+- Run `backstage:install` before `backstage:check`. Without it the check fails with "Cannot find module '@backstage/backend-plugin-api'".
+
+**Read the test count, not just the exit code.**
+
+- A truncated `node_modules` can make `pnpm run check` exit non-zero after it ran *nothing* (`Test Files no tests`).
+- `pnpm install --frozen-lockfile` fixes that.
+- Compare the count with the last green checkpoint, not with a number written here.
 
 ## Deploy
 
@@ -88,9 +114,10 @@ The docs are an MkDocs site with search, a menu and rendered diagrams. To open i
    mkdocs serve
    ```
 3. Open http://127.0.0.1:8000 in a browser. Pages reload when you save a file.
-4. Use the menus **Understand it** and **How it works**: [System map](docs/system/system-map.md) (where each part lives),
-   [Code tour](docs/system/code-tour.md), and the
-   [open suggestions](docs/research/scalability-review-2026-11-25.md) (by part and priority).
+4. Use the menus **Understand it** and **How it works**. Start with these pages:
+   - [System map](docs/system/system-map.md): where each part lives.
+   - [Code tour](docs/system/code-tour.md).
+   - [Open suggestions](docs/research/scalability-review-2026-11-25.md): by part and priority.
 
 Port 8000 busy? Run `mkdocs serve -a 127.0.0.1:8001`. The sun/moon icon (top right) switches between the
 light and dark themes. `mkdocs build --strict` is the link check.
@@ -106,7 +133,8 @@ Start at [`docs/index.md`](docs/index.md) (the docs home: what the system is, wh
 - [`docs/system/architecture.md`](docs/system/architecture.md) - the code-grounded reference; [`docs/system/data-flow-inventory.md`](docs/system/data-flow-inventory.md) - where personal data lives and for how long.
 - [`docs/ci-pipeline.md`](docs/ci-pipeline.md) - the GitLab CI jobs, gates and variables (D-103).
 - Handbook (every page, searchable): https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7. It is generated from this repository's Markdown.
-- [`docs/system/code-tour.md`](docs/system/code-tour.md) - one question through the code, the seams and where to change what; [`docs/system/alternatives-and-cost.md`](docs/system/alternatives-and-cost.md) - the AWS options we compared and the cost model.
+- [`docs/system/code-tour.md`](docs/system/code-tour.md) - 1 question through the code, the seams, and where to change what.
+- [`docs/system/alternatives-and-cost.md`](docs/system/alternatives-and-cost.md) - the AWS options we compared, and the cost model.
 - [`docs/adr/`](docs/adr/) - the architecture decision records (authoritative when they conflict with prose).
 - [`presentation/README.md`](presentation/README.md) - the 28-minute conference talk for engineers:
   26 slides in Slidev (`presentation/slidev/`), speaker notes on every slide, and a PDF fallback

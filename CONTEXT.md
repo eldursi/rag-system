@@ -1,6 +1,12 @@
-# RAG System
+# Glossary
 
-This system answers employees' questions from internal documents in GitLab and Confluence. It finds the relevant passages first, and then it writes an answer from them. This method is called retrieval-augmented generation (RAG). The system is internal, it serves the whole organisation, and it aims for high accuracy. It is built on an Amazon Bedrock Knowledge Base that stores its data in S3 Vectors. This page is the glossary of the project: it fixes the meaning of each term. It records no decisions. Decisions live in [`docs/adr/`][adr-folder]. The domain model, with owners and invariants, lives in [`docs/04_domain_model.md`][domain-model].
+This page is the glossary of the project: it fixes the meaning of each term.
+
+- **The system** answers employees' questions from internal documents in GitLab and Confluence.
+- **The method** is retrieval-augmented generation (RAG): the system finds the relevant passages first, and then writes an answer from them.
+- **Scope:** internal, for the whole organisation, and it aims for high accuracy.
+- **Engine:** an Amazon Bedrock Knowledge Base that stores its data in S3 Vectors.
+- **Not here:** this page records no decisions. Decisions live in [`docs/adr/`][adr-folder] and the [decision log][decision-log]. The domain model, with owners and invariants, lives in [`docs/04_domain_model.md`][domain-model].
 
 ## Language
 
@@ -12,7 +18,7 @@ _Avoid_: proposed target, challenger
 
 **Four planes**:
 The main architecture model. It has 4 parts: source sync, document processing and indexing, query pipeline, and serving and interaction.
-_Avoid_: layers, arms, lanes, retrieval strategy (the old name of the query pipeline plane)
+_Avoid_: layers, arms, lanes (a lane is a retrieval path, see Answer lane), retrieval strategy (the old name of the query pipeline plane)
 
 **S3 evidence spine**:
 The S3 record of raw source files, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. A sidecar is a small JSON file stored next to each document that holds its metadata.
@@ -49,8 +55,8 @@ The decision about which Tier a Query takes, plus any Identifiers that the syste
 _Avoid_: routing decision, intent
 
 **Tier**:
-A retrieval path that the system sends a Query to. Every Query takes the one answer lane, the value `answer` (D-53, D-155). The `Tier` type still names Simple, Exact and Live, but nothing reaches them.
-_Avoid_: lane, route, mode
+A retrieval path that the system sends a Query to. Every Query takes the one Answer lane, the value `answer` (D-53, D-155). The `Tier` type still names Simple, Exact and Live, but nothing reaches them.
+_Avoid_: route, mode. Use "lane" only in the term Answer lane.
 
 **Exact Match**:
 A hit that links an Identifier directly to a document, found in the exact index. The same Identifier always gives the same hit. An Exact Match never answers a Query. If the answer does not cite an Exact Match, the system returns it as a `related` link (D-53).
@@ -80,7 +86,7 @@ An honest reply of the form "I couldn't find a grounded answer in the docs". The
 _Avoid_: fallback, error, no-answer
 
 **Conversation**:
-The questions and answers in one chat thread. Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question ([[D-120]]). In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is Bedrock's raw id ([[D-122]]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
+The questions and answers in one chat thread. Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question ([D-120][d-120]). In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is Bedrock's raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
 _Avoid_: chat history, memory, thread store
 
 **Surface**:
@@ -101,26 +107,26 @@ _Avoid_: soft delete, deletion flag
 A sync that reprocesses only the documents that really changed, are new or were deleted. It never embeds an unchanged document again.
 
 **Sync State**:
-The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then ([[D-77]]). The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
+The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then ([D-77][d-77]). The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
 _Avoid_: manifest (except as the GitLab file name), index, catalogue, database
 
 **Allowlist**:
-The approved GitLab project paths and Confluence space keys, set in CDK context `gitlabProjects` and `confluenceSpaces`. They ship as the files `allowed-projects.json` and `allowed-spaces.json` inside the exporter's deployment package, not as environment variables ([[D-121]]). A change needs a redeploy. A missing, empty or malformed file stops the exporter at start.
+The approved GitLab project paths and Confluence space keys, set in CDK context `gitlabProjects` and `confluenceSpaces`. They ship as the files `allowed-projects.json` and `allowed-spaces.json` inside the exporter's deployment package, not as environment variables ([D-121][d-121]). A change needs a redeploy. A missing, empty or malformed file stops the exporter at start.
 _Avoid_: whitelist, scope list
 
 **Source Eligibility**:
 The rule that the system may index a source only if its owner approves it for retrieval by all employees. A restricted source is either made readable by employees at its origin, or it is left out.
 
 **Source Watermark**:
-The record that the system captured one source's snapshot and indexed it fully. The system writes it only when 2 things are true. First, the ingestion job that this run started ended in a final success with no document failures. Second, the run achieved Export Completeness. Answering reads the watermark before every lane. Every answer and every Refusal reports the oldest watermark as `index.updatedAt`. A watermark that is unknown, unreadable or old never pauses answering. Instead, the response says `stale` when the watermark is missing or older than `indexWarnAfterHours` (default 48). It says `partial` when a source could not update some content ([[D-75]]). Only the operator pause stops answering. The watermark is evidence of a verified capture. It is not the time of the last attempt.
+The record that the system captured one source's snapshot and indexed it fully. The system writes it only when 2 things are true. First, the ingestion job that this run started ended in a final success with no document failures. Second, the run achieved Export Completeness. Answering reads the watermark before every lane. Every answer and every Refusal reports the oldest watermark as `index.updatedAt`. A watermark that is unknown, unreadable or old never pauses answering. Instead, the response says `stale` when the watermark is missing or older than `indexWarnAfterHours` (default 48). It says `partial` when a source could not update some content ([D-75][d-75]). Only the operator pause stops answering. The watermark is evidence of a verified capture. It is not the time of the last attempt.
 _Avoid_: last sync time, last run timestamp
 
 **Export Completeness**:
-Whether a run really read every document that the source listing proved to exist. If a file was listed but could not be fetched, the system keeps it and does not Tombstone it. That file makes the run incomplete. An incomplete run may index what it did read. But it must not advance the Source Watermark. If it did, old content that we kept would keep looking freshly verified ([[D-27]]).
+Whether a run really read every document that the source listing proved to exist. If a file was listed but could not be fetched, the system keeps it and does not Tombstone it. That file makes the run incomplete. An incomplete run may index what it did read. But it must not advance the Source Watermark. If it did, old content that we kept would keep looking freshly verified ([D-27][d-27]).
 _Avoid_: partial sync, successful export
 
 **Source Lock**:
-The 1 item per source (`lock#<source>`) that keeps 2 runs from working on one source at the same time. Each sync machine takes its own Hold on it: ExportAll while it exports the source, IngestAll while the Knowledge Base job reads it (design 69 v5.3, [[D-133]]). Expiry of the lock is safe by design. The lock (24 h 30 min) lasts longer than each machine's 24 h timeout plus 1 exporter call. So a lapsed lock means that the holder has stopped, not only slowed down ([[D-28]]).
+The 1 item per source (`lock#<source>`) that keeps 2 runs from working on one source at the same time. Each sync machine takes its own Hold on it: ExportAll while it exports the source, IngestAll while the Knowledge Base job reads it (design 69 v5.3, [D-133][d-133]). Expiry of the lock is safe by design. The lock (24 h 30 min) lasts longer than each machine's 24 h timeout plus 1 exporter call. So a lapsed lock means that the holder has stopped, not only slowed down ([D-28][d-28]).
 The code uses the name "lease": `DynamoSourceLease`, `ingestion/common/lease.py`, the `leaseOwner` field and the `LeaseLost` error. Use those names only when you cite the code.
 _Avoid_: lease (except in code names), mutex, single-flight
 
@@ -159,4 +165,13 @@ The accuracy bar that must pass before launch.
 _Avoid_: go-live check, acceptance
 
 [adr-folder]: docs/adr/
+[decision-log]: docs/decision-log.md
+[d-27]: docs/decision-log.md#d-27
+[d-28]: docs/decision-log.md#d-28
+[d-75]: docs/decision-log.md#d-75
+[d-77]: docs/decision-log.md#d-77
+[d-120]: docs/decision-log.md#d-120
+[d-121]: docs/decision-log.md#d-121
+[d-122]: docs/decision-log.md#d-122
+[d-133]: docs/decision-log.md#d-133
 [domain-model]: docs/04_domain_model.md

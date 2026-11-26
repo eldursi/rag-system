@@ -14,8 +14,7 @@
 > 8. The Converse generation path is off by default. Do not turn it on.
 > 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
 > 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.
->
-> **Handover facts:** the [Handbook](https://claude.ai/artifact/SaU8tapBJD6dJD9GUmT3w7) holds every document in one place, generated from this repository's Markdown. The old System Map is retired and archived (D-117).
+> 11. Every handover document is Markdown in this repository. The docs site is built from `docs/`.
 
 You are the **deployer**. You configure and deploy. You do not change code. Ask the owner the
 questions in section 2 in 1 message, before anything else. Section 8 says when to stop and report.
@@ -32,8 +31,8 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 ### Where the AWS commands run
 
 Each `aws` command on this page needs a signed-in session for the account. If you have none, give
-the command to the human. The human runs it in AWS CloudShell (the terminal inside the AWS console),
-Region eu-west-1, and pastes back the full output.
+the command to the human. The human runs it in AWS CloudShell, Region eu-west-1, and pastes back the full
+output. CloudShell is the terminal inside the AWS console.
 
 ---
 
@@ -132,8 +131,8 @@ Do each check below. Write down every value: section 3 uses them.
      3. Set `confluenceBaseUrl` to `https://api.atlassian.com/ex/confluence/<uuid>`.
      4. If the call prints no JSON, stop and report (section 8). Do not guess an id.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
-   - Check: the human confirms that the token of each approved source exists. Do not read, print or store a token
-     yourself. The tokens go into AWS only after the deploy (section 4, step 9).
+   - Check: the human confirms that the token of each approved source exists.
+   - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost
    Anomaly monitor. If one exists already, the stack must use it, or the deploy fails.
@@ -170,8 +169,8 @@ Do each check below. Write down every value: section 3 uses them.
        protected branches receive them.
      - As a role that the runner already has. Then every job on that runner receives the role, on
        every branch. To limit this, the runner admin marks the runner as protected.
-       On an EC2 runner, the Docker containers reach the instance role only when the instance metadata
-       hop limit is 2 or more.
+       On an EC2 runner, the instance metadata hop limit must be 2 or more. Only then do the Docker
+       containers reach the instance role.
    - The pipeline file defines no OIDC (`id_tokens`) block. If the company requires one, stop and report.
    - **The rights of the AWS identity.** `<Q>` is the qualifier from item 4 (`hnb659fds`):
 
@@ -187,14 +186,15 @@ Do each check below. Write down every value: section 3 uses them.
    - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
      GitLab ignores it. Do not edit it.
 
-8. **Lambda concurrency in the account.** The stacks reserve 22 concurrent Lambda instances: 20 for
-   the query Lambda and 1 for each exporter (design 69 D20: a 2nd call to a running exporter is
-   refused, which the sync relies on). AWS lets you reserve up to the unreserved account
-   concurrency minus 100, so the account limit must be at least 122.
+8. **Lambda concurrency in the account.**
+   - The stacks reserve 22 concurrent Lambda instances: 20 for the query Lambda and 1 for each exporter.
+   - 1 per exporter is on purpose (design 69 D20). A 2nd call to a running exporter is refused, and the sync relies on that.
+   - AWS lets you reserve up to the unreserved account concurrency minus 100. So the account limit must be at least 122.
+   - A new account can start with 10.
    - Check: `aws lambda get-account-settings --region eu-west-1 --query "AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]" --output text`
-   - Worked when: the second number is at least 122 (before the first deploy). A new account can
-     start with 10: then a human requests a quota increase (Service Quotas, AWS Lambda,
-     "Concurrent executions") and waits for it before the deploy. Otherwise the deploy fails.
+   - Worked when: the second number is at least 122 (before the first deploy).
+   - If it is lower, a human requests a quota increase (Service Quotas, AWS Lambda, "Concurrent
+     executions"). Wait for it before the deploy, or the deploy fails.
 
 ---
 
@@ -235,26 +235,29 @@ Replace each `<…>` by the rule below the block.
 - `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, item 1.
 - `modelArn`: the `eu.` profile ARN from section 2, item 3, or the company's tagged application
   inference profile ARN from the same item.
-- `dailyCap`: owner answer 5. `deployment/production.json` holds 125: about 25 expected daily users × 5
-  (owner, 2026-11-25, D-147), with `monthlyBudgetUsd` 263. If the user count changes, use daily users × 5.
+- `dailyCap`: owner answer 5. `deployment/production.json` holds 125, with `monthlyBudgetUsd` 263 (D-147).
+  125 is about 25 expected daily users × 5 (owner, 2026-11-25). If the user count changes, use daily users × 5.
 - `allowedOrigins`: always `[]`.
 - `gitlabProjects`: owner answer 2. Full project paths only.
 - `gitlabBaseUrl`: the root address of the GitLab that holds those projects. Take it from a
   project's web address and cut everything after the host. Do not add `/api/v4`: the code adds it.
   It is `https://gitlab.com` for projects on gitlab.com.
 - `confluenceSpaces`: owner answer 3.
-- 1 source only: leave the other pair unset: an empty list and the placeholder URL. Fill each pair
-  completely: a list with a placeholder URL, or a real URL with an empty list, fails the review (D-158).
 - `confluenceBaseUrl`: the gateway form with the cloud id from section 2, item 5. Use the site form
   `https://<site>.atlassian.net` only for a classic API token. The wrong form for the token type
   gives HTTP 401 in every Confluence sync.
 - `opsAlertEmail`: owner answer 6.
 - `apiProtection`: owner answer 1.
-- `monthlyBudgetUsd`: owner answer 5. It must be at least `dailyCap` × 30 × 0.07, rounded up. A lower
-  budget turns on the kill switch before the cap is reached. Leave the key out if the result is 50
-  or less: the default is 50.
-- `dailyBudgetUsd`: leave it out when `dailyCap` × 0.07 is 20 or less. Otherwise set it to that
-  number, rounded up.
+- `monthlyBudgetUsd`: owner answer 5. `dailyBudgetUsd`: from the rule below. A monthly budget under
+  the rule turns on the kill switch before the cap is reached.
+- The source pairs and the budgets follow this table (D-158, D-147):
+
+  | Key | Rule | Leave it out when |
+  |---|---|---|
+  | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or leave both unset (an empty list and the placeholder URL). A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source |
+  | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair | Confluence is not a source |
+  | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 50 or less (the default is 50) |
+  | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
 - Keep the other values as shown. Leave every other optional key out. Never set `generationPath`,
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
@@ -278,30 +281,38 @@ The two lists can be long (960 GitLab projects, 127 Confluence spaces). Nothing 
 in your steps, and you do not copy the lists anywhere else.
 
 - **Where the lists live.** Only in `deployment/production.json`, under `gitlabProjects` and
-  `confluenceSpaces`. This public repository keeps empty placeholder lists: the owner decided
+  `confluenceSpaces`. This public repository keeps empty placeholder lists. The owner decided that
   the real lists stay private (D-124). Fill the real lists in the copy of the file that your pipeline deploys.
-- **How they reach the Lambda.** The deploy reads the file and passes each list to CDK as a context
-  value. CDK writes each list into a JSON file inside the exporter's deployment package:
-  `allowed-projects.json` for GitLab and `allowed-spaces.json` for Confluence (D-121). The
-  Lambda reads that file when it starts. It does not use an environment variable. A Lambda
-  allows 4 KB of environment variables in total, and 960 project paths are about 47 KB.
-- **Size.** The 960 paths are about 47 KB in the file, and about 47 KB on the CDK command line. The
-  Lambda package limits (50 MB zipped, 250 MB unpacked) are far away. One command-line argument can
-  hold about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. That is roughly 2,500
-  project paths. Past that, stop and report (section 8).
+- **How they reach the Lambda** (D-121). A list is not an environment variable. A Lambda allows 4 KB
+  of environment variables in total, and 960 project paths are about 47 KB.
+
+  ```mermaid
+  flowchart TD
+    F["deployment/production.json<br/>gitlabProjects, confluenceSpaces"] --> D["deploy:production<br/>contextArguments builds --context"]
+    D --> C["CDK context value"]
+    C --> P["allowed-projects.json and allowed-spaces.json<br/>inside the exporter package"]
+    P --> L["The exporter Lambda reads the file<br/>when it starts"]
+    L --> B["ExportAll exports the list in batches"]
+  ```
+
+- **Size.** The Lambda package limits (50 MB zipped, 250 MB unpacked) are far away.
+
+  | List size | Fits? | Source |
+  |---|---|---|
+  | 960 GitLab paths | Yes. About 47 KB in the file and on the CDK command line. 48 batches, about 6 hours. | design 69 v5.3, section 7 |
+  | 840 projects | The bound of the 24-hour run when every batch waits the most for a busy exporter | D-131 |
+  | 1,820 projects | The bound of the 24-hour run when no batch waits. A test fails above it: the list then needs a longer timeout. | `exportBoundSeconds`, `tests/sync-timing.test.ts` |
+  | About 2,500 project paths | The limit of 1 command-line argument, about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. Past that, stop and report (section 8). | - |
 - **A change needs a redeploy.** The list is part of the deployed code. Edit
   `deployment/production.json`, then run the pipeline again. The next sync uses the new list. The system
   tombstones a removed project or space, so it never cites its documents again.
 - **A long list is exported in batches.** ExportAll splits each list into batches that fit half
-  of 1 exporter call (15 minutes). It exports the batches 1 after the other, new projects first. A first
-  import of 960 projects is 48 batches, about 6 hours, in 1 run (design 69 v5.3, section 7).
-  The 24-hour run timeout holds about 1,820 GitLab projects when no batch call waits for a busy
-  exporter. It holds 840 if every batch waits the most (D-131). A test fails above the first number
-  (`exportBoundSeconds`, `tests/sync-timing.test.ts`). Then the list needs a longer timeout.
-  A first import that runs out of time resumes from its last checkpoint on the next run (owner,
-  2026-11-19).
+  of 1 exporter call (15 minutes). It exports the batches 1 after the other, new projects first.
+  A first import of 960 projects ends in 1 run (design 69 v5.3, section 7). A first import that runs
+  out of time resumes from its last checkpoint on the next run (owner, 2026-11-19).
 - **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the export
-  Lambda fail when it starts. The alarm `ExportErrorsAlarm` then fires. The Lambda never falls back
+  Lambda fail when it starts. The alarm `IngestionExportErrorsAlarm` (GitLab) or
+  `ConfluenceIngestionExportErrorsAlarm` then fires. The Lambda never falls back
   to "index everything".
 - **`jq` is not needed in the pipeline.** `pnpm run deploy:production` already reads the file and
   builds the `--context` arguments (`contextArguments` in `infra/deployment-config.ts`). It starts
@@ -329,7 +340,16 @@ jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
 ## 4. Deploy through GitLab CI
 
 The 2 deploy jobs are manual: a person clicks **Run** in the GitLab pipeline page. The review job
-writes `deployment-review.json`; the deploy job deploys only what it names.
+writes `deployment-review.json`. The deploy job deploys only what it names.
+
+```mermaid
+flowchart TD
+  A["Steps 1 to 3: push, merge,<br/>7 validation jobs green"] --> B["Step 4: run deployment:review"]
+  B --> C["Steps 5 and 6: read the diff,<br/>get a written yes within 1 day"]
+  C --> D["Step 7: run deployment:production"]
+  D --> E["Steps 9 and 10: human steps<br/>email, tokens, cost tag"]
+  D -.->|"fails"| F["Step 8: read the first<br/>CREATE_FAILED event"]
+```
 
 1. **Put this repository into the company GitLab.** Push this repository to the GitLab project from
    owner answer 9. If the project does not exist, the owner creates it and gives you access. Make its
@@ -396,8 +416,9 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
      Worked when this prints an ARN, not `PendingConfirmation`:
      `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
    - CDK created both token secrets with a random placeholder value. The human replaces the
-     value of each approved source with the real token. The secret of an unused source stays a placeholder. The input is hidden, and the token goes through a file that only the owner can
-     read. It never appears as a command argument:
+     value of each approved source with the real token. The secret of an unused source stays a placeholder.
+   - The input is hidden. The token goes through a file that only the owner can read. It never
+     appears as a command argument:
 
      ```bash
      GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
@@ -417,8 +438,8 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
      ```
 
      Replace `svc@you.co` with the email of the Confluence service account. On Linux (and in
-     CloudShell) use `shred -u` instead of `rm -P`. Worked when: each `put-secret-value` call that you run prints
-     a `VersionId`.
+     CloudShell) use `shred -u` instead of `rm -P`.
+   - Worked when: each `put-secret-value` call prints a `VersionId`.
    - Until the tokens are in, every sync fails with HTTP 401 and the alarm `ExportAllFailedExecutionsAlarm`
      fires. That is expected.
    - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
@@ -445,7 +466,7 @@ writes `deployment-review.json`; the deploy job deploys only what it names.
     4. Activation then takes up to 24 more hours.
     5. The preflight shows a `WARN` for the inactive tag before the first deploy. After the stacks
        exist, it shows a `FAIL` until the tag is Active (D-145). `pnpm run deploy:review` uses the same
-       rule: it refuses to write the review while the tag is inactive and the stacks exist (D-146).
+       rule (D-146). It refuses to write the review while the tag is inactive and the stacks exist.
     - Worked when this prints `Active`:
       `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
 
@@ -476,9 +497,23 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      and the second, with that ARN, prints `rag-system`.
 
 2. **A sync completes.** The sync copies the approved pages into the search index. It runs as 2
-   state machines: ExportAll exports each configured source at the same time, then starts IngestAll with the
-   same execution name, which indexes them 1 at a time. Start ExportAll once, after the tokens are
-   in. A first import of about 960 GitLab projects takes about 6 hours to export, plus the indexing.
+   state machines. Start ExportAll once, after the tokens are in. A first import of about 960 GitLab
+   projects takes about 6 hours to export, plus the indexing.
+
+   ```mermaid
+   sequenceDiagram
+     participant DP as Deployer
+     participant EA as ExportAll
+     participant EX as Exporters
+     participant IA as IngestAll
+     participant KB as Knowledge Base
+     DP->>EA: start-execution, name RUN
+     EA->>EX: export each source at the same time
+     EX-->>EA: batches done
+     EA->>IA: start, the same execution name RUN
+     IA->>KB: 1 ingestion job per source, 1 at a time
+     KB-->>IA: COMPLETE
+   ```
 
    ```bash
    RUN="manual-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -521,13 +556,13 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      --query 'MetricAlarms[].[AlarmName,StateValue]' --output text
    ```
 
-   - Worked when: the email from section 4, step 9 is confirmed, and no alarm is in `ALARM` except
-     `SourceFreshnessAlarm` before the first sync.
+   - Worked when: the email from section 4, step 9 is confirmed. Before the first sync, only the freshness
+     alarms (`IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence`) may be in `ALARM`.
 
 5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
-   `states:RedriveExecution` on both sync machines (design 69 D25: a redrive resets the machine
-   timeout, and the source locks rely on it). Step Functions has no resource policy, so a human
-   attaches this policy to every role that operators use.
+   `states:RedriveExecution` on both sync machines (design 69 D25). A redrive resets the machine
+   timeout, and the source locks rely on that timeout. Step Functions has no resource policy. So a
+   human attaches this policy to every role that operators use.
    - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
    - Worked when: the human confirms that the policy is attached to the operator roles.
 
@@ -540,29 +575,17 @@ Report every command and its output.
 
 ## 6. When something fails
 
-- `Limit exceeded` on the anomaly monitor: set `anomalyMonitorArn` (section 2, item 6), then
-  section 4, step 8.
-- Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab`: the token is missing, wrong, or lacks
-  `read_api`. Do section 4, step 9, then section 5, check 2.
-- Sync 401 in the Confluence export: the token type and the `confluenceBaseUrl` form do not match,
-  or a scope is missing (section 2, item 5).
-- `"partial":true` in `index`: a project or space path is wrong, or a token cannot read it.
-  `StaleProjectAlarm` or `QuarantineAlarm` names it.
-- 403 `request/forbidden` from Backstage: Backstage has no proxy secret or the wrong one (section 4,
-  step 9).
-- `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`, and the alarm
-  `IngestionExportDurationAlarm` fired first): 1 batch holds more work than its estimate. The run
-  saves its progress every 200 documents, so the next run goes on from there. If the same batch
-  times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` lines of the log.
-- The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's
-  UnreservedConcurrentExecution below its minimum value`: the account limit is under 122 (section 2,
-  check 8). Request the quota increase, then deploy again.
-
-Other messages:
-
-- `AWS account mismatch: expected …, got …`: fix the CI identity (section 2, item 7).
-- `review artifact was created for a different git revision`, or `deployment-review.json` not found:
-  run section 4, step 4 again.
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Limit exceeded` on the anomaly monitor | An AWS-services Cost Anomaly monitor exists already | Set `anomalyMonitorArn` (section 2, item 6), then section 4, step 8 |
+| Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab` | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
+| Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, item 5 |
+| `"partial":true` in `index` | A project or space path is wrong, or a token cannot read it | The alarm names it: `IngestionStaleProjectAlarm` or `IngestionQuarantineAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionQuarantineAlarm`) |
+| 403 `request/forbidden` from Backstage | Backstage has no proxy secret, or the wrong one | Section 4, step 9 |
+| `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 batch holds more work than its estimate | None: the run saves every 200 documents, and the next run goes on from there. If the same batch times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
+| The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |
+| `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, item 7) |
+| `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
 
 ---
 

@@ -13,11 +13,13 @@ The status comes from the code and tests, not from the docs' aspirations.
 | `Planned` | Documented intent only (plan/roadmap/ADR); no implementing code found. |
 | `Unverified` | Code exists but no test or live evidence was found for it in this repo. |
 
-**Scope note.** The system deploys **one** engine: the ADR-0017 S3 Vectors engine
-(`RagIngestionStack` + `RagRetrievalStack`, deployed and live-verified in dev). Sources: `AGENTS.md`,
-`README.md`, `docs/decision-log.md`. Where a document and the code differ, this page follows the
-code and the decision log. IDs are stable: a gap in the numbering is a requirement that no longer
-applies.
+**Scope note.**
+
+- **Engine:** the system deploys **one** engine, the ADR-0017 S3 Vectors engine (`RagIngestionStack` +
+  `RagRetrievalStack`, deployed and live-verified in dev).
+- **Sources of this page:** `AGENTS.md`, `README.md`, `docs/decision-log.md`.
+- **Code wins:** where a document and the code differ, this page follows the code and the decision log.
+- **Stable IDs:** a gap in the numbering is a requirement that no longer applies.
 
 ---
 
@@ -28,9 +30,9 @@ applies.
 | FR-ING-01 | Export Markdown documents from an **explicit allowlist** of GitLab projects (and optional path prefixes) into the S3 evidence spine, never discovering projects on its own. | Partial | `ingestion/gitlab_export/config.py` (the bundled `allowed-projects.json` is required, empty = hard error, D-121), `ingestion/gitlab_export/adapter.py` (`GitLabAdapter`), `ingestion/tests/test_sync.py`, `tests/export-allowlist-synth.test.ts`; never run against the company GitLab |
 | FR-ING-02 | Write a document object to S3 **only when its content actually changed** (content-SHA gated, idempotent), so unchanged documents are never re-embedded (invariant I1). | Implemented | `ingestion/common/engine.py` (`plan_sync`, `export_batch`), `ingestion/tests/test_manifest.py`, `docs/04_domain_model.md` (I1) |
 | FR-ING-03 | **Tombstone** a document that disappeared from the source (delete its S3 object, sidecar and exact-index rows) so a removed document is never cited (invariant F1). | Implemented | `ingestion/common/engine.py` (`export_batch`), `ingestion/tests/test_sync.py`, `ingestion/tests/test_confluence_sync.py`, `docs/04_domain_model.md` (F1) |
-| FR-ING-04 | **Fail closed** on a source-listing failure - abort the whole sync rather than mistake unreadable documents for deletions. | Implemented | `ingestion/common/engine.py` (module docstring, `fail_closed_when_every_scope_is_stale`), `ingestion/gitlab_export/ports.py` (`GitLabSource.list_tree` contract), `ingestion/tests/test_sync.py` |
+| FR-ING-04 | Never mistake unreadable documents for deletions. A project or space that cannot be listed is marked stale and keeps its documents; the run completes with `partial: true` (D-74, D-157 M5). The export **fails closed** only when every scope is stale. | Implemented | `ingestion/common/engine.py` (module docstring, `fail_closed_when_every_scope_is_stale`), `ingestion/gitlab_export/ports.py` (`GitLabSource.list_tree` contract), `ingestion/tests/test_sync.py` |
 | FR-ING-05 | Publish **author-declared identifiers** (`jira-key`, `feature-flag`, `route`, `service-repo`) from document front-matter into the exact-lookup table, keyed `kind#value`, and index an identifier claimed by more than one document **for neither**. | Implemented | `ingestion/README.md` (front-matter contract), `ingestion/gitlab_export/manifest.py`, `ingestion/tests/test_manifest.py` |
-| FR-ING-06 | Export selected Confluence spaces (pages as rendered HTML → `confluence/`, D-126) with the same SHA-gating / tombstone / fail-closed discipline. | Partial | `ingestion/confluence_export/adapter.py` (`ConfluenceAdapter`), `ingestion/tests/test_confluence_sync.py`; closed by default (context `confluenceSpaces` empty ⇒ no Confluence exporter is built, `infra/ingestion-stack.ts`); the space list ships as the bundled file `allowed-spaces.json` (D-121); never exercised live |
+| FR-ING-06 | Export selected Confluence spaces (pages as rendered HTML → `confluence/`, D-126) with the same SHA-gating / tombstone / fail-closed discipline. | Partial | `ingestion/confluence_export/adapter.py` (`ConfluenceAdapter`), `ingestion/tests/test_confluence_sync.py`; closed by default: with context `confluenceSpaces` empty the Confluence exporter, data source and alarms are still built but stay idle, and no sync branch runs it (`infra/ingestion-stack.ts`, D-158); the space list ships as the bundled file `allowed-spaces.json` (D-121); never exercised live |
 | FR-ING-08 | Emit a **typed metadata sidecar** per indexed document (`title`, `modified_at` epoch seconds, `deprecated`, source provenance) in the shape the Bedrock S3 connector requires. | Implemented | `ingestion/common/metadata.py`, `ingestion/tests/test_common.py`; live-proven in dev |
 | FR-ING-09 | IngestAll triggers the Knowledge Base incremental sync (`StartIngestionJob`) **on every run**, so an asynchronously-failed ingestion job self-heals on the next run. The exporters start no job. | Implemented | `infra/constructs/ingest-all-construct.ts`, `tests/ingest-all-construct.test.ts` |
 | FR-ING-10 | Run ingestion **twice daily** with 2 Standard Step Functions machines, ExportAll then IngestAll, as the only sync owners (export → `StartIngestionJob` → poll to terminal → alert on failure) whenever any exporter is configured. | Partial | Design 69 v5.3 (D-133): `infra/constructs/export-all-construct.ts` (ExportAll, its EventBridge Scheduler schedule), `infra/constructs/ingest-all-construct.ts` (IngestAll), `infra/constructs/sync-timing.ts` (`SYNC_SCHEDULE_HOURS_UTC = [3, 12]` - 03:00 and 12:00 UTC, 24 h timeouts, 60 s poll), `infra/ingestion-stack.ts`, `tests/fitness/stack-ownership.fitness.test.ts` ("ExportAll and IngestAll are the only sync owners when exporters are configured"); deployed to dev 2026-11-25, not run yet (GitLab token) |
@@ -77,9 +79,19 @@ applies.
 | FR-ANS-06 | Return a **response v2 envelope** on every `/query` response - `lane`, `latencyMs`, `traceId`, plus `degraded` (always `false`, D-53), `contextUsagePercent` and `index: { updatedAt, stale, partial }` (D-75) on answers. | Implemented | `src/modules/serving/handler.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs` (asserts the envelope) |
 | FR-ANS-07 | Map typed domain errors exhaustively to HTTP-style statuses (429 cost, 503 operator pause, 502 backend, 504 timeout; the edge returns 400 for invalid input) and **never throw across a module boundary**. | Implemented | `src/modules/serving/handler.ts` (`statusForError` + `assertNever`), `src/core/result/result.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts` |
 | FR-ANS-08 | Validate and bound request input at the edge - non-empty `text` ≤ 4000 chars (the grounding check sees at most the first 1,000; `QUERY_MAX_CHARS` in `src/adapters/bedrock/guardrails-grounding.ts`), a required client-supplied idempotency key ≤ 256 chars, JSON-object body. | Implemented | `src/adapters/serving/lambda-handler.ts`, `src/adapters/serving/lambda-handler.test.ts` |
-| FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Partial | Built (D-120, D-122): a follow-up sends `x-rag-session-id` and `RetrieveAndGenerate` continues the Bedrock session; in mode `secret-header` the session is sealed for 1 signed-in user. `src/adapters/serving/lambda-handler.ts` (`SESSION_HEADER`), `src/modules/serving/session-binding.ts`, `src/adapters/bedrock/s3-vectors-retrieval.ts`, `frontend/packages/rag-chat-core/src/conversation.ts`; tests `src/modules/router/router.test.ts` (blocks for D-120 and D-122), `frontend/packages/rag-chat-ui/test/useRagConversation.test.tsx`. Not yet proven live (deploy 11). The Converse path keeps no session. |
+| FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Partial | Built (D-120, D-122); not yet proven live. Evidence in the list "FR-ANS-09 evidence" below this table. |
 | FR-ANS-10 | Stream generated answers to the client. | Planned | Precluded by the API Gateway REST requirement (ADR-0019); no code |
 | FR-ANS-11 | Answer from a stale, never-synced or unreadable index and say so: every answer and Refusal carries `index: { updatedAt, stale, partial }`; only the operator pause blocks (503 `freshness/paused`). `stale` is true when `updatedAt` is `null` or older than `indexWarnAfterHours` (default 48) (D-75). | Implemented | `src/modules/router/router.ts`, `contracts/query-response.contract.json` (`indexFields`), `tests/fitness/query-response-contract.fitness.test.ts`, `frontend/packages/rag-chat-core/src/answer-view.ts` (the index age the UI shows) |
+
+**FR-ANS-09 evidence** (D-120, D-122):
+
+- **How it works:** a follow-up sends `x-rag-session-id`, and `RetrieveAndGenerate` continues the Bedrock session.
+- **Mode `secret-header`:** the session is sealed for 1 signed-in user.
+- **Code:** `src/adapters/serving/lambda-handler.ts` (`SESSION_HEADER`), `src/modules/serving/session-binding.ts`,
+  `src/adapters/bedrock/s3-vectors-retrieval.ts`, `frontend/packages/rag-chat-core/src/conversation.ts`.
+- **Tests:** `src/modules/router/router.test.ts` (blocks for D-120 and D-122),
+  `frontend/packages/rag-chat-ui/test/useRagConversation.test.tsx`.
+- **Gaps:** not yet proven live (deploy 11). The Converse path keeps no session.
 
 ---
 
@@ -96,7 +108,21 @@ applies.
 | FR-EVAL-07 | Run the eval gate as a **blocking CI job** on every change. | Partial | `.gitlab-ci.yml` `eval-gate` (validate stage) proves the gate fails on a below-bar fixture, and scores `$EVAL_OBSERVATIONS` when set. No pipeline runs the live golden set per change. |
 | FR-EVAL-08 | Capture per-answer **user feedback** (`POST /feedback` with `traceId`, `up`/`down`, optional comment, and on `down` an optional category of 4 keys) into a durable store for eval harvesting, never affecting the answer path. | Implemented | `src/modules/serving/feedback-handler.ts` + `.test.ts`, `src/adapters/dynamo/dynamo-feedback.ts`, `infra/retrieval-stack.ts` (`FeedbackTable`), `infra/constructs/query-api-construct.ts` |
 | FR-EVAL-09 | Provide a **deploy smoke test** asserting the live contract: grounded question → cited un-refused answer with the v2 envelope, out-of-corpus → honest refusal, missing idempotency key → rejected. | Implemented | `scripts/smoke.mjs`, `package.json` (`smoke`) |
-| FR-EVAL-10 | **Answer quality.** A change ships only if every barred golden-set category meets its bar in `eval/bars.json`: `factual` 0.8, `exact-identifier` 0.9, `multi-hop` 0.6, `refusal` 1.0 (the CI regression gate, FR-EVAL-04). The live eval (FR-EVAL-05) gates per category on the same file and exits 2 on an inconclusive run. It has no overall floor. The bars are **placeholders**: they must be calibrated against the owner-curated golden set (FR-EVAL-01) before they gate launch. Faithfulness and relevancy scoring stay Planned (FR-EVAL-06). | Partial; **open, owner: the project owner** (golden set and bar calibration) | `eval/bars.json`, `eval/scoring.py` (`aggregate`), `eval/live-runner.mjs`, ADR-0002 |
+| FR-EVAL-10 | **Answer quality.** A change ships only if every barred golden-set category meets its bar in `eval/bars.json` (table "Answer-quality bars" below). | Partial; **open, owner: the project owner** (golden set and bar calibration) | `eval/bars.json`, `eval/scoring.py` (`aggregate`), `eval/live-runner.mjs`, ADR-0002 |
+
+**Answer-quality bars** (FR-EVAL-10; source: `eval/bars.json`).
+
+| Category | Bar |
+|---|---|
+| `factual` | 0.8 |
+| `exact-identifier` | 0.9 |
+| `multi-hop` | 0.6 |
+| `refusal` | 1.0 |
+
+- **CI gate:** the bars are the CI regression gate (FR-EVAL-04).
+- **Live eval:** FR-EVAL-05 gates per category on the same file, and exits 2 on an inconclusive run. It has no overall floor.
+- **Placeholders:** the bars must be calibrated against the owner-curated golden set (FR-EVAL-01) before they gate launch.
+- **Judges:** faithfulness and relevance scoring is Partial (FR-EVAL-06): `eval/builtin_judges.py` runs the built-in judges, opt-in (D-155).
 
 ---
 
@@ -110,6 +136,8 @@ applies.
 | FR-UX-04 | Ship the same experience as a **Backstage plugin** for embedding in the internal developer portal. | Partial | `frontend/packages/backstage-plugin-rag/`; not yet verified in a real Backstage host |
 | FR-UX-05 | Render each citation with its **number and its title as a link** to the source. The card shows no snippet and no freshness date, and the answer has no footer chips (D-119); `modifiedAt` and `snippet` stay in the wire type. | Implemented | `frontend/packages/rag-chat-ui/src/CitationCard.tsx`, `frontend/packages/rag-chat-core/src/answer-view.ts` (`toCitationView`), `frontend/packages/rag-chat-core/test/answer-view.test.ts`, `frontend/packages/rag-chat-ui/test/RagChat.test.tsx` |
 | FR-UX-06 | Let a user **report a problem** with an answer (👍/👎 plus an optional category and a comment) from the UI. | Implemented | `frontend/packages/rag-chat-ui/src/FeedbackControl.tsx`, `frontend/packages/rag-chat-ui/test/RagChat.test.tsx` |
+| FR-UX-07 | Show the `related` links of a grounded answer as a plain "Related pages" list after the citations; not on refusals (D-160). | Implemented | `frontend/packages/rag-chat-ui/src/AnswerView.tsx` (`AnswerView`), `frontend/packages/rag-chat-core/src/answer-view.ts` (`toAnswerView`), `frontend/packages/rag-chat-ui/test/RagChat.test.tsx`, `frontend/packages/backstage-plugin-rag/test/RagChatWidget.test.tsx` |
+| FR-UX-08 | Show the kill switch as its own error title, "Service paused", not "Daily limit reached" (D-159). | Implemented | `frontend/packages/rag-chat-core/src/types.ts` (`errorTitle`, `errorTone`), `frontend/packages/rag-chat-core/test/contract.test.ts`, `frontend/packages/rag-chat-core/test/answer-view.test.ts` |
 
 ---
 
@@ -244,17 +272,25 @@ The requirements whose failure would most directly break the product charter
 | Indexing (`FR-IDX`) | 3 | 0 | 1 | 0 | 4 |
 | Retrieval (`FR-RET`) | 7 | 2 | 0 | 0 | 9 |
 | Answering (`FR-ANS`) | 9 | 1 | 1 | 0 | 11 |
-| Evaluation (`FR-EVAL`) | 6 | 4 | 0 | 0 | 10 |
-| Frontend (`FR-UX`) | 5 | 1 | 0 | 0 | 6 |
+| Evaluation (`FR-EVAL`) | 5 | 5 | 0 | 0 | 10 |
+| Frontend (`FR-UX`) | 7 | 1 | 0 | 0 | 8 |
 | Cost/Access/Ops (`FR-OPS`) | 8 | 1 | 0 | 0 | 9 |
-| **Total** | **44** | **13** | **2** | **0** | **59** |
+| **Total** | **45** | **14** | **2** | **0** | **61** |
 
 ---
 
 ## 10. Where requirements are undefined or contradict the code
 
-1. **Answer quality is defined only by placeholder bars (FR-EVAL-10).** `eval/` scores retrieval hit and a binary refusal flag. The AgentCore judges score faithfulness, correctness and relevance but are not calibrated, and context recall has no scorer (`eval/builtin_judges.py`, `eval/scoring.py`). The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set. Open.
+1. **Answer quality is defined only by placeholder bars (FR-EVAL-10).** Open.
+    - `eval/` scores retrieval hit and a binary refusal flag (`eval/scoring.py`).
+    - The AgentCore judges score faithfulness, correctness and relevance, but are not calibrated (`eval/builtin_judges.py`).
+    - Context recall has no scorer.
+    - The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set.
 2. **The golden set does not cover the real corpus.** 9 starter cases over `sample-corpus/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 13). Every quality claim in the docs rests on those 9 cases.
 3. **Capabilities that are switched off by default.** Confluence export and the 2 Step Functions sync machines are built. They stay inert until `confluenceSpaces` / `gitlabProjects` are set (`infra/ingestion-stack.ts`).
 4. **The corpus is text only.** No requirement covers images or attachments (ticket 62).
-5. **No requirement covers per-user identity, per-document authorization, or PII handling of stored data.** ADR-0019/ADR-0010 deliberately defer identity and ACLs. The input-output guardrail masks 6 types of personal data in answers (D-99, D-118, D-125). No requirement covers PII in the corpus, in query text (written verbatim to the audit log), or in feedback comments. `docs/system/data-flow-inventory.md` lists where personal data goes.
+5. **No requirement covers per-user identity, per-document authorization, or PII handling of stored data.**
+    - ADR-0019 and ADR-0010 defer identity and ACLs on purpose.
+    - The input-output guardrail masks 6 types of personal data in answers (D-99, D-118, D-125).
+    - No requirement covers PII in the corpus, in query text (written verbatim to the audit log), or in feedback comments.
+    - `docs/system/data-flow-inventory.md` lists where personal data goes.

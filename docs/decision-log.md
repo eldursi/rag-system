@@ -782,7 +782,7 @@ Also: "invariant #N" cites in `infra/` now name the AGENTS.md rule; "Codex", F3/
 
 <a id="d-86"></a>
 ### D-86 🟢 `src/` quality pass: dead error kinds and types removed; a Legacy-model refusal is permanent *(2026-11-18, code-quality review of `src/`)*
-**Removed end to end.** `lookup/not-found` (never emitted: a missed identifier is omitted, D-53), `IngestionError` with `ingestion/source-unavailable` and `ingestion/write-failed` (no TypeScript code produced them since the ingestion port was deleted), `LiveContext` (Jira tier, D-47) and `RetrievalMode` with `QueryClassification.mode` (always `answer`, read by nothing, D-68). The error kinds leave `errors.ts` (`AppError`, `APP_ERROR_KINDS`), both switches in `modules/serving/handler.ts`, `contracts/query-response.contract.json` and `frontend/packages/rag-chat-core/src/types.ts` in one change; a client that receives one of them now reads it as `unknown_error`. **A provider access or Legacy-model refusal is `retrieval/permanent`.** The first dev deploy of the day got a 404 "Access denied. This Model is marked by provider as Legacy" through RetrieveAndGenerate, and `retrieval-error-map.ts` mapped it to `retrieval/invalid-query` ("our query bug"). It is config: the model ARN must change. The map now treats any error name containing `AccessDenied`, and a `ValidationException` whose message matches `marked by provider as Legacy`, as permanent. This is the one place the map reads a message. **Recorded here, cited in code.** The browser-origin policy (`lambda-handler.ts`, `entry.ts`): a request without `Origin` passes (the Backstage backend proxy), an untrusted browser origin gets 403 before any parsing or paid work, and the same-origin diagnostic console is allowed without configuration. Citation dedupe by content (source + title + text) in `AnswerPolicy`, because RetrieveAndGenerate lists one source under several response parts. The edge keeps 4,000 ms of the 25 s Lambda timeout ([[D-33]]) for serialisation and the required audit write. **Tests changed** (no fitness test changed; both contract tests pass unchanged against the smaller kind list): `retrieval-error-map.test.ts` gains 4 tests for the Legacy refusal; `classifier.test.ts` loses its 2 `mode` assertions and renames "defaults a plain multi-hop question to the agentic tier (v1 two-lane scope)" to "defaults a plain question to the agentic tier with no identifiers"; `router.test.ts` renames "blocks Exact Match before lookup when an urgent pause is latched" to "blocks before the exact lookup while the operator pause is on"; `s3-vectors-retrieval.test.ts` and `bedrock-retrieval.test.ts` rename one test each (D-37 and AGENTS.md rule cites); `src/adapters/dynamo/freshness-control-command.test.ts` moves to `tests/freshness-control.test.ts` (it tests the operator CLI). Also: `NoopFeedback` moves to `src/adapters/noop/` (a production adapter, not a fake, ADR-0012); the region and the one-attempt retry budget are defined once in `src/adapters/aws-client-config.ts`; both edges share one body parser; about 60 comments lose old "invariant #N", "ticket #N", "Codex" and "P2" ids, removed-lane wording, Haiku and `docs/10`/`docs/11` cites.
+**Removed end to end.** `lookup/not-found` (never emitted: a missed identifier is omitted, D-53), `IngestionError` with `ingestion/source-unavailable` and `ingestion/write-failed` (no TypeScript code produced them since the ingestion port was deleted), `LiveContext` (Jira tier, D-47) and `RetrievalMode` with `QueryClassification.mode` (always `answer`, read by nothing, D-68). The error kinds leave `errors.ts` (`AppError`, `APP_ERROR_KINDS`), both switches in `modules/serving/handler.ts`, `contracts/query-response.contract.json` and `frontend/packages/rag-chat-core/src/types.ts` in one change; a client that receives one of them now reads it as `unknown_error`. **A provider access or Legacy-model refusal is `retrieval/permanent`.** The first dev deploy of the day got a 404 "Access denied. This Model is marked by provider as Legacy" through RetrieveAndGenerate, and `retrieval-error-map.ts` mapped it to `retrieval/invalid-query` ("our query bug"). It is config: the model ARN must change. The map now treats any error name containing `AccessDenied`, and a `ValidationException` whose message matches `marked by provider as Legacy`, as permanent. This is the one place the map reads a message. **Recorded here, cited in code.** The browser-origin policy (`lambda-handler.ts`, `entry.ts`): a request without `Origin` passes (the Backstage backend proxy), an untrusted browser origin gets 403 before any parsing or paid work, and the same-origin diagnostic console is allowed without configuration. Citation dedupe by content (source + title + text) in `AnswerPolicy`, because RetrieveAndGenerate lists one source under several response parts. The edge keeps 4,000 ms of the 25 s Lambda timeout ([D-33](#d-33)) for serialisation and the required audit write. **Tests changed** (no fitness test changed; both contract tests pass unchanged against the smaller kind list): `retrieval-error-map.test.ts` gains 4 tests for the Legacy refusal; `classifier.test.ts` loses its 2 `mode` assertions and renames "defaults a plain multi-hop question to the agentic tier (v1 two-lane scope)" to "defaults a plain question to the agentic tier with no identifiers"; `router.test.ts` renames "blocks Exact Match before lookup when an urgent pause is latched" to "blocks before the exact lookup while the operator pause is on"; `s3-vectors-retrieval.test.ts` and `bedrock-retrieval.test.ts` rename one test each (D-37 and AGENTS.md rule cites); `src/adapters/dynamo/freshness-control-command.test.ts` moves to `tests/freshness-control.test.ts` (it tests the operator CLI). Also: `NoopFeedback` moves to `src/adapters/noop/` (a production adapter, not a fake, ADR-0012); the region and the one-attempt retry budget are defined once in `src/adapters/aws-client-config.ts`; both edges share one body parser; about 60 comments lose old "invariant #N", "ticket #N", "Codex" and "P2" ids, removed-lane wording, Haiku and `docs/10`/`docs/11` cites.
 
 <a id="d-85"></a>
 ### D-85 🟢 The root `AGENTS.md` holds rules; each area holds its own navigation file *(2026-11-18, owner request, code-quality review criterion 5)*
@@ -950,7 +950,7 @@ is dropped silently. An internal page link becomes
 carries a page id. `[VERIFY]` that the display URL resolves on the target Confluence Cloud site.
 The conversion is deterministic, so an unchanged page keeps identical bytes. **Expected one-time
 re-index:** the first sync after this change rewrites and re-embeds every Confluence page once,
-because every page body changes format. Later syncs write only real changes ([[D-50]], invariant I1).
+because every page body changes format. Later syncs write only real changes ([D-50](#d-50), invariant I1).
 Tests: `ingestion/tests/test_confluence_markdown.py`.
 
 <a id="d-61"></a>
@@ -1201,7 +1201,7 @@ The owner requires **no SLA for this internal service**. **Hiba Eldursi** is the
 > the system already claimed - "exactly one sync owner", "never cite a tombstoned doc", a verified
 > 28-hour watermark - rather than choosing a new architectural direction, and each is contained
 > enough to reverse by deleting the mechanism. They are recorded here with their rejected
-> alternatives. [[D-28]] is the closest call: it introduces a runtime concurrency contract and an
+> alternatives. [D-28](#d-28) is the closest call: it introduces a runtime concurrency contract and an
 > operational coupling (lease duration is derived from the workflow timeout) that is easy to break
 > silently, which is why that coupling is pinned by a fitness test rather than by prose. Promote it
 > to an ADR if the destination drills change its shape.
@@ -1261,7 +1261,7 @@ harness would count finding it as a PASS** - a document the serving path is buil
 worse than no harness, because the numbers get believed and recorded.
 
 **Decision.** The parameters live in `contracts/retrieval-parameters.contract.json`, with a test on
-each side of the language boundary. `--backend` is **required with no default**, mirroring [[D-33]]:
+each side of the language boundary. `--backend` is **required with no default**, mirroring [D-33](#d-33):
 the two engines take genuinely different requests, and guessing wrong is either a 400 (legacy KB,
 loud) or a silently different score (target engine, quiet) - the quiet one is the one worth
 designing against.
@@ -1288,7 +1288,7 @@ bars, or add the LLM judge - ADR-0002 still parks those, and they still gate org
 
 <a id="d-42"></a>
 ### D-42 🟢 A new withdrawal never inherits the last one's verification *(2026-09-24)*
-The operator pause is the **only** lever for urgent withdrawal ([[D-26]]): answering stops until
+The operator pause is the **only** lever for urgent withdrawal ([D-26](#d-26)): answering stops until
 removal is verified. `resume` records that verification - `s3Verified`, `exactVerified`,
 `semanticVerified`, `resumeVerification`, `resumedAt`, `resumedBy` - and `pause` did not clear any
 of it. A second withdrawal therefore produced an item that read, simultaneously:
@@ -1317,7 +1317,7 @@ cycle belongs in its own item rather than being overwritten in place.
 <a id="d-41"></a>
 ### D-41 🟢 A quality bar of zero is not a quality bar *(2026-09-24)*
 The P8b general-use gate validates the *record of evidence* that would promote this from an
-experimental trial ([[D-26]]) to an endorsed service. It checked each category bar with a
+experimental trial ([D-26](#d-26)) to an endorsed service. It checked each category bar with a
 `[0, 1]` range test - which **accepted 0**. A record could therefore be `status: approved`,
 structurally complete, with every quality bar set to zero: an endorsement for general use carrying
 **no quality requirement at all**, passing the gate whose entire purpose is to make missing
@@ -1336,7 +1336,7 @@ would be the same over-reach in the other direction.
 **The rest of the validator held up.** Probed for permissive gaps across nine dimensions and this
 was the only one: `exactKeys` rejects unknown *and* missing fields, placeholders are caught in
 every reference, the case set must be harvested from real queries with a valid digest, and
-raw-query retention is bounded by the [[D-26]] one-month window. Coverage went from 5 tests to 15,
+raw-query retention is bounded by the [D-26](#d-26) one-month window. Coverage went from 5 tests to 15,
 every new one asserting a refusal, all mutation-checked.
 
 **Reverses if:** the bars stop being unit-interval scores - a different scale would need its own
@@ -1344,7 +1344,7 @@ floor.
 
 <a id="d-40"></a>
 ### D-40 🟢 The freshness alarm window is derived from the cadence, not written down *(2026-09-24)*
-Changing the sync to twice a day ([[D-39]]) silently invalidated the alarm that warns before the
+Changing the sync to twice a day ([D-39](#d-39)) silently invalidated the alarm that warns before the
 gate closes. Its window was a hard-coded **26 h**, justified in a comment as *"longer than the
 24-hour nightly cadence plus a full 4-hour machine timeout"*. That premise became false and nothing
 failed: 26 h of silence now means **two** missed runs, so the page would have arrived roughly two
@@ -1374,7 +1374,7 @@ with it, which is the point.
 <a id="d-39"></a>
 ### D-39 🟢 The sync runs twice a day, so one bad night does not close the service *(2026-09-24)*
 Freshness is measured from the exporter's **capture** time, not from when the job finished
-([[D-27]]). With a single run at 03:00 the arithmetic was unforgiving: a Monday capture closed the
+([D-27](#d-27)). With a single run at 03:00 the arithmetic was unforgiving: a Monday capture closed the
 gate at **07:00 on Tuesday**, and Tuesday's 03:00 run was the only chance to refresh it - so one
 failed sync shut answering **four hours later, the same working morning**, before anyone was
 reasonably going to notice, let alone fix it. Every individual number looked sensible; the defect
@@ -1383,7 +1383,7 @@ was in how three of them multiplied.
 **Decision: two runs, 03:00 and 15:00 UTC.** After one missed run the watermark is at worst 24 h
 old against a 28 h ceiling, so answering survives. **Two consecutive failures still close it**, and
 should - at that point the ingestion path is genuinely broken and serving stale evidence is the
-worse answer. The [[D-26]] "no operator override" stance is untouched: this adds slack, it does not
+worse answer. The [D-26](#d-26) "no operator override" stance is untouched: this adds slack, it does not
 add an escape hatch.
 
 **The gap must exceed `SYNC_MACHINE_TIMEOUT`.** Each run leases its sources for the machine's whole
@@ -1426,7 +1426,7 @@ retrieval backend is unavailable"* and *"we have a bug"* call for different resp
 Mislabelling the second as the first sends whoever is on call to look at AWS. **Rejected:**
 *reusing an existing kind* - cheaper by four edits, and wrong in the log that matters most.
 
-**The contract machinery made this a guided change, which is the point of [[D-37]] and its two
+**The contract machinery made this a guided change, which is the point of [D-37](#d-37) and its two
 tracers.** Adding the union member produced a compile error at each exhaustive switch
 (`statusForError`, `messageForError`), then a red fitness test until
 `contracts/query-response.contract.json` learned the kind, then a red client test until the
@@ -1495,7 +1495,7 @@ from "found nothing", which would deserve its own kind rather than either existi
 public in the response body:
 
 - **`freshness/paused`** carries `answering is paused: <reason>`, where `<reason>` is **free text an
-  operator types at the CLI** when withdrawing a document ([[D-27]] pause control). An operator
+  operator types at the CLI** when withdrawing a document ([D-27](#d-27) pause control). An operator
   pausing answering to pull a confidential runbook broadcast that sentence to every employee who
   asked a question.
 - **`retrieval/permanent`** and every `*/backend-unavailable` carry the **raw AWS SDK message**. A
@@ -1541,7 +1541,7 @@ returns `blocked`. So it fails **open** on empty configuration and **closed** on
 the difference being only whether someone remembered to configure sources. `deploy-production.ts`
 already rejects empty source lists, but that is a check in a different program on one path; a raw
 `cdk deploy` bypasses it. A safety property that lives outside the serving application is not a
-control ([[D-33]]). `compose.ts` now refuses to build the target engine without sources.
+control ([D-33](#d-33)). `compose.ts` now refuses to build the target engine without sources.
 Scoped to `s3-vectors` because the legacy stack deliberately wires no freshness and is deleted at
 cutover.
 
@@ -1566,7 +1566,7 @@ template ... This makes unit testing much more reliable"*, so this is worth an e
 ### D-34 🟢 Each exporter leases only its own source; the export task stays unretried *(2026-09-23)*
 **Cross-source lease privilege.** Both exporters carried the identical `lock#*` condition, so the
 GitLab exporter could take, forge or delete the **Confluence** lease - defeating across sources the
-mutual exclusion [[D-28]] provides within one. Each is now scoped to its own exact key
+mutual exclusion [D-28](#d-28) provides within one. Each is now scoped to its own exact key
 (`lock#gitlab` / `lock#confluence`), which the source name being known at synth time makes free.
 A `Null` condition closes the documented `ForAllValues` hazard (it evaluates **true** when the
 request carries no values for the key) so a later key-less operation cannot widen it silently.
@@ -1593,7 +1593,7 @@ Two fail-open defaults on the serving path, both found by adversarial review of 
 **Engine selection defaulted to the weaker adapter.** `compose.ts` read
 `env.RETRIEVAL_BACKEND ?? 'managed-kb'`. That adapter sends no `retrievalConfiguration`, so the
 `deprecated != true` filter silently stops applying - an **ADR-0010 corpus-governance control** -
-and the answerability judge ([[D-24]]) is gated on `s3-vectors` so it disappears too. A dropped
+and the answerability judge ([D-24](#d-24)) is gated on `s3-vectors` so it disappears too. A dropped
 variable would have downgraded retrieval and weakened refusal **with no error and no alarm**.
 Severity was narrower than first reported: `retrieval-stack.ts` passes `backend: 's3-vectors'` as a
 hardcoded literal, so the trial could not have silently run the weak path. But a safety property
@@ -1698,7 +1698,7 @@ over a documented vendored layout (needs host instructions nobody would verify).
 packs the real tarball, unpacks it outside the repository and fails if anything it ships imports
 something it does not carry; a separate required `backstage-plugin` CI job runs it, because the
 plugin is deliberately outside the frontend npm workspaces and the `frontend` job never touched it.
-A real Backstage host install remains unproven. See [[D-26]].
+A real Backstage host install remains unproven. See [D-26](#d-26).
 
 <a id="d-29"></a>
 ### D-29 🟢 The manifest version is the exact-index migration signal *(2026-09-23, F5)*
@@ -1709,7 +1709,7 @@ never emitted one, and a Bedrock re-index re-reads S3 without touching DynamoDB.
 rewrites every eligible identifier once, **without rewriting bodies** - migrating a projection must
 never re-embed the corpus - and persists the manifest at **version 3** so it happens once. Unknown
 versions still refuse to sync. This is an upgrade concern only; an empty destination account has no
-manifest. **An incomplete run (see [[D-27]]) does not advance the version**, because it
+manifest. **An incomplete run (see [D-27](#d-27)) does not advance the version**, because it
 necessarily skipped the identifiers of documents it could not read; closing the window after such a
 run would strand those rows at the legacy schema forever, since ordinary diffing never rewrites an
 unchanged document. One transient fetch failure on the upgrade night would have been enough.
@@ -1764,7 +1764,7 @@ happens.
 A listed file whose download fails is preserved rather than tombstoned (H1), but the export used to
 report plain success with a fresh snapshot. Bedrock then re-indexed the retained **old** object,
 reported zero document failures, and the watermark advanced - so repeated failures kept stale
-evidence apparently fresh past the **28-hour limit** in [[D-26]]. Completeness is now explicit and
+evidence apparently fresh past the **28-hour limit** in [D-26](#d-26). Completeness is now explicit and
 travels from the source adapter through the orchestrator into the exporter's returned
 `exportComplete`, which the sync branch gates on. An incomplete export **indexes what it could read,
 alerts ops, and leaves the watermark alone**, so the source ages out and query admission closes on
@@ -1788,7 +1788,7 @@ verification that did not happen.
 Classic `VECTOR` KB on S3 Vectors, Titan V2, `RetrieveAndGenerate` + `eu.` Haiku, built as the
 two-stack split. Supersedes the ADR-0015 bake-off *gate* (keeps its technical arm shape). The live
 Managed KB keeps serving until a ~30-question cutover spot check passes, then its constructs are deleted.
-**Reverses if:** the cutover check shows hard questions degrading (reopens multi-hop, [[D-16]]).
+**Reverses if:** the cutover check shows hard questions degrading (reopens multi-hop, [D-16](#d-16)).
 
 <a id="d-02"></a>
 ### D-02 🟢 Two-stack split: IngestionStack + RetrievalStack (ADR-0016)
@@ -1799,7 +1799,7 @@ Legacy `RagStack` synthesizes alongside for the side-by-side cutover.
 <a id="d-03"></a>
 ### D-03 🟡 Decided by owner choice, not a measured bake-off (ADR-0017 amends ADR-0015)
 A ~30-question side-by-side cutover spot check decides cutover - **not** an accuracy/cost bake-off.
-**Conditional on:** the spot check passing; the parked eval harness ([[D-19]]) still gates org-wide rollout.
+**Conditional on:** the spot check passing; the parked eval harness ([D-19](#d-19)) still gates org-wide rollout.
 
 <a id="d-04"></a>
 ### D-04 🟢 RetrievalPort is a real seam - two production adapters (ADR-0012)
@@ -1838,7 +1838,7 @@ grounding runs only in `AnswerPolicy`.)*
 
 <a id="d-09"></a>
 ### D-09 🟢 No reranker in eu-west-1 - accepted handicap (ADR-0015 amendment)
-Not a to-do. If quality demands it: larger top-k + prompt-side ordering first ([[D-01]] risk 2).
+Not a to-do. If quality demands it: larger top-k + prompt-side ordering first ([D-01](#d-01) risk 2).
 
 <a id="d-10"></a>
 ### D-10 🟡 `eu.` Haiku profile routes EU-wide (ADR-0015 fact-check)
@@ -1873,9 +1873,9 @@ Express's 5-minute cap cannot cover ingestion-job polling.
 ### D-14 🟢 Cost control is org-wide query-count cap only (ADR-0005/0007)
 Historical planning target: ~2,000/day + kill-switch + Budgets alarm. The day-one deployment
 default is now 10 agentic queries per UTC day while token costs are measured. **Never** reintroduce per-team logic (invariant 8).
-Pricing is mode-dependent (ADR-0006); reconcile against the first real bill ([[D-18]]).
+Pricing is mode-dependent (ADR-0006); reconcile against the first real bill ([D-18](#d-18)).
 *(Amended 2026-09-11, ADR-0018: "org-wide" = **this project**, not the shared account. The daily
-Budget is filtered to `user:project$rag-system` so project-agent ([[D-21]]) cannot trip our
+Budget is filtered to `user:project$rag-system` so project-agent ([D-21](#d-21)) cannot trip our
 kill-switch. Inert until `project` is activated as a cost-allocation tag in the Billing console.)*
 *(Amended 2026-11-18, [D-84](#d-84): a monthly tag-scoped budget now owns the automatic stop; the query-count cap stays the real-time limit.)*
 
@@ -1913,9 +1913,9 @@ as the harvested CI regression gate. Needs owner golden set + calibrated bars + 
 ### D-25 🟡 S3 Vectors metadata caps - binding cap is **1 KB / 35 keys** via Bedrock Knowledge Bases *(fact-check 2026-07-28; **corrected by the amendment below, 2026-09-24**)*
 Earlier docs repeated a **1 KB / 35-key** custom-metadata cap. That is wrong. Per AWS
 ([S3 Vectors limitations](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html))
-and confirmed by our own live finding ([[d-22]], STEP0: 2048 bytes filterable): the real per-vector
+and confirmed by our own live finding ([D-22](#d-22), STEP0: 2048 bytes filterable): the real per-vector
 caps are **2 KB (2048 bytes) FILTERABLE metadata · 40 KB TOTAL metadata · 50 keys total · ≤10
-non-filterable keys**. **Consequence:** the roadmap ([[d-19]] context, `docs/14` R4) down-weighted
+non-filterable keys**. **Consequence:** the roadmap ([D-19](#d-19) context, `docs/14` R4) down-weighted
 **hierarchical (parent-child) chunking** citing the tighter wrong cap - but chunk text is now
 non-filterable (D-22), so it doesn't consume the 2 KB filterable budget, making R4 **more feasible**
 than the roadmap assumed. Historical "2026-07-13 fact-check" notes across the docs keep the old figure
@@ -1951,7 +1951,7 @@ for provenance; this entry is the authoritative correction. **Reverses if:** AWS
 
 <a id="d-24"></a>
 ### D-24 🟢 Deterministic refusal via an answerability judge, not a retrieval-score gate *(2026-07-28, roadmap R1, ADR-0008 amendment)*
-The measured non-deterministic-refusal gap ([[d-19]] Epic E finding) is fixed. A **top-1 retrieval-score
+The measured non-deterministic-refusal gap ([D-19](#d-19) Epic E finding) is fixed. A **top-1 retrieval-score
 gate can't fix it** on this corpus - measured in/out scores overlap (in-corpus 0.588-0.882, out-of-corpus
 0.516-0.631; "Q3 revenue" 0.631 > a real in-corpus query 0.588). Instead a narrow **answerability judge**
 (`AnswerabilityPort` → `BedrockAnswerability`, one-word ANSWERED/NO_ANSWER Converse call) runs in
@@ -2013,23 +2013,23 @@ truth for *settled choices below the ADR bar*. Per-feature proposals live in `do
 
 | ADR | Title | Log |
 |---|---|---|
-| 0001 | Early eval is the risk control, not a self-managed fallback (amended 2026-11-18: port renamed, engine) | [[D-19]] [[D-68]] [[D-83]] |
-| 0002 | Defer eval harness; keep week-one smoke test (amended 2026-11-18: a stale index answers and warns; evaluation only through `/query`) | [[D-19]] [[D-75]] [[D-83]] |
+| 0001 | Early eval is the risk control, not a self-managed fallback (amended 2026-11-18: port renamed, engine) | [D-19](#d-19) [D-68](#d-68) [D-83](#d-83) |
+| 0002 | Defer eval harness; keep week-one smoke test (amended 2026-11-18: a stale index answers and warns; evaluation only through `/query`) | [D-19](#d-19) [D-75](#d-75) [D-83](#d-83) |
 | 0003 | Flat-pricing claim retracted (superseded by 0006). File deleted 2026-11-19 (`1a2ba09`); text in git history | - |
-| 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration). File deleted 2026-11-19 (`1a2ba09`, agentic path gone); text in git history; the no-loop rule and its reasons now live in D-142 | [[D-03]] [[D-45]] [[D-53]] [[D-142]] |
-| 0005 | Org-wide cost cap only, no per-team breakdown | [[D-14]] |
-| 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded). File deleted 2026-11-19 (`1a2ba09`); text in git history | [[D-14]] [[D-18]] [[D-45]] [[D-84]] |
-| 0007 | Cost control = query-count cap (amended 2026-11-18: the monthly budget owns the automatic stop) | [[D-14]] [[D-84]] |
-| 0008 | Grounding: graceful refusal, provisional threshold (amended 2026-11-18: guardrail tier, input-output guardrail) | [[D-08]] [[D-24]] [[D-99]] [[D-106]] |
-| 0009 | No SSO; IP allowlist for `/query` (superseded by 0019). File deleted 2026-11-19 (`1a2ba09`); text in git history | [[D-15]] |
-| 0010 | Index only employee-readable corpus (amended 2026-11-18: API is public) | [[D-16]] [[D-48]] [[D-95]] |
-| 0011 | AWS claims require implementation verification (amended 2026-11-18: CloudFormation covers the Managed KB) | [[D-06]] [[D-52]] |
-| 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file, `AnswerGenerationPort`) | [[D-04]] [[D-50]] [[D-68]] [[D-88]] |
+| 0004 | FM chosen by measured accuracy/cost comparison (amended 2026-11-18: no agentic loop, model is configuration). File deleted 2026-11-19 (`1a2ba09`, agentic path gone); text in git history; the no-loop rule and its reasons now live in D-142 | [D-03](#d-03) [D-45](#d-45) [D-53](#d-53) [D-142](#d-142) |
+| 0005 | Org-wide cost cap only, no per-team breakdown | [D-14](#d-14) |
+| 0006 | Pricing: MANAGED flat / CUSTOM token-metered (amended 2026-11-18: prices and caveats superseded). File deleted 2026-11-19 (`1a2ba09`); text in git history | [D-14](#d-14) [D-18](#d-18) [D-45](#d-45) [D-84](#d-84) |
+| 0007 | Cost control = query-count cap (amended 2026-11-18: the monthly budget owns the automatic stop) | [D-14](#d-14) [D-84](#d-84) |
+| 0008 | Grounding: graceful refusal, provisional threshold (amended 2026-11-18: guardrail tier, input-output guardrail) | [D-08](#d-08) [D-24](#d-24) [D-99](#d-99) [D-106](#d-106) |
+| 0009 | No SSO; IP allowlist for `/query` (superseded by 0019). File deleted 2026-11-19 (`1a2ba09`); text in git history | [D-15](#d-15) |
+| 0010 | Index only employee-readable corpus (amended 2026-11-18: API is public) | [D-16](#d-16) [D-48](#d-48) [D-95](#d-95) |
+| 0011 | AWS claims require implementation verification (amended 2026-11-18: CloudFormation covers the Managed KB) | [D-06](#d-06) [D-52](#d-52) |
+| 0012 | Split adapter rule: boundary vs real seam (amended 2026-11-18: Confluence exporter, ports file, `AnswerGenerationPort`) | [D-04](#d-04) [D-50](#d-50) [D-68](#d-68) [D-88](#d-88) |
 | 0013 | Allow AWS-free skeleton before bake-off gate | - |
-| 0014 | Library strategy: hand-roll only the `Result` core (amended 2026-11-18: single-pass retrieval, Converse experiment) | [[D-17]] [[D-46]] [[D-66]] [[D-100]] |
-| 0015 | Challenger: classic KB + S3 Vectors (amended 2026-11-18: hybrid-search stores, connectors, eu-central-1 rerank) | [[D-01]] [[D-09]] [[D-10]] [[D-52]] [[D-100]] |
-| 0016 | Split RagStack into Ingestion + Retrieval stacks (amended 2026-11-18: status, no allowlist, sequential sync, legacy stack opt-in) | [[D-02]] [[D-13]] [[D-48]] [[D-77]] [[D-105]] |
-| 0017 | Owner selects S3 Vectors two-stack target (amended 2026-11-18: AWS facts, no allowlist, rerank experiment) | [[D-01]] [[D-03]] [[D-52]] [[D-100]] [[D-105]] |
-| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) (amended 2026-11-18: monthly budget, anomaly monitor) | [[D-14]] [[D-21]] [[D-84]] |
-| 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009; amended by 0020; no Jira) | [[D-47]] [[D-48]] [[D-95]] |
-| 0020 | API protection modes: none and secret-header | [[D-95]] |
+| 0014 | Library strategy: hand-roll only the `Result` core (amended 2026-11-18: single-pass retrieval, Converse experiment) | [D-17](#d-17) [D-46](#d-46) [D-66](#d-66) [D-100](#d-100) |
+| 0015 | Challenger: classic KB + S3 Vectors (amended 2026-11-18: hybrid-search stores, connectors, eu-central-1 rerank) | [D-01](#d-01) [D-09](#d-09) [D-10](#d-10) [D-52](#d-52) [D-100](#d-100) |
+| 0016 | Split RagStack into Ingestion + Retrieval stacks (amended 2026-11-18: status, no allowlist, sequential sync, legacy stack opt-in) | [D-02](#d-02) [D-13](#d-13) [D-48](#d-48) [D-77](#d-77) [D-105](#d-105) |
+| 0017 | Owner selects S3 Vectors two-stack target (amended 2026-11-18: AWS facts, no allowlist, rerank experiment) | [D-01](#d-01) [D-03](#d-03) [D-52](#d-52) [D-100](#d-100) [D-105](#d-105) |
+| 0018 | Daily Budget scoped to this project's cost-allocation tag (shared account) (amended 2026-11-18: monthly budget, anomaly monitor) | [D-14](#d-14) [D-21](#d-21) [D-84](#d-84) |
+| 0019 | Public unauthenticated query API; IP allowlist removed (supersedes 0009; amended by 0020; no Jira) | [D-47](#d-47) [D-48](#d-48) [D-95](#d-95) |
+| 0020 | API protection modes: none and secret-header | [D-95](#d-95) |

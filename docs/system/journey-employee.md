@@ -1,10 +1,25 @@
 # Journey 1: An employee asks a question
 
-Part of the [user journeys](journeys.md). The words follow the [glossary](../CONTEXT.md). Each source names the file and the symbol (a function, constant or class), or the file and the section heading for a doc. A source gives no line numbers, because lines move. A bare file name means the full path named earlier in the same table.
+- Part of the [user journeys](journeys.md). The words follow the [glossary](../CONTEXT.md).
+- Each source names the file and the symbol. The [user journeys](journeys.md) page gives the full source rule.
+- A bare file name means the full path named earlier in the same table.
 
-**Entry.** The chat "Ask the docs" in Backstage. The browser calls the Backstage backend plugin. The plugin calls
-`POST /query` on API Gateway, and API Gateway starts the query Lambda. Every outcome below is a screen the
-employee can see. A second, smaller picture below the table shows the follow-up question and the feedback.
+**Entry.** The chat "Ask the docs" in Backstage. Every outcome below is a screen the employee can see. A
+second, smaller picture below the table shows the follow-up question and the feedback.
+
+**The request path.** The browser calls the Backstage backend plugin. The plugin calls `POST /query` on API
+Gateway, and API Gateway starts the query Lambda.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
+flowchart TD
+  EMP["Employee<br/>types a question, presses Ask"] --> UI["Browser<br/>rag-chat-core"]
+  UI -->|"POST /query"| BE["Backstage backend plugin<br/>checks the limits, adds x-rag-user"]
+  BE -->|"POST /query"| GW["API Gateway<br/>stage throttle"]
+  GW -->|"starts"| QL["Query Lambda<br/>pause, cost guard, Answer policy"]
+  QL -->|"RetrieveAndGenerate"| BR["Bedrock<br/>Knowledge Base and guardrail"]
+  QL -.->|"answer, refusal or error,<br/>back the same way"| UI
+```
 
 **Part 1 of 5 - the screen and the Backstage limits.**
 
@@ -17,7 +32,7 @@ flowchart TD
   C -->|"yes, allowed"| D["API Gateway and the Lambda<br/>have a free slot? (part 2)"]
   B -->|"no reply after 35 s,<br/>or Stop pressed"| STOP["<b>Request stopped</b>"]
 
-  classDef warn fill:#7a5a00,stroke:#f0c24b,color:#ffffff
+  classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class BUSY,STOP warn
 ```
 
@@ -35,7 +50,7 @@ flowchart TD
   D2 -->|"yes"| F
   D -->|"yes"| F["Query Lambda reads the freshness table"]
 
-  classDef warn fill:#7a5a00,stroke:#f0c24b,color:#ffffff
+  classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class BUSY warn
 ```
 
@@ -54,7 +69,7 @@ flowchart TD
   I2 -->|"yes"| CAP["<b>Daily limit reached</b>"]
   I2 -->|"no"| J["Exact lookup, then Bedrock finds passages<br/>and writes a draft with the guardrail"]
 
-  classDef warn fill:#7a5a00,stroke:#f0c24b,color:#ffffff
+  classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class PAUSED,KS,CAP warn
 ```
 
@@ -72,8 +87,8 @@ flowchart TD
   M -->|"yes"| ANS["Cited answer<br/>with numbered source links"]
   J -->|"Bedrock, audit or other<br/>fault"| FAIL["<b>Something went wrong</b>"]
 
-  classDef good fill:#1f6b33,stroke:#6fcf86,color:#ffffff
-  classDef bad fill:#8a2330,stroke:#f08a96,color:#ffffff
+  classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
+  classDef bad fill:#f08a9633,stroke:#b8323f,stroke-width:2px
   class ANS good
   class FAIL,BLOCK,REF bad
 ```
@@ -88,8 +103,8 @@ flowchart TD
   N -->|"no"| OK["Answer and the line<br/>Index updated N hours ago"]
   N -->|"yes"| WARN["Same answer plus a warning line"]
 
-  classDef good fill:#1f6b33,stroke:#6fcf86,color:#ffffff
-  classDef warn fill:#7a5a00,stroke:#f0c24b,color:#ffffff
+  classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
+  classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class OK,ANS good
   class WARN warn
 ```
@@ -103,8 +118,8 @@ that decides every wording (D-60). The "backend plugin" is `frontend/packages/ba
 |---|---|---|---|---|
 | 1. Ask | Types in the box "Ask a question" (hint "Ask about internal docs..."). Presses Ask, or Enter. The button reads "Asking…". | The client posts the text to `/query`. The box keeps the text until an answer arrives. | At once. | `frontend/packages/rag-chat-ui/src/RagChat.tsx` (`RagChat`: the label, the placeholder, `submit`, the Ask button) |
 | 2. Wait | Sees "Thinking…". A Stop button shows while the request runs. | The client holds the request open. | Up to 35 s, then the client stops it (constant `RAG_QUERY_TIMEOUT_MS`). | `RagChat.tsx` (`RagChat`: the status line, the Stop button); `frontend/packages/rag-chat-core/src/errors.ts` (`RAG_QUERY_TIMEOUT_MS`) |
-| 3. Backend limits | If a limit trips: title "Ask the docs is busy". The text is "You already have a question in progress. Wait for its answer, then ask again.", or "You asked many questions in a short time. Wait a few seconds, then ask again.", or "Ask the docs is busy. Try again in a few seconds." | Backend plugin: 1 question in flight per user, a bucket of 10 per minute with burst 5, 18 in flight in total. It answers 429 with kind `request/rate-limited` and `Retry-After: 5`. It also hashes the user name into `x-rag-user`. | In memory, so at once. A closed tab keeps its total slot for 30 s. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`MAX_IN_FLIGHT_PER_USER`, `MAX_IN_FLIGHT_TOTAL`, `BUCKET_BURST`, `BUCKET_REFILL_PER_MS`, `LAMBDA_MAY_RUN_MS`, `USER_BUSY`, `USER_RATE`, `ALL_BUSY`, `createQueryLimiter`, `forward`); title: `frontend/packages/rag-chat-core/src/types.ts` (`errorTitle`) |
-| 4. API throttle | Same title "Ask the docs is busy". The text is "Ask the docs is busy. Try again in a few seconds." | API Gateway stage throttle: 3 requests per second, burst 10, best effort. Over that rate the gateway answers 429. The backend passes the 429 on, and the client shows "busy". The Lambda holds 20 answers at once. When all 20 are busy, API Gateway answers HTTP 500 with its own body `{"message": "Internal server error"}`. Only that exact 500 makes the backend wait 1 s plus up to 1 s, then retry once (D-141). A second throttle 500 gives 503 with the same kind. | A 429: at once. A throttle 500: 1 to 2 s wait before the retry. | `infra/constructs/query-api-construct.ts` (`QUERY_RESERVED_CONCURRENCY`, `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`); `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`GATEWAY_THROTTLE_BODY`, `callApi`, `forward`, `STILL_BUSY`); `frontend/packages/rag-chat-core/src/client.ts` (`isBusy`) |
+| 3. Backend limits | If a limit trips: title "Ask the docs is busy". The text depends on the limit (see "The 3 Backstage limits" below the table). | Backend plugin: 3 limits, in memory. It answers 429 with kind `request/rate-limited` and `Retry-After: 5`. It also hashes the user name into `x-rag-user`. | In memory, so at once. A closed tab keeps its total slot for 30 s. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`MAX_IN_FLIGHT_PER_USER`, `MAX_IN_FLIGHT_TOTAL`, `BUCKET_BURST`, `BUCKET_REFILL_PER_MS`, `LAMBDA_MAY_RUN_MS`, `USER_BUSY`, `USER_RATE`, `ALL_BUSY`, `createQueryLimiter`, `forward`); title: `frontend/packages/rag-chat-core/src/types.ts` (`errorTitle`) |
+| 4. API throttle | Same title "Ask the docs is busy". The text is "Ask the docs is busy. Try again in a few seconds." | API Gateway stage throttle: 3 requests per second, burst 10, best effort. The Lambda holds 20 answers at once. See "The 2 gateway answers" below the table (D-141). | A 429: at once. A throttle 500: 1 to 2 s wait before the retry. | `infra/constructs/query-api-construct.ts` (`QUERY_RESERVED_CONCURRENCY`, `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`); `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`GATEWAY_THROTTLE_BODY`, `callApi`, `forward`, `STILL_BUSY`); `frontend/packages/rag-chat-core/src/client.ts` (`isBusy`) |
 | 5. Pause check | If paused: title "Answering is paused". Text "Answering is paused while the document index is being updated. Please try again later." | `DynamoFreshnessGate.authorizeAnswering` reads the `pause` item and the Source Watermarks with a strongly consistent read. A set pause gives 503 `freshness/paused`. The reason stays in the audit record. | 1 DynamoDB read: milliseconds (estimate). | `src/modules/router/router.ts` (`Router.steps`); `src/adapters/dynamo/dynamo-freshness-gate.ts` (`DynamoFreshnessGate.authorizeAnswering`); `src/modules/serving/handler.ts` (`messageForError`) |
 | 6. Cap check | If the cap is reached: title "Daily limit reached". Text "The daily query allowance for this service has been used up. It resets tomorrow." With the kill switch on, the title is "Service paused" (D-159) and the text is "This service has been paused by an operator and is not answering questions right now." It stays on until an operator resets it. | `DynamoCostGuard`: 1 strongly consistent read of the kill switch, then 1 conditional counter update. Both blocks give 429 (`cost/over-cap`, `cost/kill-switch`). The cap is org-wide, per UTC day. Default 10 questions. | 2 DynamoDB calls: milliseconds (estimate). The counter resets at 00:00 UTC. | `src/modules/router/router.ts` (`Router.steps`); `src/adapters/dynamo/dynamo-cost-guard.ts` (`DynamoCostGuard.authorizeAgenticCall`, `countOne`); `src/modules/serving/handler.ts` (`statusForError`, `messageForError`); `infra/config.ts` (`DEFAULT_DAILY_CAP`) |
 | 7. Find and write | Nothing new on screen. | The exact lookup runs only when the text holds an identifier. A failed lookup fails soft (D-98). Bedrock `RetrieveAndGenerate` finds passages in the Knowledge Base and writes a draft. The input and output guardrail runs inside this call. | Limit: about 21 s (the Lambda timeout is 25 s, minus a 4 s reserve for the audit write). The typical time is not fixed in code `[VERIFY]` in dev. | `src/modules/router/router.ts` (`Router.steps`); `infra/constructs/query-api-construct.ts` (`queryTimeout` in `QueryApiConstruct`); `src/adapters/serving/lambda-handler.ts` (`QUERY_DEADLINE_AUDIT_RESERVE_MS`, `makeApiGatewayHandler`) |
@@ -114,8 +129,40 @@ that decides every wording (D-60). The "backend plugin" is `frontend/packages/ba
 | 11. Index age and warnings | Under every answer and every refusal: "Index updated 3 hours ago" (or "Index has not been updated yet"). If the index is old: "The index may be out of date. This answer could miss recent changes." If a source is partly updated: "Some sources could not be updated." | Freshness gate: `stale` is true when the oldest Source Watermark is older than 48 h (default `indexWarnAfterHours`), or unknown. `partial` is true when a source kept content it could not update. Neither one blocks the answer (D-75). | 48 h is the default threshold. | `answer-view.ts` (`toIndexView`); `dynamo-freshness-gate.ts` (`DynamoFreshnessGate.indexStatus`); `infra/config.ts` (`DEFAULT_INDEX_WARN_AFTER_HOURS`) |
 | 12. Something went wrong | Title "Something went wrong". Text "Something went wrong on our side and the question was not answered. Please try again shortly." The timeout of Bedrock shows "The search took too long and was stopped. Please try again." (title "Something went wrong"). | `statusForError` maps retrieval, lookup, cost-store, grounding and audit faults to 502, and a timeout to 504. The raw AWS message stays in the audit record. | See step 7. | `src/modules/serving/handler.ts` (`statusForError`, `messageForError`) |
 | 13. No reply, Stop, or no network | Title "Request stopped". Text "No response after 35 seconds, so the request was stopped. The service may be busy — please try again." or "Request cancelled." A network fault shows "Something went wrong". | The client aborts its own request. The backend plugin has the same 35 s deadline and answers 504 `retrieval/timeout`. | 35 s. | `errors.ts` (`RAG_QUERY_TIMEOUT_MS`, `ragErrorMessage`); `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`DEFAULT_TIMEOUT_MS`, `TIMED_OUT`) |
-| 14. Follow-up question | Types the next question in the same thread. The earlier turns stay on screen. "New conversation" starts again. | The client sends the last `sessionId` as `x-rag-session-id`. The backend plugin forwards it. In mode `secret-header` the session is a sealed token tied to the user, and a token from another user starts a new session. In mode `none` whoever holds the id can continue it (D-122). Bedrock keeps the earlier turns. If Bedrock refuses an expired or unknown session, the question is asked once more without it. | The session lifetime is Bedrock's. The repo sets none `[VERIFY]`. | `frontend/packages/rag-chat-core/src/client.ts` (`RagClient.query`); `frontend/packages/rag-chat-core/src/conversation.ts` (`addTurn`); `frontend/packages/backstage-plugin-rag-backend/src/apiProtection.ts` (`SESSION_HEADER`, `withSessionHeader`); `src/modules/serving/handler.ts` (`handleQuery`); `src/modules/serving/session-binding.ts` (`sealSession`, `openSession`); `src/adapters/bedrock/s3-vectors-retrieval.ts` (`S3VectorsRetrieval.generate`); `RagChat.tsx` (`RagChat`: the "New conversation" button) |
-| 15. Feedback | Under an answer or a refusal: a thumbs-up button and "Report a problem". The report form has "Category (optional)" with Not factually correct, Outdated, Missing source, Other, and "What went wrong?". Then Submit. Success shows "Thanks — reported". A fault shows "Couldn't submit feedback. Please try again." | `POST /feedback` stores 1 verdict per answer. It answers 400 for 5 bad inputs. They are a missing trace id, a bad verdict, an unknown category, a category on a thumbs up, and a comment over 2000 characters. The store failing gives 502. Feedback never changes an answer. The backend plugin forwards it with no per-user limit. | At once (estimate: 1 DynamoDB write). | `frontend/packages/rag-chat-ui/src/FeedbackControl.tsx` (`FeedbackControl`); `types.ts` (`FEEDBACK_CATEGORIES`, `feedbackCategoryLabel`); `src/modules/serving/feedback-handler.ts` (`handleFeedback`); `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`forward`: no limit on `/feedback`) |
+| 14. Follow-up question | Types the next question in the same thread. The earlier turns stay on screen. "New conversation" starts again. | The client sends the last `sessionId` as `x-rag-session-id`. The backend plugin forwards it. Bedrock keeps the earlier turns. See "Sessions by protection mode" below the table (D-122). | The session lifetime is Bedrock's. The repo sets none `[VERIFY]`. | `frontend/packages/rag-chat-core/src/client.ts` (`RagClient.query`); `frontend/packages/rag-chat-core/src/conversation.ts` (`addTurn`); `frontend/packages/backstage-plugin-rag-backend/src/apiProtection.ts` (`SESSION_HEADER`, `withSessionHeader`); `src/modules/serving/handler.ts` (`handleQuery`); `src/modules/serving/session-binding.ts` (`sealSession`, `openSession`); `src/adapters/bedrock/s3-vectors-retrieval.ts` (`S3VectorsRetrieval.generate`); `RagChat.tsx` (`RagChat`: the "New conversation" button) |
+| 15. Feedback | Under an answer or a refusal: a thumbs-up button and "Report a problem". The report form has "Category (optional)" with Not factually correct, Outdated, Missing source, Other, and "What went wrong?". Then Submit. Success shows "Thanks — reported". A fault shows "Couldn't submit feedback. Please try again." | `POST /feedback` stores 1 verdict per answer. It answers 400 for 6 bad inputs (see "Feedback that the API refuses" below the table). The store failing gives 502. Feedback never changes an answer. The backend plugin forwards it with no per-user limit. | At once (estimate: 1 DynamoDB write). | `frontend/packages/rag-chat-ui/src/FeedbackControl.tsx` (`FeedbackControl`); `types.ts` (`FEEDBACK_CATEGORIES`, `feedbackCategoryLabel`); `src/modules/serving/feedback-handler.ts` (`handleFeedback`, `MAX_TRACE_ID_CHARS`, `MAX_COMMENT_CHARS`); `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`forward`: no limit on `/feedback`) |
+
+**The 3 Backstage limits** (step 3; source: `router.ts` of the backend plugin, symbols in the step 3 row).
+
+| Limit | Value | Message shown |
+|---|---|---|
+| Questions in flight for 1 user | 1 | "You already have a question in progress. Wait for its answer, then ask again." |
+| Questions per user over time | A bucket of 10 per minute, burst 5 | "You asked many questions in a short time. Wait a few seconds, then ask again." |
+| Questions in flight in total | 18 | "Ask the docs is busy. Try again in a few seconds." |
+
+**The 2 gateway answers** (step 4; D-141; source: the step 4 row).
+
+| Gateway answer | Cause | Backend action | Client shows |
+|---|---|---|---|
+| 429 | Over the stage throttle (3 per second, burst 10) | Passes the 429 on. No retry. | "Ask the docs is busy" |
+| 500 with the body `{"message": "Internal server error"}` | All 20 Lambda slots are busy | Only this exact 500: waits 1 s plus up to 1 s, then retries once | The answer, if the retry gets a slot |
+| A second throttle 500 | The retry also found no slot | Answers 503 with kind `request/rate-limited` | "Ask the docs is busy" |
+
+**Sessions by protection mode** (step 14; D-122; source: `session-binding.ts`, the step 14 row).
+
+| Mode | Session token | Another user's id | Expired or unknown session |
+|---|---|---|---|
+| `secret-header` | A sealed token tied to the user | Starts a new session | Bedrock refuses it. The question is asked once more without it. |
+| `none` | Bedrock's raw id | Whoever holds the id can continue it | Bedrock refuses it. The question is asked once more without it. |
+
+**Feedback that the API refuses** (step 15; HTTP 400; source: `feedback-handler.ts`, `handleFeedback`):
+
+- A missing trace id.
+- A trace id over 256 characters.
+- A verdict that is not `up` or `down`.
+- An unknown category.
+- A category on a thumbs up.
+- A comment over 2000 characters.
 
 The follow-up question and the feedback start from any answer or refusal on screen.
 
@@ -131,7 +178,7 @@ flowchart TD
   S2 -->|"yes"| S3
   S2 -->|"no"| NEW["A new session starts<br/>and no error shows"]
 
-  classDef info fill:#244a8a,stroke:#8fb4f0,color:#ffffff
+  classDef info fill:#5b8def40,stroke:#2f62b8,stroke-width:2px
   class NEW info
 ```
 
@@ -146,7 +193,7 @@ flowchart TD
   CONT --> Q1["Question runs the same path<br/>as the first picture"]
   NEW --> Q1
 
-  classDef info fill:#244a8a,stroke:#8fb4f0,color:#ffffff
+  classDef info fill:#5b8def40,stroke:#2f62b8,stroke-width:2px
   class CONT,NEW info
 ```
 
@@ -164,14 +211,26 @@ flowchart TD
   FB3 -->|"yes"| THX["Thanks - reported"]
   FB3 -->|"no"| FBERR["Couldn't submit feedback.<br/>Please try again."]
 
-  classDef good fill:#1f6b33,stroke:#6fcf86,color:#ffffff
-  classDef bad fill:#8a2330,stroke:#f08a96,color:#ffffff
+  classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
+  classDef bad fill:#f08a9633,stroke:#b8323f,stroke-width:2px
   class THX good
   class FBERR bad
 ```
 
 **Things to know about this journey.**
 
-- A blocked question, a refusal and an answer each use 1 unit of the daily cap. A fault after the cost guard also uses 1. A "busy" stop, a pause and a cap stop use none.
+Which outcomes use 1 unit of the daily cap (source: `dynamo-cost-guard.ts`, `DynamoCostGuard.authorizeAgenticCall`; `router.ts`, `Router.steps`):
+
+| Outcome | Uses 1 cap unit? |
+|---|---|
+| A cited answer | Yes |
+| A refusal | Yes |
+| A blocked question | Yes |
+| A fault after the cost guard | Yes |
+| A "busy" stop | No |
+| The operator pause | No |
+| The cap stop | No |
+| The kill switch ("Service paused") | No |
+
 - A stale or partial warning appears on answers, refusals and on the pause error (when the gate read the index).
-- When the question names an exact identifier, the answer also shows "Related pages": plain links to the matching documents (D-160). They come from the GitLab front-matter `identifiers` ([Journey 2](journey-content-owner.md)).
+- "Related pages" shows exact hits that the answer does not cite, as plain links (D-160). It shows only on a grounded answer, never on a refusal. The hits come from the GitLab front-matter `identifiers` ([Journey 2](journey-content-owner.md)). Source: `src/modules/router/router.ts` (`relatedLinks`); `frontend/packages/rag-chat-core/src/answer-view.ts` (`toAnswerView`).

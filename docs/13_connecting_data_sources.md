@@ -1,61 +1,112 @@
 # Connecting data sources
 
-> **Start page for the company account: `DEPLOYER.md` (repo root).** This page gives the detail for each source (GitLab and Confluence). It is not a deploy procedure.
+> **Start page for the company account: [`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md) (repo root, not on this site).** This page gives the detail for each source (GitLab and Confluence). It is not a deploy procedure.
 
-How to point the RAG system at real content: **GitLab** repos and **Confluence** spaces (pages). There is no Jira source (D-47). All source
-config is CDK **context** flags plus **Secrets Manager** values. To add a source, you change config and
-redeploy. You do not change code.
+How to point the RAG system at real content:
+
+- **Sources:** **GitLab** repos and **Confluence** spaces (pages). There is no Jira source (D-47).
+- **Config:** CDK **context** flags plus **Secrets Manager** values.
+- **To add a source:** change the config and redeploy. You do not change code.
 
 > **ADR-0010 gate (all sources):** index only **employee-readable, source-owner-approved** content.
 > Every source is closed by default. An unset allowlist means that source does not run. Get the
 > owner's OK before you add a repo or space to the allowlist.
 
-> **A PRODUCTION deploy needs at least 1 text source: GitLab, Confluence or both (D-158).** Fill each
-> source you use completely: the list and its real base URL. Leave a source you do not use unset: an
-> empty list and the placeholder URL. `assertDeployableProductionConfig` (`infra/deployment-config.ts`)
-> refuses a half-configured source (a list with the placeholder URL, or a real URL with an empty list).
-> It also refuses a config with no source at all. Check with
-> `pnpm run deploy:review --config deployment/production.json`, which lists every unconfigured field
-> at once; `deploy:validate` exits 0 here and will not tell you.
+**A PRODUCTION deploy needs at least 1 text source: GitLab, Confluence or both (D-158).**
+`assertDeployableProductionConfig` (`infra/deployment-config.ts`) checks each source:
+
+| Source state | List | Base URL | Review result |
+|---|---|---|---|
+| Configured | At least 1 entry | The real URL | Accepted |
+| Unset (a source you do not use) | Empty | The placeholder URL | Accepted, if the other source is configured |
+| Half-configured | At least 1 entry | The placeholder URL | Refused |
+| Half-configured | Empty | A real URL | Refused |
+| No source at all | Both empty | Both placeholders | Refused |
+
+Check with `pnpm run deploy:review --config deployment/production.json`. It lists every unconfigured field
+at once. `deploy:validate` exits 0 here and does not tell you.
 
 ## How ingestion flows (so the config makes sense)
-Each source has an **exporter Lambda**. It pulls content and writes it to the corpus bucket under its own prefix (`gitlab/`, `confluence/`). The content is GitLab Markdown or Confluence
-rendered HTML (D-126). Each file has a typed `.metadata.json` sidecar.
-2 **Standard Step Functions machines** drive the exporters (design 69, D-133).
-**ExportAll** runs every exporter at
-the same time, in batches. Then it starts **IngestAll**. IngestAll runs `StartIngestionJob` on the S3 Vectors
-KB for 1 source at a time. It polls until the job reaches a final state. Both alert `OpsAlerts` on failure. Writes are **SHA-gated**, so the system never re-embeds unchanged docs.
-Removals are **tombstoned**. Each run is **change-only** (GitLab compares HEAD SHAs, Confluence page
-versions; D-77). The cadence is **twice daily, 03:00 and 12:00 UTC** (`SYNC_SCHEDULE_HOURS_UTC`).
+
+- Each source has an **exporter Lambda**. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
+- The content is GitLab Markdown or Confluence rendered HTML (D-126). Each file has a typed `.metadata.json` sidecar.
+- 2 **Standard Step Functions machines** drive the exporters (design 69, D-133).
+- Writes are **SHA-gated**: the system never re-embeds unchanged docs. Removals are **tombstoned**.
+- Each run is **change-only**: GitLab compares HEAD SHAs, Confluence page versions (D-77).
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
+flowchart TD
+  S["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EA["ExportAll<br/>runs every exporter at the same time, in batches"]
+  EA --> X["Exporters write changed files only<br/>(SHA gate) and tombstone removals"]
+  X --> B["S3 corpus bucket<br/>gitlab/ and confluence/"]
+  B --> IA["IngestAll<br/>StartIngestionJob, 1 source at a time"]
+  IA --> P{"Poll every 60 s:<br/>job in a final state?"}
+  P -->|"COMPLETE"| OK["Commit the Source Watermark"]
+  P -->|"failed"| AL["Email to OpsAlerts"]
+
+  classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
+  classDef bad fill:#f08a9633,stroke:#b8323f,stroke-width:2px
+  class OK good
+  class AL bad
+```
+
+Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
+`infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts`. Both machines alert `OpsAlerts` on failure.
 
 ### Sizing: what 1 run covers (design 69 v5.3, section 7)
+
 - ExportAll splits each source's list into batches. A batch holds the scopes (projects or spaces)
-  whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the pacer
-  rate: GitLab 80 calls a minute, Confluence 300. New scopes come first. The plan has no cap, so a
-  first import ends in 1 run: 960 new GitLab projects are 48 batches, about 6 hours.
-- The estimates (`plan` in `contracts/sync-protocol.contract.json`) are assumptions: a new GitLab
-  project 30 calls, a known one 3; a new Confluence space 450 calls, a known one 6. The
+  whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the pacer rate.
+- New scopes come first. The plan has no cap, so a first import ends in 1 run: 960 new GitLab projects
+  are 48 batches, about 6 hours.
+- The estimates below (`plan` in `contracts/sync-protocol.contract.json`) are assumptions. The
   `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
+
+| Source | Calls per minute (pacer) | Calls for a new scope | Calls for a known scope |
+|---|---|---|---|
+| GitLab (1 project) | 80 | 30 | 3 |
+| Confluence (1 space) | 300 | 450 | 6 |
+
 - Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
-- A batch saves the sync state every 200 documents. A call that times out marks only its own batch
-  incomplete (D-136). The later batches still run. The source is ingested without a new
-  watermark. The alarm `ExportDurationAlarm` warns at 80 % of the timeout. The next run goes on from the
-  last save. There is no in-Lambda time budget (design 69 D5).
 - The 24-hour ExportAll timeout bounds the list: about 1,820 GitLab projects
   (`exportBoundSeconds`, `tests/sync-timing.test.ts`).
 - To resume sooner than the next scheduled run, start ExportAll by hand. A failed run removed its
   locks.
+
+**When a batch times out** (D-136). A batch saves the sync state every 200 documents. There is no in-Lambda
+time budget (design 69 D5). The alarm `IngestionExportDurationAlarm` (GitLab) or
+`ConfluenceIngestionExportDurationAlarm` warns at 80 % of the timeout.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
+flowchart TD
+  T1["1 exporter call times out"] --> T2["Only that batch is incomplete"]
+  T2 --> T3["The later batches still run"]
+  T3 --> T4["The source is ingested<br/>without a new watermark"]
+  T4 --> T5["The next run goes on<br/>from the last save"]
+
+  classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
+  class T2 warn
+```
 
 ---
 
 ## GitLab
 
 ### Add repositories
+
+- **Production:** set `gitlabProjects` (a JSON list) and `gitlabBaseUrl` in `deployment/production.json`, then
+  deploy through GitLab CI ([`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md), sections 3 and 4).
+- **Dev account only**, from a laptop ([deploy from a laptop](deploy-dev-from-a-laptop.md)). This previews;
+  add `--deploy` to deploy:
+
 ```bash
-pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
+./scripts/deploy-dev.sh \
   --context gitlabProjects=platform/handbook,team-x/runbooks \
   --context gitlabBaseUrl=https://gitlab.your-company.com   # omit for gitlab.com
 ```
+
 - `gitlabProjects` is a CSV of project paths (`group/subgroup/repo`). Empty = GitLab ingestion OFF.
   The list ships inside the exporter's deployment package as `allowed-projects.json`. It is not an env var,
   because Lambda env vars hold 4 KB in total. A change needs a redeploy (D-121).
@@ -92,11 +143,18 @@ run and the freshness alarm stay within the stale-index threshold (`tests/fitnes
 ## Confluence
 
 ### Add / connect spaces
+
+- **Production:** set `confluenceSpaces` (a JSON list) and `confluenceBaseUrl` in `deployment/production.json`, then
+  deploy through GitLab CI ([`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md), sections 3 and 4).
+- **Dev account only**, from a laptop ([deploy from a laptop](deploy-dev-from-a-laptop.md)). This previews;
+  add `--deploy` to deploy:
+
 ```bash
-pnpm exec cdk deploy RagIngestionStack RagRetrievalStack $YOUR_FLAGS \
+./scripts/deploy-dev.sh \
   --context confluenceBaseUrl=https://your-company.atlassian.net \
   --context confluenceSpaces=ENG,OPS,SEC        # CSV of SPACE KEYS (not names)
 ```
+
 - `confluenceSpaces` is a CSV of **space keys** (the short key in a space URL, e.g. `ENG`). Empty =
   Confluence ingestion OFF. The exporter fails closed with zero spaces (ADR-0010).
 - The list ships inside the exporter's deployment package as `allowed-spaces.json`, not as an env var (D-121).

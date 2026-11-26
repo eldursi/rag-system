@@ -2,7 +2,30 @@
 
 **An internal, org-wide, high-accuracy RAG assistant over your GitLab and Confluence docs - built on Amazon Bedrock Knowledge Bases and running entirely in AWS `eu-west-1`.**
 
-Ask a question in plain English; get a grounded answer with citations back to the source document, or a graceful refusal when the corpus can't support an answer. Ask a follow-up in the same chat and the answer keeps the earlier turns in mind (D-120). The intended route is Backstage: a chat widget plus a backend plugin that checks sign-in and forwards to the API. The API is public by default (`apiProtection: none`, ADR-0019); the optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). One org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
+Ask a question in plain English. You get an answer with citations, or a refusal when the docs cannot support one.
+
+## Who are you?
+
+Pick your row. Each row gives a reading path. Open the steps in order.
+
+| You are | Your reading path |
+|---|---|
+| **Owner** (decides scope, cost and risk) | 1. [Requirements](requirements.md) → 2. [User journeys](system/journeys.md) → 3. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
+| **Content owner** (writes the pages in GitLab or Confluence) | 1. [Journey 2: a content owner edits](system/journey-content-owner.md) → 2. [Connect data sources](13_connecting_data_sources.md) |
+| **New team member** | 1. [User journeys](system/journeys.md) → 2. [The system on AWS, 1 picture](aws-architecture.html) → 3. [System map](system/system-map.md)<br>Then: [System diagrams](system/diagrams.md), [Glossary](CONTEXT.md) |
+| **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
+| **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [`AGENTS.md`](https://github.com/eldursi/rag-system/blob/main/AGENTS.md) (repo root, not on this site) |
+| **Deployer** (configures and deploys) | 1. [`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md) (repo root, not on this site) → 2. [Secrets and tokens](17_secrets_and_tokens.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
+
+Need a page that is not in a path? Use the [documentation map](documentation-map.md). It lists every document.
+
+## What the system does
+
+- **Answers:** a grounded answer with citations back to the source document, or a graceful refusal when the corpus cannot support an answer.
+- **Follow-ups:** a follow-up in the same chat keeps the earlier turns in mind (D-120).
+- **Route:** Backstage is the intended route: a chat widget plus a backend plugin that checks sign-in and forwards to the API.
+- **Protection modes:** the API is public by default (`apiProtection: none`, ADR-0019). The optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020).
+- **Cost and sync:** 1 org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
 
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">
   <div class="rag-status-item">
@@ -23,20 +46,6 @@ Ask a question in plain English; get a grounded answer with citations back to th
   </div>
 </div>
 
-## Who are you?
-
-Pick your row. Each row gives a reading path. Open the steps in order.
-
-| You are | Your reading path |
-|---|---|
-| **Owner** (decides scope, cost and risk) | 1. [Requirements](requirements.md) → 2. [User journeys](system/journeys.md) → 3. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
-| **New team member** | 1. [User journeys](system/journeys.md) → 2. [The system on AWS, 1 picture](aws-architecture.html) → 3. [System map](system/system-map.md)<br>Then: [System diagrams](system/diagrams.md), [Glossary](CONTEXT.md) |
-| **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
-| **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: `AGENTS.md` (repo root, not on this site) |
-| **Deployer** (configures and deploys) | 1. `DEPLOYER.md` (repo root, not on this site) → 2. [Secrets and tokens](17_secrets_and_tokens.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
-
-Need a page that is not in a path? Use the [documentation map](documentation-map.md). It lists every document.
-
 ## Live (dev) endpoints
 
 Dev URLs change on each recreate, so none is recorded here. Read them from the stack outputs: `QueryApiEndpoint` (public `/query`) on `RagRetrievalStack`, and the CloudFront URL on `RagDocsStack` (this site).
@@ -45,26 +54,42 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
 
 Three groups of people use the system. They meet at the corpus, the API and the deployment. Terms are in the [glossary](CONTEXT.md).
 
+**Part 1 of 2 - employees and content owners reach the corpus.**
+
 ```mermaid
-flowchart LR
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
   EMP["Employees<br/>ask questions in Backstage"]
   CO["Content owners<br/>write pages in GitLab or Confluence"]
-  DEP["Owner and deployer<br/>approve sources, set limits, deploy"]
 
   subgraph SYS["The system in eu-west-1"]
     API["The API<br/>answers with citations, or refuses"]
     CORPUS["The corpus<br/>copies of the approved pages"]
     SYNC["The sync<br/>copies changed pages, twice a day"]
-    DEPLOY["The deployment<br/>2 CDK stacks and the approved-source list"]
   end
 
-  EMP -->|"ask, read the answer, give feedback"| API
+  EMP -->|"ask, read the answer,<br/>give feedback"| API
   API -->|"finds passages"| CORPUS
-  CO -->|"publish, change, remove"| SYNC
-  SYNC -->|"writes changed pages only"| CORPUS
+  CO -->|"publish, change,<br/>remove"| SYNC
+  SYNC -->|"writes changed<br/>pages only"| CORPUS
+```
+
+**Part 2 of 2 - the owner and the deployer shape the system.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+  DEP["Owner and deployer<br/>approve sources, set limits, deploy"]
+
+  subgraph SYS["The system in eu-west-1"]
+    DEPLOY["The deployment<br/>2 CDK stacks and the approved-source list"]
+    SYNC["The sync<br/>copies changed pages, twice a day"]
+    API["The API<br/>answers with citations, or refuses"]
+  end
+
   DEP -->|"settings and deploy"| DEPLOY
-  DEPLOY -.->|"sets which sources the sync may read"| SYNC
-  DEPLOY -.->|"sets the cap, the model and the protection mode"| API
+  DEPLOY -.->|"sets which sources<br/>the sync may read"| SYNC
+  DEPLOY -.->|"sets the cap, the model<br/>and the protection mode"| API
 ```
 
 See the [user journeys](system/journeys.md) for each person step by step, the [AWS picture](aws-architecture.html) for the services, and [core architecture](01_architecture.md) for the 4 planes.
@@ -73,9 +98,17 @@ See the [user journeys](system/journeys.md) for each person step by step, the [A
 
 The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and ingestion in **Python**. One engine is live in dev, and it is the chosen architecture:
 
-- ✅ **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) - built and **deployed to dev**. It was last redeployed on 2026-11-25 (both stacks, the code at `main`; first dated proof: [live proof 2026-11-18](live-proof-2026-11-18.md)). The dev corpus is empty (the GitLab token returns 401).
-- ⏳ **Not yet proven live** - a real GitLab or Confluence sync (it needs a source token), a delivered test alarm (the email subscription was confirmed on 2026-11-18), tagged spend in Cost Explorer (the `project` cost tag is active since 2026-11-25), and the changes since 2026-11-18 (follow-up questions, names no longer masked, bundled allowlists, ExportAll and IngestAll, per-user limits: [owner checklist](owner-checklist.md) section 8).
-- ⏳ **Deployed to dev, never run on a real source** - the 2 sync machines ExportAll and IngestAll (ticket 69, D-133). They run at 03:00 and 12:00 UTC. They export in batches and save a checkpoint every 200 documents, so a large first sync resumes on the next run.
+| Part | Status | Since |
+|---|---|---|
+| **S3 Vectors engine** (`RagIngestionStack` + `RagRetrievalStack`, ADR-0017) | ✅ Built and **deployed to dev**. First dated proof: [live proof 2026-11-18](live-proof-2026-11-18.md). | 2026-11-18 |
+| Last dev redeploy, `RagRetrievalStack` | Redeployed with guardrail version 5, no denied topics (D-155, D-156). | 2026-11-26 00:01 UTC |
+| Last dev redeploy, `RagIngestionStack` | Redeployed with the code at `main` of that day. | 2026-11-25 |
+| Dev corpus | Empty: the GitLab token returns 401. | - |
+| A real GitLab or Confluence sync | ⏳ Not yet proven live: it needs a source token. | - |
+| A delivered test alarm | ⏳ Not yet proven. The email subscription was confirmed. | 2026-11-18 |
+| Tagged spend in Cost Explorer | ⏳ Not yet proven. The `project` cost tag is active. | 2026-11-25 |
+| Changes since 2026-11-18 (follow-up questions, names no longer masked, bundled allowlists, ExportAll and IngestAll, per-user limits) | ⏳ Not yet proven live: [owner checklist](owner-checklist.md) section 8. | - |
+| The 2 sync machines ExportAll and IngestAll (ticket 69, D-133) | ⏳ Deployed to dev, never run on a real source. They run at 03:00 and 12:00 UTC, export in batches and save a checkpoint every 200 documents, so a large first sync resumes on the next run. | - |
 
 ## Status model
 
