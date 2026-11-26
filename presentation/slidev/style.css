@@ -38,7 +38,7 @@ html.dark {
   color: var(--deck-text);
 }
 .slidev-layout h1 + p { opacity: 1; }
-.small { font-size: 17px; color: var(--deck-muted); }
+.small { font-size: 19px; color: var(--deck-muted); }
 .slidev-code, .slidev-code code { font-size: 19px !important; line-height: 1.5 !important; }
 
 /* Cover */

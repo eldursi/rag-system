@@ -164,6 +164,7 @@ clicks: 8
 <WorkedExample :step="$clicks" />
 
 <p class="def tight">Amazon Bedrock is the AWS service that runs the model, the search and the checks.</p>
+<p class="def tight">Grounding checks that the retrieved passages support the answer.</p>
 
 <!--
 [min 7.5] 8 clicks.
@@ -232,7 +233,7 @@ clicks: 1
 
 <ArchDiagram scene="full" :step="$clicks">
   <p class="def arch-def">A Knowledge Base is the Bedrock part that indexes our pages and searches them.</p>
-  <p class="def arch-def">A guardrail is a set of checks that Bedrock runs on the question and the answer.</p>
+  <p class="def arch-def">A guardrail is a set of policies that Bedrock applies to the question and the answer.</p>
 </ArchDiagram>
 
 <!--
@@ -244,7 +245,7 @@ This is the blue row of slide 4: the Knowledge Base searches S3 Vectors, our vec
 On the left, outside AWS: Backstage, our developer portal, where an employee asks.
 Inside AWS, our stacks are in 1 Region, eu-west-1. The model call can run in another EU Region.
 2 words on screen are new. A Knowledge Base is the Bedrock part that indexes and searches.
-A guardrail is a set of checks that Bedrock runs. We come back to both.
+A guardrail is a set of policies that Bedrock applies. We come back to both.
 Click 1: the sync path, the green dashed arrows A to F. It refreshes the pages twice a day.
 GitLab and Confluence, where the pages live, are bottom left.
 The 2 paths meet in 2 places: DynamoDB and the Bedrock Knowledge Base.
@@ -303,7 +304,7 @@ clicks: 4
 Say:
 Only now does the request cost money. This is the blue row of slide 4, on real services.
 Click 1, step 4: 1 Bedrock call, RetrieveAndGenerate. It searches and writes in 1 managed call.
-A guardrail is a set of safety checks that Bedrock runs. The first one checks the question inside this call.
+Guardrail 1 screens the question inside this call.
 Click 2, step 5: Bedrock finds the 12 closest chunks in S3 Vectors, drops deprecated pages, and Haiku writes a draft.
 Click 3, step 6: the Lambda sends the passages, the question and the draft to the second guardrail.
 It scores how well the passages support the answer. Below 0.7, the user gets the refusal.
@@ -321,18 +322,18 @@ Live on 2026-11-18: a grounded question got 1 citation; "What is the capital of 
 
 ---
 
-# Bedrock offers 6 checks; we run 3
+# Bedrock Guardrails offers 6 policies; we use 3
 
 <div class="policies">
   <div class="pol on"><b>Content filters</b><span>hate, violence, prompt attack</span><em>question</em></div>
   <div class="pol"><b>Denied topics</b><span>subjects to refuse</span><em>not used</em></div>
   <div class="pol"><b>Word filters</b><span>blocked words</span><em>not used</em></div>
-  <div class="pol on"><b>Sensitive information</b><span>block or mask PII</span><em>answer</em></div>
+  <div class="pol on"><b>Sensitive information</b><span>block or mask personal data</span><em>answer</em></div>
   <div class="pol on"><b>Contextual grounding</b><span>answer supported by sources?</span><em>answer</em></div>
   <div class="pol"><b>Automated Reasoning</b><span>logic rules</span><em>not used</em></div>
 </div>
 
-<p class="refusal">We run 3 of these checks, in 2 guardrails.</p>
+<p class="refusal">Guardrail 1 covers the question and the answer. Guardrail 2 covers grounding.</p>
 
 <!--
 [min 12.25]
@@ -340,7 +341,7 @@ Say:
 Bedrock Guardrails is a managed set of safety checks that you configure.
 It checks the question first. If a check stops the question, the model is never called, so there is no model charge.
 Then it checks the answer, and can block it or mask parts of it.
-There are 6 types of check. We run the 3 outlined ones, in 2 guardrails.
+There are 6 policy types. We use the 3 outlined ones, in 2 guardrails.
 
 Sources:
 AWS: it helps "detect and filter undesirable content and protect sensitive information that might be present in user inputs or model responses" (Bedrock User Guide, guardrails.html and guardrails-how.html, checked 2026-11-18).
@@ -364,7 +365,7 @@ clicks: 4
 
 <p class="refusal">Grounding stops it? <b>"I couldn't find a grounded answer in the docs."</b><br>Guardrail 1 blocks the question? <b>"I can't help with this request."</b></p>
 
-<p class="small center">Email, phone and username are not masked. 5 content filters, 3 of them at MEDIUM.</p>
+<p class="small center">Names, email, phone and username are not masked. 5 content filters, 3 of them at MEDIUM.</p>
 
 <p class="def tight">A golden set is a list of test questions with approved answers.</p>
 
@@ -374,7 +375,7 @@ Say:
 This is the question path again, with the 2 guardrails in place.
 Click 1: guardrail 1 checks the question. It runs 5 content filters and a prompt-attack filter.
 Click 2: the same guardrail checks the answer. It masks 6 types of data, such as passwords and AWS keys.
-It does not mask email, phone or names. People ask the docs who to contact.
+It does not mask names, email, phone or username. People ask the docs who to contact.
 Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets the refusal.
 Click 4: the user sees 1 of 2 texts, and no citations.
 A grounding stop gives "I couldn't find a grounded answer in the docs."
@@ -423,14 +424,16 @@ clicks: 4
 
 # Index, then record the watermark
 
-<ArchDiagram scene="sync2" :step="$clicks" />
+<ArchDiagram scene="sync2" :step="$clicks">
+  <p class="def arch-def">The watermark records when a source last synced completely.</p>
+</ArchDiagram>
 
 <!--
 [min 15.5] 4 clicks.
 Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
-These 2 settings are one-way doors. To change them, we must rebuild the index.
+2 settings are one-way doors: the chunking and the embedding model. To change either, we must rebuild the index.
 Click 2, step E: the vectors go into S3 Vectors. In dev the 11 sample pages are indexed with semantic chunks, 0 failed.
 Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
 The watermark is the record in DynamoDB of the last complete sync of a source.
@@ -652,7 +655,7 @@ clicks: 2
 <!--
 [min 21.5] 2 clicks. The fallback for the live demo. Skip it when the demo worked.
 Say:
-The demo did not work, so here are the same 3 questions, from this morning.
+The demo did not work, so here are the same 3 questions, from 26 November.
 1: the answer and 1 card that links to the runbook in GitLab.
 Click 1: an error code. 2 cited pages, and under them a related page found by the code.
 Click 2: a question that is not in our docs. The answer is "I couldn't find a grounded answer in the docs."
@@ -675,8 +678,8 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 # Proven live in dev
 
 <div class="stats compact">
-  <div class="stat"><strong>946</strong><span>tests passed</span><small>25 Nov, after the P1 build</small></div>
-  <div class="stat"><strong>111</strong><span>failure modes listed</span><small>each with a probe</small></div>
+  <div class="stat"><strong>1008</strong><span>tests passed</span><small>26 Nov</small></div>
+  <div class="stat"><strong>125</strong><span>failure modes listed</span><small>26 Nov</small></div>
   <div class="stat"><strong>57/63</strong><span>live checks passed</span><small>26 Nov; 6 findings</small></div>
   <div class="stat"><strong>11/11</strong><span>sample pages indexed</span><small>semantic chunks, 0 failed</small></div>
 </div>
@@ -686,17 +689,17 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 </div>
 
 <p class="quality">Answer quality: not measured yet. The golden set needs approved answers.</p>
-<p class="def agentcore">Today we use AgentCore only for Evaluations: its built-in judges grade answers offline, on a laptop.</p>
+<p class="def agentcore">AgentCore is an AWS service for building and running agents; we use only its Evaluations judges, offline.</p>
 
 <!--
 [min 22.5]
 Say:
 4 numbers, each with its date and source.
-946 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
-Yesterday we ran 63 live checks against dev. 57 passed.
+1008 tests passed on 26 November. We list 125 ways the system can fail.
+On 26 November we ran 63 live checks against dev. 57 passed.
 The 6 findings led to 1 code fix: citations now link to the page. The rest were doc corrections.
 Today all 11 sample pages are indexed with semantic chunks.
-Yesterday we uploaded a new page, found it, and deleted it again. The index followed each step.
+On 26 November we uploaded a new page, found it, and deleted it again. The index followed each step.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
 And 1 honest line: we have not measured answer quality yet. The golden set needs approved answers first.
 Today we use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
@@ -705,9 +708,9 @@ Sources:
 Seam tests, live, 2026-11-26 (.claude/reports/live-seam-tests-2026-11-26.md): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
-946: pnpm run check at 3205b1b, "Tests 946 passed (946)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
+1008: pnpm run check at 84d67e3, "Tests 1008 passed (1008)", 96 files, 26 Nov. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
 AgentCore: eval/score.py --judge agentcore calls the 4 AgentCore built-in judges per answered case; Faithfulness gates, the others are reported (D-154, D-155). It runs offline, never in the query Lambda.
-Title: was "Proven in dev, and not yet" (option b); the gaps moved to their own slide on 2026-11-26. Option (a), "946 tests pass", is stale: a vitest run at 166d239 on 2026-11-25 (late) gave "Tests 1005 passed (1005)", 96 files. [OWNER: update the card to 1005, or keep 946 with its date]
+Title: was "Proven in dev, and not yet" (option b); the gaps moved to their own slide on 2026-11-26.
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
 Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mode none (D-120, owner-checklist rows 8.2, 8.3). Also not proven: the Bedrock session lifetime, the secret-header mode and session binding, alert email delivery, a GitLab CI run, tagged spend.
 -->
@@ -719,8 +722,8 @@ Deploy 11 (2026-11-19): follow-ups and the stale-session restart work in dev mod
 <div class="road tight">
   <div class="ritem"><span class="n">1</span><span>A real GitLab sync</span><span class="tag">token 401</span></div>
   <div class="ritem"><span class="n">2</span><span>Confluence</span><span class="tag">no spaces set</span></div>
-  <div class="ritem"><span class="n">3</span><span>Exact-lookup rows, a fresh index watermark</span><span class="tag">need a real sync</span></div>
-  <div class="ritem"><span class="n">4</span><span>API authentication: mode none today</span><span class="tag">built, off</span></div>
+  <div class="ritem"><span class="n">3</span><span>The ticket-code lookup table, a fresh watermark</span><span class="tag">need a real sync</span></div>
+  <div class="ritem"><span class="n">4</span><span>Anyone with the URL can ask</span><span class="tag">built, off</span></div>
   <div class="ritem"><span class="n">5</span><span>A real Backstage host</span><span class="tag">needs a host</span></div>
   <div class="ritem"><span class="n">6</span><span>A golden set of approved answers</span><span class="tag">needs answers</span></div>
   <div class="ritem"><span class="n">7</span><span>A production account</span><span class="tag">platform team</span></div>
@@ -733,7 +736,7 @@ Say:
 Here is what is missing, with what unblocks each item.
 1 to 3: the real sync has never run. The GitLab token gets 401, and no Confluence space is set.
 So the lookup table for ticket codes is empty, and the index age still says 18 November.
-4: today anyone with the URL can ask. A shared-secret mode is built, and the company deploy turns it on.
+4: on 26 November anyone with the URL can ask (API mode none, ADR-0019). A shared-secret mode is built, and the company deploy turns it on.
 5: no Backstage host runs our plugins yet.
 6: the golden set, test questions with approved answers. The tool exists. The approved answers do not.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
@@ -752,12 +755,12 @@ Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret 
 # 3 areas to explore next
 
 <div class="areas">
-  <div class="area"><h3>An MCP server, chosen</h3><p>AgentCore Gateway calls our POST /query. Cursor and Kiro ask the docs as a tool.</p><p class="need">Not built, not MVP. Every answer keeps the cap, masking, grounding and audit.</p></div>
-  <div class="area"><h3>Images and diagrams</h3><p>Index the pictures on a page, not only its text.</p><p class="need">Needs a spike on 10 real diagrams. A new embedding model is a one-way door.</p></div>
-  <div class="area"><h3>Rewrite and judge the question</h3><p>Split a compound question; it is built and off. An agent loop is closed today.</p><p class="need">Needs the golden set. A loop needs evidence and a new ADR.</p></div>
+  <div class="area"><h3>An MCP server, chosen</h3><p>Cursor and Kiro ask the docs as a tool, through AgentCore Gateway.</p><p class="need">Not built, not in the first release. It keeps the cap and the checks.</p></div>
+  <div class="area"><h3>Images and diagrams</h3><p>Index the pictures on a page, not only its text.</p><p class="need">A test on 10 real diagrams first. A new embedding model means a new index.</p></div>
+  <div class="area"><h3>Rewrite and judge</h3><p>Split a compound question (built, off). Judge answers offline.</p><p class="need">Needs the golden set. An agent loop stays closed.</p></div>
 </div>
 
-<p class="small center">Area 1 is the chosen next step. Areas 2 and 3 are ideas. No dates or costs yet.</p>
+<p class="def tight">MCP is an open protocol that lets AI agents call tools, such as our ask-the-docs API.</p>
 
 <!--
 [min 24.25]

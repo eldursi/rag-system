@@ -26,8 +26,8 @@ const GREEN = '#1D8102'
 const AMBER = '#B45309'
 const Y1 = 10
 const H1 = 330
-const Y2 = 425
-const H2 = 285
+const Y2 = 410
+const H2 = 270
 const G = 70
 const W2 = (1780 - 3 * G) / 4
 const x2 = (i: number) => 10 + i * (W2 + G)
@@ -88,8 +88,8 @@ const arrows = computed(() => {
 
 <template>
   <div class="we-wrap">
-    <svg class="we" viewBox="0 0 1800 720" role="img" aria-label="7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook." font-family="Inter, Helvetica, Arial, sans-serif">
-      <rect x="0" y="0" width="1800" height="720" fill="#ffffff" />
+    <svg class="we" viewBox="0 0 1800 690" role="img" aria-label="7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook." font-family="Inter, Helvetica, Arial, sans-serif">
+      <rect x="0" y="0" width="1800" height="690" fill="#ffffff" />
 
       <g v-for="(ar, k) in arrows" :key="`a${k}`" :opacity="Math.min(op(ar.to - 1), op(ar.to))" class="fade">
         <path :d="ar.d" fill="none" stroke="#0972D3" stroke-width="3" stroke-linejoin="round" />
