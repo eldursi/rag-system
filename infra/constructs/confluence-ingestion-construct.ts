@@ -66,11 +66,11 @@ export class ConfluenceIngestionConstruct extends Construct {
     });
     this.fn = fn;
 
-    // Least-privilege grants DISTINCT to this exporter: the two prefixes it owns - indexed
-    // pages and its sync state (never the whole bucket, never gitlab/) - plus its Secrets Manager
-    // read.
+    // Least-privilege grants DISTINCT to this exporter: its indexed pages and its own sync state
+    // object (MANIFEST_KEY in ingestion/confluence_export/content.py; never the whole bucket, never
+    // gitlab/, never the GitLab state, D-175) - plus its Secrets Manager read.
     props.corpusBucket.grantReadWrite(this.fn, 'confluence/*');
-    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*');
+    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/confluence-manifest.json');
     props.confluenceSecret.grantRead(this.fn);
     // The source-ownership lease (D-28) - one shared definition, see grantSourceLease.
     if (props.controlTable) {

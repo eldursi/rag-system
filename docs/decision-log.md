@@ -16,6 +16,14 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-175"></a>
+### D-175 🟢 Codex review pass 2: each exporter gets only its own sync state; eval logs in the data inventory; 3 doc fixes *(2026-11-26, owner decisions after the 2nd read-only Codex pass)*
+- **Problem.** A 2nd, high-effort Codex pass over `ingestion/`, `eval/`, `frontend/` and `tests/` gave 7 findings (`docs/reviews/codex-readability-review-2026-11-26.md`). Claude checked each against the repo.
+- **Sync state grants.** Both exporter roles had read and write on `ingestion-state/*`, so either exporter could overwrite the other's sync state. Owner: narrow them. GitLab now gets `ingestion-state/gitlab/*` and Confluence gets only `ingestion-state/confluence-manifest.json` (`infra/constructs/ingestion-construct.ts`, `confluence-ingestion-construct.ts`). `tests/ingestion-engine-synth.test.ts` reads both keys from the Python `MANIFEST_KEY` constants and refuses the shared prefix. IAM only: no logical ID changes and no data moves.
+- **Eval runner logs.** The scheduled evaluation logs answer text, citation snippets and audit records into `RunnerLogs` (1 month). Owner: list it in `docs/system/data-flow-inventory.md`; keep the logging as it is.
+- **Doc fixes.** `frontend/README.md`: pnpm comes from Corepack (D-168), and the standalone app works only against a stub or mode `none`. `eval/README.md`: the scheduled run fits about 25 cases.
+- **Not changed.** The API stays in mode `none` (D-174). The `secret-header` 403 for the scheduled evaluation stays as ADR-0020 records it (D-174). The golden set stays a starter until ticket 13.
+
 <a id="d-174"></a>
 ### D-174 🟢 Codex readability review: the API stays in mode `none`, no eval-schedule guard, 3 doc fixes *(2026-11-26, owner decisions after the read-only Codex review; no code change)*
 - **Problem.** An independent, read-only Codex review (`docs/reviews/codex-readability-review-2026-11-26.md`) gave 6 findings. Claude checked each against the repo. 5 needed an owner choice.

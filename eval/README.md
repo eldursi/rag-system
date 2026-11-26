@@ -26,6 +26,7 @@ have that*", so the refusal score is a lower bound.
 ## Files
 - `golden_set.json` - categorized cases (factual / exact-identifier / multi-hop / refusal) over
   `sample-corpus/`. **Starter** - expand to ~100–150 real-corpus cases with an owner (ticket 13).
+  The scheduled run (`evalSchedule`, D-83) fits about 25 cases: 1 Lambda run of 15 minutes at 35 seconds per case. Run a larger set from a laptop with `run_live_eval.mjs`.
 - `bars.json` - per-category minimum pass rate. **Placeholders** - calibrate against measured baselines.
 - `live-runner.mjs` - the live runner: `/query` per case, audit record by `traceId`, per-category
   report, observations document. Used by `run_live_eval.mjs` (CLI) and the scheduled runner Lambda

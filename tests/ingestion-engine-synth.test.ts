@@ -3,6 +3,7 @@
 // logical ID (a changed ID replaces the function and its stateful DLQ and log group), its own
 // role with only its own prefixes, secret and lease key, its timeout and alarm, and the sync
 // machines (ExportAll, IngestAll; design 69, D-133) invoke the same two functions.
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -15,6 +16,12 @@ const template = Template.fromStack(
 ).toJSON() as { Resources: Record<string, Resource> };
 const resources = template.Resources;
 
+// Each exporter's sync state key, read from the Python that writes it (Codex review 2026-11-26, D-175).
+const stateKey = (file: string): string =>
+  /^MANIFEST_KEY = "([^"]+)"$/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
+const GITLAB_STATE = stateKey('gitlab_export/manifest.py');
+const CONFLUENCE_STATE = stateKey('confluence_export/content.py');
+
 const EXPORTERS = [
   {
     source: 'gitlab',
@@ -22,9 +29,10 @@ const EXPORTERS = [
     handler: 'gitlab_export.handler.lambda_handler',
     policy: 'IngestionExportFnServiceRoleDefaultPolicy884E53CB',
     alarm: 'IngestionExportErrorsAlarm',
-    prefixes: ['/gitlab/*', '/ingestion-state/*'],
+    prefixes: ['/gitlab/*', `/${GITLAB_STATE.replace(/[^/]+$/, '*')}`],
     secret: 'GitlabToken',
     otherPrefix: '/confluence/*',
+    otherState: CONFLUENCE_STATE,
   },
   {
     source: 'confluence',
@@ -32,9 +40,10 @@ const EXPORTERS = [
     handler: 'confluence_export.handler.lambda_handler',
     policy: 'ConfluenceIngestionExportFnServiceRoleDefaultPolicyCB3C1912',
     alarm: 'ConfluenceIngestionExportErrorsAlarm',
-    prefixes: ['/confluence/*', '/ingestion-state/*'],
+    prefixes: ['/confluence/*', `/${CONFLUENCE_STATE}`],
     secret: 'ConfluenceToken',
     otherPrefix: '/gitlab/*',
+    otherState: GITLAB_STATE,
   },
 ] as const;
 
@@ -56,6 +65,9 @@ describe('shared ingestion engine: one deployment per source (ticket 27)', () =>
         expect(JSON.stringify(fn?.Properties.Role)).toContain(e.fn.replace(/[0-9A-F]{8}$/, 'ServiceRole'));
         for (const prefix of e.prefixes) expect(policy).toContain(prefix);
         expect(policy).not.toContain(e.otherPrefix);
+        // Only its own sync state: not the shared prefix, not the other source's state object.
+        expect(policy).not.toContain('/ingestion-state/*');
+        expect(policy).not.toContain(e.otherState);
         expect(policy).toContain(e.secret);
         expect(policy).toContain(`"lock#${e.source}"`);
         expect(policy).not.toContain(`lock#${e.source === 'gitlab' ? 'confluence' : 'gitlab'}`);

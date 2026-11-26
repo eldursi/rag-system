@@ -263,7 +263,7 @@ The distribution domain is emitted as the `Site/Url` stack output.
 The stacks use roles and inline policies throughout. The code documents the notable scoping decisions in-file.
 The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike aws:SourceArn` condition on `knowledge-base/*` (confused-deputy guard, D-144).
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
-S3 grants are per-prefix (`gitlab/*`, `confluence/*`, `ingestion-state/*`).
+S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each exporter gets only its own sync state: `ingestion-state/gitlab/*` or `ingestion-state/confluence-manifest.json` (D-175).
 `FeedbackNotifyFn` may call `dynamodb:UpdateItem` on `CostTable` only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the kill switch or the question counter (D-167).
 
 ### 19. AWS CloudFormation / CDK

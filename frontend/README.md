@@ -10,11 +10,12 @@ The rules and entry points are in `frontend/AGENTS.md`.
 - `packages/backstage-plugin-rag` - the Backstage frontend plugin: a floating widget and an optional page (Material UI v4). Both render `<RagChat>` from `rag-chat-ui`. It has its own pnpm root and lock file.
 - `packages/backstage-plugin-rag-backend` - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API (D-90, D-91). On `/query` it also forwards the `x-rag-session-id` header of a follow-up (D-120). It has its own pnpm root and lock file. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that shows `<RagChat>`. You use it to test the chat on your own computer.
+  It sends no `x-rag-proxy-secret`, so it works only against a stub or an API in mode `none`. An API in mode `secret-header` returns 403 (ADR-0020).
 
 ## Prerequisites
 
 - Node 24 (the version in `.nvmrc` at the repo root).
-- pnpm at the version in the `packageManager` field of `package.json`. CI installs it with the standalone installer, not Corepack.
+- pnpm at the version in the `packageManager` field of `package.json`. Corepack (it ships with Node 24) installs it, in CI and on your computer: run `corepack enable` once (D-168).
 - Run `pnpm install --frozen-lockfile` in `frontend/` before the first build.
 
 To check your work, run `pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`, then

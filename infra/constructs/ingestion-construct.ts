@@ -84,10 +84,11 @@ export class IngestionConstruct extends Construct {
     this.fn = fn;
 
     // Least-privilege grants DISTINCT to this exporter. Object access is scoped to the two prefixes
-    // ingestion owns: the corpus content under gitlab/ and the sync state under ingestion-state/ -
-    // not the whole bucket. ListBucket stays bucket-wide: the grant helper adds no s3:prefix condition.
+    // it owns: the corpus content under gitlab/ and its own sync state under ingestion-state/gitlab/
+    // (MANIFEST_KEY in ingestion/gitlab_export/manifest.py) - not the whole bucket, not the Confluence
+    // state (D-175). ListBucket stays bucket-wide: the grant helper adds no s3:prefix condition.
     props.corpusBucket.grantReadWrite(this.fn, 'gitlab/*'); // write/delete .md + sidecars
-    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/*'); // read/write the sync state
+    props.corpusBucket.grantReadWrite(this.fn, 'ingestion-state/gitlab/*'); // read/write its sync state
     props.exactTable.grantWriteData(this.fn); // PutItem/DeleteItem for exact-lookup rows
     props.gitlabTokenSecret.grantRead(this.fn);
     // The source-ownership lease (D-28) - one shared definition, see grantSourceLease.
