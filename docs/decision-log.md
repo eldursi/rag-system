@@ -16,6 +16,13 @@ prose. If you are about to re-argue something, check here first.
 
 ---
 
+<a id="d-162"></a>
+### D-162 🟢 The MCP server is built on AgentCore Gateway *(2026-11-26, owner; ticket 76; settles the "Gateway or our own code" question of [D-154](#d-154))*
+- **Owner.** "We decide on the gateway." Of the 2 ways in [D-152](#d-152), the MCP server uses way 1: Amazon Bedrock AgentCore Gateway with an API Gateway stage target that calls our `POST /query`. We write the tool definition; AWS runs the MCP endpoint.
+- **Effect.** Every agent answer passes the same grounding check, PII masking, daily cap and audit record as the chat. First clients: Cursor and Kiro ([D-154](#d-154)). It stays the next piece of work, not MVP. Nothing is built yet.
+- **AgentCore today.** Only AgentCore Evaluations, offline (`eval/score.py --judge agentcore`; [D-154](#d-154), [D-155](#d-155)). No AgentCore resource is deployed.
+- **Open.** `[VERIFY]` that the company counts a Gateway-hosted MCP server as "our own" ([D-152](#d-152)).
+
 <a id="d-161"></a>
 ### D-161 🟢 Docs site: 1 reading path, user journeys, readable diagrams, no grey backgrounds *(2026-11-25 late, owner; structure review fixes 1-4, 6, 11-13 built, 5, 7-10, 14 open)*
 - **Owner answers.** Apply structure fixes 1-14, no file renames; plane 3 is named "Query pipeline" everywhere (glossary `CONTEXT.md`; "retrieval strategy" moves to its _Avoid_ list); show the real glossary on the site; diagrams "Redraw to fit"; "Make sure there is no grey background".
