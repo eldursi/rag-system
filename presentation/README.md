@@ -1,7 +1,7 @@
 # The rag-system talk
 
 A 28-minute conference talk for about 120 engineers (principal, senior and platform), including
-people who have not met RAG yet. It has 24 slides, then 8 backup slides (a divider and 7). The 24 slides take 25 minutes, then questions until minute 28 (30 at the latest).
+people who have not met RAG yet. It has 25 slides, then 8 backup slides (a divider and 7). The 25 slides take 25 minutes, then questions until minute 28 (30 at the latest).
 Every fact on a slide comes from a dated page in `docs/`, and each speaker note names that page under "Sources".
 
 | File | What it is |
@@ -20,19 +20,20 @@ Every fact on a slide comes from a dated page in `docs/`, and each speaker note 
 | 3-7 | What retrieval-augmented generation (RAG) is, for a newcomer: a model on its own and with RAG, how RAG works (index, then answer), embeddings as points on a map, 1 question end to end, answers that link to their pages | minute 8 |
 | 8-10 | Our design: the full architecture diagram, then the question path in 2 parts (the cap check, then the Bedrock call and 2 checks) | minute 11.75 |
 | 11 | Our 2 guardrails: no supporting passage, no answer (the 6 Bedrock policy types in 1 row; 0.7 is a first value) | minute 12.75 |
-| 12 | Who may read what: every indexed page is readable by every employee, the API has no sign-in in mode `none`, the `secret-header` mode is built, and the audit log | minute 13.5 |
-| 13-14 | The sync (design 69 Shape C, deployed to dev on 2026-11-25, no run yet): copy only what changed, then index and record the watermark | minute 15.5 |
-| 15-18 | Considerations: our own Knowledge Base and exporters (we own the vector store), giving up keyword search, cost in dev and production (why we count questions), and the options we ruled out | minute 20 |
-| 19-20 | The live demo (3 questions to dev), then the same 3 questions as screenshots, only if the demo fails | minute 21.5 |
-| 21 | What we proved in a dev account, and the honest line on answer quality | minute 22.5 |
-| 22 | The 8 gaps, and what unblocks each | minute 23.25 |
-| 23 | 3 areas to explore next | minute 24.25 |
-| 24 | 3 points, 1 ask; questions on this slide | minute 25, then questions until minute 28 (30 at the latest) |
-| 25-32 | Backup: a divider, then why not fine-tune, read-only tokens and listed sources, Sonnet 4.5 and Haiku 4.5, ExportAll, IngestAll, the feedback email (built, not deployed, D-167), and why there is no agent loop (D-142 as amended by D-148). Show them only when someone asks | no time mark |
+| 12 | An example the docs cannot answer: the live-demo refusal question as dev handled it (the reply cites no passage, so the service refuses before the grounding check; audit trace `no-evidence`; the `RefusalRate` alarm) | minute 13.5 |
+| 13 | Who may read what: every indexed page is readable by every employee, the API has no sign-in in mode `none`, the `secret-header` mode is built, and the audit log | minute 14.25 |
+| 14-15 | The sync (design 69 Shape C, deployed to dev on 2026-11-25, no run yet): copy only what changed, then index and record the watermark | minute 16 |
+| 16-19 | Considerations: our own Knowledge Base and exporters (we own the vector store), giving up keyword search, cost in dev and production (why we count questions), and the options we ruled out | minute 20.25 |
+| 20-21 | The live demo (3 questions to dev), then the same 3 questions as screenshots, only if the demo fails | minute 21.75 |
+| 22 | What we proved in a dev account, and the honest line on answer quality | minute 22.5 |
+| 23 | The 8 gaps, and what unblocks each | minute 23.25 |
+| 24 | 3 areas to explore next | minute 24.25 |
+| 25 | 3 points, 1 ask; questions on this slide | minute 25, then questions until minute 28 (30 at the latest) |
+| 26-33 | Backup: a divider, then why not fine-tune, read-only tokens and listed sources, Sonnet 4.5 and Haiku 4.5, ExportAll, IngestAll, the feedback email (built, not deployed, D-167), and why there is no agent loop (D-142 as amended by D-148). Show them only when someone asks | no time mark |
 
 Each note starts with a time mark such as `[min 12]`: the minute you should reach at the end of
 that slide. Then comes "Say:" (what you say, about 2,900 words in all, about 130 words a minute)
-and "Sources:" (paths and decision numbers, not spoken). If you are behind, say slides 13 and 14
+and "Sources:" (paths and decision numbers, not spoken). If you are behind, say slides 14 and 15
 in 1 sentence each.
 
 The structure and the diagram style follow
@@ -49,7 +50,7 @@ an internal-docs assistant).
 `docs/verification-2026-11-18.md`, `docs/live-proof-2026-11-18.md`,
 `docs/research/managed-services-review-2026-11-18.md`, `docs/decision-log.md` (D-45 to D-167), the ADRs in `docs/adr/` and
 `docs/diagrams/aws-architecture-2026-11-19.svg`. The RAG introduction uses `sample-corpus/runbooks/` and
-`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (13, 14) draw design 69 Shape C (D-133), deployed to dev on 2026-11-25 and not yet run on real data. The feedback-email backup slide (31) draws D-167 and `docs/RUNBOOK.md` "Feedback emails"; it is built, not deployed, and the slide says so. The agent-loop backup slide (32) draws D-142 as amended by D-148. The access slide (12) draws ADR-0010, ADR-0019, ADR-0020 and `docs/system/data-flow-inventory.md`. The cost slide (17) shows dev and production values (`deployment/production.json`, D-147). The next-phase slide quotes the draft design 57 v3
+`docs/verification-2026-11-18.md` (check 2.2, the live question). The sync slides (14, 15) draw design 69 Shape C (D-133), deployed to dev on 2026-11-25 and not yet run on real data. The feedback-email backup slide (32) draws D-167 and `docs/RUNBOOK.md` "Feedback emails"; it is built, not deployed, and the slide says so. The agent-loop backup slide (33) draws D-142 as amended by D-148. The refusal example (12) draws 1 dev audit record of 2026-11-26 in `/rag/audit-retrieval` (quoted in its note). The access slide (13) draws ADR-0010, ADR-0019, ADR-0020 and `docs/system/data-flow-inventory.md`. The cost slide (18) shows dev and production values (`deployment/production.json`, D-147). The next-phase slide quotes the draft design 57 v3
 (`.scratch/architecture-review-2026-11/design-57-gitlab-group-discovery-v3.md`). It is a proposal,
 not a built feature, and the slide says so. The guardrail slides use
 `infra/constructs/query-api-construct.ts`; the connection slides use `ingestion/gitlab_export/` and

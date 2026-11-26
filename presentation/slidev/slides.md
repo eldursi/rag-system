@@ -374,6 +374,38 @@ The flow draws search and draft as 1 box: they are 1 RetrieveAndGenerate call, a
 -->
 
 ---
+clicks: 8
+---
+
+# An example the docs cannot answer
+
+<WorkedExample variant="refusal" :step="$clicks" />
+
+<p class="def tight">The response: HTTP 200, <b class="mono">refused: true</b>, <b class="mono">citations: []</b>. No guess.</p>
+
+<!--
+[min 13.5] 8 clicks.
+Say:
+The mirror image: a question our docs cannot answer.
+Click 1: the Wi-Fi policy for guests at the Lisbon site.
+Click 2: the search still returns the 12 closest chunks. No page mentions Wi-Fi or Lisbon.
+Click 3: the model replies, but cites no passage.
+Click 4: no citation, so nothing to score. The service refuses before the grounding check.
+Click 5: the user gets the fixed sentence and no links.
+Click 6: the audit record keeps the reason: no-evidence.
+Click 7: when half the questions in 1 hour are refused, the RefusalRate alarm emails us.
+Click 8: no guess, in 1.9 seconds.
+
+Sources:
+Slide added 2026-11-26 (owner decision: the mirror image of slide 6, after slide 11).
+The record: /rag/audit-retrieval in dev, eu-west-1, read with Logs Insights on 2026-11-26: "timestamp":"2026-11-26T00:39:55.055Z", "queryText":"What is the office Wi-Fi password policy for guests at the Lisbon site?", "tier":"answer", "outcome":"refused", "status":200, "traceId":"bbf0bf50-1fae-458f-b611-3fdbbe22525e", "trace":[{"step":0,"type":"no-evidence"}], "citedUris":[], "contextUsagePercent":0, "latencyMs":1901, "retrievalTrace":[], "sessionRestarted":false. It is the only run of this question after the D-163 deploy at 00:38 UTC, when the refusal screenshot was taken.
+no-evidence: the reply cites no retrieved reference, and no guardrail acted (D-108; S3VectorsRetrieval.toDraft, src/adapters/bedrock/s3-vectors-retrieval.ts). AnswerPolicy.finalise then refuses before ApplyGuardrail, because there are 0 citations (src/modules/answering/answer-policy.ts). So there is no grounding score; the slide shows none. RetrieveAndGenerate returns only the cited references, so we do not know which 12 chunks the search found. No page in sample-corpus/ mentions Wi-Fi, Lisbon or guests (grep, 2026-11-26).
+If asked: the stage can change from run to run. The same question at 00:21:51 UTC (traceId 1fc752d8-88c7-4696-9c75-4bbebf53909a) cited gitlab/meridian/handbook/README.md, and the answerability judge refused it: "trace":[{"step":0,"type":"answerability","detail":"NO_ANSWER"}], latencyMs 2593. Either way the user sees the same sentence.
+Response shape: bruno/README.md, "What a refusal can mean"; REFUSAL_TEXT. The body never says why; trace goes to the audit record only (D-36).
+Alarm: ObservabilityRefusalRateAlarm, 50 % or more of the questions refused over 1 hour, at least 5 questions in the hour (docs/RUNBOOK.md; infra/constructs/observability-construct.ts). It notifies the OpsAlerts SNS topic (opsAlarm, infra/constructs/ops-alarm.ts). Audit retention 1 month (docs/system/data-flow-inventory.md).
+-->
+
+---
 
 # Every employee may read every page we index
 
@@ -388,7 +420,7 @@ The flow draws search and draft as 1 box: they are 1 RetrieveAndGenerate call, a
 <div class="mini-gap tight"><AccessRoutes /></div>
 
 <!--
-[min 13.5]
+[min 14.25]
 Say:
 Who may ask, and what can they read?
 Left: we index only sources whose owner confirms that every employee may read them. So no answer needs a check per user.
@@ -416,13 +448,12 @@ clicks: 3
 <ArchDiagram scene="sync1" :step="$clicks" />
 
 <!--
-[min 14.25] 3 clicks.
+[min 15] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
 Click 1, step A: at 03:00 and 12:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
 The lock expires, and only 1 run writes a source at a time.
 Click 2, step B: the exporter asks only for what changed since the last complete sync.
-GitLab compares commits. Confluence compares page versions.
 Click 3, step C: it writes only the changed pages to S3, each with a small metadata file.
 A listing error stops the run before anything is marked deleted. A GitLab outage cannot empty the index.
 
@@ -442,17 +473,15 @@ clicks: 4
 </ArchDiagram>
 
 <!--
-[min 15.5] 4 clicks.
+[min 16] 4 clicks.
 Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
-2 settings are one-way doors: the chunking and the embedding model. To change either, we must rebuild the index.
 Click 2, step E: the vectors go into S3 Vectors. In dev the 11 sample pages are indexed with semantic chunks, 0 failed.
 Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
 The watermark is the record in DynamoDB of the last complete sync of a source.
 Answers show stale if it is older than 48 hours.
 Click 4: the 2 paths meet in DynamoDB and in the Knowledge Base, and nowhere else.
-The 2 workflows, ExportAll and IngestAll, have backup slides after the summary.
 
 Sources:
 If asked: In 1 line: they run in batches with checkpoints, and a first import of 960 projects takes about 6 hours, an assumption.
@@ -477,11 +506,11 @@ clicks: 4
 </div>
 
 <!--
-[min 16.75] 4 clicks.
+[min 17.25] 4 clicks.
 Say:
 A knowledge base, in Bedrock, is the managed part that indexes and searches for you.
 Click 1: we started in June on a Managed Knowledge Base. AWS runs the store and offers connectors.
-It worked fast. But we cannot choose its store, and Bedrock has no GitLab connector.
+But we cannot choose its store, and Bedrock has no GitLab connector.
 Click 2: in July the owner chose a Knowledge Base that we own, on S3 Vectors.
 The reason: the owner wants the vectors in our own S3 vector bucket. A Managed KB keeps its own store.
 The price: we write our own exporters. At our size, the cost is about the same.
@@ -521,7 +550,7 @@ clicks: 4
 <p class="small center">We have vector search only. For a code like SRE-204, a lookup table adds pages tagged with it as related links.</p>
 
 <!--
-[min 18] 4 clicks.
+[min 18.5] 4 clicks.
 Say:
 The 3 boxes at the bottom say what each kind of search is good at. Hybrid search runs both together.
 Click 1: S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month at our size. It is semantic only.
@@ -557,7 +586,7 @@ clicks: 4
 <div v-click="4" class="mini-gap"><CapTimeline /></div>
 
 <!--
-[min 19.25] 4 clicks.
+[min 19.75] 4 clicks.
 Say:
 Each row has 2 values: dev, then production.
 Dev allows 40 questions a day for the whole company. That costs at most about 10 USD a month.
@@ -566,7 +595,7 @@ Click 1: the daily cap counts questions. After the cap, the answer is 429 until 
 Why count questions? AWS updates budget data only every 8 to 12 hours. A count stops spend at once.
 Click 2: the monthly budget turns answering off. It is the backstop.
 Click 3: a 20 USD daily budget and a cost-anomaly monitor only send email.
-Click 4, the cost tag: the budgets count only spend with our project tag. It became active in dev on 25 November. Before that, both budgets read 0.
+Click 4, the cost tag: the budgets count only spend with our project tag. It became active in dev on 25 November.
 
 Sources:
 Title and the dev and production values: owner decision B2 (2026-11-26; .claude/reports/slides-content-review-2026-11-26.md, change 3).
@@ -597,14 +626,14 @@ The old line "9,000 questions a month, about 77 USD" was the old 100-user model 
 </table>
 
 <!--
-[min 20]
+[min 20.25]
 Say:
-7 things we tried or weighed, and dropped. Each one taught us something.
+7 things we tried or weighed, and dropped.
 The Managed Knowledge Base worked in June. But it cannot use our own vector bucket.
 Denied topics blocked fair questions. After 5 rounds of tuning, 4 of 18 fair questions were still blocked.
 Our own judge found no fault that the AWS built-in judges missed.
 Fine-tuning gives no page to cite.
-Fixed-size chunks became semantic chunks. They ran on the 11 sample pages with 0 failures.
+Fixed-size chunks became semantic chunks.
 Sonnet 4.5 was marked Legacy at our first deploy.
 Our Confluence converter could not render macros, so Confluence now sends rendered HTML.
 
@@ -631,7 +660,7 @@ If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atl
 <p class="small center">The dev account, the 11 sample pages, the chat page on a laptop</p>
 
 <!--
-[min 21.5] Live part under 60 seconds.
+[min 21.75] Live part under 60 seconds.
 Say:
 Now the real thing, on the dev account. 3 questions, in under 1 minute.
 Question 1: watch the answer link to the GitLab page it used.
@@ -676,7 +705,7 @@ clicks: 2
 <p class="small center">Dev, live answers, 26 Nov</p>
 
 <!--
-[min 21.5] 2 clicks. The fallback for the live demo. Skip it when the demo worked.
+[min 21.75] 2 clicks. The fallback for the live demo. Skip it when the demo worked.
 Say:
 The demo did not work, so here are the same 3 questions, from 26 November.
 1: the answer and 1 card that links to the runbook in GitLab.
@@ -720,7 +749,6 @@ Say:
 4 numbers, each with its date and source.
 1008 tests passed on 26 November. We list 125 ways the system can fail.
 On 26 November we ran 63 live checks against dev. 57 passed.
-The 6 findings led to 1 code fix: citations now link to the page. The other 5 are doc fixes, known limits and 1 open check.
 Today all 11 sample pages are indexed with semantic chunks.
 On 26 November we uploaded a new page, found it, and deleted it again. The index followed each step.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
@@ -728,6 +756,7 @@ And 1 honest line: we have not measured answer quality yet. The golden set needs
 Today we use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
 
 Sources:
+If asked: the 6 findings led to 1 code fix: citations now link to the page. The other 5 are doc fixes, known limits and 1 open check.
 Seam tests, live, 2026-11-26 (.claude/reports/live-seam-tests-2026-11-26.md): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
@@ -759,7 +788,7 @@ Say:
 Here is what is missing, with what unblocks each item.
 1 to 3: the real sync has never run. The GitLab token gets 401, and no Confluence space is set.
 So the lookup table for ticket codes is empty, and the index age still says 18 November.
-4: on 26 November anyone with the URL can ask (API mode none, ADR-0019), as slide 12 showed. A shared-secret mode is built. The owner decides whether production turns it on.
+4: on 26 November anyone with the URL can ask (API mode none, ADR-0019), as slide 13 showed. A shared-secret mode is built. The owner decides whether production turns it on.
 5: no Backstage host runs our plugins yet.
 6: the golden set, test questions with approved answers. The tool exists. The approved answers do not.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
@@ -794,7 +823,7 @@ AgentCore Gateway runs it and calls our same API. So every agent answer keeps th
 It is not built yet, and it is not part of the MVP.
 2: images and diagrams. Today we index text only. A spike comes first: quality and cost on 10 real diagrams.
 3: rewrite and judge the question. Splitting a compound question is built and switched off.
-AWS judges already grade answers offline, on a laptop. A full agent loop stays closed. A backup slide gives the 4 reasons.
+A full agent loop stays closed. A backup slide gives the 4 reasons.
 The golden set decides all 3.
 
 Sources:

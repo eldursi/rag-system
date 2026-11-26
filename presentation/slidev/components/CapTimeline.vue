@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 17: when each cost control can act. The daily cap counts questions, so the next question
+// Slide 18: when each cost control can act. The daily cap counts questions, so the next question
 // over the cap gets HTTP 429 at once. AWS Budgets data comes "typically 8-12 hours after the
 // previous update" (ADR-0007), so the budget cannot act on new spend before then.
 // Same style as ArchDiagram. Sizes: viewBox 1600 shown at 900 px, so 30-unit text projects at

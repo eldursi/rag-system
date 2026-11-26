@@ -587,11 +587,11 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha; [D-65](../decision-log.md#d-
 
 [![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
 
-*Animation, part 1 of 2, 4 steps (talk slide 13): A to C copy the changed pages to S3.*
+*Animation, part 1 of 2, 4 steps (talk slide 14): A to C copy the changed pages to S3.*
 
 [![Animation of the sync path, part 2: steps D to F, from IngestAll to the watermark in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
 
-*Animation, part 2 of 2, 5 steps (talk slide 14): D to F index the pages and record the watermark; the last step shows where both paths meet.*
+*Animation, part 2 of 2, 5 steps (talk slide 15): D to F index the pages and record the watermark; the last step shows where both paths meet.*
 
 At 03:00 and 12:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll** (design 69 v5.3,
 [D-133](../decision-log.md#d-133); `infra/constructs/export-all-construct.ts`). A Parallel state runs

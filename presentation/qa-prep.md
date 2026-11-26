@@ -24,7 +24,7 @@ Read the page before the talk; quote its numbers, not these.
    the owner decides (DEPLOYER.md, owner question 1). In mode `none` anyone who learns the URL can read
    the corpus (ADR-0019). Every answer writes an audit record first (question text and IP, 1 month);
    no audit record, no answer. Restricted content is a new architecture, not a setting.
-   Backing: deck slide 12; ADR-0010, ADR-0019, ADR-0020, `docs/system/data-flow-inventory.md`, `docs/owner-checklist.md` row 2.1.
+   Backing: deck slide 13; ADR-0010, ADR-0019, ADR-0020, `docs/system/data-flow-inventory.md`, `docs/owner-checklist.md` row 2.1.
 
 3. **How do you stop hallucinations?**
    Every answer passes one grounding check: a Bedrock guardrail checks the answer against the
@@ -41,7 +41,7 @@ Read the page before the talk; quote its numbers, not these.
    budget trips a breaker that turns answering off, and Cost Anomaly Detection emails on a spike.
    The Backstage backend also limits each user to 1 question in flight and 10 a minute, and the
    whole service to 18 in flight (D-139). The cap check is 1 strongly consistent read plus 1 conditional write (D-138).
-   Backing: deck slide 17; `deployment/production.json`; D-147; ADR-0007; `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
+   Backing: deck slide 18; `deployment/production.json`; D-147; ADR-0007; `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
 
 5. **What happens when GitLab or Confluence is down?**
    The sync runs twice a day; a failed source releases its lock, keeps the last good watermark, and
@@ -70,7 +70,7 @@ Read the page before the talk; quote its numbers, not these.
    this size, while OpenSearch Serverless bills by the hour even when idle and Aurora pgvector adds a
    cost floor and a database to run. The price we accept is semantic-only search and our own
    exporters; the index mode is ENHANCED, verified live.
-   Backing: deck slides 15 and 16; ADR-0015, ADR-0017 (amendments of 2026-11-25), D-52, D-149;
+   Backing: deck slides 16 and 17; ADR-0015, ADR-0017 (amendments of 2026-11-25), D-52, D-149;
    `docs/research/why-not-native-aws-2026-11-25.md`.
 
 8. **Why write your own exporters instead of the native connectors?**
@@ -97,7 +97,7 @@ Read the page before the talk; quote its numbers, not these.
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
     Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
     (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slides 21 and 22 ("Proven live in dev", "8 gaps, and what unblocks each").
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
 
 11. **What comes next?**
     Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), an owner decision on the secret-header mode for production (built, D-95 and ADR-0020; per-user
@@ -106,7 +106,7 @@ Read the page before the talk; quote its numbers, not these.
     spike first, ticket 62), Lucid diagrams (not researched yet), Jira and other sources (Jira was
     removed by D-47 and returns only with per-user access), team opt-in by `catalog-info.yaml`
     (design 57 v3, a proposal) and the Converse A/B (ticket 21). The MCP server is decided: AgentCore Gateway with an API Gateway stage target on `POST /query`, first clients Cursor and Kiro; not built, not MVP (D-162, 2026-11-26).
-    Backing: deck slides 22 and 23 ("8 gaps", "3 areas to explore next"); tickets 57, 62, 63, 21; D-47, D-95, D-162.
+    Backing: deck slides 23 and 24 ("8 gaps", "3 areas to explore next"); tickets 57, 62, 63, 21; D-47, D-95, D-162.
 
 12. **How does my team get its docs in?**
     Today: the source owner attests the repo or space is readable by every employee, and the
@@ -140,7 +140,7 @@ Read the page before the talk; quote its numbers, not these.
     and the Region of its planner model is not stated. We retrieve 12 chunks per question; in AWS's
     own example, 10 chunks already covered all 6 parts of a comparison question.
     Backing: D-142; ADR-0017 risk 3; https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/agentic-ai.html; AWS ML blog "Agentic retrieval with LangChain and Amazon Bedrock
-    Knowledge Bases" (read 2026-11-25); D-148; deck slide 23 and backup slide 32; Amazon Bedrock Agents user guide, "Augment response generation for your
+    Knowledge Bases" (read 2026-11-25); D-148; deck slide 24 and backup slide 33; Amazon Bedrock Agents user guide, "Augment response generation for your
     agent with knowledge base" (agents-kb-add.html) and the AgentCore overview
     (what-is-bedrock-agentcore.html), both checked 2026-11-18.
 
@@ -164,7 +164,7 @@ Read the page before the talk; quote its numbers, not these.
     question blocked by guardrail 1 reaches the user as "I can't help with this request." (titled
     "Outside what I can answer"). A grounding stop gives "I couldn't find a grounded answer in the docs."
     Both come with no citations. 0.7 is a first value; the golden set will calibrate it (ADR-0008).
-    Backing: deck slide 11; `src/modules/answering/answer-policy.ts` (`GUARDRAIL_BLOCK_TEXT`, `REFUSAL_TEXT`, D-155); ADR-0008; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
+    Backing: deck slides 11 and 12 (12: the live-demo refusal, audit trace `no-evidence`); `src/modules/answering/answer-policy.ts` (`GUARDRAIL_BLOCK_TEXT`, `REFUSAL_TEXT`, D-155); ADR-0008; `infra/constructs/query-api-construct.ts`; D-49, D-99, D-108,
     D-118, D-125 (`docs/decision-log.md`). The deck shows the D-125 settings as the live settings
     (owner decision, 2026-11-19).
 
@@ -178,7 +178,7 @@ Read the page before the talk; quote its numbers, not these.
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence so no token
     belongs to a person (Jira later, with per-user access), and a separate company AWS account. `DEPLOYER.md` is the 1-page deploy guide.
-    Backing: deck slide 22; `DEPLOYER.md`.
+    Backing: deck slide 23; `DEPLOYER.md`.
 
 19. **Does it remember the conversation? Can I ask a follow-up?**
     Yes. A follow-up continues a Bedrock session: Bedrock creates the session id on the first answer,
@@ -238,14 +238,14 @@ Read the page before the talk; quote its numbers, not these.
 
 1. Run-through 1, alone, with the presenter view (`pnpm run dev` in `presentation/slidev`, then
    press the presenter key named in its README): read every note aloud, note the time at slides
-   8, 15 and 21 against the [min X] marks in the notes. Read only the "Say" part.
+   8, 16 and 22 against the [min X] marks in the notes. Read only the "Say" part.
 2. Run-through 2, standing, with a timer: cut what pushed you past the marks. If behind, say
-   slides 13 and 14 in 1 sentence each, and slide 22 in 1 sentence. The summary slide must start
+   slides 14 and 15 in 1 sentence each, and slide 23 in 1 sentence. The summary slide must start
    by minute 25.
 3. Run-through 3 the morning of the talk, from the PDF only, so the backup works without the
    build.
 4. Breaths: stop for one after the architecture slide and after the evidence slide; ask "what
-   would you have done differently?" before the choice slides (15 to 18).
+   would you have done differently?" before the choice slides (16 to 19).
 5. Backup: `presentation/rag-system-talk.pdf` and the dark variant on the laptop. The demo is live
-   (deck slide 19, under 60 seconds); if it fails, the next slide shows the same 3 questions as screenshots.
+   (deck slide 20, under 60 seconds); if it fails, the next slide shows the same 3 questions as screenshots.
 6. After the talk: write the questions you did not expect into this file.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 12: the 2 routes to the API. Employee -> Backstage -> API is the intended route. Anyone with
+// Slide 13: the 2 routes to the API. Employee -> Backstage -> API is the intended route. Anyone with
 // the URL can call the API directly in mode none (ADR-0019); mode secret-header refuses that call,
 // because only the Backstage backend holds the shared x-rag-proxy-secret (ADR-0020).
 // Same style as ArchDiagram: white background, thin lines, open arrowheads, official icons.

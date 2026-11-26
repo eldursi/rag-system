@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Backup slide 32: today every question takes 1 pass (search, answer, grounding check); an agent
+// Backup slide 33: today every question takes 1 pass (search, answer, grounding check); an agent
 // loop plans, searches, judges and searches again, so its steps and cost vary per question
 // (D-142 as amended by D-148). The loop is not built: dashed amber, as for the other rejected options.
 // Same style as ArchDiagram. Sizes: viewBox 1600 shown at 900 px, so 30-unit text projects at

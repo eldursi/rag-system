@@ -13,14 +13,23 @@
 // (src/modules/answering/answer-policy.ts, src/compose.ts:218-223).
 // Style: the same boxes, arrows, black numbered circles and focus rule as ArchDiagram.
 // Box 2 shows the first 2 numbers of the real Titan V2 output for the question (read 2026-11-26).
+// Variant "refusal" (the slide after "No supporting passage, no answer", owner 2026-11-26) is the
+// mirror image: the live-demo question that the 11 sample pages cannot answer, as dev really handled
+// it. Record: /rag/audit-retrieval, 2026-11-26T00:39:55.055Z, traceId bbf0bf50-1fae-458f-b611-3fdbbe22525e:
+// outcome refused, trace [{step 0, type no-evidence}], citedUris [], retrievalTrace [], latencyMs 1901.
+// no-evidence = the reply cites no retrieved reference (D-108, s3-vectors-retrieval.ts toDraft), so
+// AnswerPolicy.finalise refuses before ApplyGuardrail: there is no grounding score to show.
+// No sample page mentions Wi-Fi, Lisbon or guests (grep of sample-corpus/, 2026-11-26).
+// Alarm: ObservabilityRefusalRateAlarm (docs/RUNBOOK.md), 50 % or more refused over 1 hour, at least 5 questions.
 // Steps: 0 = whole, 1 to 7 = 1 box in focus, 8 = whole again (the PDF shows the last step).
 // Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24 pt at 1920 px.
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
+const props = withDefaults(defineProps<{ step?: number, variant?: 'answer' | 'refusal' }>(), { step: 0, variant: 'answer' })
 
 type Line = { t: string, b?: boolean, c?: string, mono?: boolean, u?: boolean }
 type Box = { x: number, y: number, w: number, h: number, title: string, lines: Line[], dashed?: boolean, base?: string }
+type Chunk = { y: number, h: number, lines: string[], drop: boolean }
 const NAVY = '#1E3A5F'
 const GREEN = '#1D8102'
 const AMBER = '#B45309'
@@ -31,7 +40,7 @@ const H2 = 270
 const G = 70
 const W2 = (1780 - 3 * G) / 4
 const x2 = (i: number) => 10 + i * (W2 + G)
-const boxes: Box[] = [
+const answerBoxes: Box[] = [
   { x: 10, y: Y1, w: 520, h: H1, title: 'Question', dashed: true, lines: [{ t: '"What is the incident' }, { t: 'response process and' }, { t: 'who owns it?"' }] },
   { x: 600, y: Y1, w: 470, h: H1, title: '1024 numbers', lines: [{ t: 'Titan Text' }, { t: 'Embeddings V2' }, { t: '[-0.072, 0.027, …]', mono: true, c: NAVY }, { t: 'the first 2 of 1024', c: NAVY }] },
   { x: 1140, y: Y1, w: 650, h: H1, title: '12 closest chunks', lines: [] },
@@ -41,15 +50,34 @@ const boxes: Box[] = [
   { x: x2(3), y: Y2, w: W2, h: H2, title: 'Answer', base: GREEN, lines: [{ t: 'The SRE team' }, { t: 'owns it.' }, { t: '[1] Incident', b: true, c: GREEN, u: true }, { t: 'Response Runbook', b: true, c: GREEN, u: true }] },
 ]
 // The chunks inside box 3: 2 from the current runbook, 1 from the deprecated old page.
-const chunks = [
+const answerChunks: Chunk[] = [
   { y: Y1 + 78, h: 58, lines: ['Escalation path: on-call, IC'], drop: false },
   { y: Y1 + 146, h: 58, lines: ['Owner: SRE, SEV1 to SEV3'], drop: false },
   { y: Y1 + 214, h: 104, lines: ['✕ Old runbook: another team', 'deprecated, so dropped'], drop: true },
 ]
 
+// The refusal variant: the same grid; row 1 is question, search, draft.
+const refusalBoxes: Box[] = [
+  { x: 10, y: Y1, w: 520, h: H1, title: 'Question', dashed: true, lines: [{ t: '"What is the office' }, { t: 'Wi-Fi password policy' }, { t: 'for guests at the' }, { t: 'Lisbon site?"' }] },
+  { x: 600, y: Y1, w: 650, h: H1, title: '12 closest chunks', lines: [{ t: 'from the 11 sample pages' }] },
+  { x: 1320, y: Y1, w: 470, h: H1, title: 'Draft', lines: [{ t: 'Haiku 4.5 writes' }, { t: 'a reply, but it' }, { t: 'cites 0 passages', b: true, c: AMBER }] },
+  { x: x2(0), y: Y2, w: W2, h: H2, title: 'Grounding', lines: [{ t: 'not run', b: true, c: AMBER }, { t: 'no citation,' }, { t: 'so nothing' }, { t: 'to score' }] },
+  { x: x2(1), y: Y2, w: W2, h: H2, title: 'User sees', base: AMBER, lines: [{ t: '"I couldn\'t find a' }, { t: 'grounded answer' }, { t: 'in the docs."' }, { t: 'no links', b: true, c: AMBER }] },
+  { x: x2(2), y: Y2, w: W2, h: H2, title: 'Audit record', lines: [{ t: 'outcome: refused', mono: true }, { t: 'no-evidence', mono: true }, { t: 'kept 1 month' }] },
+  { x: x2(3), y: Y2, w: W2, h: H2, title: 'RefusalRate', lines: [{ t: '50 % or more' }, { t: 'refused in 1 hour:' }, { t: 'an email to' }, { t: 'OpsAlerts' }] },
+]
+const refusalChunks: Chunk[] = [
+  { y: Y1 + 150, h: 104, lines: ['✕ No page mentions', 'Wi-Fi or Lisbon'], drop: true },
+]
+const refusal = props.variant === 'refusal'
+const boxes = refusal ? refusalBoxes : answerBoxes
+const chunks = refusal ? refusalChunks : answerChunks
+// The box that holds the chunks: box 3 in the answer, box 2 in the refusal.
+const chunkBox = boxes[refusal ? 1 : 2]
+
 const op = (i: number) => (props.step === 0 || props.step >= 8 || props.step === i + 1 ? 1 : 0.4)
 const stroke = (i: number) => (props.step === i + 1 ? '#0972D3' : boxes[i].base ?? '#1E3A5F')
-const say = computed(() => [
+const answerSay = [
   'The live question of 2026-11-18, on the seed pages',
   'The question, as an employee typed it',
   'Titan Text Embeddings V2 turns the question into 1024 numbers',
@@ -59,7 +87,22 @@ const say = computed(() => [
   'The grounding check: 0.7 or more passes; below 0.7 the user gets the refusal',
   'The answer goes back with a link to the runbook',
   'Steps 2 to 5 are 1 Bedrock call. 2 more check the answer: grounding, and a judge that asks whether it answers the question.',
-][Math.min(props.step, 8)])
+]
+const refusalSay = [
+  'The live-demo question that the docs cannot answer, in dev on 26 November',
+  'The question, as asked in the live demo',
+  'The search still returns the 12 closest chunks. No page mentions Wi-Fi or Lisbon',
+  'Haiku 4.5 writes a reply, but it cites no passage',
+  'No citation, so nothing to score: the service refuses before the grounding check',
+  'The user gets the fixed sentence and no links',
+  'The audit record keeps the outcome, refused, and the reason, no-evidence',
+  'Many refusals in 1 hour start the RefusalRate alarm, which emails OpsAlerts',
+  'From question to refusal in 1.9 s, with no link',
+]
+const say = computed(() => (refusal ? refusalSay : answerSay)[Math.min(props.step, 8)])
+const ariaAnswer = "7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook."
+const ariaRefusal = "7 steps. The question 'What is the office Wi-Fi password policy for guests at the Lisbon site?' goes to the search, which returns the 12 closest chunks from the 11 sample pages; no page mentions Wi-Fi or Lisbon. Haiku 4.5 writes a reply that cites 0 passages. With no citation there is nothing to score, so the grounding check does not run. The user sees 'I couldn't find a grounded answer in the docs.' with no links. The audit record keeps outcome refused and the reason no-evidence, kept 1 month. 50 % or more refused in 1 hour starts the RefusalRate alarm, an email to OpsAlerts."
+const aria = refusal ? ariaRefusal : ariaAnswer
 
 function head(xt: number, yt: number, dx: number, dy: number) {
   const L = 16
@@ -88,7 +131,7 @@ const arrows = computed(() => {
 
 <template>
   <div class="we-wrap">
-    <svg class="we" viewBox="0 0 1800 690" role="img" aria-label="7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 closest chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook." font-family="Inter, Helvetica, Arial, sans-serif">
+    <svg class="we" viewBox="0 0 1800 690" role="img" :aria-label="aria" font-family="Inter, Helvetica, Arial, sans-serif">
       <rect x="0" y="0" width="1800" height="690" fill="#ffffff" />
 
       <g v-for="(ar, k) in arrows" :key="`a${k}`" :opacity="Math.min(op(ar.to - 1), op(ar.to))" class="fade">
@@ -104,11 +147,11 @@ const arrows = computed(() => {
         <text v-for="(l, k) in b.lines" :key="k" :x="b.x + 24" :y="b.y + 106 + k * 45" :style="{ fontSize: '34px' }" :font-weight="l.b ? 700 : 400" :font-family="l.mono ? 'Menlo, monospace' : undefined" :text-decoration="l.u ? 'underline' : undefined" :fill="l.c ?? '#16191F'">{{ l.t }}</text>
       </g>
 
-      <!-- the chunks inside box 3 -->
-      <g :opacity="op(2)" class="fade">
+      <!-- the chunks inside the search box -->
+      <g :opacity="op(boxes.indexOf(chunkBox))" class="fade">
         <g v-for="(c, k) in chunks" :key="`c${k}`">
-          <rect :x="boxes[2].x + 20" :y="c.y" :width="boxes[2].w - 40" :height="c.h" rx="6" fill="#ffffff" :stroke="c.drop ? AMBER : '#1E3A5F'" :stroke-width="c.drop ? 2.5 : 2" :stroke-dasharray="c.drop ? '9 6' : undefined" />
-          <text v-for="(t, j) in c.lines" :key="j" :x="boxes[2].x + 40" :y="c.y + 40 + j * 44" style="font-size: 34px" :font-weight="c.drop && j === 0 ? 700 : 400" :fill="c.drop ? AMBER : '#16191F'">{{ t }}</text>
+          <rect :x="chunkBox.x + 20" :y="c.y" :width="chunkBox.w - 40" :height="c.h" rx="6" fill="#ffffff" :stroke="c.drop ? AMBER : '#1E3A5F'" :stroke-width="c.drop ? 2.5 : 2" :stroke-dasharray="c.drop ? '9 6' : undefined" />
+          <text v-for="(t, j) in c.lines" :key="j" :x="chunkBox.x + 40" :y="c.y + 40 + j * 44" style="font-size: 34px" :font-weight="c.drop && j === 0 ? 700 : 400" :fill="c.drop ? AMBER : '#16191F'">{{ t }}</text>
         </g>
       </g>
     </svg>
