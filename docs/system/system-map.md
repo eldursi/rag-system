@@ -8,8 +8,11 @@ code entry point as a file and a symbol. Paths in backticks are repo-relative (t
 Duplicate files named like `engine 2.py` are iCloud copies; ignore them.
 To find a document rather than code, use the [documentation map](../documentation-map.md).
 
-**Where it runs.** Dev account: both stacks deployed on 2026-11-25. IngestAll has not run yet, so the
-dev corpus is empty. The dev daily cap is 40 questions. Production: not deployed; CI has not run.
+**Where it runs** (live, read 2026-11-26):
+
+- Dev account: `RagRetrievalStack` last deployed 2026-11-26 00:38 UTC (D-163); `RagIngestionStack` unchanged since 2026-11-25.
+- Dev Knowledge Base: the 11 sample pages, indexed with semantic chunking; 0 exact-lookup rows; index watermark 2026-11-18, so answers show "stale". The real sync has not run: the GitLab token gets HTTP 401.
+- Dev daily cap: 40 questions. Production: not deployed; CI has not run.
 
 ## Planes, paths and stages
 
