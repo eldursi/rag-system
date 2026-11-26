@@ -25,8 +25,8 @@ pnpm run dev
 The deck opens in your browser. For the presenter view, press `p`. A second window opens with the
 notes, the next slide and the timer. Put that window on your laptop screen and the deck on the
 projector. The timer counts down from 28 minutes (`duration` and `timer` at the top of
-`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 3 backup slides follow
-it; show them only when someone asks. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
+`slides.md`). The summary slide starts at about minute 25; questions run on it until minute 28. 5 backup slides follow
+it, after a divider; show them only when someone asks. The presenter view is also at `http://localhost:3030/#/presenter/1` while `pnpm run dev`
 runs.
 
 The deck opens in the theme of your operating system. Use the light theme on stage: press `d` to
