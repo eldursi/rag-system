@@ -358,7 +358,7 @@ flowchart TD
 
 Not built, or built with the live proof open (the box says which). Each box names the diagram it will change. "Query sequence" is [System diagrams](system/diagrams.md) section 5. "Context view" is its section 1.
 
-**Part 1 of 3 - the path to the verified dev deploy (00f).**
+**Part 1 of 4 - the path to the verified dev deploy (00f).**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -379,7 +379,7 @@ flowchart LR
     T42 --> T00F
 ```
 
-**Part 2 of 3 - the path to production go-live (34).**
+**Part 2 of 4 - the path to production go-live (34).**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -393,7 +393,7 @@ flowchart LR
     T14 --> T34
 ```
 
-**Part 3 of 3 - tickets with no blocker, and the one that waits for the owner.**
+**Part 3 of 4 - tickets with no blocker, and the one that waits for the owner.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -406,7 +406,26 @@ flowchart LR
     OWN --> T77
 ```
 
+**Part 4 of 4 - waiting for an owner decision or the next phase.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart LR
+    OWN2[owner decision]
+    T55[55 - floods below the cap and per-caller fairness - query sequence]
+    T57[57 - GitLab discovery by group, future proposal - ingestion]
+    T62[62 - images and diagrams in the corpus, next phase - ingestion]
+    T78[78 - branch preview stacks, design review - context view]
+    OWN2 --> T55
+    OWN2 --> T57
+    OWN2 --> T62
+    OWN2 --> T78
+```
+
 **Justification.** The blockers come from each ticket's `Blocked by` line in
 `.scratch/architecture-review-2026-11/issues/` (read 2026-11-26). Ticket 56 is done and deleted, so it no longer blocks 00f.
 Tickets 68, 75 and 76 have no blocker.
 Ticket 77 waits for the owner's details, not for a ticket. Ticket 73 waits for ticket 13 in its step 3 only.
+Not drawn here: tickets 64, 69 and 71 are built and the diagrams already show them; only their dev proof is open
+(the deployer). Tickets 33, 60, 63, 66 and 67 change no diagram: they are data-inventory, account and cost-tag
+work for a human.
