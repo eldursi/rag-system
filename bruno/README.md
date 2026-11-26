@@ -2,7 +2,7 @@
 
 Bruno is a desktop app and command line tool that sends HTTP requests and checks the replies.
 This collection calls the rag-system API and checks that each reply has the expected status and body.
-It has 8 requests.
+It has 9 requests.
 
 ## Run it in the Bruno app
 
@@ -12,7 +12,10 @@ It has 8 requests.
    For another AWS account, copy `environments/template.bru` and set `baseUrl` to that account's
    `QueryApiEndpoint` stack output. Keep the trailing slash.
 4. Run requests one by one, or run the whole folder. Run `Query - grounded question` before
-   `Feedback - thumbs up`: it captures the `traceId` that the feedback request sends.
+   `Feedback - thumbs up` and `Feedback - thumbs down`: it captures the `traceId` that the feedback
+   requests send.
+5. After a deploy, read `QueryApiEndpoint` again and compare it with `baseUrl`. The API needs TLS 1.2 or
+   newer (D-169); Bruno already uses it.
 
 ## Run it with the Bruno CLI
 
@@ -30,6 +33,7 @@ It has 8 requests.
 2. From the `bruno/rag-system` folder, run `bru run --env prod`.
 3. Worked when: `Query - out of corpus`, `Query - missing idempotency key`, `Feedback - thumbs up`
    and `Query - prompt attack blocked` pass. The run spends 4 questions of the daily cap.
+   `Feedback - thumbs down` also sends 1 email to the production alarm inbox (D-167).
 4. Expected in production: `Query console (dev only)` fails, and `Query - wrong proxy secret` is
    skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
    they can fail on company pages.
@@ -62,6 +66,7 @@ a fresh one is generated on each run) spends 1 question of the org-wide daily ca
 | 6 | `Query console (dev only)` | `GET /` serves the diagnostic console. The production API does not serve it (D-51 amendment). | no |
 | 7 | `Query - wrong proxy secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `proxySecret` is empty (mode `none`) Bruno skips this request. | no |
 | 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find a grounded answer in the docs."). | yes |
+| 9 | `Feedback - thumbs down` | `POST /feedback` accepts a thumbs-down with a `category` and a `comment` and answers `ok: true`. After the D-167 deploy it also sends 1 email to the alarm inbox within about 6 minutes (check by hand, test scenario S71-3). A second run on the same `traceId` sends no email. | no |
 
 Requests 1, 2, 3 and 8 spend 4 questions per run. Request 7 sends no idempotency key on purpose, so even
 if the API is in mode `none` it answers 400 and spends none.

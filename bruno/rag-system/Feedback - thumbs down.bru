@@ -1,0 +1,38 @@
+meta {
+  name: Feedback - thumbs down
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}feedback
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "traceId": "{{traceId}}",
+    "verdict": "down",
+    "category": "outdated",
+    "comment": "Bruno check: thumbs-down email (D-167)"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+docs {
+  Needs the traceId captured by "Query - grounded question" (run that first in the same session).
+  Proves POST /feedback accepts a thumbs-down with a category and a comment.
+  After the D-167 deploy, a new thumbs-down also sends 1 email to the alarm inbox (OpsAlerts) within about
+  6 minutes, at most 25 a UTC day. It runs after "Feedback - thumbs up" on the same traceId, so the verdict
+  changes from up to down: that counts as new and sends an email. A second run on the same traceId sends none.
+  Check the inbox by hand: test scenario S71-3 in docs/test-scenarios-2026-11-26.md.
+}

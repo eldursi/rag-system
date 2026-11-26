@@ -20,8 +20,17 @@ function urlOf(text: string): string {
 describe('bruno collection', () => {
   const texts = requestFiles.map((f) => ({ f, text: readFileSync(join(DIR, f), 'utf8') }));
 
-  it('finds the 8 requests', () => {
-    expect(requestFiles).toHaveLength(8);
+  it('finds the 9 requests', () => {
+    expect(requestFiles).toHaveLength(9);
+  });
+
+  it('has a thumbs-down request with a valid category, the event that sends the feedback email (D-167)', () => {
+    const port = readFileSync(join(__dirname, '..', 'src/modules/ports/feedback-port.ts'), 'utf8');
+    const categories = /FEEDBACK_CATEGORIES = \[([^\]]+)\]/.exec(port)?.[1] ?? '';
+    const down = texts.find(({ text }) => urlOf(text) === '{{baseUrl}}feedback' && /"verdict": "down"/.test(text));
+    expect(down, 'a feedback request with verdict down').toBeDefined();
+    const body = JSON.parse((block(down!.text, 'body:json') ?? '').replace(/\{\{\w+\}\}/g, 'x'));
+    expect(categories).toContain(`'${body.category}'`);
   });
 
   it('uses only the public paths', () => {
