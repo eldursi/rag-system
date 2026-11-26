@@ -380,6 +380,7 @@ Click 4: the user sees 1 of 2 texts, and no citations.
 A grounding stop gives "I couldn't find a grounded answer in the docs."
 A block by guardrail 1 gives "I can't help with this request." The chat window titles it "Outside what I can answer".
 Open point: we have not calibrated 0.7 yet. That needs the golden set: test questions with approved answers.
+If asked: the score varies from run to run for the same question. A rollback question scored 0.58, under 0.7, right after it passed (live, 2026-11-26). So we measure with the golden set before we change the threshold.
 
 Sources:
 If asked: At HIGH, normal ops words such as "kill the process" can be blocked.
@@ -596,9 +597,9 @@ If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atl
 <span class="target">11 sample pages in dev</span>
 
 <div class="demo">
-  <p><span class="pi">1</span>"What is the incident response process and who owns it?"<span class="tag">link</span></p>
-  <p><span class="pi">2</span>"Who owns the communications during an incident?"<span class="tag">by meaning</span></p>
-  <p><span class="pi">3</span>"What is the capital of France?"<span class="tag">refusal</span></p>
+  <p><span class="pi">1</span>"How do I roll back a bad deployment?"<span class="tag">1 link</span></p>
+  <p><span class="pi">2</span>"What does error PAY-5009 mean for finance/ledger-service and what should I do?"<span class="tag">2 links</span></p>
+  <p><span class="pi">3</span>"What is the office Wi-Fi password policy for guests at the Lisbon site?"<span class="tag">refusal</span></p>
 </div>
 
 <p class="small center">The dev account, the 11 sample pages, the chat page on a laptop</p>
@@ -607,8 +608,8 @@ If asked, also ruled out: OpenSearch Serverless, Aurora pgvector and MongoDB Atl
 [min 21.5] Live part under 60 seconds.
 Say:
 Now the real thing, on the dev account. 3 questions, in under 1 minute.
-Question 1 is the worked example. Watch for the link to the runbook.
-Question 2 says "communications". The page says "comms". Watch it find the runbook anyway.
+Question 1: watch the answer link to the GitLab page it used.
+Question 2 names an error code and a service. The answer cites 2 pages.
 Question 3 is not in our docs. The service must refuse.
 If anything fails, I press the right arrow. The next slide shows the same 3 questions.
 
@@ -616,55 +617,56 @@ Before the talk (the day before and 30 minutes before):
 1. Dev has the 11 sample pages indexed (live, 2026-11-26). Check that no ingestion job has failed since.
 2. Check the daily cap is not spent (40 a day in dev) and the kill switch is off.
 3. Start the chat page: cd frontend/apps/standalone, then VITE_RAG_API_BASE_URL=<QueryApiEndpoint> pnpm run dev. The endpoint: aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text.
+   A browser on localhost gets 403 request/disallowed-origin from dev: dev has no trustedOrigins and no OPTIONS route (seam test D6, live, 2026-11-26). The screenshots of 2026-11-26 used a local proxy. Set that up again, or the demo fails.
 4. Ask the 3 questions once, so you know the answers.
 
 Sources:
-Question 1 and 3: docs/verification-2026-11-18.md, checks 2.2 and 2.3 (a grounded answer with 1 citation; "What is the capital of France?" refused). Refusal text: REFUSAL_TEXT (src/modules/answering/answer-policy.ts).
-Question 2: live, 2026-11-26, it found the incident runbook first (score 0.670); the word "communications" is in no sample page. 3 questions were answered with citations in 3 to 5 s, and the legacy runbook was filtered (live, 2026-11-26).
-Related pages: not in the demo. The exact-lookup table has 0 rows in dev, because the real sync has never run (live, 2026-11-26). A PAY-5009 question would show none anyway: its answer cites both tagged pages, and related links list only pages the answer does not cite (router.ts, relatedLinks). Show related pages after the first real sync.
+All 3 questions: live in dev, 2026-11-26, after the citation-link fix D-163 (deployed 00:38 UTC); screenshots on the next slide. Refusal text: REFUSAL_TEXT (src/modules/answering/answer-policy.ts).
+Question 2: in the screenshot, "Related pages" lists "Feature Flag Register". The exact-lookup rows behind it were temporary test rows; the table has 0 rows again, so live the answer shows its 2 citations only, until the first real sync fills the table.
+If asked: "Who owns the communications during an incident?" found the incident runbook first (score 0.670), although "communications" is in no sample page (live, 2026-11-26). 3 questions were answered with citations in 3 to 5 s, and the legacy runbook was filtered (live, 2026-11-26).
+Grounding varies: the same rollback question once scored 0.58 under the 0.7 threshold right after a pass (live, 2026-11-26). If question 1 refuses, say so; that is the check working.
 The chat page is the local dev harness (frontend/apps/standalone, D-51), not Backstage: no Backstage host exists yet.
 Demo practice: a live part under 60 s, the fallback 1 click away (docs/research/presentation-practices-2026-11-25.md).
 -->
 
 ---
+clicks: 2
+---
 
 # The same 3 questions, as screenshots
 
-<div class="shots">
-  <div class="shot">
-    <h3>1 · An answer with a link</h3>
-    <img src="/ui-answer.png" alt="The chat page: the question 'What is the on-call escalation process?' and its answer with 1 citation link, Incident Response Runbook, then a follow-up question with its answer" />
-    <p class="small">Real chat page, stub API, 19 Nov</p>
-  </div>
-  <div class="shot">
-    <h3>2 · Found by meaning</h3>
-    <div class="ph"><b>Placeholder</b><span>Screenshot to come: "Who owns the communications during an incident?"</span></div>
-  </div>
-  <div class="shot">
-    <h3>3 · A refusal</h3>
-    <div class="ph"><b>Placeholder</b><span>Screenshot to come: "What is the capital of France?"</span></div>
-  </div>
+<div class="shot-tabs">
+  <span :class="{ on: $clicks === 0 }">1 · 1 link</span>
+  <span :class="{ on: $clicks === 1 }">2 · 2 links, related pages</span>
+  <span :class="{ on: $clicks === 2 }">3 · refusal</span>
 </div>
 
-<!--
-[min 21.5] The fallback for the live demo. Skip it when the demo worked.
-Say:
-The demo did not work, so here are the same 3 questions.
-1: an answer with 1 link to the runbook. This one is the real chat page against a stub API, from 19 November.
-2: the question says "communications", the page says "comms". It still finds the runbook.
-3: a question that is not in our docs. The answer is "I couldn't find a grounded answer in the docs."
+<div class="shot-big">
+  <img v-if="$clicks === 0" src="/ui-dev-answer.png" style="width: 860px" alt="The question 'How do I roll back a bad deployment?' and its answer: find the last-good image tag and trigger the deployer's /internal/deploy endpoint; 1 citation card linking to the Deployment and Rollback Runbook" />
+  <img v-else-if="$clicks === 1" src="/ui-dev-related.png" style="width: 660px" alt="The question 'What does error PAY-5009 mean for finance/ledger-service and what should I do?' and its answer: a downstream ledger timeout; 2 citation cards, Incident Response Runbook and checkout-api Service, and under Related pages a link to the Feature Flag Register" />
+  <img v-else src="/ui-dev-refusal.png" style="width: 860px" alt="The question 'What is the office Wi-Fi password policy for guests at the Lisbon site?' and the refusal card: Couldn't find a grounded answer. I couldn't find a grounded answer in the docs." />
+</div>
 
-How to retake the 3 screenshots after the next dev ingest:
-1. Start the chat page against dev, as on the demo slide (cd frontend/apps/standalone, VITE_RAG_API_BASE_URL=<QueryApiEndpoint> pnpm run dev).
-2. Use a browser window 1400 px wide, in the light theme.
+<p class="small center">Dev, live answers, 26 Nov</p>
+
+<!--
+[min 21.5] 2 clicks. The fallback for the live demo. Skip it when the demo worked.
+Say:
+The demo did not work, so here are the same 3 questions, from this morning.
+1: the answer and 1 card that links to the runbook in GitLab.
+Click 1: an error code. 2 cited pages, and under them a related page found by the code.
+Click 2: a question that is not in our docs. The answer is "I couldn't find a grounded answer in the docs."
+
+How to retake the screenshots:
+1. Start the chat page against dev, as on the demo slide (with the local proxy; see seam test D6).
+2. Use a browser window 1280 x 800, in the light theme.
 3. Ask each question in a new conversation. Wait for the whole answer.
-4. Screenshot only the question and its answer card, at 2x (Chrome DevTools: select the card, then "Capture node screenshot").
-5. Save them as presentation/slidev/public/ui-answer.png (question 1), ui-related.png (question 2) and ui-refusal.png (question 3).
-6. In slides.md, replace each div class="ph" with an img of that file, and give it alt text that says the question and what the answer shows.
-7. Change the line under picture 1 to "Dev, live answer, <date>".
+4. Screenshot the window, then crop to the question and its answer card: x 300, width 680, from y 262 (sips -c <height> 680 --cropOffset 262 300 in.png --out out.png).
+5. Save them as presentation/slidev/public/ui-dev-answer.png, ui-dev-related.png and ui-dev-refusal.png.
 
 Sources:
-public/ui-answer.png: the real chat component against a stub API, made on 2026-11-19; not a live answer, and its question is not question 1. Placeholders 2 and 3: real UI screenshots are being taken (2026-11-26); swap them in when they arrive.
+Screenshots: dev, 2026-11-26, after the citation-link fix D-163 (deployed 00:38 UTC), 1280 x 800, cropped to the answer card. The UI's own light panels are the real product. "Related pages: Feature Flag Register" came from temporary exact-lookup test rows, since deleted (the table has 0 rows; the real sync fills it).
+4th screenshot, not shown: public/ui-dev-paused.png, the kill switch on: 429, titled "Service paused" (D-159).
 Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 -->
 
@@ -675,7 +677,7 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 <div class="stats compact">
   <div class="stat"><strong>946</strong><span>tests passed</span><small>25 Nov, after the P1 build</small></div>
   <div class="stat"><strong>111</strong><span>failure modes listed</span><small>each with a probe</small></div>
-  <div class="stat"><strong>10</strong><span>live checks passed</span><small>18 Nov, 0 failed, 4 not run</small></div>
+  <div class="stat"><strong>57/63</strong><span>live checks passed</span><small>26 Nov; 6 findings</small></div>
   <div class="stat"><strong>11/11</strong><span>sample pages indexed</span><small>semantic chunks, 0 failed</small></div>
 </div>
 
@@ -691,7 +693,8 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 Say:
 4 numbers, each with its date and source.
 946 tests passed on 25 November, after the P1 build. 111 failure modes are documented, each with a probe.
-Of 14 live checks, 10 passed, 0 failed, and 4 were not yet run.
+Yesterday we ran 63 live checks against dev. 57 passed.
+The 6 findings led to 1 code fix: citations now link to the page. The rest were doc corrections.
 Today all 11 sample pages are indexed with semantic chunks.
 Yesterday we uploaded a new page, found it, and deleted it again. The index followed each step.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
@@ -699,6 +702,7 @@ And 1 honest line: we have not measured answer quality yet. The golden set needs
 Today we use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
 
 Sources:
+Seam tests, live, 2026-11-26 (.claude/reports/live-seam-tests-2026-11-26.md): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
 946: pnpm run check at 3205b1b, "Tests 946 passed (946)", 25 Nov. 111: docs/system/failure-modes.md (counted 2026-11-18). 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).

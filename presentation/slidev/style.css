@@ -212,3 +212,12 @@ table.tried th { text-align: left; font-size: 18px; font-weight: 800; color: var
 table.tried td { padding: 0.32rem 0.5rem; border-bottom: 1px solid var(--deck-line); vertical-align: top; }
 table.tried td:first-child { font-weight: 700; }
 table.tried td:last-child { color: var(--deck-amber); font-weight: 700; white-space: nowrap; }
+
+/* Fallback screenshots: 1 large answer per click, with tabs */
+.shot-tabs { display: flex; gap: 0.6rem; justify-content: center; margin-top: 0.2rem; }
+.shot-tabs span { font-size: 18px; font-weight: 700; border: 1px solid var(--deck-accent); color: var(--deck-accent); border-radius: 999px; padding: 0.1rem 0.8rem; }
+.shot-tabs span.on { background: var(--deck-accent); color: var(--deck-card); }
+.shot-big { margin-top: 0.7rem; }
+.shot-big img { display: block; margin: 0 auto; border: 1px solid var(--deck-line); border-radius: 8px; }
+
+.demo p .tag { white-space: nowrap; }

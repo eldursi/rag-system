@@ -142,27 +142,23 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 
 ## The live demo and its screenshots
 
-Slide 19 is the live demo; slide 20 holds the same 3 questions as screenshots, 1 click away. Dev
-holds the 11 sample pages, indexed with semantic chunking (live, 2026-11-26). Real UI screenshots are
-being taken (2026-11-26); until they arrive, tile 1 is `public/ui-answer.png` (the real chat component
-against a stub API, 2026-11-19) and tiles 2 and 3 are labelled placeholders. To retake them:
+Slide 19 is the live demo; slide 20 holds the same 3 questions as screenshots, 1 per click (2 clicks).
+The screenshots are real dev answers of 2026-11-26, taken after the citation-link fix D-163, at
+1280 x 800 and cropped to the answer card: `public/ui-dev-answer.png`, `ui-dev-related.png`,
+`ui-dev-refusal.png`. `ui-dev-paused.png` (the kill switch, 429 "Service paused") is kept but not
+shown. The "Related pages" link in `ui-dev-related.png` came from temporary exact-lookup test rows;
+live, the table is empty until the first real sync. The PDF export shows only the last click (the
+refusal); export with `--with-clicks` to get all 3. To retake them:
 
 1. Get the API endpoint: `aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text`.
 2. Start the chat page: `cd frontend/apps/standalone && VITE_RAG_API_BASE_URL=<endpoint> pnpm run dev`.
-3. Use a browser window 1400 px wide, in the light theme.
-4. In a new conversation each, ask: "What is the incident response process and who owns it?",
-   "Who owns the communications during an incident?" and "What is the capital of France?". Wait for each whole answer.
-5. Screenshot only the question and its answer card, at 2x (Chrome DevTools: select the card, then
-   "Capture node screenshot").
-6. Save them as `public/ui-answer.png`, `public/ui-comms.png` and `public/ui-refusal.png`.
-7. In `slides.md`, slide 20: replace each `<div class="ph">` with an `<img>` of its file and alt text
-   that names the question and what the answer shows. Change the line under picture 1 to
-   "Dev, live answer, <date>".
-
-"Related pages" is not in the demo: the exact-lookup table has 0 rows in dev until the first real
-sync (live, 2026-11-26), and related links list only identifier pages the answer does not cite
-(`src/modules/router/router.ts`, `relatedLinks`).
-The numbers on slides 5 and 6 are the first values of real Titan V2 output (read 2026-11-26).
+   Dev refuses a browser on localhost (403 `request/disallowed-origin`: no `trustedOrigins`, no
+   OPTIONS route; seam test D6, 2026-11-26), so run it behind a local proxy.
+3. Use a browser window 1280 x 800, in the light theme.
+4. In a new conversation each, ask the 3 questions on slide 19. Wait for each whole answer.
+5. Screenshot the window and crop to the question and its card:
+   `sips -c <height> 680 --cropOffset 262 300 in.png --out out.png`.
+6. Save them under the same 3 names in `public/`.
 
 ## Design rules this deck follows
 
