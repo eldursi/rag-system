@@ -41,3 +41,6 @@ Spec: ../spec.md (Implementation Decisions)
 
 ## Comments
 - 2026-11-18: filed from the best-practices check.
+- 2026-11-26 (owner): item 4 "Keep NONE". The output content filters stay `NONE` (D-99); D-125 changed
+  only the input filters. Record it in the decision-log entry with the alternatives. Owner cleared items 1
+  and 2 to build now.

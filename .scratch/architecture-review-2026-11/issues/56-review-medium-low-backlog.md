@@ -43,3 +43,13 @@ Not in this ticket, because they are not Medium or Low: B1 (secret header, D-95,
 - 2026-11-25 (owner): M5 "Close as designed"; M9 "Warn only" (keep indexing, warning event and alarm). Both in D-157.
 - 2026-11-25 (owner): M9 then "Log only, no alarm". Built: the adapter reads `visibility` from the existing `GET /projects/:id` (the finding's "read but unused" was out of date: no code read it).
 - 2026-11-25 (owner): "All the gitlab repos are private obviously. Its a company gitlab account so no alerts on private if the token has access." M9 declined; the log line of `e8aa8e4` removed.
+- 2026-11-26 (owner): M4 cleared to build now.
+- 2026-11-26 (owner): M8 (a) "Corepack + checksum" (this reverses the earlier "no Corepack" choice; record
+  that in the decision log). M8 (b): a non-protected branch deploys its own preview stack copy in dev,
+  named with the branch or a hash; only the protected branch deploys production. Filed as ticket 78, built
+  later after owner review. M8 (c) "Bind template hash": store the synthesized template hash in the review
+  artifact; the deploy refuses on a mismatch.
+- 2026-11-26 (owner): L1 closed as out of date. Live read of `/rag/audit-retrieval`, last 30 days, 120
+  answers: `contextUsagePercent` 0 x60, 100 x36, 50 x17, 67 x5, 75 x2. The field is the share of retrieved
+  passages the answer cites (`src/modules/serving/handler.ts`, `contextUsagePercent`), not about 100 % by
+  construction. Keep the name; state its meaning in the contract and docs.

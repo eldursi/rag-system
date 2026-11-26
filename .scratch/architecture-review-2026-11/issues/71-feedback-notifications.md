@@ -1,6 +1,6 @@
 # 71 — Feedback that reaches the owner (email first, SMS optional)
 
-Status: needs-triage
+Status: ready-for-agent
 Blocked by: none
 Plan row: owner question 2026-11-19 ("the feedback mechanism needs to be wired into SMS or something so I get a notification, otherwise what's the point?"); handoff `20261119-0010`, section 4
 Spec: ../spec.md (Operations)
@@ -235,3 +235,5 @@ the audit record by `traceId`, and how to turn the feature off (remove the event
 - 2026-11-25 (night, D-155): ticket 74 added an optional `category` to each feedback item (1 of 4 keys:
   `not-factually-correct`, `outdated`, `missing-source`, `other`; thumbs-down only). The email design must
   show it next to the comment.
+- 2026-11-26 (owner): build email now. Thumbs-down only (design B), to the existing `OpsAlerts` topic
+  (`opsAlertEmail`), daily cap 25 (`FEEDBACK_NOTIFY_DAILY_MAX` default 25, not 10). Question 4 is closed.

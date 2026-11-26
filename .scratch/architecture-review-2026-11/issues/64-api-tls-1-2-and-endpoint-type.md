@@ -1,6 +1,6 @@
 # 64 — Require TLS 1.2 on the API, and decide edge or regional
 
-Status: needs-triage
+Status: ready-for-agent
 Blocked by: none
 Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 2; rows SEC09-BP02, EU residency, PERF04
 Spec: ../spec.md (Implementation Decisions)
@@ -31,3 +31,6 @@ eu-west-1.
 
 ## Comments
 - 2026-11-18: filed from the best-practices check. Status `needs-triage` because step 1 is unproven.
+- 2026-11-26 (owner): "TLS 1.2 + REGIONAL". Switch the endpoint type to `REGIONAL` and set the TLS 1.2
+  security policy. The invoke URL changes, so the deployer updates the Backstage URL after the deploy
+  (the `DEPLOYER.md` note in Done when is required).

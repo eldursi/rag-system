@@ -21,3 +21,5 @@ Query behaviour + live dev test.
 Adding the identifier attribute changes sidecars, so documents re-embed once. On a CLASSIC index a filter with few matches can return fewer than top-k results, which is why ticket 51 comes first. Sources: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html (no `startsWith`/`stringContains` on S3 Vectors) ; https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-metadata-filtering.html ; https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html (1 KB, 35 keys).
 
 ## Comments
+- 2026-11-26 (owner): build the code part now (identifiers as a filterable attribute). The live test over
+  10 identifier fixtures waits for real GitLab data from the deployer's sync.
