@@ -10,7 +10,7 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Function as LambdaFunction, Code, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
+import { RestApi, CfnRestApi, EndpointType, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
@@ -449,6 +449,9 @@ export class QueryApiConstruct extends Construct {
       // CloudWatch keys API metrics on ApiName. The suffix dates from the 2-engine split (D-109,
       // D-127) and stays: renaming the API changes its metrics and dashboard.
       restApiName: 'rag-query-api-s3-vectors',
+      // REGIONAL ends the caller's TLS in eu-west-1 and keeps the TLS handshake inside the EU on the
+      // default endpoint (D-169, ticket 64). The security policy is set below on the L1 resource.
+      endpointTypes: [EndpointType.REGIONAL],
       // Stage throttle: a rate and burst sized to the Lambda slots cap abusive/runaway traffic before
       // it reaches the (paid) Bedrock calls - defence in depth with the reserved concurrency + cost cap.
       deployOptions: {
@@ -465,6 +468,15 @@ export class QueryApiConstruct extends Construct {
       },
       ...(observed ? { cloudWatchRole: true } : {}),
     });
+    // `RestApiProps` has no security policy prop in this aws-cdk-lib, so the L1 escape hatch sets it.
+    // AWS refuses an update from TLS_1_0 to the legacy TLS_1_2, so the enhanced policy with the same
+    // TLS 1.2 and 1.3 ciphers is used; an enhanced policy requires an endpoint access mode (D-169).
+    const cfnApi = api.node.defaultChild as CfnRestApi;
+    cfnApi.securityPolicy = 'SecurityPolicy_TLS13_1_2_2021_06';
+    cfnApi.endpointAccessMode = 'BASIC';
+    // The deployment hash covers methods and resources, not these API properties. Salt it so the
+    // stage gets a new deployment when they change (the endpoint-type migration asks for a redeploy).
+    api.latestDeployment?.addToLogicalId({ endpointTypes: ['REGIONAL'], securityPolicy: cfnApi.securityPolicy, endpointAccessMode: cfnApi.endpointAccessMode });
     this.api = api;
     this.queryFn = queryFn;
     this.guardrails = [

@@ -447,6 +447,14 @@ flowchart TD
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
      prints the value.
 
+    **API URL after the endpoint change (ticket 64, D-169).** The REST API changes from `EDGE` to
+    `REGIONAL` and requires TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`, access mode `BASIC`).
+    The policy change takes about 15 minutes; the API answers while `apiStatus` is `UPDATING`.
+    The API id stays, so the URL is expected to stay `[VERIFY]`. On the deploy that carries this change, read the API URL again
+    from the stack output `QueryApiEndpoint...` (the command in section 5). If it differs from the URL
+    that Backstage holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin
+    config and restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
+
 10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
     there. In a standalone account, the administrator does it. **This step blocks launch.** Without

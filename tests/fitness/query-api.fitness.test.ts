@@ -138,3 +138,18 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
     expect(query.Properties.MemorySize).toBeGreaterThan(128);
   });
 });
+
+// Ticket 64 (D-169): the default execute-api endpoint is REGIONAL and accepts TLS 1.2 or newer only.
+// The legacy TLS_1_2 policy cannot replace TLS_1_0 on an existing API (AWS docs), so the API uses
+// the enhanced SecurityPolicy_TLS13_1_2_2021_06 (same TLS 1.2 and 1.3 ciphers), which requires an
+// endpoint access mode: BASIC (owner, 2026-11-26).
+describe('fitness: /query REST API transport (ticket 64, D-169)', () => {
+  it('uses a REGIONAL endpoint, the enhanced TLS 1.2 policy and BASIC access mode', () => {
+    const template = synth();
+    template.hasResourceProperties('AWS::ApiGateway::RestApi', {
+      EndpointConfiguration: { Types: ['REGIONAL'] },
+      SecurityPolicy: 'SecurityPolicy_TLS13_1_2_2021_06',
+      EndpointAccessMode: 'BASIC',
+    });
+  });
+});

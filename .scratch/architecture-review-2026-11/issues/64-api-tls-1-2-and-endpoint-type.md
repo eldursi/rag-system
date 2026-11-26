@@ -1,6 +1,6 @@
 # 64 — Require TLS 1.2 on the API, and decide edge or regional
 
-Status: ready-for-agent
+Status: ready-for-human (built, D-169; open: the dev deploy proof, deployer)
 Blocked by: none
 Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 2; rows SEC09-BP02, EU residency, PERF04
 Spec: ../spec.md (Implementation Decisions)
@@ -25,12 +25,15 @@ eu-west-1.
    `tests/fitness/query-api.fitness.test.ts`.
 
 ## Done when
-- [ ] A test asserts the API's security policy is TLS 1.2, and the endpoint type chosen.
+- [x] A test asserts the API's security policy is TLS 1.2, and the endpoint type chosen.
 - [ ] Decision-log entry with the step 1 evidence and the URL-change result from dev.
-- [ ] A runbook or `DEPLOYER.md` note if the invoke URL changes.
+- [x] A runbook or `DEPLOYER.md` note if the invoke URL changes.
 
 ## Comments
 - 2026-11-18: filed from the best-practices check. Status `needs-triage` because step 1 is unproven.
 - 2026-11-26 (owner): "TLS 1.2 + REGIONAL". Switch the endpoint type to `REGIONAL` and set the TLS 1.2
   security policy. The invoke URL changes, so the deployer updates the Backstage URL after the deploy
   (the `DEPLOYER.md` note in Done when is required).
+- 2026-11-26: AWS docs refuse an update from `TLS_1_0` to legacy `TLS_1_2`. Owner chose the enhanced
+  `SecurityPolicy_TLS13_1_2_2021_06` with endpoint access mode `BASIC`. Built (D-169). Open: the dev deploy proof
+  and the URL check (the decision-log box stays open until then).
