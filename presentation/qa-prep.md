@@ -13,8 +13,9 @@ Read the page before the talk; quote its numbers, not these.
    to 6 EU Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1. The
    query role may call models only in those 6 (D-164). The deploy check in `infra/model-residency.ts`
    allows 8 European Regions; London and Zurich are on that list, but no `eu.` profile routes there.
-   Why EU only: the owner's rule, our data stays in the EU (D-45). Prompts are not logged by Bedrock.
-   Backing: `docs/system/data-flow-inventory.md`, D-45, D-56, D-164.
+   Why EU only: the owner's rule, our data stays in the EU (D-45). Bedrock does not log prompts unless
+   we turn on invocation logging (context `invocationLogging=on`, D-153); it is off in dev.
+   Backing: `docs/system/data-flow-inventory.md`, D-45, D-56, D-153, D-164.
 
 2. **Why is there no per-user authorisation?**
    The corpus rule replaces it: only sources a source owner has attested as readable by every
@@ -27,10 +28,10 @@ Read the page before the talk; quote its numbers, not these.
    Backing: deck slide 13; ADR-0010, ADR-0019, ADR-0020, `docs/system/data-flow-inventory.md`, `docs/owner-checklist.md` row 2.1.
 
 3. **How do you stop hallucinations?**
-   Every answer passes one grounding check: a Bedrock guardrail checks the answer against the
-   retrieved passages and the question, and anything below the threshold becomes a refusal with
-   no citations. A second guardrail blocks prompt attacks on the way in and masks PII on the way
-   out. The audit record keeps the trace, so a wrong answer is traceable.
+   Every answer passes one grounding check: guardrail 2 checks the answer against the retrieved
+   passages and the question, and anything below the threshold becomes a refusal with no
+   citations. Guardrail 1 blocks prompt attacks on the way in and masks PII on the way out
+   (the numbering of deck slide 11). The audit record keeps the trace, so a wrong answer is traceable.
    Backing: `docs/system/architecture.md` (AnswerPolicy), D-49, D-99, D-108.
 
 4. **What does a question cost, and what limits the spending?**
@@ -48,7 +49,7 @@ Read the page before the talk; quote its numbers, not these.
    the other source still runs. Answers keep coming from the last index, marked `index.stale`
    after 48 hours. `index.partial` shows only when the last committed source record says partial,
    and an alarm pages the on-call. Nothing is deleted on a failure.
-   In the new sync (design 69 Shape C, deck backup slides ExportAll and IngestAll; deployed to dev on 2026-11-25, no run on real pages yet), a batch that
+   In the new sync (design 69 Shape C, deck backup slides ExportAll and IngestAll; deployed to dev on 2026-11-25, no run on real pages yet; the ExportAll failure path ran once on 2026-11-26 on the 401 token, released the lock, sent the email and left the source stale, D-163), a batch that
    times out is marked incomplete and the later batches still run (D-136). Any other failure stops only
    its own source. The next run resumes from the last checkpoint (saved every 200 documents). If IngestAll cannot tell what a
    Knowledge Base job did, it alerts and keeps the lock until it expires (D-134).
@@ -92,12 +93,12 @@ Read the page before the talk; quote its numbers, not these.
     gets HTTP 401, and no Confluence space is set; so the exact-lookup table has 0 rows and the index
     watermark is still 2026-11-18, `stale: true`; live, 2026-11-26). Dev does hold the 11 sample pages,
     indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed),
-    and an upload test indexed, found (score 0.835) and deleted a new page (live, 2026-11-26). Also not proven: the GitLab CI pipeline's first run, the secret-header mode in a deployed account,
-    and the 48-hour stale warning. Follow-up questions are built and tested but not run on a deployed
+    and an upload test indexed, found (score 0.835) and deleted a new page (live, 2026-11-26). Also not proven: the GitLab CI pipeline's first run and the secret-header mode in a deployed account.
+    The 48-hour stale warning was seen live: `index.stale:true` on the answers and the stale-index banner in the UI (2026-11-26). Follow-up questions are built and tested but not run on a deployed
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work. Bedrock's session lifetime is still not measured (D-120).
     Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
     (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
-    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
+    Backing: `docs/verification-2026-11-18.md` "Not proven and why"; `docs/live-proof-2026-11-26.md`; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
 
 11. **What comes next?**
     Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), an owner decision on the secret-header mode for production (built, D-95 and ADR-0020; per-user
@@ -132,8 +133,8 @@ Read the page before the talk; quote its numbers, not these.
     read 2026-11-25). In our system the code fixes the order of steps, retrieval always runs, and the
     model chooses nothing. The API's `lane` value was `agentic`, a leftover name from before D-53; D-155 renamed it to `answer`. It is an owner decision, not a technical limit.
     Since D-148 the reasons are: Bedrock's agentic retrieval needs a Managed Knowledge Base, and we keep
-    our own store; its guardrails cannot mask personal data; a loop costs 1.2 to 2.7 times as much per
-    question, and the cost varies; and no evidence shows a need. Cost alone is no longer the reason. Agentic RAG, where the model
+    our own store; its guardrails cannot mask personal data; a loop costs an estimate of 1.6 to 3.5
+    times as much per question, and the cost varies; and no evidence shows a need. Cost alone is no longer the reason. Agentic RAG, where the model
     plans sub-queries and searches several times, reopens only with evidence that multi-part
     questions fail, and then through a new ADR (D-142). Bedrock's own agentic retrieval does not fit
     today: it needs a Managed Knowledge Base, its guardrails can block but not mask personal data,
@@ -204,8 +205,8 @@ Read the page before the talk; quote its numbers, not these.
     Guardrails for PII masking and the grounding check, AWS Budgets and the API Gateway throttle. Our own
     code is the freshness gate, the daily cap, the exact lookup, the audit record, the exporters and the
     Backstage per-user limits. A review on 2026-11-25, at 25 daily users, checked each native option.
-    AgentCore Harness puts an agent loop in front of our 1-pass call: 1.2 to 2.7 times the cost per
-    question, and the Gateway Knowledge Base tool accepts only a Managed Knowledge Base. AgentCore Gateway
+    AgentCore Harness puts an agent loop in front of our 1-pass call: an estimate of 1.6 to 3.5 times the
+    cost per question, and the Gateway Knowledge Base tool accepts only a Managed Knowledge Base. AgentCore Gateway
     can front our REST API. Its per-user limits need a per-user token and fail open, so they cannot hold
     "1 question in flight per user". Memory and Identity solve problems we do not have. A Managed
     Knowledge Base would add hybrid search and a reranker, but it keeps its own store, and the owner

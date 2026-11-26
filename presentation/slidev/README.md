@@ -191,7 +191,7 @@ refusal); export with `--with-clicks` to get all 3. To retake them:
 From `docs/research/architecture-presentation-practices-2026-11-18.md` and the owner:
 
 - At most 25 words of body text per slide; the rest is in the notes.
-- Titles (owner, 2026-11-25): option (a) of `.claude/reports/slide-phrasing-review-2026-11-25.md`,
+- Titles (owner, 2026-11-25): option (a) of the slide phrasing review of 2026-11-25 (not in the repo),
   option (b) where a number in (a) did not hold. A mix of short labels and claims, 1 line each; no
   repeated "What X is" or "Consideration N:" frames. Style rules for new on-screen text:
   `docs/research/slide-phrasing-2026-11-25.md`. A term gets 1 on-screen line where it first appears

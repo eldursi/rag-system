@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The sync of design 69 Shape C (built in slice 69e, D-133; in dev since 2026-11-25, not run yet), redrawn in the deck style: white
+// The sync of design 69 Shape C (built in slice 69e, D-133; in dev since 2026-11-25; ExportAll took the failure path once on 2026-11-26, IngestAll not run yet), redrawn in the deck style: white
 // background, thin navy boxes, 1 AWS icon per concept, open arrowheads, green arrows for the sync
 // path, a red dashed arrow for the failure path.
 // Source: .scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md (sections 3 to 6)
@@ -35,7 +35,7 @@ function branch(y: number): Box[] {
 }
 const exportGroups: Group[] = [
   { x: 215, y: 14, w: 1612, h: 790, label: 'ExportAll: Step Functions workflow 1, timeout 24 h', icon: 'stepfunctions' },
-  { x: 240, y: 76, w: 1260, h: 336, label: 'GitLab branch: gitlab.com, 80 calls a minute', dashed: true },
+  { x: 240, y: 76, w: 1260, h: 336, label: 'GitLab branch: company GitLab, 80 calls a minute', dashed: true },
   { x: 240, y: 432, w: 1260, h: 336, label: 'Confluence branch: Confluence Cloud, 300 calls a minute', dashed: true },
 ]
 const exportBoxes: Box[] = [

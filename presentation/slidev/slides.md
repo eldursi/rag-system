@@ -4,7 +4,7 @@ title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in the EU (the stacks in eu-west-1).
   A 28-minute talk for engineers who may not know RAG yet: about 25 minutes of slides and a live demo, then questions on the summary slide.
-  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25 and has not run yet. 7 backup slides follow the summary, after a divider.
+  Updated 2026-11-26. Each fact carries its date in the notes: the live checks of 2026-11-18, the dev deploys of 2026-11-25 and the live tests of 2026-11-26. The sync (design 69 Shape C, D-133) is in dev since 2026-11-25. ExportAll ran once there on 2026-11-26 and took the failure path (GitLab token 401); IngestAll has not run yet. 7 backup slides follow the summary, after a divider.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -218,7 +218,7 @@ You can trust a linked answer only because the service is also willing to say no
 And you can ask a follow-up. "New conversation" starts again.
 
 Sources:
-Citations are per answer, not per statement (answer-policy.ts). A GitLab citation opens the file in GitLab (ingestion/gitlab_export/gitlab_client.py, the /-/blob/ URL). A refusal is HTTP 200 with refused set to true (FR-2, docs/requirements.md). The card shows only the title link and the index age (D-119).
+Citations are per answer, not per statement (answer-policy.ts). A GitLab citation opens the file in GitLab (ingestion/gitlab_export/gitlab_client.py, the /-/blob/ URL). A refusal is HTTP 200 with refused set to true (FR-2, docs/requirements.md). The card shows only its number and the title as a link (D-119); the index age is on the answer, as the stale-index banner.
 Follow-ups (D-120, ticket 70): a Bedrock session; the browser sends the session id back in x-rag-session-id. The thread lives in the browser tab, so a reload ends it.
 Deploy 11 (2026-11-19, dev, mode none) showed follow-ups and the stale-session restart work (docs/owner-checklist.md rows 8.2, 8.3). Not measured: how long Bedrock keeps a session (re:Post says 24 hours; the API reference is silent). Not run live: the secret-header session binding (row 8.5). A short follow-up may be refused more often, because the grounding check sees it as typed.
 The screenshot is the real chat component against a stub API, made on 2026-11-19. It is not a live answer.
@@ -361,13 +361,13 @@ Click 4: the user sees 1 of 2 texts, and no citations.
 If asked: the score varies from run to run for the same question. A rollback question scored 0.58, under 0.7, right after it passed (live, 2026-11-26). So we measure with the golden set before we change the threshold.
 
 Sources:
-Title and the merge of the old slides 11 and 12: .claude/reports/slides-content-review-2026-11-26.md, changes 1 and 4 (owner, 2026-11-26). 0.7 is provisional and uncalibrated: ADR-0008 ("We treat the exact threshold as provisional"; "The provisional grounding threshold (0.7) is still uncalibrated"); groundingThreshold 0.7 in deployment/production.json.
+Title and the merge of the old slides 11 and 12: owner decision, 2026-11-26 (slides content review, changes 1 and 4). 0.7 is provisional and uncalibrated: ADR-0008 ("We treat the exact threshold as provisional"; "The provisional grounding threshold (0.7) is still uncalibrated"); groundingThreshold 0.7 in deployment/production.json.
 If asked: At HIGH, normal ops words such as "kill the process" can be blocked.
 If asked: Sexual content and hate are at HIGH. Violence, insults and misconduct are at MEDIUM.
 If asked: the 3 unused policy types: denied topics (tried, removed, D-155), word filters, and Automated Reasoning checks (report only).
 AWS: Guardrails helps "detect and filter undesirable content and protect sensitive information that might be present in user inputs or model responses" (Bedrock User Guide, guardrails.html and guardrails-how.html, checked 2026-11-18). Types: content filters (harmful categories and prompt attacks), denied topics, word filters, sensitive information (PII, block or replace with a tag such as {PASSWORD}), contextual grounding, Automated Reasoning checks (report only).
 infra/constructs/query-api-construct.ts; D-49, D-99, D-108, D-118, D-125. Content filters: INPUT_CONTENT_FILTERS, SEXUAL and HATE at HIGH, VIOLENCE, INSULTS and MISCONDUCT at MEDIUM (query-api-construct.ts:68). Owner decision 2026-11-19: the deck shows the D-125 settings as the live settings.
-Guardrail 1: rag-input-output-guardrail-s3-vectors, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:109; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
+Guardrail 1: rag-input-output-guardrail-s3-vectors, inside RetrieveAndGenerate; prompt attack HIGH; masks address, password, AWS access key, AWS secret key, card number, UK national insurance number. Names unmasked since D-118 (team names are first names). A blocked question returns the guardrail's own text "This request cannot be processed." (blockedInputMessaging, infra/constructs/query-api-construct.ts:271), but the user never sees it: evidence.guardrailBlocked makes AnswerPolicy use GUARDRAIL_BLOCK_TEXT "I can't help with this request." (src/modules/answering/answer-policy.ts:13-15, 69-71; D-155); the UI title "Outside what I can answer" is in frontend/packages/rag-chat-core/src/answer-view.ts:116; trace guardrail-intervened/input (D-108). A grounding stop, or an answer with no citations, gives REFUSAL_TEXT.
 Guardrail 2: rag-grounding-guardrail-s3-vectors, 1 filter, GROUNDING 0.7, BLOCK; ApplyGuardrail once per answer with source, query and answer (D-49).
 Both READY in the live check (deploy 9 addendum, check 3).
 The flow draws search and draft as 1 box: they are 1 RetrieveAndGenerate call, and 4 boxes keep the labels at 24 pt.
@@ -429,7 +429,7 @@ Right: a shared-secret mode is built. Then only the Backstage backend can call t
 Bottom: each answer first writes 1 audit record, with the question and the IP, kept 1 month. No record, no answer.
 
 Sources:
-Slide added 2026-11-26 (owner decision B1; .claude/reports/slides-content-review-2026-11-26.md, change 1).
+Slide added 2026-11-26 (owner decision B1, slides content review, change 1).
 Corpus rule: ADR-0010 (index only what every employee may read; a written attestation by each source owner before a source is turned on; no document-level ACL). Its 2026-11-18 amendment: "employee-readable" is a rule about the corpus, not the network.
 Mode none: ADR-0019 (owner decision 2026-11-18): no IP allowlist, no authentication; Backstage is the intended route, not an enforced boundary; "anyone who learns the URL can read the corpus. In effect, the corpus is public." AGENTS.md rule 8.
 Mode secret-header: ADR-0020, D-95: the API accepts only requests with the shared header x-rag-proxy-secret. It is a shared secret, not access per user.
@@ -598,7 +598,7 @@ Click 3: a 20 USD daily budget and a cost-anomaly monitor only send email.
 Click 4, the cost tag: the budgets count only spend with our project tag. It became active in dev on 25 November.
 
 Sources:
-Title and the dev and production values: owner decision B2 (2026-11-26; .claude/reports/slides-content-review-2026-11-26.md, change 3).
+Title and the dev and production values: owner decision B2 (2026-11-26; slides content review, change 3).
 Dev: DAILY_CAP 40 (read from the query Lambda environment, 2026-11-25; owner decision to show 40); monthly budget 50 USD and daily budget 20 USD, the defaults (infra/constructs/cost-control-construct.ts:39-44). The code default cap is 10 (DEFAULT_DAILY_CAP, infra/config.ts).
 Production: deployment/production.json, dailyCap 125 and monthlyBudgetUsd 263 (D-147: about 25 daily users x 5; 125 x 30 x 0.07, rounded up). dailyBudgetUsd is not set, so it stays 20 USD. Expected spend: about 0.011 USD a question, about 31 USD a month at 125 questions on 22 working days, 43 USD at the cap every day (D-147; docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"). The budget rule (0.07 USD a question) is about 6 times the expected cost, so the kill switch is a backstop (D-147).
 Why a count cap: AWS says Budgets data is "updated up to three times a day ... typically 8-12 hours after the previous update" (ADR-0007, "Why"; budgets-managing-costs.html). The count cap is the hard limit in real time; the monthly budget is the backstop (ADR-0007).
@@ -730,7 +730,7 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 # Proven live in dev
 
 <div class="stats compact">
-  <div class="stat"><strong>1008</strong><span>tests passed</span><small>26 Nov</small></div>
+  <div class="stat"><strong>1,427</strong><span>tests passed</span><small>26 Nov</small></div>
   <div class="stat"><strong>125</strong><span>failure modes listed</span><small>26 Nov</small></div>
   <div class="stat"><strong>57/63</strong><span>live checks passed</span><small>26 Nov; 6 findings</small></div>
   <div class="stat"><strong>11/11</strong><span>sample pages indexed</span><small>semantic chunks, 0 failed</small></div>
@@ -747,7 +747,7 @@ Related pages: D-160. Refusal: FR-2, REFUSAL_TEXT.
 [min 22.5]
 Say:
 4 numbers, each with its date and source.
-1008 tests passed on 26 November. We list 125 ways the system can fail.
+1,427 tests passed on 26 November, across the TypeScript, ingestion and eval suites. We list 125 ways the system can fail.
 On 26 November we ran 63 live checks against dev. 57 passed.
 Today all 11 sample pages are indexed with semantic chunks.
 On 26 November we uploaded a new page, found it, and deleted it again. The index followed each step.
@@ -757,10 +757,10 @@ Today we use AgentCore only for that: its built-in judges grade answers offline,
 
 Sources:
 If asked: the 6 findings led to 1 code fix: citations now link to the page. The other 5 are doc fixes, known limits and 1 open check.
-Seam tests, live, 2026-11-26 (.claude/reports/live-seam-tests-2026-11-26.md): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
+Seam tests, live, 2026-11-26 (docs/live-proof-2026-11-26.md, D-163): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the sidecar file, and an oversize sidecar is skipped silently; D4 a sidecar restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
-1008: pnpm run check at 84d67e3, "Tests 1008 passed (1008)", 96 files, 26 Nov. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
+1,427: the green checkpoint at commit 2e739d6, 26 Nov: vitest (pnpm run check) 1052 tests, 1051 passed; ingestion unittest 304 passed; eval unittest 72 passed. 1051 + 304 + 72 = 1,427. If asked about the 1 vitest failure: it is the doctor test, which flags iCloud conflict copies (such as "file 2.ts") on my laptop; it is not a code fault. Before that: 1008 vitest tests at 84d67e3. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md).
 AgentCore: eval/score.py --judge agentcore calls the 4 AgentCore built-in judges per answered case; Faithfulness gates, the others are reported (D-154, D-155). It runs offline, never in the query Lambda.
 Title: was "Proven in dev, and not yet" (option b); the gaps moved to their own slide on 2026-11-26.
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
@@ -799,7 +799,7 @@ Live, 2026-11-26: the exact-lookup table has 0 rows and the index watermark is 2
 If asked: the old "Next" items. 1: run the new sync on GitLab and Confluence; the first run also gives the real timing. 3: the golden set sets the 0.7 threshold and decides the Converse path. 4 and 5: with the platform team, service accounts, so no token belongs to a person, and a company AWS account, then the first sync of real company pages.
 If asked: in the shared-secret mode the Backstage backend adds a secret, and the API refuses any other caller. Real per-user sign-in needs a new design.
 The sync on screen is design 69 Shape C.
-Sync: design 69 Shape C, slices 69a to 69e built (D-133), 69g not built. Secret header: ADR-0020. deployment/production.json has no apiProtection key, so production stays in mode none (DEFAULT_API_PROTECTION, infra/api-protection.ts) until the owner decides; DEPLOYER.md, "Questions for the owner", question 1, asks. Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
+Sync: design 69 Shape C, slices 69a to 69e built (D-133); slice 69g (Confluence as rendered HTML, D-126) built and deployed to dev on 2026-11-25, never run on real Confluence. Secret header: ADR-0020. deployment/production.json has no apiProtection key, so production stays in mode none (DEFAULT_API_PROTECTION, infra/api-protection.ts) until the owner decides; DEPLOYER.md, "Questions for the owner", question 1, asks. Evals: ADR-0008, ticket 13, eval/; follow-up refusals measured there too (D-120). Deploy guide: DEPLOYER.md.
 -->
 
 ---
@@ -829,7 +829,7 @@ The golden set decides all 3.
 Sources:
 MCP: D-162 (2026-11-26, owner): built on Amazon Bedrock AgentCore Gateway, an API Gateway stage target pointing at POST /query; we write the tool definition, AWS runs the MCP endpoint. It supersedes "Gateway or our own SDK code: undecided" in D-154. Not built, not MVP (D-154); first clients Cursor and Kiro. Because the Gateway calls /query, every agent answer keeps the grounding check, PII masking, the daily cap and the audit record. [VERIFY] the company counts a Gateway-hosted MCP as our own (D-152). Today AgentCore is used only as AgentCore Evaluations, offline on a laptop (D-154, D-155). AgentCore in eu-west-1: available (docs/research/agentcore-fit-2026-11-25.md, read 2026-11-25).
 Images: D-71 (attachment capture deleted; re-adding starts from a new ticket), ticket 62 (a new embedding model is a one-way door: it replaces the index and re-embeds every page).
-Rewrite and judge: QUERY_DECOMPOSITION, default off (src/compose.ts:189, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"). Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142 as amended by D-148 (decision-log, "Amended" bullet): the reason no longer rests on cost; it needs a Managed KB (AgenticRetrieveStream), its guardrails cannot mask, the cost per question varies (1.2 to 2.7 times), and no evidence shows a need. Backup slide "1 search, 1 answer". Closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
+Rewrite and judge: QUERY_DECOMPOSITION, default off (src/compose.ts:189, src/adapters/bedrock/s3-vectors-retrieval.ts: "helps compound questions but adds latency"). Judges: AgentCore Evaluations built-in judges, offline (D-154, D-155). Agent loop: D-142 as amended by D-148 (decision-log, "Amended" bullet): the reason no longer rests on cost; it needs a Managed KB (AgenticRetrieveStream), its guardrails cannot mask, the cost per question varies (an estimate of 1.6 to 3.5 times; docs/research/why-not-native-aws-2026-11-25.md, D-148 "Corrected figure"), and no evidence shows a need. Backup slide "1 search, 1 answer". Closed; reopens only with evidence that multi-part questions fail, and a new ADR; it would stay inside the same cap and the same grounding check.
 If asked (the old "Later" slide): more sources, each 1 adapter on the shared engine; Lucid and SharePoint not researched; Jira comes back only with a service account and per-user access (D-47: an unauthenticated read would bypass ADR-0010). Teams add their own GitLab group with 1 line in catalog-info.yaml: a proposal (design 57 v3, ticket 57, annotation rag.internal/rag-index: "true").
 -->
 
@@ -862,8 +862,8 @@ We need service accounts for GitLab and Confluence, and a company AWS account, f
 Thank you. Which of these decisions would you challenge?
 
 Sources:
-Point 1 and 2: "Proven live" on the slide "Proven in dev, and not yet" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the overview slide); about 10 USD at the dev cap of 40 a day, at most about 43 USD at the production cap of 125 (D-147; the cost slide). The ask: "Next" slide, items 4 and 5 (DEPLOYER.md).
-Decisions: docs/decision-log.md. The hardest questions and short answers: presentation/qa-prep.md. The backup slides (fine-tuning, exporters, Sonnet to Haiku, ExportAll, IngestAll) follow; show 1 only on request.
+Point 1 and 2: "Proven live" on the slide "Proven live in dev" (cited answers, refusals, daily cap, pause; verification 2.2, 2.3; deploy 8 and 9). Point 3: the stacks in eu-west-1 (docs/system/architecture.md, section 5) and the model call through an eu. inference profile that can route to other EU Regions (AGENTS.md rule 1); no server (the slide "2 paths, no servers"); about 10 USD at the dev cap of 40 a day, at most about 43 USD at the production cap of 125 (D-147; the cost slide). The ask: the slide "8 gaps, and what unblocks each", items 1, 2 and 7 (DEPLOYER.md).
+Decisions: docs/decision-log.md. The hardest questions and short answers: presentation/qa-prep.md. The backup slides (fine-tuning, exporters, Sonnet to Haiku, ExportAll, IngestAll, the feedback email, no agent loop) follow; show 1 only on request.
 -->
 
 ---
@@ -907,7 +907,7 @@ Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9)
 
 # Read-only tokens, listed sources only
 
-<span class="target">In dev, not run yet</span>
+<span class="target">In dev, only the failure path ran</span>
 
 <div class="flows">
 <MiniFlow :width="760" colour="#1D8102" :labels="['B', 'C']" :items="[
@@ -939,7 +939,7 @@ Engine: D-50. GitLab: REST API v4, read_api scope (read_repository cannot list f
 Confluence: REST API v2, read:space:confluence and read:page:confluence; the exact auth form is not yet confirmed at a live run. ingestion/confluence_export/confluence_client.py.
 Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, deployed to dev, never run on real Confluence (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
 Labels are read on every run, because a label does not change the page version (D-101). Lists as bundled JSON files, because Lambda environment variables allow 4 KB (D-121).
-Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b).
+Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b). The GitLab exporter ran once in dev, on 2026-11-26 (ExportAll execution seam-test-2026-11-26): the token got HTTP 401, so it stopped with SourceUnavailable and wrote nothing (docs/live-proof-2026-11-26.md, section 6; D-163). The Confluence exporter has never run.
 -->
 
 ---
@@ -969,7 +969,7 @@ We moved to Claude Haiku 4.5 through an eu. inference profile. The model is conf
 Sources:
 If asked: The built code now ships our own prompt file, with that placeholder. Dev ran the built-in one on 18 November; since the 2026-11-25 deploys it runs the bundled prompt file.
 Title: option (b) of the phrasing review. Option (a), "1 call to Bedrock", is not true per question: the grounding check and the judge are 2 more calls (worked example).
-GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; [VERIFY whether dev runs it]). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
+GENERATION_PATH retrieve-and-generate. Prompt file: infra/prompts/generation-prompt.txt, bundled into the query Lambda and read at cold start by loadBundledGenerationPrompt (src/adapters/bedrock/s3-vectors-retrieval.ts); dev and production use the same file; no switch (D-129, amended 2026-11-19; deployed to dev 2026-11-25, D-129 heading). Custom template failure on 2026-07-28: no $output_format_instructions$ (D-129, evidence 1). A custom template must contain $search_results$ and $output_format_instructions$ (Bedrock User Guide, kb-test-config.html, checked 2026-11-18; D-58).
 Converse path: src/adapters/bedrock/converse-generation.ts, optional rerank in eu-central-1; off (D-100, ticket 21).
 Sonnet 4.5: "This Model is marked by provider as Legacy" (the D-45 amendment, 2026-11-18; D-86 maps that error). Haiku 4.5 is Active in our account; the 5.x Claude models are not available; production still chooses its model by measurement (D-45 amendment, ticket 14). Regions: the eu. profiles route only to 6 EU Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1 and eu-central-1 (live ListInferenceProfiles, eu-west-1, 2026-11-26; EU_INFERENCE_REGIONS in infra/config.ts; D-164). The deploy check in infra/model-residency.ts allows 8 European Regions; London (eu-west-2) and Zurich (eu-central-2) are in that list, but no eu. profile routes to them. Tagged profile: D-56, D-107. No model ID in code: AGENTS.md rule 2.
 -->
@@ -980,14 +980,15 @@ clicks: 4
 
 # ExportAll copies the pages in batches
 
-<span class="target">In dev, not run yet</span>
+<span class="target">In dev, only the failure path ran</span>
 
 <SyncV5 part="export" :step="$clicks" />
 
 <!--
 [backup] 4 clicks. Show only on request.
 Say:
-This sync has been in dev since 25 November. It has not run yet.
+This sync has been in dev since 25 November. On 26 November we ran ExportAll once.
+The GitLab token got 401, so it took the failure path: lock released, email sent, alarm raised.
 ExportAll is the first of 2 workflows. It starts twice a day. GitLab and Confluence run in 2 branches.
 Click 1: each branch adds a DynamoDB lock and plans batches. The batch sizes are estimates.
 Click 2: the batches run 1 at a time. Each saves a checkpoint every 200 documents.
@@ -997,7 +998,7 @@ Click 3: a usable source starts IngestAll. ExportAll does not wait.
 Click 4: size. A first import of 960 projects takes about 6 hours. That is an assumption, not a measurement.
 
 Sources:
-.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 (.claude/reports/live-verify-and-deploy-2026-11-25.md); no run yet, the GitLab token is 401. The D-136 and D-137 code is in dev since the 12:46Z deploy of 2026-11-25 (.claude/reports/live-verify-p1-2026-11-25.md); it has not run yet.
+.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 08:16 UTC (D-133 heading). The D-136 and D-137 code is in dev since the 12:46Z deploy of 2026-11-25 (docs/decision-log.md, the live check after that deploy). 1 run: execution seam-test-2026-11-26 on 2026-11-26. AddLock acquired the lock; ExportBatch failed with SourceUnavailable (HTTP 401 on meridian/handbook); ReleaseLockOnFailure released it; NotifyFailure sent "RAG sync: export failed (gitlab)"; the run ended in ExportAllFailed without starting IngestAll; ExportAllFailedExecutionsAlarm and IngestionExportErrorsAlarm went to ALARM; source#gitlab stayed stale (docs/live-proof-2026-11-26.md, section 6; D-163). The success path and the batch timeout path have not run.
 D-136: a timed-out batch (Sandbox.Timedout, Lambda.Unknown, States.Timeout) returns complete false; summarise gives incomplete; IngestAll indexes the source without a watermark (D-27). Every other batch error, for example LockLost, still stops the source.
 ExportAll timeout 24 h. Lock 24 h 30 min (SOURCE_LOCK): a source that times out is skipped by the next scheduled run. Checkpoint every 200 documents. No clock checks (D5): every limit is a timeout or a count.
 Pacer: GitLab 80 calls a minute, Confluence 300. First import: 960 projects = 48 batches, 1 run, about 6 h; 127 Confluence spaces about 3 h. The weights (30 and 3 calls per project) are ASSUMED; the owner has no corpus numbers. The 24 h bound holds about 1,820 GitLab projects (design 69 section 7.3; failure-modes D3.10, D1.2).
@@ -1086,8 +1087,8 @@ Cost alone is no longer the reason. At our size the difference is a few USD a mo
 If the evidence comes, a new ADR picks the loop. It must keep the 1 grounding check, the cap and the masking.
 
 Sources:
-D-142 as amended by D-148 (owner, 2026-11-25; docs/decision-log.md, D-142 "Amended" bullet): "Reason 1 no longer rests on cost"; the rule stands because AgenticRetrieveStream needs a Managed Knowledge Base and we keep our own vector store (ADR-0017 amendment of 2026-11-25); its guardrails reject ANONYMIZE, so PII masking would move after the call; a loop makes the cost per question variable (1.2 to 2.7 times today); and no evidence shows a need.
-1.6 to 3.5 times: docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users", the same-day correction: with the 3,000-token tool set AWS documents, the Harness costs 51.19 to 108.66 USD a month against 31.44 today. The first run (1,000 tokens) gave 1.2 to 2.7 times; D-142 and D-148 still quote that. Both are script output from the AWS Price List API, eu-west-1, with assumed token counts ("Assumptions, not measured").
-Reopen (D-142, ADR-0017 risk 3): multi-part, comparison or multi-hop questions fail in the cutover check or the golden set (ticket 13); then a new ADR picks a custom loop with Strands or a Managed KB for an agentic lane only. Either must keep AnswerPolicy.finalise as the only grounding gate, count each model call against the cap, keep PII masking and prove EU residency. AGENTS.md rule 5.
+D-142 as amended by D-148 (owner, 2026-11-25; docs/decision-log.md, D-142 "Amended" bullet): "Reason 1 no longer rests on cost"; the rule stands because AgenticRetrieveStream needs a Managed Knowledge Base and we keep our own vector store (ADR-0017 amendment of 2026-11-25); its guardrails reject ANONYMIZE, so PII masking would move after the call; a loop makes the cost per question variable (an estimate of 1.6 to 3.5 times; the first run's 1.2 to 2.7 in the D-142 text is corrected by D-148, "Corrected figure"); and no evidence shows a need.
+1.6 to 3.5 times: docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users", the same-day correction: with the 3,000-token tool set AWS documents, the Harness costs 51.19 to 108.66 USD a month against 31.44 today. The first run (1,000 tokens) gave 1.2 to 2.7 times; D-148 "Corrected figure" (2026-11-26) records the correction. Both are script output from the AWS Price List API, eu-west-1, with assumed token counts ("Assumptions, not measured").
+Reopen (D-142, ADR-0017 risk 3): multi-part, comparison or multi-hop questions fail in the cutover check or the golden set (ticket 13); then a new ADR picks a custom loop, for example with Strands. A Managed KB for an agentic lane is no longer an option: D-149 closed the Managed KB. Either must keep AnswerPolicy.finalise as the only grounding gate, count each model call against the cap, keep PII masking and prove EU residency. AGENTS.md rule 5.
 If asked: it is not a technical limit. It is an owner decision on control and evidence (AGENTS.md rule 5; qa-prep Q14).
 -->
