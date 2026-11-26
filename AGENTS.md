@@ -45,7 +45,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163;
   the query role in 6 EU Regions without Scan = D-164; the truncated GitLab compare walks the tree = D-165; identifiers as a `STRING_LIST` sidecar attribute = D-166;
   a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 = D-169;
-  `contextUsagePercent` kept = D-170.
+  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
