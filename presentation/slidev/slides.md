@@ -790,7 +790,7 @@ Here is what is missing, with what unblocks each item.
 So the lookup table for ticket codes is empty, and the index age still says 18 November.
 4: on 26 November anyone with the URL can ask (API mode none, ADR-0019), as slide 13 showed. A shared-secret mode is built. The owner decides whether production turns it on.
 5: no Backstage host runs our plugins yet.
-6: the golden set, test questions with approved answers. The tool exists. The approved answers do not.
+6: the golden set, test questions with approved answers. The tool exists, and a script now drafts candidate questions. The approved answers do not exist yet.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
 8: the index is text only.
 

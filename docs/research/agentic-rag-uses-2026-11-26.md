@@ -5,6 +5,12 @@ there any benefit in doing it?" This page is a dated record. It changes no code,
 No AWS resource was changed. The only AWS calls were 3 read-only CloudWatch Logs Insights queries on the dev
 audit log group `/rag/audit-retrieval` (last 30 days, read 2026-11-26).
 
+**Follow-up (2026-11-26, later the same day).** B1 and B2 are built: ticket 79 as `eval/draft_golden_set.py`
+([D-172](../decision-log.md#d-172)), ticket 80 as a saved Logs Insights query ([D-171](../decision-log.md#d-171)).
+The reason `rag-no-references` on this page is the old name of `no-evidence` (D-108); the query filters
+`no-evidence` and `answerability` only. The D-142 notes on query decomposition and on libraries were corrected
+the same day.
+
 **Terms.** RAG (retrieval-augmented generation) means: search the documents, then let a model answer from what
 it found. *Agentic RAG* means a model decides some of the steps: it plans sub-questions, searches more than once,
 judges the evidence, or calls tools. This page reads "agentic" broadly. It covers the answer path and also the

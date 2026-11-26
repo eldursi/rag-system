@@ -34,6 +34,8 @@ have that*", so the refusal score is a lower bound.
   without `--judge`). Exit 0 at bar, 1 below bar, 2 inconclusive.
 - `builtin_judges.py` / `aws_judges.py` - the opt-in judge: AgentCore `Evaluate` with the 4 built-in judges, on 3
   spans built from the question, the cited passages and the answer.
+- `draft_golden_set.py` - drafts golden-set candidates with a model, for the owner to approve (D-172). It writes a
+  separate file marked `draft, not approved` and never writes `golden_set.json`. Usage: `eval/AGENTS.md`.
 - `fixtures/` - a small golden set, bars and two observations documents (at bar, below bar) for the
   scorer's tests and the CI `eval-gate` job. Not owner inputs.
 - `tests/` - scorer and judge unit tests (stdlib unittest, fake client, zero AWS).
