@@ -1033,7 +1033,7 @@ Why the counter is in CostTable: the FeedbackTable key is the traceId, which any
 <div class="road">
   <div class="ritem"><span class="n">1</span><span>Bedrock's agentic retrieval needs a Managed KB; we keep our own store</span><span class="tag">ADR-0017</span></div>
   <div class="ritem"><span class="n">2</span><span>Its guardrails can block, but cannot mask personal data</span><span class="tag">masking</span></div>
-  <div class="ritem"><span class="n">3</span><span>A loop costs 1.2 to 2.7 times as much, and the cost varies</span><span class="tag">cost</span></div>
+  <div class="ritem"><span class="n">3</span><span>Estimate: a loop costs 1.6 to 3.5 times as much, and the cost varies</span><span class="tag">cost</span></div>
   <div class="ritem"><span class="n">4</span><span>No evidence yet that multi-part questions fail</span><span class="tag">golden set</span></div>
 </div>
 
@@ -1045,14 +1045,14 @@ Say:
 Every question gets 1 search and 1 answer. The model chooses no tools. 4 reasons.
 1: Bedrock's own agentic retrieval needs a Managed Knowledge Base. We keep our own vector store.
 2: its guardrails can block, but they cannot mask personal data. Our answer guardrail masks 6 types.
-3: a loop costs 1.2 to 2.7 times as much per question today, and the cost changes from question to question.
+3: we estimate that a loop costs 1.6 to 3.5 times as much per question. This is a price model, not a measurement. The cost also changes from question to question.
 4: we have no evidence that we need one. The golden set can show it: multi-part questions that fail.
 Cost alone is no longer the reason. At our size the difference is a few USD a month.
 If the evidence comes, a new ADR picks the loop. It must keep the 1 grounding check, the cap and the masking.
 
 Sources:
 D-142 as amended by D-148 (owner, 2026-11-25; docs/decision-log.md, D-142 "Amended" bullet): "Reason 1 no longer rests on cost"; the rule stands because AgenticRetrieveStream needs a Managed Knowledge Base and we keep our own vector store (ADR-0017 amendment of 2026-11-25); its guardrails reject ANONYMIZE, so PII masking would move after the call; a loop makes the cost per question variable (1.2 to 2.7 times today); and no evidence shows a need.
-1.2 to 2.7 times: docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users": today 0.0114 USD a question, AgentCore Harness with 2 model calls 0.0142, with 4 model calls 0.0307 (script output, AWS Price List API, eu-west-1).
+1.6 to 3.5 times: docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users", the same-day correction: with the 3,000-token tool set AWS documents, the Harness costs 51.19 to 108.66 USD a month against 31.44 today. The first run (1,000 tokens) gave 1.2 to 2.7 times; D-142 and D-148 still quote that. Both are script output from the AWS Price List API, eu-west-1, with assumed token counts ("Assumptions, not measured").
 Reopen (D-142, ADR-0017 risk 3): multi-part, comparison or multi-hop questions fail in the cutover check or the golden set (ticket 13); then a new ADR picks a custom loop with Strands or a Managed KB for an agentic lane only. Either must keep AnswerPolicy.finalise as the only grounding gate, count each model call against the cap, keep PII masking and prove EU residency. AGENTS.md rule 5.
 If asked: it is not a technical limit. It is an owner decision on control and evidence (AGENTS.md rule 5; qa-prep Q14).
 -->
