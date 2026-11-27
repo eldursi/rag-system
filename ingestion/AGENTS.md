@@ -47,6 +47,9 @@ Rules: see the root AGENTS.md.
   `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44).
   `tests/test_withdrawn_content.py` (D-101), `tests/test_allowlist.py` (D-121),
   `tests/test_sidecar_identifiers.py` (ticket 39: the `identifiers` list attribute and its budget).
+  `tests/test_sidecar_metadata_contract.py` (both exporters write the keys in `../contracts/sidecar-metadata.contract.json`),
+  `tests/test_seed_sidecars.py` (the committed `sample-corpus/` sidecars equal the exporter output; regenerate with
+  `python3 scripts/gen_seed_sidecars.py`, check with `--check`).
   Design 69 (D-131): `tests/test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 

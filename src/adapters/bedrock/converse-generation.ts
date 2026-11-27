@@ -13,7 +13,8 @@
 // stored turns continues; any other id starts a new session (`restarted`). With history, 1 extra
 // Converse call rewrites the question into a standalone one for retrieval; the guardrail and the
 // answer prompt get the original question, after the earlier answered turns as messages. Every turn
-// is saved, a refused or blocked one with an empty answer that is never sent to the model again. A session fault (read, rewrite, save) fails soft: never an error. All
+// is saved; an empty draft (a guardrail block, no evidence) with an empty answer that is never sent to the model
+// again. A draft that the answer gate refuses later keeps its text (D-180, accepted). A session fault (read, rewrite, save) fails soft: never an error. All
 // calls run inside the one cost-guard unit the Router took for this question.
 //
 // AGENTS.md rules: 2 (model ARNs are configuration), 3 (AWS types confined here), 4 (every failure

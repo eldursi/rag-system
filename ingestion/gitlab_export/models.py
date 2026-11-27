@@ -8,8 +8,8 @@ from dataclasses import dataclass
 
 from common.engine import Identifier
 
-# Exact-lookup identifier kinds - MUST stay in sync with IdentifierKind in
-# src/core/entities/entities.ts ('jira-key' | 'feature-flag' | 'route' | 'service-repo').
+# Exact-lookup identifier kinds: `identifierKinds` in contracts/sidecar-metadata.contract.json
+# (pinned by tests/test_sidecar_metadata_contract.py and the TS IDENTIFIER_KINDS test).
 # Ingestion only emits identifiers a doc author *declares* in front matter; it never infers
 # identifiers from prose.
 IDENTIFIER_KINDS = frozenset({"jira-key", "feature-flag", "route", "service-repo"})
