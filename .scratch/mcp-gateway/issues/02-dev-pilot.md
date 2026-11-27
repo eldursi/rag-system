@@ -1,6 +1,6 @@
 # 02 — Dev pilot: deploy, 3 calls, owner connects Cursor and Kiro
 
-Status: ready-for-agent (owner approved the dev deploy on 2026-11-27)
+Status: ready-for-human (agent part done 2026-11-27; the owner connects Cursor and Kiro with the URL below, then deletes this ticket)
 Blocked by: 01
 Spec: ../spec.md
 
@@ -23,10 +23,39 @@ Spec: ../spec.md
 6. Record the outputs (trimmed) under `## Comments` and 1 decision-log line under the ticket 01 entry.
 
 ## Done when
-- [ ] `tools/list` shows `ask_the_docs` with a `text` input.
-- [ ] The 3 calls behave as listed; any difference is explained.
-- [ ] Audit records and cap count show the calls.
-- [ ] The gateway URL and the Cursor and Kiro JSON snippets are in `## Comments` for the owner.
-- [ ] `mkdocs build --strict` exits 0.
+- [x] `tools/list` shows `ask_the_docs` with a `text` input.
+- [x] The 3 calls behave as listed; any difference is explained.
+- [x] Audit records and cap count show the calls.
+- [x] The gateway URL and the Cursor and Kiro JSON snippets are in `## Comments` for the owner.
+- [x] `mkdocs build --strict` exits 0.
 
 ## Comments
+- 2026-11-27, run by the main session (owner away; owner approved the dev deploy and the 3-call pilot).
+  - **Deploy.** 2 failed attempts first, both rolled back cleanly (`UPDATE_ROLLBACK_COMPLETE`, API kept serving):
+    AgentCore refused the export because `POST /query`, then `POST /feedback`, had no `responses`. Fixed in
+    `c7c9cc7` and `7c91232` (a 200 method response on each, documentation only). Deployed with
+    `--context mcpGateway=true --context anomalyMonitorArn=<Default-Services-Monitor> --context gitlabProjects=meridian/handbook`.
+    The last 2 values keep dev as it was: without them the preview destroyed the sync machines and added a second
+    anomaly monitor (D-206).
+  - **Gateway URL:** `https://rag-ask-the-docs-test-suzrfvdfj9.gateway.bedrock-agentcore.eu-west-1.amazonaws.com/mcp`
+  - **Export now:** the gateway built the tool input from the request model (see `tools/list`).
+  - **initialize:** server agreed `protocolVersion` `2025-03-26` (it rejects `2025-06-18` on later calls with
+    "Unsupported protocol version"). No `Mcp-Session-Id` header was returned.
+  - **tools/list:** 2 tools: `x_amz_bedrock_agentcore_search` (the gateway's own tool-search tool) and
+    `RagRetrievalStackMcpGatewayQueryTargetB2280AAD___ask_the_docs`, input `{ text (required), idempotencyKey, basePath }`.
+  - **Call 1** (f1, "how long are application logs retained?"): answered, "90 days hot, then 1 year cold, then deleted",
+    1 citation (Data Classification Policy), latency 2.8 s.
+  - **Call 2** (r2, "what was Meridian's Q3 revenue in dollars?"): `refused: true`, "I couldn't find a grounded answer in the docs."
+  - **Call 3** (empty `text`): the Lambda rejected it (400 `missing text`, 14 ms). Difference: the gateway returned
+    `isError: true` with "An internal error occurred. Please retry later." instead of the API's message.
+  - **Audit** (`/rag/audit-retrieval`): 3 records, answered 200, refused 200, rejected 400 `missing text`. The 2
+    questions carry the API Gateway request id as `idempotencyKey` (D-207 fallback works). Cap counter
+    `count#2026-11-27` = 8 of 40 after the pilot; the rejected call is not charged (same as REST).
+  - **Follow-ups (not done, owner decides):** (1) a short `gatewayTargetName` (for example `docs`) so the tool name
+    is `docs___ask_the_docs`, not 62 characters (Gemini CLI cuts names at 63); it replaces the target. (2) Newer MCP
+    versions via the gateway protocol config if Cursor or Kiro refuse `2025-03-26`. (3) Turn off the gateway's
+    search tool if it confuses agents.
+  - **For the owner, Cursor** (`.cursor/mcp.json`):
+    `{ "mcpServers": { "rag-docs": { "url": "https://rag-ask-the-docs-test-suzrfvdfj9.gateway.bedrock-agentcore.eu-west-1.amazonaws.com/mcp" } } }`
+  - **For the owner, Kiro** (`.kiro/settings/mcp.json`): the same JSON shape, `mcpServers` → `rag-docs` → `url`.
+  - **Remove the gateway:** `./scripts/deploy-dev.sh --deploy` with the same 2 dev values and without `mcpGateway=true`.
