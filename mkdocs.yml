@@ -81,6 +81,7 @@ nav:
   - Deploy:
       - Deployer guide, company account: deployer-guide.md
       - Dev account from a laptop: deploy-dev-from-a-laptop.md
+      - Release checks after a deploy: release-checks.md
       - Sources and tokens: 13_connecting_data_sources.md
       - Launch gate and rollback: manual-cdk-deployment.md
       - GitLab CI pipeline: ci-pipeline.md
@@ -111,11 +112,10 @@ nav:
       - Architecture review 2026-11, open rows: plans/architecture-review-2026-11-plan.md
       - RAG quality roadmap: 14_rag_quality_roadmap.md
   - Dated records:
-      - Release checks 2026-11-26: test-scenarios-2026-11-26.md
       - Live seam tests 2026-11-26: archive/live-proof-2026-11-26.md
       - Live proof 2026-11-18: archive/live-proof-2026-11-18.md
       - AWS best practices check 2026-11-18: archive/aws-best-practices-2026-11-18.md
-      - Sync diagram files for slides: diagrams/README.md
+      - Sync diagram for slides: diagrams/README.md
       - Research for open decisions:
           - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
           - Why not native AWS?: research/why-not-native-aws-2026-11-25.md

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The 2 sync machines: `part="export"` draws ExportAll, `part="ingest"` draws IngestAll
 // and the data it reads.
+// Source: docs/diagrams/sync-machines.svg; the code in infra/constructs/ is the source of truth.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ part: 'export' | 'ingest', step?: number }>(), { step: 0 })

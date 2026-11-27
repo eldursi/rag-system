@@ -15,7 +15,7 @@ Spec: ../spec.md (Sync)
 2. **IngestAll** (`infra/constructs/ingest-all-construct.ts`) runs 1 Knowledge Base ingestion job at a
    time over the usable sources, then commits the source record and publishes the watermark per source.
 
-Numbers: `infra/constructs/sync-timing.ts`. Diagram: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`.
+Numbers: `infra/constructs/sync-timing.ts`. Diagram: `docs/diagrams/sync-machines.svg`.
 AWS quota: 1 concurrent ingestion job per knowledge base and per data source
 (`docs/research/kb-ingestion-orchestration-2026-11-18.md`).
 

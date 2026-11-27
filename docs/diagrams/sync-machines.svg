@@ -2,8 +2,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1270" width="1920" height="1270" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif">
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B4754"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D13212"/></marker><marker id="ahd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker></defs>
 <rect width="1920" height="1270" fill="#FFFFFF"/>
-<text x="30" y="42" font-size="28" font-weight="bold" fill="#232F3E" text-anchor="start" >The built sync: ExportAll copies the documents in batches, IngestAll indexes them</text>
-<text x="30" y="70" font-size="17" font-weight="normal" fill="#545B64" text-anchor="start" >Built in slice 69e (D-133 to D-136), in dev since 2026-11-25, not run yet  |  2 Step Functions workflows  |  each workflow adds and removes its own DynamoDB lock  |  batches sized by API calls, no cap, no poll limit</text>
+<text x="30" y="42" font-size="28" font-weight="bold" fill="#232F3E" text-anchor="start" >The sync: ExportAll copies the documents in batches, IngestAll indexes them</text>
+<text x="30" y="70" font-size="17" font-weight="normal" fill="#545B64" text-anchor="start" >2 Step Functions workflows  |  each workflow adds and removes its own DynamoDB lock per source  |  batches sized by API calls, no cap, no poll limit</text>
 <rect x="20" y="90" width="1540" height="525" rx="10" fill="#EEF5FC" stroke="#8FB3D9" stroke-width="1.5"/>
 
 <svg x="34" y="98" width="28" height="28"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -16,7 +16,7 @@
     </g>
 </svg>
 
-<text x="74" y="119" font-size="19" font-weight="700" fill="#232F3E" text-anchor="start" >ExportAll (Step Functions workflow 1): 1 branch per source, both at the same time  |  timeout 24 h (backstop only)</text>
+<text x="74" y="119" font-size="19" font-weight="700" fill="#232F3E" text-anchor="start" >ExportAll (Step Functions workflow 1): 1 branch per source, both at the same time  |  the run fails if a source failed  |  timeout 24 h (backstop only)</text>
 
 <svg x="44" y="325" width="70" height="70"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
     
@@ -51,8 +51,8 @@
 </svg>
 
 <text x="285.0" y="225.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Add DynamoDB lock</text>
-<text x="285.0" y="245.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >expires after</text>
-<text x="285.0" y="265.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >24 h 30 min</text>
+<text x="285.0" y="245.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >a held lock skips</text>
+<text x="285.0" y="265.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >the source</text>
 <rect x="410" y="173" width="190" height="100" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
 
 <svg x="491.0" y="179" width="28" height="28"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -66,8 +66,8 @@
 </svg>
 
 <text x="505.0" y="225.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Plan batches</text>
-<text x="505.0" y="245.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >same acquire call,</text>
-<text x="505.0" y="265.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(plan true), no cap</text>
+<text x="505.0" y="245.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >in the same call,</text>
+<text x="505.0" y="265.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no cap</text>
 <rect x="625" y="173" width="385" height="100" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2" stroke-dasharray="8 5"/>
 
 <svg x="635" y="180" width="26" height="26"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -132,7 +132,7 @@
     </g>
 </svg>
 
-<text x="245" y="313" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out (D-136): it counts as incomplete, and the later batches still run</text>
+<text x="245" y="313" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out: it counts as incomplete, and the later batches still run</text>
 <text x="245" y="334" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Any other error stops this source: remove the lock, email via SNS OpsAlerts. The next run resumes.</text>
 <path d="M817,273 L817,288" fill="none" stroke="#D13212" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
 <path d="M1365,223 L1397,223" fill="none" stroke="#3B4754" stroke-width="2.2"/>
@@ -153,8 +153,8 @@
 </svg>
 
 <text x="285.0" y="470.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Add DynamoDB lock</text>
-<text x="285.0" y="490.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >expires after</text>
-<text x="285.0" y="510.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >24 h 30 min</text>
+<text x="285.0" y="490.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >a held lock skips</text>
+<text x="285.0" y="510.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >the source</text>
 <rect x="410" y="418" width="190" height="100" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
 
 <svg x="491.0" y="424" width="28" height="28"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -168,8 +168,8 @@
 </svg>
 
 <text x="505.0" y="470.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Plan batches</text>
-<text x="505.0" y="490.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >same acquire call,</text>
-<text x="505.0" y="510.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(plan true), no cap</text>
+<text x="505.0" y="490.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >in the same call,</text>
+<text x="505.0" y="510.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no cap</text>
 <rect x="625" y="418" width="385" height="100" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2" stroke-dasharray="8 5"/>
 
 <svg x="635" y="425" width="26" height="26"  viewBox="0 0 64 64" version="1.1" xmlns="http://www.w3.org/2000/svg">
@@ -234,7 +234,7 @@
     </g>
 </svg>
 
-<text x="245" y="558" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out (D-136): it counts as incomplete, and the later batches still run</text>
+<text x="245" y="558" font-size="17" font-weight="700" fill="#16191F" text-anchor="start" >A batch times out: it counts as incomplete, and the later batches still run</text>
 <text x="245" y="579" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Any other error stops this source: remove the lock, email via SNS OpsAlerts. The next run resumes.</text>
 <path d="M817,518 L817,533" fill="none" stroke="#D13212" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
 <path d="M1365,468 L1397,468" fill="none" stroke="#3B4754" stroke-width="2.2"/>
@@ -243,9 +243,9 @@
 <polygon points="1420.0,361 1485,311.0 1550.0,361 1485,411.0" fill="#FDF3E1" stroke="#B7791F" stroke-width="2.2"/>
 <text x="1485" y="356" font-size="16" font-weight="700" fill="#16191F" text-anchor="middle" >Any source</text>
 <text x="1485" y="376" font-size="16" font-weight="700" fill="#16191F" text-anchor="middle" >usable?</text>
-<rect x="1410" y="150" width="140" height="64" rx="8" fill="#FDECEA" stroke="#D13212" stroke-width="2.2"/>
-<text x="1480.0" y="177.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no: go to</text>
-<text x="1480.0" y="197.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >AnyExportFailed?</text>
+<rect x="1410" y="150" width="140" height="64" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
+<text x="1480.0" y="177.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >no: do not</text>
+<text x="1480.0" y="197.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >start IngestAll</text>
 <path d="M1485,311 L1485,216" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
 <text x="1493" y="270" font-size="15" font-weight="normal" fill="#414D5C" text-anchor="start" >no</text>
 <rect x="1410" y="480" width="140" height="70" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
@@ -302,7 +302,7 @@
 <text x="435.0" y="774.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Start ingestion job</text>
 <text x="435.0" y="794.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >a busy KB: retry, then</text>
 <text x="435.0" y="814.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >skip the source</text>
-<rect x="600" y="720" width="250" height="105" rx="8" fill="#F2F3F3" stroke="#879196" stroke-width="2.2"/>
+<rect x="600" y="720" width="250" height="105" rx="8" fill="#F4F0FB" stroke="#8C4FFF" stroke-width="2.2"/>
 <text x="725.0" y="757.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Poll the job</text>
 <text x="725.0" y="777.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >every 60 s,</text>
 <text x="725.0" y="797.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >until it ends</text>
@@ -315,19 +315,20 @@
 <path d="M200,870 L1280,870" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M200,870 L200,903" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
 <rect x="40" y="905" width="320" height="145" rx="8" fill="#EEF7EC" stroke="#1D8102" stroke-width="2.2"/>
-<text x="200.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">job complete, export ok</text>
-<text x="200.0" y="972.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Record the watermark</text>
-<text x="200.0" y="992.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >in DynamoDB; remove</text>
-<text x="200.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >the DynamoDB lock</text>
+<text x="200.0" y="942.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">job ok, export complete</text>
+<text x="200.0" y="964.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Record the watermark</text>
+<text x="200.0" y="986.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >and remove the lock in</text>
+<text x="200.0" y="1008.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >1 DynamoDB write; send</text>
+<text x="200.0" y="1030.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >the heartbeat metric</text>
 <path d="M560,870 L560,903" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
 <rect x="400" y="905" width="320" height="145" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
-<text x="560.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">export incomplete</text>
+<text x="560.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">job ok, export incomplete</text>
 <text x="560.0" y="972.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Keep the old watermark</text>
 <text x="560.0" y="992.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >remove the</text>
 <text x="560.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >DynamoDB lock</text>
 <path d="M920,870 L920,903" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
 <rect x="760" y="905" width="320" height="145" rx="8" fill="#FDECEA" stroke="#D13212" stroke-width="2.2"/>
-<text x="920.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">failed, stopped or failed documents</text>
+<text x="920.0" y="952.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" font-style="italic">job failed, stopped, or documents failed</text>
 <text x="920.0" y="972.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Publish to SNS OpsAlerts</text>
 <text x="920.0" y="992.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(email); remove the</text>
 <text x="920.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >DynamoDB lock</text>
@@ -337,14 +338,14 @@
 <text x="1280.0" y="972.5" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Publish to SNS OpsAlerts</text>
 <text x="1280.0" y="992.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >(email); keep the lock</text>
 <text x="1280.0" y="1012.5" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >until it expires</text>
-<text x="1010" y="852" font-size="14" font-weight="normal" fill="#414D5C" text-anchor="start" >unknown = the start call, or the poll after 4 retries, timed out or hit a server error</text>
+<text x="1010" y="852" font-size="14" font-weight="normal" fill="#414D5C" text-anchor="start" >unknown = any other error on the start call or the poll (the poll retries 4 times first)</text>
 <path d="M200,1050 L200,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M560,1050 L560,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M920,1050 L920,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M1280,1050 L1280,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M200,1070 L1280,1070" fill="none" stroke="#3B4754" stroke-width="2.2"/>
 <path d="M740,1070 L740,1084" fill="none" stroke="#3B4754" stroke-width="2.2" marker-end="url(#ah)"/>
-<rect x="500" y="1086" width="480" height="52" rx="8" fill="#F2F3F3" stroke="#879196" stroke-width="2.2"/>
+<rect x="500" y="1086" width="480" height="52" rx="8" fill="#FFFFFF" stroke="#879196" stroke-width="2.2"/>
 <text x="740.0" y="1107.0" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Next source, even after a failure</text>
 <text x="740.0" y="1127.0" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="middle" >at the end: the run fails if any source failed</text>
 <rect x="1580" y="90" width="320" height="1080" rx="10" fill="#FFFFFF" stroke="#879196" stroke-width="1.8" stroke-dasharray="9 6"/>
@@ -377,7 +378,7 @@
     </g>
 </svg>
 
-<text x="1740" y="470" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Freshness table (DynamoDB)</text>
+<text x="1740" y="470" font-size="17" font-weight="700" fill="#16191F" text-anchor="middle" >Control table (DynamoDB)</text>
 <text x="1740" y="491" font-size="15" font-weight="normal" fill="#414D5C" text-anchor="middle" >1 lock per source (24 h 30 min),</text>
 <text x="1740" y="512" font-size="15" font-weight="normal" fill="#414D5C" text-anchor="middle" >1 watermark per source;</text>
 <text x="1740" y="533" font-size="15" font-weight="normal" fill="#414D5C" text-anchor="middle" >both workflows use it</text>
@@ -414,7 +415,7 @@
 <text x="149" y="1206" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Task</text>
 <polygon points="211.4,1200 228.4,1188 245.4,1200 228.4,1212" fill="#FDF3E1" stroke="#B7791F" stroke-width="2"/>
 <text x="255.4" y="1206" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Choice</text>
-<rect x="341.4" y="1188" width="34" height="24" rx="6" fill="#F2F3F3" stroke="#879196" stroke-width="2"/>
+<rect x="341.4" y="1188" width="34" height="24" rx="6" fill="#F4F0FB" stroke="#8C4FFF" stroke-width="2"/>
 <text x="385.4" y="1206" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Wait or loop</text>
 <rect x="516.5999999999999" y="1188" width="34" height="24" rx="6" fill="#FDECEA" stroke="#D13212" stroke-width="2"/>
 <text x="560.5999999999999" y="1206" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >Failure path</text>
@@ -429,5 +430,5 @@
 <path d="M1261.8000000000002,1200 L1305.8000000000002,1200" fill="none" stroke="#6B7785" stroke-width="2.2" stroke-dasharray="2 5" marker-end="url(#ahd)"/>
 <text x="1315.8000000000002" y="1206" font-size="16" font-weight="normal" fill="#414D5C" text-anchor="start" >starts, does not wait</text>
 <text x="30" y="1235" font-size="15" font-weight="normal" fill="#545B64" text-anchor="start" >Batch size: the plan budget is 450 s (half of the 900 s exporter Lambda timeout). That is 600 calls a batch on GitLab and 2250 on Confluence. A new scope costs 30 calls (GitLab) or 450 (Confluence), a known scope 3 or 6.</text>
-<text x="30" y="1257" font-size="15" font-weight="normal" fill="#545B64" text-anchor="start" >Each exporter Lambda runs 1 call at a time. The lock expiry is the longer workflow timeout (24 h) plus 30 min. Icons: AWS Architecture Icons, package 07312026.</text>
+<text x="30" y="1257" font-size="15" font-weight="normal" fill="#545B64" text-anchor="start" >Each exporter Lambda runs 1 call at a time. The lock expiry is the longer workflow timeout (24 h) plus 30 min. Icons: AWS Architecture Icons.</text>
 </svg>

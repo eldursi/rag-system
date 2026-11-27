@@ -9,7 +9,7 @@ This review checks 2 things against AWS serverless guidance:
 
 1. The target sync design: design 69 v5.2
    (`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`, commit `e1f1ed9`) and its
-   diagram `docs/diagrams/sync-design-69-v5-2026-11-19.png`.
+   diagram (now `docs/diagrams/sync-machines.svg`).
 2. The built serverless parts at HEAD `e1f1ed9`: `infra/constructs/*`, `infra/ingestion-stack.ts`,
    the query Lambda in `src/adapters/serving/`, and the exporters in `ingestion/common/`.
 
