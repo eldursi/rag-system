@@ -1,12 +1,10 @@
-"""The allowlist loader (D-121). The GitLab project list and the Confluence space list are JSON files
+"""The allowlist loader. The GitLab project list and the Confluence space list are JSON files
 bundled in the deployment package (``allowed-projects.json``, ``allowed-spaces.json``), written at
 synth time from CDK context. They are not Lambda env vars: env vars are capped at 4 KB in total,
 and 960 project paths join to about 47 KB.
 
 This is the trust boundary for ADR-0010 (index only approved sources). A missing, empty or malformed
 file raises at cold start. There is no fallback that means "everything".
-
-``load_allowlist`` returns the whole list so a caller can later hand a slice to one batch (ticket 69).
 """
 from __future__ import annotations
 

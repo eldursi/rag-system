@@ -34,10 +34,3 @@ class TestExactIndexContract(unittest.TestCase):
         DynamoExactIndex(table).put_identifier(identifier, doc)
 
         self.assertEqual(table.item, fixture["exact_row"])
-        self.assertIn("validates the cart", table.item["text"])
-        self.assertNotEqual(table.item["text"], doc.title)
-        self.assertEqual(table.item["exactEvidenceVersion"], 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

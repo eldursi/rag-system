@@ -26,13 +26,13 @@ class SourceDoc:
     url: str  # canonical GitLab blob URL - becomes the citation sourceUri
     title: str
     identifiers: tuple[Identifier, ...] = ()
-    blob_id: str = ""  # the file's blob id as read: the change token kept in the sync state (D-77)
+    blob_id: str = ""  # the file's blob id as read: the change token kept in the sync state
 
 
 @dataclass(frozen=True)
 class GitLabFile:
     """One allowlisted ``.md`` file to read. A tree entry carries its blob id, so a quarantined or
-    unchanged file is skipped without a download (D-61, D-77); a compare reports paths only, so a
+    unchanged file is skipped without a download; a compare reports paths only, so a
     file it lists has no blob id until it is read."""
 
     repo: str
@@ -60,11 +60,3 @@ class Diff:
     new_path: str
     renamed_file: bool = False
     deleted_file: bool = False
-
-
-class ProjectUnreadable(Exception):
-    """A project that could not be read after retries; the adapter marks it stale (ticket 07)."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason

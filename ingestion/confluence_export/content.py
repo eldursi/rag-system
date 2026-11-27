@@ -1,9 +1,9 @@
 """Confluence page bodies as rendered HTML for retrieval, plus S3 keys and metadata files.
 
-The body is Confluence's ``export_view`` HTML (D-126): macros are rendered on the server and links
-are absolute. It is stored as-is in a fixed document and parsed by the Bedrock default parser; we
-convert nothing. Identical input must produce identical output - the content SHA gates rewrites
-(invariant I1).
+The body is Confluence's ``export_view`` HTML: macros are rendered on the server and links are
+absolute. It is stored as-is in a fixed document and parsed by the Bedrock default parser; we
+convert nothing (D-126). Identical input must produce identical output - the content SHA gates
+rewrites (I1).
 """
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ from common.metadata import parse_epoch, serialize_metadata
 
 from .models import ConfluencePage
 
-# Indexed prefix: both engines' data sources crawl confluence/.
+# Indexed prefix: the Confluence data source crawls confluence/.
 PAGE_PREFIX = "confluence/"
-MANIFEST_KEY = "ingestion-state/confluence-manifest.json"
+# The sync state lives outside every indexed prefix, so the connector never crawls it. The
+# exporter's IAM grant is scoped to this folder (infra/constructs/confluence-ingestion-construct.ts).
+STATE_KEY = "ingestion-state/confluence/state.json"
 
 
 def page_text(page: ConfluencePage) -> str:
     """A fixed HTML document around the rendered body, with the escaped title as ``<title>`` and as
-    an ``<h1>`` unless the body already starts with that heading (D-126)."""
+    an ``<h1>`` unless the body already starts with that heading."""
     title = html.escape(page.title)
     heading = f"<h1>{title}</h1>"
     body = page.body_html if page.body_html.lstrip().startswith(heading) else f"{heading}\n{page.body_html}"
@@ -37,7 +39,7 @@ def page_key(page: ConfluencePage) -> str:
 def build_page_metadata(page: ConfluencePage) -> str:
     """Typed metadataAttributes metadata file, the same form as the GitLab export (``common.metadata``).
     Keys are shared with GitLab where meanings match (source/url/title) so retrieval filters work
-    across sources; url/title/commit are the non-filterable index keys (D-22).
+    across sources; url/title/commit are the non-filterable index keys.
 
     Freshness metadata: deprecated (always present, the retrieval filter key) and modified_at
     (epoch from the version's ``createdAt``, dropped if absent)."""

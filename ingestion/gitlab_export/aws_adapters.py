@@ -1,7 +1,7 @@
 """The DynamoDB exact index for GitLab, the only source that supplies exact-lookup rows.
 
-The table client comes in from the handler, so this module imports no boto3. The S3 store and the
-KB trigger are shared by every source and live in ``common.aws_adapters``.
+The table client comes in from the handler, so this module imports no boto3. The S3 store is
+shared by every source and lives in ``common.aws_adapters``.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class DynamoExactIndex:
             Item={
                 self._pk: identifier.key,
                 "exactEvidenceVersion": EXACT_EVIDENCE_VERSION,
-                # 'text' is required: the reader rejects a row without it (D-53). It holds the
+                # 'text' is required: the reader rejects a row without it. It holds the
                 # deterministic Markdown evidence. See tests/fixtures/exact_index_contract.json.
                 "text": text,
                 "title": doc.title,

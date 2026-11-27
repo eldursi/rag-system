@@ -1,61 +1,68 @@
-"""GitLab as an engine adapter: list what changed since the sync state, fetch one doc (D-77).
+"""GitLab as an engine adapter: list what changed since the sync state, fetch one doc.
 
 Per allowlisted project, ``list_changes`` reads the default branch and its HEAD SHA (2 calls):
 
 - same branch and SHA as the sync state: nothing is fetched; every stored key stays seen;
 - a new SHA on the same branch: ``compare(stored, head)``; a rename is judged on each path
   separately (the old path is Tombstoned if it was in scope, the new path fetched if it is);
-- no stored SHA, a changed default branch, a failed compare, ``compare_timeout``, or an open
-  exact-row rewrite window: the tree is walked and only files whose blob id differs from the
-  stored one are fetched (a quarantined blob is skipped by the engine, D-61).
+- no stored SHA, a changed default branch, a failed compare, ``compare_timeout``, or a compare of
+  more than ``COMPARE_MAX_PATHS`` paths: the tree is walked and only files whose blob id differs
+  from the stored one are fetched (a quarantined blob is skipped by the engine).
 
 In every case a stored file in ``reclaimable_keys`` (an identifier it lost in a conflict is free now)
-is read again at HEAD, so it can claim that identifier (audit #9).
+is read again at HEAD, so it can claim that identifier.
 
 The new branch and SHA go into ``Changes.cursors``; the engine keeps the old ones while a file of
-the project is unread. A project that cannot be read is stale and keeps everything (ticket 07).
-
-Compare-size cap (design 69 v5.3, slice 69b): a compare of more than ``COMPARE_MAX_PATHS`` paths
-walks the tree instead. A compare has no blob ids, so a project whose export stopped mid-way would
-fetch the same paths again on every run; the tree walk skips each file already saved.
+the project is unread. A project that cannot be read is stale and keeps everything.
 """
 from __future__ import annotations
 
 from common.engine import (
-    Changes, Document, SyncState, fail_closed_when_every_scope_is_stale, reclaimable_keys, stored_keys_under,
+    Changes, ChangesBuilder, Document, ScopeUnreadable, SyncState, reclaimable_keys, stored_keys_under,
 )
 
-from . import content, manifest
-from .models import Diff, GitLabFile, ProjectHead, ProjectUnreadable
+from . import content
+from .models import IDENTIFIER_KINDS, Diff, GitLabFile, ProjectHead, SourceDoc
 from .ports import GitLabSource
 
-# 500 paths at the 80 a minute pacer take 375 s, under 1 exporter call (900 s).
+# A compare has no blob ids, so a project whose export stopped mid-way would fetch the same paths
+# again on every run; the tree walk skips each file already saved. 500 paths at the 80 a minute
+# pacer take 375 s, under 1 exporter call (900 s).
 COMPARE_MAX_PATHS = 500
 # GitLab cuts a compare at "Maximum diff files": default 1000, maximum 3000 (self-managed; not
 # configurable on GitLab.com). https://docs.gitlab.com/administration/diff_limits/ (read 2026-11-26).
 # The docs do not say that a cut list sets ``compare_timeout``, so a list this long is never trusted.
-# COMPARE_MAX_PATHS must stay below it (D-165).
+# COMPARE_MAX_PATHS must stay below it.
 GITLAB_DIFF_FILES_LIMIT = 1000
+
+
+def document_for(doc: SourceDoc) -> Document:
+    """Render one GitLab doc for the engine: cleaned body, typed metadata file, front-matter
+    identifiers, and the doc itself as the exact-row origin."""
+    return Document(
+        key=content.s3_key_for(doc.repo, doc.path),
+        body=content.clean_markdown(doc.content),
+        metadata_json=content.build_metadata(doc),
+        identifiers=doc.identifiers,
+        exact_eligible=content.is_exact_eligible(doc),
+        origin=doc,
+        version=doc.blob_id,
+        label=doc.path,
+        scope=doc.repo,
+        path=doc.path,
+    )
 
 
 class GitLabAdapter:
     name = "gitlab"
-    state_key = manifest.MANIFEST_KEY
+    state_key = content.STATE_KEY
+    key_prefix = f"{content.S3_PREFIX}/"
+    cursor_fields = ("defaultBranch", "sha")
+    optional_cursor_fields = ()
+    identifier_kinds = IDENTIFIER_KINDS
 
     def __init__(self, source: GitLabSource) -> None:
         self._source = source
-
-    def decode_state(self, raw: bytes | None) -> SyncState:
-        if raw is None:
-            return manifest.to_state(manifest.deserialize_manifest(None))
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise manifest.corrupt("is corrupt") from exc
-        return manifest.to_state(manifest.deserialize_manifest(text))
-
-    def encode_state(self, state: SyncState) -> bytes:
-        return manifest.serialize_manifest(manifest.from_state(state)).encode("utf-8")
 
     @property
     def scopes(self) -> tuple[str, ...]:
@@ -65,14 +72,10 @@ class GitLabAdapter:
         return content.s3_key_for(project, "")
 
     def list_changes(self, state: SyncState, scopes: tuple[str, ...] | None = None) -> Changes:
-        refs: dict[str, GitLabFile] = {}
-        seen: set[str] = set()
-        versions: dict[str, str] = {}
-        stale: dict[str, str] = {}
-        cursors: dict[str, dict[str, str]] = {}
-        reclaim = reclaimable_keys(state)  # unchanged files that may now own an identifier (audit #9)
+        out = ChangesBuilder()
+        reclaim = reclaimable_keys(state)  # unchanged files that may now own an identifier
         for project in self.scopes if scopes is None else scopes:
-            prefix = content.s3_key_for(project, "")
+            prefix = self.scope_prefix(project)
             stored = stored_keys_under(state, [prefix])
             prior = state.cursors.get(prefix)
             try:
@@ -80,46 +83,38 @@ class GitLabAdapter:
                 diffs = None
                 if prior and prior["defaultBranch"] == head.branch:
                     if prior["sha"] == head.sha:
-                        seen |= stored  # unchanged: 2 calls, nothing fetched but a reclaim
-                        refs.update(self._reclaims(project, head, state, reclaim & stored))
-                        cursors[prefix] = prior
+                        out.seen |= stored  # unchanged: 2 calls, nothing fetched but a reclaim
+                        out.refs.update(self._reclaims(project, head, state, reclaim & stored))
+                        out.cursors[prefix] = prior
                         continue
                     diffs = self._source.compare(project, prior["sha"], head.sha)
                     if diffs is not None and len(diffs) > COMPARE_MAX_PATHS:
-                        diffs = None  # a compare has no blob ids: a resumed scope must walk (design 69)
+                        diffs = None
                 if diffs is None:
-                    project_refs, project_seen, project_versions = self._walk(project, head, state)
+                    refs, seen, versions = self._walk(project, head, state)
                 else:
-                    project_refs, project_seen, project_versions = self._diffed(project, head, diffs, stored)
-            except ProjectUnreadable as exc:
-                # Ticket 07: a stale project keeps every stored document and its old cursor.
-                stale[project] = exc.reason
-                seen |= stored
-                if prior:
-                    cursors[prefix] = prior
+                    refs, seen, versions = self._diffed(project, head, diffs, stored)
+            except ScopeUnreadable as exc:
+                out.keep_stale(state, project, prefix, exc.reason)
                 continue
-            refs.update(self._reclaims(project, head, state, (reclaim & project_seen) - set(project_refs)))
-            refs.update(project_refs)
-            seen |= project_seen
-            versions.update(project_versions)
-            cursors[prefix] = {"defaultBranch": head.branch, "sha": head.sha}
-        if scopes is None:  # a batch (design 69) applies the rule to its own scopes in the engine
-            fail_closed_when_every_scope_is_stale(self._source.projects, stale)
-        return Changes(
-            refs=refs, seen_keys=frozenset(seen), versions=versions, stale_scopes=stale, cursors=cursors,
-        )
+            out.refs.update(self._reclaims(project, head, state, (reclaim & seen) - set(refs)))
+            out.refs.update(refs)
+            out.seen |= seen
+            out.versions.update(versions)
+            out.cursors[prefix] = {"defaultBranch": head.branch, "sha": head.sha}
+        return out.build(self.scopes if scopes is None else None)
 
     def _walk(self, project: str, head: ProjectHead, state: SyncState):
         """The full tree: fetch a file whose blob id differs from the stored one, or that is
-        quarantined (a file reverted to its stored blob must lose its deprecated flag, D-101);
-        every listed file is seen."""
+        quarantined (a file reverted to its stored blob must lose its deprecated flag); every
+        listed file is seen."""
         refs: dict[str, GitLabFile] = {}
         versions: dict[str, str] = {}
         seen: set[str] = set()
         for f in self._source.list_tree(project, head):
             key = content.s3_key_for(project, f.path)
             seen.add(key)
-            versions[key] = f.blob_id  # the quarantine token (D-61)
+            versions[key] = f.blob_id  # the quarantine token
             entry = state.entries.get(key)
             if entry is None or entry.version != f.blob_id or key in state.quarantined:
                 refs[key] = f
@@ -149,4 +144,4 @@ class GitLabAdapter:
 
     def fetch(self, ref: GitLabFile) -> Document | None:
         doc = self._source.read_file(ref)
-        return None if doc is None else manifest.document_for(doc)
+        return None if doc is None else document_for(doc)

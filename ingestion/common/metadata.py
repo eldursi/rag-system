@@ -1,22 +1,18 @@
-"""KB metadata helpers shared by every source (D-50), so no source package imports
-another. The metadata file must fit the per-vector metadata budget (D-44).
+"""KB metadata helpers shared by every source, so no source package imports another. The
+metadata file must fit the per-vector metadata budget (``engine.check_metadata_cap``).
 """
 from __future__ import annotations
 
 import datetime as _dt
 import json
-from typing import Optional
 
 
 def typed_attributes(attributes: dict[str, object]) -> dict:
-    """Build the **typed** ``metadataAttributes`` the S3 connector requires (CONFIRMED against AWS
-    docs kb-managed-ds-s3: each attribute is ``{value:{type:…, <typed>Value: …}}``, not a flat
-    key→string map). Maps ``str→STRING``, ``bool→BOOLEAN``, ``int/float→NUMBER``,
-    ``list/tuple of str→STRING_LIST`` (ticket 39, Bedrock ``MetadataAttributeValue``); ``None`` values
-    are DROPPED (an absent optional attribute - e.g. an unknown ``modified_at`` - is simply omitted).
-    Shared by the GitLab and Confluence metadata file builders so ``deprecated`` is present on every
-    indexed doc, which the retrieval de-emphasis filter relies on. The typed form is live-proven
-    for the seed corpus (``ingestion/README.md``, remaining live checks).
+    """Build the **typed** ``metadataAttributes`` the S3 connector requires: each attribute is
+    ``{value:{type:…, <typed>Value: …}}``, not a flat key→string map (Bedrock
+    ``MetadataAttributeValue``). Maps ``str→STRING``, ``bool→BOOLEAN``, ``int/float→NUMBER``,
+    ``list/tuple of str→STRING_LIST``; ``None`` values are DROPPED (an absent optional attribute -
+    e.g. an unknown ``modified_at`` - is simply omitted).
 
     ``bool`` is checked before ``int`` because ``bool`` is an ``int`` subclass.
     """
@@ -35,7 +31,7 @@ def typed_attributes(attributes: dict[str, object]) -> dict:
     return typed
 
 
-def parse_epoch(raw: str) -> Optional[int]:
+def parse_epoch(raw: str) -> int | None:
     """Parse a date/datetime string to epoch **seconds** (UTC), or None if unparseable. Tolerant of
     a trailing ``Z`` and of a bare ``YYYY-MM-DD`` (assumed midnight UTC). Deterministic - same input
     always yields the same number, so it never destabilises the I1 metadata SHA."""

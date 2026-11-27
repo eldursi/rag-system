@@ -28,8 +28,7 @@ class Config:
     @staticmethod
     def from_env(env: dict[str, str] | None = None, bundle_dir: Path | None = None) -> "Config":
         env = dict(os.environ if env is None else env)
-        # D-121: the list is a bundled file, not an env var (4 KB env cap). Closed by default
-        # (ADR-0010): a missing, empty or malformed file raises here, never a wide crawl.
+        # A missing, empty or malformed list file raises here (``load_allowlist``), never a wide crawl.
         allowed = load_allowlist(ALLOWED_PROJECTS_FILE, base_dir=bundle_dir)
         return Config(
             s3_bucket=required("S3_BUCKET", env),

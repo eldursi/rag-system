@@ -5,20 +5,12 @@ JSON replies instead of HTTP), the GitLab adapter and the engine. There is no se
 metadata rules to drift. These tests fail when a committed metadata file differs from that output."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.support.runs import ROOT, load_script
+
 CORPUS = ROOT / "sample-corpus"
-
-
-def _generator():
-    spec = importlib.util.spec_from_file_location("gen_seed_metadata", ROOT / "scripts" / "gen_seed_metadata.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _on_disk() -> dict[str, bytes]:
@@ -27,7 +19,7 @@ def _on_disk() -> dict[str, bytes]:
 
 class SeedMetadataTest(unittest.TestCase):
     def test_the_committed_metadata_files_equal_the_exporter_output(self):
-        self.assertEqual(_on_disk(), _generator().generate())
+        self.assertEqual(_on_disk(), load_script("gen_seed_metadata").generate())
 
     def test_every_sample_page_has_a_metadata_file_with_a_date(self):
         # The seed demonstrates freshness: each page declares a front-matter date, so the real
@@ -43,7 +35,3 @@ class SeedMetadataTest(unittest.TestCase):
             if json.loads(raw)["metadataAttributes"]["deprecated"]["value"]["booleanValue"]
         }
         self.assertEqual(flagged, {"runbooks/incident-response-legacy.md.metadata.json"})
-
-
-if __name__ == "__main__":
-    unittest.main()

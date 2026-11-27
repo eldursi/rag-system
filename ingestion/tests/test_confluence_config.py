@@ -1,6 +1,6 @@
-"""Config fail-fast tests for the Confluence export (slice-cleanup Commit 5) - mirrors
-gitlab_export's config discipline: a missing REQUIRED env var raises a clear RuntimeError instead
-of a bare KeyError; genuinely optional vars fall back to their documented default."""
+"""Confluence config: a missing REQUIRED env var raises a clear RuntimeError instead of a bare
+KeyError, and the space list comes from the bundled allowed-spaces.json. The loader's failure
+cases (missing, empty, malformed file) are in test_allowlist.py."""
 from __future__ import annotations
 
 import json
@@ -18,7 +18,7 @@ _FULL_ENV = {
 
 
 class _BundleCase(unittest.TestCase):
-    """D-121: the space list is the bundled allowed-spaces.json, so every test gets a bundle dir."""
+    """The space list is a bundled file, so every test gets a bundle dir."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -63,21 +63,3 @@ class TestConfluenceSpaces(_BundleCase):
     def test_spaces_come_from_the_bundled_file(self):
         self.write_spaces(["ENG", "DOCS", "OPS"])
         self.assertEqual(self.load(_FULL_ENV).spaces, ("ENG", "DOCS", "OPS"))
-
-    def test_the_old_env_var_is_ignored(self):
-        cfg = self.load(dict(_FULL_ENV, CONFLUENCE_SPACES="OTHER"))
-        self.assertEqual(cfg.spaces, ("ENG",))
-
-    def test_missing_file_is_a_cold_start_error(self):
-        (self.dir / "allowed-spaces.json").unlink()
-        with self.assertRaisesRegex(RuntimeError, "allowed-spaces.json"):
-            self.load(dict(_FULL_ENV, CONFLUENCE_SPACES="ENG"))
-
-    def test_empty_list_is_a_cold_start_error(self):
-        self.write_spaces([])
-        with self.assertRaisesRegex(RuntimeError, "allowed-spaces.json"):
-            self.load(_FULL_ENV)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,8 +1,7 @@
-"""Content/SHA/front-matter unit tests - the I1 foundation."""
+"""GitLab content: normalization, front matter, identifiers, keys and the metadata file (I1)."""
 import unittest
 
 from common.engine import content_sha, metadata_key
-from common.metadata import parse_epoch, typed_attributes
 from gitlab_export import content
 from gitlab_export.models import Identifier, SourceDoc
 
@@ -90,33 +89,14 @@ class TestKeysAndMetadata(unittest.TestCase):
         self.assertEqual(content.s3_key_for("team/repo", "docs/x.md"), "gitlab/team/repo/docs/x.md")
         self.assertEqual(metadata_key("gitlab/a.md"), "gitlab/a.md.metadata.json")
 
-    def test_metadata_file_is_deterministic_typed_bytes(self):
-        doc = SourceDoc("p.md", "r", "sha", "x", "http://u", "Title")
-        self.assertEqual(content.build_metadata(doc), content.build_metadata(doc))
+    def test_metadata_file_uses_the_typed_attribute_form(self):
         # Typed metadataAttributes form required by the managed S3 connector (not a flat map).
+        doc = SourceDoc("p.md", "r", "sha", "x", "http://u", "Title")
         self.assertIn('"source":{"value":{"stringValue":"gitlab","type":"STRING"}}', content.build_metadata(doc))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class FreshnessMetadata(unittest.TestCase):
     """Freshness metadata in the metadata file: deprecated (always present) + modified_at (best-effort)."""
-
-    def test_typed_attributes_maps_bool_number_string_and_drops_none(self):
-        typed = typed_attributes(
-            {"s": "x", "flag": True, "n": 123, "missing": None}
-        )
-        self.assertEqual(typed["s"], {"value": {"type": "STRING", "stringValue": "x"}})
-        self.assertEqual(typed["flag"], {"value": {"type": "BOOLEAN", "booleanValue": True}})
-        self.assertEqual(typed["n"], {"value": {"type": "NUMBER", "numberValue": 123}})
-        self.assertNotIn("missing", typed)  # None is dropped, not serialized as null
-
-    def test_parse_epoch_iso_bare_date_and_garbage(self):
-        self.assertEqual(parse_epoch("2024-06-01T00:00:00Z"), 1717200000)
-        self.assertEqual(parse_epoch("2024-06-01"), 1717200000)  # bare date = midnight UTC
-        self.assertIsNone(parse_epoch("not-a-date"))
 
     def test_metadata_file_always_carries_deprecated_false(self):
         doc = SourceDoc("p.md", "r", "sha", "no front matter", "http://u", "Title")

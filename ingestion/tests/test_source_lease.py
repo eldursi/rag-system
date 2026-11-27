@@ -1,14 +1,10 @@
-"""F4 regression: exclusive source ownership, taken BEFORE any export mutation.
+"""Exclusive source ownership (F4), taken BEFORE any export write.
 
-Overlap protection used to begin at StartIngestionJob - after the exporter had already written
-S3 objects, exact rows and the manifest. A manual run overlapping a scheduled run could therefore let
-an OLDER export finish last and win: its stale body, its exact row and its manifest overwrote the
-newer ones. A later Bedrock ConflictException cannot undo writes that already landed, and if the
-first job had finished, the second start could succeed too.
-
-The lease closes that window. It is acquired by the exporter itself, as its first action, so there
-is no gap between "ownership proven" and "writing starts", and it is held through indexing so the
-watermark cannot be recorded by a run that no longer owns the source.
+Without it, a manual run overlapping a scheduled run could let an OLDER export finish last and
+win: its stale body, its exact row and its sync state would overwrite the newer ones. The exporter
+takes the lease as its first action, so there is no gap between "ownership proven" and "writing
+starts", and it is held through indexing so the watermark cannot be recorded by a run that no
+longer owns the source.
 
 Safety of expiry is by construction, not by hope: the lease outlives the exporter's own Lambda
 timeout, so an expired lease proves the writer is gone rather than merely quiet. That relationship
@@ -21,80 +17,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from common.lease import SourceLocked, DynamoSourceLease
-
-
-class _ConditionalCheckFailed(Exception):
-    """Stands in for botocore's ClientError with that code, without importing botocore."""
-
-    def __init__(self) -> None:
-        super().__init__("conditional request failed")
-        self.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
-
-
-class FakeTable:
-    """DynamoDB Table double that EVALUATES the condition expression it is given.
-
-    It deliberately does not re-implement the lease rules. An earlier version did, and that made
-    the tests unable to fail: deleting a clause from the production condition left every test
-    green. This parses the actual string, so the assertions below are about the expression the
-    adapter really sends.
-
-    It also models DynamoDB's semantics for a MISSING attribute, which are unforgiving and were
-    previously modelled backwards: a comparison against an absent attribute is FALSE, not "free".
-    An item that somehow lacks `leaseExpiresAt` is therefore locked forever - worth having the
-    tests able to see that.
-    """
-
-    def __init__(self, item: dict | None = None) -> None:
-        self.item = item
-        self.puts: list[dict] = []
-        self.deletes: list[dict] = []
-        self.conditions: list[str] = []
-
-    def get_item(self, Key, ConsistentRead=False):  # noqa: N803 - the one item, or none (ticket 07 reads the watermark)
-        return {"Item": dict(self.item)} if self.item and self.item.get("pk") == Key["pk"] else {}
-
-    def _evaluate(self, expression: str, values: dict) -> bool:
-        if expression is None:
-            return True
-        self.conditions.append(expression)
-        held = self.item
-        for clause in [c.strip() for c in expression.split(" OR ")]:
-            if clause.startswith("attribute_not_exists("):
-                attr = clause[len("attribute_not_exists(") : -1]
-                if held is None or attr not in held:
-                    return True
-                continue
-            for op in ("<=", ">=", "<", ">", "="):
-                if f" {op} " in clause:
-                    attr, placeholder = [part.strip() for part in clause.split(f" {op} ", 1)]
-                    if held is None or attr not in held:
-                        break  # DynamoDB: a comparison on an absent attribute is false
-                    actual, expected = held[attr], values[placeholder]
-                    if (
-                        (op == "=" and actual == expected)
-                        or (op == "<=" and actual <= expected)
-                        or (op == ">=" and actual >= expected)
-                        or (op == "<" and actual < expected)
-                        or (op == ">" and actual > expected)
-                    ):
-                        return True
-                    break
-            else:
-                raise AssertionError(f"FakeTable cannot evaluate clause: {clause!r}")
-        return False
-
-    def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803 - boto3 casing
-        if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
-            raise _ConditionalCheckFailed()
-        self.item = dict(Item)
-        self.puts.append(dict(Item))
-
-    def delete_item(self, Key, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
-        if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
-            raise _ConditionalCheckFailed()
-        self.deletes.append(dict(Key))
-        self.item = None
+from tests.support.tables import ConditionalCheckFailed, FakeControlTable, FakeTable
 
 
 def _lease(table, seconds=14400):
@@ -130,8 +53,7 @@ class TestAcquire(unittest.TestCase):
         self.assertEqual(table.item["leaseOwner"], "manual-2")
 
     def test_a_retry_by_the_same_owner_keeps_its_live_lease(self):
-        # Design 69 v5.3 section 3.5 (D-133): each exporter runs with reserved concurrency 1 (D20),
-        # so a Step Functions retry of `acquire` cannot run beside the first call, and `acquire`
+        # Each exporter runs with reserved concurrency 1, so a Step Functions retry of `acquire` cannot run beside the first call, and `acquire`
         # writes no S3 object. A retried acquire by the same owner therefore succeeds.
         table = FakeTable()
         _lease(table).acquire("gitlab", owner="export#run-1", now=NOW)
@@ -140,11 +62,11 @@ class TestAcquire(unittest.TestCase):
         self.assertEqual(table.item["acquiredAt"], "2026-09-23T03:01:00Z")
 
     def test_sources_are_locked_independently(self):
-        table = FakeTable()
+        table = FakeControlTable()
         _lease(table).acquire("gitlab", owner="nightly-1", now=NOW)
-        other = FakeTable()
-        _lease(other).acquire("confluence", owner="manual-2", now=NOW)
-        self.assertEqual(other.item["pk"], "lock#confluence")
+        _lease(table).acquire("confluence", owner="manual-2", now=NOW)  # does not raise SourceLocked
+        self.assertEqual({pk: i["leaseOwner"] for pk, i in table.items.items()},
+                         {"lock#gitlab": "nightly-1", "lock#confluence": "manual-2"})
 
     def test_an_unexpected_error_is_not_swallowed_as_a_lock_conflict(self):
         class Boom(FakeTable):
@@ -191,11 +113,7 @@ class TestRelease(unittest.TestCase):
         lease.acquire("gitlab", owner="nightly-1", now=NOW)
 
         def boom(Key, ConditionExpression=None, **kwargs):  # noqa: N803
-            raise _ConditionalCheckFailed()
+            raise ConditionalCheckFailed()
 
         table.delete_item = boom
         lease.release("gitlab", owner="nightly-1")  # mapped to a no-op, not re-raised
-
-
-if __name__ == "__main__":
-    unittest.main()

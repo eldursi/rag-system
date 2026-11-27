@@ -1,0 +1,144 @@
+"""DynamoDB table doubles for the control table (lease, lock and Source Watermark items)."""
+from __future__ import annotations
+
+import types
+
+
+class ConditionalCheckFailed(Exception):
+    """Stands in for botocore's ClientError with that code, without importing botocore."""
+
+    def __init__(self) -> None:
+        super().__init__("conditional request failed")
+        self.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+
+
+class Cancelled(Exception):
+    """Stands in for botocore's ClientError for a cancelled TransactWriteItems."""
+
+    def __init__(self, reasons: list[str]) -> None:
+        super().__init__("transaction cancelled")
+        self.response = {
+            "Error": {"Code": "TransactionCanceledException"},
+            "CancellationReasons": [{"Code": r} for r in reasons],
+        }
+
+
+class FakeTable:
+    """A table of 1 item that EVALUATES the condition expression it is given, so the tests check
+    the expression the lease really sends, not a copy of the lease rules. It models DynamoDB's
+    rule for a missing attribute: a comparison against an absent attribute is false. An item that
+    lacks `leaseExpiresAt` is therefore locked forever."""
+
+    def __init__(self, item: dict | None = None) -> None:
+        self.item = item
+        self.puts: list[dict] = []
+        self.deletes: list[dict] = []
+        self.conditions: list[str] = []
+
+    def get_item(self, Key, ConsistentRead=False):  # noqa: N803 - boto3 casing
+        return {"Item": dict(self.item)} if self.item and self.item.get("pk") == Key["pk"] else {}
+
+    def _evaluate(self, expression: str, values: dict) -> bool:
+        if expression is None:
+            return True
+        self.conditions.append(expression)
+        held = self.item
+        for clause in [c.strip() for c in expression.split(" OR ")]:
+            if clause.startswith("attribute_not_exists("):
+                attr = clause[len("attribute_not_exists(") : -1]
+                if held is None or attr not in held:
+                    return True
+                continue
+            for op in ("<=", ">=", "<", ">", "="):
+                if f" {op} " in clause:
+                    attr, placeholder = [part.strip() for part in clause.split(f" {op} ", 1)]
+                    if held is None or attr not in held:
+                        break  # DynamoDB: a comparison on an absent attribute is false
+                    actual, expected = held[attr], values[placeholder]
+                    if (
+                        (op == "=" and actual == expected)
+                        or (op == "<=" and actual <= expected)
+                        or (op == ">=" and actual >= expected)
+                        or (op == "<" and actual < expected)
+                        or (op == ">" and actual > expected)
+                    ):
+                        return True
+                    break
+            else:
+                raise AssertionError(f"FakeTable cannot evaluate clause: {clause!r}")
+        return False
+
+    def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
+            raise ConditionalCheckFailed()
+        self.item = dict(Item)
+        self.puts.append(dict(Item))
+
+    def delete_item(self, Key, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
+            raise ConditionalCheckFailed()
+        self.deletes.append(dict(Key))
+        self.item = None
+
+
+class FakeControlTable:
+    """The control table, one item per ``pk``. Conditions are evaluated by ``FakeTable``.
+    ``transact_write_items`` is all-or-nothing and, like DynamoDB, refuses two actions on one item.
+    ``meta.client`` takes plain Python values because it stands in for a boto3 RESOURCE's client,
+    which serialises AttributeValues itself (see ``lease.commit``)."""
+
+    name = "control"
+
+    def __init__(self) -> None:
+        self.items: dict[str, dict] = {}
+        self.transactions = 0
+        self.meta = types.SimpleNamespace(client=types.SimpleNamespace(transact_write_items=self._transact))
+
+    def _allowed(self, pk: str, condition, values) -> bool:
+        return FakeTable(self.items.get(pk))._evaluate(condition, values or {})
+
+    def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        if not self._allowed(Item["pk"], ConditionExpression, ExpressionAttributeValues):
+            raise ConditionalCheckFailed()
+        self.items[Item["pk"]] = dict(Item)
+
+    def delete_item(self, Key, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        if not self._allowed(Key["pk"], ConditionExpression, ExpressionAttributeValues):
+            raise ConditionalCheckFailed()
+        self.items.pop(Key["pk"], None)
+
+    def get_item(self, Key, ConsistentRead=False):  # noqa: N803
+        item = self.items.get(Key["pk"])
+        return {"Item": dict(item)} if item else {}
+
+    def _transact(self, TransactItems):  # noqa: N803
+        self.transactions += 1
+        pks = []
+        reasons = []
+        for action in TransactItems:
+            (kind, body), = action.items()
+            assert body["TableName"] == self.name
+            pk = (body.get("Item") or body.get("Key"))["pk"]
+            pks.append(pk)
+            ok = self._allowed(pk, body.get("ConditionExpression"), body.get("ExpressionAttributeValues"))
+            reasons.append("None" if ok else "ConditionalCheckFailed")
+        if len(set(pks)) != len(pks):
+            raise AssertionError("DynamoDB refuses two actions on one item in a transaction")
+        if "ConditionalCheckFailed" in reasons:
+            raise Cancelled(reasons)
+        for action in TransactItems:
+            (kind, body), = action.items()
+            if kind == "Put":
+                self.items[body["Item"]["pk"]] = dict(body["Item"])
+            elif kind == "Delete":
+                self.items.pop(body["Key"]["pk"], None)
+            else:
+                raise AssertionError(f"unexpected transaction action {kind}")
+
+
+def held_table(owner: str, source: str) -> FakeControlTable:
+    """A control table whose ``source`` lock is held by ``owner`` until far in the future."""
+    table = FakeControlTable()
+    table.items[f"lock#{source}"] = {"pk": f"lock#{source}", "leaseOwner": owner,
+                                     "leaseExpiresAt": "2999-01-01T00:00:00Z", "acquiredAt": "2026-11-19T03:00:00Z"}
+    return table

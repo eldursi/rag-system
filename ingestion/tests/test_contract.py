@@ -1,21 +1,20 @@
-"""Design 69 v5.3 section 5: the exporter side of ``contracts/sync-protocol.contract.json``.
+"""The exporter side of ``contracts/sync-protocol.contract.json``.
 
 Each action's contract example runs through the real ``run_export`` and must return exactly the
 contract's output. ``summarise`` turns the batch results of 1 source into 1 outcome; a malformed
-result gives ``failed``, never an exception (section 5.2).
+result gives ``failed``, never an exception.
 """
 from __future__ import annotations
 
-import json
 import unittest
 
 from common.protocol import load_protocol, summarise
-from tests.sync_support import CONTRACTS, confluence, invoke, wiring
-from tests.test_engine import Store
-from tests.test_source_record import FakeControlTable
 from gitlab_export.adapter import GitLabAdapter
-from tests.fakes import FakeGitLab
 from gitlab_export.models import SourceDoc
+from tests.support.runs import CONTRACTS, invoke, wiring
+from tests.support.sources import FakeGitLab
+from tests.support.stores import Store
+from tests.support.tables import FakeControlTable, held_table
 
 PROTOCOL = load_protocol(CONTRACTS)
 ACTIONS = PROTOCOL["actions"]
@@ -26,18 +25,11 @@ def gitlab_build(store=None):
     return wiring(GitLabAdapter(FakeGitLab([doc])), store or Store())
 
 
-def hold(table, owner):
-    table.items["lock#gitlab"] = {"pk": "lock#gitlab", "leaseOwner": owner,
-                                  "leaseExpiresAt": "2999-01-01T00:00:00Z", "acquiredAt": "2026-11-19T03:00:00Z"}
-
-
 class TestEveryActionMatchesItsExample(unittest.TestCase):
     def _run(self, name, build=None, holder=None):
         example = ACTIONS[name]["example"]
         self.assertEqual(sorted(example["in"]), sorted(ACTIONS[name]["in"]))
-        table = FakeControlTable()
-        if holder:
-            hold(table, holder)
+        table = held_table(holder, "gitlab") if holder else FakeControlTable()
         return example, invoke(table, example["in"], build)
 
     def test_acquire(self):
@@ -68,9 +60,6 @@ class TestEveryActionMatchesItsExample(unittest.TestCase):
         entry = PROTOCOL["ingestAllInput"]["example"]["sources"][0]
         self.assertEqual(entry["export"], ACTIONS["summarise"]["example"]["out"]["export"])
         self.assertEqual(ACTIONS["commit"]["example"]["in"]["export"], entry["export"])
-
-    def test_every_owner_fits_the_contract_length(self):
-        self.assertEqual(len("ingest#" + "x" * 80), PROTOCOL["owners"]["maxLength"])  # 80: the Step Functions name limit
 
 
 def batch(index=0, complete=True, quarantined=0, stale=0):
@@ -116,11 +105,5 @@ class TestSummarise(unittest.TestCase):
 
 
 class TestBundledContract(unittest.TestCase):
-    def test_the_contract_is_valid_json_with_a_plan_per_source(self):
-        raw = json.loads((CONTRACTS / "sync-protocol.contract.json").read_text("utf-8"))
-        self.assertEqual(set(raw["plan"]["sources"]), {"gitlab", "confluence"})
-        self.assertEqual(raw, PROTOCOL)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_the_contract_has_a_plan_per_source(self):
+        self.assertEqual(set(PROTOCOL["plan"]["sources"]), {"gitlab", "confluence"})

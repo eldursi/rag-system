@@ -1,4 +1,4 @@
-"""Transient-error retries for every source HTTP call (ticket 06, D-61).
+"""Transient-error retries for every source HTTP call.
 
 Transient = HTTP 5xx or 429, a timeout, a connection reset, or a broken HTTP response
 (``http.client.HTTPException``, for example ``IncompleteRead`` or ``BadStatusLine``). A call is tried at most 4 times.
@@ -8,11 +8,11 @@ serves one run, and its waits never add up to more than 180 s: a call whose next
 that budget fails at once. A call that still fails raises its last error; the caller decides what
 that means (a listing fails closed, a document is left unread). Permanent errors are not retried.
 
-Request pacer (design 69 v5.3, section 7.2). Given ``calls_per_minute``, the policy starts requests
-(each attempt) at most that often: before a request it waits until 1 interval after the previous
-start. The pacer decides when to send, never whether to stop, so it is no time budget (D5). The
-exporter's ``exportBatch`` gets the rate from ``contracts/sync-protocol.contract.json``. The policy
-also counts requests and HTTP 429 answers for the ``RAG_INGEST_SCOPE_DONE`` line.
+Request pacer. Given ``calls_per_minute``, the policy starts requests (each attempt) at most
+that often: before a request it waits until 1 interval after the previous start. It decides when
+to send, never whether to stop. The exporter's ``exportBatch`` gets the rate from
+``contracts/sync-protocol.contract.json``. The policy also counts requests and HTTP 429 answers for
+the ``RAG_INGEST_SCOPE_DONE`` line.
 """
 from __future__ import annotations
 

@@ -1,11 +1,9 @@
-"""Markdown normalization, front matter, S3 keys, exact evidence and the GitLab metadata file (D-44).
+"""Markdown normalization, front matter, S3 keys, exact evidence and the GitLab metadata file.
 
 Everything here is deterministic and free of AWS imports: identical input gives identical bytes,
 so the engine's SHA gate (I1) sees only real content changes.
 """
 from __future__ import annotations
-
-from typing import Optional, Tuple
 
 from common.engine import METADATA_MAX_BYTES
 from common.metadata import parse_epoch, serialize_metadata
@@ -14,11 +12,14 @@ from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
 
 # Object-key prefix in the S3 spine; the KB's S3 connector is scoped to this prefix.
 S3_PREFIX = "gitlab"
-# D-88: DynamoDB has a 400 KiB item ceiling. Exact evidence is an excerpt, not a second unbounded
+# The sync state lives outside every indexed prefix, so the connector never crawls it. The
+# exporter's IAM grant is scoped to this folder (infra/constructs/ingestion-construct.ts).
+STATE_KEY = "ingestion-state/gitlab/state.json"
+# DynamoDB has a 400 KiB item ceiling. Exact evidence is an excerpt, not a second unbounded
 # document store; 64 KiB leaves ample room for identifiers and provenance.
 MAX_EXACT_EVIDENCE_BYTES = 64 * 1024
 _EXACT_EVIDENCE_TRUNCATION_MARKER = "\n\n[Exact evidence excerpt truncated]\n"
-# Ticket 39: a metadata `stringListValue` holds 1 to 10 items (Bedrock MetadataAttributeValue).
+# A metadata `stringListValue` holds 1 to 10 items (Bedrock MetadataAttributeValue).
 MAX_METADATA_IDENTIFIERS = 10
 
 
@@ -42,7 +43,7 @@ def _strip_bom_and_unify_eol(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def parse_front_matter(markdown: str) -> Tuple[dict[str, str], str]:
+def parse_front_matter(markdown: str) -> tuple[dict[str, str], str]:
     """Parse a *deliberately tiny* YAML-ish front-matter subset, NOT general YAML.
 
     Supported (only): a leading ``---`` fence line, then ``key: value`` lines, terminated by a
@@ -149,7 +150,7 @@ def is_exact_eligible(doc: SourceDoc) -> bool:
     return not _front_matter_deprecated(meta) and bool(exact_evidence_text(doc).strip())
 
 
-def _front_matter_modified_epoch(meta: dict[str, str]) -> Optional[int]:
+def _front_matter_modified_epoch(meta: dict[str, str]) -> int | None:
     """Best-effort last-modified epoch from an author-declared front-matter date. The GitLab files
     API returns no commit timestamp without an extra call, so this uses a declared date when present
     and returns None otherwise (never fabricated)."""
@@ -168,15 +169,14 @@ def build_metadata(doc: SourceDoc) -> str:
     ``url``, ``title``, ``deprecated`` (always present, the retrieval filter key), ``modified_at``
     and ``identifiers``.
 
-    ``identifiers`` (ticket 39) is a filterable ``STRING_LIST`` of the declared front-matter
-    identifiers as ``Identifier.key`` (``kind#value``), the exact-table key. It is absent when the
-    document declares none (a string list needs 1 to 10 items) and holds the first
+    ``identifiers`` is a filterable ``STRING_LIST`` of the declared front-matter identifiers as
+    ``Identifier.key`` (``kind#value``), the exact-table key. It is absent when the document
+    declares none (a string list needs 1 to 10 items) and holds the first
     ``MAX_METADATA_IDENTIFIERS``. The budget wins: identifiers are dropped from the end until the
     metadata file fits ``METADATA_MAX_BYTES``, so identifiers never quarantine a document.
 
-    ``repo`` and ``path`` are absent on purpose (D-44): the 1 KB per-vector metadata cap fails the
-    whole ingestion job, and ``url`` already holds both. ``commit`` and ``source`` are kept (D-44).
-    See ``docs/archive/plans/metadata-cap-plan.md``.
+    ``repo`` and ``path`` are absent on purpose: the 1 KB per-vector metadata cap fails the whole
+    ingestion job, and ``url`` already holds both (D-44).
     """
     meta, _body = parse_front_matter(doc.content)
     attributes = {

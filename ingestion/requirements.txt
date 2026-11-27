@@ -1,10 +1,3 @@
-# GitLab export ingestion.
-#
-# The Lambda itself needs NO third-party packages: it uses the Python stdlib (urllib) for GitLab
-# and the Lambda runtime's bundled boto3 for AWS. So the deploy asset ships with no bundling step
-# (no Docker) - see infra/constructs/ingestion-construct.ts.
-#
-# This file pins boto3 only for LOCAL development/iteration parity (the version matches what local ingestion tests and the dev seed use). The bake-off is closed.
+# Local development only. Both exporters run on the standard library plus the boto3 that the
+# Lambda runtime bundles, so the deployment asset has no bundling step and does not ship this file.
 boto3==1.44.5
-
-# Tests use only the stdlib unittest + in-memory fakes - no extra test deps, zero AWS calls.

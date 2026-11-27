@@ -1,5 +1,5 @@
-"""GitLab config (D-121): the project allowlist comes from the bundled allowed-projects.json, never
-from an env var, and an unusable file is a cold-start error (ADR-0010: closed by default)."""
+"""GitLab config: the project allowlist comes from the bundled allowed-projects.json. The loader's
+failure cases (missing, empty, malformed file) are in test_allowlist.py."""
 from __future__ import annotations
 
 import json
@@ -27,20 +27,9 @@ class TestGitlabConfigAllowlist(unittest.TestCase):
         cfg = Config.from_env(_ENV, bundle_dir=self.dir)
         self.assertEqual(cfg.allowed_projects, ("team/a", "team/b"))
 
-    def test_the_old_env_var_is_ignored(self):
+    def test_a_missing_required_env_var_fails_fast(self):
         (self.dir / "allowed-projects.json").write_text(json.dumps(["team/a"]), encoding="utf-8")
-        cfg = Config.from_env(dict(_ENV, ALLOWED_PROJECTS="other/x"), bundle_dir=self.dir)
-        self.assertEqual(cfg.allowed_projects, ("team/a",))
-
-    def test_missing_file_is_a_cold_start_error_not_all_projects(self):
-        with self.assertRaisesRegex(RuntimeError, "allowed-projects.json"):
-            Config.from_env(dict(_ENV, ALLOWED_PROJECTS="team/a"), bundle_dir=self.dir)
-
-    def test_empty_list_is_a_cold_start_error(self):
-        (self.dir / "allowed-projects.json").write_text("[]", encoding="utf-8")
-        with self.assertRaisesRegex(RuntimeError, "allowed-projects.json"):
-            Config.from_env(_ENV, bundle_dir=self.dir)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        for name in _ENV:
+            env = {k: v for k, v in _ENV.items() if k != name}
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, f"missing required env var: {name}"):
+                Config.from_env(env, bundle_dir=self.dir)

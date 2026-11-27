@@ -1,4 +1,4 @@
-"""The one urllib JSON GET for every source client (D-61 retries; standard library only, ADR-0014).
+"""The one urllib JSON GET for every source client (standard library only, ADR-0014).
 
 A client validates its base URL once with ``validated_https_base``, then calls ``get_json``.
 ``READ_ERRORS`` is what a client catches after retries: a listing turns it into a stale scope, a
@@ -31,7 +31,7 @@ def validated_https_base(base_url: str, setting: str) -> urllib.parse.ParseResul
 
 
 def get_json(url: str, headers: dict[str, str], retry: RetryPolicy):
-    """``(body, response headers)`` for one GET, retried on transient errors (D-61). The headers
+    """``(body, response headers)`` for one GET, retried on transient errors. The headers
     object is ``http.client.HTTPMessage``, whose ``.get()`` is case-insensitive, so pagination
     survives a proxy that lower-cases ``X-Next-Page``."""
 
