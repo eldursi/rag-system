@@ -2,7 +2,7 @@
 
 Status: ready-for-human
 Blocked by: none
-Plan row: AWS best-practices check 2026-11-18 (`docs/aws-best-practices-2026-11-18.md`), section 4 item 1; rows COST01-BP01 and COST02-BP01
+Plan row: AWS best-practices check 2026-11-18 (`docs/archive/aws-best-practices-2026-11-18.md`), section 4 item 1; rows COST01-BP01 and COST02-BP01
 Spec: ../spec.md (Implementation Decisions, cost)
 
 ## What to build
@@ -24,7 +24,7 @@ Ticket 02 (verify that model spend appears under the tag) needs this ticket firs
 Owner checklist row 4.2 names who activates it in the company account.
 
 ## Done when
-- [x] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date): Active, `LastUpdatedDate` 2026-11-25T11:48:46Z, account 284455008985.
+- [x] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date): Active, `LastUpdatedDate` 2026-11-25T11:48:46Z, account <dev-account-id>.
 - [ ] The same in the company account, or owner checklist row 4.2 names who does it.
 - [x] The preflight fails while the tag is inactive, with a test; decision-log entry. Done 2026-11-25 (D-145): `deploy-dev.sh --preflight` FAILs when the tag is not Active and `RagIngestionStack` or `RagRetrievalStack` exists, and WARNs on a first deploy. Tests: `tests/deploy-preflight-cli.test.ts`.
 

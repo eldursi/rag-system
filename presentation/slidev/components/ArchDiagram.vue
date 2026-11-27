@@ -9,8 +9,8 @@
 // Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline; every
 // other node and arrow drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom.
 //
-// Icons: public/icons/, cut from docs/diagrams/aws-architecture-2026-11-19.svg (AWS Architecture
-// Icons, package 07312026). Style rules: docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md.
+// Icons: public/icons/, from the AWS Architecture Icons set (package
+// 07312026).
 // Sizes: the viewBox is 1600 wide and the slide shows it 900 px wide on the 980 px canvas (x 0.5625),
 // so 30-unit text projects at 24.8 pt on a 1920 px screen (floor: 24 pt). Secondary text is navy, not grey.
 import { computed } from 'vue'

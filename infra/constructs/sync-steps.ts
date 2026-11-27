@@ -1,6 +1,6 @@
 // Sync steps: the shared state builders of the 2 sync machines (D-133). ExportAll puts 1
 // `exportBranch` per source in its Parallel state; IngestAll uses `exporterCall`, `releaseLock` and
-// `notify`. Tests: tests/sync-steps.test.ts, through tests/support/asl-simulator.ts.
+// `notify`. Tests: tests/fitness/sync-machines.fitness.test.ts.
 // Rules: every exporter Task has a 30 s attempt timeout, LAMBDA_SERVICE_RETRY and
 // EXPORTER_BUSY_RETRY (section 3.4: with reserved concurrency 1, a refused call never ran, so the
 // retry is safe); every Choice comparison sits behind IsPresent; every email holds only the source,

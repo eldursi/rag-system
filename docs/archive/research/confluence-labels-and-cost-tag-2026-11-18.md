@@ -58,8 +58,8 @@ No path in the client is absent from the spec.
 - `aws ce list-cost-allocation-tags --status Inactive --tag-keys project` returned `{"CostAllocationTags": []}`.
 - `aws ce list-cost-allocation-tags --status Active` returned `{"CostAllocationTags": []}`.
   Both lists are empty: Billing does not list a `project` key in any status. Per fact 17 this means no resource carrying the tag has been seen by Billing yet, or the 24-hour delay (fact 16) has not passed. The cause is UNVERIFIED: no resource tags were read here.
-- `aws sts get-caller-identity`: account `284455008985`, `arn:aws:iam::284455008985:user/hiba`.
-- `aws organizations describe-organization`: succeeded. Organization `o-ni3kwpjevy`, `FeatureSet` `ALL`, `MasterAccountId` `284455008985`. This account is the management account, not a standalone account and not a member. The call is allowed here, so no AccessDenied.
+- `aws sts get-caller-identity`: account `<dev-account-id>`, `arn:aws:iam::<dev-account-id>:user/<iam-user>`.
+- `aws organizations describe-organization`: succeeded. Organization `<org-id>`, `FeatureSet` `ALL`, `MasterAccountId` `<dev-account-id>`. This account is the management account, not a standalone account and not a member. The call is allowed here, so no AccessDenied.
   Impact: the activation can run from this account; the member-account restriction (fact 14) does not apply to this account, but applies to any other member account the stack is deployed into.
 
 Next check (not run, because it would write). Do these steps:

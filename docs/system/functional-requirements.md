@@ -22,7 +22,7 @@ The status comes from the code and tests, not from the docs' aspirations.
 - **Stable IDs:** a gap in the numbering is a requirement that no longer applies.
 - **One home:** this page and [non-functional requirements](non-functional-requirements.md) are the only
   requirement lists. Older records cite short IDs (FR-1 to FR-23). The map to these rows is in the git
-  history of `docs/requirements.md`.
+  history of the old `docs/requirements.md`.
 - **How we know:** the last column ends with the evidence, where a row has it.
     - `Test:` a test file and the test name.
     - `Live 11-18:` a row of the [live proof of 2026-11-18](../archive/live-proof-2026-11-18.md).
@@ -70,7 +70,7 @@ The status comes from the code and tests, not from the docs' aspirations.
 | FR-RET-02 | Run the **exact-identifier lookup** only when the classifier finds identifiers. A lookup fault fails soft: the answer ships without `related` links, and the audit record keeps the fault in `lookupFault`. | Implemented | `src/modules/router/router.ts` (`steps`), `src/modules/router/router.test.ts`, `src/adapters/dynamo/dynamo-exact-lookup.ts` |
 | FR-RET-03 | Return an exact hit that the answer does not cite as a `related` link (`{ title, url }`), never as a citation. | Implemented | `src/modules/router/router.ts` (`relatedLinks`), `src/modules/router/router.test.ts`, `contracts/query-response.contract.json` (`relatedLinkFields`)<br>**How we know:** Test: `src/modules/router/router.test.ts` "returns an uncited exact hit under related, not as a citation". Live 11-18: "An identifier question gets an answer." |
 | FR-RET-04 | On the answer lane, authorize the call through the cost guard **before** retrieval, then run retrieval and `Converse` (the default) or `RetrieveAndGenerate` (the rollback, `generationPath=retrieve-and-generate`). 1 question uses 1 cap unit, whatever the number of calls. | Implemented | `src/modules/router/router.ts` (`steps`), `src/adapters/bedrock/s3-vectors-retrieval.ts`, `src/adapters/bedrock/converse-generation.ts` + their `.test.ts`, `src/modules/router/router.test.ts` |
-| FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`S3VectorsRetrieval`, `ConverseGeneration`) chosen by `GENERATION_PATH` (default `converse`); both pass one seam suite. | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/adapters.fitness.test.ts` ("AnswerGenerationPort is a real seam: 2 production adapters") |
+| FR-RET-05 | Expose answer generation behind a single `AnswerGenerationPort` with **two selectable production adapters** (`S3VectorsRetrieval`, `ConverseGeneration`) chosen by `GENERATION_PATH` (default `converse`); both pass one seam suite. | Implemented | `src/modules/ports/answer-generation-port.ts`, `src/compose.ts`, `src/adapters/bedrock/answer-generation-seam.test.ts`, `tests/fitness/port-fake-coverage.fitness.test.ts` (every port has a fake) |
 | FR-RET-06 | Allow retrieval breadth (top-k) to be configured without a code change, defaulting to **12** results. | Implemented | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`numberOfResults` → `NUMBER_OF_RESULTS`), `tests/fitness/stack-ownership.fitness.test.ts` |
 | FR-RET-07 | Suppress documents flagged `deprecated: true` from retrieval by default, with an env toggle to disable the filter. | Implemented | `src/adapters/bedrock/knowledge-base-retrieval.ts` (`notEquals {key:'deprecated', value:true}`), `src/adapters/bedrock/knowledge-base-retrieval.test.ts` |
 | FR-RET-08 | Decompose compound questions into sub-queries natively (`QUERY_DECOMPOSITION`) when enabled. | Partial | `src/adapters/bedrock/s3-vectors-retrieval.ts` (`queryDecomposition`), `src/compose.ts`; **default OFF and unmeasured** (`docs/14_rag_quality_roadmap.md` R2). Only on the rollback path `retrieve-and-generate`; the default Converse path has no decomposition. |
@@ -220,7 +220,7 @@ The requirements whose failure would most directly break the product charter
 ### FR-RET-05 — Retrieval is a real seam
 - Both `S3VectorsRetrieval` and `ConverseGeneration` implement `AnswerGenerationPort` and are selected by `GENERATION_PATH` (default `converse`); an unknown value throws at cold start. On the Converse path, `RETRIEVAL_MODE` selects the hybrid or the semantic retriever.
 - No module outside `src/adapters/**` imports an AWS SDK package.
-- *Verified by:* `tests/fitness/adapters.fitness.test.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts`, `src/compose.test.ts`.
+- *Verified by:* `tests/fitness/port-fake-coverage.fitness.test.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts`, `src/compose.test.ts`.
 
 ### FR-RET-07 — Deprecation suppression
 - Both `Retrieve` and `RetrieveAndGenerate` send `filter: { notEquals: { key: 'deprecated', value: true } }` unless `SUPPRESS_DEPRECATED=false`.
@@ -327,7 +327,7 @@ The requirements whose failure would most directly break the product charter
 
 These are left out on purpose. Adding one starts with a new decision.
 
-- **Jira.** There is no Jira source. Source: D-47; `tests/no-live-tier.test.ts` keeps it out.
+- **Jira.** There is no Jira source. Source: D-47; `tests/removed-features.test.ts` keeps it out.
 - **Document-level access control.** Only employee-readable pages are indexed instead. Source: ADR-0010, AGENTS.md rule 7.
 - **Webhooks or real-time sync.** The owner decided that 1 batch update a day is enough (plan decision OD8).
   The code syncs more often: twice a day, at 03:00 and 12:00 UTC.
@@ -335,7 +335,7 @@ These are left out on purpose. Adding one starts with a new decision.
 - **Per-team cost.** The cost cap is org-wide only. Source: ADR-0005, AGENTS.md rule 6.
 - **IP allowlist.** There is none. Source: D-48, ADR-0019; `query-api.fitness.test.ts` "keeps no allowedCidrs or aws:SourceIp gate in code, scripts or deployment config".
 - **Non-EU models.** `global.` and non-EU profiles are refused at deploy. Source: D-45, AGENTS.md rule 1.
-- **Attachments.** Attachments are not exported. Source: D-71; `tests/no-attachment-extraction.test.ts`.
+- **Attachments.** Attachments are not exported. Source: D-71; `tests/removed-features.test.ts`.
 
 ### Future work, not MVP
 

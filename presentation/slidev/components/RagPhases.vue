@@ -4,7 +4,7 @@
 // diagram (ArchDiagram) uses the same colours. Its letters and numbers count other steps, so the
 // arrows here carry no labels (Claude review 2026-11-19, finding 2).
 // Why 2 rows: LangChain and the Bedrock User Guide draw indexing and answering as 2 separate
-// pictures (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
+// pictures.
 // Steps: 0 = whole, 1 = the index row in focus, 2 = the ask row in focus, 3 = whole again
 // (so the PDF, which shows the last step, shows both rows).
 // Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.

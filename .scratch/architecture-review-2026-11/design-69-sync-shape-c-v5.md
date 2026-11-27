@@ -35,7 +35,7 @@ Inputs (cited, not copied):
 
 - Owner decisions: `.claude/wiki/owner-decisions.md`, entries of 2026-11-19.
 - Codex critique: `.claude/reports/codex-architecture-critique-2026-11-19-raw.txt` (findings 2, 5, 6, 7).
-- Serverless review: `docs/research/serverless-best-practices-review-2026-11-19.md` ("SR", rows such as L6, SF12).
+- Serverless review: `docs/research/internal/serverless-best-practices-review-2026-11-19.md` (not built into the site) ("SR", rows such as L6, SF12).
 - AWS patterns: `docs/archive/research/long-export-patterns-aws-2026-11-19.md` ("research").
 - Code read at HEAD `4e39556`: `ingestion/common/lease.py`, `infra/constructs/sync-workflow-construct.ts`,
   `infra/constructs/python-export-lambda.ts`, `tests/fitness/alarm-names.fitness.test.ts`.

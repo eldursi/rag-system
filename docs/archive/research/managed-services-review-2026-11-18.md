@@ -16,7 +16,7 @@ Some words used below:
 - A **Managed KB** (API type `MANAGED`) is a newer Bedrock KB. Bedrock picks and runs the vector store. We cannot see it or choose it.
 - A **connector** is a Bedrock feature that reads a source (for example Confluence) and feeds the KB without our code.
 
-Evidence labels: **Live** means a read-only AWS call on account 284455008985 in eu-west-1 today. **Repo** means a file in this repo. **Doc** means an AWS docs page, with its URL.
+Evidence labels: **Live** means a read-only AWS call on account <dev-account-id> in eu-west-1 today. **Repo** means a file in this repo. **Doc** means an AWS docs page, with its URL.
 
 ## 1. The short answer
 
@@ -64,7 +64,7 @@ The day counts are estimates for 1 engineer. They include tests and a dev deploy
 
 ### 1. Declare the application inference profile in CDK — **do now**
 
-- **Replaces:** the hand-made profile `rag-system-generation` (Live, id `qlzsl6hxx7wz`), and the manual step in `docs/17_secrets_and_tokens.md` §2.
+- **Replaces:** the hand-made profile `rag-system-generation` (Live, id `<hand-made-profile-id>`), and the manual step in `docs/17_secrets_and_tokens.md` §2.
 - **Gains:** a new account gets the profile and its `project` tag from `cdk deploy`. The tag that feeds the budget cannot be forgotten. The residency check (D-56) can read the profile from the template.
 - **Loses:** `ModelSource`, `InferenceProfileName` and `Description` "require replacement" (CloudFormation reference above). A model change creates a new ARN. The query Lambda reads the ARN from the stack, so this is safe. The old hand-made profile must be deleted by hand once.
 - **Cost:** 1 day.

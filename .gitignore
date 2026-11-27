@@ -20,7 +20,7 @@ __pycache__/
 # iCloud Drive conflict copies ("<name> 2.md"): stale snapshots that break the strict docs build.
 * [0-9].*
 
-# Files that can hold live credentials: docs/17_secrets_and_tokens.md writes gl.json and cf.json
+# Files that can hold live credentials: docs/13_connecting_data_sources.md writes gl.json and cf.json
 # and deletes them only if its put-secret-value succeeds, so a failed run can leave one on disk.
 .env
 .env.*

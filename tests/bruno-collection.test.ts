@@ -64,8 +64,10 @@ describe('bruno collection', () => {
     expect(env).toMatch(/^\s*proxySecret:\s*$/m);
   });
 
-  it('declares the dev environment base URL with a trailing slash', () => {
+  it('commits no live URL: the dev base URL is empty and the template shows the shape with a trailing slash', () => {
     const dev = readFileSync(join(DIR, 'environments', 'dev.bru'), 'utf8');
-    expect(dev).toMatch(/baseUrl: https:\/\/\S+\/prod\/\n/);
+    expect(dev).toMatch(/^\s*baseUrl:[ \t]*$/m);
+    const template = readFileSync(join(DIR, 'environments', 'template.bru'), 'utf8');
+    expect(template).toMatch(/baseUrl: https:\/\/\S+\/prod\/\n/);
   });
 });

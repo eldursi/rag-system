@@ -18,17 +18,11 @@ Each note starts with a time mark such as `[min 12]`: the minute you should reac
 Then comes "Say:" (what you say) and "Sources:" (paths and symbols, not spoken). If you are behind, say the 2 sync
 slides in 1 sentence each.
 
-The structure and the diagram style follow
-`docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md` (how AWS explains RAG to a newcomer,
-and the AWS architecture-diagram style). The RAG introduction (slides 3 to 7) follows
-`docs/research/rag-intro-explainers-2026-11-19.md` (8 non-AWS explainers: the diagram
-shape, the order of ideas and what newcomers find hard). The opening (slides 1 and 2) follows
-`docs/research/rag-internal-docs-talks-2026-11-19.md` (12 talks and write-ups by teams that built
-an internal-docs assistant).
+The diagrams follow the AWS architecture-blog style, with icons from the AWS Architecture Icons set.
 
 ## Sources of the facts
 
 Each slide's speaker note names its sources under "Sources". The main pages are `docs/system/architecture.md`,
-`docs/system/failure-modes.md`, `docs/live-proof-2026-11-18.md`, `docs/live-proof-2026-11-26.md`,
+`docs/system/failure-modes.md`, `docs/archive/live-proof-2026-11-18.md`, `docs/archive/live-proof-2026-11-26.md`,
 `docs/decision-log.md`, the ADRs in `docs/adr/`, `deployment/production.json` and
-`docs/diagrams/aws-architecture-2026-11-19.svg`. Slides that draw a design not yet run on real data say so on the slide.
+`docs/system/diagrams.md`. Slides that draw a design not yet run on real data say so on the slide.

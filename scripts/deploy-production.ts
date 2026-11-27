@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// deploy-production.ts: the only production deploy path (docs/manual-cdk-deployment.md).
+// deploy-production.ts: the only production deploy path (DEPLOYER.md).
 // `validate` checks the config shape; `review` checks the live account, the `project` cost tag (D-146)
 // and model residency (D-56),
 // runs `cdk diff` and writes a review artifact that binds the synthesized templates (M8(c), D-168); `deploy` runs only in GitLab CI and only for the

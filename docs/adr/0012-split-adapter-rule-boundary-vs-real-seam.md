@@ -26,8 +26,9 @@ double, not a production adapter.
 - Ingestion is Python. GitLab and Confluence are 2 source adapters on 1 engine (`ingestion/common/engine.py`,
   `ingestion/<source>_export/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.
 
-`tests/fitness/adapters.fitness.test.ts` pins the rule: every port listed there has a fake, the boundary ports have
-production adapters, and `AnswerGenerationPort` has 2 production adapters.
+`tests/fitness/port-fake-coverage.fitness.test.ts` pins the rule: every port in `src/modules/ports` has a fake in
+`src/adapters/fake`. The 2 adapters of `AnswerGenerationPort` share 1 suite in
+`src/adapters/bedrock/answer-generation-seam.test.ts`.
 
 ## Why
 
@@ -42,5 +43,5 @@ boundary concern) and real substitution in production (a seam). "1 real adapter 
 - 2026-11-18: Confluence became a custom exporter on the shared engine (D-50). `ingestion/common/ports.py` was
   deleted (D-88). `RetrievalPort` became `AnswerGenerationPort` (D-68). Jira and `LiveDataPort` were deleted (D-47).
 - 2026-11-25: `BedrockRetrieval`, the legacy `RagStack` and `NoopFeedback` were deleted (D-109, D-127).
-- 2026-11-27: `adapters.fitness.test.ts` types its stub clients with the shared `AwsSendClient`, and its title was
-  fixed (shared test helpers, [D-195](../decision-log.md#d-195)). The rule it pins is unchanged.
+- 2026-11-27: `adapters.fitness.test.ts` was replaced by `tests/fitness/port-fake-coverage.fitness.test.ts`, which derives the
+  port and fake lists from the folders ([D-201](../decision-log.md#d-201)). The rule is unchanged.

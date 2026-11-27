@@ -3,8 +3,7 @@
 // Backstage TechDocs, GitLab and Confluence. Each tool has its own search, and a link from one
 // tool to another is added by hand. TechDocs pages are built from Markdown in GitLab repos, so a
 // dotted line joins the 2 panels.
-// Why this opening: internal-docs RAG talks open with the scattered-docs problem before RAG
-// (docs/research/rag-internal-docs-talks-2026-11-19.md).
+// Why this opening: internal-docs RAG talks open with the scattered-docs problem before RAG.
 // Style: the AWS style of the other diagrams (white background, thin navy boxes, dashed boxes for
 // systems outside AWS, open arrowheads, blue outline on the part in focus, the rest at 40%).
 // Steps: 0 = the 3 tools and 1 person; 1 = finding (each search in focus); 2 = linking (the links

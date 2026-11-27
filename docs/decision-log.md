@@ -56,6 +56,8 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Frontend | The client reads only the fields it draws (`contextUsagePercent` stays on the wire). React peer `^18`. | [D-196](#d-196), [D-170](#d-170) |
 | Repo layout | 1 top-level folder per deployable unit or shared input; no folder moves. 1 home per rule and per test double. | [D-181](#d-181), [D-182](#d-182), [D-195](#d-195) |
 | Toolchain and CI | pnpm, pinned; CI installs it with Corepack and a pinned hash. Production deploys only from GitLab CI. | [D-46](#d-46), [D-168](#d-168), [D-103](#d-103) |
+| Tests | Shared helpers in `tests/support/`. 1 test home per fact; no doc-wording tests; `removed-features.test.ts` guards deleted features. | [D-201](#d-201), [D-195](#d-195) |
+| Docs homes | Architecture in 3 pages (map, code reference, diagrams); 1 page per deploy topic; archived proofs are redacted. | [D-202](#d-202) |
 | Docs | 1 reading path, no grey diagram backgrounds. Closed research is archived. This log opens with this table. | [D-161](#d-161), [D-197](#d-197), [D-200](#d-200) |
 
 ## ADRs
@@ -196,7 +198,7 @@ Describes the `PROJECT-PLAN.md` board, deleted; tickets and this log hold progre
 
 <a id="d-21"></a>
 ### D-21 🟢 rag-system stacks are `Rag*`-namespaced; shares one AWS account with project-agent *(new, 2026-07-28)*
-rag-system and project-agent are **independent projects that share AWS account 284455008985 (eu-west-1)**.
+rag-system and project-agent are **independent projects that share 1 AWS account, the dev account (eu-west-1)**.
 project-agent already runs a live `IngestionStack` (+ Auth/Agent/Web/Docs). rag-system's target stacks
 were named `IngestionStack`/`RetrievalStack` - a **hard collision**: a deploy would have CloudFormation
 treat rag-system's template as an *update to project-agent's live stack*. Fixed by namespacing rag-system's
@@ -1422,7 +1424,7 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 - **Unchanged.** The residency check (D-56) and the preflight probe still resolve and probe the source profile (`MODEL_ARN` / `MODEL_PROFILE_ID` in `scripts/deploy-dev.sh`): the copy routes to the same Regions as its source. `assertEuModelArn` still runs on the source at synth.
 - **Preflight.** New check 4c in `scripts/deploy-dev.sh`: on a redeploy it reads `cloudformation describe-stack-resources` for `RagRetrievalStack` and WARNs when the stack holds no `AWS::Bedrock::ApplicationInferenceProfile`. On a first deploy (no stack) it passes. It is skipped when `MODEL_ARN` is already an application profile. WARN, not FAIL: the next deploy creates the profile, so a missing one must not block that deploy.
 - **Alternatives.** (1) Keep the manual step. Rejected: a deployer who forgets it gets untagged model spend, and the budget silently misses it (ADR-0018). An agent deploying through GitLab CI cannot run a manual step at all. (2) Tag only the Lambda. Rejected: Bedrock bills model tokens to the model or profile, not to the calling Lambda, so a Lambda tag never reaches model spend; only an application inference profile carries a cost-allocation tag onto Bedrock usage (the reason for D-56). (3) A custom resource that calls `CreateInferenceProfile`. Rejected: native CloudFormation does the same with no code (managed-services review, item 1). Native CloudFormation wins: it needs no human step and no code to maintain.
-- **Operator step left.** Delete the hand-made dev profile `qlzsl6hxx7wz` after the next dev deploy proves the CDK one (record it in the session log).
+- **Operator step left.** Delete the hand-made dev profile `<hand-made-profile-id>` after the next dev deploy proves the CDK one (record it in the session log).
 - Tests: `tests/model-config.test.ts` (8 new; the old "passes a separate answerability model" test now expects the env vars to hold the copies, not the source ARNs), `tests/deploy-preflight-cli.test.ts` (4 new; the fake `aws` answers `describe-stack-resources`, and the read-only verb allowlist gained that read call). No fitness test changed.
 
 <a id="d-108"></a>
@@ -1632,7 +1634,7 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 - **Owner decision.** Owner, 2026-11-19: "I want to remove the old managed KB path. Any old redundant code, identify the stale redundant areas and get rid of it." The owner prefers less code and relying on Bedrock.
 - **Removed, managed-KB path (ticket 61).** `src/adapters/bedrock/bedrock-retrieval.ts` and its test; `src/modules/agentic/agentic-config.ts` (`FoundationModel`, `buildAgenticConfig`, the 2-3 iteration bound); `tests/fitness/max-agent-iteration.fitness.test.ts`; the `RETRIEVAL_BACKEND` env var (contract, `readConfig` caller, construct); the `backend` prop of `QueryApiConstruct` and its `managed-kb` IAM branch (`bedrock:AgenticRetrieveStream` on `*`, `GetDocumentContent`); the `engineLabel` prop and the console Lambda's `ENGINE_LABEL` variable (the console header is static text now); the dependency `@aws-sdk/client-bedrock-agent` (no importer since D-109). `compose.ts` always builds `S3VectorsRetrieval` or `ConverseGeneration` (`GENERATION_PATH`); `MODEL_ARN`, `IO_GUARDRAIL_*` and a non-empty `FRESHNESS_REQUIRED_SOURCES` are always required at cold start. `AnswerGenerationPort` stays a real seam with 2 production adapters (ADR-0012).
 - **Removed, other dead code.** (1) The GitLab manifest readers for versions 2 and 3, the Confluence reader for an unversioned state, and the F5 exact-row rewrite window (`SyncState.rewrite_exact_rows`, `ingestion/tests/test_exact_migration.py`): a state in an older format now fails closed (D-50) like any unknown shape. (2) `NoopFeedback` and the optional feedback table: `FEEDBACK_TABLE_NAME` is required, and `QueryApiConstruct` always has `/feedback`. (3) `answerabilityModelArn` in `compose.ts`, a test-only copy of the inline fallback; its tests now check the wired judge. (4) `Diff.new_file` (parsed, never read) and the unused `complete` parameter of `next_state`. (5) `isRagAbortError` in `@rag/chat-core` (no caller). (6) Doc rows that cited files D-83 deleted.
-- **Assumption for (1).** Production never ran. The dev account's corpus bucket (`ragingestionstack-corpusbucket36de2aaa-tfpjvuc2az08`, account 284455008985) held 0 objects on 2026-11-19 (`ListObjectsV2`, prefix `ingestion-state/` and the bucket root), so no deployment holds a state written before D-77. D-77's "a state written before D-77 loads" no longer holds.
+- **Assumption for (1).** Production never ran. The dev account's corpus bucket (`<corpus-bucket>`, the dev account) held 0 objects on 2026-11-19 (`ListObjectsV2`, prefix `ingestion-state/` and the bucket root), so no deployment holds a state written before D-77. D-77's "a state written before D-77 loads" no longer holds.
 - **Deployed effect.** `cdk synth` before and after differs in 2 places only: the query Lambda loses `RETRIEVAL_BACKEND`, and the dev console Lambda (`UiFn`) loses `ENGINE_LABEL` (plus new code asset hashes). No guardrail, API, IAM, table or name changes; `rag-query-api-s3-vectors` and the 2 guardrail names keep their `-s3-vectors` suffix, because a rename changes deployed names and API metrics.
 - **Alternatives.** (1) Keep the managed-KB engine behind its switch as a rollback until the first production month (ticket 61's other option). Rejected: no stack has deployed it since D-109, it fails open on the `deprecated` filter and the answerability judge (the reason `RETRIEVAL_BACKEND` lost its default), and a future Managed KB is a native `AWS::Bedrock::KnowledgeBase` with `Type: MANAGED` (rule 12), not this adapter. Git history keeps the code. (2) Keep the pre-D-77 readers. Rejected: no state in that format exists. (3) Keep `NoopFeedback` for a construct without a feedback table. Rejected: only tests built one; a missing table now fails at cold start instead of discarding feedback silently.
 - **Fitness tests changed under this entry (rule 9).** Deleted: `max-agent-iteration` (pinned the removed bound). Changed: `env-contract` (no `RETRIEVAL_BACKEND`; new case "deploys no RETRIEVAL_BACKEND engine switch"), `query-api-iam` (the managed-KB grant case and its standalone construct go), `adapters` (the 2 adapters are `S3VectorsRetrieval` and `ConverseGeneration`), `stack-ownership` (finds the query Lambda by `KNOWLEDGE_BASE_ID`; the `AgenticRetrieveStream` check goes), `query-api` (the console Lambda has no environment; the engine-name assertion goes), `observability` and `runtime-upgrade` (find the query Lambda by `KNOWLEDGE_BASE_ID`).
@@ -2072,7 +2074,7 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 
 <a id="d-169"></a>
 ### D-169 🟡 The REST API is REGIONAL and accepts TLS 1.2 or 1.3 only *(2026-11-26, owner decisions "TLS 1.2 + REGIONAL" and "Enhanced + BASIC"; ticket 64; dev proof open)*
-- **Problem.** Live dev API `0qzntenr1c` (`GetRestApis`, 2026-11-26): `EDGE`, `securityPolicy: TLS_1_0`. It accepts TLS 1.0 and 1.1, and an edge endpoint can end the caller's TLS at a CloudFront location outside the EU.
+- **Problem.** Live dev API `<api-id>` (`GetRestApis`, 2026-11-26): `EDGE`, `securityPolicy: TLS_1_0`. It accepts TLS 1.0 and 1.1, and an edge endpoint can end the caller's TLS at a CloudFront location outside the EU.
 - **Decision.** `RestApi` in `infra/constructs/query-api-construct.ts`: `endpointTypes: [REGIONAL]`, and through `CfnRestApi` (`RestApiProps` in `aws-cdk-lib` 2.277.0 has no such prop) `securityPolicy: SecurityPolicy_TLS13_1_2_2021_06` and `endpointAccessMode: BASIC`. The latest deployment's logical id is salted with these values, so the stage redeploys when they change. `tests/fitness/query-api.fitness.test.ts` pins all 3.
 - **Why the enhanced policy.** AWS: "You can't update the security policy for an API from `TLS_1_0` to `TLS_1_2`" ([security policies](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-security-policies.html), read 2026-11-26). `SecurityPolicy_TLS13_1_2_2021_06` accepts TLS 1.3 and 1.2 with the same ciphers as `TLS_1_2` ([supported policies](https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-security-policies-list.html), read 2026-11-26). An enhanced policy needs an endpoint access mode. `BASIC` adds no host checks; `STRICT` adds SNI host matching and blocks a later endpoint-type change.
 - **Alternatives.** Keep `EDGE`: rejected, an edge API cannot carry the legacy `TLS_1_2` and keeps the CloudFront hop. Legacy `TLS_1_2`: rejected, the dev API would need replacing (new id and URL). `STRICT`: rejected for now (owner chose `BASIC`); it can follow after the access logs are checked.
@@ -2268,7 +2270,7 @@ There is no migration: the owner accepted a one-time dev reset on 2026-11-27. At
 ### D-195 🟢 Test doubles have 1 home per language *(2026-11-27, cleanup; follows [D-182](#d-182))*
 - TypeScript adapters: `src/adapters/test-support/clients.ts` (the client stub, the named-error builder, the DynamoDB mock).
 - Python ingestion: `ingestion/tests/support/` (HTTP fakes, stores, fake GitLab and Confluence sources).
-Tests of test doubles, tautologies and tests of migrations that cannot happen are deleted. The metadata budget tests check the cap itself. `adapters.fitness` and `guardrail-version.fitness` changed only their imports ([D-199](#d-199)).
+Tests of test doubles, tautologies and tests of migrations that cannot happen are deleted. The metadata budget tests check the cap itself. `guardrail-version.fitness` changed only its imports ([D-199](#d-199)); `adapters.fitness` was replaced ([D-201](#d-201)).
 
 <a id="d-196"></a>
 ### D-196 🟢 The frontend reads only the fields it draws; React peer `^18`; tests are type-checked *(2026-11-27, cleanup)*
@@ -2285,10 +2287,30 @@ The owner re-confirmed on 2026-11-27 that API protection mode `none` stays the d
 <a id="d-199"></a>
 ### D-199 🟢 3 fitness tests changed in the 2026-11-27 cleanup *(2026-11-27; AGENTS.md rule 9)*
 - `tests/fitness/query-api.fitness.test.ts` pins "no GET method" on the API, because the console and `GET /` are deleted ([D-186](#d-186)). ADR-0019 records it.
-- `tests/fitness/adapters.fitness.test.ts` imports the shared `AwsSendClient` type ([D-195](#d-195)), and its title states what it checks. ADR-0012 records it.
+- `tests/fitness/adapters.fitness.test.ts` imported the shared `AwsSendClient` type ([D-195](#d-195)). The file was deleted later and replaced by `tests/fitness/port-fake-coverage.fitness.test.ts` ([D-201](#d-201)). ADR-0012 records it.
 - `tests/fitness/guardrail-version.fitness.test.ts` imports from `generation-shared.js`. ADR-0008 records it.
 No rule became weaker.
 
 <a id="d-200"></a>
 ### D-200 🟢 The decision log opens with a current-decisions table; ADRs state the current rule first *(2026-11-27, owner decision: run the docs workstream)*
 This log starts with 1 table of the rules in force, then lists every entry by number. Entries that describe only deleted designs moved to `archive/decision-log-archive.md`; each keeps a 1-line pointer here, so every D-id stays findable. Each ADR states its current rule first, then a short history. ADR-0013 and ADR-0015 (the cancelled bake-off gate) moved to `docs/archive/adr/`. The `AGENTS.md` index of D-ids is replaced by a link to the table. In `.scratch/`, the spec follows D-180. Tickets 64 (TLS proven in dev, [D-180](#d-180)) and 68 (the query role served live questions after [D-164](#d-164)) are done and deleted. Tickets 21, 39, 71 and 73 now hold only their open work. `golden-set-candidates.md` merged into `golden-set-draft.md`.
+
+<a id="d-201"></a>
+### D-201 🟢 Tests cleanup: 1 home per fact, shared helpers, fewer wording tests *(2026-11-27; AGENTS.md rule 9)*
+- Shared helpers: `tests/support/{synth,repo,spawn-timeout}.ts`.
+- `adapters.fitness` is replaced by `fitness/port-fake-coverage`: it derives the ports and fakes from the folders. The 2 adapters of `AnswerGenerationPort` stay in `answer-generation-seam.test.ts`.
+- Duplicate checks are removed from `fitness/stack-ownership`, `wiring`, `observability` and `sync-alarms`. Each fact stays pinned in 1 home: ExportAll in `fitness/sync-machines`, IngestAll in `ingest-all-construct.test.ts`, the schedule in `fitness/sync-cadence`, budget wiring in `fitness/cost-controls`, sync alarms in `fitness/sync-alarms`.
+- The backend contract tests merged into `fitness/query-response-contract`.
+- Deleted: doc-wording tests, word-ban tests, the `.claude/settings.json` test and the CDK export-hash test. `tests/removed-features.test.ts` keeps the Jira tier, attachment extraction and the IP allowlist out of live code.
+- The GitLab exporter's `ALLOWED_PATH_PREFIXES` was never set by the stack. It is removed: the scope is the `.md` filter plus the project allowlist.
+No rule became weaker. This entry is the rule 9 record for the fitness changes.
+
+<a id="d-202"></a>
+### D-202 🟢 Docs homes: 3 for architecture, 1 per deploy topic *(2026-11-27, docs cleanup)*
+- Architecture has 3 homes: `system/system-map.md` (overview and status, the API `none` default first), `system/architecture.md` (code reference), `system/diagrams.md` (all diagrams).
+- Deleted: `01_architecture.md`, `02_architecture_diagrams.md`, `documentation-map.md`, `requirements.md`, `languages-and-dependencies.md`.
+- The hand-drawn AWS picture (7 files) is replaced by Mermaid drawn from `infra/`.
+- Deploy docs have 1 home each: `DEPLOYER.md`, `docs/deploy-dev-from-a-laptop.md`, `deployment/README.md` (keys and the CI gate), `manual-cdk-deployment.md` (launch gate and rollback).
+- Secrets merged into `13_connecting_data_sources.md`.
+- The live proofs and the best-practices check are archived and redacted (account, API and profile ids became placeholders).
+- `RUNBOOK.md` has 1 row per alarm.
