@@ -19,7 +19,7 @@ class PageSummary:
 
 @dataclass(frozen=True)
 class ConfluencePage:
-    """One page as ``read_page`` returns it: the rendered body plus what the sidecar needs."""
+    """One page as ``read_page`` returns it: the rendered body plus what the metadata file needs."""
 
     space: str
     page_id: str

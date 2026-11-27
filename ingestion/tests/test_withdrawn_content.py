@@ -1,7 +1,7 @@
 """Ticket 54 (D-101): text withdrawn at the source must not stay citable without a signal.
 
 1. A Confluence label-only change (``deprecated`` added or removed without an edit) re-fetches the
-   page, so its sidecar carries the new ``deprecated`` value (the retrieval filter, D-25).
+   page, so its metadata file carries the new ``deprecated`` value (the retrieval filter, D-25).
 2. A confirmed deletion at the source is Tombstoned even when the run is incomplete for that scope.
 3. A quarantined newer version marks the old stored object ``deprecated`` and drops its exact rows.
 4. A Tombstoned key is not written again by a later run (a failed ingestion job heals on the next).
@@ -27,7 +27,7 @@ ENG = f"{confluence_content.PAGE_PREFIX}ENG/"
 
 
 def deprecated_flag(store, object_key):
-    attrs = json.loads(store.objects[object_key + engine.SIDECAR_SUFFIX])["metadataAttributes"]
+    attrs = json.loads(store.objects[object_key + engine.METADATA_SUFFIX])["metadataAttributes"]
     return attrs["deprecated"]["value"]["booleanValue"]
 
 
@@ -52,7 +52,7 @@ class TestConfluenceLabelOnlyChange(unittest.TestCase):
         confluence_sync(self.source, self.store)
         self.source.reads.clear()
 
-    def test_a_deprecated_label_added_without_an_edit_refetches_the_page_and_flags_its_sidecar(self):
+    def test_a_deprecated_label_added_without_an_edit_refetches_the_page_and_flags_its_metadata_file(self):
         self.source.labelled = {"1"}  # same version, parent and title
         confluence_sync(self.source, self.store)
         self.assertEqual(self.source.reads, ["1"])
@@ -120,7 +120,7 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
     def _run(self):
         return export_all(GitLabAdapter(self.gitlab), self.store, self.exact)
 
-    def test_the_old_object_stays_but_its_sidecar_says_deprecated(self):
+    def test_the_old_object_stays_but_its_metadata_file_says_deprecated(self):
         self.assertFalse(deprecated_flag(self.store, key("bad.md")))
         self.gitlab.push("s2", (modified("bad.md"),), {"a.md": "# a", "bad.md": b"\xff not utf-8"})
         result = self._run()
@@ -137,7 +137,7 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
         self._run()
         self.assertEqual([p for p in self.store.puts if p.startswith(key("bad.md"))], [])  # I1
 
-    def test_a_readable_fix_writes_a_live_sidecar_again(self):
+    def test_a_readable_fix_writes_a_live_metadata_file_again(self):
         self.gitlab.push("s2", (modified("bad.md"),), {"a.md": "# a", "bad.md": b"\xff"})
         self._run()
         self.gitlab.push("s3", (modified("bad.md"),), {"a.md": "# a", "bad.md": "# fixed"})
@@ -147,7 +147,7 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
 
     def test_a_tree_walk_refetches_a_file_reverted_to_its_stored_blob(self):
         # Audit #18: stored blob B1, B2 quarantined, then the file reverts to B1. The tree walk
-        # must fetch it again, or its sidecar stays deprecated.
+        # must fetch it again, or its metadata file stays deprecated.
         self.gitlab.push("s2", None, {"a.md": "# a", "bad.md": b"\xff"})
         self._run()
         self.gitlab.push("s3", None, {"a.md": "# a", "bad.md": "# old text"})
@@ -179,7 +179,7 @@ class TestATombstoneStaysDeleted(unittest.TestCase):
         store.puts.clear()
         export_all(GitLabAdapter(gitlab), store, Exact())  # the next scheduled sync (twice a day, D-39)
         self.assertNotIn(key("b.md"), store.objects)
-        self.assertNotIn(key("b.md") + engine.SIDECAR_SUFFIX, store.objects)
+        self.assertNotIn(key("b.md") + engine.METADATA_SUFFIX, store.objects)
         self.assertEqual(store.puts, [])
         gitlab.push("s3", None, {"a.md": "# a"})  # even a full tree walk does not bring it back
         sync(gitlab, store)

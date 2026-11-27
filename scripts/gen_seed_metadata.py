@@ -1,14 +1,14 @@
-"""Build the dev GitLab seed sidecars: run the sample pages through the real exporter.
+"""Build the dev GitLab seed metadata files: run the sample pages through the real exporter.
 
 Input: ``sample-corpus/**/*.md``. Each page declares ``title:``, an optional ``identifiers:``, a
 ``status: deprecated`` where it applies, and a ``date:`` in front matter, as a GitLab author would.
 Each page goes through the production path: ``GitLabHttpSource`` (fed GitLab-shaped JSON replies
 instead of HTTP), ``GitLabAdapter`` and ``engine.export_batch``. The ``.metadata.json`` objects the
 engine writes for project ``meridian/handbook`` land next to each page as ``<page>.md.metadata.json``,
-so the seed sidecars equal what a real sync writes. The seed deploys the ``.md`` files as they are.
+so the seed metadata files equal what a real sync writes. The seed deploys the ``.md`` files as they are.
 
-Run from the repo root:  python3 scripts/gen_seed_sidecars.py [--check]
-``--check`` writes nothing and exits 1 when a committed sidecar differs from the generated output.
+Run from the repo root:  python3 scripts/gen_seed_metadata.py [--check]
+``--check`` writes nothing and exits 1 when a committed metadata file differs from the generated output.
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ class _MemoryStore:
 
 
 class _NoExactRows:
-    """The engine needs an exact index for declared identifiers; the sidecars do not use it."""
+    """The engine needs an exact index for declared identifiers; the metadata files do not use it."""
 
     def put_identifier(self, identifier, origin) -> None:
         pass
@@ -86,7 +86,7 @@ def _source(pages: dict[str, bytes]) -> GitLabHttpSource:
 
 
 def generate() -> dict[str, bytes]:
-    """Every sidecar the engine writes for the sample pages, keyed by its path below ``sample-corpus/``."""
+    """Every metadata file the engine writes for the sample pages, keyed by its path below ``sample-corpus/``."""
     adapter = GitLabAdapter(_source(_pages()))
     store = _MemoryStore()
     result = engine.export_batch(adapter, store, _NoExactRows(), adapter.scopes, lambda: None)
@@ -94,23 +94,23 @@ def generate() -> dict[str, bytes]:
         raise SystemExit(f"seed export incomplete: quarantined={result.quarantined} stale={result.stale}")
     prefix = content.s3_key_for(PROJECT, "")
     return {k.removeprefix(prefix): v for k, v in store.objects.items()
-            if k.startswith(prefix) and k.endswith(engine.SIDECAR_SUFFIX)}
+            if k.startswith(prefix) and k.endswith(engine.METADATA_SUFFIX)}
 
 
 def main(argv: list[str]) -> int:
     objects = generate()
-    on_disk = {p.relative_to(CORPUS).as_posix(): p.read_bytes() for p in CORPUS.rglob("*" + engine.SIDECAR_SUFFIX)}
+    on_disk = {p.relative_to(CORPUS).as_posix(): p.read_bytes() for p in CORPUS.rglob("*" + engine.METADATA_SUFFIX)}
     if "--check" in argv:
         if on_disk != objects:
-            print("sample-corpus/ sidecars are stale: run python3 scripts/gen_seed_sidecars.py")
+            print("sample-corpus/ metadata files are stale: run python3 scripts/gen_seed_metadata.py")
             return 1
-        print(f"sample-corpus/ sidecars match the exporter ({len(objects)} sidecars)")
+        print(f"sample-corpus/ metadata files match the exporter ({len(objects)} metadata files)")
         return 0
     for rel in set(on_disk) - set(objects):
         (CORPUS / rel).unlink()
     for rel, body in sorted(objects.items()):
         (CORPUS / rel).write_bytes(body)
-    print(f"wrote {len(objects)} sidecars under sample-corpus/")
+    print(f"wrote {len(objects)} metadata files under sample-corpus/")
     return 0
 
 

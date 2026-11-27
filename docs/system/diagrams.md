@@ -438,7 +438,7 @@ graph LR
 
     TSC -->|"turns on<br/>full-text search"| VB
 
-    LGL -->|"changed bodies<br/>and sidecars"| BUCK
+    LGL -->|"changed bodies<br/>and metadata files"| BUCK
     LCF --> BUCK
     LGL -->|"exact rows"| EXT
     LGL -->|"source record -<br/>only writer"| FRESH
@@ -679,7 +679,7 @@ carries on; the machine ends failed after all sources ran.
 
 Withdrawn content stops being cited (D-101). The Confluence adapter also lists the pages that
 carry the `deprecated` label in each space. When a stored document's newer version is quarantined,
-the engine sets `deprecated: true` in its stored sidecar. A sidecar is the small
+the engine sets `deprecated: true` in its stored metadata file. A metadata file is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
@@ -752,14 +752,14 @@ sequenceDiagram
 
     loop each changed document
         EX->>SRC: fetch
-        alt not UTF-8, over 1 MiB, or sidecar over the KB metadata cap
+        alt not UTF-8, over 1 MiB, or metadata file over the KB metadata cap
             EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
             opt an older version is stored - D-101
-                EX->>S3: set deprecated true in its stored sidecar
+                EX->>S3: set deprecated true in its stored metadata file
                 EX->>DDB: delete its exact rows (GitLab only)
             end
         else readable
-            EX->>S3: put body and sidecar only if SHA changed
+            EX->>S3: put body and metadata file only if SHA changed
         end
         opt every 200 documents
             EX->>DDB: re-read lock#n
@@ -1034,14 +1034,14 @@ flowchart TD
     READ["fetch - UTF-8 and at most 1 MiB"]
     QUAR["Quarantine - kept, alarm, not fetched until its blob changes - a stored older version is marked deprecated, D-101"]
     NORM["normalize text, parse front matter"]
-    SHA["body SHA and sidecar SHA"]
+    SHA["body SHA and metadata SHA"]
     GATE{"SHA differs from the sync state"}
     IDX["DynamoDB exact rows - one owner per identifier"]
 
     HEAD --> CMPR --> SRC --> READ
     READ -->|"permanent failure"| QUAR
     READ -->|"readable"| NORM --> SHA --> GATE
-    SHA -->|"sidecar over 921 bytes<br/>or 30 keys"| QUAR
+    SHA -->|"metadata file over 921 bytes<br/>or 30 keys"| QUAR
     NORM -->|"declared identifiers"| IDX
 ```
 
@@ -1053,7 +1053,7 @@ flowchart TD
     GATE{"SHA differs from the sync state"}
     SKIP["Skip - no rewrite and no re-embed"]
     BODY["S3 object - gitlab/repo/docs/guide.md"]
-    SIDE["S3 sidecar - .metadata.json, typed attributes"]
+    SIDE["S3 metadata file - .metadata.json, typed attributes"]
     STATE["Sync state - ingestion-state/gitlab/"]
     IA["IngestAll machine - after ExportAll"]
     JOB["StartIngestionJob on the prefix data source"]

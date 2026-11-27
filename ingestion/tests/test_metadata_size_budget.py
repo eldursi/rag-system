@@ -1,4 +1,4 @@
-"""The sidecar has a hard 1 KB ceiling. D-44 bought back 30 points of headroom; this pins it.
+"""The metadata file has a hard 1 KB ceiling. D-44 bought back 30 points of headroom; this pins it.
 
 D-25 as amended (2026-09-24): a Bedrock Knowledge Base **on** S3 Vectors allows 1 KB of custom
 metadata total and 35 keys per vector, and AWS states that "if the metadata exceeds these limits,
@@ -7,7 +7,7 @@ the ingestion job will throw an exception". That is the binding cap for this sys
 
 The failure mode is worth restating, because it is not the one the export already handles:
 
-  * the oversized sidecar is written to S3 SUCCESSFULLY, at export time;
+  * the oversized metadata file is written to S3 SUCCESSFULLY, at export time;
   * Bedrock rejects it later, at ``StartIngestionJob``;
   * so F3's incomplete-run check cannot catch it - that mechanism reports documents the exporter
     could not READ, and this one reads and writes fine;
@@ -18,15 +18,15 @@ One badly-named file could take down the service. When this file was written it 
 visible and left the policy decision to the owner: a realistic enterprise document measured 969
 bytes (95% of the cap) and one more directory level went over at 1045.
 
-**D-44 acted on it.** ``repo`` and ``path`` left the sidecar - not a truncation and not an omitted
+**D-44 acted on it.** ``repo`` and ``path`` left the metadata file - not a truncation and not an omitted
 document, but the removal of two fields that were DUPLICATED inside ``url`` and read by nothing.
 The same realistic document is now 717 bytes (70%), and the deeper path that used to exceed the cap
 is 755. The numbers below are pinned so that re-adding a field moves them and someone has to look.
 (Only the load-bearing ones are pinned exactly - see the note in each test.)
 
-These call the REAL ``build_sidecar``. An earlier draft of this file rebuilt the attribute
+These call the REAL ``build_metadata``. An earlier draft of this file rebuilt the attribute
 dictionary by hand and therefore could not see exactly that - the mutation which added a field to
-``build_sidecar`` passed.
+``build_metadata`` passed.
 """
 from __future__ import annotations
 
@@ -36,23 +36,23 @@ import pathlib
 import unittest
 
 from common.engine import KB_METADATA_CAP_BYTES, KB_METADATA_CAP_KEYS
-from confluence_export.content import build_page_sidecar
+from confluence_export.content import build_page_metadata
 from confluence_export.models import ConfluencePage
-from gitlab_export.content import build_sidecar
+from gitlab_export.content import build_metadata
 from gitlab_export.models import SourceDoc
 
 #: D-25 as amended. Bedrock KB on S3 Vectors, not the raw service limit. The engine enforces it at
-#: run time with a margin (D-61 amendment, ``engine.check_sidecar_cap``).
+#: run time with a margin (D-61 amendment, ``engine.check_metadata_cap``).
 CAP_BYTES = KB_METADATA_CAP_BYTES
 CAP_KEYS = KB_METADATA_CAP_KEYS
 
-#: What `build_sidecar` emits for a DATED document after D-44. `repo` and `path` are deliberately
+#: What `build_metadata` emits for a DATED document after D-44. `repo` and `path` are deliberately
 #: absent. `modified_at` is the only optional key - it appears only when front matter carries a
 #: date - so an undated document emits EXPECTED_KEYS minus that one.
 EXPECTED_KEYS = {"source", "commit", "url", "title", "deprecated", "modified_at"}
 
 
-def sidecar(
+def metadata_bytes(
     repo: str, path: str, title: str, *, dated: bool = True, host: str = "gitlab.example.com"
 ) -> bytes:
     """Bytes the REAL exporter would write for this document."""
@@ -66,14 +66,14 @@ def sidecar(
         url=f"https://{host}/{repo}/-/blob/{sha}/{path}",
         title=title,
     )
-    return build_sidecar(doc).encode("utf-8")
+    return build_metadata(doc).encode("utf-8")
 
 
-class SidecarShape(unittest.TestCase):
+class MetadataShape(unittest.TestCase):
     def test_repo_and_path_are_not_written(self):
         # The D-44 regression guard. Re-adding either field costs ~250 bytes and walks the realistic
         # document back toward the cliff, so this is the assertion that must not be relaxed.
-        attrs = json.loads(build_sidecar(
+        attrs = json.loads(build_metadata(
             SourceDoc(path="docs/a.md", repo="g/r", commit_sha="a" * 40,
                       content="---\ntitle: T\ndate: 2026-09-24\n---\nbody",
                       url="https://gitlab.example.com/g/r/-/blob/main/docs/a.md", title="T")
@@ -86,7 +86,7 @@ class SidecarShape(unittest.TestCase):
         # Why dropping them is not a loss of information: both are still literally present in a
         # field the serving path DOES consume. This is the whole argument for D-44 over truncation
         # or omission, so it is asserted rather than left in a comment.
-        raw = build_sidecar(
+        raw = build_metadata(
             SourceDoc(path="docs/runbooks/a.md", repo="group/sub/repo", commit_sha="a" * 40,
                       content="---\ntitle: T\n---\nbody",
                       url="https://gitlab.example.com/group/sub/repo/-/blob/main/docs/runbooks/a.md",
@@ -98,22 +98,22 @@ class SidecarShape(unittest.TestCase):
 
 
 
-class SidecarSizeBudget(unittest.TestCase):
+class MetadataSizeBudget(unittest.TestCase):
     def test_the_envelope_is_now_under_half_the_cap(self):
         # Before D-44 this was 597 - more than half the budget spent before any real content. The
         # assertion direction is INVERTED from the original on purpose: the envelope dropping below
         # half is the result being guarded, not a regression.
-        overhead = len(sidecar("a", "b", "c"))
+        overhead = len(metadata_bytes("a", "b", "c"))
         self.assertLess(overhead, CAP_BYTES // 2, "envelope grew back past half the cap")
-        # Pinned so a new sidecar field cannot quietly consume the reclaimed room. One figure is
+        # Pinned so a new metadata field cannot quietly consume the reclaimed room. One figure is
         # enough: the undated envelope is this minus the date delta asserted just below.
-        self.assertEqual(overhead, 491, "sidecar envelope moved; headroom below is stale")
+        self.assertEqual(overhead, 491, "metadata envelope moved; headroom below is stale")
 
     def test_a_front_matter_date_still_costs_67_bytes(self):
         # Unchanged by D-44, and still the feature that spends headroom: freshness (slice 5) and
         # in-context dates (slice 6) both want every document dated.
-        with_date = len(sidecar("g/r", "docs/a.md", "T", dated=True))
-        without = len(sidecar("g/r", "docs/a.md", "T", dated=False))
+        with_date = len(metadata_bytes("g/r", "docs/a.md", "T", dated=True))
+        without = len(metadata_bytes("g/r", "docs/a.md", "T", dated=False))
         self.assertEqual(with_date - without, 67)
 
     def test_path_is_now_charged_once_not_twice(self):
@@ -121,15 +121,15 @@ class SidecarSizeBudget(unittest.TestCase):
         # own attribute AND inside the url, so a deep path cost double; it now appears only in the
         # url. Asserting the multiplier rather than a byte count states what actually changed.
         extra = "docs/runbooks/oncall/"
-        short = len(sidecar("g/r", "a.md", "T"))
-        deep = len(sidecar("g/r", f"{extra}a.md", "T"))
+        short = len(metadata_bytes("g/r", "a.md", "T"))
+        deep = len(metadata_bytes("g/r", f"{extra}a.md", "T"))
         self.assertEqual(deep - short, len(extra), "path is being charged more than once again")
 
     def test_a_realistic_enterprise_document_now_sits_at_70_percent(self):
         # Subgrouped repo, a documentation tree, and a descriptive title - none of it unusual.
         # This document measured 969 bytes (95%) before D-44.
         size = len(
-            sidecar(
+            metadata_bytes(
                 "company/platform/core-services/identity/auth-platform",
                 "documentation/operations/runbooks/incidents/authentication/"
                 "token-audience-mismatch-auth-4031.md",
@@ -143,7 +143,7 @@ class SidecarSizeBudget(unittest.TestCase):
         # The exact document that exceeded the cap before D-44 (1045 bytes). Kept as the concrete
         # regression case: this is the failure that would have stopped the whole source.
         over_before = len(
-            sidecar(
+            metadata_bytes(
                 "company/platform/core-services/identity/auth-platform",
                 "documentation/operations/runbooks/incidents/authentication/severity-one/"
                 "token-audience-mismatch-auth-4031-diagnosis-and-escalation.md",
@@ -158,16 +158,16 @@ class SidecarSizeBudget(unittest.TestCase):
 
 
 class SeededCorpusFits(unittest.TestCase):
-    """The seed sidecars come from the real exporter (`scripts/gen_seed_sidecars.py`,
-    `test_seed_sidecars.py`). This class checks only that they fit the cap."""
+    """The seed metadata files come from the real exporter (`scripts/gen_seed_metadata.py`,
+    `test_seed_metadata.py`). This class checks only that they fit the cap."""
 
     def setUp(self):
         root = pathlib.Path(__file__).resolve().parents[2] / "sample-corpus"
         self.files = sorted(glob.glob(str(root / "**" / "*.metadata.json"), recursive=True))
-        self.assertTrue(self.files, "no seeded sidecars found")
+        self.assertTrue(self.files, "no seeded metadata files found")
 
     def test_the_seeded_corpus_fits_with_room(self):
-        # The seed is what a dev deploy indexes. Its longest sidecar is well inside the cap, which
+        # The seed is what a dev deploy indexes. Its longest metadata file is well inside the cap, which
         # is why this risk could never have been found by deploying the sample corpus.
         sizes = []
         for f in self.files:
@@ -187,10 +187,10 @@ def _page(**kw) -> ConfluencePage:
     return ConfluencePage(**base)
 
 
-class ConfluenceSidecarHasTheSameBudget(unittest.TestCase):
+class ConfluenceMetadataHasTheSameBudget(unittest.TestCase):
     """The cap is a property of the KNOWLEDGE BASE, not of the GitLab exporter.
 
-    D-44 shrank the GitLab sidecar and this file pinned the result, but the Confluence builder was
+    D-44 shrank the GitLab metadata file and this file pinned the result, but the Confluence builder was
     explicitly out of scope (`docs/archive/plans/sidecar-metadata-cap-plan.md`) on the reasoning that the
     Confluence path was unexercised. That reasoning no longer holds: the production deploy gate
     refuses until BOTH `gitlabProjects` and `confluenceSpaces` are configured, so a production
@@ -206,12 +206,12 @@ class ConfluenceSidecarHasTheSameBudget(unittest.TestCase):
     """
 
     def test_envelope_leaves_most_of_the_budget_for_content(self) -> None:
-        overhead = len(build_page_sidecar(_page()).encode())
+        overhead = len(build_page_metadata(_page()).encode())
         self.assertLess(overhead, CAP_BYTES // 2, "confluence envelope grew past half the cap")
         self.assertEqual(overhead, 419, "confluence envelope moved; the headroom below is stale")
 
     def test_a_realistic_page_stays_well_under_the_cap(self) -> None:
-        size = len(build_page_sidecar(_page(
+        size = len(build_page_metadata(_page(
             space="ENGINEERING",
             page_id="123456789",
             version=42,
@@ -224,7 +224,7 @@ class ConfluenceSidecarHasTheSameBudget(unittest.TestCase):
     def test_a_long_title_and_deep_space_still_fit(self) -> None:
         # Long titles are the realistic way a Confluence page approaches the cap: the title is
         # charged twice, once on its own and once inside the page URL.
-        size = len(build_page_sidecar(_page(
+        size = len(build_page_metadata(_page(
             space="PLATFORM-ENGINEERING",
             page_id="987654321012",
             version=137,

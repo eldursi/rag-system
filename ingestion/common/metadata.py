@@ -1,5 +1,5 @@
-"""KB sidecar metadata helpers shared by every source (D-50), so no source package imports
-another. The sidecar must fit the per-vector metadata budget (D-44).
+"""KB metadata helpers shared by every source (D-50), so no source package imports
+another. The metadata file must fit the per-vector metadata budget (D-44).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def typed_attributes(attributes: dict[str, object]) -> dict:
     key→string map). Maps ``str→STRING``, ``bool→BOOLEAN``, ``int/float→NUMBER``,
     ``list/tuple of str→STRING_LIST`` (ticket 39, Bedrock ``MetadataAttributeValue``); ``None`` values
     are DROPPED (an absent optional attribute - e.g. an unknown ``modified_at`` - is simply omitted).
-    Shared by the GitLab and Confluence sidecar builders so ``deprecated`` is present on every
+    Shared by the GitLab and Confluence metadata file builders so ``deprecated`` is present on every
     indexed doc, which the retrieval de-emphasis filter relies on. The typed form is live-proven
     for the seed corpus (``ingestion/README.md``, remaining live checks).
 
@@ -38,7 +38,7 @@ def typed_attributes(attributes: dict[str, object]) -> dict:
 def parse_epoch(raw: str) -> Optional[int]:
     """Parse a date/datetime string to epoch **seconds** (UTC), or None if unparseable. Tolerant of
     a trailing ``Z`` and of a bare ``YYYY-MM-DD`` (assumed midnight UTC). Deterministic - same input
-    always yields the same number, so it never destabilises the I1 sidecar SHA."""
+    always yields the same number, so it never destabilises the I1 metadata SHA."""
     s = raw.strip().replace("Z", "+00:00")
     try:
         parsed = _dt.datetime.fromisoformat(s)
@@ -52,9 +52,9 @@ def parse_epoch(raw: str) -> Optional[int]:
     return int(parsed.timestamp())
 
 
-def serialize_sidecar(attributes: dict[str, object]) -> str:
-    """Serialize a **typed** ``metadataAttributes`` KB sidecar. Sorted keys + fixed separators so
-    identical metadata always serializes to identical bytes (I1 - the sidecar SHA must be stable).
-    Shared by the typed sidecar builders (gitlab ``build_sidecar``, confluence
-    ``build_page_sidecar``)."""
+def serialize_metadata(attributes: dict[str, object]) -> str:
+    """Serialize a **typed** ``metadataAttributes`` KB metadata file. Sorted keys + fixed separators so
+    identical metadata always serializes to identical bytes (I1 - the metadata SHA must be stable).
+    Shared by the typed metadata file builders (gitlab ``build_metadata``, confluence
+    ``build_page_metadata``)."""
     return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))

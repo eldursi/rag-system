@@ -47,7 +47,7 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_golden_set.
   --corpus sample-corpus --pairs 5 --seed 0
 ```
 - Input: the `*.md` pages of a local folder (`--corpus`, default `sample-corpus/`). The source path is the
-  path from the corpus root, like `expectSource`. The script skips `*.metadata.json` sidecars, the root
+  path from the corpus root, like `expectSource`. The script skips the metadata files (`*.metadata.json`), the root
   `README.md` (it describes the sample corpus, not employee knowledge) and deprecated pages.
 - Candidates: per page 1 factual case, plus 1 exact-identifier case when the page declares an identifier.
   `--pairs N` (default 5) random page pairs give 1 comparison or multi-part case each. `--pages N` caps the
@@ -71,7 +71,7 @@ Owner approval:
   Run: `cd eval && python3 -m unittest discover -s tests -t .`
 - `tests/general-use-gate.test.mjs` - the gate fails closed (`pnpm run eval:gate:test`, part of `pnpm run check`).
 - `../tests/live-eval-script.test.ts` - the live runner against a stub API.
-- `../tests/golden-set-corpus.test.ts` - every golden-set case still hits the seeded corpus, and its seeded sidecar `url` matches with `citesSource` (D-179).
+- `../tests/golden-set-corpus.test.ts` - every golden-set case still hits the seeded corpus, and its seeded metadata `url` matches with `citesSource` (D-179).
 - `../tests/retrieval-ab.test.ts` - the A/B script's rank and recall summary (D-180).
 
 ## Gotchas

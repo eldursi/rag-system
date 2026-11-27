@@ -37,7 +37,7 @@ class FakeAdapter:
         if raw is None:
             return SyncState()
         entries = {
-            k: StateEntry(key=k, body_sha=v["b"], sidecar_sha=v["s"],
+            k: StateEntry(key=k, body_sha=v["b"], metadata_sha=v["s"],
                           identifiers=tuple(Identifier(*i) for i in v["i"]))
             for k, v in json.loads(raw).items()
         }
@@ -45,7 +45,7 @@ class FakeAdapter:
 
     def encode_state(self, state: SyncState) -> bytes:
         return json.dumps({
-            k: {"b": e.body_sha, "s": e.sidecar_sha, "i": [[i.kind, i.value] for i in e.identifiers]}
+            k: {"b": e.body_sha, "s": e.metadata_sha, "i": [[i.kind, i.value] for i in e.identifiers]}
             for k, e in state.entries.items()
         }).encode()
 
@@ -63,7 +63,7 @@ class FakeAdapter:
         if ref in self.unreadable:
             return None
         return Document(
-            key=ref, body=self.docs[ref], sidecar='{"t":"%s"}' % ref,
+            key=ref, body=self.docs[ref], metadata_json='{"t":"%s"}' % ref,
             identifiers=self.ids.get(ref, ()), origin=ref,
         )
 
@@ -103,7 +103,7 @@ def run(adapter, store=None, exact=None):
 
 
 class TestEngine(unittest.TestCase):
-    def test_writes_body_sidecar_and_state(self):
+    def test_writes_body_metadata_file_and_state(self):
         result, store, _e = run(FakeAdapter({"x/a.md": "A"}))
         self.assertEqual(store.objects["x/a.md"], b"A")
         self.assertIn("x/a.md.metadata.json", store.objects)

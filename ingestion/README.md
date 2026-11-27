@@ -20,7 +20,7 @@ event `source` against `SOURCE_NAME`.
    returns `acquired: false` and logs `RAG_SYNC_SOURCE_SKIPPED`; the source is skipped.
 2. ExportAll sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
    the adapter lists only what changed since the sync state (D-77). A project or space that cannot
-   be listed is stale and keeps its documents (D-74). The engine writes a body or sidecar only when
+   be listed is stale and keeps its documents (D-74). The engine writes a body or metadata file only when
    its bytes changed (I1), Tombstones documents that left the listing, keeps an unread document and
    marks the batch incomplete (F3, D-61). It saves the sync state every 200 documents and re-reads
    the lock before each save (`LockLost` when another run took it). GitLab only: exact-lookup rows
@@ -70,7 +70,7 @@ cd ingestion && python3 -m unittest discover -s tests -t .
 
 ## Remaining live checks
 - Run the export against the selected real GitLab projects and Confluence spaces.
-- The S3 connector's typed metadata sidecar form is live-proven for the seed corpus; re-check it if
+- The S3 connector's typed metadata file form is live-proven for the seed corpus; re-check it if
   the connector configuration changes.
 - Each S3 data source's `inclusionPrefixes` must stay scoped to its source prefix (`gitlab/`,
   `confluence/`), so the connector never crawls the `ingestion-state/` prefix.

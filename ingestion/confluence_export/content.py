@@ -1,4 +1,4 @@
-"""Confluence page bodies as rendered HTML for retrieval, plus S3 keys and metadata sidecars.
+"""Confluence page bodies as rendered HTML for retrieval, plus S3 keys and metadata files.
 
 The body is Confluence's ``export_view`` HTML (D-126): macros are rendered on the server and links
 are absolute. It is stored as-is in a fixed document and parsed by the Bedrock default parser; we
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 
-from common.metadata import parse_epoch, serialize_sidecar
+from common.metadata import parse_epoch, serialize_metadata
 
 from .models import ConfluencePage
 
@@ -34,8 +34,8 @@ def page_key(page: ConfluencePage) -> str:
     return f"{PAGE_PREFIX}{page.space}/{page.page_id}.html"
 
 
-def build_page_sidecar(page: ConfluencePage) -> str:
-    """Typed metadataAttributes sidecar, the same form as the GitLab export (``common.metadata``).
+def build_page_metadata(page: ConfluencePage) -> str:
+    """Typed metadataAttributes metadata file, the same form as the GitLab export (``common.metadata``).
     Keys are shared with GitLab where meanings match (source/url/title) so retrieval filters work
     across sources; url/title/commit are the non-filterable index keys (D-22).
 
@@ -51,4 +51,4 @@ def build_page_sidecar(page: ConfluencePage) -> str:
         "deprecated": page.deprecated,
         "modified_at": parse_epoch(page.updated_at) if page.updated_at else None,
     }
-    return serialize_sidecar(attributes)
+    return serialize_metadata(attributes)

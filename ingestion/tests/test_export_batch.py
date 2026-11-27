@@ -89,7 +89,7 @@ class TestRefusals(unittest.TestCase):
             export_batch(OwnerChangesAfter(reads=2), adapter, store, ["ENG"])  # start, checkpoint 1
         self.assertEqual(type(caught.exception).__name__, "LockLost")
         self.assertEqual(len(state_of(adapter, store).entries), 200)
-        self.assertEqual(len(store.puts), 200 * 2 + 1)  # 200 bodies, 200 sidecars, 1 Sync State
+        self.assertEqual(len(store.puts), 200 * 2 + 1)  # 200 bodies, 200 metadata files, 1 Sync State
         self.assertEqual(len(source.reads), 400)  # read, never written
 
 
@@ -108,7 +108,7 @@ class TestBatchScopeFilter(unittest.TestCase):
         state = state_of(adapter, self.store)
         self.assertIn("confluence/OPS/", state.cursors)
         self.assertEqual({k.split("/")[1] for k in state.entries}, {"ENG", "OPS"})
-        self.assertEqual(len([k for k in self.store.objects if k.startswith("confluence/OPS/")]), 4)  # 2 bodies, 2 sidecars
+        self.assertEqual(len([k for k in self.store.objects if k.startswith("confluence/OPS/")]), 4)  # 2 bodies, 2 metadata files
 
     def test_a_scope_in_no_allowlist_entry_is_tombstoned(self):
         adapter, _ = confluence({"ENG": pages("ENG", 2), "OPS": pages("OPS", 2)})

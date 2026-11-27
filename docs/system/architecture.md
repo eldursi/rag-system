@@ -142,10 +142,10 @@ Three packages: one shared engine and 2 source adapters (D-50). Read the docstri
   refuses an event without one, [D-133](../decision-log.md#d-133)). `lease.py` (the only writer of
   the source record, D-70). `retry.py` (transient-error retries and the request pacer, D-61).
   `http.py` (the one urllib JSON GET). `config.py` (env readers). `metadata.py`
-  (`typed_attributes`, `serialize_sidecar`, `parse_epoch`). `aws_adapters.py` (`S3ObjectStore`). `export_batch` saves the sync state every 200 documents and
+  (`typed_attributes`, `serialize_metadata`, `parse_epoch`). `aws_adapters.py` (`S3ObjectStore`). `export_batch` saves the sync state every 200 documents and
   re-reads the source lock before each save. No clock decides anything: there is no time budget
   (D-133).
-- `gitlab_export/` - GitLab Markdown → `gitlab/<repo>/<path>` plus sidecars and exact-index rows.
+- `gitlab_export/` - GitLab Markdown → `gitlab/<repo>/<path>` plus metadata files and exact-index rows.
   Files: `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, `urllib` only),
   `manifest.py` (the GitLab sync state), `content.py`, `aws_adapters.py` (`DynamoExactIndex`),
   `config.py`, `models.py`, `ports.py` (`GitLabSource`), `handler.py` (composition root).
@@ -282,7 +282,7 @@ Four invariants are encoded in the engine:
   `ingestion/gitlab_export/content.py`), then hashed with `common/engine.py` `content_sha`.
   The system never rewrites unchanged bytes, so the KB never re-embeds them
   (`ingestion/common/engine.py`).
-- **Tombstones.** Documents that fall out of the source listing lose their object *and* sidecar
+- **Tombstones.** Documents that fall out of the source listing lose their object *and* metadata file
   (`ingestion/common/engine.py`). The data source has
   `dataDeletionPolicy: 'DELETE'`, so the vectors follow
   (`infra/constructs/s3-vectors-kb-construct.ts`).
@@ -299,7 +299,7 @@ Four invariants are encoded in the engine:
   self-heals on the next run ([D-101](../decision-log.md#d-101)). The exporters never start a job
   themselves.
 
-Alongside the document body, each exporter writes a **metadata sidecar** at
+Alongside the document body, each exporter writes a **metadata file** at
 `<object-key>.metadata.json` (`ingestion/gitlab_export/content.py`) containing Bedrock's
 typed `metadataAttributes` envelope (`ingestion/common/metadata.py`). Two of its keys are
 load-bearing downstream: `deprecated` (emitted on *every* indexed doc, so a `notEquals` filter is
@@ -316,8 +316,8 @@ front-matter `identifiers:` declarations (the GitLab adapter supplies them, the 
 
 | Prefix | Contents | Indexed? |
 |---|---|---|
-| `gitlab/` | Exported Markdown + sidecars | Yes |
-| `confluence/` | Rendered page HTML (`.html`, D-126) + sidecars | Yes |
+| `gitlab/` | Exported Markdown + metadata files | Yes |
+| `confluence/` | Rendered page HTML (`.html`, D-126) + metadata files | Yes |
 | `ingestion-state/` | Per-source sync states (e.g. `ingestion-state/gitlab/manifest.json`) | **No** |
 
 ### Stage 2 — Chunking (managed, configured by us)
@@ -352,8 +352,8 @@ via `storageConfiguration.type = 'S3_VECTORS'`
 Two metadata caps matter, at different scopes ([D-25](../decision-log.md#d-25) as amended). The
 **binding** cap is the Bedrock Knowledge Base one: **1 KB of custom metadata and 35 keys per vector**,
 and an over-cap vector fails the whole ingestion job ([D-44](../decision-log.md#d-44)). The engine
-guards it before any write: `check_sidecar_cap` (`ingestion/common/engine.py`) quarantines a
-document whose sidecar exceeds 921 bytes or 30 keys (`SIDECAR_MAX_BYTES`, `SIDECAR_MAX_KEYS`, a
+guards it before any write: `check_metadata_cap` (`ingestion/common/engine.py`) quarantines a
+document whose metadata file exceeds 921 bytes or 30 keys (`METADATA_MAX_BYTES`, `METADATA_MAX_KEYS`, a
 margin under the cap). The document never reaches the KB, and its `RAG_INGEST_QUARANTINE` line alarms. The raw S3
 Vectors service limit (2048 bytes *filterable*, 50 keys) does not bind here. The raw limit caused a
 real failure. The KB writes `AMAZON_BEDROCK_TEXT` (the chunk body) and `AMAZON_BEDROCK_METADATA` into
@@ -683,7 +683,7 @@ one. `AnyFailed?` ends the run in `IngestAllFailed` when any source failed
 
 For Confluence, each space listing also reads the space's labels and the pages labelled
 `deprecated`, because a label change does not change a page's version. When a stored document's
-newer version is quarantined, the engine sets `deprecated: true` in its stored sidecar and
+newer version is quarantined, the engine sets `deprecated: true` in its stored metadata file and
 deletes its exact rows, so the retrieval filter drops it ([D-101](../decision-log.md#d-101)).
 
 Each `exportBatch` call saves the sync state every 200 documents and re-reads the lock before each

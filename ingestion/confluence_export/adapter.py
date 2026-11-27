@@ -74,11 +74,12 @@ class ConfluenceAdapter:
             for key, e in parsed.get("pages", {}).items():
                 if not key.startswith(content.PAGE_PREFIX):
                     raise ValueError("page key outside the Confluence prefix")
+                # stored key name kept: renaming it would fail every existing sync state closed (D-127)
                 fields = ("version", "parentId", "title", "sha", "sidecar_sha")
                 if any(not isinstance(e.get(f), str) for f in fields):
                     raise ValueError("page record is missing a string field")
                 entries[key] = StateEntry(
-                    key=key, body_sha=e["sha"], sidecar_sha=e["sidecar_sha"], version=e["version"],
+                    key=key, body_sha=e["sha"], metadata_sha=e["sidecar_sha"], version=e["version"],
                     label=e["title"], parent=e["parentId"],
                 )
             cursors = {}
@@ -101,7 +102,7 @@ class ConfluenceAdapter:
             "spaces": {prefix[len(content.PAGE_PREFIX):-1]: dict(c) for prefix, c in state.cursors.items()},
             "pages": {
                 e.key: {"version": e.version, "parentId": e.parent, "title": e.label,
-                        "sha": e.body_sha, "sidecar_sha": e.sidecar_sha}
+                        "sha": e.body_sha, "sidecar_sha": e.metadata_sha}
                 for e in state.entries.values()
             },
             **encode_side_records(state),
@@ -164,7 +165,7 @@ class ConfluenceAdapter:
         return Document(
             key=content.page_key(page),
             body=content.page_text(page),
-            sidecar=content.build_page_sidecar(page),
+            metadata_json=content.build_page_metadata(page),
             version=str(page.version),
             label=page.title,
             parent=page.parent_id,

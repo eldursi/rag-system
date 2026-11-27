@@ -1,7 +1,7 @@
 """Content/SHA/front-matter unit tests - the I1 foundation."""
 import unittest
 
-from common.engine import content_sha, sidecar_key
+from common.engine import content_sha, metadata_key
 from common.metadata import parse_epoch, typed_attributes
 from gitlab_export import content
 from gitlab_export.models import Identifier, SourceDoc
@@ -85,16 +85,16 @@ class TestIdentifiers(unittest.TestCase):
         self.assertEqual(ids, (Identifier("jira-key", "ABC-1"), Identifier("feature-flag", "new")))
 
 
-class TestKeysAndSidecar(unittest.TestCase):
+class TestKeysAndMetadata(unittest.TestCase):
     def test_s3_key_includes_repo_to_avoid_collisions(self):
         self.assertEqual(content.s3_key_for("team/repo", "docs/x.md"), "gitlab/team/repo/docs/x.md")
-        self.assertEqual(sidecar_key("gitlab/a.md"), "gitlab/a.md.metadata.json")
+        self.assertEqual(metadata_key("gitlab/a.md"), "gitlab/a.md.metadata.json")
 
-    def test_sidecar_is_deterministic_typed_bytes(self):
+    def test_metadata_file_is_deterministic_typed_bytes(self):
         doc = SourceDoc("p.md", "r", "sha", "x", "http://u", "Title")
-        self.assertEqual(content.build_sidecar(doc), content.build_sidecar(doc))
+        self.assertEqual(content.build_metadata(doc), content.build_metadata(doc))
         # Typed metadataAttributes form required by the managed S3 connector (not a flat map).
-        self.assertIn('"source":{"value":{"stringValue":"gitlab","type":"STRING"}}', content.build_sidecar(doc))
+        self.assertIn('"source":{"value":{"stringValue":"gitlab","type":"STRING"}}', content.build_metadata(doc))
 
 
 if __name__ == "__main__":
@@ -102,7 +102,7 @@ if __name__ == "__main__":
 
 
 class FreshnessMetadata(unittest.TestCase):
-    """Sidecar freshness metadata: deprecated (always present) + modified_at (best-effort)."""
+    """Freshness metadata in the metadata file: deprecated (always present) + modified_at (best-effort)."""
 
     def test_typed_attributes_maps_bool_number_string_and_drops_none(self):
         typed = typed_attributes(
@@ -118,22 +118,22 @@ class FreshnessMetadata(unittest.TestCase):
         self.assertEqual(parse_epoch("2024-06-01"), 1717200000)  # bare date = midnight UTC
         self.assertIsNone(parse_epoch("not-a-date"))
 
-    def test_sidecar_always_carries_deprecated_false(self):
+    def test_metadata_file_always_carries_deprecated_false(self):
         doc = SourceDoc("p.md", "r", "sha", "no front matter", "http://u", "Title")
-        self.assertIn('"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}', content.build_sidecar(doc))
+        self.assertIn('"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}', content.build_metadata(doc))
 
-    def test_front_matter_deprecated_true_flows_into_sidecar(self):
+    def test_front_matter_deprecated_true_flows_into_metadata_file(self):
         doc = SourceDoc("p.md", "r", "sha", "---\ndeprecated: true\n---\nbody", "http://u", "Title")
-        self.assertIn('"deprecated":{"value":{"booleanValue":true,"type":"BOOLEAN"}}', content.build_sidecar(doc))
+        self.assertIn('"deprecated":{"value":{"booleanValue":true,"type":"BOOLEAN"}}', content.build_metadata(doc))
 
     def test_status_deprecated_also_marks_deprecated(self):
         doc = SourceDoc("p.md", "r", "sha", "---\nstatus: deprecated\n---\nbody", "http://u", "Title")
-        self.assertIn('"booleanValue":true', content.build_sidecar(doc))
+        self.assertIn('"booleanValue":true', content.build_metadata(doc))
 
     def test_front_matter_date_becomes_numeric_modified_at(self):
         doc = SourceDoc("p.md", "r", "sha", "---\nupdated: 2024-06-01\n---\nbody", "http://u", "Title")
-        self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_sidecar(doc))
+        self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_metadata(doc))
 
     def test_absent_date_omits_modified_at(self):
         doc = SourceDoc("p.md", "r", "sha", "no date here", "http://u", "Title")
-        self.assertNotIn("modified_at", content.build_sidecar(doc))
+        self.assertNotIn("modified_at", content.build_metadata(doc))

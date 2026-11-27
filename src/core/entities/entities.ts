@@ -11,7 +11,7 @@ export const TIERS = ['simple', 'exact', 'answer', 'live'] as const;
 export type Tier = (typeof TIERS)[number];
 // Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
 // becomes a `related` link on the answer (D-53).
-// Runtime-first like TIERS: `contracts/sidecar-metadata.contract.json` pins the list against the
+// Runtime-first like TIERS: `contracts/document-metadata.contract.json` pins the list against the
 // ingestion copy (ingestion/gitlab_export/models.py, review #7).
 export const IDENTIFIER_KINDS = ['jira-key', 'feature-flag', 'route', 'service-repo'] as const;
 export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
@@ -52,7 +52,7 @@ export interface Passage {
   readonly text: string;
   readonly sourceUri?: string;
   readonly title?: string;
-  // Source last-modified as epoch SECONDS (from the `modified_at` metadata sidecar, slice 5/6).
+  // Source last-modified as epoch SECONDS (from the `modified_at` metadata, slice 5/6).
   // Surfaced so the answer/citation can say WHEN a fact is from; absent when the source carried no date.
   readonly modifiedAt?: number;
   // Knowledge Base results only (ticket 47): the source's S3 object key (the URI itself for a

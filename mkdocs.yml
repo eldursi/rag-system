@@ -181,7 +181,7 @@ nav:
           - Slide phrasing: archive/research/slide-phrasing-2026-11-25.md
           - Presenting an architecture: archive/research/architecture-presentation-practices-2026-11-18.md
           - Final Improvements: archive/plans/final-improvements-plan.md
-          - Sidecar Metadata Cap: archive/plans/sidecar-metadata-cap-plan.md
+          - Metadata cap plan: archive/plans/sidecar-metadata-cap-plan.md
 
 # iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
 # the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in

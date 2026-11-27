@@ -21,8 +21,8 @@ The main architecture model. It has 4 parts: source sync, document processing an
 _Avoid_: layers, arms, lanes (a lane is a retrieval path, see Answer lane), retrieval strategy (the old name of the query pipeline plane)
 
 **S3 evidence spine**:
-The S3 record of raw source files, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. A sidecar is a small JSON file stored next to each document that holds its metadata.
-_Avoid_: bucket dump, vector store
+The S3 record of raw source files, cleaned-up evidence, metadata files and sync states. We can replay it to rebuild the index. A metadata file (`<file>.metadata.json`, the AWS term) is a small JSON file stored next to each document that holds its metadata.
+_Avoid_: bucket dump, vector store, sidecar
 
 ### Retrieval core
 
@@ -100,7 +100,7 @@ _Avoid_: leg
 ### Ingestion & freshness
 
 **Spine**:
-The short form of **S3 evidence spine**. It is the S3 store of GitLab content, custom Confluence-to-S3 exports, cleaned-up evidence, metadata sidecars and sync states. We can replay it to rebuild the index. We may test the native connector for text-heavy Confluence as a shortcut, but only as a proof. It is not the default target path, because its documented connector path depends on OpenSearch Serverless.
+The short form of **S3 evidence spine**. It is the S3 store of GitLab content, custom Confluence-to-S3 exports, cleaned-up evidence, metadata files and sync states. We can replay it to rebuild the index. We may test the native connector for text-heavy Confluence as a shortcut, but only as a proof. It is not the default target path, because its documented connector path depends on OpenSearch Serverless.
 _Avoid_: data lake, raw store
 
 **Tombstone**:

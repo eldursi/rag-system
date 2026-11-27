@@ -36,7 +36,7 @@ const EMBEDDING_DIMENSION = EMBEDDING_DIMENSIONS;
 // those are left filterable, any chunk whose text pushes the filterable total past 2048 bytes is
 // rejected ("Filterable metadata must have at most 2048 bytes") - which failed 8/10 seed docs on
 // the first ingestion. They must be declared non-filterable (you never filter on chunk text
-// anyway). The sidecar keys (url/title/commit) stay here too for when the sidecar path flows.
+// anyway). The metadata keys (url/title/commit) stay here too for when the metadata file path flows.
 // Note: nonFilterableMetadataKeys is fixed at index creation - changing it REPLACES the index
 // (D-22; S3 Vectors allows ≤10 non-filterable keys).
 // Hybrid search (D-180): the KB's chunk-text key, made full-text searchable.

@@ -132,7 +132,7 @@ Do not treat these as finished:
 - Confluence spaces, permissions and delete behaviour. Attachments are not exported (D-71).
 - GitLab at company scale: a first sync of about 960 projects, on the 2 sync machines of ticket 69.
 - The S3 Vectors create, update and delete lifecycle, its pricing, and the Knowledge Base behaviour in that account.
-- The metadata sidecar fits the Knowledge Base cap of 1 KB and 35 keys per vector (D-25). A sidecar is a small JSON file next to each document that holds its metadata.
+- The metadata file fits the Knowledge Base cap of 1 KB and 35 keys per vector (D-25). A metadata file is a small JSON file next to each document that holds its metadata.
 - Residency: an `eu.` inference profile routes across EU Regions. Check this if you need strict eu-west-1 residency.
 - The real bill, reconciled in Cost Explorer, before the budget is approved.
 

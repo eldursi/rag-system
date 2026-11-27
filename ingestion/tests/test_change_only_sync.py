@@ -526,10 +526,10 @@ class TestConfluenceClient(unittest.TestCase):
 
     def test_a_fetched_page_carries_its_site_url_version_time_and_deprecated_label(self):
         _urls, store = self._run("https://api.atlassian.com/ex/confluence/c0ffee-1d")
-        sidecar = store.objects[page_key("ENG", "41") + ".metadata.json"]
-        self.assertIn(b"https://acme.atlassian.net/wiki/spaces/ENG/pages/41/T", sidecar)
-        self.assertIn(b'"deprecated":{"value":{"booleanValue":true', sidecar)
-        self.assertIn(b'"modified_at":{"value":{"numberValue":1793491200', sidecar)
+        metadata_json = store.objects[page_key("ENG", "41") + ".metadata.json"]
+        self.assertIn(b"https://acme.atlassian.net/wiki/spaces/ENG/pages/41/T", metadata_json)
+        self.assertIn(b'"deprecated":{"value":{"booleanValue":true', metadata_json)
+        self.assertIn(b'"modified_at":{"value":{"numberValue":1793491200', metadata_json)
 
     def test_a_fetched_page_stores_the_rendered_export_view_body(self):
         # D-126: the body is ``body.export_view.value``, stored as HTML for the Bedrock parser.

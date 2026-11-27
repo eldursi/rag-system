@@ -25,7 +25,7 @@ function namedError(name: string): Error {
 }
 
 describe('toPassage: one mapping for Retrieve results and RetrieveAndGenerate references', () => {
-  // Live defect D2 (2026-11-26): the link is the page URL from the sidecar `url`, not the S3 location,
+  // Live defect D2 (2026-11-26): the link is the page URL from the metadata `url`, not the S3 location,
   // or the chat shows a citation with no link and repeats the cited page under "Related pages".
   it('maps text, the page URL as sourceUri, title and the object key from the location', () => {
     expect(
@@ -37,13 +37,13 @@ describe('toPassage: one mapping for Retrieve results and RetrieveAndGenerate re
     ).toEqual({ text: 'passage one', sourceUri: 'https://gitlab/doc1', key: 'gitlab/doc1.md', title: 'Doc One' });
   });
 
-  it('keeps the S3 location as sourceUri only when the sidecar has no url', () => {
+  it('keeps the S3 location as sourceUri only when the metadata file has no url', () => {
     expect(
       toPassage({ content: { text: 'p' }, location: { type: 'S3', s3Location: { uri: 's3://corpus/gitlab/doc1.md' } } }),
     ).toEqual({ text: 'p', sourceUri: 's3://corpus/gitlab/doc1.md', key: 'gitlab/doc1.md' });
   });
 
-  it('takes the key from the sidecar source URI when location is absent and a url exists', () => {
+  it('takes the key from the metadata file source URI when location is absent and a url exists', () => {
     expect(
       toPassage({ content: { text: 'p' }, metadata: { 'x-amz-bedrock-kb-source-uri': 's3://corpus/cal.md', url: 'https://gitlab/cal' } }),
     ).toEqual({ text: 'p', sourceUri: 'https://gitlab/cal', key: 'cal.md' });
@@ -54,7 +54,7 @@ describe('toPassage: one mapping for Retrieve results and RetrieveAndGenerate re
     expect(toPassage({ content: { text: 'p' }, location: { type: 'S3', s3Location: { uri: 's3://b/k.md' } } })).not.toHaveProperty('score');
   });
 
-  it('falls back to sidecar metadata for the source when location is absent', () => {
+  it('falls back to metadata for the source when location is absent', () => {
     expect(toPassage({ content: { text: 'p' }, metadata: { 'x-amz-bedrock-kb-source-uri': 's3://corpus/cal.md' } })).toEqual({
       text: 'p',
       sourceUri: 's3://corpus/cal.md',

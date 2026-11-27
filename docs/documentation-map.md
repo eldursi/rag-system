@@ -159,7 +159,7 @@ The ADRs (architecture decision records):
 | [Architecture review 2026-11 plan](plans/architecture-review-2026-11-plan.md) | Which review rows are still open, and why? | plan |
 | [RAG quality roadmap](14_rag_quality_roadmap.md) | Which quality improvements come next, in order? | plan |
 | [Final improvements plan](archive/plans/final-improvements-plan.md) | What was planned on 2026-09-23? (archived) | dated record |
-| [Sidecar metadata cap plan](archive/plans/sidecar-metadata-cap-plan.md) | How was the 1 KB metadata cap handled? (archived) | dated record |
+| [Metadata cap plan](archive/plans/sidecar-metadata-cap-plan.md) | How was the 1 KB metadata cap handled? (archived) | dated record |
 
 ## Research and dated records
 

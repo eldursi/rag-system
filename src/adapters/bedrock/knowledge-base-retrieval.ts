@@ -17,7 +17,7 @@ export interface KnowledgeBaseSettings {
   readonly knowledgeBaseId: string;
   // Retrieval breadth ("top-k"). Default 12; range [VERIFY expected 1–100].
   readonly numberOfResults?: number;
-  // Freshness (slice 5): drop documents whose sidecar says `deprecated: true`. Default ON.
+  // Freshness (slice 5): drop documents whose metadata file says `deprecated: true`. Default ON.
   // Ingestion writes `deprecated` on EVERY indexed document, so `notEquals` keeps live ones.
   readonly suppressDeprecated?: boolean;
 }
@@ -44,10 +44,10 @@ export function objectKey(uri: string): string {
 }
 
 // Two pointers per passage (live defect D2, 2026-11-26):
-//   - `sourceUri`, the reader's link: the page URL the exporter writes to the sidecar `url`, else the
+//   - `sourceUri`, the reader's link: the page URL the exporter writes to the metadata `url`, else the
 //     S3 location. The chat links only http(s) (D-119), and the related-links dedupe compares it with
 //     the exact row's page URL (D-160).
-//   - `key`, the internal id (retrieval trace): the S3 object key from `location`, else the sidecar
+//   - `key`, the internal id (retrieval trace): the S3 object key from `location`, else the metadata file
 //     source URI, else the `url` itself.
 export function toPassage(result: KnowledgeBaseResult): Passage {
   const meta = (result.metadata ?? {}) as Record<string, unknown>;

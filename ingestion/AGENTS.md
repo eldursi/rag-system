@@ -32,7 +32,7 @@ Rules: see the root AGENTS.md.
 ## Rules for this area
 - An incomplete listing must raise. A key missing from `seen_keys` is Tombstoned.
 - `fetch` returns `None` for unread (kept, run incomplete) and raises `PermanentDocumentError` to quarantine (D-61).
-- A quarantined document that is already stored gets `deprecated: true` in its stored sidecar, and its
+- A quarantined document that is already stored gets `deprecated: true` in its stored metadata file, and its
   exact rows are deleted, so retrieval drops it (D-101). A deletion the source confirmed is Tombstoned
   even when the run is incomplete.
 - The Confluence listing also reads each space's labels, then the pages labelled `deprecated` (D-101):
@@ -44,12 +44,12 @@ Rules: see the root AGENTS.md.
 ## Tests that pin the rules
 - `tests/test_engine.py` (seam, package isolation), `tests/test_error_policy.py` (D-61),
   `tests/test_project_isolation.py` (D-74), `tests/test_change_only_sync.py` (D-77),
-  `tests/test_source_record.py` (D-70), `tests/test_sidecar_size_budget.py` (D-44).
+  `tests/test_source_record.py` (D-70), `tests/test_metadata_size_budget.py` (D-44).
   `tests/test_withdrawn_content.py` (D-101), `tests/test_allowlist.py` (D-121),
-  `tests/test_sidecar_identifiers.py` (ticket 39: the `identifiers` list attribute and its budget).
-  `tests/test_sidecar_metadata_contract.py` (both exporters write the keys in `../contracts/sidecar-metadata.contract.json`),
-  `tests/test_seed_sidecars.py` (the committed `sample-corpus/` sidecars equal the exporter output; regenerate with
-  `python3 scripts/gen_seed_sidecars.py`, check with `--check`).
+  `tests/test_metadata_identifiers.py` (ticket 39: the `identifiers` list attribute and its budget).
+  `tests/test_document_metadata_contract.py` (both exporters write the keys in `../contracts/document-metadata.contract.json`),
+  `tests/test_seed_metadata.py` (the committed `sample-corpus/` metadata files equal the exporter output; regenerate with
+  `python3 scripts/gen_seed_metadata.py`, check with `--check`).
   Design 69 (D-131): `tests/test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 

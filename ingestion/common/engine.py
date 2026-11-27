@@ -6,11 +6,11 @@ Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operat
    (``Changes.refs``) and which object keys the source proved still exist (``Changes.seen_keys``).
    It MUST raise rather than return a partial listing (fail closed): a key missing from
    ``seen_keys`` is Tombstoned.
-2. ``fetch(ref)`` - read one document and return it rendered (body, sidecar, exact-index
+2. ``fetch(ref)`` - read one document and return it rendered (body, metadata file, exact-index
    identifiers), or ``None`` when it could not be read. An unread document keeps its stored
    object and makes the run incomplete, so the workflow withholds the Source Watermark (F3).
 
-Engine owns. SHA-gated writes of bodies and sidecars (unchanged bytes are never rewritten -
+Engine owns. SHA-gated writes of bodies and metadata files (unchanged bytes are never rewritten -
 invariant I1), exact-index rows (an identifier is indexed only when exactly one current document
 claims it), Tombstones, completeness and saving the sync state. It starts no KB job: the IngestAll
 machine does (D-133). The source record (lease and Source Watermark, D-70) is
@@ -18,13 +18,13 @@ written only by ``common.lease``; the ``acquire`` action takes the lock before `
 
 Failure policy (D-61, D-74). Transient HTTP errors are retried inside the source clients by
 ``common.retry``; a document that still fails makes ``fetch`` return ``None`` (unread). A permanent
-failure (not UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``; a sidecar over the
-KB metadata budget (``check_sidecar_cap``) raises it in the engine before any write. The engine
+failure (not UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``; a metadata file over the
+KB metadata budget (``check_metadata_cap``) raises it in the engine before any write. The engine
 quarantines the document (``SyncState.quarantined``, keyed by the change token in
 ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and skips
 ``fetch`` while that token is unchanged. A quarantined document does not make the run incomplete.
 When the quarantined document has a stored object, that object is an older version the source
-has replaced (D-101): the engine sets ``deprecated: true`` in its stored sidecar, so the retrieval
+has replaced (D-101): the engine sets ``deprecated: true`` in its stored metadata file, so the retrieval
 filter drops it, and deletes its exact rows; the next readable version is written as usual.
 Nothing is ever Tombstoned because it could not be read. When one GitLab project or Confluence
 space cannot be listed, the adapter reports it in ``Changes.stale_scopes`` and puts its stored
@@ -80,7 +80,7 @@ from common.metadata import typed_attributes
 
 log = logging.getLogger(__name__)
 
-SIDECAR_SUFFIX = ".metadata.json"
+METADATA_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined (ticket 06)
 QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter (ticket 07)
@@ -92,9 +92,10 @@ CHECKPOINT_EVERY_DOCUMENTS = 200
 # ingestion job fails. The budget keeps a margin for what Bedrock adds per vector (D-61 amendment).
 KB_METADATA_CAP_BYTES = 1024
 KB_METADATA_CAP_KEYS = 35
-SIDECAR_MAX_BYTES = KB_METADATA_CAP_BYTES * 9 // 10  # 921: 10% margin
-SIDECAR_MAX_KEYS = KB_METADATA_CAP_KEYS - 5  # 30
-SIDECAR_OVER_CAP = "sidecar-over-cap"
+METADATA_MAX_BYTES = KB_METADATA_CAP_BYTES * 9 // 10  # 921: 10% margin
+METADATA_MAX_KEYS = KB_METADATA_CAP_KEYS - 5  # 30
+# Value kept: it is stored in quarantine records and logged in RAG_INGEST_QUARANTINE.
+METADATA_OVER_CAP = "sidecar-over-cap"
 
 
 class PermanentDocumentError(Exception):
@@ -118,14 +119,14 @@ def readable_text(raw: bytes, scope: str, path: str, version: str = "") -> str:
         raise PermanentDocumentError("not UTF-8", scope, path, version) from None
 
 
-def check_sidecar_cap(doc: "Document") -> None:
-    """Raise ``PermanentDocumentError`` when the sidecar is over the budget. Bytes are the whole
-    sidecar as written (UTF-8), an upper bound on its ``metadataAttributes``; keys are counted in
+def check_metadata_cap(doc: "Document") -> None:
+    """Raise ``PermanentDocumentError`` when the metadata file is over the budget. Bytes are the whole
+    metadata file as written (UTF-8), an upper bound on its ``metadataAttributes``; keys are counted in
     ``metadataAttributes``."""
-    raw = json.loads(doc.sidecar)
+    raw = json.loads(doc.metadata_json)
     keys = len(raw.get("metadataAttributes", {})) if isinstance(raw, dict) else 0
-    if len(doc.sidecar.encode("utf-8")) > SIDECAR_MAX_BYTES or keys > SIDECAR_MAX_KEYS:
-        raise PermanentDocumentError(SIDECAR_OVER_CAP, doc.scope, doc.path, doc.version)
+    if len(doc.metadata_json.encode("utf-8")) > METADATA_MAX_BYTES or keys > METADATA_MAX_KEYS:
+        raise PermanentDocumentError(METADATA_OVER_CAP, doc.scope, doc.path, doc.version)
 
 
 @dataclass(frozen=True)
@@ -148,7 +149,7 @@ class Document:
 
     key: str  # object key of the body; also the document's key in the sync state
     body: str  # Markdown text; encoded as UTF-8 when written
-    sidecar: str  # serialized ``<key>.metadata.json``
+    metadata_json: str  # serialized ``<key>.metadata.json``
     identifiers: tuple[Identifier, ...] = ()  # exact-index rows this document claims
     exact_eligible: bool = True  # False drops its identifiers (deprecated or empty evidence)
     origin: object = None  # the adapter's own record, handed to the exact index to build a row
@@ -182,7 +183,7 @@ class StateEntry:
 
     key: str
     body_sha: str
-    sidecar_sha: str
+    metadata_sha: str
     version: str = ""
     identifiers: tuple[Identifier, ...] = ()  # only the identifiers actually indexed
     label: str = ""
@@ -342,13 +343,13 @@ def decode_side_records(payload: dict, key_prefix: str) -> tuple[dict[str, Quara
     return quarantined, stale
 
 
-def sidecar_key(key: str) -> str:
-    # Bedrock S3 connector convention: metadata sidecar is "<object-key>.metadata.json".
-    return key + SIDECAR_SUFFIX
+def metadata_key(key: str) -> str:
+    # Bedrock S3 connector convention: metadata file is "<object-key>.metadata.json".
+    return key + METADATA_SUFFIX
 
 
 def content_type_for(key: str) -> str:
-    """Every key the engine writes is a Markdown or HTML body, a JSON sidecar or the JSON sync state."""
+    """Every key the engine writes is a Markdown or HTML body, a JSON metadata file or the JSON sync state."""
     if key.endswith(".md"):
         return "text/markdown; charset=utf-8"
     if key.endswith(".html"):
@@ -359,7 +360,7 @@ def content_type_for(key: str) -> str:
 
 
 def content_sha(text: str) -> str:
-    """sha256 hex of the UTF-8 bytes: the I1 write gate for bodies and sidecars."""
+    """sha256 hex of the UTF-8 bytes: the I1 write gate for bodies and metadata files."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -369,14 +370,14 @@ class DocPlan:
 
     document: Document
     body_sha: str
-    sidecar_sha: str
+    metadata_sha: str
     write_body: bool
-    write_sidecar: bool
+    write_metadata: bool
     indexed_identifiers: tuple[Identifier, ...] = ()
 
     @property
     def unchanged(self) -> bool:
-        return not (self.write_body or self.write_sidecar)
+        return not (self.write_body or self.write_metadata)
 
 
 @dataclass(frozen=True)
@@ -394,14 +395,14 @@ def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[
     """Pure: decide what to write, which exact rows to put or delete, and what to Tombstone."""
     by_key: dict[str, DocPlan] = {}
     for doc in documents:
-        body_sha, sidecar_sha = content_sha(doc.body), content_sha(doc.sidecar)
+        body_sha, metadata_sha = content_sha(doc.body), content_sha(doc.metadata_json)
         entry = prior.entries.get(doc.key)
         by_key[doc.key] = DocPlan(
             document=doc,
             body_sha=body_sha,
-            sidecar_sha=sidecar_sha,
+            metadata_sha=metadata_sha,
             write_body=entry is None or entry.body_sha != body_sha,
-            write_sidecar=entry is None or entry.sidecar_sha != sidecar_sha,
+            write_metadata=entry is None or entry.metadata_sha != metadata_sha,
         )
     puts, deletes, conflicts = _plan_identifiers(documents, by_key, prior, seen_keys)
     tombstones = tuple(e for k, e in prior.entries.items() if k not in seen_keys)
@@ -444,7 +445,7 @@ def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
         indexed.setdefault(doc.key, []).append(ident)
     for key, plan in by_key.items():
         by_key[key] = DocPlan(
-            plan.document, plan.body_sha, plan.sidecar_sha, plan.write_body, plan.write_sidecar,
+            plan.document, plan.body_sha, plan.metadata_sha, plan.write_body, plan.write_metadata,
             tuple(indexed.get(key, ())),
         )
 
@@ -470,7 +471,7 @@ def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str]) -> S
         doc = d.document
         lost = tuple(i for i in doc.identifiers if i not in d.indexed_identifiers) if doc.exact_eligible else ()
         entries[doc.key] = StateEntry(
-            doc.key, d.body_sha, d.sidecar_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent, lost
+            doc.key, d.body_sha, d.metadata_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent, lost
         )
     for key in seen_keys:
         if key not in entries and key in prior.entries:
@@ -591,7 +592,7 @@ class _Run:
         self.unread: set[str] = set()
         self.quarantined = dict(prior.quarantined)
         self.superseded: set[str] = set()  # quarantined in this step: their stored version is withdrawn (D-101)
-        self.totals = dict.fromkeys(("written", "sidecars", "unchanged", "puts", "deletes", "conflicts", "tombstoned"), 0)
+        self.totals = dict.fromkeys(("written", "metadata", "unchanged", "puts", "deletes", "conflicts", "tombstoned"), 0)
 
     def fetch(self, keys) -> None:
         for key in keys:
@@ -602,7 +603,7 @@ class _Run:
             try:
                 doc = self.adapter.fetch(self.changes.refs[key])
                 if doc is not None:
-                    check_sidecar_cap(doc)  # never write a sidecar that fails the ingestion job
+                    check_metadata_cap(doc)  # never write a metadata file that fails the ingestion job
             except PermanentDocumentError as exc:
                 self.quarantined[key] = _quarantine(self.adapter.name, key, version or exc.version, exc)
                 self.superseded.add(key)
@@ -633,9 +634,9 @@ class _Run:
             if d.write_body:
                 self.store.put(doc.key, doc.body.encode("utf-8"))
                 t["written"] += 1
-            if d.write_sidecar:
-                self.store.put(sidecar_key(doc.key), doc.sidecar.encode("utf-8"))
-                t["sidecars"] += 1
+            if d.write_metadata:
+                self.store.put(metadata_key(doc.key), doc.metadata_json.encode("utf-8"))
+                t["metadata"] += 1
             if d.unchanged:
                 t["unchanged"] += 1
 
@@ -648,14 +649,14 @@ class _Run:
         # Tombstones delete the objects only; their identifiers are already in identifier_deletes.
         for entry in plan.tombstones:
             self.store.delete(entry.key)
-            self.store.delete(sidecar_key(entry.key))
+            self.store.delete(metadata_key(entry.key))
         t["puts"] += len(plan.identifier_puts)
         t["deletes"] += len(plan.identifier_deletes)
         t["conflicts"] += plan.conflicts
         t["tombstoned"] += len(plan.tombstones)
 
         # D-101: a stored document whose newer version is quarantined keeps its object (D-61), but
-        # its sidecar says ``deprecated`` (the retrieval filter drops it) and its exact rows go.
+        # its metadata file says ``deprecated`` (the retrieval filter drops it) and its exact rows go.
         withdrawn = {}
         for key in sorted(self.superseded & set(self.state.entries) & seen):
             entry = self.state.entries[key]
@@ -663,7 +664,7 @@ class _Run:
                 self.exact.delete_identifier(ident)
             t["deletes"] += len(entry.identifiers)
             sha = self._mark_deprecated(key)
-            withdrawn[key] = replace(entry, identifiers=(), claimed=(), sidecar_sha=sha or entry.sidecar_sha)
+            withdrawn[key] = replace(entry, identifiers=(), claimed=(), metadata_sha=sha or entry.metadata_sha)
         self.superseded = set()
 
         state = next_state(plan, self.state, seen)
@@ -678,18 +679,18 @@ class _Run:
         self.state, self.documents = state, []
 
     def _mark_deprecated(self, key: str) -> str | None:
-        """Set ``deprecated: true`` in the stored sidecar of ``key``; return the SHA of the sidecar
+        """Set ``deprecated: true`` in the stored metadata file of ``key``; return the SHA of the metadata file
         now stored, or None when there is none. Unchanged bytes are not rewritten (I1)."""
-        raw = self.store.get(sidecar_key(key))
+        raw = self.store.get(metadata_key(key))
         if raw is None:
             return None
         text = raw.decode("utf-8")
-        sidecar = json.loads(text)
-        sidecar.setdefault("metadataAttributes", {})["deprecated"] = typed_attributes({"deprecated": True})["deprecated"]
-        marked = json.dumps(sidecar, sort_keys=True, separators=(",", ":"))  # as ``serialize_sidecar``
+        metadata = json.loads(text)
+        metadata.setdefault("metadataAttributes", {})["deprecated"] = typed_attributes({"deprecated": True})["deprecated"]
+        marked = json.dumps(metadata, sort_keys=True, separators=(",", ":"))  # as ``serialize_metadata``
         if marked != text:
-            self.store.put(sidecar_key(key), marked.encode("utf-8"))
-            self.totals["sidecars"] += 1
+            self.store.put(metadata_key(key), marked.encode("utf-8"))
+            self.totals["metadata"] += 1
         return content_sha(marked)
 
 

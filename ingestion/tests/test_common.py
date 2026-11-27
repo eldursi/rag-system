@@ -1,4 +1,4 @@
-"""Pins the shared I1 SHA gate (``engine.content_sha``) and the sidecar byte contract (D-44),
+"""Pins the shared I1 SHA gate (``engine.content_sha``) and the metadata file byte contract (D-44),
 each defined once in ``common/`` for every source (D-50)."""
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import unittest
 
 from common.engine import content_sha
-from common.metadata import serialize_sidecar
+from common.metadata import serialize_metadata
 
 
 class TestContentSha(unittest.TestCase):
@@ -24,19 +24,19 @@ class TestContentSha(unittest.TestCase):
         )
 
 
-class TestSerializeSidecar(unittest.TestCase):
+class TestSerializeMetadata(unittest.TestCase):
     def test_stable_for_same_input(self):
         attrs = {"source": "gitlab", "deprecated": False, "n": 1}
-        self.assertEqual(serialize_sidecar(attrs), serialize_sidecar(attrs))
+        self.assertEqual(serialize_metadata(attrs), serialize_metadata(attrs))
 
     def test_sorted_keys_and_compact_separators(self):
-        out = serialize_sidecar({"b": "2", "a": "1"})
+        out = serialize_metadata({"b": "2", "a": "1"})
         parsed = json.loads(out)
         self.assertEqual(list(parsed["metadataAttributes"].keys()), ["a", "b"])
         self.assertNotIn(" ", out)  # compact separators - no spaces after ',' or ':'
 
     def test_equals_the_old_inline_form_for_a_sample_dict(self):
-        # The pre-consolidation inline form every sidecar builder used to write by hand.
+        # The pre-consolidation inline form every metadata file builder used to write by hand.
         attrs = {"source": "gitlab", "deprecated": True, "modified_at": 1717200000}
 
         def typed(a: dict) -> dict:
@@ -53,10 +53,10 @@ class TestSerializeSidecar(unittest.TestCase):
             return out
 
         old_form = json.dumps({"metadataAttributes": typed(attrs)}, sort_keys=True, separators=(",", ":"))
-        self.assertEqual(serialize_sidecar(attrs), old_form)
+        self.assertEqual(serialize_metadata(attrs), old_form)
 
     def test_none_valued_attribute_is_dropped(self):
-        out = json.loads(serialize_sidecar({"present": "x", "missing": None}))
+        out = json.loads(serialize_metadata({"present": "x", "missing": None}))
         self.assertIn("present", out["metadataAttributes"])
         self.assertNotIn("missing", out["metadataAttributes"])
 

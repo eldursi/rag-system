@@ -1,7 +1,7 @@
-"""The Python half of ``contracts/sidecar-metadata.contract.json`` (review #7).
+"""The Python half of ``contracts/document-metadata.contract.json`` (review #7).
 
-Both exporters must write the sidecar keys the TypeScript readers use, with the contract's typed
-attribute type. The TypeScript half is ``tests/sidecar-metadata-contract.test.ts``.
+Both exporters must write the metadata keys the TypeScript readers use, with the contract's typed
+attribute type. The TypeScript half is ``tests/document-metadata-contract.test.ts``.
 """
 from __future__ import annotations
 
@@ -15,24 +15,24 @@ from gitlab_export import content as gitlab_content
 from gitlab_export.models import IDENTIFIER_KINDS, SourceDoc
 
 CONTRACT = json.loads(
-    (pathlib.Path(__file__).resolve().parents[2] / "contracts" / "sidecar-metadata.contract.json").read_text("utf-8")
+    (pathlib.Path(__file__).resolve().parents[2] / "contracts" / "document-metadata.contract.json").read_text("utf-8")
 )
 
 
-def attributes(sidecar: str) -> dict:
-    return json.loads(sidecar)["metadataAttributes"]
+def attributes(metadata_json: str) -> dict:
+    return json.loads(metadata_json)["metadataAttributes"]
 
 
-GITLAB = attributes(gitlab_content.build_sidecar(SourceDoc(
+GITLAB = attributes(gitlab_content.build_metadata(SourceDoc(
     "p.md", "group/repo", "sha", "---\nupdated: 2026-11-01\n---\nbody", "https://gitlab.example/p.md", "Title",
 )))
-CONFLUENCE = attributes(confluence_content.build_page_sidecar(ConfluencePage(
+CONFLUENCE = attributes(confluence_content.build_page_metadata(ConfluencePage(
     space="ENG", page_id="1", title="Page", version=3, url="https://wiki.example/pages/1", body_html="<p>x</p>",
     updated_at="2026-11-01T10:00:00.000Z",
 )))
 
 
-class SidecarMetadataContractTest(unittest.TestCase):
+class DocumentMetadataContractTest(unittest.TestCase):
     def test_both_exporters_write_every_always_written_key(self) -> None:
         for name, written in (("gitlab", GITLAB), ("confluence", CONFLUENCE)):
             for key in CONTRACT["alwaysWritten"]:

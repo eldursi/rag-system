@@ -43,7 +43,7 @@ def changes_anything(plan) -> bool:
 class TestPlanSync(unittest.TestCase):
     def test_first_run_writes_everything(self):
         plan = plan_of([doc("a.md"), doc("b.md")], SyncState())
-        self.assertTrue(all(d.write_body and d.write_sidecar for d in plan.docs))
+        self.assertTrue(all(d.write_body and d.write_metadata for d in plan.docs))
         self.assertEqual(plan.tombstones, ())
         self.assertTrue(changes_anything(plan))
 
@@ -64,12 +64,12 @@ class TestPlanSync(unittest.TestCase):
         self.assertTrue(plan.docs[0].write_body)
         self.assertTrue(changes_anything(plan))
 
-    def test_title_only_change_rewrites_sidecar_not_body(self):
+    def test_title_only_change_rewrites_metadata_file_not_body(self):
         prior = state_after([doc("a.md", body="b", title="Old")])
         plan = plan_of([doc("a.md", body="b", title="New")], prior)
         d = plan.docs[0]
         self.assertFalse(d.write_body)  # body bytes identical → no re-embed
-        self.assertTrue(d.write_sidecar)  # metadata changed
+        self.assertTrue(d.write_metadata)  # metadata changed
 
     def test_deleted_doc_is_tombstoned(self):
         prior = state_after([doc("a.md"), doc("gone.md")])

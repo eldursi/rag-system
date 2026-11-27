@@ -29,7 +29,7 @@ at once. `deploy:validate` exits 0 here and does not tell you.
 ## How ingestion flows (so the config makes sense)
 
 - Each source has an **exporter Lambda**. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
-- The content is GitLab Markdown or Confluence rendered HTML (D-126). Each file has a typed `.metadata.json` sidecar.
+- The content is GitLab Markdown or Confluence rendered HTML (D-126). Each file has a typed `.metadata.json` metadata file.
 - 2 **Standard Step Functions machines** drive the exporters (design 69, D-133).
 - Writes are **SHA-gated**: the system never re-embeds unchanged docs. Removals are **tombstoned**.
 - Each run is **change-only**: GitLab compares HEAD SHAs, Confluence page versions (D-77).
@@ -115,7 +115,7 @@ flowchart TD
   because Lambda env vars hold 4 KB in total. A change needs a redeploy (D-121).
 - **Only Markdown (`.md`) file changes are ingested** (owner constraint - do not broaden). Each `.md`
   becomes one citable document; front-matter `title`/`date`/`status: deprecated`/`identifiers` feed the
-  sidecar (title + `modified_at` freshness + `deprecated` suppression + exact-identifier lookup).
+  metadata file (title + `modified_at` freshness + `deprecated` suppression + exact-identifier lookup).
 
 ### The token (Secrets Manager)
 CDK creates an empty `GitlabToken` secret; put a **read-only** PAT into it (a **service account's**,

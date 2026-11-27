@@ -1,4 +1,4 @@
-"""Ticket 39, code part: front-matter identifiers as a filterable list attribute in the sidecar.
+"""Ticket 39, code part: front-matter identifiers as a filterable list attribute in the metadata file.
 
 The exact tier may later move from the DynamoDB table to a filtered Retrieve on this attribute. The
 query path and the table stay as they are until the live test decides (owner, 2026-11-26).
@@ -9,8 +9,8 @@ Rules pinned here:
   * a document without identifiers has no ``identifiers`` key: ``stringListValue`` needs 1 to 10 items
     (Bedrock API reference, ``MetadataAttributeValue``);
   * at most 10 identifiers, the first 10 in front-matter order;
-  * the sidecar budget (921 bytes, ``engine.SIDECAR_MAX_BYTES``) wins over identifiers: the builder
-    drops identifiers from the end until the sidecar fits; it never quarantines a document because of
+  * the metadata budget (921 bytes, ``engine.METADATA_MAX_BYTES``) wins over identifiers: the builder
+    drops identifiers from the end until the metadata file fits; it never quarantines a document because of
     them. A document over the budget with no identifiers is quarantined as before.
 """
 from __future__ import annotations
@@ -20,13 +20,13 @@ import pathlib
 import re
 import unittest
 
-from common.engine import SIDECAR_MAX_BYTES, SIDECAR_MAX_KEYS, Document, PermanentDocumentError, check_sidecar_cap
+from common.engine import METADATA_MAX_BYTES, METADATA_MAX_KEYS, Document, PermanentDocumentError, check_metadata_cap
 from common.metadata import typed_attributes
-from gitlab_export.content import MAX_SIDECAR_IDENTIFIERS, build_sidecar, parse_identifiers
+from gitlab_export.content import MAX_METADATA_IDENTIFIERS, build_metadata, parse_identifiers
 from gitlab_export.models import SourceDoc
 
 SHA = "a" * 40
-# The realistic document of test_sidecar_size_budget (717 bytes without identifiers).
+# The realistic document of test_metadata_size_budget (717 bytes without identifiers).
 REPO = "company/platform/core-services/identity/auth-platform"
 PATH = ("documentation/operations/runbooks/incidents/authentication/"
         "token-audience-mismatch-auth-4031.md")
@@ -47,11 +47,11 @@ def doc(identifiers: str = "", *, repo: str = "g/r", path: str = "docs/a.md", ti
 
 
 def attrs(source: SourceDoc) -> dict:
-    return json.loads(build_sidecar(source))["metadataAttributes"]
+    return json.loads(build_metadata(source))["metadataAttributes"]
 
 
 def engine_doc(source: SourceDoc) -> Document:
-    return Document(key="k", body="b", sidecar=build_sidecar(source), scope=source.repo, path=source.path)
+    return Document(key="k", body="b", metadata_json=build_metadata(source), scope=source.repo, path=source.path)
 
 
 class IdentifiersAttribute(unittest.TestCase):
@@ -73,38 +73,38 @@ class IdentifiersAttribute(unittest.TestCase):
         declared = ", ".join(f"jira-key:ABC-{n}" for n in range(1, 13))
         source = doc(declared)
         self.assertEqual(len(source.identifiers), 12)  # the exact table still gets all 12
-        self.assertEqual(MAX_SIDECAR_IDENTIFIERS, 10)
+        self.assertEqual(MAX_METADATA_IDENTIFIERS, 10)
         self.assertEqual(attrs(source)["identifiers"]["value"]["stringListValue"],
                          [f"jira-key#ABC-{n}" for n in range(1, 11)])
 
     def test_the_attribute_costs_1_key(self):
         source = doc(", ".join(f"jira-key:ABC-{n}" for n in range(1, 11)))
         self.assertEqual(len(attrs(source)), len(attrs(doc())) + 1)
-        self.assertLessEqual(len(attrs(source)), SIDECAR_MAX_KEYS)
+        self.assertLessEqual(len(attrs(source)), METADATA_MAX_KEYS)
 
 
 class IdentifiersFitTheBudget(unittest.TestCase):
     def test_a_near_budget_document_drops_identifiers_from_the_end_and_is_not_quarantined(self):
         declared = ", ".join(f"service-repo:company/platform/core-services/svc-{n:02d}" for n in range(10))
         source = doc(declared, repo=REPO, path=PATH, title=TITLE)
-        sidecar = build_sidecar(source)
-        self.assertLessEqual(len(sidecar.encode("utf-8")), SIDECAR_MAX_BYTES)
-        kept = json.loads(sidecar)["metadataAttributes"]["identifiers"]["value"]["stringListValue"]
+        metadata_json = build_metadata(source)
+        self.assertLessEqual(len(metadata_json.encode("utf-8")), METADATA_MAX_BYTES)
+        kept = json.loads(metadata_json)["metadataAttributes"]["identifiers"]["value"]["stringListValue"]
         self.assertGreater(len(kept), 0)
         self.assertLess(len(kept), 10)
         self.assertEqual(kept, [i.key for i in source.identifiers[: len(kept)]])
-        check_sidecar_cap(engine_doc(source))  # does not raise
+        check_metadata_cap(engine_doc(source))  # does not raise
 
     def test_10_typical_identifiers_fit_a_typical_document(self):
         source = doc(", ".join(f"jira-key:PAY-{1000 + n}" for n in range(10)), path="docs/runbooks/a.md")
         self.assertEqual(len(attrs(source)["identifiers"]["value"]["stringListValue"]), 10)
-        check_sidecar_cap(engine_doc(source))
+        check_metadata_cap(engine_doc(source))
 
     def test_a_document_over_budget_without_identifiers_is_still_quarantined(self):
         source = doc("jira-key:ABC-1", title="T" * 900)
         self.assertNotIn("identifiers", attrs(source))
         with self.assertRaises(PermanentDocumentError):
-            check_sidecar_cap(engine_doc(source))
+            check_metadata_cap(engine_doc(source))
 
 
 class TypedStringList(unittest.TestCase):

@@ -16,7 +16,7 @@ flowchart TD
     end
 
     subgraph P2["2 · Document processing and indexing"]
-        SPINE[(One engine · S3 evidence + sidecars<br/>+ DynamoDB exact rows, source record)]
+        SPINE[(One engine · S3 evidence + metadata files<br/>+ DynamoDB exact rows, source record)]
         KB[(Knowledge Base · S3 Vectors)]
     end
 
@@ -37,7 +37,7 @@ flowchart TD
 | Plane | Its job | Main code | Stack |
 |---|---|---|---|
 | 1. Source sync | Reads only the changed documents of approved GitLab projects and Confluence spaces (D-77). | `ingestion/<source>_export/adapter.py` | `RagIngestionStack` |
-| 2. Document processing and indexing | 1 engine writes S3 evidence, sidecars, exact rows and Tombstones. The Knowledge Base indexes them (D-50). | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` |
+| 2. Document processing and indexing | 1 engine writes S3 evidence, metadata files, exact rows and Tombstones. The Knowledge Base indexes them (D-50). | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` |
 | 3. Query pipeline | Freshness gate, cost guard, exact lookup, generation and the Answer policy give 1 outcome per question (D-69). | `src/modules/router/router.ts`, `src/modules/answering/answer-policy.ts` | `RagRetrievalStack` |
 | 4. Serving and interaction | The `/query` API writes the audit record and the response. The chat screens draw the answer (D-60). | `src/modules/serving/handler.ts`, `frontend/` | `RagRetrievalStack`, Backstage plugins |
 
@@ -48,7 +48,7 @@ eligibility, cost controls and future access control.
 code behind ports, not 1 Bedrock SDK call. The frontends call 1 API. They never call the vector store or
 Bedrock.
 
-Terms such as Tombstone, Knowledge Base, embedding, reranker and sidecar are defined in the
+Terms such as Tombstone, Knowledge Base, embedding, reranker and metadata file are defined in the
 [glossary](CONTEXT.md). Each plane is drawn in detail on other pages:
 
 | To see | Go to |
@@ -64,7 +64,7 @@ Terms such as Tombstone, Knowledge Base, embedding, reranker and sidecar are def
     exports. The native Confluence connector is not used. It records the owner, the modified date, deletes,
     renames and the access status. There is no Jira source (D-47).
 2. **Document processing and indexing.** It turns raw source content into documents that Bedrock can index.
-    It handles the metadata sidecars, the embeddings, the exact-index rows, the Tombstones and the Knowledge Base
+    It handles the metadata files, the embeddings, the exact-index rows, the Tombstones and the Knowledge Base
     sync.
 3. **Query pipeline.** It decides which evidence a question uses. It owns these steps:
     - freshness admission (only the operator pause blocks, D-75);
@@ -121,7 +121,7 @@ The service accepts a question at `/query`. It returns grounded citations or a r
 | Service | Role in this implementation | Why it is used / deliberate limit |
 |---|---|---|
 | Amazon Bedrock Knowledge Bases + S3 Vectors | Managed chunking (`SEMANTIC`, ADR-0021), embedding (model from context `embeddingModelArn`, default Titan Text Embeddings V2, D-104) and vector storage over the S3 corpus. The query Lambda calls the S3 Vectors index for hybrid search (vector plus BM25 keyword, D-180). | No vector cluster to operate, and the S3 evidence spine stays. The KB has no hybrid search type on S3 Vectors, so our code calls `QueryVectors` itself. There is no in-region reranker. The Converse path can rerank in eu-central-1 with context `rerankerModelArn` (D-100). |
-| Amazon S3 | Private corpus of GitLab Markdown, Confluence rendered HTML (D-126) and typed metadata sidecars | Cheap, durable source-of-truth evidence that can be re-indexed. Public access is blocked and SSL is enforced. |
+| Amazon S3 | Private corpus of GitLab Markdown, Confluence rendered HTML (D-126) and typed metadata files | Cheap, durable source-of-truth evidence that can be re-indexed. Public access is blocked and SSL is enforced. |
 | AWS Lambda | Node query and API functions, Python source exporters | Fits bounded request and export tasks without an always-on service. The query Lambda is capped at 25 seconds and keeps time for the audit write. |
 | AWS Step Functions Standard | The 2 sync machines (D-133). ExportAll exports every source (1 branch per source). IngestAll then runs the ingestion job, polls to a final status and commits each source. The exporter Lambda's `commit` and `release` actions hold the lock and the watermark (D-70). | Durable orchestration and polling for up to 24 hours exceed Express limits. It prevents overlapping source writers. It does not make an incomplete export fresh. |
 | Amazon DynamoDB | Exact identifiers, source watermark, pause and lock control, daily cost guard, feedback, and the follow-up turns of the Converse path (`ConversationTable`, TTL 24 h, D-180) | Pay-per-request state with conditional and transactional writes. These protect exact lookups, the withdrawal pause, overlap exclusion and spend admission. The cost guard uses no transaction (D-138); the sync lock commit does. Exact reads are strongly consistent. Every question uses the daily cap (D-53). |
@@ -347,7 +347,7 @@ for `related` links. They do not choose a lane.
 
 - **Current ingestion.** GitLab and Confluence export to S3 through 1 Python engine
   (`ingestion/common/engine.py`, D-50), with 1 adapter per source. GitLab writes Markdown and Confluence writes
-  rendered page HTML (D-126). Each document gets a `.metadata.json` sidecar. The engine detects changes by
+  rendered page HTML (D-126). Each document gets a `.metadata.json` metadata file. The engine detects changes by
   content SHA, updates the exact-lookup rows in DynamoDB, and writes Tombstones for deletes and renames.
 - **Index sync.** The ExportAll machine runs the exporters. The IngestAll machine owns `StartIngestionJob`
   (D-133). The exporters start no job, so source export stays apart from index sync.

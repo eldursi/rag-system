@@ -68,7 +68,7 @@ class FakeStore:
 
 
 class TestConfluenceSync(unittest.TestCase):
-    def test_first_run_writes_page_and_sidecar(self):
+    def test_first_run_writes_page_and_metadata_file(self):
         source = FakeSource(pages=[page()])
         store = FakeStore()
         result = export_pages(source=source, store=store)
@@ -94,13 +94,13 @@ class TestConfluenceSync(unittest.TestCase):
         self.assertEqual(result.written, 1)
         self.assertIn(b"TWICE", store.objects["confluence/ENG/1.html"])
 
-    def test_removed_page_tombstones_page_and_sidecar(self):
+    def test_removed_page_tombstones_page_and_metadata_file(self):
         source = FakeSource(pages=[page()])
         store = FakeStore()
         export_pages(source=source, store=store)
         source.pages = []
         result = export_pages(source=source, store=store)
-        self.assertEqual(result.tombstoned, 1)  # the page (+ its sidecar)
+        self.assertEqual(result.tombstoned, 1)  # the page (+ its metadata file)
         self.assertNotIn("confluence/ENG/1.html", store.objects)
         self.assertNotIn("confluence/ENG/1.html.metadata.json", store.objects)
 
@@ -133,7 +133,7 @@ class TestConfluenceSync(unittest.TestCase):
         source = FakeSource(pages=[page()])
         store = FakeStore()
         old = "confluence/ENG/1.md"
-        prior = engine.SyncState(entries={old: engine.StateEntry(key=old, body_sha="x", sidecar_sha="y", version="1",
+        prior = engine.SyncState(entries={old: engine.StateEntry(key=old, body_sha="x", metadata_sha="y", version="1",
                                                                   label="Runbook")})
         store.objects[old] = b"# Runbook"
         store.objects[old + ".metadata.json"] = b"{}"
@@ -172,8 +172,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
-    """A page LABELLED deprecated with no body edit must still rewrite the sidecar."""
+class TestMetadataFileRefreshOnMetadataChange(unittest.TestCase):
+    """A page LABELLED deprecated with no body edit must still rewrite the metadata file."""
 
     def _page(self, deprecated, version=1):
         return ConfluencePage(
@@ -182,7 +182,7 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
             updated_at="2024-01-01T00:00:00Z", deprecated=deprecated,
         )
 
-    def test_deprecation_by_label_refreshes_sidecar_without_rewriting_body(self):
+    def test_deprecation_by_label_refreshes_metadata_file_without_rewriting_body(self):
         store = FakeStore()
         export_pages(source=FakeSource(pages=[self._page(False)]), store=store)
         store.put_calls.clear()
@@ -190,30 +190,30 @@ class TestSidecarRefreshOnMetadataChange(unittest.TestCase):
         # when its version, parent or title changes, so the label is read with the next version.
         result = export_pages(source=FakeSource(pages=[self._page(True, version=2)]), store=store)
         body_key = "confluence/ENG/1.html"
-        sidecar_key = body_key + ".metadata.json"
+        metadata_key = body_key + ".metadata.json"
         self.assertNotIn(body_key, store.put_calls)  # body unchanged → not rewritten (no re-embed)
-        self.assertIn(sidecar_key, store.put_calls)  # sidecar refreshed
-        self.assertIn(b'"booleanValue":true', store.objects[sidecar_key])
+        self.assertIn(metadata_key, store.put_calls)  # metadata file refreshed
+        self.assertIn(b'"booleanValue":true', store.objects[metadata_key])
         self.assertEqual(result.written, 0)
 
 
-class TestPageFreshnessSidecar(unittest.TestCase):
-    """The page sidecar carries deprecated (always) + modified_at (from the version's createdAt)."""
+class TestPageFreshnessMetadata(unittest.TestCase):
+    """The page metadata file carries deprecated (always) + modified_at (from the version's createdAt)."""
 
-    def test_sidecar_always_carries_deprecated_false(self):
-        sidecar = content.build_page_sidecar(page())
-        self.assertIn('"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}', sidecar)
+    def test_metadata_file_always_carries_deprecated_false(self):
+        metadata_json = content.build_page_metadata(page())
+        self.assertIn('"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}}', metadata_json)
 
-    def test_deprecated_page_flows_into_sidecar(self):
+    def test_deprecated_page_flows_into_metadata_file(self):
         p = ConfluencePage(
             space="ENG", page_id="1", title="Old", version=2,
             url="https://x/wiki/1", body_html="<p>x</p>", updated_at="", deprecated=True,
         )
-        self.assertIn('"deprecated":{"value":{"booleanValue":true,"type":"BOOLEAN"}}', content.build_page_sidecar(p))
+        self.assertIn('"deprecated":{"value":{"booleanValue":true,"type":"BOOLEAN"}}', content.build_page_metadata(p))
 
     def test_version_when_becomes_numeric_modified_at(self):
         p = ConfluencePage(
             space="ENG", page_id="1", title="P", version=3,
             url="https://x/wiki/1", body_html="<p>x</p>", updated_at="2024-06-01T00:00:00.000Z",
         )
-        self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_page_sidecar(p))
+        self.assertIn('"modified_at":{"value":{"numberValue":1717200000,"type":"NUMBER"}}', content.build_page_metadata(p))

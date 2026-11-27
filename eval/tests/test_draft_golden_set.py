@@ -99,7 +99,7 @@ class LoadPages(unittest.TestCase):
         self.assertFalse(any(p.endswith(".json") for p in pages))
         self.assertEqual(len(pages), 9)
 
-    def test_identifiers_come_from_the_sidecar_or_the_front_matter(self):
+    def test_identifiers_come_from_the_metadata_file_or_the_front_matter(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_corpus(pathlib.Path(tmp))
             pages = {p.path: p for p in d.load_pages(pathlib.Path(tmp))}

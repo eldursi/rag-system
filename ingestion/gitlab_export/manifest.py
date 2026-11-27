@@ -2,7 +2,7 @@
 
 Since ticket 18 (D-77) the sync state, not a per-file hash comparison, decides what changed: per
 project it keeps the default branch and HEAD SHA the last good sync read (``projects``), and per
-document its blob id (the change token a tree walk diffs against), its body and sidecar SHAs (the
+document its blob id (the change token a tree walk diffs against), its body and metadata SHAs (the
 engine's I1 write gate) and its indexed identifiers (exact-row ownership). Quarantines keep their
 blob id (D-61); stale projects keep their reason and last good sync (D-74). The file keeps its key
 and its historical "manifest" name. Only version 4 loads: the readers for versions 2 and 3 (written
@@ -38,9 +38,9 @@ class ManifestEntry:
     across repos). ``identifiers`` holds only the identifiers actually indexed for this doc."""
 
     path: str
-    s3_key: str  # the .md object key (sidecar is s3_key + '.metadata.json') AND the manifest key
+    s3_key: str  # the .md object key (metadata file is s3_key + '.metadata.json') AND the manifest key
     body_sha: str  # sha256 of the cleaned Markdown body actually written/embedded
-    sidecar_sha: str  # sha256 of the .metadata.json bytes
+    metadata_sha: str  # sha256 of the .metadata.json bytes
     blob_id: str  # the file's blob id when it was last written
     identifiers: tuple[Identifier, ...] = ()
     claimed: tuple[Identifier, ...] = ()  # identifiers lost in a conflict; absent from the JSON when empty
@@ -66,7 +66,7 @@ def to_state(manifest: Manifest) -> engine.SyncState:
     return engine.SyncState(
         entries={
             key: engine.StateEntry(
-                key=e.s3_key, body_sha=e.body_sha, sidecar_sha=e.sidecar_sha,
+                key=e.s3_key, body_sha=e.body_sha, metadata_sha=e.metadata_sha,
                 version=e.blob_id, identifiers=e.identifiers, label=e.path, claimed=e.claimed,
             )
             for key, e in manifest.entries.items()
@@ -82,7 +82,7 @@ def from_state(state: engine.SyncState) -> Manifest:
     return Manifest(
         entries={
             key: ManifestEntry(
-                path=e.label, s3_key=e.key, body_sha=e.body_sha, sidecar_sha=e.sidecar_sha,
+                path=e.label, s3_key=e.key, body_sha=e.body_sha, metadata_sha=e.metadata_sha,
                 blob_id=e.version, identifiers=e.identifiers, claimed=e.claimed,
             )
             for key, e in state.entries.items()
@@ -99,12 +99,12 @@ def _project_of(prefix: str) -> str:
 
 
 def document_for(doc: SourceDoc) -> engine.Document:
-    """Render one GitLab doc for the engine: cleaned body, typed sidecar, front-matter
+    """Render one GitLab doc for the engine: cleaned body, typed metadata file, front-matter
     identifiers, and the doc itself as the exact-row origin."""
     return engine.Document(
         key=content.s3_key_for(doc.repo, doc.path),
         body=content.clean_markdown(doc.content),
-        sidecar=content.build_sidecar(doc),
+        metadata_json=content.build_metadata(doc),
         identifiers=doc.identifiers,
         exact_eligible=content.is_exact_eligible(doc),
         origin=doc,
@@ -123,7 +123,8 @@ def serialize_manifest(manifest: Manifest) -> str:
                 "path": e.path,
                 "s3_key": e.s3_key,
                 "body_sha": e.body_sha,
-                "sidecar_sha": e.sidecar_sha,
+                # stored key name kept: renaming it would fail every existing sync state closed (D-127)
+                "sidecar_sha": e.metadata_sha,
                 "blob_id": e.blob_id,
                 "identifiers": [{"kind": i.kind, "value": i.value} for i in e.identifiers],
                 **({"claimed": [{"kind": i.kind, "value": i.value} for i in e.claimed]} if e.claimed else {}),
@@ -193,7 +194,8 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 path=raw["path"],
                 s3_key=raw["s3_key"],
                 body_sha=raw["body_sha"],
-                sidecar_sha=raw["sidecar_sha"],
+                # stored key name kept: renaming it would fail every existing sync state closed (D-127)
+                metadata_sha=raw["sidecar_sha"],
                 blob_id=raw.get("blob_id", ""),
                 identifiers=ids,
                 claimed=claimed,

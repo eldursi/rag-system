@@ -26,7 +26,7 @@ export interface HybridSettings {
   // The KB's embedding model, passed from IngestionStack so the 2 cannot differ (D-180).
   readonly embeddingModelArn: string;
   readonly numberOfResults?: number;
-  // Same meaning as on the semantic path (slice 5): drop pages whose sidecar says deprecated. Default ON.
+  // Same meaning as on the semantic path (slice 5): drop pages whose metadata file says deprecated. Default ON.
   readonly suppressDeprecated?: boolean;
 }
 

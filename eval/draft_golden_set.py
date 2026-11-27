@@ -4,7 +4,7 @@
       [--out .scratch/architecture-review-2026-11/golden-set-candidates.md] [--pages N] [--pairs 5]
       [--seed 0] [--region eu-west-1]
 
-1. Read the `*.md` pages of a local corpus folder. Skip the `*.metadata.json` sidecars, the corpus root
+1. Read the `*.md` pages of a local corpus folder. Skip the metadata files (`*.metadata.json`), the corpus root
    `README.md` (in `sample-corpus/` it describes the test corpus, not employee knowledge) and deprecated
    pages (the deprecated filter hides them from retrieval, so a case citing one can only fail).
 2. Per page, 1 Converse call drafts a factual candidate, plus an exact-identifier candidate when the page
@@ -116,11 +116,11 @@ def load_pages(corpus: pathlib.Path) -> list[Page]:
             continue
         text = file.read_text(encoding="utf-8")
         front = _front_matter(text)
-        sidecar_file = file.with_name(file.name + ".metadata.json")
-        attrs = json.loads(sidecar_file.read_text())["metadataAttributes"] if sidecar_file.exists() else {}
+        metadata_file = file.with_name(file.name + ".metadata.json")
+        attrs = json.loads(metadata_file.read_text())["metadataAttributes"] if metadata_file.exists() else {}
         if front.get("status") == "deprecated" or attrs.get("deprecated", {}).get("value", {}).get("booleanValue"):
             continue
-        # The sidecar (`kind#value`, D-166) is what a synced corpus has; the front matter (`kind:value`) is the fallback.
+        # The metadata file (`kind#value`, D-166) is what a synced corpus has; the front matter (`kind:value`) is the fallback.
         raw = attrs.get("identifiers", {}).get("value", {}).get("stringListValue")
         pairs = [i.partition("#") for i in raw] if raw else [
             i.strip().partition(":") for i in front.get("identifiers", "").split(",") if i.strip()]

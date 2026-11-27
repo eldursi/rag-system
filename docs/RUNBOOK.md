@@ -290,14 +290,14 @@ stateDiagram-v2
 ### Withdrawn content ([D-101](decision-log.md#d-101))
 
 What the sync removes by itself, and what needs the procedure below. To Tombstone a document is to mark it
-as removed, so the system never cites it. A sidecar is a small JSON file next to each document that holds
+as removed, so the system never cites it. A metadata file is a small JSON file next to each document that holds
 its metadata.
 
 | Case | Removed by the next sync? | Signal | Action |
 |---|---|---|---|
 | **Deleted at the source:** a GitLab file deleted or renamed, or a Confluence page gone from every configured space | Yes: Tombstoned, even when that run is otherwise incomplete. Its vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | none | None. Use the procedure if it cannot wait. |
-| **Marked deprecated:** front matter `deprecated: true`, or the Confluence `deprecated` label, even when only the label changed | Yes: the sync rewrites the sidecar, and retrieval drops the document. The space listing reads the labelled pages, so a label-only change is fetched. | none | None |
-| **A newer version is quarantined:** over 1 MB, not UTF-8 text, or a sidecar over the size cap | Not cited: the old object stays, but its sidecar turns `deprecated: true` and its exact-index rows are deleted. | `IngestionQuarantineAlarm` (`QuarantinedDocuments-<source>`) | Fix the document at the source. |
+| **Marked deprecated:** front matter `deprecated: true`, or the Confluence `deprecated` label, even when only the label changed | Yes: the sync rewrites the metadata file, and retrieval drops the document. The space listing reads the labelled pages, so a label-only change is fetched. | none | None |
+| **A newer version is quarantined:** over 1 MB, not UTF-8 text, or a metadata file over the size cap | Not cited: the old object stays, but its metadata file turns `deprecated: true` and its exact-index rows are deleted. | `IngestionQuarantineAlarm` (`QuarantinedDocuments-<source>`) | Fix the document at the source. |
 | **A project or space cannot be listed:** private, archived or unreadable to the token | **No:** it goes stale and keeps its text, and answers look normal (D-74). | `IngestionStaleProjectAlarm` (`StaleProjects-<source>`), `index.partial` | The procedure below |
 | **A Tombstone deleted the S3 object** | **Not yet:** the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | The job status | Confirm `COMPLETE`. The next scheduled run starts a new job even when the source has not changed (D-77). |
 
@@ -307,7 +307,7 @@ its metadata.
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 26}}}%%
 flowchart TD
   P["1. Set the pause"] --> A["2. Remove the project or space from the allowlist and deploy. For 1 file, delete it at the source"]
-  A --> D["3. Delete its S3 objects and sidecars"]
+  A --> D["3. Delete its S3 objects and metadata files"]
   D --> S["4. Start a sync"]
   S --> J["Knowledge Base ingestion job ended COMPLETE?"]
   J -- "no: FAILED or STOPPED" --> W["NotifyFailure. The next scheduled run starts a new job"]
@@ -323,7 +323,7 @@ flowchart TD
    For 1 file, delete the file at the source instead of this step.
 3. If the removal cannot wait, delete the objects under the corpus bucket. GitLab keys look like
    `gitlab/<group>/<project>/<path>`. Confluence keys look like `confluence/<SPACE>/...`. Each document body
-   has a `<key>.metadata.json` sidecar. Delete both.
+   has a `<key>.metadata.json` metadata file. Delete both.
 
    ```bash
    CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
@@ -508,8 +508,8 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `IngestionExportErrorsAlarm`, `ConfluenceIngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
   | `IngestionExportDurationAlarm`, `ConfluenceIngestionExportDurationAlarm` | An exporter call ran for 720 s or more (80 % of its 15-minute timeout, design 69 D23). It may still succeed. The next slow batch may time out (note 2). | Read the `RAG_INGEST_SCOPE_DONE` lines in the exporter log: they give the calls and the time per scope. Repeated alarms on the same scope mean the scope weights in `contracts/sync-protocol.contract.json` are too low: report it to the builder. |
   | `IngestionStaleProjectAlarm`, `ConfluenceIngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents (D-74). Metric: `StaleProjects-<source>`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
-  | `IngestionQuarantineAlarm`, `ConfluenceIngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a sidecar over the metadata cap). Its old object stays, but since D-101 its sidecar says `deprecated: true`, so retrieval drops it (D-61, D-101). Metric: `QuarantinedDocuments-<source>`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
-  | `S3VectorsKbKbIngestionFailureAlarm` | A Knowledge Base ingestion job reported 1 or more documents it could not index (`number_of_resources_failed` above 0 in the Knowledge Base log). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` for the job and read its failure reasons. Fix the document or its sidecar at the source, then start a sync. |
+  | `IngestionQuarantineAlarm`, `ConfluenceIngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a metadata file over the metadata cap). Its old object stays, but since D-101 its metadata file says `deprecated: true`, so retrieval drops it (D-61, D-101). Metric: `QuarantinedDocuments-<source>`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
+  | `S3VectorsKbKbIngestionFailureAlarm` | A Knowledge Base ingestion job reported 1 or more documents it could not index (`number_of_resources_failed` above 0 in the Knowledge Base log). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` for the job and read its failure reasons. Fix the document or its metadata file at the source, then start a sync. |
   | `ExportAllFailedExecutionsAlarm` | An ExportAll run ended failed (1 or more in 6 hours): a source failed, the export aborted, or IngestAll did not start. The run already sent an email naming the source and removed its locks. | Open the run in the Step Functions console and read the email's `error`. A 401 means a bad token (see the export errors row). The next scheduled run retries. |
   | `ExportAllTimedOutExecutionsAlarm` | An ExportAll run hit its 24-hour timeout (a backstop no healthy run reaches). No email was sent, and its locks stay until they expire (24 h 30 min). A first import that runs out of time resumes from its last checkpoint on the next run (owner, 2026-11-19, D-133). | Read the last batch in the run history. Inspect the locks as "Concurrent-sync safety" below says. Do not redrive: redrive is denied (`SyncNoRedrive`). Start a new run after the locks expire, or delete a lock by hand once no exporter call runs. |
   | `ExportAllAbortedExecutionsAlarm` | Someone stopped an ExportAll run by hand. Its locks and the old watermarks stay. | Confirm the stop was intended. Inspect the locks as "Concurrent-sync safety" below says. |
@@ -765,7 +765,7 @@ The next 2 commands do **different** things, and the difference once caused a re
 | Command | Exports from the source? | Takes a lock? | Moves the watermark? | Use it to |
 |---|---|---|---|---|
 | Start ExportAll | Yes | Yes | Yes: IngestAll records it | Refresh from the source |
-| `start-ingestion-job` | No: it re-indexes what is **already in S3** and never runs the exporters | No | No | Re-index the existing S3 content, for example after you regenerate sidecars |
+| `start-ingestion-job` | No: it re-indexes what is **already in S3** and never runs the exporters | No | No | Re-index the existing S3 content, for example after you regenerate metadata files |
 
 ## Re-ingest / refresh the corpus
 
@@ -781,7 +781,7 @@ SM=$(aws stepfunctions list-state-machines \
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "manual-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
-To re-index the existing S3 content only (for example after you regenerate sidecars), start the
+To re-index the existing S3 content only (for example after you regenerate metadata files), start the
 ingestion job directly. This does **not** advance a source watermark:
 
 ```bash
@@ -790,14 +790,14 @@ KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
 aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $DS
 # poll: aws bedrock-agent get-ingestion-job --knowledge-base-id $KB --data-source-id $DS --ingestion-job-id <id> --query 'ingestionJob.statistics'
 ```
-- The command `python3 scripts/gen_seed_sidecars.py` generates the metadata sidecars of the development
+- The command `python3 scripts/gen_seed_metadata.py` generates the metadata files of the development
   seed corpus. It runs each page of `sample-corpus/` through the real GitLab exporter, so there is no
-  second copy of the sidecar format. Run it before you deploy if you change `sample-corpus/`. Each page
-  must declare a `date:` in front matter, or its sidecar has no `modified_at`. In the job statistics,
+  second copy of the metadata format. Run it before you deploy if you change `sample-corpus/`. Each page
+  must declare a `date:` in front matter, or its metadata file has no `modified_at`. In the job statistics,
   `numberOfMetadataDocumentsScanned` should equal the number of documents. A value of `0` means that
-  the sidecars are missing, and then freshness and citations get worse.
-  `python3 scripts/gen_seed_sidecars.py --check` exits 1 when a committed sidecar is stale. The
-  ingestion tests (`ingestion/tests/test_seed_sidecars.py`) make the same check. `pnpm run check`
+  the metadata files are missing, and then freshness and citations get worse.
+  `python3 scripts/gen_seed_metadata.py --check` exits 1 when a committed metadata file is stale. The
+  ingestion tests (`ingestion/tests/test_seed_metadata.py`) make the same check. `pnpm run check`
   runs no Python, so run `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`).
 
 ## Rollback
@@ -846,12 +846,12 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   After the deploy, engage it again and confirm that it reads back.**
 
 ## Known operational caveats (live-found)
-- **A sidecar that is too large is quarantined before it reaches Bedrock.** The alarms
+- **A metadata file that is too large is quarantined before it reaches Bedrock.** The alarms
   `IngestionQuarantineAlarm` and `ConfluenceIngestionQuarantineAlarm` fire, and answers carry
   `index.partial: true`. The cause is usually a long **URL or title**. **Fix it at the source.** Shorten the
   title or path, or remove that document from the approved scope. The cap rule (1 KB and 35 keys,
   quarantine at 921 bytes and 30 keys) is in `AGENTS.md`, "One-way doors". The margin is tested in
-  `ingestion/tests/test_sidecar_size_budget.py`.
+  `ingestion/tests/test_metadata_size_budget.py`.
 - **Some settings of the Knowledge Base and the index can be set only once. To change them, you must
   destroy and recreate** (D-22). Suppose you change the non-filterable keys of the S3 Vectors index
   (or anything else that forces the Knowledge Base to be replaced). The deploy then fails with

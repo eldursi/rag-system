@@ -2,7 +2,7 @@
 Pins AGENTS.md rule 7 (SHA gate I1 and Tombstones, D-50), as observable writes rather than a plan."""
 import unittest
 
-from common.engine import StateCorruptError, sidecar_key
+from common.engine import StateCorruptError, metadata_key
 from gitlab_export import content, manifest
 from gitlab_export.models import Identifier, SourceDoc
 from tests.fakes import FakeExactIndex, FakeGitLab, FakeStore, sync_gitlab
@@ -20,16 +20,16 @@ def sync(docs, store=None, exact=None):
 
 
 class TestExportBatch(unittest.TestCase):
-    def test_first_run_writes_md_sidecar_and_manifest(self):
+    def test_first_run_writes_md_metadata_file_and_manifest(self):
         result, store, _exact = sync([doc("a.md")])
         key = content.s3_key_for("r", "a.md")
         self.assertIn(key, store.objects)
-        self.assertIn(sidecar_key(key), store.objects)
+        self.assertIn(metadata_key(key), store.objects)
         self.assertIn(manifest.MANIFEST_KEY, store.objects)
         self.assertEqual(result.written, 1)
 
     def test_second_identical_run_writes_nothing(self):
-        # I1 governs our WRITES: no .md / sidecar / manifest rewrite.
+        # I1 governs our WRITES: no .md / metadata file / manifest rewrite.
         store = FakeStore()
         sync([doc("a.md", body="hello")], store=store)
         store.put_calls.clear()
@@ -50,7 +50,7 @@ class TestExportBatch(unittest.TestCase):
         result, _s, _e = sync([doc("a.md")], store=store)
         self.assertEqual(result.tombstoned, 1)
         self.assertNotIn(gone_key, store.objects)
-        self.assertNotIn(sidecar_key(gone_key), store.objects)
+        self.assertNotIn(metadata_key(gone_key), store.objects)
 
     def test_renamed_doc_writes_new_evidence_and_tombstones_old_evidence(self):
         # P3-text: a rename is a new key plus a deletion. The old evidence must not linger.
@@ -66,7 +66,7 @@ class TestExportBatch(unittest.TestCase):
 
         self.assertEqual(result.tombstoned, 1)
         self.assertNotIn(old_key, store.objects)
-        self.assertNotIn(sidecar_key(old_key), store.objects)
+        self.assertNotIn(metadata_key(old_key), store.objects)
         self.assertIn(new_key, store.objects)
         self.assertEqual(exact.rows[ident.key].path, "new-name.md")
 

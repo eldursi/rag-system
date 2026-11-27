@@ -1,9 +1,9 @@
 {
   "_comment": [
-    "The KB metadata sidecar (`<file>.metadata.json`) keys that cross from Python to TypeScript (review #7).",
+    "The KB metadata file (`<file>.metadata.json`) keys that cross from Python to TypeScript (review #7).",
     "",
-    "Writers: ingestion/gitlab_export/content.py (build_sidecar) and ingestion/confluence_export/content.py",
-    "(build_page_sidecar), both through common.metadata.serialize_sidecar (typed metadataAttributes).",
+    "Writers: ingestion/gitlab_export/content.py (build_metadata) and ingestion/confluence_export/content.py",
+    "(build_page_metadata), both through common.metadata.serialize_metadata (typed metadataAttributes).",
     "Readers: src/adapters/bedrock/knowledge-base-retrieval.ts (toPassage, vectorSearchConfiguration),",
     "src/adapters/s3vectors/hybrid-retrieval.ts (the deprecated filter) and the vector index keys in",
     "infra/constructs/s3-vectors-kb-construct.ts.",
@@ -14,8 +14,8 @@
     "index's nonFilterableMetadataKeys, a one-way door (D-22): this file does not set that list, it checks it.",
     "`identifierKinds` is IDENTIFIER_KINDS in src/core/entities/entities.ts and in ingestion/gitlab_export/models.py.",
     "",
-    "Tests: tests/sidecar-metadata-contract.test.ts (TypeScript readers) and",
-    "ingestion/tests/test_sidecar_metadata_contract.py (both writers)."
+    "Tests: tests/document-metadata-contract.test.ts (TypeScript readers) and",
+    "ingestion/tests/test_document_metadata_contract.py (both writers)."
   ],
 
   "keys": {

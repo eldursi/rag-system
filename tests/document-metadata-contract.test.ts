@@ -1,5 +1,5 @@
-// The TypeScript half of `contracts/sidecar-metadata.contract.json` (review #7). The Python half is
-// `ingestion/tests/test_sidecar_metadata_contract.py`: both exporters write these keys.
+// The TypeScript half of `contracts/document-metadata.contract.json` (review #7). The Python half is
+// `ingestion/tests/test_document_metadata_contract.py`: both exporters write these keys.
 // This drives the real readers with the contract's key names, so a rename on either side fails a test.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -13,10 +13,10 @@ import { IDENTIFIER_KINDS } from '../src/core/entities/entities.js';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
 
 const CONTRACT = JSON.parse(
-  readFileSync(new URL('../contracts/sidecar-metadata.contract.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../contracts/document-metadata.contract.json', import.meta.url), 'utf8'),
 ) as { keys: Record<string, string>; alwaysWritten: string[]; filterKey: string; nonFilterable: string[]; identifierKinds: string[] };
 
-describe('sidecar metadata contract: the TypeScript readers', () => {
+describe('metadata contract: the TypeScript readers', () => {
   it('lists only keys the readers know', () => {
     expect(Object.keys(CONTRACT.keys).sort()).toEqual(['deprecated', 'modified_at', 'title', 'url']);
     for (const key of [...CONTRACT.alwaysWritten, CONTRACT.filterKey, ...CONTRACT.nonFilterable]) expect(CONTRACT.keys).toHaveProperty(key);

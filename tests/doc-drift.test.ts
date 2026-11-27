@@ -97,7 +97,7 @@ describe('the freshness numbers in the docs are the ones the code enforces', () 
 describe('the metadata cap the documents budget against is the binding one', () => {
   // Two real caps at different scopes. The raw S3 Vectors service allows 2 KB filterable / 50 keys;
   // a Bedrock Knowledge Base ON S3 Vectors binds tighter at 1 KB total / 35 keys, and an over-limit
-  // sidecar fails the ingestion job. Five places — including the construct that creates the KB —
+  // metadata file fails the ingestion job. Five places — including the construct that creates the KB —
   // asserted the binding figure was the mistaken one, which errs toward claiming headroom the
   // architecture does not have (D-25 as amended 2026-09-24).
   it('no live document or source file calls the 1 KB / 35-key cap the wrong figure', () => {

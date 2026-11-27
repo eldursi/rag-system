@@ -21,14 +21,14 @@ const CORPUS = repoPath(join('sample-corpus'));
 const CONFLUENCE = repoPath(join('sample-confluence', 'corpus'));
 
 // A GitLab case names a path in sample-corpus/. A Confluence case names the end of the page URL
-// (`spaces/<SPACE>/pages/<id>/<Title>`), because the citation link is the sidecar `url` (D-163).
+// (`spaces/<SPACE>/pages/<id>/<Title>`), because the citation link is the metadata `url` (D-163).
 // Returns the text a reader sees: Confluence HTML loses its tags.
 function sourceText(expectSource: string): string {
   const page = /^spaces\/([^/]+)\/pages\/(\d+)\//.exec(expectSource);
   if (!page) return readFileSync(join(CORPUS, expectSource), 'utf8');
   const file = join(CONFLUENCE, page[1]!, `${page[2]}.html`);
-  const sidecar = JSON.parse(readFileSync(`${file}.metadata.json`, 'utf8'));
-  const url: string = sidecar.metadataAttributes.url.value.stringValue;
+  const metadata = JSON.parse(readFileSync(`${file}.metadata.json`, 'utf8'));
+  const url: string = metadata.metadataAttributes.url.value.stringValue;
   if (!citesSource(url, expectSource)) throw new Error(`${file} has url ${url}, not ...${expectSource}`);
   return readFileSync(file, 'utf8').replace(/<[^>]+>/g, ' ');
 }
@@ -72,14 +72,14 @@ describe('every golden case still matches the corpus it was written against', ()
     },
   );
 
-  // The live eval scores a case by the cited link, the sidecar `url` (D-163), with `citesSource`
+  // The live eval scores a case by the cited link, the metadata `url` (D-163), with `citesSource`
   // (a path-boundary suffix match). A case whose seeded url does not match can never pass live.
-  it.each(sourced.map((c) => [c.id, c] as const))('%s matches its seeded sidecar url', (_id, c) => {
+  it.each(sourced.map((c) => [c.id, c] as const))('%s matches its seeded metadata url', (_id, c) => {
     const page = /^spaces\/([^/]+)\/pages\/(\d+)\//.exec(c.expectSource!);
-    const sidecar = page
+    const metadataPath = page
       ? join(CONFLUENCE, page[1]!, `${page[2]}.html.metadata.json`)
       : join(CORPUS, `${c.expectSource}.metadata.json`);
-    const url: string = JSON.parse(readFileSync(sidecar, 'utf8')).metadataAttributes.url.value.stringValue;
+    const url: string = JSON.parse(readFileSync(metadataPath, 'utf8')).metadataAttributes.url.value.stringValue;
     expect(citesSource(url, c.expectSource!), `${c.id}: ${url} does not cite ${c.expectSource}`).toBe(true);
   });
 
