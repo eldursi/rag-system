@@ -91,8 +91,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   time a diagram appears (slide 8, backup slides 30 and 32) it is shown whole, with nothing dimmed. The opening and RAG
   diagrams (slides 2, 3, 4 and 6) and the refusal example (slide 12) end with a last click that shows the whole diagram again, because
   the PDF shows the last step.
-- `components/SyncV5.vue` draws the sync of design 69 Shape C (backup slides 30 and 31, updated 2026-11-19 to
-  the numbers of D-133 and D-134, and 2026-11-25 to D-136 and D-137): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
+- `components/SyncDiagram.vue` draws the sync of design 69 Shape C (backup slides 30 and 31): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
   the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
   "Add DynamoDB lock", "Remove DynamoDB lock", "publish to SNS
   OpsAlerts (email)", "Record the watermark in DynamoDB".
@@ -128,7 +127,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 - Type sizes live in `style.css` and in the SVG components. Do not go below 17 px for any text on
   the 980 px canvas, and below 24 pt for diagram labels projected at 1920 px. The rule: pt at 1920 =
   SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1800 wide shown at 900 px needs
-  33 units; ArchDiagram (1600 at 900 px) needs 30. The backup sync slides (SyncV5) stay at about 17 pt.
+  33 units; ArchDiagram (1600 at 900 px) needs 30. The backup sync slides (SyncDiagram) stay at about 17 pt.
 - No grey (owner, 2026-11-25): no grey fills, icon tiles or text. Secondary text is navy (`#1E3A5F` in
   the SVGs, `--deck-muted` in `style.css`). Rejected options and unused guardrail types have a dashed
   amber border and an amber label, not a dimmed row. Where red and green mark good and bad, a cross or
@@ -172,8 +171,7 @@ Slide 20 is the live demo; slide 21 holds the same 3 questions as screenshots, 1
 The screenshots are real dev answers of 2026-11-26, taken after the citation-link fix D-163 and before dev
 switched to Converse with hybrid search at 17:55 UTC (D-180), so they show the RetrieveAndGenerate path, at
 1280 x 800 and cropped to the answer card: `public/ui-dev-answer.png`, `ui-dev-related.png`,
-`ui-dev-refusal.png`. `ui-dev-paused.png` (the kill switch, 429 "Service paused") is kept but not
-shown. The "Related pages" link in `ui-dev-related.png` came from temporary exact-lookup test rows;
+`ui-dev-refusal.png`. The "Related pages" link in `ui-dev-related.png` came from temporary exact-lookup test rows;
 live, the table is empty until the first real sync. The PDF export shows only the last click (the
 refusal); export with `--with-clicks` to get all 3. To retake them:
 

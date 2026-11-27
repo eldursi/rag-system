@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 5: chunks, embeddings and similarity search as points on a map.
+// chunks, embeddings and similarity search as points on a map.
 // Left: 1 seed page (sample-corpus/runbooks/incident-response.md) cut into chunks.
 // Right: every chunk is a point; similar meaning sits close together. The question becomes a
 // point too, and the nearest points are the passages the model gets.

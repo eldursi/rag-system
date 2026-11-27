@@ -6,7 +6,7 @@
 // 0 (at bar), 1 (a category below its bar) or 2 (inconclusive or usage). With
 // RAG_AUDIT_LOG_GROUP set it reads each request's audit record by traceId from CloudWatch Logs with
 // the caller's IAM credentials (`logs:FilterLogEvents`). With EVAL_OBSERVATIONS_OUT set it writes
-// the observations document for the offline scorer and LLM judge (`python3 score.py`).
+// the observations document for the offline scorer and the AgentCore judges (`python3 score.py`).
 //
 // API mode: this runner works against mode `none` only; in `secret-header` it gets 403 (ADR-0020).
 //

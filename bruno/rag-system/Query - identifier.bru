@@ -24,7 +24,7 @@ body:json {
 script:pre-request {
   bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   // A follow-up in the conversation of "Query - grounded question" (D-120). Sent only when that
-  // request captured a sessionId; the Converse path returns none.
+  // request captured a sessionId.
   const sessionId = bru.getVar("sessionId");
   if (sessionId) {
     req.setHeader("x-rag-session-id", sessionId);

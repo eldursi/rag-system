@@ -2,7 +2,7 @@
 
 Bruno is a desktop app and command line tool that sends HTTP requests and checks the replies.
 This collection calls the rag-system API and checks that each reply has the expected status and body.
-It has 9 requests.
+It has 8 requests.
 
 ## Run it in the Bruno app
 
@@ -34,8 +34,7 @@ It has 9 requests.
 3. Worked when: `Query - out of corpus`, `Query - missing idempotency key`, `Feedback - thumbs up`
    and `Query - prompt attack blocked` pass. The run spends 4 questions of the daily cap.
    `Feedback - thumbs down` also sends 1 email to the production alarm inbox (D-167).
-4. Expected in production: `Query console (dev only)` fails, and `Query - wrong proxy secret` is
-   skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
+4. Expected in production: `Query - wrong proxy secret` is skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
    they can fail on company pages.
 
 ## The secret header (`proxySecret`)
@@ -63,12 +62,11 @@ a fresh one is generated on each run) spends 1 question of the org-wide daily ca
 | 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. It is a follow-up: it sends request 1's `sessionId` in the `x-rag-session-id` header (D-120). | yes |
 | 4 | `Query - missing idempotency key` | A body with no idempotency key gets 400 `request/malformed` at the edge. | no |
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
-| 6 | `Query console (dev only)` | `GET /` serves the diagnostic console. The production API does not serve it (D-51 amendment). | no |
 | 7 | `Query - wrong proxy secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `proxySecret` is empty (mode `none`) Bruno skips this request. | no |
 | 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find a grounded answer in the docs."). | yes |
-| 9 | `Feedback - thumbs down` | `POST /feedback` accepts a thumbs-down with a `category` and a `comment` and answers `ok: true`. After the D-167 deploy it also sends 1 email to the alarm inbox within about 6 minutes (check by hand, test scenario S71-3). A second run on the same `traceId` sends no email. | no |
+| 9 | `Feedback - thumbs down` | `POST /feedback` accepts a thumbs-down with a `category` and a `comment` and answers `ok: true`. After the D-167 deploy it also sends 1 email to the alarm inbox within about 6 minutes (check by hand). A second run on the same `traceId` sends no email. | no |
 
-Requests 1, 2, 3 and 8 spend 4 questions per run. Request 7 sends no idempotency key on purpose, so even
+Requests 1, 2, 3 and 8 spend 4 questions per run. Request 4 sends no idempotency key on purpose, so even
 if the API is in mode `none` it answers 400 and spends none.
 
 ## The session header (`x-rag-session-id`)

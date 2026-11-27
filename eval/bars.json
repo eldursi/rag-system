@@ -1,5 +1,5 @@
 {
-  "note": "PLACEHOLDER per-category accuracy bars for the CI regression gate. These MUST be calibrated against the real golden set + measured baselines before they gate launch (ADR-0002, ratify #1). A category with no bar is reported but does not gate.",
+  "note": "Placeholder per-category pass-rate bars for the regression gate. Calibrate them against the real golden set before they gate a launch (ADR-0002). A category with no bar is reported but does not gate.",
   "factual": 0.8,
   "exact-identifier": 0.9,
   "multi-hop": 0.6,
