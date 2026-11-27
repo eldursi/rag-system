@@ -1,12 +1,11 @@
-// IngestAll: the second Shape C sync machine (design 69 v5.3, section 4.3, slice 69d). ExportAll
-// (slice 69c) starts it with 1 entry per source. Per source, in configured order, it adds the
+// IngestAll: the second sync machine (D-133). ExportAll starts it with 1 entry per source. Per source, in configured order, it adds the
 // ingest hold, starts the ingestion job, polls every 60 s until the job ends (no poll limit, D18),
 // then commits or removes the hold. A failed source never stops the next one (D-98).
 // Alert and hold (D-134): a timeout or server error on GetIngestionJob or StartIngestionJob does not
 // prove the Bedrock job stopped, so that source sends 1 email and keeps its hold until the lock expires.
 // GetIngestionJob first retries a timeout or a server error 4 times (D-136): it only reads.
 // It also owns the 3 execution alarms and the freshness alarm per source (D-40), because it
-// publishes the watermark heartbeat. Wired into RagIngestionStack in slice 69e (D-133).
+// publishes the watermark heartbeat.
 // Tests: tests/ingest-all-construct.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
 //
 // Shape note: section 4.3 draws 1 Map over the sources. The shared builders take a fixed Lambda

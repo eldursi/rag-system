@@ -1,10 +1,7 @@
-// CDK app entry point. Synthesizes TWO stacks by default - the ADR-0016/0017 target split
-// RagIngestionStack + RagRetrievalStack - and THREE when `--context docsStack=true` adds
-// RagDocsStack (D-51). The legacy RagStack and its managed-KB custom resource were deleted (D-109).
-// The `Rag*` prefix is load-bearing, not cosmetic: account 284455008985 is shared with
-// project-agent, which runs a live `IngestionStack` (D-21, guarded by tests/stack-namespace.test.ts).
-// Every stack is pinned to eu-west-1 (AGENTS.md rule 1); the region fitness test asserts it.
-// Synth must not call AWS; deploy-time checks live in scripts/ (D-56).
+// CDK app entry point. Synthesizes RagIngestionStack and RagRetrievalStack, plus RagDocsStack with
+// `--context docsStack=true`. The `Rag*` prefix is load-bearing: the shared dev account also holds
+// another project's stacks, one named `IngestionStack` (D-21, tests/stack-namespace.test.ts).
+// Every stack is pinned to eu-west-1 (rule 1). Synth must not call AWS; deploy-time checks live in scripts/.
 import { App, Tags } from 'aws-cdk-lib';
 import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
@@ -17,25 +14,19 @@ function requireBuild(flag: string, path: string, how: string): void {
   if (!existsSync(path)) throw new Error(`--context ${flag}=true needs the built assets at ${path} (run ${how} first)`);
 }
 
-// Exported so the region fitness test can build the app without synthesising.
-// `context` lets tests pass the flags that `cdk --context` would.
+// Exported so tests can build the app with the context `cdk --context` would pass.
 export function buildApp(context?: Record<string, unknown>): App {
   const app = new App({ context });
-  // `--context env=prod` switches on production safety: RETAIN data/KB on stack replacement and
-  // CloudFormation termination protection (so an accidental destroy can't wipe the corpus/KB).
-  // Dev (default) stays DESTROY + auto-clean for cheap teardown.
+  // Production keeps data on stack replacement (RETAIN) and turns on termination protection; dev
+  // stays DESTROY for cheap teardown.
   const isProd = productionContextIsAllowed(app.node.tryGetContext('env'));
-  // Stamp every resource in every stack with the cost-allocation tag. This is what makes the daily
-  // Budget in CostControlConstruct measure THIS project only - project-agent shares the account
-  // (D-21), and an unfiltered budget would let its spend trip our kill-switch.
+  // The cost-allocation tag on every resource: the budgets filter on it (see COST_TAG_FILTER).
   Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE);
-  // Target engine (ADR-0016/0017): IngestionStack owns the evidence; RetrievalStack owns /query.
   const ingestion = buildIngestionStack(app, isProd);
   buildRetrievalStack(app, ingestion, isProd);
 
-  // The published-docs stack is OPT-IN by an explicit context flag (D-51), never by the presence of a
-  // build folder, so `cdk synth` is identical with or without `site/`. Build the site, then pass the
-  // flag: `cdk deploy RagDocsStack --context docsStack=true`. There is no chat-app stack (ticket 20).
+  // The docs stack is opt-in by a context flag, never by the presence of a build folder, so
+  // `cdk synth` is the same with or without `site/`.
   if (parseBoolean(app.node.tryGetContext('docsStack'), false)) {
     requireBuild('docsStack', DOCS_SITE_PATH, 'mkdocs build');
     buildDocsStack(app, isProd);
@@ -43,6 +34,5 @@ export function buildApp(context?: Record<string, unknown>): App {
   return app;
 }
 
-// CDK entry point (cdk.json -> `pnpm exec tsx infra/app.ts`). Constructing the app is enough; the CDK
-// CLI auto-synthesises on exit.
+// cdk.json runs this file; the CDK CLI synthesises on exit.
 buildApp();

@@ -19,7 +19,7 @@ import { opsAlarm } from './ops-alarm.js';
 import { parseEmbeddingModelArn } from '../config.js';
 import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../src/adapters/s3vectors/hybrid-retrieval.js';
 
-// The embedding model is configuration (AGENTS.md rule 2, ticket 26, D-104): context
+// The embedding model is configuration (rule 2, D-104): context
 // `embeddingModelArn`, a foundation-model ARN in eu-west-1 (parseEmbeddingModelArn). Default: Titan
 // Text Embeddings V2, doc-confirmed for KB embeddings in eu-west-1.
 // ONE-WAY DOOR (D-22): changing `embeddingModelArn` changes the KB's embedding configuration, which

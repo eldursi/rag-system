@@ -1,11 +1,10 @@
-// API protection modes for the /query REST API (ticket 52, D-63). This registry is the ONE place a
+// API protection modes for the /query REST API. This registry is the 1 place a
 // mode is added: the construct, the stack context reader and the deployment-config validator all
 // derive from it. Two modes exist (ADR-0020, D-95):
 //   - `none` (default): the public API of ADR-0019;
 //   - `secret-header`: the query Lambda accepts a request only when `x-rag-proxy-secret` equals a
 //     Secrets Manager secret this mode creates; the operator sets the value in AWS and in the
 //     Backstage backend plugin (`rag.proxySecret`). It is the control for anonymous cap exhaustion.
-// The target account's own pattern (for example IAM or a private API) may still need a third mode.
 import type { RestApiProps } from 'aws-cdk-lib/aws-apigateway';
 import { Secret, type ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';

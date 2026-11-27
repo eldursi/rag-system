@@ -1,7 +1,6 @@
 // Static-hosting stack: RagDocsStack publishes the built MkDocs site. A thin wrapper over
 // StaticSiteConstruct (private S3 + CloudFront/OAC). It is added only by `--context docsStack=true`
 // (D-51); a flag with no `site/` build fails synth, and a build folder alone changes nothing.
-// The CloudFront chat app (RagWebStack) was removed (ticket 20, D-51).
 // Region eu-west-1 (AGENTS.md rule 1) - CloudFront itself is global-edge, the stack resources are regional.
 import { App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';

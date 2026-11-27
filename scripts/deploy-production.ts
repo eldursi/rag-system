@@ -105,7 +105,7 @@ function synthesizedTemplatesSha256(config: DeploymentConfig): string {
   return templatesSha256(CDK_OUT);
 }
 
-// D-146 (ticket 63): the D-145 rule of `deploy-dev.sh --preflight`, check 8. Without an Active
+// The cost-tag rule of `deploy-dev.sh --preflight`, check 8 (D-145, D-146). Without an Active
 // `project` cost-allocation tag both budgets match no spend, so the monthly stop cannot fire. AWS lists
 // the tag only after tagged resources exist, so a first deploy only warns. `status` is undefined when
 // the read failed (for example a role that may not read Billing data): that proves nothing, so it warns.
@@ -183,7 +183,7 @@ function assertModelResidency(config: DeploymentConfig): void {
   const models = [
     { name: 'modelArn', arn: c.modelArn },
     ...(c.answerabilityModelArn ? [{ name: 'answerabilityModelArn', arn: c.answerabilityModelArn }] : []),
-    // Ticket 15 (D-99): the guardrails may route through the EU guardrail profile (Standard tier).
+    // The guardrails may route through the EU guardrail profile (Standard tier, D-99).
     { name: 'guardrailProfile', arn: guardrailProfileArn(config.region, config.expectedAccountId) },
   ];
   console.log(residencyReport(checkModelResidency(models, awsCliInferenceProfileResolver(config.region))));

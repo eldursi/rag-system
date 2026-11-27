@@ -48,7 +48,7 @@ export class EvaluationScheduleConstruct extends Construct {
         commandHooks: {
           beforeBundling: () => [],
           beforeInstall: () => [],
-          // The golden set and bars are owner inputs (ticket 13): shipped as data, read at run time.
+          // The golden set and bars are owner inputs: shipped as data, read at run time.
           afterBundling: (_inputDir: string, outputDir: string) => [
             `cp "${join(GOLDEN_DIR, 'golden_set.json')}" "${join(GOLDEN_DIR, 'bars.json')}" "${outputDir}/"`,
           ],

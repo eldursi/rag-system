@@ -1,8 +1,8 @@
-// Sync timing: every timeout, retrier and lock number of the Shape C sync machines (design 69 v5.3,
-// sections 6.1 to 6.4, slice 69a). No state and no Lambda reads a clock (D5): these numbers are
+// Sync timing: every timeout, retrier and lock number of the 2 sync machines (D-133). No state and no
+// Lambda reads a clock: these numbers are
 // fixed timeouts and retry waits, and the bounds below prove they fit together.
 // Tests: tests/sync-timing.test.ts, tests/fitness/sync-cadence.fitness.test.ts. Used by ExportAll
-// (export-all-construct.ts), IngestAll (ingest-all-construct.ts) and the exporters (slice 69e).
+// (export-all-construct.ts), IngestAll (ingest-all-construct.ts) and the exporters.
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
 import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
@@ -158,8 +158,8 @@ export function exportBoundSeconds(scopes: Readonly<Record<SyncSource, number>>)
       SHORT_TASKS_PER_BRANCH * shortTaskBoundSeconds()));
 }
 
-// Execution history events (section 6.4). [VERIFY] the per-batch and per-poll counts with
-// GetExecutionHistory in dev (slice 69e).
+// Execution history events per run. [VERIFY] the per-batch and per-poll counts with
+// GetExecutionHistory in dev.
 const EVENTS_PER_BATCH = 7;
 const EVENTS_PER_POLL = 9;
 const EXPORT_ALL_FIXED_EVENTS = 150;

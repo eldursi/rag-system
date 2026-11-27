@@ -66,6 +66,6 @@ describe('1 home per constant', () => {
     expect(breaker).toHaveLength(1);
     const env = (breaker[0]![1] as { Properties: { Environment: { Variables: Record<string, unknown> } } }).Properties.Environment.Variables;
     expect(env.KILL_SWITCH_KEY).toBeUndefined();
-    expect(env.PARTITION_KEY_NAME).toBe('pk');
+    expect(env.PARTITION_KEY_NAME).toBeUndefined();
   });
 });

@@ -1,7 +1,6 @@
-// Sync steps: the shared state builders of the Shape C sync machines (design 69 v5.3, sections 4
-// and 5, slice 69a). ExportAll (slice 69c) puts 1 `exportBranch` per source in its Parallel state;
-// IngestAll (slice 69d) uses `exporterCall`, `releaseLock` and `notify`. Both run in RagIngestionStack
-// since slice 69e (D-133). Tests: tests/sync-steps.test.ts, through tests/support/asl-simulator.ts.
+// Sync steps: the shared state builders of the 2 sync machines (D-133). ExportAll puts 1
+// `exportBranch` per source in its Parallel state; IngestAll uses `exporterCall`, `releaseLock` and
+// `notify`. Tests: tests/sync-steps.test.ts, through tests/support/asl-simulator.ts.
 // Rules: every exporter Task has a 30 s attempt timeout, LAMBDA_SERVICE_RETRY and
 // EXPORTER_BUSY_RETRY (section 3.4: with reserved concurrency 1, a refused call never ran, so the
 // retry is safe); every Choice comparison sits behind IsPresent; every email holds only the source,

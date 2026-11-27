@@ -1,7 +1,5 @@
-// Shared infra configuration parsing + constants, used by the ADR-0017 IngestionStack/RetrievalStack
-// pair (the legacy RagStack was deleted, D-109). Extracted from app.ts so both stack files validate
-// context the same way - an origin or cap accepted by one stack must never be rejected by another.
-// Must not import aws-cdk-lib: the circuit-breaker Lambda bundles this file.
+// Shared context parsers and constants, so both stacks and the production config validate a value
+// the same way. Must not import aws-cdk-lib: the circuit-breaker Lambda bundles this file.
 import unitPricesFile from '../deployment/unit-prices.json' with { type: 'json' };
 
 export const ENV = { region: 'eu-west-1' } as const; // AGENTS.md rule 1: eu-west-1 only
@@ -11,7 +9,7 @@ export interface ModelUnitPrice {
   readonly outputUsdPerMillion: number;
 }
 
-// Unit prices for the dashboard cost widgets (ticket 75, D-153), from deployment/unit-prices.json.
+// Unit prices for the dashboard cost widgets, from deployment/unit-prices.json.
 // Checked here so a typo in the file fails synth instead of drawing a wrong cost.
 export function unitPrices(): { readonly models: Readonly<Record<string, ModelUnitPrice>> } {
   const models: unknown = (unitPricesFile as { models?: unknown }).models;
@@ -36,25 +34,15 @@ export function priceKeyOf(modelArn: string): string | undefined {
 // A 12-digit AWS account ID. One definition for the deploy config, the deploy script and the breaker.
 export const ACCOUNT_ID = /^\d{12}$/;
 
-// Day-one query ceiling per day, org-wide. DELIBERATELY CONSERVATIVE, and deliberately low.
-//
-// The previous value (2000) was calibrated against flat per-request MANAGED pricing. That
-// calibration no longer holds: the same cap is now attached to a TOKEN-METERED path on a more
-// expensive model, so 2000 calls is an unknown - and potentially very large - bill rather than a
-// known one. 10 is a day-one number chosen to be obviously safe while the first week's real
-// token-cost measurements are collected; raise it from measurements, not from guesswork.
-//
-// BEFORE RAISING / BEFORE ANY ALL-EMPLOYEE ANNOUNCEMENT: this cap is a CLIFF, not a throttle, and
-// there is no per-caller fairness anywhere in the path (ADR-0005: no per-team logic). One user, or
-// one loop, consumes the whole day's allowance and every other caller gets refused until midnight
-// UTC. Announcing the service to everyone while the cap is both low and unfair turns a cost control
-// into a self-inflicted outage. Raise it (and revisit fairness) first.
-// D-177: 40 a day, the dev value. Only dev deploys use this default: production must set dailyCap
-// (deployment/production.json, 125, D-147).
+// The org-wide question cap per day when context `dailyCap` is unset; only dev deploys use it
+// (production sets dailyCap in deployment/production.json). The cap is a cliff, not a throttle: there
+// is no per-caller fairness (ADR-0005), so 1 user or 1 loop can spend the whole day for everyone.
 export const DEFAULT_DAILY_CAP = 40;
-// D-178: the monthly budget a deploy gets without context `monthlyBudgetUsd`. It covers a month at
-// DEFAULT_DAILY_CAP by the DEPLOYER.md rule (40 x 30 x 0.07 = 84). 100 % ACTUAL trips the kill switch (D-84).
+// The monthly budget without context `monthlyBudgetUsd`: a month at DEFAULT_DAILY_CAP by the
+// DEPLOYER.md rule (40 x 30 x 0.07 = 84). 100 % ACTUAL trips the kill switch.
 export const DEFAULT_MONTHLY_BUDGET_USD = 84;
+// The alert-only daily budget without context `dailyBudgetUsd`.
+export const DEFAULT_DAILY_BUDGET_USD = 20;
 
 // Term the circuit-breaker Lambda logs when it ENGAGES the kill-switch, and the term the
 // CloudWatch metric filter in CostControlConstruct greps its log group for. Shared here so both
@@ -62,14 +50,13 @@ export const DEFAULT_MONTHLY_BUDGET_USD = 84;
 export const KILL_SWITCH_ENGAGED_LOG_EVENT = 'RAG_KILL_SWITCH_ENGAGED';
 
 // Logged by the circuit-breaker when a delivery is not a recognisable Budgets notification, so the
-// kill-switch did not engage and nothing errored (D-97). A metric filter in CostControlConstruct
-// alarms on it; both sides import this constant.
+// kill switch did not engage and nothing errored. A metric filter in CostControlConstruct alarms on
+// it; both sides import this constant.
 export const BREAKER_UNRECOGNISED_LOG_EVENT = 'RAG_BREAKER_UNRECOGNISED';
 
-// Cost-allocation tag stamped on every resource in this app (see buildApp) and used to SCOPE the
-// daily Budget to this project's own spend. project-agent shares this AWS account (decision-log
-// D-21); an UNFILTERED cost budget counts its spend too, so project-agent could trip THIS project's
-// kill-switch and take /query offline. The filter is what keeps the two independent.
+// Cost-allocation tag stamped on every resource in this app (see buildApp) and used to scope both
+// budgets to this project's own spend. An unfiltered budget counts every project in the account, so
+// another project could trip this kill switch and take /query offline.
 //
 // PREREQUISITE, and it fails silently: `project` must be activated as a cost-allocation tag in the
 // Billing console (Billing > Cost allocation tags > User-defined). Until it is activated, the
@@ -81,15 +68,15 @@ export const COST_TAG_VALUE = 'rag-system';
 // AWS Budgets tag-filter grammar: `user:<TagKey>$<TagValue>`.
 export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
 export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [];
-export const CORPUS_PREFIX = 'gitlab/'; // KB data sources crawl this; ingestion-state/ stays outside it
+export const CORPUS_PREFIX = 'gitlab/';
 export const CONFLUENCE_PREFIX = 'confluence/';
-// Everything the KB data sources index. ingestion-state/ (sync state) deliberately stays OUTSIDE this list.
+// Everything the KB data sources index. ingestion-state/ (sync state) stays outside this list.
 export const INDEXED_PREFIXES = [CORPUS_PREFIX, CONFLUENCE_PREFIX] as const;
 
 // Data residency for model calls: prompts carry retrieved document text. A geography-prefixed
 // inference profile (`global.`, `us.`, `apac.` ...) routes outside the EU; only `eu.` stays inside it.
 // Un-prefixed ids (in-region profiles, foundation models) are left to the region checks.
-// The 6 EU Regions the `eu.` inference profile routes to (read live 2026-11-18, D-164). The query
+// The 6 EU Regions the `eu.` inference profile routes to (D-164). The query
 // role grants foundation-model invocation only in these Regions, not in `*`.
 export const EU_INFERENCE_REGIONS = [
   'eu-north-1',
@@ -107,7 +94,7 @@ export function assertEuModelArn(arn: string, name: string): void {
   }
 }
 
-// The KB embedding model (context `embeddingModelArn`, ticket 26, D-104). Ingestion sends every
+// The KB embedding model (context `embeddingModelArn`). Ingestion sends every
 // document chunk to it, so it must be a foundation model in the stack's own region: an embedding
 // call does not go through an inference profile. Unset -> undefined, and the construct uses its default.
 export function parseEmbeddingModelArn(value: unknown, name = 'embeddingModelArn'): string | undefined {
@@ -119,27 +106,21 @@ export function parseEmbeddingModelArn(value: unknown, name = 'embeddingModelArn
   return arn;
 }
 
-export function parseOptionalUnitInterval(value: unknown): number | undefined {
+// A number in (0, 1]. Zero is refused: contextual grounding blocks content scoring below the
+// threshold, so 0 blocks nothing while the guardrail still reports BLOCK and enabled. Any floor above
+// 0 is a policy choice for ADR-0008, not for this parser.
+export function parseOptionalUnitInterval(value: unknown, name = 'groundingThreshold'): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
-  // Zero is excluded, not merely out of taste: AWS contextual grounding BLOCKS content scoring
-  // BELOW the threshold, so 0 blocks nothing while the guardrail still reports action BLOCK and
-  // enabled true. The protection reads as configured and is gone - AGENTS.md rule 5 made vacuous by a
-  // number. `general-use-gate.mjs` already rejects a quality bar of 0 for the identical reason
-  // ("an endorsement with no requirement at all"), and calls that the minimal honest tightening:
-  // it refuses "no requirement" without inventing what the requirement should be. Same here - any
-  // floor above 0 would be this parser choosing the policy, which is ADR-0008's call.
   if (!Number.isFinite(n) || n <= 0 || n > 1) {
-    throw new Error(`groundingThreshold must be a number in (0, 1] - 0 disables grounding while looking enabled (got ${JSON.stringify(value)})`);
+    throw new Error(`${name} must be a number in (0, 1] - 0 disables grounding while looking enabled (got ${JSON.stringify(value)})`);
   }
   return n;
 }
 
-// Optional twin of parsePositiveInteger, for context knobs that fall back to an ADAPTER default
-// rather than a config one - so "unset" must stay undefined instead of being materialised here.
-// `numberOfResults` used an inline `Number.isFinite(...)` ternary, which admitted 0, negatives and
-// fractions: 0 retrieves nothing, so every query refuses and the system reads as broken rather than
-// misconfigured. Same failure shape as D-23, from a different knob.
+// Optional twin of parsePositiveInteger, for knobs that fall back to an adapter default, so "unset"
+// stays undefined. 0, negatives and fractions are refused: `numberOfResults=0` retrieves nothing and
+// every question would refuse.
 export function parseOptionalPositiveInteger(value: unknown, name: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
@@ -149,19 +130,19 @@ export function parseOptionalPositiveInteger(value: unknown, name: string): numb
   return n;
 }
 
-// D-75: an index older than this many hours is reported `stale` on every /query response. 48h is
-// two missed sync days. It never blocks answering; only the operator pause does.
+// An index older than this many hours is reported `stale` on every /query response. It never
+// blocks answering; only the operator pause does.
 export const DEFAULT_INDEX_WARN_AFTER_HOURS = 48;
 
 export function parseIndexWarnAfterHours(value: unknown): number {
   return parseOptionalPositiveInteger(value, 'indexWarnAfterHours') ?? DEFAULT_INDEX_WARN_AFTER_HOURS;
 }
 
-// D-57 generation settings. Temperature accepts 0 (deterministic) through 1 inclusive, so this is
-// NOT parseOptionalUnitInterval (which rejects 0 on purpose). Unset -> the documented default.
+// Generation settings. Temperature accepts 0 (deterministic) through 1 inclusive, so this is not
+// parseOptionalUnitInterval (which refuses 0 on purpose). Unset -> the default.
 export const DEFAULT_GENERATION_TEMPERATURE = 0.2;
 export const DEFAULT_GENERATION_MAX_TOKENS = 800;
-// The D-57 range for generationMaxTokens: an integer from 64 to 4096.
+// generationMaxTokens: an integer from 64 to 4096.
 const GENERATION_MAX_TOKENS_MIN = 64;
 const GENERATION_MAX_TOKENS_MAX = 4096;
 
@@ -206,7 +187,7 @@ export function parseOnOff(value: unknown, name: string): boolean | undefined {
   throw new Error(`${name} context must be on or off (got ${JSON.stringify(value)})`);
 }
 
-// Context `queryApiMigration` (D-169): `regional-first` is deploy 1 of 2 for an API that is still EDGE.
+// Context `queryApiMigration`: `regional-first` is deploy 1 of 2 for an API that is still EDGE (D-169).
 // API Gateway refuses the endpoint type and the enhanced security policy in 1 update. Unset = end state.
 export function parseQueryApiMigration(value: unknown): 'regional-first' | undefined {
   if (value === undefined || value === '') return undefined;

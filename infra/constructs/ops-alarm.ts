@@ -1,12 +1,11 @@
-// Shared ops-alarm helper: alarms are carried in CDK, not added by hand later (D-76). Wires a
-// CloudWatch alarm to the ops-alerts SNS topic - separate from the cost/Budgets topic so their
-// subscriptions can differ. A production deployment REQUIRES `opsAlertEmail` (`deployment-config.ts`
-// validates it and rejects placeholders), which `RagIngestionStack` turns into an email subscription
-// - but AWS delivers nothing until the recipient CONFIRMS it, so a green deploy does not prove an
-// alarm reaches anyone. The P6b drill in the runbook is what proves it.
+// Shared alarm helpers. Every alarm notifies the ops-alerts SNS topic, which is separate from the
+// Budgets topic so their subscriptions can differ. AWS delivers nothing to an email subscription
+// until the recipient confirms it, so a green deploy does not prove an alarm reaches anyone; the
+// alarm drill in docs/RUNBOOK.md proves it.
 import { Duration } from 'aws-cdk-lib';
 import { Alarm, ComparisonOperator, TreatMissingData, type IMetric } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { FilterPattern, MetricFilter, type ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import type { Construct } from 'constructs';
@@ -18,14 +17,9 @@ export interface OpsAlarmProps {
   readonly evaluationPeriods?: number; // default 1
   readonly comparisonOperator?: ComparisonOperator; // default GREATER_THAN_OR_EQUAL_TO_THRESHOLD
   readonly alarmDescription: string;
-  // Missing data is not-breaching by default: a quiet metric (zero errors/5xx) must not pin the
-  // alarm in ALARM.
-  //
-  // MUST be overridden with BREACHING for any alarm whose SUBJECT IS SILENCE - a heartbeat, a
-  // liveness signal, anything published only on success. The default is the right one for the
-  // error-count alarms that dominate this stack, and exactly the wrong one there: an alarm meant
-  // to catch a silent failure would itself sit in OK through the silence. See the
-  // SourceFreshnessAlarm in ingest-all-construct.ts, which is the reason this note exists.
+  // Default NOT_BREACHING: a quiet error metric must not pin the alarm in ALARM. An alarm whose
+  // subject is silence (a heartbeat, anything published only on success) must pass BREACHING, or it
+  // sits in OK through the silence it should catch (example: SourceFreshnessAlarm, ingest-all-construct.ts).
   readonly treatMissingData?: TreatMissingData;
 }
 
@@ -59,4 +53,34 @@ export function executionAlarms(scope: Construct, machine: StateMachine, topic: 
   for (const a of alarms) {
     opsAlarm(scope, a.id, { topic, metric: a.metric, threshold: 1, alarmDescription: `${name} state machine had ${a.what}` });
   }
+}
+
+export interface LogEventAlarmProps {
+  readonly topic: ITopic;
+  readonly logGroup: ILogGroup;
+  // The literal term the code logs. A term match, not a JSON selector: Lambda's default text log
+  // format prefixes each line with a timestamp and request id, so the line is not JSON.
+  readonly event: string;
+  readonly metricNamespace: string;
+  readonly metricName: string;
+  readonly period: Duration;
+  readonly alarmDescription: string;
+  // Set 0 to publish zeros, so the alarm has data instead of sitting in INSUFFICIENT_DATA.
+  readonly defaultValue?: number;
+}
+
+// A metric filter `<id>Filter` that counts 1 logged event, and an alarm `<id>Alarm` on any
+// occurrence. Returns the metric so a dashboard can draw it.
+export function logEventAlarm(scope: Construct, id: string, props: LogEventAlarmProps): IMetric {
+  const filter = new MetricFilter(scope, `${id}Filter`, {
+    logGroup: props.logGroup,
+    filterPattern: FilterPattern.literal(`"${props.event}"`),
+    metricNamespace: props.metricNamespace,
+    metricName: props.metricName,
+    metricValue: '1',
+    ...(props.defaultValue !== undefined ? { defaultValue: props.defaultValue } : {}),
+  });
+  const metric = filter.metric({ statistic: 'Sum', period: props.period });
+  opsAlarm(scope, `${id}Alarm`, { topic: props.topic, metric, threshold: 1, alarmDescription: props.alarmDescription });
+  return metric;
 }

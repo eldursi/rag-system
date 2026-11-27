@@ -1,6 +1,5 @@
 // StaticSiteConstruct: a private S3 bucket + CloudFront distribution (Origin Access Control) serving
-// pre-built static assets. Used for the published docs site (multi-page HTML) - the same pattern
-// project-agent uses for its DocsStack. The chat-app stack that also used it was removed (ticket 20).
+// pre-built static assets. Used for the published docs site (multi-page HTML).
 //
 // The bucket is PRIVATE (no public access); only CloudFront (via OAC) can read it - the AWS-recommended
 // shape (no legacy public-bucket website hosting). Assets are uploaded by BucketDeployment from a

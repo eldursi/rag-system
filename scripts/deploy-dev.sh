@@ -34,6 +34,8 @@ set -euo pipefail
 
 REGION="${REGION:-eu-west-1}"
 STACKS="RagIngestionStack RagRetrievalStack"
+# The dev default generation profile: the 1 typed model id, an accepted exception to rule 2 (D-116).
+DEFAULT_MODEL_PROFILE_ID="eu.anthropic.claude-haiku-4-5-20251001-v1:0"
 cd "$(dirname "$0")/.."
 
 # Model residency (D-56): resolve every model ARN through GetInferenceProfile and refuse any
@@ -110,7 +112,7 @@ preflight_deploy() {
 
   # 4) Models: profile -> base models -> availability. Residency (D-56) runs once on the resolved ARNs.
   local -a specs=() resolved_arns=()
-  specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-eu.anthropic.claude-haiku-4-5-20251001-v1:0}}")
+  specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-$DEFAULT_MODEL_PROFILE_ID}}")
   if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then specs+=("answerabilityModelArn|$ANSWERABILITY_MODEL_ARN"); fi
   local spec name ident profile arn bases base avail auth ent agr reg life anthropic=0
   for spec in "${specs[@]}"; do
@@ -139,8 +141,8 @@ preflight_deploy() {
       else
         pf_fail "$name: $base not usable (authorization ${auth:-?}, entitlement ${ent:-?}, agreement ${agr:-?})" "enable access to $base in the Bedrock console (Model catalog), or accept its agreement in AWS Marketplace; Anthropic models also need the use case below"
       fi
-      # Lifecycle (D-67 amendment): Bedrock can refuse a LEGACY model outright even when availability
-      # says AVAILABLE (first dev deploy, 2026-11-18), so LEGACY is a FAIL, not a WARN.
+      # Lifecycle: Bedrock can refuse a LEGACY model outright even when availability says AVAILABLE,
+      # so LEGACY is a FAIL, not a WARN.
       if ! out="$(aws bedrock get-foundation-model --model-identifier "$base" --region "$REGION" --output json 2>/dev/null)"; then
         pf_fail "$name: cannot read lifecycle of $base" "needs bedrock:GetFoundationModel; check the model id in the Bedrock console"
         continue
@@ -149,8 +151,8 @@ preflight_deploy() {
       if [[ "$life" == "ACTIVE" ]]; then pf_pass "$name: $base lifecycle ACTIVE"
       else pf_fail "$name: $base is ${life:-of unknown lifecycle}, not ACTIVE" "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>"; fi
     done <<<"$bases"
-    # Probe (D-67 amendment): 1 real Converse call with maxTokens 1 to the profile, because only a call
-    # proves the account may invoke it. Opt out with PREFLIGHT_SKIP_MODEL_PROBE=1.
+    # Probe: 1 real Converse call with maxTokens 1 to the profile, because only a call proves the
+    # account may invoke it. Opt out with PREFLIGHT_SKIP_MODEL_PROBE=1.
     if [[ "${PREFLIGHT_SKIP_MODEL_PROBE:-}" == 1 ]]; then
       pf_warn "$name: model probe skipped (PREFLIGHT_SKIP_MODEL_PROBE=1)" "the first /query is then the first real test of the model"
     elif out="$(aws bedrock-runtime converse --model-id "${arn:-$ident}" --messages '[{"role":"user","content":[{"text":"Hi"}]}]' --inference-config '{"maxTokens":1}' --region "$REGION" --output json 2>&1 >/dev/null)"; then
@@ -212,11 +214,12 @@ preflight_deploy() {
     fi
   fi
 
-  # 6) Model residency (D-56): reuse check_model_residency; do not duplicate it. The EU guardrail
-  #    profile (Standard tier, ticket 15, D-99) is checked too; its id is EU_GUARDRAIL_PROFILE_ID in
-  #    infra/model-residency.ts.
+  # 6) Model residency (D-56): reuse check_model_residency. The EU guardrail profile (Standard tier)
+  #    is checked too; its ARN comes from guardrailProfileArn in infra/model-residency.ts.
   if [[ ${#resolved_arns[@]} -gt 0 ]]; then
-    resolved_arns+=("guardrailProfile=arn:aws:bedrock:$REGION:${expected_account:-$account}:guardrail-profile/eu.guardrail.v1:0")
+    local guardrail_arn
+    guardrail_arn="$(pnpm exec tsx -e 'import { guardrailProfileArn } from "./infra/model-residency.ts"; console.log(guardrailProfileArn(process.argv[1], process.argv[2]))' "$REGION" "${expected_account:-$account}")"
+    resolved_arns+=("guardrailProfile=$guardrail_arn")
     if out="$(check_model_residency "${resolved_arns[@]}" 2>&1)"; then
       pf_pass "model residency: every destination region is allowed"
     else
@@ -319,10 +322,10 @@ if ! aws sts get-caller-identity --region "$REGION" >/dev/null 2>&1; then
   exit 1
 fi
 
-# 1) Model ARN - read LIVE from Bedrock (invariant: never type an inference-profile ARN; the dev default profile id is the accepted exception, D-116). Looks up
-#    MODEL_PROFILE_ID (default: the eu. Haiku 4.5 profile; Sonnet 4.5 is Legacy and refused, D-45); set
-#    MODEL_ARN to skip the lookup. The stack refuses non-EU (global./us./...) profiles.
-MODEL_PROFILE_ID="${MODEL_PROFILE_ID:-eu.anthropic.claude-haiku-4-5-20251001-v1:0}"
+# 1) Model ARN, read live from Bedrock: never type an inference-profile ARN. Looks up MODEL_PROFILE_ID
+#    (default DEFAULT_MODEL_PROFILE_ID); set MODEL_ARN to skip the lookup. The stack refuses non-EU
+#    (global./us./...) profiles.
+MODEL_PROFILE_ID="${MODEL_PROFILE_ID:-$DEFAULT_MODEL_PROFILE_ID}"
 if [[ -z "${MODEL_ARN:-}" ]]; then
   MODEL_ARN="$(aws bedrock list-inference-profiles --region "$REGION" \
     --query "inferenceProfileSummaries[?inferenceProfileId=='$MODEL_PROFILE_ID'].inferenceProfileArn | [0]" \

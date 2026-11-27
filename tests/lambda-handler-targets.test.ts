@@ -67,9 +67,8 @@ function exportsName(file: string, name: string): boolean {
 
 describe('every deployed Lambda handler string names a function that exists', () => {
   it('finds handlers and roots to check, so this cannot pass by matching nothing', () => {
-    // 4 distinct strings today: 'handler', 'handler.handler' and the 2 Python exporters. The floor was
-    // 6 until D-109 deleted the managed-KB custom resource and its 4 handler names.
-    expect(handlerStrings().length, 'no `handler:` strings found - the constructs changed shape').toBeGreaterThanOrEqual(4);
+    // 3 distinct strings: 'handler' (the Node Lambdas) and the 2 Python exporters.
+    expect(handlerStrings().length, 'no `handler:` strings found - the constructs changed shape').toBeGreaterThanOrEqual(3);
     expect(declaredRoots().length, 'no asset roots found - the constructs changed shape').toBeGreaterThan(2);
   });
 

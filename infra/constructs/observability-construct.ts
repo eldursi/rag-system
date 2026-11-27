@@ -1,10 +1,7 @@
-// ObservabilityConstruct (ticket 22, D-76; GenAI Lens GENOPS02-BP01/BP02, GENOPS03-BP02): metrics
-// derived from the /query audit record, one dashboard, and the alarms the query-API construct does
-// not already own (Bedrock throttles, Refusal rate, audit-delivery failures, and since D-94 the
-// first `cost/over-cap` and `retrieval/permanent` record). The audit record is
-// the source: each metric filter reads a JSON field `handler.ts` writes, so a metric and the audit
-// trail cannot disagree. The index-age metric and stale-index alarm belong to the freshness work
-// (ticket 09), not here.
+// ObservabilityConstruct: metrics derived from the /query audit record, 1 dashboard, and the alarms
+// the query-API construct does not own (Bedrock throttles, refusal rate, audit-delivery failures, and
+// the first `cost/over-cap` or `retrieval/permanent` record). Each metric filter reads a JSON field
+// that `handler.ts` writes, so a metric and the audit trail cannot disagree.
 import { Duration } from 'aws-cdk-lib';
 import {
   Dashboard, GraphWidget, MathExpression, Metric, TreatMissingData, type IMetric,
@@ -14,25 +11,25 @@ import type { RestApi } from 'aws-cdk-lib/aws-apigateway';
 import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { opsAlarm } from './ops-alarm.js';
+import { logEventAlarm, opsAlarm } from './ops-alarm.js';
 import type { QueryAuditEvent, QueryAuditOutcome } from '../../src/modules/ports/audit-log-port.js';
 import type { AppError } from '../../src/core/errors/errors.js';
 
 export const QUERY_METRICS_NAMESPACE = 'RagSystem/Query';
 
-// D-76: the Refusal rate counts only from this many answered-or-refused queries per hour, and
-// pages at this percentage.
+// The refusal rate counts only from this many answered-or-refused queries per hour, and pages at
+// this percentage.
 const REFUSAL_RATE_MIN_QUERIES = 5;
 const REFUSAL_RATE_ALARM_PERCENT = 50;
 // Bedrock throttles per 5-minute period before ops is paged. Not calibrated: [VERIFY] after the
 // first weeks of real traffic.
 const BEDROCK_THROTTLE_ALARM_THRESHOLD = 5;
-// D-94: these error kinds stop every question, and at a cap of 40 questions a day the 5xx alarm
-// (5 per 5 min) rarely fires, so one audit record in 5 minutes pages ops.
+// These error kinds stop every question, and at a small daily cap the 5xx alarm (5 per 5 min) rarely
+// fires, so 1 audit record in 5 minutes pages ops (D-94).
 const STOP_EVERY_QUESTION_ALARM_THRESHOLD = 1;
 
 // 1 priced model: its application inference profile id (the ModelId dimension of Bedrock's token
-// metrics) and its prices from deployment/unit-prices.json (D-153).
+// metrics) and its prices from deployment/unit-prices.json.
 export interface ModelCost {
   readonly profileId: string;
   readonly inputUsdPerMillion: number;
@@ -43,9 +40,8 @@ export interface ObservabilityConstructProps {
   readonly auditLogGroup: ILogGroup;
   readonly queryFn: LambdaFunction;
   readonly api: RestApi;
-  // Alarms are created only with a topic, like the query-API alarms; the dashboard always is.
-  readonly opsTopic?: ITopic;
-  // D-153: the cost widgets appear only when every model in use has a price.
+  readonly opsTopic: ITopic;
+  // The cost widgets appear only when every model in use has a price.
   readonly modelCosts?: readonly ModelCost[];
   readonly guardrails?: ReadonlyArray<{ readonly arn: string; readonly version: string }>;
 }
@@ -66,9 +62,9 @@ export class ObservabilityConstruct extends Construct {
       return filter.metric({ period, statistic: 'Sum' });
     };
 
-    // Ticket 80, D-171: the weekly unanswered-questions report. A saved query stores no time range,
-    // so the name says "7 days" and the person who runs it picks that range. It is read in the console
-    // only: it shows question text, so no widget, export or email (D-167, 1-month retention).
+    // The weekly unanswered-questions report. A saved query stores no time range, so the name says
+    // "7 days" and the person who runs it picks that range. Console only: it shows question text, so
+    // no widget, export or email.
     new QueryDefinition(this, 'UnansweredQuestionsQuery', {
       queryDefinitionName: 'RAG unanswered questions (run for 7 days)',
       queryString: new QueryString({
@@ -85,7 +81,7 @@ export class ObservabilityConstruct extends Construct {
     });
 
     // The field names and values come from the audit record type (src/modules/ports/audit-log-port.ts):
-    // a renamed field or outcome fails tsc here, not silently in the deployed filter (review #6).
+    // a renamed field or outcome fails tsc here, not silently in the deployed filter.
     const field = (name: keyof QueryAuditEvent) => `$.${name}`;
     const outcomeIs = (outcome: QueryAuditOutcome) => FilterPattern.stringValue(field('outcome'), '=', outcome);
     const errorKindIs = (kind: AppError['kind']) => FilterPattern.stringValue(field('errorKind'), '=', kind);
@@ -95,21 +91,22 @@ export class ObservabilityConstruct extends Construct {
     const latency = fromAudit('Latency', FilterPattern.exists(field('latencyMs')), field('latencyMs'));
     const contextUsage = fromAudit('ContextUsagePercent', FilterPattern.exists(field('contextUsagePercent')), field('contextUsagePercent'));
     fromAudit('QueriesByTier', FilterPattern.exists(field('tier')), '1', { Tier: field('tier') });
-    // D-94: the error kinds that stop every question, read from `errorKind` in the audit record.
+    // The error kinds that stop every question, read from `errorKind` in the audit record.
     const capReached = fromAudit('CapReached', errorKindIs('cost/over-cap'));
     const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', errorKindIs('retrieval/permanent'));
 
     // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/adapters/serving/lambda-handler.ts;
-    // the fitness test pins the two together) when an audit write fails: a best-effort rejected
-    // request, or a fail-closed answered one that then withholds the answer (review M10, D-105).
-    // Lambda writes text-format lines, so this is a term match, not a JSON pattern.
-    const auditDeliveryFailed = new MetricFilter(this, 'AuditDeliveryFailedFilter', {
+    // a fitness test pins the 2 together) when an audit write fails: a best-effort rejected request,
+    // or a fail-closed answered one that then withholds the answer.
+    const auditDeliveryFailed = logEventAlarm(this, 'AuditDeliveryFailed', {
+      topic: props.opsTopic,
       logGroup: props.queryFn.logGroup,
+      event: 'audit-delivery-failed',
       metricNamespace: QUERY_METRICS_NAMESPACE,
       metricName: 'AuditDeliveryFailed',
-      filterPattern: FilterPattern.literal('"audit-delivery-failed"'),
-      metricValue: '1',
-    }).metric({ period, statistic: 'Sum' });
+      period,
+      alarmDescription: 'Query audit records not delivered (a rejected-request write failed, or an answered query failed closed)',
+    });
 
     // Refusals per answered-or-refused query, in percent. Below REFUSAL_RATE_MIN_QUERIES in the
     // period the rate reads 0, so one refused question at night does not page anyone.
@@ -166,40 +163,32 @@ export class ObservabilityConstruct extends Construct {
       ],
     });
 
-    if (props.opsTopic) {
-      const topic = props.opsTopic;
-      opsAlarm(this, 'BedrockThrottlesAlarm', {
-        topic,
-        metric: bedrockThrottles,
-        threshold: BEDROCK_THROTTLE_ALARM_THRESHOLD,
-        alarmDescription: 'Bedrock runtime throttling model invocations (all models in the Region)',
-      });
-      opsAlarm(this, 'RefusalRateAlarm', {
-        topic,
-        metric: refusalRate,
-        threshold: REFUSAL_RATE_ALARM_PERCENT,
-        alarmDescription: `Refusal rate at or above ${REFUSAL_RATE_ALARM_PERCENT}% over 1 hour (retrieval or grounding regression)`,
-        treatMissingData: TreatMissingData.NOT_BREACHING,
-      });
-      opsAlarm(this, 'AuditDeliveryFailedAlarm', {
-        topic,
-        metric: auditDeliveryFailed,
-        threshold: 1,
-        alarmDescription: 'Query audit records not delivered (a rejected-request write failed, or an answered query failed closed)',
-      });
-      opsAlarm(this, 'CapReachedAlarm', {
-        topic,
-        metric: capReached,
-        threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
-        alarmDescription: 'cost/over-cap: the org-wide daily query allowance is spent; every user gets 429 until 00:00 UTC',
-      });
-      opsAlarm(this, 'PermanentRetrievalErrorsAlarm', {
-        topic,
-        metric: permanentRetrievalErrors,
-        threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
-        alarmDescription: 'retrieval/permanent: Bedrock refuses every question (Legacy or revoked model, or a wrong KB id); every user gets 502',
-      });
-    }
+    const topic = props.opsTopic;
+    opsAlarm(this, 'BedrockThrottlesAlarm', {
+      topic,
+      metric: bedrockThrottles,
+      threshold: BEDROCK_THROTTLE_ALARM_THRESHOLD,
+      alarmDescription: 'Bedrock runtime throttling model invocations (all models in the Region)',
+    });
+    opsAlarm(this, 'RefusalRateAlarm', {
+      topic,
+      metric: refusalRate,
+      threshold: REFUSAL_RATE_ALARM_PERCENT,
+      alarmDescription: `Refusal rate at or above ${REFUSAL_RATE_ALARM_PERCENT}% over 1 hour (retrieval or grounding regression)`,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    opsAlarm(this, 'CapReachedAlarm', {
+      topic,
+      metric: capReached,
+      threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
+      alarmDescription: 'cost/over-cap: the org-wide daily query allowance is spent; every user gets 429 until 00:00 UTC',
+    });
+    opsAlarm(this, 'PermanentRetrievalErrorsAlarm', {
+      topic,
+      metric: permanentRetrievalErrors,
+      threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
+      alarmDescription: 'retrieval/permanent: Bedrock refuses every question (Legacy or revoked model, or a wrong KB id); every user gets 502',
+    });
   }
 }
 
@@ -207,10 +196,10 @@ function graph(title: string, left: IMetric[]): GraphWidget {
   return new GraphWidget({ title, left, width: 8 });
 }
 
-// D-153 (ticket 75, COST02-BP02): model cost per day and per answered question, and guardrail text
-// units per day. Model cost is exact: Bedrock's token metrics per application profile include the
-// calls inside RetrieveAndGenerate (dev, 2026-11-25). Guardrail units stay counts: the per-guardrail
-// metric has no policy split, and the policies have different prices.
+// Model cost per day and per answered question, and guardrail text units per day. Model cost is
+// exact: Bedrock's token metrics per application profile include the calls inside
+// RetrieveAndGenerate (checked in dev). Guardrail units stay counts: the per-guardrail metric has no
+// policy split, and the policies have different prices.
 function costWidgets(
   answered: IMetric,
   modelCosts: readonly ModelCost[] | undefined,

@@ -1,13 +1,11 @@
-// IngestionStack (ADR-0016/0017), synthesized as `RagIngestionStack` (D-21): owns the evidence -
-// corpus bucket, GitLab export, exact-lookup table, the S3 Vectors Knowledge Base + data source,
-// and the 2 Standard Step Functions sync machines (design 69 v5.3 Shape C, D-133): ExportAll exports
-// every source in parallel, then starts IngestAll, which runs 1 ingestion job at a time. Fresh
-// resources by design (ADR-0016): nothing was migrated out of the legacy RagStack (deleted, D-109).
+// IngestionStack, synthesized as `RagIngestionStack`: owns the evidence - corpus bucket, the 2 source
+// exporters, exact-lookup table, the S3 Vectors Knowledge Base and its data sources, and the 2 Step
+// Functions sync machines: ExportAll exports every source in parallel, then starts IngestAll, which
+// runs 1 ingestion job at a time.
 //
-// Cross-stack surface - exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
-// freshnessTable, freshnessSources, the shared opsTopic, and for hybrid search (D-180) vectorIndexArn
-// and embeddingModelArn. `dataSourceId` is NOT part of it: it is
-// ingestion-internal, consumed by IngestAll. RetrievalStack must not reach deeper.
+// Cross-stack surface, exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
+// freshnessTable, freshnessSources, the shared opsTopic, vectorIndexArn and embeddingModelArn. The data
+// source ids stay inside this stack (IngestAll uses them).
 import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { Effect, ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
@@ -21,8 +19,7 @@ import type { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
-import { IngestionConstruct } from './constructs/ingestion-construct.js';
-import { ConfluenceIngestionConstruct } from './constructs/confluence-ingestion-construct.js';
+import { SourceExportConstruct } from './constructs/source-export-construct.js';
 import { ExportAll } from './constructs/export-all-construct.js';
 import { IngestAllConstruct, type SyncBranch } from './constructs/ingest-all-construct.js';
 import { SOURCE_LOCK } from './constructs/sync-timing.js';
@@ -32,13 +29,8 @@ import { assertEuWest1 } from './region.js';
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
 
 export interface IngestionStackProps extends StackProps {
-  // dev default is DESTROY; prod passes RETAIN so the corpus/index survive a stack replacement.
-  readonly removalPolicy?: RemovalPolicy;
-  readonly allowedProjects?: readonly string[];
-  readonly gitlabBaseUrl?: string;
-  // Seed sample-corpus/ so a dev KB has content without GitLab. Defaults to true only in dev
-  // (DESTROY) with no real projects configured - never auto-seed a prod corpus.
-  readonly seedSampleCorpus?: boolean;
+  // Dev is DESTROY; prod passes RETAIN so the corpus and index survive a stack replacement.
+  readonly removalPolicy: RemovalPolicy;
 }
 
 export class IngestionStack extends Stack {
@@ -51,15 +43,14 @@ export class IngestionStack extends Stack {
   readonly exactTable: Table;
   readonly freshnessTable: Table;
   readonly freshnessSources: readonly string[];
-  // The one shared ops-alerts topic (D-76). RetrievalStack imports it so its API/Lambda alarms
-  // land in the same place as the exporter and sync-failure alarms. Separate from cost.
+  // The 1 ops-alerts topic. RetrievalStack imports it, so every alarm lands in the same place.
   readonly opsTopic: ITopic;
 
-  constructor(scope: Construct, id: string, props?: IngestionStackProps) {
+  constructor(scope: Construct, id: string, props: IngestionStackProps) {
     super(scope, id, props);
     assertEuWest1(this);
-    const removalPolicy = props?.removalPolicy ?? RemovalPolicy.DESTROY;
-    const allowedProjects = parseCsv(props?.allowedProjects ?? this.node.tryGetContext('gitlabProjects'));
+    const removalPolicy = props.removalPolicy;
+    const allowedProjects = parseCsv(this.node.tryGetContext('gitlabProjects'));
 
     // One ops-alerts topic for the whole system, created here (the lower stack in the one-way
     // dependency) and shared to RetrievalStack. A deployment-configured operator email becomes
@@ -78,8 +69,8 @@ export class IngestionStack extends Stack {
       encryption: BucketEncryption.S3_MANAGED,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
-      // Review L2 (D-105): versioning keeps the previous sync manifest under ingestion-state/, so a
-      // lost or overwritten manifest cannot strand orphans. Old versions expire after 30 days.
+      // Versioning keeps the previous sync state under ingestion-state/, so a lost or overwritten state
+      // file cannot strand orphans. Old versions expire after 30 days.
       versioned: true,
       lifecycleRules: [{ noncurrentVersionExpiration: Duration.days(30) }],
       removalPolicy,
@@ -95,8 +86,8 @@ export class IngestionStack extends Stack {
     // Source freshness and the latched all-query withdrawal pause are evidence controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
-    // D-115: point-in-time recovery in production only (RETAIN), because the pause and the
-    // watermarks cannot be rebuilt from the sources. Dev tables are disposable.
+    // Point-in-time recovery in production only (RETAIN): the pause and the watermarks cannot be
+    // rebuilt from the sources. Dev tables are disposable.
     this.freshnessTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
@@ -119,7 +110,7 @@ export class IngestionStack extends Stack {
 
     // Dev convenience: seed the fake sample corpus so a dev KB has content without a live GitLab.
     // Dev only, and only while no real projects are configured.
-    if (props?.seedSampleCorpus ?? (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0)) {
+    if (removalPolicy === RemovalPolicy.DESTROY && allowedProjects.length === 0) {
       new BucketDeployment(this, 'SeedCorpus', {
         sources: [Source.asset(SAMPLE_CORPUS_DIR)],
         destinationBucket: corpusBucket,
@@ -129,8 +120,7 @@ export class IngestionStack extends Stack {
       });
     }
 
-    // GitLab token for ingestion - new secret owned by THIS stack (ADR-0016): populated
-    // manually by the owner, manual rotation.
+    // GitLab token for the exporter: populated by hand by the owner, manual rotation.
     const gitlabToken = new Secret(this, 'GitlabToken', {
       description: 'GitLab personal access token (read_api) for the export Lambda (IngestionStack)',
       // Populated by hand from a source owner, so losing it costs a conversation with GitLab admins,
@@ -138,9 +128,7 @@ export class IngestionStack extends Stack {
       removalPolicy,
     });
 
-    // Sync ownership (D-13, design 69 D17): when ANY exporter is configured, the 2 sync machines are
-    // the ONE sync owner - ExportAll runs the exporters, IngestAll starts the ingestion jobs. The
-    // exporters start no job. Nothing else invokes an exporter.
+    // When any source is configured, the 2 sync machines are the only callers of the exporters.
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
     this.freshnessSources = [
@@ -148,39 +136,44 @@ export class IngestionStack extends Stack {
       ...(allowedSpaces.length > 0 ? ['confluence'] : []),
     ];
 
-    const gitlabIngestion = new IngestionConstruct(this, 'Ingestion', {
+    // Shared by both exporters: 1 lock item per source in the freshness table.
+    const exporterBase = {
       corpusBucket,
-      exactTable: this.exactTable,
-      gitlabTokenSecret: gitlabToken,
-      gitlabBaseUrl: props?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
-      allowedProjects,
       opsTopic: this.opsTopic,
-      // Design 69 section 3: 1 lock item per source; each machine adds and removes its own hold.
       controlTable: this.freshnessTable,
       leaseSeconds: SOURCE_LOCK.toSeconds(),
+    };
+    const gitlabIngestion = new SourceExportConstruct(this, 'Ingestion', {
+      ...exporterBase,
+      secret: gitlabToken,
+      exactTable: this.exactTable,
+      source: 'gitlab',
+      environment: {
+        GITLAB_BASE_URL: this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
+        GITLAB_TOKEN_SECRET_ARN: gitlabToken.secretArn,
+      },
+      allowlist: allowedProjects,
     });
 
-    // Confluence page text is indexed under confluence/.
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
       description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
       removalPolicy,
     });
-    const confluenceIngestion = new ConfluenceIngestionConstruct(this, 'ConfluenceIngestion', {
-      corpusBucket,
-      confluenceSecret,
-      confluenceBaseUrl: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
-      allowedSpaces,
-      opsTopic: this.opsTopic,
-      // Design 69 section 3: 1 lock item per source; each machine adds and removes its own hold.
-      controlTable: this.freshnessTable,
-      leaseSeconds: SOURCE_LOCK.toSeconds(),
+    const confluenceIngestion = new SourceExportConstruct(this, 'ConfluenceIngestion', {
+      ...exporterBase,
+      secret: confluenceSecret, // JSON {"email": "...", "token": "..."}: Confluence Cloud basic auth
+      source: 'confluence',
+      environment: {
+        CONFLUENCE_BASE_URL: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
+        CONFLUENCE_SECRET_ARN: confluenceSecret.secretArn,
+      },
+      allowlist: allowedSpaces,
     });
 
-    // The 2 sync machines (design 69 v5.3, slice 69e): ExportAll on the schedule exports every
-    // configured source in parallel, then starts IngestAll with the same execution name, which runs
-    // 1 ingestion job at a time, commits and publishes the heartbeat. Created only with an enabled
-    // source. IngestAll owns the freshness ALARMS (D-40): with no configured source there is no sync,
-    // no watermark and nothing to alarm on; every answer then reports `index.stale = true` (D-75).
+    // The 2 sync machines, created only with a configured source. ExportAll (on the schedule) exports
+    // every source in parallel, then starts IngestAll with the same execution name, which runs 1
+    // ingestion job at a time, commits and publishes the heartbeat. With no source there is no sync and
+    // no freshness alarm, and every answer reports `index.stale = true`.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
       if (allowedProjects.length > 0) {
@@ -192,7 +185,7 @@ export class IngestionStack extends Stack {
       const ingestAll = new IngestAllConstruct(this, 'IngestAll', {
         knowledgeBaseId: kb.knowledgeBaseId,
         branches,
-        opsTopic: this.opsTopic, // one shared ops topic - no second topic in this stack
+        opsTopic: this.opsTopic,
       });
       const exportAll = new ExportAll(this, 'ExportAll', {
         branches: branches.map((b) => ({ source: b.name, exportFn: b.exportFn })),
@@ -204,10 +197,10 @@ export class IngestionStack extends Stack {
   }
 }
 
-// Design 69 D25: a redrive resets the machine timeout to 0 (AWS, `redrive-executions.html`), which
-// breaks the lock proof (a hold lasts at most 1 machine timeout, section 6.2). Step Functions has no
-// resource-based policy, so the deny is a managed policy that the deployer attaches to operator
-// roles (DEPLOYER.md). RedriveExecution is authorized on the execution ARN.
+// A redrive resets the machine timeout to 0 (AWS, `redrive-executions.html`), which breaks the lock
+// guarantee (a hold lasts at most 1 machine timeout). Step Functions has no resource-based policy, so
+// the deny is a managed policy that the deployer attaches to operator roles (DEPLOYER.md).
+// RedriveExecution is authorized on the execution ARN.
 function denyRedrive(stack: Stack, machines: readonly StateMachine[]): void {
   new ManagedPolicy(stack, 'SyncNoRedrive', {
     description: 'Attach to every operator role - redrive of the RAG sync machines is not allowed (design 69 D25)',
@@ -223,10 +216,7 @@ function denyRedrive(stack: Stack, machines: readonly StateMachine[]): void {
 
 // Kept separate from buildApp() so tests can build ONLY this stack cheaply.
 export function buildIngestionStack(app: App, isProd: boolean): IngestionStack {
-  // Stack NAME is namespaced 'Rag*' so it coexists with the separate project-agent stacks in the
-  // SAME shared AWS account (284455008985/eu-west-1) without colliding on the generic 'IngestionStack'
-  // name project-agent already owns live. rag-system and project-agent are independent projects that
-  // happen to share the account (decision-log D-21). Class name stays IngestionStack (internal).
+  // The `Rag*` stack name avoids a collision in the shared dev account (see app.ts).
   return new IngestionStack(app, 'RagIngestionStack', {
     env: ENV,
     terminationProtection: isProd,
