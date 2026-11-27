@@ -21,6 +21,13 @@ describe('POST /query request model', () => {
     expect(post[0].Properties.RequestModels['application/json']).toBeDefined();
     expect(post[0].Properties.RequestValidatorId).toBeUndefined();
   });
+  // AgentCore refuses an export without responses (dev deploy 2026-11-27:
+  // "attribute paths.'/query'(post).responses is missing").
+  it('declares a 200 method response so the stage export has responses', () => {
+    const methods = Object.values(t.findResources('AWS::ApiGateway::Method')) as any[];
+    const [post] = methods.filter((m) => m.Properties.RequestModels);
+    expect(post.Properties.MethodResponses?.map((r: any) => r.StatusCode)).toContain('200');
+  });
 });
 
 describe('McpGatewayConstruct', () => {

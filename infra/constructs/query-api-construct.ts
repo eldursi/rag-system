@@ -7,7 +7,7 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, CfnRestApi, JsonSchemaType, EndpointType, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
+import { RestApi, CfnRestApi, JsonSchemaType, Model,EndpointType, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
@@ -479,6 +479,8 @@ export class QueryApiConstruct extends Construct {
     queryResource.addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
       requestModels: { 'application/json': queryRequestModel },
+      // Documentation only (Lambda proxy integration): AgentCore needs `responses` in the stage export.
+      methodResponses: [{ statusCode: '200', responseModels: { 'application/json': Model.EMPTY_MODEL } }],
     });
     // POST /feedback: same Lambda (entry.ts dispatches by resource path). Records an up or down
     // verdict on an answer (by traceId). A feedback failure cannot affect a query.
