@@ -1,28 +1,16 @@
 # The rag-system talk
 
-A 28-minute conference talk for about 120 engineers (principal, senior and platform), including
-people who have not met RAG yet. It has 25 slides, then 8 backup slides (a divider and 7). The 25 slides take 25 minutes, then questions until minute 28 (30 at the latest).
-Every fact on a slide comes from a dated page in `docs/`, and each speaker note names that page under "Sources".
+A 28-minute talk for about 120 engineers, including people who have not met RAG yet. It has 25
+slides (25 minutes), then questions until minute 28, then 7 backup slides for questions.
 
 | File | What it is |
 |---|---|
-| [`slidev/`](slidev/README.md) | The deck. Install, present, keys, export and how to edit the notes are in its README. |
-| `rag-system-talk.pdf` | The light PDF, 1 page per slide. Use it if the laptop or the network fails. |
-| `rag-system-talk-dark.pdf` | The same PDF in the dark theme, for a dark room or an LED wall. |
-| [`qa-prep.md`](qa-prep.md) | The 22 hardest questions with short answers, and the rehearsal plan. |
+| [`slidev/`](slidev/README.md) | The deck. Its README says how to run it, lists the slides and holds the demo checklist. |
+| [`qa-prep.md`](qa-prep.md) | The hardest questions with short answers, and the rehearsal plan. |
 
-## The plan of the talk
+Present from the Slidev HTML: `pnpm run dev` in `slidev/`. Keep a built copy (`pnpm run build`,
+folder `slidev/dist/`) on the laptop as the backup.
 
-The slide list, with each slide's time mark, is in one place: the table in [`slidev/README.md`](slidev/README.md).
-Each note starts with a time mark such as `[min 12]`: the minute you should reach at the end of that slide.
-Then comes "Say:" (what you say) and "Sources:" (paths and symbols, not spoken). If you are behind, say the 2 sync
-slides in 1 sentence each.
-
-The diagrams follow the AWS architecture-blog style, with icons from the AWS Architecture Icons set.
-
-## Sources of the facts
-
-Each slide's speaker note names its sources under "Sources". The main pages are `docs/system/architecture.md`,
-`docs/system/failure-modes.md`, `docs/archive/live-proof-2026-11-18.md`, `docs/archive/live-proof-2026-11-26.md`,
-`docs/decision-log.md`, the ADRs in `docs/adr/`, `deployment/production.json` and
-`docs/system/diagrams.md`. Slides that draw a design not yet run on real data say so on the slide.
+Each speaker note starts with a time mark such as `[min 12]`, the minute you should reach at the end
+of that slide. Then "Say:" holds what you say, and 1 "Sources:" line names the files and doc pages
+behind the facts.

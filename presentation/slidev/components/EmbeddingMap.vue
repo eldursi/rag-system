@@ -1,19 +1,6 @@
 <script setup lang="ts">
-// chunks, embeddings and similarity search as points on a map.
-// Left: 1 seed page (sample-corpus/runbooks/incident-response.md) cut into chunks.
-// Right: every chunk is a point; similar meaning sits close together. The question becomes a
-// point too, and the nearest points are the passages the model gets.
-// The map idea comes from the Google Machine Learning Crash Course (food on axes), see.
-// The positions are drawn by
-// hand to teach the idea; they are not computed. A real vector has 1024 numbers, not 2 (D-106).
-// Steps (4 clicks): 0 = 1 real chunk and its numbers (a real page and its numbers); 1 = the map;
-// 2 = the question point; 3 = lines to the nearest; 4 = the keyword miss:
-// "communications" is not in the page, which says "comms", so keyword search misses it.
-// The chunk text is quoted from sample-corpus/runbooks/incident-response.md, "Escalation path".
-// The 4 numbers are the first 4 of the real Titan V2 output for this chunk (normalize true, 1024; read 2026-11-26).
-// Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.
-// The points are navy, not grey; the nearest turn blue. The legacy runbook is close too, but it is
-// deprecated, so the search filter drops it: an amber cross, no line to the question (D-25).
+// Chunks as points on a map: similar meaning sits close, the question lands near its chunks,
+// and a keyword search misses the word the page does not use.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })

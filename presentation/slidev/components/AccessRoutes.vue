@@ -1,9 +1,6 @@
 <script setup lang="ts">
-// the 2 routes to the API. Employee -> Backstage -> API is the intended route. Anyone with
-// the URL can call the API directly in mode none (ADR-0019); mode secret-header refuses that call,
-// because only the Backstage backend holds the shared x-rag-proxy-secret (ADR-0020).
-// Same style as ArchDiagram: white background, thin lines, open arrowheads, official icons.
-// Sizes: viewBox 1600 shown at 900 px, so 30-unit text projects at 24.8 pt at 1920 px.
+// The 2 routes to the API: the intended route through the Backstage backend, and the direct
+// route that mode `none` leaves open and mode `secret-header` refuses.
 const head = (x: number, y: number) => `${x - 16},${y - 9} ${x},${y} ${x - 16},${y + 9}`
 </script>
 

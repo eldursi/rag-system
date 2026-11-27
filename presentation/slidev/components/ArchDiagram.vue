@@ -1,18 +1,6 @@
 <script setup lang="ts">
-// The architecture diagram of the talk, drawn in the AWS blog style: white background, flat
-// official icons with the service name under each icon, thin lines, open arrowheads, black
-// numbered circles on the arrows, left-to-right flow, an AWS Cloud group and a dashed Region group.
-// The architecture slides (overview, 2 question-path slides, 2 sync-path slides) render this
-// component, so the picture never moves between them. The overview shows the question path first
-// and adds the sync path on its click.
-//
-// Focus rule (owner, 2026-11-18): the part being discussed gets a thin coloured outline; every
-// other node and arrow drops to 40% opacity. Nothing else changes: no blur, no glow, no zoom.
-//
-// Icons: public/icons/, from the AWS Architecture Icons set (package
-// 07312026).
-// Sizes: the viewBox is 1600 wide and the slide shows it 900 px wide on the 980 px canvas (x 0.5625),
-// so 30-unit text projects at 24.8 pt on a 1920 px screen (floor: 24 pt). Secondary text is navy, not grey.
+// The architecture diagram: the question path (blue, 1 to 7) and the sync path (green, A to F).
+// Each slide passes a scene and its click count; `scenes` says what is in focus at each click.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ scene: string, step?: number }>(), { step: 0 })
@@ -45,7 +33,7 @@ const edges: Edge[] = [
   { id: 'q1', path: 'q', n: '1', d: 'M162,180 L322,180', at: [246, 180] },
   { id: 'q2', path: 'q', n: '2', d: 'M428,180 L596,180', at: [506, 180] },
   { id: 'q3', path: 'q', n: '3', d: 'M732,300 L732,357', at: [700, 326] },
-  // D-180: the Lambda searches S3 Vectors itself (4, over the top), then 1 Bedrock call writes (5).
+  // The Lambda searches S3 Vectors itself (4, over the top), then 1 Bedrock call writes (5).
   { id: 'q4', path: 'q', n: '4', d: 'M650,142 L650,96 L1469,96 L1469,142', at: [940, 96] },
   { id: 'q5', path: 'q', n: '5', d: 'M702,160 L1132,160', at: [880, 160] },
   { id: 'q6', path: 'q', n: '6', d: 'M702,196 L1010,196 L1010,357', at: [1010, 280] },

@@ -3,13 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The 25-30 minute conference talk on the rag-system, written in Slidev.",
+  "description": "The 28-minute talk on the rag-system, written in Slidev.",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "dev": "slidev --open",
-    "build": "slidev build",
-    "export": "slidev export --output ../rag-system-talk.pdf --timeout 60000",
-    "export:dark": "slidev export --dark --output ../rag-system-talk-dark.pdf --timeout 60000"
+    "build": "slidev build"
   },
   "dependencies": {
     "@slidev/cli": "53.1.0",

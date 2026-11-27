@@ -1,29 +1,6 @@
 <script setup lang="ts">
-// The worked-example slide: 1 real question followed from start to finish, on the seed corpus.
-// The question and the answer text are the live check of 2026-11-18
-// (docs/archive/verification-2026-11-18.md, check 2.2). The chunk text is quoted from
-// sample-corpus/runbooks/incident-response.md and incident-response-legacy.md; the legacy page has
-// deprecated: true in its metadata, so the retrieval filter drops it (D-25, ADR-0010).
-// The order follows LangChain's running question and MongoDB's worked example.
-// 7 steps in 2 rows. Row 1, search: question, 1024 numbers (Titan Text Embeddings V2, D-106),
-// the 12 closest chunks (D-106). Row 2, answer: what the model gets, the draft, the grounding
-// check (0.7, D-49), the answer with its link. On 2026-11-18 steps 2 to 5 were 1 Bedrock call
-// (RetrieveAndGenerate). Since D-180 (2026-11-26) steps 2 and 3 are our hybrid search (1 Titan V2
-// embedding, 1 S3 Vectors QueryVectors) and steps 4 and 5 are 1 Converse call; the grounding check and
-// the answerability judge are 2 more (src/modules/answering/answer-policy.ts, src/compose.ts:250-256).
-// "Best", not "closest": the hybrid search fuses the vector and the keyword rankings (D-180).
-// Style: the same boxes, arrows, black numbered circles and focus rule as ArchDiagram.
-// Box 2 shows the first 2 numbers of the real Titan V2 output for the question (read 2026-11-26).
-// Variant "refusal" (the slide after "No supporting passage, no answer", owner 2026-11-26) is the
-// mirror image: the live-demo question that the 11 sample pages cannot answer, as dev really handled
-// it. Record: /rag/audit-retrieval, 2026-11-26T00:39:55.055Z, traceId bbf0bf50-1fae-458f-b611-3fdbbe22525e:
-// outcome refused, trace [{step 0, type no-evidence}], citedUris [], retrievalTrace [], latencyMs 1901.
-// no-evidence = the reply cites no retrieved reference (D-108, s3-vectors-retrieval.ts toDraft), so
-// AnswerPolicy.finalise refuses before ApplyGuardrail: there is no grounding score to show.
-// No sample page mentions Wi-Fi, Lisbon or guests (grep of sample-corpus/, 2026-11-26).
-// Alarm: ObservabilityRefusalRateAlarm (docs/RUNBOOK.md), 50 % or more refused over 1 hour, at least 5 questions.
-// Steps: 0 = whole, 1 to 7 = 1 box in focus, 8 = whole again (the PDF shows the last step).
-// Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24 pt at 1920 px.
+// 1 question from start to finish in 7 boxes: question, numbers, chunks, model input, draft,
+// grounding, answer. `variant="refusal"` draws a question the docs cannot answer.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number, variant?: 'answer' | 'refusal' }>(), { step: 0, variant: 'answer' })

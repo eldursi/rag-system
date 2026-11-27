@@ -1,9 +1,6 @@
 <script setup lang="ts">
-// when each cost control can act. The daily cap counts questions, so the next question
-// over the cap gets HTTP 429 at once. AWS Budgets data comes "typically 8-12 hours after the
-// previous update" (ADR-0007), so the budget cannot act on new spend before then.
-// Same style as ArchDiagram. Sizes: viewBox 1600 shown at 900 px, so 30-unit text projects at
-// 24.8 pt at 1920 px.
+// When each cost control can act: the daily cap returns HTTP 429 at once; AWS Budgets data
+// arrives 8 to 12 hours late.
 const X0 = 330
 const PER_H = 100
 const hx = (h: number) => X0 + h * PER_H

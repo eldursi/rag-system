@@ -1,12 +1,6 @@
 <script setup lang="ts">
-// The feedback email (D-167, ticket 71; built, not deployed), drawn like ArchDiagram: white
-// background, flat official icons with the name under each icon, thin lines, open arrowheads, black
-// numbered circles, an AWS Cloud group and a dashed Region group. The email inbox sits outside it.
-// Focus rule (owner, 2026-11-18): the part being discussed gets a thin blue outline; every other
-// node and arrow drops to 40% opacity. Step 0 shows the whole diagram, with nothing dimmed.
-// Sizes: viewBox 1600 wide shown at 900 px (x 0.5625), so 30-unit text projects at 24.8 pt at 1920 px.
-// Secondary text is navy, not grey. The failure path is red and dashed, with its own label.
-// Facts: docs/decision-log.md D-167, docs/RUNBOOK.md "Feedback emails".
+// The feedback email: a thumbs-down goes from `POST /feedback` to `FeedbackTable`, the stream
+// starts `FeedbackNotifyFn`, a daily counter caps the emails, and 1 email goes to `OpsAlerts`.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })

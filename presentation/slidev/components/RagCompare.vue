@@ -1,15 +1,5 @@
 <script setup lang="ts">
-// The "model has never read our docs" slide: the same question asked to 3 assistants.
-// Left: a chat model on its own guesses. Middle: a search box returns links and no answer.
-// Right: with RAG, the system searches our docs first, then the model answers and links to the page.
-// It separates RAG from plain search as well as from a bare model. No analogy (owner, 2026-11-19).
-// Style: the AWS style of ArchDiagram and MiniFlow (white background, thin navy boxes, open
-// arrowheads, blue outline on the part in focus, the rest at 40%).
-// Steps: 0 = all 3, 1 = left, 2 = middle, 3 = right in focus, 4 = all 3 again (the PDF shows the
-// last step).
-// Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.
-// The guess and the bare links carry a cross and the cited answer a tick, so red and green never
-// carry the meaning alone. Secondary text is navy, not grey.
+// The same question to 3 assistants: a model on its own, a search box, and RAG.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
