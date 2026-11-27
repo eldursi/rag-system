@@ -91,7 +91,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   diagrams (slides 2, 3, 4 and 6) and the refusal example (slide 12) end with a last click that shows the whole diagram again, because
   the PDF shows the last step.
 - `components/SyncDiagram.vue` draws the sync of design 69 Shape C (backup slides 30 and 31): `part="export"` is ExportAll, `part="ingest"` is IngestAll and
-  the data it reads. Source: `docs/diagrams/sync-design-69-v5-2026-11-19.svg`. The owner wording:
+  the data it reads. Source: `docs/diagrams/sync-machines.svg`. The owner wording:
   "Add DynamoDB lock", "Remove DynamoDB lock", "publish to SNS
   OpsAlerts (email)", "Record the watermark in DynamoDB".
 - `components/FeedbackFlow.vue` draws the feedback email (backup slide 32, D-167, built, not deployed) in the

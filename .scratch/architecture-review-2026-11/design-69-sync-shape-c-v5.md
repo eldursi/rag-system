@@ -209,7 +209,7 @@ EventBridge Scheduler cron(0 3,12 * * ? *) UTC (2 retries, 1 h event age, DLQ)
        AnyFailed? -> IngestAllFailed | IngestAllSucceeded
 ```
 
-The picture: `docs/diagrams/sync-design-69-v5-2026-11-19.svg` (and `.png`, 3840 x 2160).
+The picture: `docs/diagrams/sync-machines.svg`.
 
 All states use JSONPath. Logs at `ERROR`, as today. Every Choice comparison sits behind
 `IsPresent`, so a missing field goes to the default branch, never to `States.Runtime`.
