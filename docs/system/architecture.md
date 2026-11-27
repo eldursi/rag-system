@@ -558,6 +558,7 @@ Step Functions or a browser.
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
 | **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set; limits `/query` per user and in total | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **API Gateway (REST)** | `POST /query` and `POST /feedback` only (no `GET` method), stage `prod`, REGIONAL endpoint, TLS 1.2 or 1.3 (an existing EDGE API needs 2 deploys, [D-169](../decision-log.md#d-169)), throttle 3 rps / 10 burst, below the 20 Lambda slots. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
+| **Test MCP gateway (dev only)** | An Amazon Bedrock AgentCore Gateway with no sign-in, created only with `--context mcpGateway=true`; a production build throws. 1 target: the API Gateway stage, `POST /query` only. Tool `ask_the_docs` with 1 input, `text`. MCP version 2025-03-26. Temporary until the company gateway ([D-207](../decision-log.md#d-207); [how to connect](../connect-ai-coding-tool.md)) | `infra/constructs/mcp-gateway-construct.ts` |
 | **API Gateway resource policy** | None. In the default mode `none` the API is public and unauthenticated, an owner-accepted risk (ADR-0019); there is no IP allowlist. `apiProtection` context has 2 modes: `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-proxy-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
 | **Lambda (Node 24)** | `QueryFn` - composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
 | **Lambda (Node 24)** | Budgets circuit breaker - validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
@@ -767,7 +768,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 7. **Public API, no SSO, no IP allowlist (ADR-0019).** Backstage is the
    intended route, not an enforced boundary. The accepted cost is a confidentiality risk plus no
    per-user audit, revocation or throttling. The CloudWatch audit log and the 4000-character body cap exist as
-   substitutes.
+   substitutes. The dev-only test MCP gateway is a second public route to `POST /query`, with the same risk.
 8. **Index only employee-readable content (ADR-0010).** Every exporter is **closed by default**.
    With no configured projects or spaces, the Lambda refuses at cold start
    (`ingestion/common/allowlist.py`, called from the two `config.py` files), and the schedule stays off.

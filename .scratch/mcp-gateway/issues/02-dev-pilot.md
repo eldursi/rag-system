@@ -63,3 +63,17 @@ Spec: ../spec.md
     `aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier <gatewayId> --target-id-list <targetId>`
     (done once after D-208; the tool input is now only `text`, plus the gateway's own `basePath`).
   - **Remove the gateway:** `./scripts/deploy-dev.sh --deploy` with the same 2 dev values and without `mcpGateway=true`.
+- **Claude Code connects (2026-11-27, 22:10 UTC).** Added with
+  `claude mcp add --transport http rag-docs <gateway URL>` (local scope, `~/.claude.json`); `claude mcp get rag-docs`
+  shows `✔ Connected`, so Claude Code accepts MCP `2025-03-26`. 1 call from a headless session (`claude -p`):
+  tool `mcp__rag-docs__RagRetrievalStackMcpGatewayQueryTargetB2280AAD___ask_the_docs`, question "how long are
+  application logs retained?", answer "90 days hot, then 1 year cold, then deleted", 1 citation (Data
+  Classification Policy). Claude Code loads the tool schema on demand (`ToolSearch`) before the first call.
+  Remove: `claude mcp remove rag-docs -s local`.
+- **Why the answer said `stale: true` (checked 2026-11-27, 22:16 UTC).** Expected in dev, not a gateway fault.
+  The freshness table holds 1 item, `source#gitlab`, `indexedAt` `2026-11-18T12:33:48Z` (job `B4TUDYOGDN`), so the
+  index age is 9 days. Dev's source `meridian/handbook` is not a real GitLab project: every ExportAll run fails with
+  `401` (D-205), so no run can write a newer watermark. The machines and the schedule were recreated by the
+  16:05 UTC deploy (created 16:06-16:07 UTC) and have 0 executions; the first run is 2026-11-28 03:00 UTC and will
+  fail the same way. Alarm `IngestAllSourceFreshnessAlarmgitlab` is in `ALARM` since 16:07 UTC; the schedule DLQ is
+  empty. D-206 "Next" removes the fake source at the next dev deploy; the index age then reads unknown.

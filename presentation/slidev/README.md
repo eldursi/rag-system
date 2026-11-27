@@ -35,7 +35,7 @@ server can host it: run `python3 -m http.server 8848` inside `dist/` and open `h
 
 ## The slides
 
-The 25 slides take 25 minutes. Questions run on slide 25 until minute 28 (30 at the latest). The
+The 26 slides take 25.5 minutes. Questions run on slide 26 until minute 28 (30 at the latest). The
 backup slides follow a divider; show them only on request.
 
 | # | Slide | Ends at |
@@ -53,32 +53,33 @@ backup slides follow a divider; show them only on request.
 | 11 | No supporting passage, no answer | min 12.75 |
 | 12 | An example the docs cannot answer | min 13.5 |
 | 13 | Every employee may read every page we index | min 14.25 |
-| 14 | Copy only what changed | min 15 |
-| 15 | Index, then record the watermark | min 16 |
-| 16 | Our own Knowledge Base, our own exporters | min 17.25 |
-| 17 | We gave up keyword search, then S3 Vectors added it | min 18.5 |
-| 18 | A count cap acts at once; budgets come hours late | min 19.75 |
-| 19 | Ruled out, and why | min 20.25 |
-| 20 | Live: 3 questions to dev | min 21.75 |
-| 21 | The same 3 questions, as screenshots (only if the demo fails) | min 21.75 |
-| 22 | Proven live in dev | min 22.5 |
-| 23 | 8 gaps, and what unblocks each | min 23.25 |
-| 24 | 3 areas to explore next | min 24.25 |
-| 25 | 3 points, 1 ask | min 28 |
-| 26 | Backup (divider) | - |
-| 27 | Why not fine-tune? | backup |
-| 28 | Read-only tokens, listed sources only | backup |
-| 29 | Sonnet 4.5 was Legacy, so Haiku 4.5 | backup |
-| 30 | ExportAll copies the pages in batches | backup |
-| 31 | IngestAll indexes 1 source at a time | backup |
-| 32 | A thumbs-down lands in the alarm inbox | backup |
-| 33 | 1 search, 1 answer: why there is no agent loop | backup |
+| 14 | Until the company gateway, ask from your coding tool | min 14.75 |
+| 15 | Copy only what changed | min 15.5 |
+| 16 | Index, then record the watermark | min 16.5 |
+| 17 | Our own Knowledge Base, our own exporters | min 17.75 |
+| 18 | We gave up keyword search, then S3 Vectors added it | min 19 |
+| 19 | A count cap acts at once; budgets come hours late | min 20.25 |
+| 20 | Ruled out, and why | min 20.75 |
+| 21 | Live: 3 questions to dev | min 22.25 |
+| 22 | The same 3 questions, as screenshots (only if the demo fails) | min 22.25 |
+| 23 | Proven live in dev | min 23 |
+| 24 | 8 gaps, and what unblocks each | min 23.75 |
+| 25 | 3 areas to explore next | min 24.75 |
+| 26 | 3 points, 1 ask | min 28 |
+| 27 | Backup (divider) | - |
+| 28 | Why not fine-tune? | backup |
+| 29 | Read-only tokens, listed sources only | backup |
+| 30 | Sonnet 4.5 was Legacy, so Haiku 4.5 | backup |
+| 31 | ExportAll copies the pages in batches | backup |
+| 32 | IngestAll indexes 1 source at a time | backup |
+| 33 | A thumbs-down lands in the alarm inbox | backup |
+| 34 | 1 search, 1 answer: why there is no agent loop | backup |
 
 If you are behind, say slides 14 and 15 in 1 sentence each.
 
 ## The live demo
 
-Slide 20 asks 3 questions to the dev account; slide 21 shows the same 3 as screenshots. Do these
+Slide 21 asks 3 questions to the dev account; slide 22 shows the same 3 as screenshots. Do these
 steps the day before and 30 minutes before the talk:
 
 1. Check that the dev corpus still holds the sample pages and that no ingestion job failed. A sync
@@ -110,7 +111,7 @@ in a new conversation, and crop to the question and its card
 - At most 25 words of body text per slide. A new term gets 1 on-screen line (`<p class="def">`)
   where it first appears. There is no glossary slide.
 - 1 architecture diagram for the whole talk: `components/ArchDiagram.vue`, used by slides 8, 9, 10,
-  14 and 15. Each click outlines the next step and shows its caption. The question path is numbered
+  15 and 16. Each click outlines the next step and shows its caption. The question path is numbered
   1 to 7 (blue); the sync path is lettered A to F (green, dashed).
 - Focus rule: the part in focus gets a thin coloured outline; everything else drops to 40% opacity.
   No blur, glow or zoom. Every effect lasts under 0.5 s; "reduce motion" turns them off.
@@ -120,6 +121,6 @@ in a new conversation, and crop to the question and its card
 - Type sizes: no text under 17 px on the 980 px canvas, and no diagram label under 24 pt at 1920 px.
   pt = SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1600 wide shown at
   900 px needs 30 units; 1800 wide needs 33. The backup sync slides stay at about 17 pt.
-- The docs embed 7 GIFs made from slides 8, 9, 10, 14, 15 and 32 (`docs/assets/animations/`). When
+- The docs embed 7 GIFs made from slides 8, 9, 10, 15, 16 and 33 (`docs/assets/animations/`). When
   one of these slides changes, make its GIF again. Open each step at
   `http://localhost:3030/#/<slide>?clicks=<n>`.

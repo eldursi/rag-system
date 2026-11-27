@@ -97,6 +97,10 @@ _Avoid_: chat history, memory, thread store
 A frontend that shows the answer. It builds the screen from the answer view-model (the data shaped for display) in `rag-chat-core`. The Backstage plugin and the standalone page are Surfaces. A Surface only draws. It decides no wording.
 _Avoid_: leg
 
+**Test MCP gateway**:
+A dev-only Amazon Bedrock AgentCore Gateway in front of `POST /query`. It offers the MCP tool `ask_the_docs` to AI coding tools (MCP: a standard way for AI tools to call outside tools). It has no sign-in and is temporary until the company gateway exists (D-207). How to connect: `docs/connect-ai-coding-tool.md`.
+_Avoid_: MCP server (it is a gateway, not our own server code)
+
 ### Ingestion & freshness
 
 **Spine**:

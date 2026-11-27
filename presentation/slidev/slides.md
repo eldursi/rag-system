@@ -372,6 +372,35 @@ Sources: ADR-0010; ADR-0019; ADR-0020; infra/api-protection.ts; docs/system/data
 -->
 
 ---
+
+# Until the company gateway, ask from your coding tool
+
+<div class="mini-gap"><McpRoute /></div>
+
+<div class="audit"><p><code>claude mcp add --transport http rag-docs &lt;gateway URL&gt;</code></p></div>
+
+<div class="areas">
+  <div class="area"><h3>Claude Code: proven</h3><p>1 call answered with a citation.</p><p class="need">Cursor and Kiro: not tested yet.</p></div>
+  <div class="area risk"><h3>Dev only, no sign-in</h3><p>Anyone with the URL can ask.</p><p class="need">Each answer counts toward the cap.</p></div>
+  <div class="area"><h3>Then we hand over</h3><p>Your tool moves to the company gateway.</p><p class="need">The test gateway goes.</p></div>
+</div>
+
+<p class="def tight">MCP is an open protocol that lets AI agents call tools, such as our ask-the-docs API.</p>
+
+<!--
+[min 14.75]
+Say:
+Until the platform team sets up the company MCP gateway, you can ask the docs from an AI coding tool.
+MCP is an open protocol that lets AI agents call tools.
+Diagram: the tool calls ask_the_docs on a test gateway in dev. The gateway calls the same POST /query.
+Command: 1 line adds it to Claude Code. The URL and the Cursor and Kiro settings are in docs/connect-ai-coding-tool.md.
+Left: Claude Code connects, and 1 call answered with a citation. Cursor and Kiro are not tested yet.
+Middle: there is no sign-in, as for the API. Each answer counts toward the daily cap.
+Right: when the company gateway exists, we hand over and remove the test gateway.
+Sources: D-207; infra/constructs/mcp-gateway-construct.ts; .scratch/mcp-gateway/issues/02-dev-pilot.md and 03-hand-over-to-company-gateway.md.
+-->
+
+---
 transition: fade
 clicks: 3
 ---
@@ -381,7 +410,7 @@ clicks: 3
 <ArchDiagram scene="sync1" :step="$clicks" />
 
 <!--
-[min 15] 3 clicks.
+[min 15.5] 3 clicks.
 Say:
 Now the green path, the sync. This is the green row of slide 4.
 Click 1, step A: at 03:00 and 12:00 UTC, the ExportAll workflow adds a DynamoDB lock for each source.
@@ -404,7 +433,7 @@ clicks: 4
 </ArchDiagram>
 
 <!--
-[min 16] 4 clicks.
+[min 16.5] 4 clicks.
 Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
@@ -433,7 +462,7 @@ clicks: 4
 </div>
 
 <!--
-[min 17.25] 4 clicks.
+[min 17.75] 4 clicks.
 Say:
 A knowledge base, in Bedrock, is the managed part that indexes and searches for you.
 Click 1: we started in June on a Managed Knowledge Base. AWS runs the store and offers connectors.
@@ -470,7 +499,7 @@ clicks: 4
 <p class="small center">Our test, 8 exact-code questions: right page first in 5, not 4. IDN-388: rank 10 to 2.<br>AWS judges: same relevance, slightly better correctness. The default since 26 Nov.</p>
 
 <!--
-[min 18.5] 4 clicks.
+[min 19] 4 clicks.
 Say:
 The 3 boxes at the bottom say what each kind of search is good at. Hybrid search runs both together.
 Click 1: in July we chose S3 Vectors. It runs in eu-west-1 and costs cents to a few dollars a month. But it searched by meaning only.
@@ -503,7 +532,7 @@ clicks: 4
 <div v-click="4" class="mini-gap"><CapTimeline /></div>
 
 <!--
-[min 19.75] 4 clicks.
+[min 20.25] 4 clicks.
 Say:
 Each row has 2 values: dev, then production.
 Dev allows 40 questions a day for the whole company. That costs at most about 10 USD a month.
@@ -534,7 +563,7 @@ Sources: `DEFAULT_DAILY_CAP` and `DEFAULT_MONTHLY_BUDGET_USD` in infra/config.ts
 </table>
 
 <!--
-[min 20.25]
+[min 20.75]
 Say:
 7 things we tried or weighed, and dropped.
 The Managed Knowledge Base worked in June. But it cannot use our own vector bucket.
@@ -562,7 +591,7 @@ Sources: docs/decision-log.md (the entries on the slide); docs/archive/research/
 <p class="small center">The dev account, the 21 sample pages, the chat page on a laptop</p>
 
 <!--
-[min 21.75] Live part under 60 seconds. Run the demo checklist in presentation/slidev/README.md before the talk.
+[min 22.25] Live part under 60 seconds. Run the demo checklist in presentation/slidev/README.md before the talk.
 Say:
 Now the real thing, on the dev account. 3 questions, in under 1 minute.
 Question 1: watch the answer link to the GitLab page it used.
@@ -593,7 +622,7 @@ clicks: 2
 <p class="small center">Dev, live answers, 26 Nov</p>
 
 <!--
-[min 21.75] 2 clicks. The fallback for the live demo. Skip it when the demo worked.
+[min 22.25] 2 clicks. The fallback for the live demo. Skip it when the demo worked.
 Say:
 The demo did not work, so here are the same 3 questions, from 26 November.
 1: the answer and 1 card that links to the runbook in GitLab.
@@ -621,7 +650,7 @@ Sources: public/ui-dev-*.png, dev answers of 26 Nov, before hybrid search went l
 <p class="def agentcore">AgentCore is an AWS service for building and running agents; we use only its Evaluations judges, offline.</p>
 
 <!--
-[min 22.5]
+[min 23]
 Say:
 4 numbers, each with its source.
 About 1,600 automated tests pass, across the TypeScript, Python and frontend suites. We list 130 ways the system can fail.
@@ -651,7 +680,7 @@ Sources: AGENTS.md, green checkpoint (on 27 Nov: vitest 1,085, ingestion 277, ev
 </div>
 
 <!--
-[min 23.25]
+[min 23.75]
 Say:
 Here is what is missing, with what unblocks each item.
 1 to 3: the real sync has never run. The GitLab token gets 401, and no Confluence space is set.
@@ -669,25 +698,23 @@ Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval
 # 3 areas to explore next
 
 <div class="areas">
-  <div class="area"><h3>An MCP server, chosen</h3><p>Cursor and Kiro ask the docs as a tool, through AgentCore Gateway.</p><p class="need">Not built, not in the first release. It keeps the cap and the checks.</p></div>
+  <div class="area"><h3>MCP for coding agents</h3><p>Coding agents ask the docs as a tool, through AgentCore Gateway.</p><p class="need">A dev test works today. Production waits for the company gateway.</p></div>
   <div class="area"><h3>Attachments and images</h3><p>Index the files and pictures on a page, not only its text.</p><p class="need">A test on 10 real diagrams first. A new embedding model means a new index.</p></div>
   <div class="area"><h3>Rewrite and judge</h3><p>Follow-ups are rewritten today. Next: split compound questions, judge offline.</p><p class="need">Needs the golden set. An agent loop stays closed.</p></div>
 </div>
 
-<p class="def tight">MCP is an open protocol that lets AI agents call tools, such as our ask-the-docs API.</p>
-
 <!--
-[min 24.25]
+[min 24.75]
 Say:
 3 areas. The first is decided; the other 2 are ideas.
-1: an MCP server, so coding agents such as Cursor and Kiro can ask the docs as a tool.
-AgentCore Gateway runs it and calls our same API. So every agent answer keeps the grounding check, the masking, the cap and the audit record.
-It is not built yet, and it is not part of the first release.
+1: MCP, so coding agents such as Claude Code, Cursor and Kiro can ask the docs as a tool.
+AgentCore Gateway calls our same API. So every agent answer keeps the grounding check, the masking, the cap and the audit record.
+A dev test gateway works today (slide 14). Production waits for the platform team's company gateway; it is not part of the first release.
 2: attachments and images. Today we index page text only. A spike comes first: quality and cost on 10 real diagrams.
 3: rewrite and judge the question. A follow-up is already rewritten into a standalone question. Splitting a compound question is next.
 A full agent loop stays closed. A backup slide gives the 4 reasons.
 The golden set decides all 3.
-Sources: D-162 (MCP on AgentCore Gateway); D-142 (no agent loop); `REWRITE_SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts.
+Sources: D-162 (MCP on AgentCore Gateway); D-207 (dev test gateway); D-142 (no agent loop); `REWRITE_SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts.
 -->
 
 ---
@@ -707,7 +734,7 @@ layout: center
 <p class="small center">Which of these decisions would you challenge? · Docs: docs/index.md · Q&A: presentation/qa-prep.md</p>
 
 <!--
-[min 25, then questions to min 28; at the latest min 30] Questions are taken on this slide.
+[min 25.5, then questions to min 28; at the latest min 30] Questions are taken on this slide.
 Say:
 3 points to keep.
 1: you ask 1 question, and you get an answer with links, or an honest refusal.

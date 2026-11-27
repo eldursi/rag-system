@@ -46,7 +46,9 @@ search. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve` inst
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
     BS["Backstage - frontend plugin and backend plugin<br/>outside AWS"]
+    AIT["AI coding tool - Claude Code, Cursor, Kiro<br/>dev only, temporary"]
     subgraph ret["RagRetrievalStack"]
+        MCPGW["AgentCore Gateway - test MCP gateway<br/>context mcpGateway=true, no sign-in, dev only"]
         APIGW["API Gateway REST, REGIONAL<br/>POST /query, POST /feedback<br/>no authorizer, apiProtection none by default"]
         QFN["Lambda QueryFn<br/>Node 24, 25 s, reserved concurrency 20"]
         BR["Bedrock - Converse with the tagged eu. model profile,<br/>input-output guardrail in the call,<br/>grounding guardrail ApplyGuardrail, answerability judge"]
@@ -64,6 +66,7 @@ flowchart TD
     RRK["Bedrock Rerank, eu-central-1<br/>optional, rerankerModelArn"]
 
     BS -->|"POST /query"| APIGW --> QFN
+    AIT -.->|"MCP, tool ask_the_docs"| MCPGW -.->|"POST /query"| APIGW
     QFN -->|"QueryVectors, hybrid"| VI
     QFN -->|"embed, Converse,<br/>ApplyGuardrail"| BR
     QFN -.->|"optional"| RRK
@@ -155,7 +158,7 @@ intended route. Only mode `secret-header` enforces it.
 
 *Animation, 2 steps (talk slide 8): first the question path 1 to 7, then the sync path A to F joins it.*
 
-**Part 1 of 4 - the employee asks through Backstage.**
+**Part 1 of 4 - the employee asks through Backstage.** Part 1b below adds the dev-only MCP route.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -176,6 +179,20 @@ graph TD
     EMP -->|"up or down verdict"| BSB
     BSB -->|"POST /query and /feedback"| API
     EMP -.->|"dev only - local<br/>standalone app, mode none"| API
+```
+
+**Part 1b - dev only, temporary: an AI coding tool asks through the test MCP gateway.** The gateway has no
+sign-in. It goes when the company gateway exists. [How to connect](../connect-ai-coding-tool.md).
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+graph TD
+    TOOL["AI coding tool - Claude Code, Cursor or Kiro"]
+    GW["Test MCP gateway - AgentCore Gateway, no sign-in, dev only, temporary. Tool: ask_the_docs"]
+    API["API Gateway - POST /query only"]
+
+    TOOL -->|"MCP over HTTPS"| GW
+    GW -->|"POST /query"| API
 ```
 
 **Part 2 of 4 - the API calls the managed AWS services.**

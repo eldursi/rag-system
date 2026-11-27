@@ -15,6 +15,9 @@ Internal, org-wide question answering over approved GitLab Markdown and Confluen
 > not an enforced boundary. The option is `secret-header` (ADR-0020): the API then accepts only requests
 > with the shared secret that the Backstage backend plugin sends. There is no IP allowlist and no per-user SSO.
 
+> **Dev-only MCP route.** Until the company MCP gateway exists, a dev test gateway lets Claude Code, Cursor or Kiro ask the docs.
+> It has no sign-in. See [`docs/connect-ai-coding-tool.md`](docs/connect-ai-coding-tool.md).
+
 Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decision-log.md`](docs/decision-log.md).
 
 ## Repository layout

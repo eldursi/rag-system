@@ -11,6 +11,8 @@ then find the row in the table. Each row links to its detailed failure row below
 
 ### Before the Lambda (Backstage and API Gateway)
 
+The dev-only test MCP gateway sits in front of API Gateway. It turns any API 4xx into a generic `isError` result, "An internal error occurred" ([how to connect](../connect-ai-coding-tool.md)).
+
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 30}}}%%
 flowchart TD

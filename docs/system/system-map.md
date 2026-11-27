@@ -11,6 +11,7 @@ are links. Files named like `engine 2.py` are iCloud copies; ignore them.
 - Code reference, file by file: [architecture.md](architecture.md).
 - All diagrams, including the AWS picture: [diagrams.md](diagrams.md).
 - To find a document: the [home page](../index.md).
+- Reach the docs assistant from Claude Code, Cursor or Kiro (dev-only test gateway): [how to connect](../connect-ai-coding-tool.md).
 
 ## Read this first: access and status
 
@@ -25,6 +26,7 @@ changes it. In mode `none`:
 - The stage throttle, the reserved concurrency of the query Lambda and the daily question cap limit cost
   and abuse. They do not limit who can read.
 - A follow-up session is not bound to a user: whoever holds a session id can continue that conversation.
+- The dev-only test MCP gateway is a second public route to `POST /query`, with no sign-in ([D-207](../decision-log.md#d-207); [how to connect](../connect-ai-coding-tool.md)).
 - The risk is acceptable only because the corpus holds employee-readable content only
   ([ADR-0010](../adr/0010-index-only-employee-readable-corpus.md)).
 
