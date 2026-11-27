@@ -75,7 +75,7 @@ describe('deploy guide: commands match the scripts', () => {
 });
 
 describe('current docs carry no live account id or endpoint', () => {
-  const files = ['README.md', 'docs/deploy-dev-from-a-laptop.md', 'docs/17_secrets_and_tokens.md'];
+  const files = ['README.md', 'docs/deploy-dev-from-a-laptop.md', 'docs/13_connecting_data_sources.md'];
   for (const file of files) {
     it(`${file} has no dev account id, live URL or old console path`, () => {
       const text = read(file);

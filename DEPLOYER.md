@@ -1,20 +1,18 @@
 # Deployer guide: deploy rag-system to the company AWS account
 
-> New to the repo? The map of all parts is [docs/system/system-map.md][system-map].
-
-> **Read this first**
+> **Who reads this page**
 >
-> 1. Deployer for the company account: read this page only. Follow it from top to bottom.
-> 2. Developer deploying to a dev account from a laptop: [docs/deploy-dev-from-a-laptop.md][dev-guide]. Never use it for the company account.
-> 3. Operator: [docs/RUNBOOK.md][runbook] and [docs/system/failure-modes.md][failure-modes]. Production changes go only through GitLab CI.
-> 4. Builder (changes code): [AGENTS.md][agents], then [docs/system/architecture.md][architecture].
-> 5. Today there are 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. The old `RagStack` is deleted (D-109).
-> 6. `modelArn` is the `eu.` system profile. CDK makes the tagged copy, and `MODEL_ARN` is the ARN of that copy (D-107).
-> 7. The sync runs at 03:00 and 12:00 UTC. `apiProtection` is `none` or `secret-header`.
-> 8. The default answer path is Converse with hybrid search (D-180). Do not set `generationPath` or `retrievalMode`.
-> 9. The repository remote is GitHub. The GitLab pipeline has never run in a real GitLab (D-103).
-> 10. Dated pages (live proof, verification, research) are records. If one conflicts with this page, this page wins.
-> 11. Every handover document is Markdown in this repository. The docs site is built from `docs/`.
+> - Deployer for the company account: this page only, from top to bottom.
+> - Developer with a dev account: [docs/deploy-dev-from-a-laptop.md][dev-guide]. Never use it for the company account.
+> - Operator: [docs/RUNBOOK.md][runbook]. Builder: [AGENTS.md][agents].
+>
+> Dated pages (live proofs, verification, research) are records. If one conflicts with this page, this page wins.
+
+> **API access: read before you deploy.** The default API mode is `none` (ADR-0019, accepted by the
+> owner). In mode `none` the API has no authentication: anyone who learns its URL can read every indexed
+> page. Backstage is the intended route, but it is not an enforced boundary. The option is
+> `secret-header` (ADR-0020): the API then accepts only requests that carry the shared secret that the
+> Backstage backend plugin sends. Owner question 1 in section 2 decides the mode.
 
 You are the **deployer**. You configure and deploy. You do not change code. Ask the owner the
 questions in section 2 in 1 message, before anything else. Section 8 says when to stop and report.
@@ -27,8 +25,9 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 - The production deploy runs only in GitLab CI (the GitLab pipeline), never from a laptop.
 - You deploy exactly 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. A stack is a group of AWS
   resources that is created and updated together. The deploy job refuses any other list.
-- The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only (D-169). A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
-- The answer path searches the vector index with keywords and vectors together (hybrid search, D-180). The index must
+- The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only. A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
+- The answer path is Converse with hybrid search: it searches the vector index with keywords and vectors together. Do not set
+  `generationPath` or `retrievalMode`. The index must
   be in mode `ENHANCED`; a new vector bucket starts in that mode `[VERIFY]`. 1 custom resource, `TextSearchConfig`, turns on
   the keyword search on the index. CloudFormation cannot set it yet, so the diff shows it and its Lambda function as additions.
 
@@ -48,14 +47,14 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 
 1. **API protection** (`apiProtection`). "Do you accept, in writing, that anyone who learns the API
    address can read every indexed page?"
-   - Written yes: use `none` (ADR-0019).
+   - Written yes: use `none` (ADR-0019), the default.
    - Anything else: use `secret-header` (ADR-0020). Then only the Backstage backend plugin can call
      the API. It sends a shared secret in the header `x-rag-proxy-secret` (section 4, step 9).
    - If the company protects its other APIs in another way (IAM, a private API, a login), stop
      and report (section 8). This repository has no third mode.
 2. **GitLab projects** (`gitlabProjects`). "Which GitLab projects may the system index? Give each full
    path, for example `acme/platform/handbook`." A group is not enough. The system needs at least 1
-   source: GitLab, Confluence or both (D-158). A source you do not use stays unset.
+   source: GitLab, Confluence or both. A source you do not use stays unset.
 3. **Confluence spaces** (`confluenceSpaces`). "Which Confluence space keys may the system index?
    What is the site name (the part before `.atlassian.net`)?" Skip this item if the company uses GitLab only.
 4. **The tokens.** "Who creates the GitLab token and the Confluence token, and who puts them into
@@ -122,7 +121,7 @@ Do each check below. Write down every value: section 3 uses them.
    - If it prints another qualifier, stop and report (section 8). Using it needs a `cdk.json` change.
 
 5. **The approved sources and their tokens.** Production needs at least 1 text source: a GitLab
-   scope, a Confluence scope or both (D-158). If none is approved, stop and report (section 8).
+   scope, a Confluence scope or both. If none is approved, stop and report (section 8).
    Both token secrets exist after the deploy. The secret of an unused source can stay a placeholder.
    - **GitLab token.** Scope **`read_api`** only (`read_repository` is not enough). Role Reporter.
      1 token must read every listed project. For 1 project, use a project access token. For
@@ -192,7 +191,7 @@ Do each check below. Write down every value: section 3 uses them.
 
 8. **Lambda concurrency in the account.**
    - The stacks reserve 22 concurrent Lambda instances: 20 for the query Lambda and 1 for each exporter.
-   - 1 per exporter is on purpose (design 69 D20). A 2nd call to a running exporter is refused, and the sync relies on that.
+   - 1 per exporter is on purpose: a 2nd call to a running exporter is refused, and the sync relies on that.
    - AWS lets you reserve up to the unreserved account concurrency minus 100. So the account limit must be at least 122.
    - A new account can start with 10.
    - Check: `aws lambda get-account-settings --region eu-west-1 --query "AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]" --output text`
@@ -239,8 +238,8 @@ Replace each `<…>` by the rule below the block.
 - `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, item 1.
 - `modelArn`: the `eu.` profile ARN from section 2, item 3, or the company's tagged application
   inference profile ARN from the same item.
-- `dailyCap`: owner answer 5. `deployment/production.json` holds 125, with `monthlyBudgetUsd` 263 (D-147).
-  125 is about 25 expected daily users × 5 (owner, 2026-11-25). If the user count changes, use daily users × 5.
+- `dailyCap`: owner answer 5. `deployment/production.json` holds 125 (about 25 daily users × 5), with
+  `monthlyBudgetUsd` 263. The code default without a value is 40. If the user count changes, use daily users × 5.
 - `allowedOrigins`: always `[]`.
 - `gitlabProjects`: owner answer 2. Full project paths only.
 - `gitlabBaseUrl`: the root address of the GitLab that holds those projects. Take it from a
@@ -254,13 +253,13 @@ Replace each `<…>` by the rule below the block.
 - `apiProtection`: owner answer 1.
 - `monthlyBudgetUsd`: owner answer 5. `dailyBudgetUsd`: from the rule below. A monthly budget under
   the rule turns on the kill switch before the cap is reached.
-- The source pairs and the budgets follow this table (D-158, D-147):
+- The source pairs and the budgets follow this table:
 
   | Key | Rule | Leave it out when |
   |---|---|---|
   | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or leave both unset (an empty list and the placeholder URL). A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source |
   | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair | Confluence is not a source |
-  | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84, D-178) |
+  | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
 - Keep the other values as shown. Leave every other optional key out. Never set `generationPath`,
@@ -279,65 +278,8 @@ the key to fix.
 No check proves that a host, path, space key or token is real. Only the first sync proves it
 (section 5, check 2).
 
-### Long project and space lists
-
-The two lists can be long (960 GitLab projects, 127 Confluence spaces). Nothing about them changes
-in your steps, and you do not copy the lists anywhere else.
-
-- **Where the lists live.** Only in `deployment/production.json`, under `gitlabProjects` and
-  `confluenceSpaces`. This public repository keeps empty placeholder lists. The owner decided that
-  the real lists stay private (D-124). Fill the real lists in the copy of the file that your pipeline deploys.
-- **How they reach the Lambda** (D-121). A list is not an environment variable. A Lambda allows 4 KB
-  of environment variables in total, and 960 project paths are about 47 KB.
-
-  ```mermaid
-  flowchart TD
-    F["deployment/production.json<br/>gitlabProjects, confluenceSpaces"] --> D["deploy:production<br/>contextArguments builds --context"]
-    D --> C["CDK context value"]
-    C --> P["allowed-projects.json and allowed-spaces.json<br/>inside the exporter package"]
-    P --> L["The exporter Lambda reads the file<br/>when it starts"]
-    L --> B["ExportAll exports the list in batches"]
-  ```
-
-- **Size.** The Lambda package limits (50 MB zipped, 250 MB unpacked) are far away.
-
-  | List size | Fits? | Source |
-  |---|---|---|
-  | 960 GitLab paths | Yes. About 47 KB in the file and on the CDK command line. 48 batches, about 6 hours. | design 69 v5.3, section 7 |
-  | 840 projects | The bound of the 24-hour run when every batch waits the most for a busy exporter | D-131 |
-  | 1,820 projects | The bound of the 24-hour run when no batch waits. A test fails above it: the list then needs a longer timeout. | `exportBoundSeconds`, `tests/sync-timing.test.ts` |
-  | About 2,500 project paths | The limit of 1 command-line argument, about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. Past that, stop and report (section 8). | - |
-- **A change needs a redeploy.** The list is part of the deployed code. Edit
-  `deployment/production.json`, then run the pipeline again. The next sync uses the new list. The system
-  tombstones a removed project or space, so it never cites its documents again.
-- **A long list is exported in batches.** ExportAll splits each list into batches that fit half
-  of 1 exporter call (15 minutes). It exports the batches 1 after the other, new projects first.
-  A first import of 960 projects ends in 1 run (design 69 v5.3, section 7). A first import that runs
-  out of time resumes from its last checkpoint on the next run (owner, 2026-11-19).
-- **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the export
-  Lambda fail when it starts. The alarm `IngestionExportErrorsAlarm` (GitLab) or
-  `ConfluenceIngestionExportErrorsAlarm` then fires. The Lambda never falls back
-  to "index everything".
-- **`jq` is not needed in the pipeline.** `pnpm run deploy:production` already reads the file and
-  builds the `--context` arguments (`contextArguments` in `infra/deployment-config.ts`). It starts
-  `cdk` without a shell, so the long value needs no quoting. Use `jq` only when a pipeline of your
-  own must call `cdk` directly. Read each list into one `--context` value, as a comma-separated
-  string, the same way `contextArguments` does:
-
-```bash
-CFG=deployment/production.json
---context "gitlabProjects=$(jq -r '.context.gitlabProjects | join(",")' "$CFG")"
---context "confluenceSpaces=$(jq -r '.context.confluenceSpaces | join(",")' "$CFG")"
-```
-
-  These 2 lines are arguments to your `cdk` command, not a command to run alone. Production
-  deploys still go only through the protected `deployment:production` job. To count and size the
-  lists before a deploy, run these (no AWS call):
-
-```bash
-jq '.context.gitlabProjects | length' deployment/production.json
-jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
-```
+Long `gitlabProjects` or `confluenceSpaces` lists (hundreds of entries) need no other step. Their
+size limits are in [docs/13_connecting_data_sources.md][sources], "Long project and space lists".
 
 ---
 
@@ -370,12 +312,12 @@ flowchart TD
    the protected branch.
    - Worked when: the 7 jobs are green, and the jobs `deployment:review` and `deployment:production`
      show as manual. If they are missing, `DEPLOYMENT_ENABLED` is not set or not protected.
-   - A validation job fails: the pipeline has never run in a real GitLab before (D-103). Stop and report.
+   - A validation job fails: the pipeline has never run in a real GitLab before. Stop and report.
 
 4. **Run `deployment:review`.** Click **Run** on it.
    - Worked when: the job is green, the log shows the model residency report and the diff, and the
      job has the artifact `deployment-review.json`.
-   - The log also shows 1 line about the vector index mode (D-180). Before the first deploy it is a `WARN`
+   - The log also shows 1 line about the vector index mode. Before the first deploy it is a `WARN`
      (`no index yet`). After it, it must be `PASS vector index mode is ENHANCED`. A `FAIL` stops the review: see section 6.
 
 5. **Read the diff.** Read the whole diff in the job log.
@@ -414,8 +356,7 @@ flowchart TD
 
    3. A second deploy fails while the Knowledge Base `rag-s3v-kb` or the log group
       `/rag/audit-retrieval` exists. Stop and report (section 8) with both outputs. The human cleans
-      up by [docs/manual-cdk-deployment.md][manual-cdk], "Stop conditions and
-      rollback". If section 6 names the cause, fix `deployment/production.json` as it says. Then
+      up by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production deploy". If section 6 names the cause, fix `deployment/production.json` as it says. Then
       start again at step 2.
 
 9. **Human only: confirm the email, fill the tokens and, in `secret-header` mode, the proxy secret.**
@@ -456,8 +397,7 @@ flowchart TD
 10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
     there. In a standalone account, the administrator does it. **This step blocks launch.** Without
-    it the budget sees $0 and the monthly kill switch can never trip. The dev account had this gap
-    until 2026-11-25.
+    it the budget sees $0 and the monthly kill switch can never trip.
     1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
        resource with that tag exists.
     2. Run:
@@ -472,8 +412,8 @@ flowchart TD
        and run step 2 again, within the 24 hours.
     4. Activation then takes up to 24 more hours.
     5. The preflight shows a `WARN` for the inactive tag before the first deploy. After the stacks
-       exist, it shows a `FAIL` until the tag is Active (D-145). `pnpm run deploy:review` uses the same
-       rule (D-146). It refuses to write the review while the tag is inactive and the stacks exist.
+       exist, it shows a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
+       rule. It refuses to write the review while the tag is inactive and the stacks exist.
     - Worked when this prints `Active`:
       `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
 
@@ -567,20 +507,26 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      alarms (`IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence`) may be in `ALARM`.
 
 5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
-   `states:RedriveExecution` on both sync machines (design 69 D25). A redrive resets the machine
+   `states:RedriveExecution` on both sync machines. A redrive resets the machine
    timeout, and the source locks rely on that timeout. Step Functions has no resource policy. So a
    human attaches this policy to every role that operators use.
    - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
    - Worked when: the human confirms that the policy is attached to the operator roles.
 
-6. **The 2026-11-26 release checks.** Run the scenarios in
-   [docs/test-scenarios-2026-11-26.md][test-scenarios]. These 4 must pass:
-   - **64, TLS and URL.** `apiStatus` is `AVAILABLE`, the policy is `SecurityPolicy_TLS13_1_2_2021_06`, TLS 1.1 fails, TLS 1.2 answers.
-   - **71, email.** 1 thumbs-down gives 1 email in about 6 minutes.
-   - **39, ingestion.** After the next sync, `S3VectorsKbKbIngestionFailureAlarm` is `OK` and 0 documents failed.
-   - **68, answer.** 1 `/query` returns a cited answer.
+6. **The API accepts only TLS 1.2 or newer.**
 
-   - Worked when: the 4 checks pass. The page holds the commands and the expected output.
+   ```bash
+   API_ID=$(echo "$RAG_BASE_URL" | sed -E 's#https://([^.]+)\..*#\1#')
+   aws apigateway get-rest-api --region eu-west-1 --rest-api-id "$API_ID" \
+     --query '{types:endpointConfiguration.types,policy:securityPolicy,status:apiStatus}'
+   curl -sS -o /dev/null --tlsv1.1 --tls-max 1.1 "${RAG_BASE_URL}query"
+   ```
+
+   - Worked when: `types` is `["REGIONAL"]`, `policy` is `SecurityPolicy_TLS13_1_2_2021_06`, `status` is
+     `AVAILABLE`, and the `curl` call fails at the TLS handshake (no HTTP status).
+
+7. **A thumbs-down sends 1 email.** The human gives 1 thumbs-down in Backstage.
+   - Worked when: 1 email (its subject gives the report count) arrives at `opsAlertEmail` within about 6 minutes.
 
 Optional, mode `none` only: the Bruno collection, by `bruno/README.md`, "Against
 production".
@@ -604,9 +550,9 @@ Report every command and its output.
 | `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
-| `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail (D-180) | Stop and report (section 8). The owner changes the index mode; the code names the S3 Vectors `UpdateIndexMode` API for it `[VERIFY]`. No re-ingest is needed. Then run section 4, step 4 again. |
+| `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the code names the S3 Vectors `UpdateIndexMode` API for it `[VERIFY]`. No re-ingest is needed. Then run section 4, step 4 again. |
 | `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md][runbook]. An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
-| `S3VectorsKbKbIngestionFailureAlarm` or failed documents after the identifiers change | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change (D-166). |
+| `S3VectorsKbKbIngestionFailureAlarm` or failed documents after the identifiers change | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
 | No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the daily cap of 25 is used, or the function failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check `FeedbackNotifyFailureQueue` and `FeedbackNotifyErrorsAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
 ---
@@ -614,7 +560,9 @@ Report every command and its output.
 ## 7. Where the details live
 
 - `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the proxy secret (section 4, step 9).
-- [docs/manual-cdk-deployment.md][manual-cdk]: the cleanup after a failed first deploy, for the human.
+- [docs/manual-cdk-deployment.md][manual-cdk]: the launch gate before trial traffic, and the cleanup after a failed first deploy, for the human.
+- [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.
+- `deployment/README.md`: the optional keys of `production.json` and the CI gate.
 - [docs/RUNBOOK.md][runbook]: each alarm and its first action, after the handover.
 
 ---
@@ -634,11 +582,8 @@ Report: the section and step number, the exact command, and its full output. Do 
 work around a refusal.
 
 <!-- Link targets for the reference-style links above. The docs site (docs/deployer-guide.md) redefines them from docs/. -->
-[system-map]: docs/system/system-map.md
 [dev-guide]: docs/deploy-dev-from-a-laptop.md
 [runbook]: docs/RUNBOOK.md
-[failure-modes]: docs/system/failure-modes.md
 [agents]: AGENTS.md
-[architecture]: docs/system/architecture.md
 [manual-cdk]: docs/manual-cdk-deployment.md
-[test-scenarios]: docs/test-scenarios-2026-11-26.md
+[sources]: docs/13_connecting_data_sources.md

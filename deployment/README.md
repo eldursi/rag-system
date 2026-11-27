@@ -1,126 +1,60 @@
 # Production deployment configuration
 
-> **Start page for the company account: [`DEPLOYER.md`](../DEPLOYER.md).** This page is the reference for the production configuration contract in `production.json`. The deploy steps are in `DEPLOYER.md`.
+> **Company account deploy steps: [`DEPLOYER.md`](../DEPLOYER.md).** It says how to fill
+> `production.json`. This page lists only what `DEPLOYER.md` does not: the optional keys and how the CI gate works.
 
-`production.json` is the checked-in, non-secret deployment contract for the two target stacks:
-`RagIngestionStack` then `RagRetrievalStack`. It deliberately contains non-routable placeholders
-until the dedicated destination account and approved text sources exist. It is valid as a schema
-contract, but `review` and `deploy` reject every placeholder before contacting CDK.
+`production.json` is the checked-in, non-secret configuration for the 2 target stacks,
+`RagIngestionStack` and `RagRetrievalStack`. It holds placeholders until the destination account and
+the approved sources exist. `deploy:validate` accepts it (structure only). `deploy:review` and
+`deploy:production` refuse every placeholder before they call CDK. Never put a credential in this directory.
 
-Do not put credentials, source tokens, passwords, or secret values in this directory. Populate
-secrets only after the stacks create their Secrets Manager entries. Replace the placeholders in a
-reviewed commit with the destination account ID, a confirmed eu-west-1 model-profile ARN, source
-owner-approved GitLab projects, Confluence spaces or both (at least 1 source, D-158). The
-file also pins the daily cap, grounding
-threshold, retrieval breadth, deprecation filter, and query-decomposition
-mode so a redeploy cannot silently reset those runtime choices.
+The parser and the full key list are `parseDeploymentConfig` in `infra/deployment-config.ts`. Each query
+Lambda setting, with the context key that sets it, is in `contracts/query-lambda-env.contract.json`.
 
-`context.apiProtection` is an optional deployer-editable setting (D-63). It selects how the `/query`
-API is protected. 2 values are allowed (ADR-0020, D-95):
+## Optional keys
 
-- `none` (also when unset): the public API of ADR-0019.
-- `secret-header`: the query Lambda accepts a request only with the header `x-rag-proxy-secret`
-  equal to the `ProxySecret` secret that `RagRetrievalStack` creates. Anonymous callers get 403
-  `request/forbidden` before the cost guard, so they cannot use up the daily cap. After the
-  deploy, set the secret value in AWS and the same value as `rag.proxySecret` in the Backstage
-  host (the plugin README at `frontend/packages/backstage-plugin-rag/README.md` has the 2 steps).
-  The value never goes in this directory.
+Unset keeps the stack default. Validation refuses an unknown value.
 
-Any other value fails validation and synth with the list of allowed modes. This repository has no third
-mode. If the target account uses another pattern (for example IAM or a private API), adding one needs a new ticket and ADR.
+| Key | Default | What it does |
+|---|---|---|
+| `apiProtection` | `none` | `none`: no authentication, anyone with the URL can read the corpus (ADR-0019, owner-accepted). `secret-header`: the query Lambda accepts a request only with the header `x-rag-proxy-secret` equal to the `ProxySecret` secret that `RagRetrievalStack` creates; other callers get 403 `request/forbidden` before the cost guard (ADR-0020). Set the secret value after the deploy, and the same value as `rag.proxySecret` in Backstage (`frontend/packages/backstage-plugin-rag/README.md`). There is no third mode. |
+| `monthlyBudgetUsd` | 84 | The tag-scoped monthly budget. It alerts OpsAlerts at 50 % and 80 % actual and 100 % forecast, and trips the kill switch at 100 % actual. |
+| `dailyBudgetUsd` | 20 | The tag-scoped daily budget. Alert only. |
+| `organizationManagementAccount` | `false` | `true` only in the AWS Organizations management account: the anomaly monitor then watches the `project` tag. Otherwise it watches AWS services. |
+| `anomalyMonitorArn` | unset | The account's existing AWS-services Cost Anomaly monitor (`arn:aws:ce::<12 digits>:anomalymonitor/<uuid>`). An account holds only 1; without this key the deploy fails with "Limit exceeded". |
+| `generationPath` | `converse` | `retrieve-and-generate` is the rollback to 1 `RetrieveAndGenerate` call. |
+| `retrievalMode` | `hybrid` | `semantic` uses the Knowledge Base `Retrieve` instead of S3 Vectors hybrid search. `hybrid` with `retrieve-and-generate` fails synth. |
+| `rerankerModelArn` | unset | A foundation-model ARN in eu-central-1 (the only EU Region with Rerank), used only on the Converse path. The production residency check does not resolve this ARN yet. |
+| `guardrailTier` | `classic` | `standard` routes both guardrails through the EU guardrail profile `eu.guardrail.v1:0`. The grounding filter stays Classic. |
+| `embeddingModelArn` | Titan Text Embeddings V2 | A foundation-model ARN in eu-west-1 with 1024 dimensions. **One-way door:** a change replaces the Knowledge Base, and every document must be ingested again. |
 
-Cost controls take 4 optional settings (D-84, ADR-0007 and ADR-0018 amendments). Unset keeps the
-stack defaults:
+Both budgets see spend only after the `project` cost-allocation tag is active (up to 48 h). Budget
+data updates up to 3 times a day, so the daily question cap stays the real-time limit.
 
-- `context.monthlyBudgetUsd` (default 84, D-178): the tag-scoped monthly budget. It alerts OpsAlerts at
-  50 % and 80 % actual and 100 % forecast, and trips the kill-switch at 100 % actual.
-- `context.dailyBudgetUsd` (default 20): the tag-scoped daily budget. It only alerts OpsAlerts.
-- `context.organizationManagementAccount` (default `false`): set `true` only when the destination
-  is the AWS Organizations management account. Then the anomaly monitor watches the `project` tag.
-  Otherwise it watches AWS services, and an account can hold only 1 AWS-services monitor: if the
-  destination already has one, the deploy fails. Check **Billing and Cost Management → Cost Anomaly
-  Detection → Cost monitors** before the first deploy.
-- `context.anomalyMonitorArn` (default unset): an `arn:aws:ce::<12 digits>:anomalymonitor/<uuid>`
-  string. Set it when the account already holds its 1 AWS-services monitor (the first dev deploy
-  failed with "Limit exceeded" for this reason). OpsAlerts then subscribes to that monitor and the
-  stack creates none. Find the ARN with `aws ce get-anomaly-monitors`; the dev preflight
-  (`./scripts/deploy-dev.sh --preflight`) fails and prints the ARN when it is needed.
+`modelArn` is the `eu.` system inference profile. `RagRetrievalStack` copies it into an application
+inference profile with the tag `project=rag-system`, and the query Lambda calls that copy. An
+`answerabilityModelArn` that names a different model gets its own copy. A `modelArn` that is already an
+application inference profile is used as it is.
 
-Both budgets see spend only after the `project` cost-allocation tag is active, which takes up to
-48 h. Budgets data updates up to 3 times a day, so the daily question cap stays the real-time limit.
-
-Models and the generation path take 5 optional settings (D-104, D-180; D-99 and D-100 left them to dev
-context). Unset keeps the stack defaults. Validation refuses an unknown value:
-
-- `context.generationPath` (default `converse`, D-180): `retrieve-and-generate` is the rollback to 1
-  `RetrieveAndGenerate` call (D-100).
-- `context.retrievalMode` (default `hybrid` on the `converse` path, D-180): `semantic` uses the Knowledge
-  Base `Retrieve` instead of the S3 Vectors hybrid search. `hybrid` with `retrieve-and-generate` fails synth.
-  `pnpm run deploy:review` refuses a vector index that is not `ENHANCED` (`indexModeVerdict`).
-- `context.rerankerModelArn` (default unset): a foundation-model ARN in an allowed EU region, used
-  only on the `converse` path. The ARN must be in eu-central-1, the only EU Region with Rerank (D-111). The production
-  residency check (`scripts/deploy-production.ts`) does not resolve this ARN yet (D-104 open item).
-- `context.guardrailTier` (default `classic`): `standard` routes both guardrails through the EU
-  guardrail profile `eu.guardrail.v1:0` (D-99). The contextual-grounding filter stays Classic:
-  CloudFormation has no tier setting for it.
-- `context.embeddingModelArn` (default Titan Text Embeddings V2,
-  `arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0`): a foundation-model ARN
-  in eu-west-1. **One-way door (D-22):** a change replaces the Knowledge Base, and every document
-  must be ingested again. The vector index stays at 1024 dimensions, so the new model must output
-  1024 dimensions.
-
-The query Lambda's environment variables, and the context key that sets each one, are listed in
-`contracts/query-lambda-env.contract.json` (D-104).
-
-The production target is always the 2 stacks above.
-
-`context.modelArn` is the `eu.` system inference profile, for example the `eu.` Claude Haiku 4.5
-profile. You do not create an application inference profile by hand: CDK creates it. An
-application inference profile is a copy of a model profile that carries your own tags.
-`RagRetrievalStack` copies `modelArn` into one with the tag `project=rag-system`, and the query
-Lambda calls that copy. The tag lets the budget see model spend (D-107). `answerabilityModelArn`,
-when set to a different model, gets its own copy. If you already made an application inference
-profile by hand, you can put its ARN in `modelArn`; the stack then uses it as it is.
-
-The production commands are intentionally GitLab-oriented:
-
-The first two run anywhere. The third runs **only inside a GitLab job**, and the listing below is
-what that job's script contains - not something to paste into a terminal:
+## The CI gate
 
 ```bash
 # locally, or in CI:
 pnpm run deploy:validate --config deployment/production.json
 pnpm run deploy:review --config deployment/production.json --review-output deployment-review.json
 
-# inside the protected manual GitLab job ONLY. The runner sets GITLAB_CI itself; you never do.
+# inside the protected manual GitLab job only. The runner sets GITLAB_CI itself; you never do.
 pnpm run deploy:production --config deployment/production.json --review-input deployment-review.json
 ```
 
-> ⚠️ **Do not set `GITLAB_CI=true` yourself to run the third command locally.** This page used to
-> show it as a shell prefix, which made a production bypass look like the documented procedure.
-> The gate is what makes the rest safe: `deploy` runs `cdk deploy --require-approval never`
-> *because* GitLab's protected manual job is the approval gate. Defeat the gate and you get a
-> production deploy with approval prompts disabled **and** nothing approving it. The review
-> artifact still binds revision, config hash, account and target stacks - so this is not a total
-> bypass - but the human approval, which is the point of the whole path, is simply gone.
+> **Do not set `GITLAB_CI` yourself to run the third command locally.** It runs `cdk deploy` with approval
+> prompts off, because the protected manual GitLab job is the approval. Without the job, nothing approves it.
 
-**What actually makes that gate "protected" is one GitLab setting, and it lives outside this repo.**
-Both deploy jobs are `when: manual` behind `rules: if $DEPLOYMENT_ENABLED == "true" &&
-$CI_PIPELINE_SOURCE != "merge_request_event"` (else `when: never`, D-103), so the variable is what
-decides whether the job exists at all, and a merge-request pipeline never has it. It must be a
-**protected** CI/CD variable, which is what confines these jobs to protected branches - nothing in
-this repository can enforce that. `deploy-production.ts` checks only `GITLAB_CI === 'true'`, and
-every GitLab runner sets that, on every branch. So if the variable is created unprotected, the
-production deploy job appears on feature branches too, and only the manual click plus a protected
-`production` environment stand in front of it. Set it protected; verify it in
-**Settings -> CI/CD -> Variables** before the first real deploy.
-
-An open owner decision (D-87): `deploy-production.ts` could also refuse unless
-`CI_COMMIT_REF_PROTECTED` is `true`. That gate is one line and is not added yet.
-
-`review` asserts the live STS account before `cdk diff`, then records the checked-out revision and
-the byte hash of the configuration. `deploy` is blocked outside GitLab CI and accepts only that
-same revision, configuration hash, account, and two-stack target. The GitLab jobs retain the review
-artifact between their protected manual gates. A fresh account still needs bootstrap, scoped
-short-lived CI credentials, source-secret population, initial text sync/re-index, and destination
-acceptance evidence; this contract does not claim any of those actions happened.
+- `review` checks the live STS account before `cdk diff`, then records the revision, the configuration
+  hash and a hash of the synthesized templates. `deploy` accepts only that same revision, hash, account
+  and 2-stack target.
+- Both deploy jobs exist only when the CI/CD variable `DEPLOYMENT_ENABLED` is `true`, and never in a
+  merge-request pipeline. The variable must be **protected**, so only protected branches see it.
+  `deploy-production.ts` checks only `GITLAB_CI === 'true'`, which every runner sets on every branch, so an
+  unprotected variable makes the deploy job appear on feature branches too.
+- `deploy-production.ts` does not check `CI_COMMIT_REF_PROTECTED`. The protected variable does that job.

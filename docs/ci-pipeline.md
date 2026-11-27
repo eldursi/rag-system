@@ -14,10 +14,10 @@ jobs need no AWS credentials, and they run at the same time.
 
 | Job | Stage | Image | Runs | When |
 |-----|-------|-------|------|------|
-| `backend` | validate | `node:24` | `pnpm install --frozen-lockfile`, then `pnpm run check` (typecheck, lint, mermaid lint, vitest, general-use gate tests, `cdk synth`) | every branch pipeline |
+| `backend` | validate | `node:24` | `pnpm install --frozen-lockfile`, then `pnpm run check` (typecheck, lint, mermaid lint, vitest, `cdk synth`) | every branch pipeline |
 | `ingestion` | validate | `python:3.14` | `python -m unittest discover -s tests -t .` in `ingestion/` | every branch pipeline |
 | `eval-harness` | validate | `python:3.14` | the same unittest command in `eval/` | every branch pipeline |
-| `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-bar fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below bar (D-83) | every branch pipeline |
+| `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-bar fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below bar | every branch pipeline |
 | `documentation` | validate | `python:3.14` | `pip install -r requirements-docs.txt`, then `mkdocs build --clean --strict` | every branch pipeline |
 | `frontend` | validate | `node:24` | in `frontend/`: install, `build`, `lint`, `typecheck`, `test` (build first: `dist/` is gitignored) | every branch pipeline |
 | `backstage-plugin` | validate | `node:24` | in `frontend/`: install, `backstage:install`, `backstage:check` (own lockfiles, pack and portability check) | every branch pipeline |
@@ -29,8 +29,8 @@ The file also holds 2 shared snippets. Jobs reuse them with `!reference`:
 - `.pnpm-setup` activates pnpm, the package manager that installs the project's dependencies, with Corepack
   (the tool that ships with Node 24 and downloads the pinned package manager). `packageManager` in
   `package.json` names the exact version and its sha512 hash. Corepack refuses a download that does not match
-  the hash. No downloaded script runs in a shell (D-168).
-- `.awscli-v2-setup` installs AWS CLI v2 (the AWS command-line tool) from the official zip (D-97). It then
+  the hash. No downloaded script runs in a shell.
+- `.awscli-v2-setup` installs AWS CLI v2 (the AWS command-line tool) from the official zip. It then
   checks, without network access, that the `bedrock` and `s3vectors` commands exist.
 
 The image tags follow the version pins. `.nvmrc` (24) pins Node, and `.python-version` (3.14) pins
@@ -43,7 +43,7 @@ A gate is a rule that must pass before a job can run. These 6 gates protect the 
 
 1. **`DEPLOYMENT_ENABLED`.** Both jobs exist only when `$DEPLOYMENT_ENABLED == "true"`. Otherwise the rule is `when: never`.
 2. **Not on merge requests.** A merge request is a proposed change that waits for review. Both rules
-   also require `$CI_PIPELINE_SOURCE != "merge_request_event"` (D-103).
+   also require `$CI_PIPELINE_SOURCE != "merge_request_event"`.
 3. **Manual approval.** Each job is `when: manual` with `allow_failure: false`. A person must click it, and the pipeline waits.
 4. **Protected variable.** `DEPLOYMENT_ENABLED` must be a **protected** CI/CD variable, so only protected branches see it. This is a GitLab setting. The YAML cannot enforce it.
 5. **Protected environment.** `deployment:production` uses `environment: production`. Protect that environment in GitLab.
@@ -52,9 +52,9 @@ A gate is a rule that must pass before a job can run. These 6 gates protect the 
    `deployment:review` recorded. It also refuses to run outside GitLab CI. The artifact holds a SHA-256
    hash of the synthesized CloudFormation templates (the `*.template.json` files that `cdk synth` writes).
    The deploy job synthesizes again and stops with "the synthesized templates differ from the reviewed
-   templates" if the hash differs. Then run the review job again (D-168).
+   templates" if the hash differs. Then run the review job again.
 
-Open item (D-87): `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTECTED == "true"`. For now, gate 4 does this job.
+Open item: `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTECTED == "true"`. For now, gate 4 does this job.
 
 ## What the deployer must set
 
@@ -63,7 +63,7 @@ Open item (D-87): `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTE
 | `DEPLOYMENT_ENABLED=true` | Settings > CI/CD > Variables, **protected** | Without it, no production job exists. |
 | AWS identity | Protected variables or a role the job can assume | The YAML defines no `id_tokens` block and no role variable. The deployer must supply a short-lived identity: protected CI/CD variables, or a role the runner already has. OIDC needs an `id_tokens` block in the YAML, which is a code change: stop and report. The rights it needs are listed in `DEPLOYER.md`, section 2, item 7. |
 | `EVAL_OBSERVATIONS` | Variable (optional) | Path of an observations file from a live run. Unset: `eval-gate` checks only that the gate can fail. |
-| `deployment/production.json` | In the repo | Must hold reviewed, non-placeholder facts. See `deployment/README.md`. |
+| `deployment/production.json` | In the repo | Must hold reviewed, non-placeholder facts. `DEPLOYER.md`, section 3, says how to fill it. |
 | Runner | GitLab project | Docker executor with network access to `docker.io`, `registry.npmjs.org`, `awscli.amazonaws.com` and the package registry. |
 
 The project URL in the `.gitlab-ci.yml` header is a comment. It does not route anywhere, and GitLab ignores it. The deployer does not edit it. A CI run is proven by a pipeline in the real project, not by that comment.

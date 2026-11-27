@@ -194,7 +194,7 @@ describe('no package script offers a destructive CDK command without an explicit
 });
 
 // A procedure that writes a live token to disk must not be able to leave it stageable.
-// `17_secrets_and_tokens.md` is careful - umask 077, hidden input, `unset TOKEN`, and `rm -P`
+// `13_connecting_data_sources.md` is careful - umask 077, hidden input, `unset TOKEN`, and `rm -P`
 // afterwards - but the `rm` only runs if the `put-secret-value` above it succeeded. An expired SSO
 // session stops the shell with the token still sitting in the working directory, untracked. If it
 // is also un-ignored, `git add -A` stages it.
@@ -202,14 +202,14 @@ describe('no package script offers a destructive CDK command without an explicit
 // Derived rather than listed: the filenames come out of the document itself, so adding a new
 // temp-credential file to that procedure fails here until .gitignore covers it too.
 describe('every file the secrets procedure writes a token into is git-ignored', () => {
-  const doc = readDoc('docs/17_secrets_and_tokens.md');
+  const doc = readDoc('docs/13_connecting_data_sources.md');
 
   /** Files the doc redirects a token-bearing printf into (`printf '{"token":…}' > gl.json`). */
   function tokenFilesWrittenByTheDoc(): string[] {
     const names = [...doc.matchAll(/printf\s+'[^']*token[^']*'[^>]*>\s*(\S+)/g)].map((m) => m[1]!);
     // An empty result would make the assertion below vacuously true - the exact failure this
     // guard exists to prevent, so it is asserted.
-    expect(names.length, 'no token-bearing redirect found - 17_secrets_and_tokens.md changed shape').toBeGreaterThan(0);
+    expect(names.length, 'no token-bearing redirect found - 13_connecting_data_sources.md changed shape').toBeGreaterThan(0);
     return [...new Set(names)];
   }
 
