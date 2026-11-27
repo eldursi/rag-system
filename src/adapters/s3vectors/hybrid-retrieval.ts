@@ -18,7 +18,7 @@ import { ok, err } from '../../core/result/result.js';
 import type { Passage } from '../../core/entities/entities.js';
 import { errorMessage, type RetrievalError } from '../../core/errors/errors.js';
 import { toRetrievalError } from '../bedrock/retrieval-error-map.js';
-import { toPassage, type Retriever, type Retrieved } from '../bedrock/knowledge-base-retrieval.js';
+import { DEFAULT_NUMBER_OF_RESULTS, toPassage, type Retriever, type Retrieved } from '../bedrock/knowledge-base-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
 export interface HybridSettings {
@@ -33,9 +33,9 @@ export interface HybridSettings {
 // The KB writes the chunk text into this key on every vector; the index makes it full-text searchable.
 export const TEXT_KEY = 'AMAZON_BEDROCK_TEXT';
 const KB_METADATA_KEY = 'AMAZON_BEDROCK_METADATA';
-const EMBEDDING_DIMENSIONS = 1024; // the index dimension (infra EMBEDDING_DIMENSION)
+// The index dimension. 1 home: infra/constructs/s3-vectors-kb-construct.ts imports it (a one-way door, D-22).
+export const EMBEDDING_DIMENSIONS = 1024;
 const QUERY_TEXT_LIMIT = 1024; // S3 Vectors: "Query text length per queryTexts entry: Up to 1,024 characters"
-const DEFAULT_NUMBER_OF_RESULTS = 12; // the same top-k as the KB path (D-43)
 
 // A full-text query on a field that is not ACTIVE is a ValidationException that names the field or its
 // state. [VERIFY at the dev deploy]: the exact message; until then the match is deliberately narrow.

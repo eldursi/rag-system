@@ -65,6 +65,8 @@ export type ProxySecret = () => Promise<string>;
 // The conversation header (ticket 70, D-120): the session id an earlier answer returned. The
 // Backstage backend plugin forwards it on /query (its `apiProtection.ts`); CORS allows it.
 export const SESSION_HEADER = 'x-rag-session-id';
+// The caller's correlation key for the audit record (ADR-0007). The CORS preflight allows it (infra).
+export const IDEMPOTENCY_HEADER = 'x-idempotency-key';
 
 // The caller header the Backstage backend plugin sets: a SHA-256 of the signed-in user (D-93).
 // Read only in secret-header mode, where only the plugin can reach this code, to bind a session to
@@ -184,7 +186,7 @@ export function makeApiGatewayHandler(
     // deduplicate or authorize paid work: each fresh request consumes a new allowance (ADR-0007).
     // Keep an explicit key so a caller can correlate a retry with its separate audit entries.
     const idempotencyKey = (
-      header(event, 'x-idempotency-key') ??
+      header(event, IDEMPOTENCY_HEADER) ??
       (typeof fields.idempotencyKey === 'string' ? fields.idempotencyKey : '')
     ).trim();
     if (idempotencyKey === '') {

@@ -17,6 +17,7 @@ import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { parseEmbeddingModelArn } from '../config.js';
+import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../src/adapters/s3vectors/hybrid-retrieval.js';
 
 // The embedding model is configuration (AGENTS.md rule 2, ticket 26, D-104): context
 // `embeddingModelArn`, a foundation-model ARN in eu-west-1 (parseEmbeddingModelArn). Default: Titan
@@ -26,7 +27,7 @@ import { parseEmbeddingModelArn } from '../config.js';
 // cannot share an index. The index dimension stays 1024 (Titan V2's default output dimension;
 // float32 is the only S3 Vectors type), so a replacement model must also output 1024 dimensions.
 const DEFAULT_EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
-const EMBEDDING_DIMENSION = 1024;
+const EMBEDDING_DIMENSION = EMBEDDING_DIMENSIONS;
 
 // Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28, [VERIFY]
 // resolved): S3 Vectors caps *filterable* metadata at 2048 bytes PER VECTOR, and the Bedrock KB
@@ -39,7 +40,7 @@ const EMBEDDING_DIMENSION = 1024;
 // Note: nonFilterableMetadataKeys is fixed at index creation - changing it REPLACES the index
 // (D-22; S3 Vectors allows ≤10 non-filterable keys).
 // Hybrid search (D-180): the KB's chunk-text key, made full-text searchable.
-const TEXT_SEARCH_KEY = 'AMAZON_BEDROCK_TEXT';
+const TEXT_SEARCH_KEY = TEXT_KEY;
 
 const NON_FILTERABLE_METADATA_KEYS = [
   'AMAZON_BEDROCK_TEXT',

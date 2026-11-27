@@ -36,7 +36,6 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'ci
 export interface CostControlConstructProps {
   readonly costTable: ITable;
   readonly partitionKeyName?: string; // default 'pk' (matches DynamoCostGuard)
-  readonly killSwitchKey?: string; // default 'killswitch'
   // Daily cost alert (USD, context `dailyBudgetUsd`, default 20). Alert-only since D-84: it
   // notifies the ops topic and never trips the kill-switch.
   readonly dailyBudgetUsd?: number;
@@ -65,7 +64,6 @@ export class CostControlConstruct extends Construct {
   constructor(scope: Construct, id: string, props: CostControlConstructProps) {
     super(scope, id);
     const pk = props.partitionKeyName ?? 'pk';
-    const killKey = props.killSwitchKey ?? 'killswitch';
     const account = Stack.of(this).account;
 
     // The topic is created FIRST so its ARN can be handed to the breaker: the breaker refuses to
@@ -91,7 +89,6 @@ export class CostControlConstruct extends Construct {
       environment: {
         COST_TABLE_NAME: props.costTable.tableName,
         PARTITION_KEY_NAME: pk,
-        KILL_SWITCH_KEY: killKey,
         // The breaker VALIDATES before engaging: the delivery must arrive from this topic and carry
         // an AWS Budgets notification naming this account. Conditioning the topic policy narrows
         // who can deliver; this is the check that decides whether to trip, and it is the half that

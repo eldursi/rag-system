@@ -6,6 +6,7 @@ import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { makeDynamoDocumentClient } from '../src/adapters/dynamo/client.js';
+import { PAUSE_KEY } from '../src/adapters/dynamo/dynamo-freshness-gate.js';
 
 export type FreshnessControlAction = 'pause' | 'resume';
 
@@ -58,7 +59,7 @@ export function controlCommand(request: FreshnessControlRequest, now = new Date(
     if (!request.reason?.trim()) throw new Error('pause requires a reason');
     return new UpdateCommand({
       TableName: request.tableName,
-      Key: { pk: 'pause' },
+      Key: { pk: PAUSE_KEY },
       // OPERATOR is reserved by DynamoDB, so it must be expressed through an attribute-name alias.
       //
       // The REMOVE clause clears the PREVIOUS cycle's resume evidence, and it is not tidiness.
@@ -85,7 +86,7 @@ export function controlCommand(request: FreshnessControlRequest, now = new Date(
   if (!request.verificationReference?.trim()) throw new Error('resume requires a verification reference');
   return new UpdateCommand({
     TableName: request.tableName,
-    Key: { pk: 'pause' },
+    Key: { pk: PAUSE_KEY },
     // Keep the original pause reason intact while recording explicit, source-projection checks.
     UpdateExpression: 'SET engaged = :engaged, resumedAt = :now, resumedBy = :operator, resumeVerification = :verification, s3Verified = :verified, exactVerified = :verified, semanticVerified = :verified',
     ExpressionAttributeValues: {

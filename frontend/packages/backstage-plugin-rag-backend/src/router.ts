@@ -6,7 +6,7 @@ import type {
   RootConfigService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
-import { SESSION_HEADER, parseApiProtectionMode, protectRequest, withSessionHeader } from './apiProtection';
+import { IDEMPOTENCY_HEADER, SESSION_HEADER, USER_HEADER, parseApiProtectionMode, protectRequest, withSessionHeader } from './apiProtection';
 
 /** The config reads the router needs; `RootConfigService` satisfies it. */
 export type RagRouterConfig = Pick<RootConfigService, 'getString' | 'getOptionalString' | 'getOptionalNumber'>;
@@ -162,9 +162,9 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     // A fresh header set: the caller's Origin, Cookie and Authorization are never forwarded.
     // x-rag-user is correlation only, never trust (D-93); the hash keeps names out of API logs.
     user = createHash('sha256').update(userEntityRef).digest('hex');
-    let headers: Record<string, string> = { 'content-type': 'application/json', 'x-rag-user': user };
-    const idempotencyKey = req.header('x-idempotency-key');
-    if (route === '/query' && idempotencyKey !== undefined) headers['x-idempotency-key'] = idempotencyKey;
+    let headers: Record<string, string> = { 'content-type': 'application/json', [USER_HEADER]: user };
+    const idempotencyKey = req.header(IDEMPOTENCY_HEADER);
+    if (route === '/query' && idempotencyKey !== undefined) headers[IDEMPOTENCY_HEADER] = idempotencyKey;
     if (route === '/query') headers = withSessionHeader(headers, req.header(SESSION_HEADER));
 
     // Closed during the sign-in check: nothing was sent, so take no slot.

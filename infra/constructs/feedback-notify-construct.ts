@@ -18,11 +18,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
+import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX } from '../../src/modules/serving/feedback-notify.js';
+import { NOTIFY_CAP_KEY_PREFIX } from '../../src/adapters/dynamo/dynamo-notify-cap.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'notify', 'feedback-notify-entry.ts');
 
-// Owner decision 2026-11-26: at most 25 emails per UTC day. 0 turns the emails off.
-export const FEEDBACK_NOTIFY_DAILY_MAX = 25;
 // The event source mapping settings (ticket 71). The window is the documented maximum, 300 s.
 export const FEEDBACK_NOTIFY_MAPPING = {
   batchSize: 25,
@@ -30,7 +30,7 @@ export const FEEDBACK_NOTIFY_MAPPING = {
   retryAttempts: 2,
 } as const;
 // The counter items' key prefix in the cost table (`DynamoNotifyCap`). The role may write no other key.
-export const NOTIFY_CAP_LEADING_KEY = 'notify-cap#*';
+export const NOTIFY_CAP_LEADING_KEY = `${NOTIFY_CAP_KEY_PREFIX}*`;
 
 export interface FeedbackNotifyConstructProps {
   // FeedbackTable. It must have a NEW_AND_OLD_IMAGES stream (the dedupe reads the old image).
@@ -38,6 +38,7 @@ export interface FeedbackNotifyConstructProps {
   // The cost table holds the daily counter item `notify-cap#<UTC date>` (see DynamoNotifyCap).
   readonly capTable: ITable;
   readonly opsTopic: ITopic;
+  // Default DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX (25, owner decision 2026-11-26). 0 turns the emails off.
   readonly dailyMax?: number;
 }
 
@@ -59,7 +60,7 @@ export class FeedbackNotifyConstruct extends Construct {
         OPS_TOPIC_ARN: props.opsTopic.topicArn,
         CAP_TABLE_NAME: props.capTable.tableName,
         FEEDBACK_TABLE_NAME: props.feedbackTable.tableName,
-        FEEDBACK_NOTIFY_DAILY_MAX: String(props.dailyMax ?? FEEDBACK_NOTIFY_DAILY_MAX),
+        FEEDBACK_NOTIFY_DAILY_MAX: String(props.dailyMax ?? DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX),
       },
     });
 

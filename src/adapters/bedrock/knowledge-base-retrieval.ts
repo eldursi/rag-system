@@ -25,7 +25,8 @@ export interface KnowledgeBaseSettings {
 // A Retrieve result or a RetrieveAndGenerate retrieved reference: same fields, score only on the first.
 export type KnowledgeBaseResult = Partial<Pick<KnowledgeBaseRetrievalResult, 'content' | 'location' | 'metadata' | 'score'>>;
 
-const DEFAULT_NUMBER_OF_RESULTS = 12; // top-k 12 (D-43)
+// Top-k 12 (D-43). The hybrid retriever imports it, so both paths read the same number.
+export const DEFAULT_NUMBER_OF_RESULTS = 12;
 
 // One builder, so Retrieve and RetrieveAndGenerate filter identically.
 export function vectorSearchConfiguration(

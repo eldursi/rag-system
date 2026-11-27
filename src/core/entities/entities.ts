@@ -11,7 +11,10 @@ export const TIERS = ['simple', 'exact', 'answer', 'live'] as const;
 export type Tier = (typeof TIERS)[number];
 // Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
 // becomes a `related` link on the answer (D-53).
-export type IdentifierKind = 'jira-key' | 'feature-flag' | 'route' | 'service-repo';
+// Runtime-first like TIERS: `contracts/sidecar-metadata.contract.json` pins the list against the
+// ingestion copy (ingestion/gitlab_export/models.py, review #7).
+export const IDENTIFIER_KINDS = ['jira-key', 'feature-flag', 'route', 'service-repo'] as const;
+export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
 export interface Identifier {
   readonly kind: IdentifierKind;
   readonly value: string;

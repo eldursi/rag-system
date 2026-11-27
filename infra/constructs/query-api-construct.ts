@@ -19,6 +19,7 @@ import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { resolveGenerationPromptTemplate } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
+import { IDEMPOTENCY_HEADER, SESSION_HEADER } from '../../src/adapters/serving/lambda-handler.js';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
@@ -563,7 +564,7 @@ export class QueryApiConstruct extends Construct {
       allowOrigins: [...props.allowedOrigins],
       allowMethods: ['POST', 'OPTIONS'],
       // x-rag-session-id: the conversation header (ticket 70, D-120).
-      allowHeaders: [...Cors.DEFAULT_HEADERS, 'x-idempotency-key', 'x-rag-session-id'],
+      allowHeaders: [...Cors.DEFAULT_HEADERS, IDEMPOTENCY_HEADER, SESSION_HEADER],
     } : undefined;
     const queryResource = cors
       ? api.root.addResource('query', { defaultCorsPreflightOptions: cors })

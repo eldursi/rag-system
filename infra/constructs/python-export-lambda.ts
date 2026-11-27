@@ -18,7 +18,7 @@ import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
-import { EXPORTER_DURATION_ALARM, SYNC_TIMING } from './sync-timing.js';
+import { EXPORTER_DURATION_ALARM, SYNC_TIMING, type SyncSource } from './sync-timing.js';
 import { DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -140,7 +140,7 @@ export function addQuarantineAlarm(
   scope: Construct,
   fn: LambdaFunction,
   opsTopic: ITopic,
-  source: 'gitlab' | 'confluence',
+  source: SyncSource,
 ): void {
   addLogEventAlarm(scope, fn, opsTopic, {
     id: 'Quarantine',
@@ -159,7 +159,7 @@ export function addStaleProjectAlarm(
   scope: Construct,
   fn: LambdaFunction,
   opsTopic: ITopic,
-  source: 'gitlab' | 'confluence',
+  source: SyncSource,
 ): void {
   addLogEventAlarm(scope, fn, opsTopic, {
     id: 'StaleProject',
@@ -204,7 +204,7 @@ function addLogEventAlarm(
 export function grantSourceLease(
   fn: LambdaFunction,
   controlTable: ITable,
-  source: 'gitlab' | 'confluence',
+  source: SyncSource,
 ): void {
   fn.addToRolePolicy(
     new PolicyStatement({

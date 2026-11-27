@@ -23,6 +23,12 @@ export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
  */
 export const SESSION_HEADER = 'x-rag-session-id';
 
+/** The caller header: a SHA-256 of the signed-in Backstage user entity ref, correlation only (D-93). */
+export const USER_HEADER = 'x-rag-user';
+
+/** The caller's correlation key, copied from the browser request on `/query` only (ADR-0007). */
+export const IDEMPOTENCY_HEADER = 'x-idempotency-key';
+
 /** Adds the browser's session id to an outgoing `/query` request; an absent or empty one adds nothing. */
 export function withSessionHeader(headers: Record<string, string>, sessionId: string | undefined): Record<string, string> {
   return sessionId ? { ...headers, [SESSION_HEADER]: sessionId } : headers;
