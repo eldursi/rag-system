@@ -1,7 +1,6 @@
-// ExportAll: the export machine of Shape C (design 69 v5.3, section 4.2, slice 69c). 1 Parallel branch
-// per source (`exportBranch`), then 1 `StartIngestAll` with the same execution name (D21).
-// Slice 69e (D-133) adds what starts it: 1 EventBridge Scheduler schedule (D9) with its own role, DLQ
-// and DLQ alarm, plus the 3 execution alarms. Tests: tests/fitness/sync-machines.fitness.test.ts,
+// ExportAll: the export sync machine (D-133). 1 Parallel branch per source (`exportBranch`), then 1
+// `StartIngestAll` with the same execution name. It is started by 1 EventBridge Scheduler schedule
+// with its own role, DLQ and DLQ alarm, and has the 3 execution alarms. Tests: tests/fitness/sync-machines.fitness.test.ts,
 // tests/fitness/sync-cadence.fitness.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';

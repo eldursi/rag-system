@@ -14,7 +14,7 @@ export const ALLOWED_MODEL_REGIONS: readonly string[] = [
   'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-central-2', 'eu-north-1', 'eu-south-1', 'eu-south-2',
 ];
 
-// The EU cross-Region guardrail profile. The Standard tier needs one (ticket 15, D-99). The guardrail
+// The EU cross-Region guardrail profile. The Standard tier needs one (D-99). The guardrail
 // construct and the deploy check both build its ARN from this constant, so they cannot drift.
 export const EU_GUARDRAIL_PROFILE_ID = 'eu.guardrail.v1:0';
 

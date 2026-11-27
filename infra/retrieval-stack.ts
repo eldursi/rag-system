@@ -1,8 +1,6 @@
-// RetrievalStack (ADR-0016/0017): owns the judgment - /query REST API (public, ADR-0019), the query
-// Lambda composed on the S3 Vectors engine, Guardrail + AnswerPolicy grounding, cost guard +
-// kill-switch + Budgets circuit breaker, and the audit log. One-way dependency on IngestionStack:
-// knowledgeBaseId, exactTable, freshnessTable, freshnessSources, the shared opsTopic, and for hybrid
-// search vectorIndexArn and embeddingModelArn (D-180), nothing more.
+// RetrievalStack: owns the judgment - the /query REST API, the query Lambda, the guardrails and
+// Answer policy grounding, the cost guard, kill switch and Budgets circuit breaker, and the audit log.
+// One-way dependency on IngestionStack: only the props below.
 import { Annotations, App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
 import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
@@ -17,58 +15,48 @@ import { ObservabilityConstruct, type ModelCost } from './constructs/observabili
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
 import { InvocationLoggingConstruct } from './constructs/invocation-logging-construct.js';
 import { FeedbackNotifyConstruct } from './constructs/feedback-notify-construct.js';
-import { DEFAULT_DAILY_CAP, ENV, parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger, parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours, assertEuModelArn, COST_TAG_KEY, COST_TAG_VALUE, unitPrices, priceKeyOf } from './config.js';
+import {
+  DEFAULT_DAILY_CAP, ENV, COST_TAG_KEY, COST_TAG_VALUE, assertEuModelArn, priceKeyOf, unitPrices,
+  parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger,
+  parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours,
+} from './config.js';
 import { assertEuWest1 } from './region.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
-  // Cross-stack inputs (from IngestionStack): the S3 Vectors KB, the exact-lookup table, and the
-  // freshness table with its sources.
+  // Cross-stack inputs from IngestionStack.
   readonly knowledgeBaseId: string;
   readonly exactTable: ITable;
   readonly freshnessTable: ITable;
   readonly freshnessSources: readonly string[];
-  // Hybrid search (D-180): the S3 Vectors index and the embedding model the KB uses. Optional so a
-  // standalone RetrievalStack still synths; context retrievalMode=hybrid then fails synth.
-  readonly vectorIndexArn?: string;
-  readonly embeddingModelArn?: string;
-  // The shared ops-alerts topic owned by IngestionStack (D-76): API/Lambda/cost-breaker
-  // alarms publish here. Optional so a standalone RetrievalStack still synths (no alarms then).
-  readonly opsTopic?: ITopic;
-  readonly removalPolicy?: RemovalPolicy;
-  readonly dailyCap?: number;
-  readonly allowedOrigins?: readonly string[];
-  // The generation source profile ARN (context `modelArn`, D-45): the eu. system profile. The stack
-  // copies it into a tagged application inference profile (D-107). Optional at synth so the
-  // local checkpoint needs no AWS facts; WITHOUT it the query Lambda fails fast at cold start
-  // ("missing required env var: MODEL_ARN"). AGENTS.md rule 2: no model ID in code.
-  readonly modelArn?: string;
-  // Optional cheaper model for the answerability judge (context `answerabilityModelArn`); unset = modelArn.
-  readonly answerabilityModelArn?: string;
-  // GET / query console (ticket 20, D-51). Default true (dev); buildRetrievalStack passes false in prod.
-  readonly queryConsole?: boolean;
+  // Hybrid search: the S3 Vectors index and the embedding model the KB uses.
+  readonly vectorIndexArn: string;
+  readonly embeddingModelArn: string;
+  // The shared ops-alerts topic: every alarm in this stack publishes here.
+  readonly opsTopic: ITopic;
+  readonly removalPolicy: RemovalPolicy;
 }
 
 export class RetrievalStack extends Stack {
   constructor(scope: Construct, id: string, props: RetrievalStackProps) {
     super(scope, id, props);
     assertEuWest1(this);
-    const removalPolicy = props.removalPolicy ?? RemovalPolicy.DESTROY;
-    const dailyCap = parsePositiveInteger(props.dailyCap ?? this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP, 'dailyCap');
-    const allowedOrigins = parseOrigins(props.allowedOrigins ?? this.node.tryGetContext('allowedOrigins'));
-    const modelArn = props.modelArn ?? (this.node.tryGetContext('modelArn') as string | undefined);
-    const answerabilityModelArn =
-      props.answerabilityModelArn ?? (this.node.tryGetContext('answerabilityModelArn') as string | undefined);
+    const removalPolicy = props.removalPolicy;
+    const dailyCap = parsePositiveInteger(this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP, 'dailyCap');
+    const allowedOrigins = parseOrigins(this.node.tryGetContext('allowedOrigins'));
+    // The generation source profile (context `modelArn`, rule 2). Optional at synth so the local
+    // checkpoint needs no AWS facts; without it the query Lambda fails at cold start.
+    const modelArn = this.node.tryGetContext('modelArn') as string | undefined;
+    // Optional cheaper model for the answerability judge; unset = modelArn.
+    const answerabilityModelArn = this.node.tryGetContext('answerabilityModelArn') as string | undefined;
     if (modelArn) assertEuModelArn(modelArn, 'modelArn');
     if (answerabilityModelArn) assertEuModelArn(answerabilityModelArn, 'answerabilityModelArn');
-    // D-107: the stack copies each source profile into an application inference profile tagged
-    // project=rag-system, so the budget sees model spend. The query Lambda calls the copy.
+    // The stack copies each source profile into an application inference profile tagged
+    // project=rag-system, so the budget sees model spend (D-107). The query Lambda calls the copy.
     const generationProfile = modelArn ? taggedProfile(this, 'GenerationProfile', 'generation', modelArn) : undefined;
     const answerabilityProfile = answerabilityModelArn && answerabilityModelArn !== modelArn
       ? taggedProfile(this, 'AnswerabilityProfile', 'answerability', answerabilityModelArn)
       : generationProfile && answerabilityModelArn ? generationProfile : undefined;
-    // s3-vectors runtime toggles from CDK context:
-    //   --context numberOfResults=20 / suppressDeprecated=false
     const numberOfResults = parseOptionalPositiveInteger(
       this.node.tryGetContext('numberOfResults'),
       'numberOfResults',
@@ -77,11 +65,10 @@ export class RetrievalStack extends Stack {
     const suppressDeprecated = suppressDeprecatedCtx === undefined
       ? undefined
       : parseBoolean(suppressDeprecatedCtx, true, 'suppressDeprecated context');
-    const generationTemperature = parseGenerationTemperature(this.node.tryGetContext('generationTemperature')); // D-57
+    const generationTemperature = parseGenerationTemperature(this.node.tryGetContext('generationTemperature'));
     const generationMaxTokens = parseGenerationMaxTokens(this.node.tryGetContext('generationMaxTokens'));
 
-    // Org-wide cost counter + kill-switch (DynamoCostGuard). The cap meters RetrieveAndGenerate
-    // calls (ADR-0007, D-14).
+    // Org-wide daily question counter and kill switch (DynamoCostGuard, ADR-0007).
     const costTable = new Table(this, 'CostTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
@@ -89,9 +76,9 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
-    // Follow-up conversations on the Converse path (D-180): 1 item per session (pk sessionId) holding its
-    // last 3 turns, deleted by TTL 24 h after its last turn, like the Bedrock sessions we document (D-120).
-    // Read and written by key only (GetItem, PutItem): the query role has no Query or Scan (D-164).
+    // Follow-up conversations on the Converse path: 1 item per session (pk sessionId) holding its last
+    // 3 turns, deleted by TTL 24 h after its last turn. Read and written by key only (GetItem, PutItem):
+    // the query role has no Query or Scan.
     // Turn text is personal data: see docs/system/data-flow-inventory.md. Same removal policy as the
     // other tables; no point-in-time recovery: a lost conversation only restarts.
     const conversationTable = new Table(this, 'ConversationTable', {
@@ -101,22 +88,20 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
-    // Feedback store (the /feedback endpoint): one item per answer (pk = traceId), harvested later
-    // into the eval golden set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
+    // Feedback store (the /feedback endpoint): 1 item per answer (pk = traceId), harvested later into
+    // the golden set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
     const feedbackTable = new Table(this, 'FeedbackTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (adapter writes it)
-      // Ticket 71: the stream feeds the feedback notifier. Adding it is an in-place update
-      // (CloudFormation StreamSpecification: "Update requires: No interruption").
+      // The stream feeds the feedback notifier.
       stream: StreamViewType.NEW_AND_OLD_IMAGES,
-      // D-115: point-in-time recovery in production only; verdicts cannot be rebuilt.
+      // Point-in-time recovery in production only; verdicts cannot be rebuilt.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
     });
 
-    // Immutable audit sink (ADR-0019 no-SSO substitute). The name differs from the deleted legacy
-    // stack's /rag/audit (D-109); renaming it would replace the log group.
+    // Audit log of every /query (ADR-0019). Renaming it would replace the log group.
     const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
       logGroupName: '/rag/audit-retrieval',
       retention: RetentionDays.ONE_MONTH,
@@ -130,37 +115,35 @@ export class RetrievalStack extends Stack {
       // The role must invoke the source profiles too (bedrock:InvokeModel on an application
       // profile also checks its source).
       modelSourceArns: [generationProfile, answerabilityProfile].flatMap((p) => (p ? [p.source] : [])),
-      answerabilityCheck: parseOnOff(this.node.tryGetContext('answerabilityCheck'), 'answerabilityCheck'), // D-104
+      answerabilityCheck: parseOnOff(this.node.tryGetContext('answerabilityCheck'), 'answerabilityCheck'),
       costTable,
       feedbackTable,
       conversationTable,
       exactTable: props.exactTable,
       freshnessTable: props.freshnessTable,
       freshnessSources: props.freshnessSources,
-      indexWarnAfterHours: parseIndexWarnAfterHours(this.node.tryGetContext('indexWarnAfterHours')), // D-75
+      indexWarnAfterHours: parseIndexWarnAfterHours(this.node.tryGetContext('indexWarnAfterHours')),
       auditLogGroup,
       dailyCap,
       allowedOrigins,
       groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
-      guardrailTier: this.node.tryGetContext('guardrailTier'), // ticket 15, D-99
+      guardrailTier: this.node.tryGetContext('guardrailTier'),
       opsTopic: props.opsTopic,
       apiProtection: this.node.tryGetContext('apiProtection'),
-      tracingAndAccessLogs: true,
-      queryConsole: props.queryConsole ?? true,
       numberOfResults,
       suppressDeprecated,
       generationTemperature,
       generationMaxTokens,
       queryDecomposition: parseOnOff(this.node.tryGetContext('queryDecomposition'), 'queryDecomposition'),
-      generationPath: parseGenerationPath(this.node.tryGetContext('generationPath')), // D-100; unset = converse (D-180)
+      generationPath: parseGenerationPath(this.node.tryGetContext('generationPath')),
       rerankerModelArn: (this.node.tryGetContext('rerankerModelArn') as string | undefined) || undefined,
-      retrievalMode: parseRetrievalMode(this.node.tryGetContext('retrievalMode')), // D-180; unset = hybrid on Converse
+      retrievalMode: parseRetrievalMode(this.node.tryGetContext('retrievalMode')),
       vectorIndexArn: props.vectorIndexArn,
       embeddingModelArn: props.embeddingModelArn,
     });
 
-    // Metrics from the audit record, one dashboard, throttle/Refusal/audit-delivery alarms (D-76);
-    // model cost and guardrail units from Bedrock's own metrics (D-153).
+    // Metrics from the audit record, 1 dashboard and its alarms; model cost and guardrail units from
+    // Bedrock's own metrics.
     new ObservabilityConstruct(this, 'Observability', {
       auditLogGroup,
       queryFn: queryApi.queryFn,
@@ -174,8 +157,8 @@ export class RetrievalStack extends Stack {
       guardrails: queryApi.guardrails,
     });
 
-    // Money backstop: monthly Budgets alarm → circuit-breaker → flips the kill-switch item (#14,
-    // D-84); the daily budget and the anomaly monitor only alert the ops topic.
+    // Money backstop: monthly Budgets alarm → circuit breaker → kill-switch item (D-84); the daily
+    // budget and the anomaly monitor only alert the ops topic.
     new CostControlConstruct(this, 'CostControl', {
       costTable,
       opsTopic: props.opsTopic,
@@ -185,18 +168,15 @@ export class RetrievalStack extends Stack {
       anomalyMonitorArn: (this.node.tryGetContext('anomalyMonitorArn') as string | undefined) || undefined,
     });
 
-    // A new thumbs-down emails the ops topic, at most 25 a day (ticket 71). The topic is the same
-    // IngestionStack export the alarms above already import, so this adds no new cross-stack export.
-    if (props.opsTopic) {
-      new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, capTable: costTable, opsTopic: props.opsTopic });
-    }
+    // A new thumbs-down emails the ops topic, at most 25 a day.
+    new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, capTable: costTable, opsTopic: props.opsTopic });
 
-    // Bedrock model invocation logging (D-153), opt-in: 1 setting per account and Region.
+    // Bedrock model invocation logging, opt-in: 1 setting per account and Region.
     if (parseOnOff(this.node.tryGetContext('invocationLogging'), 'invocationLogging')) {
       new InvocationLoggingConstruct(this, 'InvocationLogging', { removalPolicy });
     }
 
-    // Scheduled evaluation run through /query (D-83), opt-in: each run spends daily-cap units.
+    // Scheduled golden-set run through /query, opt-in: each run spends daily-cap questions.
     const evalSchedule = this.node.tryGetContext('evalSchedule') as string | undefined;
     if (evalSchedule !== undefined) {
       new EvaluationScheduleConstruct(this, 'EvaluationSchedule', {
@@ -208,7 +188,7 @@ export class RetrievalStack extends Stack {
   }
 }
 
-// One tagged application inference profile copied from `sourceArn` (D-107). A source that is
+// One tagged application inference profile copied from `sourceArn`. A source that is
 // already an application profile (a deployer made one by hand) passes through unwrapped.
 // The name holds a hash of the source: CloudFormation replaces the profile when its source changes,
 // and it cannot create the new profile under a name the old one still holds.
@@ -223,9 +203,8 @@ function taggedProfile(scope: Stack, id: string, role: string, sourceArn: string
   return { arn: profile.attrInferenceProfileArn, id: profile.attrInferenceProfileId, source: sourceArn };
 }
 
-// The priced profiles for the cost widgets (D-153). Bedrock publishes token metrics per application
-// profile id (ModelId dimension), calls inside RetrieveAndGenerate included (checked in dev against
-// CloudTrail, 2026-11-25). The price comes from deployment/unit-prices.json by source model. One
+// The priced profiles for the cost widgets. Bedrock publishes token metrics per application profile
+// id (ModelId dimension), calls inside RetrieveAndGenerate included (checked in dev against CloudTrail). The price comes from deployment/unit-prices.json by source model. One
 // unpriced model leaves the widgets out: a partial cost would read as the whole cost.
 function modelCosts(
   scope: Stack,
@@ -251,7 +230,7 @@ function modelCosts(
 
 // Kept separate from buildApp() so tests can build the pair cheaply.
 export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd: boolean): RetrievalStack {
-  // Namespaced 'Rag*' to coexist with project-agent's stacks in the shared account (decision-log D-21).
+  // The `Rag*` stack name avoids a collision in the shared dev account (see app.ts).
   return new RetrievalStack(app, 'RagRetrievalStack', {
     env: ENV,
     terminationProtection: isProd,
@@ -262,7 +241,6 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     freshnessSources: ingestion.freshnessSources,
     vectorIndexArn: ingestion.vectorIndexArn,
     embeddingModelArn: ingestion.embeddingModelArn,
-    opsTopic: ingestion.opsTopic, // one shared ops-alerts topic across both stacks
-    queryConsole: !isProd,
+    opsTopic: ingestion.opsTopic,
   });
 }

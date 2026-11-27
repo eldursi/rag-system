@@ -1,20 +1,15 @@
-// Circuit-breaker Lambda (ticket #14, ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic;
-// when the daily cost budget is breached it ENGAGES the kill-switch by writing the kill-switch item
+// Circuit-breaker Lambda (ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic; when the
+// MONTHLY cost budget reaches 100% ACTUAL it engages the kill switch by writing the kill-switch item
 // in the cost table (pk=KILL_SWITCH_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
-// on that item then blocks every subsequent answer-lane call (D-138).
+// on that item then blocks every later answer (D-138).
 //
-// The kill-switch substrate is DynamoDB, not SSM (ADR-0007 update 2026-06-22) - so the breaker just
-// flips one item, and the cost guard's read before every call enforces it.
+// It validates the message before it engages. The topic policy narrows who can deliver; this check
+// decides whether to engage, and it still holds if the topic policy is ever loosened. Engaging is a
+// full outage with a manual reset, so it fails safe: a message that is not clearly an AWS Budgets
+// notification for this account is logged and does not engage.
 //
-// MESSAGE VALIDATION (this file's second job): this Lambda used to take NO argument - receipt of
-// any SNS delivery meant "over budget". Conditioning the topic policy narrows WHO can deliver;
-// validating the message is the defence that actually decides whether to engage, and it is the half
-// that still holds if the topic policy is ever loosened or mis-edited. Engaging is a FULL OUTAGE
-// with a manual reset, so the bias here is fail-SAFE: if the message cannot be confidently
-// identified as an AWS Budgets notification for THIS account, log loudly and do NOT engage.
-//
-// Core logic is client-INJECTED (engageKillSwitch / handleBudgetEvent) so it is unit-testable with
-// a fake client and zero live AWS (ADR-0013); the Lambda export is a thin wrapper.
+// The core logic takes the client as a parameter (engageKillSwitch, handleBudgetEvent), so it is
+// unit-testable without AWS; the Lambda export is a thin wrapper.
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ACCOUNT_ID, BREAKER_UNRECOGNISED_LOG_EVENT, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
@@ -82,7 +77,7 @@ function asString(value: unknown): string | undefined {
 // Two accepted shapes, in order:
 //   * JSON - some Budgets/EventBridge-forwarded payloads carry `budgetName` + an account field.
 //   * TEXT - what AWS Budgets delivers over SNS today:
-//         AWS Budget Notification September 23, 2026
+//         AWS Budget Notification <date>
 //         AWS Account 123456789012
 //         You have exceeded the budgeted amount for budget: <name>.
 //
@@ -144,9 +139,8 @@ export function identifyBudgetNotification(
 }
 
 // Validate-then-engage. Exported (client-injected) so the decision is unit-testable without AWS.
-// The engage path logs KILL_SWITCH_ENGAGED_LOG_EVENT: CostControlConstruct puts a CloudWatch metric
-// filter on that term and alarms to the ops topic, because a kill-switch trip used to be completely
-// silent - the system went dark and the only existing alarm fired if the BREAKER itself errored.
+// The engage path logs KILL_SWITCH_ENGAGED_LOG_EVENT: CostControlConstruct alarms on that term, so a
+// trip is never silent.
 export async function handleBudgetEvent(
   client: DocClient,
   config: BreakerConfig,
@@ -170,7 +164,7 @@ export async function handleBudgetEvent(
 }
 
 const TABLE = process.env.COST_TABLE_NAME ?? '';
-const PK = process.env.PARTITION_KEY_NAME ?? 'pk';
+const PK = 'pk'; // the cost table's partition key, as in DynamoCostGuard
 const BUDGET_TOPIC_ARN = process.env.BUDGET_TOPIC_ARN ?? '';
 const EXPECTED_ACCOUNT_ID = process.env.EXPECTED_ACCOUNT_ID ?? '';
 const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));

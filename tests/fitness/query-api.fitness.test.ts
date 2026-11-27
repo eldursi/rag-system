@@ -29,19 +29,12 @@ describe('fitness: /query REST API edge (ADR-0019)', () => {
     });
   });
 
-  // Verifies the query console is served from the SAME REST API (GET /), so it shares the
-  // API's one URL (ADR-0019), and that its Lambda has no corpus/data access - it
-  // only renders a static page (no environment, so never KNOWLEDGE_BASE_ID/COST_TABLE).
-  it('serves the console on GET / from a data-free UI Lambda', () => {
-    const template = synth();
-    template.hasResourceProperties('AWS::ApiGateway::Method', {
-      HttpMethod: 'GET',
-      AuthorizationType: 'NONE',
-    });
-    const uiFns = template.findResources('AWS::Lambda::Function', { Properties: { Handler: 'handler.handler' } });
-    const ids = Object.keys(uiFns);
-    expect(ids).toHaveLength(1);
-    expect(uiFns[ids[0]].Properties).not.toHaveProperty('Environment');
+  // The dev query console (GET /) was deleted (2026-11-27): the chat UIs live in frontend/. The API
+  // has only POST methods (and OPTIONS when origins are configured).
+  it('serves no GET method: there is no console on the API', () => {
+    const methods = Object.values(synth().findResources('AWS::ApiGateway::Method')) as any[];
+    expect(methods.length).toBeGreaterThan(0);
+    expect(methods.map((m) => m.Properties.HttpMethod)).not.toContain('GET');
   });
 
   // ADR-0019: the API is public by owner decision. This pins that decision: no resource policy,

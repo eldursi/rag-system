@@ -5,32 +5,23 @@ site/
 *.log
 .DS_Store
 
-# Python (bake-off spike)
+# Python
 .venv/
 .venv-docs/
 __pycache__/
 *.pyc
 
-# Agent worktrees: git places these INSIDE the repo, and they are other checkouts,
-# not content. Committing them creates embedded repositories that clones cannot resolve.
+# Agent worktrees sit inside the repo; committing them creates embedded repositories.
 .claude/worktrees/
 
-# Machine-local agent settings (paths, one-off approvals, the account id). The shared rules live in
-# .claude/settings.json. The file was tracked once: it must be untracked with `rm --cached`.
+# Machine-local agent settings. The shared rules live in .claude/settings.json.
 .claude/settings.local.json
 
-# iCloud Drive conflict copies. This checkout lives on iCloud, which resolves a sync conflict by
-# writing "<name> 2.md" alongside the original rather than by asking. They are stale snapshots,
-# never intentional content, and one under docs/ already broke a strict docs build locally.
-# Committing one would move that break into CI.
+# iCloud Drive conflict copies ("<name> 2.md"): stale snapshots that break the strict docs build.
 * [0-9].*
 
-# Files the repo's OWN procedures tell you to create with LIVE credentials, so that a failure
-# mid-procedure cannot leave one stageable. `17_secrets_and_tokens.md` writes gl.json / cf.json
-# and removes them with `rm -P` - but only if the put-secret-value above them succeeded; an
-# expired SSO session stops the shell with the token still on disk. `.env` is referenced by
-# STEP0_CONSOLE_GATE.md as holding a real Confluence token. None has ever been committed; this
-# keeps it that way.
+# Files that can hold live credentials: docs/17_secrets_and_tokens.md writes gl.json and cf.json
+# and deletes them only if its put-secret-value succeeds, so a failed run can leave one on disk.
 .env
 .env.*
 gl.json

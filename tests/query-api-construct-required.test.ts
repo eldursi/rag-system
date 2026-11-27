@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
 import { Table, AttributeType } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup } from 'aws-cdk-lib/aws-logs';
+import { Topic } from 'aws-cdk-lib/aws-sns';
 import { QueryApiConstruct, type QueryApiConstructProps } from '../infra/constructs/query-api-construct.js';
 
 function build(override: Record<string, unknown>): void {
@@ -20,6 +21,7 @@ function build(override: Record<string, unknown>): void {
     embeddingModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
     exactTable: table('Exact'),
     auditLogGroup: new LogGroup(stack, 'Audit'),
+    opsTopic: new Topic(stack, 'Ops'),
     dailyCap: 10,
   };
   new QueryApiConstruct(stack, 'QueryApi', { ...base, ...override } as unknown as QueryApiConstructProps);

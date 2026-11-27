@@ -16,8 +16,6 @@
     "smoke": "node scripts/smoke.mjs",
     "eval:live": "node eval/run_live_eval.mjs",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run lint:mermaid && pnpm run test && pnpm run synth",
-    "diff": "cdk diff",
-    "deploy": "cdk deploy --require-approval any-change",
     "deploy:validate": "tsx scripts/deploy-production.ts validate",
     "deploy:review": "tsx scripts/deploy-production.ts review",
     "deploy:production": "tsx scripts/deploy-production.ts deploy",

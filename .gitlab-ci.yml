@@ -1,33 +1,24 @@
-# GitLab CI - RAG system validation gate.
-#
-# Validation must run on every reviewed revision without AWS credentials. The guarded P5 jobs
-# below remain absent until the protected `DEPLOYMENT_ENABLED` variable is set in the destination
-# project. GitLab branch protection and required-pipeline settings are configured in the project,
-# not represented by this YAML.
-# Intended project placeholder: https://gitlab.example.invalid/replace-me/rag-system
-# It is deliberately non-routable and MUST be replaced before an actual CI run is claimed.
-#
-# Repo layout: rag-system/ is its OWN git repo (git root = this directory), so this file sits at
-# the repo root where GitLab auto-discovers it and `pnpm install` finds package.json. If this is ever
-# vendored back into a parent monorepo, `include` it from the root config and scope jobs with
-# `rules: changes: [rag-system/**/*]` instead.
+# GitLab CI: the validation gate and the 2 manual production deploy jobs.
+# Validate jobs need no AWS credentials. The deploy jobs exist only when the protected variable
+# `DEPLOYMENT_ENABLED` is "true" in the destination project. Branch protection and required
+# pipelines are project settings, not part of this file. This pipeline has not run yet: the
+# destination GitLab project is still a placeholder.
 
 stages:
   - validate
   - review
   - deploy
 
-# pnpm comes from Corepack, which ships with Node 24. `packageManager` in package.json names the exact
-# version and its sha512 hash, so Corepack refuses a tarball that does not match (D-168). Nothing
-# downloaded runs in a shell. The version is the same for CI and developers.
+# pnpm comes from Corepack (ships with Node 24). `packageManager` in package.json pins the version and
+# its sha512 hash, so Corepack refuses a tarball that does not match (D-168).
 .pnpm-setup:
   script:
     - export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
     - corepack enable
     - pnpm --version
 
-# AWS CLI v2 from the official installer. Debian's `awscli` package is v1 or too old: it lacks the
-# `bedrock` and `s3vectors` commands that scripts/doctor.sh and the model residency check need (D-97).
+# AWS CLI v2 from the official installer: Debian's `awscli` lacks the `bedrock` and `s3vectors`
+# commands the model residency check needs.
 .awscli-v2-setup:
   script:
     - apt-get update && apt-get install --yes --no-install-recommends unzip curl ca-certificates
@@ -37,7 +28,7 @@ stages:
     # Offline command check. `aws <service> help` needs groff, which the image may not have.
     - aws bedrock list-foundation-models --generate-cli-skeleton >/dev/null && aws s3vectors list-vector-buckets --generate-cli-skeleton >/dev/null
 
-# Backend includes the architecture fitness tests and an AWS-free CDK synthesis.
+# Typecheck, lint, all vitest tests (fitness tests included) and an AWS-free CDK synth.
 backend:
   stage: validate
   image: node:24
@@ -52,7 +43,7 @@ backend:
       - cdk.out/
     expire_in: 1 day
 
-# Ingestion tests are stdlib-only and must remain independently runnable from the Lambda runtime.
+# Ingestion tests are stdlib-only, like the Lambda runtime.
 ingestion:
   stage: validate
   image: python:3.14
@@ -60,9 +51,7 @@ ingestion:
     - cd ingestion
     - python -m unittest discover -s tests -t .
 
-# The evaluation harness's own tests (offline scorer and AgentCore judge client, with fakes). `pnpm run
-# check` runs only the general-use-gate suite under eval/, and the `ingestion` job covers only
-# ingestion/, so without this job the scorer could break and the pipeline would stay green.
+# The evaluation harness's own tests (offline scorer and judge client, with fakes).
 eval-harness:
   stage: validate
   image: python:3.14
@@ -70,11 +59,9 @@ eval-harness:
     - cd eval
     - python -m unittest discover -s tests -t .
 
-# The quality gate (D-83): the offline scorer fails when any category is below its bar. It needs no
-# AWS. First it proves the gate trips on a below-bar fixture (a gate that cannot fail is not a
-# gate). Then, when EVAL_OBSERVATIONS names a live run's observations file (written by
-# run_live_eval.mjs or logged by the scheduled runner), it scores that run against the real
-# golden set and bars and fails the pipeline below bar. Cases and bars are owner inputs (ticket 13).
+# The quality gate: the offline scorer fails when any category is below its bar. First it proves the
+# gate trips on a below-bar fixture. Then, when EVAL_OBSERVATIONS names a live run's observations
+# file, it scores that run against the real golden set and bars.
 eval-gate:
   stage: validate
   image: python:3.14
@@ -84,7 +71,7 @@ eval-gate:
     - rc=0; python score.py --golden fixtures/golden.json --bars fixtures/bars.json --observations fixtures/observations-below-bar.json || rc=$?; if [ "$rc" -ne 1 ]; then echo "expected exit 1 on the below-bar fixture, got $rc"; exit 1; fi
     - if [ -n "$EVAL_OBSERVATIONS" ]; then python score.py --observations "$EVAL_OBSERVATIONS"; fi
 
-# Build the MkDocs-visible project record strictly, rather than treating source Markdown as proof.
+# The strict docs build is the only check of documentation links.
 documentation:
   stage: validate
   image: python:3.14
@@ -92,8 +79,7 @@ documentation:
     - python -m pip install --disable-pip-version-check -r requirements-docs.txt
     - python -m mkdocs build --clean --strict --site-dir /tmp/rag-docs-site
 
-# The frontend has its own lockfile and workspace. Building shared chat packages first is encoded
-# by its workspace build order; a destination Backstage host remains a P7 integration proof.
+# The frontend has its own lockfile and workspace.
 frontend:
   stage: validate
   image: node:24
@@ -102,28 +88,18 @@ frontend:
   script:
     - cd frontend
     - pnpm install --frozen-lockfile
-    # BUILD FIRST. The workspace packages resolve through their `main`/`types`, which point at
-    # `dist/` - and `dist/` is gitignored, so a clean runner has none. Running typecheck before
-    # build therefore failed with TS2307 "Cannot find module '@rag/chat-core'" on every clean
-    # checkout: this required job could never have passed, and looked green locally only because
-    # a developer tree carries a stale build. Verified by reproducing it in a pristine worktree.
+    # Build first: the workspace packages resolve through `main`/`types` in the gitignored `dist/`,
+    # so typecheck on a clean runner fails until the build has run.
     - pnpm run build
-    # Lint has no build dependency, but it runs here so a failure reads in the same job as the
-    # other frontend gates. `--max-warnings 0` is load-bearing: react-hooks/exhaustive-deps is
-    # warning-level in the recommended set, so without it the rule that motivated this config
-    # could never fail a pipeline.
+    # The lint script uses `--max-warnings 0`: react-hooks/exhaustive-deps is a warning by default.
     - pnpm run lint
     - pnpm run typecheck
     - pnpm run test
 
-# F7: the Backstage plugin is deliberately EXCLUDED from the frontend pnpm workspace (its
-# Material-UI v4 peer ranges and `file:` dependencies need an isolated install), so the
-# `frontend` job above never builds or typechecks it. Required launch UI code could therefore fail
-# while the pipeline stayed green. This job installs it from its own lockfile and runs the same
-# isolated gate developers run, including the F6 portability regression - which packs the real
-# tarball, unpacks it outside the repository, and fails if anything it ships imports something it
-# does not carry. Separate job, not extra steps in `frontend`, so its isolated install cannot
-# disturb the workspace lockfile and a failure names the plugin directly.
+# The Backstage plugins are outside the frontend workspace (Material-UI v4 peer ranges and `file:`
+# dependencies need an isolated install), so the `frontend` job does not build them. This job
+# installs them from their own lockfiles and runs their check, which also packs the tarball and
+# fails if it imports something it does not ship.
 backstage-plugin:
   stage: validate
   image: node:24
@@ -135,11 +111,9 @@ backstage-plugin:
     - pnpm run backstage:install
     - pnpm run backstage:check
 
-# Production deployment stays inert until the destination GitLab project has protected variables,
-# a short-lived AWS identity, and deployment/production.json has reviewed non-placeholder facts.
-# The intended project URL remains the non-routable placeholder above; this is configuration, not
-# evidence of an executing pipeline. Node 24 is also the Lambda build runtime. AWS CLI v2 is installed
-# only in these manually-triggered jobs, after the normal validation pipeline is already green.
+# Production deploy: inert until the destination project has protected variables, a short-lived AWS
+# identity, and deployment/production.json holds reviewed real values. AWS CLI v2 is installed only
+# in these manual jobs.
 deployment:review:
   stage: review
   image: node:24-bookworm
@@ -158,8 +132,8 @@ deployment:review:
       - deployment-review.json
     expire_in: 1 day
 
-# This manual protected-environment job consumes the review artifact, so it cannot deploy a
-# different checkout/configuration/account/stack pair than the reviewed diff.
+# This manual job consumes the review artifact, so it cannot deploy a different checkout,
+# configuration, account or stack pair than the reviewed diff.
 deployment:production:
   stage: deploy
   image: node:24-bookworm

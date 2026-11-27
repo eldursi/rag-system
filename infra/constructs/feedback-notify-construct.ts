@@ -1,4 +1,4 @@
-// FeedbackNotifyConstruct (ticket 71, design B): a new thumbs-down on FeedbackTable becomes at most
+// FeedbackNotifyConstruct (D-167): a new thumbs-down on FeedbackTable becomes at most
 // 1 email per batch to the ops topic `OpsAlerts`, with a hard daily cap. The /feedback route and the
 // query Lambda do not change: the table's stream feeds a separate Lambda.
 //
@@ -23,7 +23,7 @@ import { NOTIFY_CAP_KEY_PREFIX } from '../../src/adapters/dynamo/dynamo-notify-c
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'notify', 'feedback-notify-entry.ts');
 
-// The event source mapping settings (ticket 71). The window is the documented maximum, 300 s.
+// The event source mapping settings. The window is the documented maximum, 300 s.
 export const FEEDBACK_NOTIFY_MAPPING = {
   batchSize: 25,
   maxBatchingWindow: Duration.seconds(300),
