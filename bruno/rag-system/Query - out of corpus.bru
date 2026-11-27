@@ -16,13 +16,8 @@ headers {
 
 body:json {
   {
-    "text": "What is the capital of France?",
-    "idempotencyKey": "{{idempotencyKey}}"
+    "text": "What is the capital of France?"
   }
-}
-
-script:pre-request {
-  bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 }
 
 assert {

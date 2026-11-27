@@ -16,13 +16,11 @@ headers {
 
 body:json {
   {
-    "text": "What does error code AUTH-4031 mean?",
-    "idempotencyKey": "{{idempotencyKey}}"
+    "text": "What does error code AUTH-4031 mean?"
   }
 }
 
 script:pre-request {
-  bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   // A follow-up in the conversation of "Query - grounded question" (D-120). Sent only when that
   // request captured a sessionId.
   const sessionId = bru.getVar("sessionId");

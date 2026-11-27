@@ -46,12 +46,11 @@ describe('the Lambda dispatches on a path the API actually serves', () => {
 // A trusted browser page sends the conversation header (D-120). Without it in the /query preflight,
 // the browser blocks every follow-up before it leaves.
 describe('the /query CORS preflight allows the headers the client sends', () => {
-  it('allows x-idempotency-key and the conversation header x-rag-session-id', () => {
+  it('allows the conversation header x-rag-session-id', () => {
     const template = synthRetrieval(PRODUCTION_CONTEXT);
     const options = Object.values(template.findResources('AWS::ApiGateway::Method', { Properties: { HttpMethod: 'OPTIONS' } }));
     const allowed = JSON.stringify(options.map((m) => (m as { Properties: { Integration: unknown } }).Properties.Integration));
     expect(options.length, 'no OPTIONS method: the preflight route is missing').toBeGreaterThan(0);
-    expect(allowed).toContain('x-idempotency-key');
     expect(allowed).toContain(SESSION_HEADER);
   });
 });

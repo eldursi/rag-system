@@ -114,7 +114,7 @@ Rules: see the root AGENTS.md.
 - The input-output guardrail has no denied topics (D-155). `converse-generation.ts` reads the blocked-input message by
   exact text as a fallback signal (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`); do not change it without the adapter constant.
 - The query API has a CORS preflight route only when context `allowedOrigins` is set; it then allows
-  `x-idempotency-key` and `x-rag-session-id`.
+  `x-rag-session-id`.
 - The stage throttle is 3 requests a second, burst 10 (`STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`), best effort.
   Raise rate and burst together with `QUERY_RESERVED_CONCURRENCY`. A `THROTTLED` gateway response returns a contract body (429, kind `request/rate-limited`);
   that kind is in `GATEWAY_ERROR_KINDS`, which the contract fitness test reads.

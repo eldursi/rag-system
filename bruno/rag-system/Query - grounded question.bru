@@ -16,13 +16,8 @@ headers {
 
 body:json {
   {
-    "text": "What is the incident response process and who owns it?",
-    "idempotencyKey": "{{idempotencyKey}}"
+    "text": "What is the incident response process and who owns it?"
   }
-}
-
-script:pre-request {
-  bru.setVar("idempotencyKey", `bruno-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 }
 
 vars:post-response {

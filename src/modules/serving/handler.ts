@@ -15,7 +15,6 @@ import { openSession, sealSession, sessionHash, type SessionBinding } from './se
 export interface QueryRequest {
   readonly text: string;
   readonly sourceIp?: string; // for the audit record (ADR-0019)
-  readonly idempotencyKey: string; // caller correlation carried into the required audit record
   // Correlation id echoed back in the response and written into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
   // handler mints one if absent so every response still carries a traceId.
@@ -172,7 +171,6 @@ export interface RejectedQuery {
   readonly status: number;
   readonly note: string; // why the edge refused it; the edge kind is not an AppError kind
   readonly queryText: string;
-  readonly idempotencyKey: string;
   readonly sourceIp?: string;
 }
 
@@ -226,8 +224,8 @@ function toResponse(served: RoutedQuery): QueryResponse {
 function toAuditRecord(served: ServedQuery): QueryAuditEvent {
   const timestamp = new Date().toISOString();
   if (served.kind === 'rejected') {
-    const { status, note, queryText, idempotencyKey, sourceIp } = served;
-    return { timestamp, sourceIp, queryText, outcome: 'rejected', status, note, idempotencyKey };
+    const { status, note, queryText, sourceIp } = served;
+    return { timestamp, sourceIp, queryText, outcome: 'rejected', status, note };
   }
   const { request, traceId, latencyMs, outcome, conversation } = served;
   const { result } = outcome;
@@ -243,7 +241,6 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     // The internal string the response does not carry. Kept here so an operator keeps the AWS
     // failure message / pause reason that `messageForError` deliberately withholds.
     errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
-    idempotencyKey: request.idempotencyKey,
     traceId, // correlate the user-facing response with the audit record
     trace: answer?.trace, // a refusal's reason, or a fail-open judge outage on an answer
     // What the answer rested on. URIs only - a snippet would copy document text into the audit

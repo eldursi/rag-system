@@ -18,8 +18,6 @@ const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
 const SESSION_HEADER = 'x-rag-session-id';
 /** A SHA-256 of the signed-in Backstage user entity ref: correlation only, never trust. */
 const USER_HEADER = 'x-rag-user';
-/** The caller's correlation key, copied from the browser request on `/query` only. */
-const IDEMPOTENCY_HEADER = 'x-idempotency-key';
 
 /** The config reads the router needs; `RootConfigService` satisfies it. */
 export type RagRouterConfig = Pick<RootConfigService, 'getString' | 'getOptionalString' | 'getOptionalNumber'>;
@@ -181,8 +179,6 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     user = createHash('sha256').update(userEntityRef).digest('hex');
     const headers: Record<string, string> = { 'content-type': 'application/json', [USER_HEADER]: user };
     if (route === '/query') {
-      const idempotencyKey = req.header(IDEMPOTENCY_HEADER);
-      if (idempotencyKey !== undefined) headers[IDEMPOTENCY_HEADER] = idempotencyKey;
       const sessionId = req.header(SESSION_HEADER);
       if (sessionId) headers[SESSION_HEADER] = sessionId;
     }

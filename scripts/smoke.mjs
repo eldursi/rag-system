@@ -43,16 +43,16 @@ function check(name, ok, detail = '') {
   if (!ok) failures += 1;
 }
 
-async function post(text, idempotencyKey) {
-  // A request WITH a key reaches the router and is charged; the key is optional (D-207), so the
-  // rejection check sends empty text and no key: the Lambda rejects it before the cost guard.
-  if (idempotencyKey !== undefined) guardedAttempts += 1;
+async function post(text, charged = true) {
+  // A request with real text reaches the router and is charged; the empty-text check passes
+  // charged=false: the Lambda rejects it before the cost guard.
+  if (charged) guardedAttempts += 1;
   let res;
   try {
     res = await fetch(queryUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(idempotencyKey === undefined ? { text } : { text, idempotencyKey }),
+      body: JSON.stringify({ text }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
@@ -74,7 +74,6 @@ function diagnose({ status, body }) {
   return [403, 429, 503].includes(status) ? `${text} - not a deploy failure` : text;
 }
 
-const runId = `smoke-${Date.now()}`;
 
 // Self-describing output: which questions this run actually used. Without it a FAIL on the grounded
 // check gives no hint that the question, not the deployment, may be the thing that is wrong.
@@ -82,7 +81,7 @@ console.log(`Grounded question:      ${GROUNDED_Q}`);
 console.log(`Out-of-corpus question: ${OUT_OF_CORPUS_Q}\n`);
 
 // 1. Grounded question -> cited answer, not refused, with the response v2 envelope.
-const grounded = await post(GROUNDED_Q, `${runId}-grounded`);
+const grounded = await post(GROUNDED_Q);
 check('grounded /query returns 200', grounded.status === 200,
   `status=${grounded.status}${grounded.transportError ? ` - ${grounded.transportError}` : ''}${diagnose(grounded) ? ` - ${diagnose(grounded)}` : ''}`);
 // A refusal here is the system WORKING: it reached the model, applied the grounding gate and
@@ -101,12 +100,12 @@ check('response v2 envelope present (lane/latencyMs/traceId)',
   `lane=${grounded.body.lane} latencyMs=${grounded.body.latencyMs}`);
 
 // 2. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
-const refused = await post(OUT_OF_CORPUS_Q, `${runId}-refusal`);
+const refused = await post(OUT_OF_CORPUS_Q);
 check('out-of-corpus /query is honestly refused', refused.body.refused === true,
   `refused=${refused.body.refused} status=${refused.status}${diagnose(refused) ? ` - ${diagnose(refused)}` : ''}`);
 
 // 3. Empty text -> 400. The query Lambda rejects it at the edge, before the cost guard (ADR-0007).
-const noKey = await post(' ', undefined);
+const noKey = await post(' ', false);
 check('empty text -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey) ? ` - ${diagnose(noKey)}` : ''}`);
 
 // 4. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).

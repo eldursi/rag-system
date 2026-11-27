@@ -4,7 +4,7 @@ headers {
 
 docs {
   rag-system query API. Base URL is {{baseUrl}} and ends with a slash.
-  1. POST {{baseUrl}}query takes { "text": string, "idempotencyKey"?: string }.
+  1. POST {{baseUrl}}query takes { "text": string }.
   2. POST {{baseUrl}}feedback takes { "traceId": string, "verdict": "up" | "down" } and, optionally, "comment" (at most 2000
      characters) and "category": one of not-factually-correct, outdated, missing-source, other. A category with verdict
      "up", or any other value, is a 400.
@@ -12,16 +12,15 @@ docs {
      request must send x-rag-proxy-secret. The collection sends it from the environment variable proxySecret
      (empty by default, so mode none ignores it). Never commit the real value; set it in the Bruno
      environment as a secret variable.
-  4. idempotencyKey goes in the JSON body (or the x-idempotency-key header). It is correlation only and optional: the API request id is used when it is missing (D-207).
-  5. Each answered query spends 1 question of the org-wide daily cap (see DEPLOYER.md for its value).
-  6. Status codes: 200 answer or refusal, 400 request/malformed, 403 disallowed browser origin or
+  4. Each answered query spends 1 question of the org-wide daily cap (see DEPLOYER.md for its value).
+  5. Status codes: 200 answer or refusal, 400 request/malformed, 403 disallowed browser origin or
      (mode secret-header) a missing or wrong secret (request/forbidden),
      415 wrong content type, 429 cost/over-cap or cost/kill-switch, 503 freshness/paused,
      504 retrieval/timeout, 502 other backend failure.
-  7. A refusal is a 200 with refused true. Every answer carries traceId and index.
+  6. A refusal is a 200 with refused true. Every answer carries traceId and index.
      related can be [] (D-98); lookupFault and trace never appear in the body (they are audit-only).
-  8. Contract: contracts/query-response.contract.json.
-  9. Run "Query - grounded question" first: it captures traceId for the feedback request.
+  7. Contract: contracts/query-response.contract.json.
+  8. Run "Query - grounded question" first: it captures traceId for the feedback request.
   10. Follow-up questions (D-120): an answer can carry sessionId. Send it back in the x-rag-session-id header
       to continue the conversation. In mode secret-header it is a token sealed for the x-rag-user that asked
       (D-122). "Query - identifier" sends the sessionId captured by "Query - grounded question".

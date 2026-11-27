@@ -99,7 +99,7 @@ flowchart TD
 | Edge ([Q3.0](#q3-edge-srcadaptersservinglambda-handlerts)) | Mode `secret-header`: missing or wrong `x-rag-proxy-secret` | 403 | `request/forbidden` | Access refused | `forbidden` |
 | Edge ([Q3.1](#q3-edge-srcadaptersservinglambda-handlerts)) | Untrusted browser `Origin` | 403 | `request/disallowed-origin` | Couldn't answer that | `browser origin is not allowed` |
 | Edge ([Q3.2](#q3-edge-srcadaptersservinglambda-handlerts)) | Content type is not JSON | 415 | `request/unsupported-media-type` | Couldn't answer that | `content-type must be application/json` |
-| Edge ([Q3.3 to Q3.5](#q3-edge-srcadaptersservinglambda-handlerts)) | Bad JSON, empty or over-long text, missing or over-long key | 400 | `request/malformed` | Couldn't answer that | The edge's sentence, for example "text exceeds 4000 characters" |
+| Edge ([Q3.3 to Q3.4](#q3-edge-srcadaptersservinglambda-handlerts)) | Bad JSON, empty or over-long text | 400 | `request/malformed` | Couldn't answer that | The edge's sentence, for example "text exceeds 4000 characters" |
 | Freshness gate ([Q4.1](#q4-freshness-gate-srcadaptersdynamodynamo-freshness-gatets)) | Operator pause | 503 | `freshness/paused` | Answering is paused | Answering is paused while the document index is being updated. Please try again later. |
 | Freshness gate ([Q4.3](#q4-freshness-gate-srcadaptersdynamodynamo-freshness-gatets)) | The pause state cannot be read | 503 | `freshness/backend-unavailable` | Answering is paused ([known issue 2](#known-issues-in-the-error-copy)) | Our-side text (below) |
 | Cost guard ([Q5.2](#q5-cost-guard-srcadaptersdynamodynamo-cost-guardts)) | Kill switch engaged | 429 | `cost/kill-switch` | Service paused | This service has been paused by an operator and is not answering questions right now. |
@@ -402,7 +402,6 @@ Notes:
 | Q3.2 | A content type other than `application/json` gets 415 `request/unsupported-media-type` (`lambda-handler.ts` `isJsonContentType`). | Caller error. | Tests. | R9. | none | - | - |
 | Q3.3 | A malformed body gets 400 `request/malformed` ("invalid JSON body" or "body must be a JSON object"); an empty or blank `text` gets 400 "missing required field: text" (same kind). Audited best effort as `rejected` (`lambda-handler.ts` `parseJsonObjectBody`). | Caller error. | Tests; audit record `outcome: rejected`. | R9 (malformed body). | none | - | - |
 | Q3.4 | A question over 4,000 characters gets 400 "text exceeds 4000 characters"; the audit keeps the first 4,000 (`lambda-handler.ts` `MAX_QUERY_CHARS`). The limit counts UTF-16 units (JavaScript `length`). | Caller error. | Tests. | R9 (a 5 kB question). | none | - | - |
-| Q3.5 | A missing or over-long (> 256) idempotency key gets 400 (`lambda-handler.ts` `MAX_IDEMPOTENCY_KEY_CHARS`). | Caller error. | Tests. | R9. | none | - | - |
 | Q3.6 | The best-effort audit write for a rejected request fails. The 400 stays a 400; the edge logs `audit-delivery-failed` (`lambda-handler.ts` `reportingDeliveryFailure`, `AUDIT_DELIVERY_FAILED`). | None for the caller. | `ObservabilityAuditDeliveryFailedAlarm` (`infra/constructs/observability-construct.ts` `logEventAlarm` `AuditDeliveryFailed`). | No safe trigger. | none | - | - |
 | Q3.7 | Configuration is wrong at cold start: a required variable is missing, for example `MODEL_ARN`. (more in the notes) | Every request gets an API Gateway 502 with no `kind` and no audit record. LIVE (2026-11-26 and 2026-11-27): a deploy with no source gave 6 of 7 smoke checks 502, before D-206 allowed no source. The chat client reads it as "Ask the docs is busy" ([known issue 1](#known-issues-in-the-error-copy)). | `QueryApiQueryFnErrorsAlarm` and `QueryApiApi5xxAlarm` at 5 per 5 min; `pnpm run smoke`. | Remove `MODEL_ARN` from the dev query Lambda, then `pnpm run smoke`. | none | - | |
 
@@ -447,7 +446,7 @@ flowchart TD
 | Q5.1 | The daily counter reaches the cap. The counter `UpdateItem` condition fails (`dynamo-cost-guard.ts` `countOne`). The default cap is 40 (`DEFAULT_DAILY_CAP`, `infra/config.ts`) and `deployment/production.json` sets 125 (`dailyCap`). (more in the notes) | Every user gets 429 `cost/over-cap`, title "Daily limit reached", text "The daily query allowance ... resets tomorrow", until 00:00 UTC. LIVE (2026-11-18, dev then at the default 10): 429 at 10. | `ObservabilityCapReachedAlarm`: 1 audit record with `errorKind = cost/over-cap` in 5 min pages OpsAlerts (`observability-construct.ts`). | R2 (DynamoDB conditional failure on a seeded counter), or R1. | design | - | the cap value is an owner decision (ADR-0007, ticket 34). Ticket 55. |
 | Q5.2 | The kill-switch item is engaged. The strongly consistent `GetItem` finds `engaged` present and not exactly `false`; an absent item or field, or exactly `false`, means off (`dynamo-cost-guard.ts` `readKillSwitch`). The counter is not touched. | Every user gets 429 `cost/kill-switch`, title "Service paused", text "paused by an operator". | `CostControlKillSwitchEngagedAlarm` when the breaker engaged it (C2); none for a manual engage. | R3. | none | - | - |
 | Q5.3 | The cost table call fails for any other reason. The kill-switch read fails after 3 SDK attempts (`aws-client-config.ts` `MAX_ATTEMPTS_FOR_DYNAMO_READS`). (more in the notes) | 502 `cost/backend-unavailable`. | `QueryApiApi5xxAlarm` at 5 per 5 min. | No safe trigger. | none | - | (deliberate, ADR-0007) |
-| Q5.4 | A replayed idempotency key is not deduplicated. Each request takes a new allowance and writes its own audit record (`lambda-handler.ts` `makeApiGatewayHandler`, `dynamo-cost-guard.ts` `authorizeAnswer`). | A user retry after a 502 or 504 costs 1 more of the deployed `dailyCap` (production 125; dev 40, the default, Q5.1). | Tests: `dynamo-cost-guard.test.ts`. | R9 (idempotency replay). | none | - | (deliberate, ADR-0007) |
+| Q5.4 | A repeated identical request is not deduplicated. Each request takes a new allowance and writes its own audit record (`lambda-handler.ts` `makeApiGatewayHandler`, `dynamo-cost-guard.ts` `authorizeAnswer`). | A user retry after a 502 or 504 costs 1 more of the deployed `dailyCap` (production 125; dev 40, the default, Q5.1). | Tests: `dynamo-cost-guard.test.ts`. | R9 (repeated request). | none | - | (deliberate, ADR-0007) |
 | Q5.5 | The allowance is spent before the work that can still fail: exact lookup, generation, grounding, timeout and the audit write all run after the increment (`router.ts` `Router.steps`, `src/modules/serving/handler.ts` `handleQuery`). | 3 failed retries use 3 of the day's allowance: 30 % at the default cap of 10, about 2 % at the production cap of 125 (inferred). | none | R10, then count the counter item. | design | **Medium** | ADR-0007 (refund or count only answered requests). |
 
 Notes:
@@ -635,9 +634,9 @@ BREAKER_FN="$(res RagRetrievalStack AWS::Lambda::Function CostControlCircuitBrea
 BUDGET_TOPIC="$(res RagRetrievalStack AWS::SNS::Topic CostControlBudgetAlarmTopic)"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
 TODAY="$(date -u +%F)"
-# One question: $1 is the JSON body, the rest goes to curl. KEY=<value> pins the idempotency key.
+# One question: $1 is the JSON body, the rest goes to curl.
 q() { local body="$1"; shift; curl -sS -w ' HTTP %{http_code}\n' -X POST "${API}query" \
-  -H 'content-type: application/json' -H "x-idempotency-key: ${KEY:-$(uuidgen)}" -d "$body" "$@"; }
+  -H 'content-type: application/json' -d "$body" "$@"; }
 audit() { aws logs tail /rag/audit-retrieval --since 10m --format short; }
 ```
 
@@ -645,7 +644,7 @@ audit() { aws logs tail /rag/audit-retrieval --since 10m --format short; }
 
 ```bash
 seq 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST "${API}query" \
-  -H 'content-type: application/json' -H 'x-idempotency-key: burst-{}' \
+  -H 'content-type: application/json' \
   -d '{"text":"How do I request annual leave?"}' | sort | uniq -c
 ```
 
@@ -738,8 +737,8 @@ curl -sS -X POST "${API}query" -H 'content-type: text/plain' -d 'hi'   # 415
 q '{bad'                                                           # 400 invalid JSON body
 q "{\"text\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}"           # 400 text exceeds 4000 characters
 curl -sS -X POST "${API}query" -H 'content-type: application/json' -d '{"text":" "}'    # 400 missing required field: text
-KEY=replay-1 q '{"text":"How do I request annual leave?"}'         # idempotency replay: run twice
-KEY=replay-1 q '{"text":"How do I request annual leave?"}'         # 2 audit records, 2 allowances
+q '{"text":"How do I request annual leave?"}'         # repeated request: run twice
+q '{"text":"How do I request annual leave?"}'         # 2 audit records, 2 allowances
 audit
 ```
 

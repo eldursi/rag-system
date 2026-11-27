@@ -14,7 +14,7 @@ import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
-import { IDEMPOTENCY_HEADER, SESSION_HEADER } from '../../src/adapters/serving/lambda-handler.js';
+import { SESSION_HEADER } from '../../src/adapters/serving/lambda-handler.js';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
@@ -458,7 +458,7 @@ export class QueryApiConstruct extends Construct {
       allowOrigins: [...props.allowedOrigins],
       allowMethods: ['POST', 'OPTIONS'],
       // x-rag-session-id: the conversation header.
-      allowHeaders: [...Cors.DEFAULT_HEADERS, IDEMPOTENCY_HEADER, SESSION_HEADER],
+      allowHeaders: [...Cors.DEFAULT_HEADERS, SESSION_HEADER],
     } : undefined;
     const queryResource = cors
       ? api.root.addResource('query', { defaultCorsPreflightOptions: cors })
@@ -472,7 +472,6 @@ export class QueryApiConstruct extends Construct {
         required: ['text'],
         properties: {
           text: { type: JsonSchemaType.STRING, description: 'The question, in plain language.' },
-          idempotencyKey: { type: JsonSchemaType.STRING, description: 'Optional. Any unique id for this call, for example a UUID. The API request id is used when it is missing.' },
         },
       },
     });

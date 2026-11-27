@@ -40,7 +40,7 @@ function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
 
 // One request through the serving seam.
 function ask(router: Router, text: string): Promise<QueryResponse> {
-  return handleQuery(router, new FakeAuditLog(), { text, idempotencyKey: 'pipeline-test' });
+  return handleQuery(router, new FakeAuditLog(), { text });
 }
 
 function kindOf(res: QueryResponse): string | undefined {
@@ -152,7 +152,6 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
       const audit = new FakeAuditLog();
       const res = await handleQuery(new Router(deps({ exactLookup, generation })), audit, {
         text: 'Explain /checkout',
-        idempotencyKey: 'pipeline-test',
       });
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ refused: false, related: [] });
@@ -166,7 +165,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
 
   it('records no lookup fault on a healthy lookup', async () => {
     const audit = new FakeAuditLog();
-    await handleQuery(new Router(deps()), audit, { text: 'Explain /checkout', idempotencyKey: 'pipeline-test' });
+    await handleQuery(new Router(deps()), audit, { text: 'Explain /checkout' });
     expect(audit.events[0]?.lookupFault).toBeUndefined();
   });
 
@@ -273,7 +272,7 @@ describe('Query pipeline - conversations', () => {
   }
 
   function askIn(router: Router, audit: FakeAuditLog, text: string, sessionId?: string): Promise<QueryResponse> {
-    return handleQuery(router, audit, { text, idempotencyKey: 'conversation-test', ...(sessionId ? { sessionId } : {}) });
+    return handleQuery(router, audit, { text, ...(sessionId ? { sessionId } : {}) });
   }
 
   it('hands the caller session to generation and returns the session the turn ended in', async () => {
@@ -365,7 +364,7 @@ describe('Query pipeline - a session bound to its owner', () => {
   }
 
   async function turn(router: Router, audit: FakeAuditLog, binding: SessionBinding, sessionId?: string) {
-    const res = await handleQuery(router, audit, { text: 'q', idempotencyKey: 'bound', ...(sessionId ? { sessionId } : {}) }, binding);
+    const res = await handleQuery(router, audit, { text: 'q', ...(sessionId ? { sessionId } : {}) }, binding);
     return 'sessionId' in res.body ? res.body.sessionId : undefined;
   }
 
@@ -389,7 +388,7 @@ describe('Query pipeline - a session bound to its owner', () => {
     const audit = new FakeAuditLog();
     const alicesToken = await turn(router, audit, alice);
 
-    const res = await handleQuery(router, audit, { text: 'q', idempotencyKey: 'bound', ...(alicesToken ? { sessionId: alicesToken } : {}) }, bob);
+    const res = await handleQuery(router, audit, { text: 'q', ...(alicesToken ? { sessionId: alicesToken } : {}) }, bob);
     expect(res.status).toBe(200);
     expect(asked[1]).toBeUndefined();
     expect(audit.events[1]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });

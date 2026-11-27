@@ -212,20 +212,12 @@ describe('POST /query', () => {
     expect(call.path).toBe('/prod/query');
     expect(JSON.parse(call.body)).toEqual({ text: QUESTION });
     expect(call.headers['content-type']).toBe('application/json');
-    expect(call.headers['x-idempotency-key']).toBe('key-1');
+    expect(call.headers['x-idempotency-key']).toBeUndefined(); // an old caller's header is not forwarded
     expect(call.headers['x-rag-user']).toBe(USER_HASH);
     expect(call.headers['x-rag-user']).toMatch(/^[0-9a-f]{64}$/);
     expect(call.headers.origin).toBeUndefined();
     expect(call.headers.cookie).toBeUndefined();
     expect(call.headers.authorization).toBeUndefined();
-  });
-
-  it('sends no idempotency key when the caller sent none (absent stays absent)', async () => {
-    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
-
-    await post(host, '/query', { text: QUESTION }, { 'x-test-principal': `user:${USER_REF}` });
-
-    expect(api.seen[0]!.headers['x-idempotency-key']).toBeUndefined();
   });
 
   // A follow-up carries the conversation's session id. The plugin forwards it on
@@ -257,7 +249,7 @@ describe('POST /query', () => {
 });
 
 describe('POST /feedback', () => {
-  it('forwards to {apiBaseUrl}/feedback with the hashed user and no idempotency key', async () => {
+  it('forwards to {apiBaseUrl}/feedback with the hashed user', async () => {
     const accepted = JSON.stringify({ ok: true });
     const { api, host } = await withApi(() => ({ status: 202, body: accepted }));
     const feedback = { traceId: 'trace-123', verdict: 'up', comment: 'helpful' };
@@ -288,7 +280,7 @@ describe('credentials', () => {
     it(`${route}: no credential gets 401 and the RAG API is not called`, async () => {
       const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
 
-      const res = await post(host, route, { text: QUESTION }, { 'x-idempotency-key': 'key-1' });
+      const res = await post(host, route, { text: QUESTION }, {});
 
       expect(res.status).toBe(401);
       expect(api.seen).toHaveLength(0);
@@ -302,7 +294,6 @@ describe('credentials', () => {
 
       const res = await post(host, route, { text: QUESTION }, {
         'x-test-principal': 'service:plugin:catalog',
-        'x-idempotency-key': 'key-1',
       });
 
       expect(res.status).toBe(403);
@@ -331,7 +322,6 @@ describe('API errors pass through unchanged', () => {
 
       const res = await post(host, '/query', { text: QUESTION }, {
         'x-test-principal': `user:${USER_REF}`,
-        'x-idempotency-key': 'key-1',
       });
 
       expect(res.status).toBe(c.status);
@@ -345,19 +335,17 @@ describe('API errors pass through unchanged', () => {
 const GATEWAY_500 = '{"message": "Internal server error"}';
 
 describe('a throttled Lambda behind API Gateway', () => {
-  it('retries a gateway 500 once with the same idempotency key and returns the answer', async () => {
+  it('retries a gateway 500 once and returns the answer', async () => {
     let calls = 0;
     const { api, host } = await withApi(() => (++calls === 1 ? { status: 500, body: GATEWAY_500 } : { status: 200, body: ANSWER }));
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(ANSWER);
     expect(api.seen).toHaveLength(2);
-    expect(api.seen.map((s) => s.headers['x-idempotency-key'])).toEqual(['key-1', 'key-1']);
   });
 
   it('a second gateway 500: 503 with Retry-After 5 and a contract kind', async () => {
@@ -365,7 +353,6 @@ describe('a throttled Lambda behind API Gateway', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(503);
@@ -383,7 +370,6 @@ describe('a throttled Lambda behind API Gateway', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(500);
@@ -397,7 +383,6 @@ describe('a throttled Lambda behind API Gateway', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(500);
@@ -410,7 +395,6 @@ describe('a throttled Lambda behind API Gateway', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(502);
@@ -431,7 +415,6 @@ describe('failures of the plugin itself use contract kinds', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(502);
@@ -443,7 +426,6 @@ describe('failures of the plugin itself use contract kinds', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(502);
@@ -455,7 +437,6 @@ describe('failures of the plugin itself use contract kinds', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(504);
@@ -478,7 +459,6 @@ describe('rag.apiProtection.mode', () => {
 
     const res = await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(res.status).toBe(200);
@@ -493,7 +473,7 @@ describe('rag.proxySecret', () => {
 
   it('sends x-rag-proxy-secret on /query and /feedback when set, and never logs it', async () => {
     const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }), { 'rag.proxySecret': SECRET });
-    const headers = { 'x-test-principal': `user:${USER_REF}`, 'x-idempotency-key': 'key-1' };
+    const headers = { 'x-test-principal': `user:${USER_REF}` };
 
     await post(host, '/query', { text: QUESTION }, headers);
     await post(host, '/feedback', { traceId: 'trace-123', verdict: 'up' }, headers);
@@ -507,7 +487,6 @@ describe('rag.proxySecret', () => {
 
     await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
       'x-rag-proxy-secret': 'from-the-browser',
     });
 
@@ -521,7 +500,6 @@ describe('logging', () => {
 
     await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(host.logs).toContainEqual(
@@ -540,7 +518,6 @@ describe('logging', () => {
 
     await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-idempotency-key': 'key-1',
     });
 
     expect(host.logs).toContainEqual(

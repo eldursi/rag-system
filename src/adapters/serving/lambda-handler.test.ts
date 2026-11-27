@@ -21,7 +21,7 @@ function event(body: string | null, headers: Record<string, string> = {}): ApiGa
 
 describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   it('answers a well-formed query as 200', async () => {
-    const res = await handlerWith()(event(JSON.stringify({ text: 'how do services depend on each other?' }), { 'x-idempotency-key': 'k1' }));
+    const res = await handlerWith()(event(JSON.stringify({ text: 'how do services depend on each other?' })));
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).refused).toBe(false);
   });
@@ -31,7 +31,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   it('echoes the API Gateway request id as the response traceId', async () => {
     const res = await handlerWith()({
       body: JSON.stringify({ text: 'how do services depend on each other?' }),
-      headers: { 'content-type': 'application/json', 'x-idempotency-key': 'k1' },
+      headers: { 'content-type': 'application/json' },
       requestContext: { identity: { sourceIp: '10.0.0.1' }, requestId: 'apigw-req-42' },
     });
     expect(res.statusCode).toBe(200);
@@ -39,18 +39,18 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   });
 
   it('rejects a malformed JSON body with 400', async () => {
-    const res = await handlerWith()(event('{not json', { 'x-idempotency-key': 'k1' }));
+    const res = await handlerWith()(event('{not json'));
     expect(res.statusCode).toBe(400);
   });
 
   it('rejects a missing text field with 400', async () => {
-    const res = await handlerWith()(event(JSON.stringify({ text: '   ' }), { 'x-idempotency-key': 'k1' }));
+    const res = await handlerWith()(event(JSON.stringify({ text: '   ' })));
     expect(res.statusCode).toBe(400);
   });
 
-  // Owner decision 2026-11-27 (D-207): the key is correlation only, so a caller that sends none (an MCP
-  // client) gets the API Gateway request id as its key.
-  it('uses the API Gateway request id as the key when the caller sends none', async () => {
+  // D-208: the API has no idempotency key. A request with only `text` is served, and its audit
+  // record has no such field; a caller that still sends the old header or field is served too.
+  it('serves a request with only text and writes an audit record without an idempotency key', async () => {
     const audit = new FakeAuditLog();
     const handler = makeApiGatewayHandler(createFakeRouter({ grounded: true }), audit, { trustedOrigins: [] });
     const res = await handler({
@@ -60,23 +60,21 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(audit.events).toHaveLength(1);
-    expect(audit.events[0].idempotencyKey).toBe('apigw-req-7');
+    expect(audit.events[0]).not.toHaveProperty('idempotencyKey');
+    expect(audit.events[0].traceId).toBe('apigw-req-7');
   });
 
-  it('rejects a request with neither a key nor a request id with 400', async () => {
-    const res = await handlerWith()(event(JSON.stringify({ text: 'a real question' })));
-    expect(res.statusCode).toBe(400);
-  });
-
-  it('reads the idempotency key case-insensitively from headers', async () => {
-    const res = await handlerWith()(event(JSON.stringify({ text: 'how do services depend on each other?' }), { 'X-Idempotency-Key': 'K-UP' }));
+  it('ignores an old x-idempotency-key header and idempotencyKey field', async () => {
+    const audit = new FakeAuditLog();
+    const handler = makeApiGatewayHandler(createFakeRouter({ grounded: true }), audit, { trustedOrigins: [] });
+    const res = await handler(event(JSON.stringify({ text: 'how do services depend on each other?', idempotencyKey: 'old' }), { 'x-idempotency-key': 'k1' }));
     expect(res.statusCode).toBe(200);
+    expect(audit.events[0]).not.toHaveProperty('idempotencyKey');
   });
 
   it('allows a configured browser origin and mirrors it on the response', async () => {
     const res = await handlerWith(true, ['https://backstage.example.test'])(
       event(JSON.stringify({ text: 'how do services depend on each other?' }), {
-        'x-idempotency-key': 'k1',
         origin: 'https://backstage.example.test',
       }),
     );
@@ -92,7 +90,6 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     });
     const res = await handler(
       event(JSON.stringify({ text: 'how do services depend on each other?' }), {
-        'x-idempotency-key': 'k1',
         origin: 'https://untrusted.example.test',
       }),
     );
@@ -104,7 +101,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
 
   it('permits an originless Backstage server-side proxy request', async () => {
     const res = await handlerWith(true, ['https://backstage.example.test'])(
-      event(JSON.stringify({ text: 'how do services depend on each other?' }), { 'x-idempotency-key': 'k1' }),
+      event(JSON.stringify({ text: 'how do services depend on each other?' })),
     );
     expect(res.statusCode).toBe(200);
   });
@@ -112,7 +109,6 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   it('rejects a browser origin equal to the API host when it is not in the allowlist', async () => {
     const res = await handlerWith()(
       event(JSON.stringify({ text: 'how do services depend on each other?' }), {
-        'x-idempotency-key': 'k1',
         origin: 'https://api.example.test',
         host: 'api.example.test',
       }),
@@ -123,7 +119,6 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
 
   it('rejects a non-JSON content type before query work', async () => {
     const res = await handlerWith()(event(JSON.stringify({ text: 'a real question' }), {
-      'x-idempotency-key': 'k1',
       'content-type': 'text/plain',
     }));
     expect(res.statusCode).toBe(415);
@@ -132,20 +127,20 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
 
   // A JSON body of literal "null" is valid JSON but not an object - must 400, not 500.
   it('returns 400 (not 500) for a JSON null body', async () => {
-    const res = await handlerWith()(event('null', { 'x-idempotency-key': 'k1' }));
+    const res = await handlerWith()(event('null'));
     expect(res.statusCode).toBe(400);
   });
 
   // A base64-encoded body (API Gateway binary handling) is decoded before parsing.
   it('decodes a base64-encoded body', async () => {
     const body = Buffer.from(JSON.stringify({ text: 'how do services depend on each other?' })).toString('base64');
-    const res = await handlerWith()({ body, isBase64Encoded: true, headers: { 'content-type': 'application/json', 'x-idempotency-key': 'k1' }, requestContext: { identity: { sourceIp: '10.0.0.1' } } });
+    const res = await handlerWith()({ body, isBase64Encoded: true, headers: { 'content-type': 'application/json' }, requestContext: { identity: { sourceIp: '10.0.0.1' } } });
     expect(res.statusCode).toBe(200);
   });
 
   // Oversized text is rejected at the edge as 400, not passed through to a paid answer-lane call.
   it('rejects text over the max length with 400', async () => {
-    const res = await handlerWith()(event(JSON.stringify({ text: 'x'.repeat(5000) }), { 'x-idempotency-key': 'k1' }));
+    const res = await handlerWith()(event(JSON.stringify({ text: 'x'.repeat(5000) })));
     expect(res.statusCode).toBe(400);
   });
 
@@ -154,7 +149,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   it('audit-logs a malformed request as rejected', async () => {
     const audit = new FakeAuditLog();
     const handler = makeApiGatewayHandler(createFakeRouter({}), audit);
-    const res = await handler(event('{not json', { 'x-idempotency-key': 'k1' }));
+    const res = await handler(event('{not json'));
     expect(res.statusCode).toBe(400);
     expect(audit.events).toHaveLength(1);
     expect(audit.events[0].outcome).toBe('rejected');
@@ -165,7 +160,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   // (that would let malformed-request floods amplify into an outage).
   it('still returns 400 (not 500) if auditing a rejected request fails', async () => {
     const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
-    const res = await handler(event(JSON.stringify({ text: '   ' }), { 'x-idempotency-key': 'k1' }));
+    const res = await handler(event(JSON.stringify({ text: '   ' })));
     expect(res.statusCode).toBe(400);
   });
 
@@ -189,7 +184,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const handler = makeApiGatewayHandler(createFakeRouter({}), new FakeAuditLog(true));
-      const res = await handler(event(JSON.stringify({ text: 'how do services depend on each other?' }), { 'x-idempotency-key': 'k1' }));
+      const res = await handler(event(JSON.stringify({ text: 'how do services depend on each other?' })));
       expect(res.statusCode).toBeGreaterThanOrEqual(500);
       expect(logged.mock.calls.some((call) => String(call[0]).includes('audit-delivery-failed'))).toBe(true);
     } finally {
@@ -261,7 +256,7 @@ describe('secret-header API protection (ADR-0020)', () => {
     const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
     try {
       const audit = new FakeAuditLog();
-      const res = await guarded(audit)(event(question, { 'x-idempotency-key': 'k1', ...headers }));
+      const res = await guarded(audit)(event(question, headers));
       expect(res.statusCode).toBe(403);
       expect(JSON.parse(res.body).kind).toBe('request/forbidden');
       expect(spent).not.toHaveBeenCalled();
@@ -275,7 +270,7 @@ describe('secret-header API protection (ADR-0020)', () => {
   it('answers a query that carries the right header (any case)', async () => {
     const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
     try {
-      const res = await guarded()(event(question, { 'x-idempotency-key': 'k1', 'X-Rag-Proxy-Secret': SECRET }));
+      const res = await guarded()(event(question, { 'X-Rag-Proxy-Secret': SECRET }));
       expect(res.statusCode).toBe(200);
       expect(spent).toHaveBeenCalled();
     } finally {
@@ -302,7 +297,7 @@ describe('x-rag-session-id, the conversation header', () => {
     const router = createFakeRouter();
     const run = vi.spyOn(router, 'run');
     const res = await makeApiGatewayHandler(router, new FakeAuditLog())(
-      event(JSON.stringify({ text: 'and for production?' }), { 'x-idempotency-key': 'k1', ...headers }),
+      event(JSON.stringify({ text: 'and for production?' }), headers),
     );
     return { status: res.statusCode, sessionId: run.mock.calls[0]?.[0].sessionId };
   }
@@ -337,7 +332,7 @@ describe('the session is bound to x-rag-user in mode secret-header', () => {
   }
 
   function ask(handler: ReturnType<typeof makeApiGatewayHandler>, headers: Record<string, string>) {
-    return handler(event(JSON.stringify({ text: 'and for production?' }), { 'x-idempotency-key': 'k1', ...headers }));
+    return handler(event(JSON.stringify({ text: 'and for production?' }), headers));
   }
 
   it("continues the owner's session and starts a new one for another user's token (200, counted in the audit record)", async () => {

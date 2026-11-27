@@ -56,8 +56,6 @@ export type ProxySecret = () => Promise<string>;
 // The session id an earlier answer returned. The Backstage backend plugin forwards it on /query;
 // CORS allows it.
 export const SESSION_HEADER = 'x-rag-session-id';
-// The caller's correlation key for the audit record. The CORS preflight allows it.
-export const IDEMPOTENCY_HEADER = 'x-idempotency-key';
 
 // The caller header the Backstage backend plugin sets: a SHA-256 of the signed-in user. Read only
 // in secret-header mode, where only the plugin can reach this code, to bind a session to its
@@ -90,8 +88,6 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
 // Upper bound on a query (chars) on the unauthenticated endpoint: an unbounded body would flow
 // into a paid model call. Generous for real questions, well under the API Gateway 10 MB limit.
 const MAX_QUERY_CHARS = 4000;
-// Upper bound on the caller's correlation key, so a huge header cannot bloat the audit record.
-const MAX_IDEMPOTENCY_KEY_CHARS = 256;
 
 // The marker the audit-delivery failure metric filter counts in the query Lambda's log group
 // (infra/constructs/observability-construct.ts); the observability fitness test pins both.
@@ -163,38 +159,21 @@ export function makeApiGatewayHandler(
     const reject = async (
       { status, error, note, kind }: EdgeRejection,
       queryText = '',
-      idempotencyKey = '',
     ): Promise<ApiGatewayProxyResult> => {
-      await auditRejected(reportedAuditLog, { status, note, queryText, idempotencyKey, sourceIp });
+      await auditRejected(reportedAuditLog, { status, note, queryText, sourceIp });
       return json(status, { error, kind }, origin, browserPolicy);
     };
     const malformed = (error: string, note = error): EdgeRejection => ({ status: 400, error, note, kind: 'request/malformed' });
 
     const body = await edgeGate(event, browserPolicy, proxySecret);
     if (!body.ok) return reject(body.error);
-    const fields = body.value as { text?: unknown; idempotencyKey?: unknown };
+    const fields = body.value as { text?: unknown };
     const text = typeof fields.text === 'string' ? fields.text : '';
     if (text.trim() === '') {
       return reject(malformed('missing required field: text', 'missing text'));
     }
     if (text.length > MAX_QUERY_CHARS) {
       return reject(malformed(`text exceeds ${MAX_QUERY_CHARS} characters`, 'text too long'), text.slice(0, MAX_QUERY_CHARS));
-    }
-
-    // The request key is correlation only: it does not deduplicate or authorize paid work, and
-    // each request takes a new allowance (ADR-0007). A caller that sends none (an MCP client) gets the
-    // API Gateway request id (D-207).
-    const idempotencyKey = (
-      header(event, IDEMPOTENCY_HEADER) ??
-      (typeof fields.idempotencyKey === 'string' && fields.idempotencyKey.trim() !== '' ? fields.idempotencyKey : undefined) ??
-      event.requestContext?.requestId ??
-      ''
-    ).trim();
-    if (idempotencyKey === '') {
-      return reject(malformed('missing idempotency key'), text);
-    }
-    if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_CHARS) {
-      return reject(malformed('idempotency key too long'), text);
     }
 
     // The session id is carried, not checked: its format is the generation engine's, and a value it
@@ -206,7 +185,6 @@ export function makeApiGatewayHandler(
     const req: QueryRequest = {
       text,
       sourceIp,
-      idempotencyKey,
       ...(sessionId ? { sessionId } : {}),
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway did not supply it
       ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),

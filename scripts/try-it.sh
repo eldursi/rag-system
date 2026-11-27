@@ -87,13 +87,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# post_query TEXT KEY NAME: POST /query, body to $WORK_DIR/NAME.json, status to HTTP. Counts 1 question.
+# post_query TEXT NAME: POST /query, body to $WORK_DIR/NAME.json, status to HTTP. Counts 1 question.
 post_query() {
   local payload
-  payload="$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1], "idempotencyKey": sys.argv[2]}))' "$1" "$2")"
+  payload="$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1]}))' "$1")"
   QUESTIONS=$((QUESTIONS + 1))
-  HTTP="$(curl -sS -o "$WORK_DIR/$3.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-    --max-time 60 -d "$payload" "${API_URL}query" 2>"$WORK_DIR/$3.err" || true)"
+  HTTP="$(curl -sS -o "$WORK_DIR/$2.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    --max-time 60 -d "$payload" "${API_URL}query" 2>"$WORK_DIR/$2.err" || true)"
   [[ -n "$HTTP" ]] || HTTP="000"
 }
 
@@ -228,8 +228,7 @@ if (( ! YES )); then
   [[ -n "$QUESTION" ]] || QUESTION="$DEFAULT_QUESTION"
 fi
 say "question: $QUESTION"
-KEY_Q2="$RUN_ID-q2"
-post_query "$QUESTION" "$KEY_Q2" q2
+post_query "$QUESTION" q2
 say "HTTP status: $HTTP"
 show_answer "$WORK_DIR/q2.json"
 REFUSED="$(field "$WORK_DIR/q2.json" refused)"
@@ -247,8 +246,7 @@ pause
 stage "Ask a question the docs cannot answer"
 say "This step asks something outside the docs and expects a polite refusal with no sources."
 say "question: $OUT_OF_CORPUS_QUESTION"
-KEY_Q3="$RUN_ID-q3"
-post_query "$OUT_OF_CORPUS_QUESTION" "$KEY_Q3" q3
+post_query "$OUT_OF_CORPUS_QUESTION" q3
 say "HTTP status: $HTTP"
 show_answer "$WORK_DIR/q3.json"
 REFUSED="$(field "$WORK_DIR/q3.json" refused)"
@@ -261,36 +259,36 @@ fi
 pause
 
 # ── 4 ───────────────────────────────────────────────────────────────────────
-stage "Same question twice, same idempotency key"
-say "This step sends 1 question twice with the same key and reads the daily counter after each call."
-note "The idempotency key is a caller-chosen label that ties a request to its audit record."
+stage "Same question twice"
+say "This step sends 1 question twice and reads the daily counter after each call."
 note "The response does not show the counter, so the step reads it from the cost table ($COST_TABLE)."
-KEY_Q4="$RUN_ID-q4"
 C0="$(cost_count)"
-post_query "$OUT_OF_CORPUS_QUESTION" "$KEY_Q4" q4a; H1="$HTTP"
+post_query "$OUT_OF_CORPUS_QUESTION" q4a; H1="$HTTP"
 C1="$(cost_count)"
-post_query "$OUT_OF_CORPUS_QUESTION" "$KEY_Q4" q4b; H2="$HTTP"
+post_query "$OUT_OF_CORPUS_QUESTION" q4b; H2="$HTTP"
 C2="$(cost_count)"
 say "counter before: $C0, after call 1 (HTTP $H1): $C1, after call 2 (HTTP $H2): $C2"
 say "call 1 spent $((C1 - C0)) question(s); call 2 spent $((C2 - C1)) question(s)."
 if (( C0 < 0 || C1 < 0 || C2 < 0 )); then
-  fail "Same key twice" "could not read the counter in $COST_TABLE"
+  fail "Same question twice" "could not read the counter in $COST_TABLE"
 elif [[ "$H1" != 200 || "$H2" != 200 ]]; then
-  fail "Same key twice" "HTTP $H1 and $H2, expected 200 and 200"
+  fail "Same question twice" "HTTP $H1 and $H2, expected 200 and 200"
 elif (( C2 - C1 == 0 )); then
-  pass "Same key twice" "the second call did not spend a question"
+  pass "Same question twice" "the second call did not spend a question"
 elif (( C1 - C0 >= 1 && C2 - C1 >= 1 )); then
-  say "The API does not de-duplicate: the key is for tracing only, so each call spends 1 question."
+  say "The API does not de-duplicate: nothing replays a call, so each call spends 1 question."
   note "This matches src/adapters/dynamo/dynamo-cost-guard.ts: \"there is deliberately no idempotency/replay item\"."
-  pass "Same key twice" "counter +$((C1 - C0)) then +$((C2 - C1)): each call counts, as the code says"
+  pass "Same question twice" "counter +$((C1 - C0)) then +$((C2 - C1)): each call counts, as the code says"
 else
-  fail "Same key twice" "the counter did not move ($C0 -> $C1 -> $C2): the cost guard did not count"
+  fail "Same question twice" "the counter did not move ($C0 -> $C1 -> $C2): the cost guard did not count"
 fi
 pause
 
 # ── 5 ───────────────────────────────────────────────────────────────────────
 stage "Audit records for stages 2 and 3"
 say "This step reads the audit log (the record kept of every question) for the questions of stages 2 and 3."
+trace_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("traceId") or "")' "$WORK_DIR/$1.json" 2>/dev/null || true; }
+TRACE_Q2="$(trace_of q2)"; TRACE_Q3="$(trace_of q3)"
 FOUND=0
 for _try in 1 2 3 4 5 6; do
   aws logs filter-log-events --region "$REGION" --log-group-name "$AUDIT_LOG_GROUP" \
@@ -301,7 +299,7 @@ try:
     events = json.load(open(sys.argv[1])).get("events", [])
 except Exception:
     events = []
-keys = sys.argv[2:]
+keys = sys.argv[2:]  # traceIds
 found = 0
 for key in keys:
     for e in events:
@@ -309,11 +307,11 @@ for key in keys:
             r = json.loads(e["message"])
         except Exception:
             continue
-        if r.get("idempotencyKey") == key:
+        if r.get("traceId") == key:
             found += 1
             break
 print(found)
-' "$WORK_DIR/audit.json" "$KEY_Q2" "$KEY_Q3")"
+' "$WORK_DIR/audit.json" "$TRACE_Q2" "$TRACE_Q3")"
   [[ "$FOUND" == 2 ]] && break
   note "found $FOUND of 2 records; the log can lag a few seconds, so waiting 5 s..."
   sleep 5
@@ -331,19 +329,18 @@ for key in sys.argv[2:]:
             r = json.loads(e["message"])
         except Exception:
             continue
-        if r.get("idempotencyKey") == key:
+        if r.get("traceId") == key:
             rec = r
     if rec is None:
-        print("  %s: no record found" % key); continue
+        print("  traceId %s: no record found" % key); continue
     rt = rec.get("retrievalTrace") or []
     scores = [x.get("score") for x in rt if isinstance(x.get("score"), (int, float))]
-    print("  key:            %s" % key)
     print("  traceId:        %s" % rec.get("traceId"))
     print("  outcome:        %s (refused=%s)" % (rec.get("outcome"), str(rec.get("outcome") == "refused").lower()))
     print("  citedUris:      %s" % (", ".join(rec.get("citedUris") or []) or "none"))
     print("  retrievalTrace: %d passage(s), %d cited%s" % (len(rt), sum(1 for x in rt if x.get("cited")), (", top score %.3f" % max(scores)) if scores else ""))
     print("")
-' "$WORK_DIR/audit.json" "$KEY_Q2" "$KEY_Q3"
+' "$WORK_DIR/audit.json" "$TRACE_Q2" "$TRACE_Q3"
 if [[ "$FOUND" == 2 ]]; then pass "Audit records" "2 of 2 records found in $AUDIT_LOG_GROUP"
 else fail "Audit records" "$FOUND of 2 records found in $AUDIT_LOG_GROUP after 30 s"; fi
 pause
@@ -411,7 +408,7 @@ else
   PAUSE_SET=1
   (cd "$REPO_ROOT" && pnpm run --silent freshness:control pause --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
     --reason "$RUN_ID test of the pause from scripts/try-it.sh") | sed 's/^/  /' || PAUSE_OK=0
-  post_query "$OUT_OF_CORPUS_QUESTION" "$RUN_ID-q8a" q8a
+  post_query "$OUT_OF_CORPUS_QUESTION" q8a
   KIND="$(field "$WORK_DIR/q8a.json" kind)"
   say "while paused: HTTP $HTTP, kind $KIND"
   [[ "$HTTP" == 503 && "$KIND" == freshness/paused ]] || PAUSE_OK=0
@@ -419,7 +416,7 @@ else
   (cd "$REPO_ROOT" && pnpm run --silent freshness:control resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
     --s3-verified --exact-verified --semantic-verified \
     --verification-reference "$RUN_ID test pause, no withdrawal") | sed 's/^/  /' && PAUSE_SET=0
-  post_query "$OUT_OF_CORPUS_QUESTION" "$RUN_ID-q8b" q8b
+  post_query "$OUT_OF_CORPUS_QUESTION" q8b
   say "after the pause: HTTP $HTTP"
   [[ "$HTTP" == 200 ]] || PAUSE_OK=0
   if (( PAUSE_SET )); then

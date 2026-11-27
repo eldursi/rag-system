@@ -125,31 +125,14 @@ describe('RagClient.query', () => {
     await expect(client.query('hello')).resolves.toBeDefined();
   });
 
-  it('auto-generates a fresh idempotency key per call and sends it as a header', async () => {
+  it('sends no idempotency header', async () => {
     const { fetchImpl, calls } = fakeFetch(() => jsonResponse(200, sampleAnswer));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
 
     await client.query('one');
-    await client.query('two');
 
-    expect(calls).toHaveLength(2);
-    const key1 = (calls[0]?.init?.headers as Record<string, string>)['x-idempotency-key'];
-    const key2 = (calls[1]?.init?.headers as Record<string, string>)['x-idempotency-key'];
-    expect(key1).toBeTruthy();
-    expect(key2).toBeTruthy();
-    expect(key1).not.toBe(key2);
-    // Loosely shaped like a UUID (works for both crypto.randomUUID and the fallback).
-    expect(key1).toMatch(/^[0-9a-f-]{36}$/i);
-  });
-
-  it('passes an explicit idempotencyKey through unchanged', async () => {
-    const { fetchImpl, calls } = fakeFetch(() => jsonResponse(200, sampleAnswer));
-    const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
-
-    await client.query('hello', { idempotencyKey: 'my-fixed-key' });
-
-    const header = (calls[0]?.init?.headers as Record<string, string>)['x-idempotency-key'];
-    expect(header).toBe('my-fixed-key');
+    const headers = calls[0]?.init?.headers as Record<string, string>;
+    expect(Object.keys(headers).some((k) => k.toLowerCase().includes('idempotency'))).toBe(false);
   });
 
   it('normalizes a trailing slash on apiBaseUrl', async () => {

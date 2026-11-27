@@ -23,7 +23,6 @@ export interface QueryAuditEvent {
   // operator's free-text pause reason. The response body carries only caller-safe copy, so this
   // is the only place the actual cause survives.
   readonly errorDetail?: string;
-  readonly idempotencyKey: string;
   // Correlation id returned to the caller, so a reported answer can be found in the audit trail. Absent on edge-rejected requests logged before the id is minted.
   readonly traceId?: string;
   readonly trace?: readonly TraceEvent[];

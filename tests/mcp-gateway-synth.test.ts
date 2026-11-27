@@ -7,14 +7,14 @@ const agentCore = (t: ReturnType<typeof synthRetrieval>) =>
 
 describe('POST /query request model', () => {
   const t = synthRetrieval({});
-  it('requires text, allows an optional idempotencyKey, and the API has no request validator', () => {
+  it('requires only text, and the API has no request validator', () => {
     t.resourceCountIs('AWS::ApiGateway::RequestValidator', 0);
     const [model] = Object.values(t.findResources('AWS::ApiGateway::Model')) as any[];
     expect(model.Properties.ContentType).toBe('application/json');
     expect(model.Properties.Schema.type).toBe('object');
     expect(model.Properties.Schema.required.sort()).toEqual(['text']);
     expect(model.Properties.Schema.properties.text.type).toBe('string');
-    expect(model.Properties.Schema.properties.idempotencyKey.type).toBe('string');
+    expect(Object.keys(model.Properties.Schema.properties)).toEqual(['text']);
     const methods = Object.values(t.findResources('AWS::ApiGateway::Method')) as any[];
     const post = methods.filter((m) => m.Properties.RequestModels);
     expect(post).toHaveLength(1);

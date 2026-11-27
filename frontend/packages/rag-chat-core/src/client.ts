@@ -48,8 +48,6 @@ export interface RagRequestOptions {
 }
 
 export interface RagQueryOptions extends RagRequestOptions {
-  /** Idempotency key sent as `x-idempotency-key`. A fresh UUID is generated if omitted. */
-  idempotencyKey?: string;
   /**
    * The conversation to continue: the `sessionId` of the previous answer, sent as
    * `x-rag-session-id`. Omit it for the first question of a conversation.
@@ -83,7 +81,6 @@ export class RagClient {
 
   /** POST `/query` with `{ text }`. Resolves to `{ok:true, answer}` or `{ok:false, status, error}` — never rejects. */
   async query(text: string, opts?: RagQueryOptions): Promise<RagResult> {
-    const idempotencyKey = opts?.idempotencyKey ?? generateIdempotencyKey();
     const signal = opts?.signal;
 
     // Short-circuit an already-aborted signal. `fetch` would do this itself, but a host-supplied
@@ -115,7 +112,6 @@ export class RagClient {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-idempotency-key': idempotencyKey,
           ...(opts?.sessionId ? { 'x-rag-session-id': opts.sessionId } : {}),
         },
         body: JSON.stringify({ text }),
@@ -190,19 +186,6 @@ function resolveGlobalFetch(): typeof fetch {
       '@rag/chat-core: no global fetch available; pass { fetchImpl } to the RagClient constructor.'
     );
   };
-}
-
-function generateIdempotencyKey(): string {
-  const g = globalThis as { crypto?: { randomUUID?: () => string } };
-  if (typeof g.crypto?.randomUUID === 'function') {
-    return g.crypto.randomUUID();
-  }
-  // Fallback RFC-4122-ish v4 UUID for environments without crypto.randomUUID.
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

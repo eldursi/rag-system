@@ -261,7 +261,7 @@ stacks cheaply without a full synth.
   It forwards the body unchanged. It adds `x-rag-user` (SHA-256 of the user entity ref). When
   `rag.proxySecret` is set, it also adds `x-rag-proxy-secret` for the API's `secret-header` mode.
   `rag.apiProtection.mode` stays readable for existing config files; only `none` is accepted.
-  On `/query` only it forwards `x-idempotency-key` and `x-rag-session-id`.
+  On `/query` only it forwards `x-rag-session-id`.
   In mode `secret-header` the API binds a conversation session to `x-rag-user`.
   On `/query` only it also limits each user to 1 question in flight and 10 per minute (burst 5). It limits all users to 18 in flight.
   Over a limit it returns 429 with `Retry-After: 5` and kind `request/rate-limited`. The counts are
@@ -592,8 +592,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 
 *Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the judge.*
 
-1. Browser (Backstage plugin, or the local SPA) `POST`s `{ text }` with an
-   `x-idempotency-key` header. A follow-up question also sends the `sessionId` of the last answer
+1. Browser (Backstage plugin, or the local SPA) `POST`s `{ text }`. A follow-up question also sends the `sessionId` of the last answer
    in the `x-rag-session-id` header. The client never throws. Failures return a discriminated result
    (`frontend/packages/rag-chat-core/src/client.ts`).
 2. API Gateway has no resource policy (ADR-0019): any caller reaches the Lambda. Stage throttling,
@@ -606,7 +605,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 3. `entry.ts` dispatches on `event.resource` - `/feedback` to the feedback handler, everything else
    to the query handler (`src/adapters/serving/entry.ts`).
 4. The edge adapter decodes the body (possibly base64) and parses it defensively. It rejects empty text,
-   text over **4000 characters**, and an idempotency key over 256 characters (a missing key takes the API request id, D-207). Each rejection is a `400`. The adapter writes each one
+   text over **4000 characters**. Each rejection is a `400`. The adapter writes each one
    best-effort to the audit log as `outcome: 'rejected'` through the serving module's one audit
    projection (`auditRejected`). So audit pressure cannot turn a 400 into a 500 (ADR-0019)
    (`src/adapters/serving/lambda-handler.ts`).

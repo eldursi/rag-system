@@ -13,7 +13,6 @@ const EVENT: QueryAuditEvent = {
   tier: 'answer',
   outcome: 'answered',
   status: 200,
-  idempotencyKey: 'k1',
 };
 
 // Records sent commands by class name so tests can assert PutLogEvents vs CreateLogStream order.
@@ -40,7 +39,7 @@ describe('CloudWatchAuditLog (mock client, no AWS calls)', () => {
     expect(client.calls).toEqual(['PutLogEventsCommand']);
     expect(captured.logGroupName).toBe('/rag/audit');
     expect(captured.logEvents[0].timestamp).toBe(Date.parse(EVENT.timestamp));
-    expect(JSON.parse(captured.logEvents[0].message).idempotencyKey).toBe('k1');
+    expect(JSON.parse(captured.logEvents[0].message).queryText).toBe(EVENT.queryText);
   });
 
   // Missing stream: first Put throws ResourceNotFoundException => CreateLogStream then retry Put.

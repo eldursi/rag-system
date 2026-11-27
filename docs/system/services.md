@@ -139,7 +139,7 @@ logical IDs of the Lambdas, log groups and alarms stay the same.
 `rag-query-api-s3-vectors`, stage `prod`,
 throttling 3 req/s steady / 10 burst, below the 20 Lambda slots. Routes: `POST /query` and `POST /feedback` only; there is no `GET` method. CORS is **off by default**. When `allowedOrigins` contains
 exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
-enforces the same origin list. The preflight allows the headers `x-idempotency-key` and
+enforces the same origin list. The preflight allows the header
 `x-rag-session-id` (follow-up questions); wildcard origins are rejected.
 There is **no access control** on the API in the default mode `none`, an owner-accepted risk: no resource policy, no IP allowlist (ADR-0019). `AuthorizationType.NONE` on every method - there is no Cognito,
 no authorizer, no WAF. Backstage is the intended route, not an enforced boundary. The optional

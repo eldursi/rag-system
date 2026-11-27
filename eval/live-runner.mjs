@@ -111,7 +111,7 @@ export async function runLiveEval({
       res = await fetchImpl(baseUrl + 'query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: c.query, idempotencyKey: `live-eval-${c.id}-${Date.now()}` }),
+        body: JSON.stringify({ text: c.query }),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {

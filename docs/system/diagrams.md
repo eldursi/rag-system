@@ -992,7 +992,7 @@ sequenceDiagram
     participant L as QueryFn - lambda-handler and handleQuery
     participant A as CloudWatch audit log
 
-    U->>GW: POST /query with text, x-idempotency-key and, for a follow-up, x-rag-session-id
+    U->>GW: POST /query with text and, for a follow-up, x-rag-session-id
     GW->>L: proxy event
     L->>L: secret-header mode only - check x-rag-proxy-secret
     L->>L: decode, validate origin, body, text and key

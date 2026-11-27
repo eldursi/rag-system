@@ -483,7 +483,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 
    ```bash
    curl -sS -X POST -H 'Content-Type: application/json' \
-     -d '{"text":"<a question your approved pages answer>","idempotencyKey":"deployer-check-1"}' \
+     -d '{"text":"<a question your approved pages answer>"}' \
      "${RAG_BASE_URL}query"
    ```
 

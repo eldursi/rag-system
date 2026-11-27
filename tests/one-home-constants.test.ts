@@ -29,7 +29,6 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
   // The Rerank Region: home RERANK_REGION in src/adapters/bedrock/client.ts
   ['infra/deployment-config.ts', "'eu-central-1'"],
   // The header names: home src/adapters/serving/lambda-handler.ts
-  ['infra/constructs/query-api-construct.ts', "'x-idempotency-key'"],
   ['infra/constructs/query-api-construct.ts', "'x-rag-session-id'"],
   // The top-k default 12: home DEFAULT_NUMBER_OF_RESULTS in src/adapters/bedrock/knowledge-base-retrieval.ts
   ['src/adapters/s3vectors/hybrid-retrieval.ts', '= 12;'],
@@ -38,10 +37,6 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
 describe('1 home per constant', () => {
   it.each(NO_COPY)('%s does not repeat %s', (file, literal) => {
     expect(source(file)).not.toContain(literal);
-  });
-
-  it('the edge reads the idempotency header through its exported name', () => {
-    expect(source('src/adapters/serving/lambda-handler.ts').match(/'x-idempotency-key'/g)).toHaveLength(1);
   });
 
   it('the freshness gate names the pause key once', () => {
