@@ -39,9 +39,8 @@ These diagrams are the current CDK and runtime design, not proof of deployed res
 All resources are in eu-west-1, except the optional Rerank call in eu-central-1. Sections 1 to 3 below
 show the same resources in more detail.
 
-**Part 1 of 3 - a question (`RagRetrievalStack`).** The default answer path is Converse with hybrid
-search. Context `generationPath=retrieve-and-generate` is the rollback: 1 `RetrieveAndGenerate` call on
-the Knowledge Base.
+**Part 1 of 3 - a question (`RagRetrievalStack`).** The 1 answer path is Converse with hybrid
+search. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve` instead.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -60,7 +59,7 @@ flowchart TD
         VI["S3 Vectors index<br/>vector plus full-text search"]
         EXT[("DynamoDB ExactIndexTable")]
         FRESH[("DynamoDB FreshnessTable<br/>watermarks, pause")]
-        KB["Bedrock Knowledge Base<br/>rollback path only"]
+        KB["Bedrock Knowledge Base<br/>Retrieve, retrievalMode=semantic only"]
     end
     RRK["Bedrock Rerank, eu-central-1<br/>optional, rerankerModelArn"]
 
@@ -74,7 +73,7 @@ flowchart TD
     QFN -->|"read"| FRESH
     QFN -->|"verdicts"| FB
     QFN -->|"1 audit record"| AUD
-    QFN -.->|"rollback:<br/>RetrieveAndGenerate"| KB
+    QFN -.->|"semantic:<br/>Retrieve"| KB
 ```
 
 **Part 2 of 3 - the sync (`RagIngestionStack`).** The 2 sync machines exist only when at least 1 source
@@ -198,7 +197,7 @@ graph TD
     API -->|"embed the question, Converse<br/>with the guardrail, then<br/>ApplyGuardrail"| BR
     API -->|"QueryVectors - vector<br/>plus keyword, hybrid"| S3V
     API -.->|"optional Rerank -<br/>rerankerModelArn"| RRK
-    BR -.->|"rollback only -<br/>RetrieveAndGenerate<br/>vector search"| S3V
+    BR -.->|"retrievalMode=semantic only -<br/>KB Retrieve<br/>vector search"| S3V
     API -->|"one audit record per<br/>request, with retrieval<br/>trace"| CW
 ```
 
@@ -257,10 +256,9 @@ The hexagonal shape of `src/`. Read the arrows as "depends on".
 adapters (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4) and
 `notify/feedback-notify-entry.ts` for the feedback email Lambda `FeedbackNotifyFn` (parts 5 and 6).
 `src/modules/ports/` holds 10 port files: 9 for the query Lambda and 1 with the 2 ports of the feedback
-email. `AnswerGenerationPort` is the one real seam. A seam is the one place where you can swap one
-implementation for another. Each adapter behind it returns a Draft: the answer text, its Evidence and a
-retrieval trace. There are 2 adapters. Context `generationPath` picks between them: Converse with hybrid
-retrieval (the default) or RetrieveAndGenerate (the rollback). `compose.ts` reads its settings only
+email. `AnswerGenerationPort` hides the answer engine. Its 1 production adapter, Converse with hybrid
+retrieval, returns a Draft: the answer text, its Evidence and a retrieval trace. A fake returns a
+canned Draft for tests. The `RetrieveAndGenerate` rollback adapter was deleted (D-203). `compose.ts` reads its settings only
 through `readConfig`, which is built from `contracts/query-lambda-env.contract.json`.
 
 **Part 1 of 6 - who depends on whom: the edge, the composition root and the application.**
@@ -362,8 +360,7 @@ graph LR
     end
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
-        A1["bedrock/s3-vectors-retrieval.ts - rollback - RetrieveAndGenerate, input-output guardrail in-call"]
-        A0["bedrock/converse-generation.ts - default - retriever, optional Rerank, Converse with the guardrail"]
+        A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
         AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors"]
         AK["bedrock/knowledge-base-retrieval.ts - semanticRetriever, KB Retrieve"]
         ACS["dynamo/dynamo-conversation-store.ts - GetItem and PutItem"]
@@ -379,7 +376,6 @@ graph LR
 
     CORE["core/ - Result, entities, errors"]
 
-    A1 -.implements.-> PR
     A0 -.implements.-> PR
     A0 -->|"retriever, hybrid"| AH
     A0 -->|"retriever, semantic"| AK
@@ -405,8 +401,7 @@ graph LR
     CMP["compose.ts - createProductionApp, readConfig"]
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
-        A1["bedrock/s3-vectors-retrieval.ts - rollback - RetrieveAndGenerate, input-output guardrail in-call"]
-        A0["bedrock/converse-generation.ts - default - retriever, optional Rerank, Converse with the guardrail"]
+        A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
         AFG["dynamo/dynamo-freshness-gate.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
         A3["dynamo/dynamo-exact-lookup.ts"]
@@ -419,7 +414,6 @@ graph LR
         ASEC["secrets/extension-secret.ts - secret-header mode only"]
     end
 
-    CMP --> A1
     CMP --> A0
     CMP --> AH
     CMP --> ACS
@@ -598,8 +592,8 @@ graph LR
         MOD["application inference profile (CDK copy of modelArn), tagged project"]
     end
 
-    QFN -->|"Converse, or<br/>RetrieveAndGenerate<br/>on the rollback"| MOD
-    QFN -->|"in-call on Converse<br/>or RetrieveAndGenerate"| GRIO
+    QFN -->|"Converse"| MOD
+    QFN -->|"in-call on Converse"| GRIO
     QFN -->|"ApplyGuardrail"| GR
 ```
 
@@ -635,12 +629,12 @@ graph LR
     end
 
     subgraph central["eu-central-1"]
-        RRK["Bedrock Rerank - rerankerModelArn, converse path only"]
+        RRK["Bedrock Rerank - only with rerankerModelArn"]
     end
 
     QFN -->|"embed the<br/>question"| EMB
     QFN -->|"QueryVectors -<br/>default, hybrid"| VB
-    QFN -.->|"Retrieve - semantic,<br/>or RetrieveAndGenerate<br/>- rollback"| KB
+    QFN -.->|"Retrieve -<br/>semantic only"| KB
     QFN -.->|"Rerank,<br/>optional"| RRK
     QFN -.->|"read once per<br/>cold start"| SEC
 ```
@@ -963,22 +957,20 @@ response. A stale index answers and says so in `index`; only the operator pause 
 Key behaviours:
 
 - **Two guardrails, one grounding check.** A guardrail is a Bedrock filter that checks text.
-  The input-output guardrail runs inside the generation call: `Converse` on the default path (the question
-  only is guard content), `RetrieveAndGenerate` on the rollback.
+  The input-output guardrail runs inside the generation call, `Converse` (the question
+  only is guard content).
   It blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer. Names
   are not masked. Emails, phones and usernames are not masked either (an owner choice: fewer false masks).
   It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy`, so every answer path passes the same gate.
-- **Converse path with hybrid search, the default.** The adapter embeds the question
+- **Converse with hybrid search, the 1 answer path.** The adapter embeds the question
   and calls S3 Vectors `QueryVectors` with a vector and a keyword part. Then it runs an optional Rerank
   in eu-central-1, then Converse. Context `retrievalMode=semantic` uses the KB `Retrieve` instead.
-  Context `generationPath=retrieve-and-generate` is the rollback to 1 `RetrieveAndGenerate` call.
 - **Exact lookup fails soft (D-98).** A lookup fault does not stop the question. The answer
   ships without `related` links, and the audit record keeps the fault in `lookupFault`.
 - **Follow-up questions.** A follow-up sends the last answer's `sessionId` in the
-  header `x-rag-session-id`. On the default path, `ConverseGeneration` reads the last 3 turns from
-  `ConversationTable` and rewrites the question for retrieval. On the rollback, RetrieveAndGenerate
-  continues the Bedrock session. In mode
+  header `x-rag-session-id`. `ConverseGeneration` reads the last 3 turns from
+  `ConversationTable` and rewrites the question for retrieval. In mode
   `secret-header` the `sessionId` is a token sealed for the signed-in user (`x-rag-user`); a token
   for anyone else starts a new session. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
@@ -990,7 +982,7 @@ Key behaviours:
 
 *Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the judge.*
 
-**Part 1 of 5 - the request is checked.**
+**Part 1 of 4 - the request is checked.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
@@ -1021,7 +1013,7 @@ sequenceDiagram
     end
 ```
 
-**Part 2 of 5 - the freshness gate and the cost guard.**
+**Part 2 of 4 - the freshness gate and the cost guard.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
@@ -1052,7 +1044,7 @@ sequenceDiagram
     end
 ```
 
-**Part 3 of 5 - the exact lookup and the default generation: Converse with hybrid search.**
+**Part 3 of 4 - the exact lookup and the generation: Converse with hybrid search.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
@@ -1083,22 +1075,7 @@ sequenceDiagram
     R->>CT: PutItem - save the turn, TTL 24 h, a fault sets sessionSaveFailed
 ```
 
-**Part 4 of 5 - the rollback generation: `generationPath=retrieve-and-generate`.**
-
-```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
-sequenceDiagram
-    participant R as Router.run
-    participant B as Bedrock eu-west-1 - KB and model
-
-    R->>B: RetrieveAndGenerate - top k 12, deprecated filtered, input-output guardrail in-call, sessionId when continuable -
-    opt Bedrock refuses the session id and its error names the session -
-        R->>B: RetrieveAndGenerate again without the session id - a new session
-    end
-    B-->>R: Draft - an input block or no references is an empty Draft, trace guardrail-intervened/input or no-evidence -
-```
-
-**Part 5 of 5 - the Answer policy, the audit record and the response.**
+**Part 4 of 4 - the Answer policy, the audit record and the response.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 112, "actorMargin": 14, "messageMargin": 25}}}%%
@@ -1187,7 +1164,7 @@ flowchart TD
     CHUNK["Bedrock chunking - SEMANTIC, 512 tokens, buffer 1, breakpoint 95, ADR-0021"]
     EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions"]
     VEC["S3 Vectors record - embedding plus metadata"]
-    QRY["QueryVectors - hybrid, the default - or Retrieve or RetrieveAndGenerate - top k 12, deprecated filtered"]
+    QRY["QueryVectors - hybrid, the default - or Retrieve - top k 12, deprecated filtered"]
     CITE["Citation - title, sourceUri, modifiedAt"]
     REL["related link - title and url, not a citation"]
 
@@ -1404,14 +1381,14 @@ flowchart TD
 
 ## 8. Answer generation seam
 
-What each adapter behind `AnswerGenerationPort` does. Each adapter returns the same Draft. So the Router
-and the Answer policy do not change when the adapter changes.
+What the 1 adapter behind `AnswerGenerationPort` does. It returns a Draft, as the test fake does. So the
+Router and the Answer policy do not change if a second engine is added.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TB
     Q[Query]
-    subgraph Now["ConverseGeneration - default"]
+    subgraph Now["ConverseGeneration"]
         HYB[hybrid: embed the question,<br/>QueryVectors vector + keyword<br/>hybrid-retrieval.ts - default]
         SEM[semantic: Retrieve via<br/>knowledge-base-retrieval.ts<br/>retrievalMode semantic]
         RR[optional Rerank eu-central-1<br/>only with rerankerModelArn]
@@ -1420,26 +1397,22 @@ flowchart TB
         SEM --> RR
         RR --> CNV
     end
-    subgraph Back["S3VectorsRetrieval - rollback"]
-        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context<br/>input-output guardrail in-call]
-    end
     D[Draft<br/>text · Evidence · retrieval trace]
     POL[Answer policy]
 
     Q -->|default| HYB
     Q -.->|semantic| SEM
-    Q -.->|generationPath<br/>retrieve-and-generate| RAG --> D
     CNV --> D
     D --> POL
 ```
 
-**Justification.** Converse with hybrid retrieval is the default (ADR-0017 amendment). Bedrock Knowledge Bases have no hybrid search on S3 Vectors, so the Lambda calls the index
+**Justification.** Converse with hybrid retrieval is the 1 answer path (ADR-0017, D-203). Bedrock Knowledge Bases have no hybrid search on S3 Vectors, so the Lambda calls the index
 itself. While the full-text field builds, the query runs vector-only and the audit record says
-`hybridFallback`. RetrieveAndGenerate is the rollback. It returns cited references only, without scores. The Converse path
+`hybridFallback`. The adapter
 traces every retrieved result with its score and a `cited` flag. Its prompt numbers the
 passages, and the answer cites them as markers. An unknown marker, or no marker, gives an empty Draft. Then
 the Answer policy refuses. Rerank runs in eu-central-1, the only EU Region that has it. Grounding is checked
-once, in the Answer policy, never in-call. The in-call guardrail on both paths does no grounding.
+once, in the Answer policy, never in-call. The in-call guardrail does no grounding.
 
 ---
 
@@ -1504,10 +1477,10 @@ the other resources are native. There are 2 exceptions:
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours, generationPath,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
+    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var] --> SYN
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
-    SYN -->|unknown apiProtection,<br/>generationPath, retrievalMode<br/>or guardrailTier, hybrid without<br/>converse, env var not in the contract| STOP[synth fails]
+    SYN -->|unknown apiProtection,<br/>retrievalMode or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
     PRE[deploy-dev.sh --preflight /<br/>pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
     RES -->|all in<br/>ALLOWED_MODEL_REGIONS| DEP[deploy]

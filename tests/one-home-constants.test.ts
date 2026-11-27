@@ -48,7 +48,7 @@ describe('1 home per constant', () => {
     expect(source('src/adapters/dynamo/dynamo-freshness-gate.ts').match(/'pause'/g)).toHaveLength(1);
   });
 
-  it('compose.ts builds 1 Bedrock runtime client and reads GENERATION_PATH-dependent settings once', () => {
+  it('compose.ts builds 1 Bedrock runtime client and reads the shared retrieval settings once', () => {
     const compose = source('src/compose.ts');
     expect(compose.match(/makeBedrockRuntimeClient\(\)/g)).toHaveLength(1);
     expect(compose.match(/config\.optional\('SUPPRESS_DEPRECATED'\)/g)).toHaveLength(1);

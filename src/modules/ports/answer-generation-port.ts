@@ -3,13 +3,11 @@ import type { Result } from '../../core/result/result.js';
 import type { Draft, Query } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 
-// The project's one real seam (ADR-0012). Production adapters, selected in `compose.ts` by
-// GENERATION_PATH:
-//   - `ConverseGeneration` (converse-generation.ts), the default: retrieve (hybrid or the KB
-//     `Retrieve`), optional Rerank inside the adapter, then Converse. It parses the citation
-//     markers; the Answer policy sees only the resulting Draft.
-//   - `S3VectorsRetrieval` (s3-vectors-retrieval.ts): RetrieveAndGenerate, the rollback.
-// Every production adapter passes `src/adapters/bedrock/answer-generation-seam.test.ts`.
+// A boundary port since D-203 (ADR-0012): 1 production adapter, wired in `compose.ts`:
+// `ConverseGeneration` (converse-generation.ts): retrieve (hybrid or the KB `Retrieve`), optional
+// Rerank inside the adapter, then Converse. It parses the citation markers; the Answer policy sees
+// only the resulting Draft. `FakeAnswerGeneration` is the test double the Router and module tests
+// run on. Both pass `src/adapters/bedrock/answer-generation-seam.test.ts`.
 //
 // Contract: what "no usable evidence" means (D-37).
 //   - An answer with zero supporting passages -> ok(Draft) with `text: ''`, empty Evidence and a
@@ -21,8 +19,7 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 // behind").
 //
 // Retrieval trace: one entry per retrieved source the engine exposes, with `cited` set. Scores are
-// optional: RetrieveAndGenerate returns only cited references, without scores; `Retrieve` returns
-// every result with its score. No second `Retrieve` call is made for them.
+// optional: the retrievers return every result with its score; the fake carries none.
 export interface AnswerGenerationPort {
   generate(query: Query): Promise<Result<Draft, RetrievalError>>;
 }

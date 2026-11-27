@@ -9,7 +9,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
-import { QueryApiConstruct, parseGenerationPath, parseRetrievalMode } from './constructs/query-api-construct.js';
+import { QueryApiConstruct, parseRetrievalMode } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
@@ -76,7 +76,7 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
-    // Follow-up conversations on the Converse path: 1 item per session (pk sessionId) holding its last
+    // Follow-up conversations: 1 item per session (pk sessionId) holding its last
     // 3 turns, deleted by TTL 24 h after its last turn. Read and written by key only (GetItem, PutItem):
     // the query role has no Query or Scan.
     // Turn text is personal data: see docs/system/data-flow-inventory.md. Same removal policy as the
@@ -134,8 +134,6 @@ export class RetrievalStack extends Stack {
       suppressDeprecated,
       generationTemperature,
       generationMaxTokens,
-      queryDecomposition: parseOnOff(this.node.tryGetContext('queryDecomposition'), 'queryDecomposition'),
-      generationPath: parseGenerationPath(this.node.tryGetContext('generationPath')),
       rerankerModelArn: (this.node.tryGetContext('rerankerModelArn') as string | undefined) || undefined,
       retrievalMode: parseRetrievalMode(this.node.tryGetContext('retrievalMode')),
       vectorIndexArn: props.vectorIndexArn,
@@ -204,7 +202,7 @@ function taggedProfile(scope: Stack, id: string, role: string, sourceArn: string
 }
 
 // The priced profiles for the cost widgets. Bedrock publishes token metrics per application profile
-// id (ModelId dimension), calls inside RetrieveAndGenerate included (checked in dev against CloudTrail). The price comes from deployment/unit-prices.json by source model. One
+// id (ModelId dimension). The price comes from deployment/unit-prices.json by source model. One
 // unpriced model leaves the widgets out: a partial cost would read as the whole cost.
 function modelCosts(
   scope: Stack,

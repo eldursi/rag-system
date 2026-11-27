@@ -14,7 +14,6 @@
     "partial": false
   },
   "refused": false,
-  "degraded": false,
   "contextUsagePercent": 42,
   "lane": "answer",
   "latencyMs": 120,

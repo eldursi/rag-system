@@ -118,8 +118,7 @@ export class ObservabilityConstruct extends Construct {
     });
 
     // All Bedrock runtime throttles in the account and Region, without the ModelId dimension:
-    // AWS publishes both and states that a dimensioned query undercounts. [VERIFY] at the first dev
-    // deploy that throttled RetrieveAndGenerate generations appear here; the documented operations
+    // AWS publishes both and states that a dimensioned query undercounts. The documented operations
     // are Converse, ConverseStream, InvokeModel and InvokeModelWithResponseStream.
     // https://docs.aws.amazon.com/bedrock/latest/userguide/monitoring-runtime-metrics.html
     const bedrockThrottles = new Metric({
@@ -196,10 +195,9 @@ function graph(title: string, left: IMetric[]): GraphWidget {
   return new GraphWidget({ title, left, width: 8 });
 }
 
-// Model cost per day and per answered question, and guardrail text units per day. Model cost is
-// exact: Bedrock's token metrics per application profile include the calls inside
-// RetrieveAndGenerate (checked in dev). Guardrail units stay counts: the per-guardrail metric has no
-// policy split, and the policies have different prices.
+// Model cost per day and per answered question, and guardrail text units per day. Model cost comes
+// from Bedrock's token metrics per application profile. Guardrail units stay counts: the
+// per-guardrail metric has no policy split, and the policies have different prices.
 function costWidgets(
   answered: IMetric,
   modelCosts: readonly ModelCost[] | undefined,

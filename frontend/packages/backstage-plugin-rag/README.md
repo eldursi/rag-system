@@ -218,5 +218,4 @@ Connect a source before this test.
 | 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s. | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
 | 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
-| An error on a follow-up after a long pause | On the RetrieveAndGenerate rollback path, Bedrock no longer knows the conversation and its error did not name the session (`docs/RUNBOOK.md` "Known limits"). | Select "New conversation" and ask again. Report it to the RAG owner. |
 | 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.proxySecret` to the current `ProxySecret` value. |

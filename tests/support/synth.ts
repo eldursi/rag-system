@@ -2,7 +2,6 @@
 // template. The query Lambda is the only function with KNOWLEDGE_BASE_ID; `queryLambda` requires
 // exactly 1, so a rename cannot make a test silently check nothing.
 import { expect } from 'vitest';
-import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
@@ -25,7 +24,6 @@ export const PRODUCTION_CONTEXT: Context = {
   groundingThreshold: '0.7',
   numberOfResults: '12',
   suppressDeprecated: 'true',
-  queryDecomposition: 'off',
   opsAlertEmail: 'ops@example.test',
 };
 
@@ -64,11 +62,10 @@ export function policyStatements(template: Template): Statement[] {
 
 /**
  * The env as the deployed Lambda sees it. Unresolved CloudFormation values become placeholders:
- * compose checks that a name is present, not its value. LAMBDA_TASK_ROOT (set by the Lambda runtime)
- * points at the checked-in prompt folder, where the bundled generation prompt lives.
+ * compose checks that a name is present, not its value.
  */
 export function asDeployedEnv(vars: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = { LAMBDA_TASK_ROOT: join(import.meta.dirname, '..', '..', 'infra', 'prompts') };
+  const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(vars)) out[name] = typeof value === 'string' ? value : `resolved-at-deploy-${name}`;
   return out;
 }

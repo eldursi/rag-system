@@ -18,9 +18,8 @@ export const GUARDRAIL_BLOCK_TEXT = "I can't help with this request.";
 // many answer spans reference it.
 function resolveCitations(evidence: Evidence): ResponseCitation[] {
   const seen = new Set<number>();
-  // RetrieveAndGenerate lists the same source under several response parts, so the adapter emits
-  // it as several passages with distinct passageRefs. Collapse by content (source + title + text)
-  // so each distinct source appears once.
+  // An engine may emit the same source as several passages with distinct passageRefs. Collapse by
+  // content (source + title + text) so each distinct source appears once.
   const seenContent = new Set<string>();
   const out: ResponseCitation[] = [];
   for (const c of evidence.citations) {
@@ -62,8 +61,8 @@ export class AnswerPolicy {
       return ok({ text, citations: [], refused: true, ...(evidence.trace ? { trace: evidence.trace } : {}) });
     }
 
-    // RetrieveAndGenerate repeats a reference once per citation span, and each repeat would bill
-    // grounding text units again. The check reads text only, so identical text counts once.
+    // A repeated passage would bill grounding text units again. The check reads text only, so
+    // identical text counts once.
     const evidenceText = [...new Set(evidence.passages.map((p) => p.text))].join('\n');
     // Contextual grounding needs all 3 inputs: source, query, answer.
     const checked = await this.grounding.check(query, answerText, evidenceText);

@@ -63,9 +63,8 @@ A guardrail is a Bedrock filter that checks text. There are 2, both in
   attacks (HIGH) and 5 kinds of harmful content (BLOCK; sexual and hate HIGH, violence, insults and misconduct
   MEDIUM). It masks 6 types of personal data in the
   answer (ANONYMIZE, `OUTPUT_PII_ENTITIES`), not names, emails, phones or usernames
-  ([D-118](../decision-log.md#d-118), [D-125](../decision-log.md#d-125) give the reasons). It has no grounding filter. `S3VectorsRetrieval` sends it with each
-  RetrieveAndGenerate call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`). `ConverseGeneration` sends it in
-  each answer `Converse` call, with only the question as guard content.
+  ([D-118](../decision-log.md#d-118), [D-125](../decision-log.md#d-125) give the reasons). It has no grounding filter. `ConverseGeneration` sends it in
+  each answer `Converse` call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`), with only the question as guard content.
 
 Context `guardrailTier` sets the tier: `classic` (default) or `standard`. `standard` adds the EU
 guardrail profile `eu.guardrail.v1:0` (`crossRegionConfig`) to both guardrails, and gives the
@@ -74,17 +73,12 @@ has no tier setting for the contextual-grounding filter, so grounding stays Clas
 Each version description names the tier, so a tier change cuts new versions.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
-- `RetrieveAndGenerate` - `src/adapters/bedrock/s3-vectors-retrieval.ts`, the rollback path
-  (context `generationPath=retrieve-and-generate`). It sets
-  `orchestrationConfiguration.queryTransformationConfiguration.type = 'QUERY_DECOMPOSITION'` when enabled.
-  A follow-up question sends the caller's `sessionId`, so Bedrock continues that conversation.
-  When Bedrock refuses the session id, the adapter asks once more
-  without it, inside the same cost-guard unit. The search settings it
-  shares with the Converse path are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (top-k and a
+- `RetrieveAndGenerate` is not used: the rollback path was deleted ([D-203](../decision-log.md#d-203)).
+  The `Retrieve` search settings are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (top-k and a
   `notEquals` metadata filter on `deprecated` for freshness).
 - `ApplyGuardrail`, `Converse` - `src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`.
 - `Converse`, `Rerank`, and `Retrieve` with `retrievalMode=semantic` - `src/adapters/bedrock/converse-generation.ts`,
-  the default path (context `generationPath=converse`). `Converse`
+  the 1 answer path. `Converse`
   carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
   (`ANSWERABILITY_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
@@ -309,11 +303,11 @@ anything for it. Not a runtime dependency.
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it; `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index. The query Lambda embeds the question with the same model (`EMBEDDING_MODEL_ARN`, passed from `RagIngestionStack`) | `infra/constructs/s3-vectors-kb-construct.ts` |
 | *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse` (the default path) or `RetrieveAndGenerate` (the rollback), the follow-up rewrite when no `answerabilityModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `answerabilityModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
 **No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
-(`retrievalMode=hybrid`, the default), `QUERY_DECOMPOSITION` (RetrieveAndGenerate only), the
-`deprecated` metadata filter and `numberOfResults`. A reranker runs only on the Converse path, when
+(`retrievalMode=hybrid`, the default), the
+`deprecated` metadata filter and `numberOfResults`. A reranker runs only when
 `rerankerModelArn` is set.
 
 > Strings such as `arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-haiku`,
@@ -366,9 +360,9 @@ version parameter, which is infrastructure, not app config.
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)
 `env`, `modelArn`, `answerabilityModelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
-`generationMaxTokens`, `generationTemperature`, `queryDecomposition`,
+`generationMaxTokens`, `generationTemperature`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
-`answerabilityCheck`, `generationPath`, `retrievalMode`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
+`answerabilityCheck`, `retrievalMode`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
 `queryApiMigration` (`regional-first`, [D-169](../decision-log.md#d-169)),
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`. The list is `grep tryGetContext infra`.
@@ -379,7 +373,7 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required at cold start | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `FRESHNESS_REQUIRED_SOURCES`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `GENERATION_PATH`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `FRESHNESS_REQUIRED_SOURCES`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `QUERY_DECOMPOSITION`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
 
@@ -433,7 +427,7 @@ no tag can partition them:
 
 | Shared thing | Why it stays shared | Effect if the co-tenant is busy |
 |---|---|---|
-| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse`, `RetrieveAndGenerate` / `Retrieve` and the query embedding can be **throttled** by project-agent's Bedrock traffic - surfaced as retrieval errors / raised latency, not as a budget breach |
+| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse`, `Retrieve` and the query embedding can be **throttled** by project-agent's Bedrock traffic - surfaced as retrieval errors / raised latency, not as a budget breach |
 | **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the circuit breaker itself; each exporter reserves 1 instance |
 | **Service quotas generally** (CloudFormation stacks, S3 buckets, Secrets Manager secrets, SNS topics…) | Per account | Quota exhaustion by either project fails the other's deploy |
 | **IAM / blast radius** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |

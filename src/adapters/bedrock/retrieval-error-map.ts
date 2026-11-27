@@ -1,4 +1,4 @@
-// The one SDK error -> RetrievalError mapping, used by both generation adapters, the Knowledge Base
+// The one SDK error -> RetrievalError mapping, used by the generation adapter, the Knowledge Base
 // retrieval module and the hybrid retriever. The split names the failure for the audit record and
 // the operator; no path degrades on it:
 //  - transient (timeout, throttling, internal, dependency, bad-gateway, network);
@@ -7,7 +7,7 @@
 import { errorMessage, errorName, type RetrievalError } from '../../core/errors/errors.js';
 
 // Bedrock refuses a Legacy model with "Access denied. This Model is marked by provider as Legacy",
-// and RetrieveAndGenerate reports it under a ValidationException name.
+// and the Knowledge Base API was seen to report it under a ValidationException name.
 const PROVIDER_REFUSAL = /marked by provider as legacy/i;
 
 // Never throws.

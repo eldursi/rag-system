@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { type Template } from 'aws-cdk-lib/assertions';
 import { ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
-import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/generation-shared.js';
+import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/converse-generation.js';
 import { queryLambdaEnv, synthRetrieval } from '../support/synth.js';
 
 type CfnProps = Record<string, unknown>;
@@ -65,7 +65,7 @@ describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)',
 
 // D-99: the grounding guardrail can move to the Standard tier through the EU guardrail
 // profile, and a second guardrail screens the question (prompt attack, content filters) and masks
-// PII in the answer, in-call on RetrieveAndGenerate. Grounding stays the single check in the
+// PII in the answer, in-call on Converse. Grounding stays the single check in the
 // Answer policy (D-49), so the second guardrail must carry no grounding filter.
 describe('fitness: guardrail tier, EU guardrail profile and input-output filters (D-99)', () => {
   type Resource = { Properties: CfnProps };
@@ -143,9 +143,9 @@ describe('fitness: guardrail tier, EU guardrail profile and input-output filters
     expect(() => retrievalTemplate({ guardrailTier: 'premium' })).toThrow(/guardrailTier/);
   });
 
-  // D-108: the adapter tells an input block from an output intervention by this message alone
-  // (RetrieveAndGenerate returns no guardrail assessment). If the two strings drift apart, every
-  // input block is audited as an output intervention.
+  // D-108: when the guardrail trace is missing, the adapter tells an input block from an output
+  // intervention by this message alone. If the two strings drift apart, such an input block is
+  // audited as an output intervention.
   it('blocks the question with the message the adapter reads as an input block (D-108)', () => {
     const { io } = guardrails(retrievalTemplate());
     expect(io.BlockedInputMessaging).toBe(IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE);

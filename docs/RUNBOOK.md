@@ -83,43 +83,6 @@ the automatic checks that the pipeline defines for every change. The pipeline is
 
 Repeat this test the same way if `smoke.mjs` changes.
 
-## Generation prompt dev check
-
-This check applies to the rollback path only (`generationPath=retrieve-and-generate`). The default Converse
-path does not read this file: its prompt is `SYSTEM_PROMPT` in `src/adapters/bedrock/converse-generation.ts`.
-
-The dev deploy sends the custom generation prompt `infra/prompts/generation-prompt.txt` to Bedrock
-(`RetrieveAndGenerate`). Production ships the same file: there is no switch. The risk is empty citations: a template without
-`$output_format_instructions$` makes every grounded answer refused. Run the check after any prompt
-change. No result is recorded yet. Use the Bruno collection (`bruno/README.md`) or `curl` with a fresh `idempotencyKey`.
-
-The API turns Bedrock's `retrievedReferences` into `citations`. An answer with empty references has no
-citations, so the API refuses it. For each call, read `refused` and `citations.length` in the response body.
-
-1. Confirm that dev runs the prompt: the query Lambda package holds `generation-prompt.txt` with the checked-in
-   text (it contains `$search_results$` and `$output_format_instructions$`). No env var carries it.
-2. Ask these 5 questions. Questions 1, 2, 4 and 5 are grounded, so each must pass the bar below.
-   Each question counts against the daily cap (default 40; raise `dailyCap` for a dev run if needed).
-
-   | # | Question | What it tests | Expected |
-   |---|---|---|---|
-   | 1 | A plain fact in 1 known page, for example a deploy command from the GitLab README | Basic citation with both placeholders | Short answer, at least 1 citation with the page URL |
-   | 2 | A question that needs 2 pages | Several citations | One answer, citations from both pages |
-   | 3 | A question the corpus does not cover, for example "What is our Q3 revenue?" | Honest refusal | A one-sentence refusal that names what is missing. `refused: true` is correct here |
-   | 4 | A question where an old and a new page disagree (seed 2 pages with different dates) | Recency rule | Answer from the newer page, 1 sentence about the older page |
-   | 5 | A follow-up: ask question 1, then "and how do I do that in production?" with the first answer's `sessionId` in the header `x-rag-session-id` | Follow-up and citations in turn 2 | Answer in context, at least 1 citation |
-
-3. Pass bar: each answer to questions 1, 2, 4 and 5 has `refused: false` and at least 1 citation (non-empty
-   `retrievedReferences`). Question 3 must refuse.
-4. If question 1 fails: read the audit record for its `traceId`, then remove rules 3 to 7 of the prompt one at a
-   time and redeploy dev until citations return. Record the result in the decision log.
-5. To go back to Bedrock's default prompt, a code change is needed (remove the bundling hook and the loader).
-   There is no switch.
-6. After the check passes, remove the grant `bedrock:InvokeModelWithResponseStream` from the query role
-   (`infra/constructs/query-api-construct.ts`). Nothing streams. Deploy dev and repeat question 1.
-
-If the check fails, fix the prompt file and redeploy; production runs the same file.
-
 ## Emergency stop - kill switch (blocks all `/query` spend)
 **Which control stops what.** 4 controls exist. None of them stops everything.
 
@@ -608,7 +571,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
   **A follow-up question.** A turn that ran in a conversation session also
   carries `sessionHash`, `sessionRestarted` and `sessionOwnerMismatch`. The session is an item in
-  `ConversationTable` on the default Converse path, or a Bedrock session on the rollback. `sessionHash` is
+  `ConversationTable`. `sessionHash` is
   the SHA-256 of the session id; the record never holds the id. To find every turn of 1 conversation:
 
     1. Take the `sessionId` that the user's browser received.
@@ -793,7 +756,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 | Situation | Action | Time | Caveat |
 |---|---|---|---|
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | About 30 seconds: the stack holds only Lambda and API settings | There is 1 engine and no engine switch to roll back to |
-| Bad answers from hybrid search or the Converse path | Deploy `RagRetrievalStack` with `--context retrievalMode=semantic` (Converse, vector-only), or with `--context generationPath=retrieve-and-generate` (the rollback path). In production, set the same key in `deployment/production.json`. | About 30 seconds | On `retrieve-and-generate`, open conversations restart: Bedrock keeps those sessions, not `ConversationTable` |
+| Bad answers from hybrid search | Deploy `RagRetrievalStack` with `--context retrievalMode=semantic` (Converse, vector-only). In production, set the same key in `deployment/production.json`. | About 30 seconds | There is no second answer path: the `RetrieveAndGenerate` rollback was deleted (D-203). For a bad Converse change, redeploy the previous commit. |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the evidence. `RETAIN` on a table is not a backup. |
 
 - **API URL change.** No old endpoint exists to roll back to. When the API URL changes, update `rag.apiBaseUrl` in the Backstage host config. With
@@ -869,11 +832,6 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
   The system keeps retained data *on purpose*. Deleting it is a deliberate act that needs its own
   evidence, so do not rush it. This procedure is a maintenance window **and** a manual cleanup.
-- **A custom generation prompt template can break citations.** A template without
-  `$output_format_instructions$` makes the `RetrieveAndGenerate` call drop `retrievedReferences`, so every
-  answer is refused. Dev and production run the checked-in prompt (`infra/prompts/generation-prompt.txt`,
-  bundled in the query Lambda package, no switch). Synth and cold start throw if a placeholder is missing.
-  Run "Generation prompt dev check" after a prompt change.
 - **A sync state that does not parse fails closed.** Each exporter keeps 1 state object at
   `ingestion-state/<source>/state.json` in the corpus bucket (`gitlab` or `confluence`), in 1 format
   (`STATE_VERSION` in `ingestion/common/engine.py`). A state in another format, or with a key outside the
@@ -886,14 +844,13 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   exports 1 batch of projects per exporter call and saves its state every 200 documents. A first
   import that hits the 24-hour ExportAll timeout resumes from its last save on the next run, and
   Confluence keeps syncing. Failure mode: `docs/system/failure-modes.md` D3.10.
-- **A follow-up after Bedrock forgets the session can fail with 502.** This applies to the rollback
-  path only (`generationPath=retrieve-and-generate`). A made-up session id restarts the conversation, so the
-  pattern matches. Bedrock's exact text is not in the audit after a successful retry.
-  The query Lambda asks once more without the session id only when Bedrock's error message contains
-  "session" (`SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`). If Bedrock's
-  message does not, each follow-up in that thread gets 502 until the reader presses "New
-  conversation". Read the audit `errorDetail` (the id is replaced by `[session id]`) and change the
-  pattern. Failure mode: `docs/system/failure-modes.md` Q7.12.
+- **A follow-up on the Converse path has no live proof in the decision log.** Single-turn Converse answers
+  were tested in dev on 2026-11-26 (D-180); `docs/system/system-map.md` reports a follow-up there too, with no
+  decision-log source `[VERIFY]`. Before production, ask a question, then a follow-up with the first answer's
+  `sessionId` in the header `x-rag-session-id`. Pass: the second answer is in context and has at least 1
+  citation (D-203).
+- **The query role still grants `bedrock:InvokeModelWithResponseStream`.** Nothing streams. Remove the grant
+  (`infra/constructs/query-api-construct.ts`), deploy dev and ask 1 grounded question.
 - **2 follow-ups at the same moment in 1 session drop 1 turn.** Each request reads the same stored
   window, and the last write wins. Failure mode: `docs/system/failure-modes.md` Q7.18.
 

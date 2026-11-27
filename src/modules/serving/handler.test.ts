@@ -14,7 +14,6 @@ import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
 import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
-import { S3VectorsRetrieval } from '../../adapters/bedrock/s3-vectors-retrieval.js';
 import { ConverseGeneration } from '../../adapters/bedrock/converse-generation.js';
 import { FakeConversationStore } from '../../adapters/fake/fake-conversation-store.js';
 import { sealSession, sessionHash } from './session-binding.js';
@@ -76,7 +75,7 @@ describe('handleQuery (on fakes)', () => {
   });
 
   // Response v2: every answered response carries the routed lane, a context-usage
-  // percentage, a degraded flag, a server-measured latency, and the echoed correlation id.
+  // percentage, a server-measured latency, and the echoed correlation id. No `degraded` flag (D-203).
   it('returns the v2 diagnostics on an answered response', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter(), audit, {
@@ -87,7 +86,7 @@ describe('handleQuery (on fakes)', () => {
     expect(res.status).toBe(200);
     if (!('answer' in res.body)) throw new Error('expected an answer body');
     expect(res.body.lane).toBe('answer');
-    expect(res.body.degraded).toBe(false);
+    expect(res.body).not.toHaveProperty('degraded');
     expect(res.body.traceId).toBe('trace-xyz'); // echoed for log correlation
     expect(typeof res.body.latencyMs).toBe('number');
     expect(res.body.contextUsagePercent).toBeGreaterThanOrEqual(0);
@@ -194,18 +193,21 @@ describe('handleQuery (on fakes)', () => {
   });
 
   // The in-call input-output guardrail blocks a prompt attack on the question.
-  // RetrieveAndGenerate returns guardrailAction INTERVENED with the blocked-input message and no
-  // citations. The handler must answer with the standard graceful refusal, never with the guardrail's
-  // own message, run no grounding check on it, and keep the guardrail kind in the audit record.
+  // Converse stops with guardrail_intervened and the blocked-input message. The handler must answer
+  // with the guardrail refusal, never with the guardrail's own message, run no grounding check on
+  // it, and keep the guardrail kind in the audit record.
+  const IO_GUARDRAIL = { guardrailId: 'gr-io', guardrailVersion: '1' };
+  const MODEL_ARN = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test';
+  const oneResult = { async send() { return { retrievalResults: [{ content: { text: 'Logs are retained for 90 days.' }, location: { s3Location: { uri: 's3://docs/logging.md' } }, score: 0.9 }] }; } };
+  const converseReply = (text: string) => ({
+    async send() { return { stopReason: 'guardrail_intervened', output: { message: { role: 'assistant', content: [{ text }] } } }; },
+  });
   it('refuses a question the input guardrail blocked, and audits the guardrail kind', async () => {
     const checks: string[] = [];
-    const blocked = { send: async () => ({ sessionId: 's', output: { text: 'This request cannot be processed.' }, guardrailAction: 'INTERVENED' }) };
     const router = new Router({
       freshnessGate: new FakeFreshnessGate(),
-      generation: new S3VectorsRetrieval(blocked, {
-        knowledgeBaseId: 'kb',
-        modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
-        inputOutputGuardrail: { guardrailId: 'gr-io', guardrailVersion: '1' },
+      generation: new ConverseGeneration(oneResult, converseReply('This request cannot be processed.'), {
+        knowledgeBaseId: 'kb', modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -224,26 +226,16 @@ describe('handleQuery (on fakes)', () => {
     expect('answer' in res.body && res.body.refused).toBe(true);
     expect('answer' in res.body && res.body.answer).toBe(GUARDRAIL_BLOCK_TEXT);
     expect(checks).toEqual([]);
-    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/input', detail: 'INTERVENED' }] });
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/input', detail: 'BLOCKED' }] });
   });
 
   // An off-topic question whose uncited reply the PII filter masked is not an input block.
   // The audit record names both reasons; the response body stays the plain refusal, with no trace.
   it('audits an output intervention on an uncited answer as guardrail-intervened/output + no-evidence, body unchanged', async () => {
-    const masked = {
-      send: async () => ({
-        sessionId: 's',
-        output: { text: 'The search results do not say what the capital of {ADDRESS} is.' },
-        citations: [{ retrievedReferences: [] }],
-        guardrailAction: 'INTERVENED',
-      }),
-    };
     const router = new Router({
       freshnessGate: new FakeFreshnessGate(),
-      generation: new S3VectorsRetrieval(masked, {
-        knowledgeBaseId: 'kb',
-        modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test',
-        inputOutputGuardrail: { guardrailId: 'gr-io', guardrailVersion: '1' },
+      generation: new ConverseGeneration(oneResult, converseReply('The passages do not say what the capital of {ADDRESS} is.'), {
+        knowledgeBaseId: 'kb', modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -441,7 +433,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
   it('withholds a raw AWS failure message but keeps it in the audit record', async () => {
     // The shape a real AccessDeniedException arrives in.
     const AWS = 'User: arn:aws:sts::123456789012:assumed-role/RagQueryFn/abc is not authorized to '
-      + 'perform: bedrock:RetrieveAndGenerate on resource: arn:aws:bedrock:eu-west-1:123456789012:'
+      + 'perform: bedrock:Retrieve on resource: arn:aws:bedrock:eu-west-1:123456789012:'
       + 'knowledge-base/KB123456';
     const audit = new FakeAuditLog();
     const res = await handleQuery(
@@ -581,8 +573,8 @@ describe('the audit record can explain the answer it recorded', () => {
   });
 
   // The retrieval trace tells a retrieval failure apart from a generation
-  // failure. The RetrieveAndGenerate path exposes only cited references, without scores.
-  it('records the retrieval trace on the RetrieveAndGenerate path: cited keys, no scores', async () => {
+  // failure. The fake engine reports cited references without scores.
+  it('records the retrieval trace in the audit record, never in the response', async () => {
     const { res, event } = await ask();
     expect(event.retrievalTrace).toEqual([{ key: 'logging.md', cited: true }]);
     expect(event.retrievalTrace!.every((entry) => !('score' in entry))).toBe(true);
@@ -745,8 +737,7 @@ describe('answerability fail-open is audited (L4)', () => {
 
 
 // The Converse path keeps conversations in its own store. The handler seals
-// its session ids exactly as it seals RetrieveAndGenerate's, and a follow-up with a rewrite
-// still takes 1 cost-guard unit.
+// its session ids (D-122), and a follow-up with a rewrite still takes 1 cost-guard unit.
 describe('conversations on the Converse path', () => {
   const binding = (owner: string) => ({ owner, secret: 'the-shared-proxy-secret' });
   function converseRouter() {

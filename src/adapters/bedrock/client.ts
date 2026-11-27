@@ -3,7 +3,7 @@ import { BedrockAgentRuntimeClient } from '@aws-sdk/client-bedrock-agent-runtime
 import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { AWS_REGION, MAX_ATTEMPTS_PER_APPLICATION_EXECUTION } from '../aws-client-config.js';
 
-// Agent-runtime client: Retrieve + RetrieveAndGenerate (S3VectorsRetrieval, ConverseGeneration).
+// Agent-runtime client: the KB Retrieve (ConverseGeneration in mode semantic).
 export function makeBedrockAgentRuntimeClient(): BedrockAgentRuntimeClient {
   return new BedrockAgentRuntimeClient({
     region: AWS_REGION,

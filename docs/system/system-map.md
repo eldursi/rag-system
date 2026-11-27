@@ -45,8 +45,8 @@ Live, read 2026-11-26. This is the only dev status block. Other pages link here 
 - Not yet in dev: the cleanup of 2026-11-27. It deletes the dev query console (`GET /`) and gives both
   exporters 1 sync-state layout (`ingestion-state/<source>/state.json`). The next dev deploy needs the
   one-time state reset in the [runbook](../RUNBOOK.md).
-- Dev answer path: the default. The query Lambda reads `GENERATION_PATH` = `converse` and
-  `RETRIEVAL_MODE` = `hybrid`, with no reranker.
+- Dev answer path: Converse, the only path (D-203). The query Lambda reads `RETRIEVAL_MODE` = `hybrid`,
+  with no reranker. The deployed dev stack still sets `GENERATION_PATH` until the next deploy; the code no longer reads it.
 - Proven in dev (2026-11-26): a question, a follow-up in the same session, a guardrail block and an unknown
   session all answer as designed. The audit records show `retrievalMode` = `hybrid` and the same
   `sessionHash` on both turns. `ConversationTable` holds the 2 turns.
@@ -136,7 +136,7 @@ flowchart TD
     AG --> QL["Query Lambda<br/>freshness, cost guard, exact lookup,<br/>generate, answer policy, audit"]
   end
   QL -->|"QueryVectors, hybrid<br/>(default)"| VI["S3 Vectors index"]
-  QL -.->|"RetrieveAndGenerate<br/>(rollback)"| KB["Knowledge Base<br/>S3 Vectors"]
+  QL -.->|"Retrieve<br/>(retrievalMode=semantic)"| KB["Knowledge Base<br/>S3 Vectors"]
   QL -->|"reads and writes<br/>the last 3 turns"| CT["Conversation table"]
   QL -->|"reads"| RD["Exact table,<br/>freshness and control table"]
   QL -->|"writes"| WR["Cost table, feedback table,<br/>audit log group"]
@@ -183,7 +183,7 @@ every answer through the single answer gate.
 | Freshness gate | Reads the source watermarks. A watermark older than 48 h adds a stale warning to the answer; it does not refuse. Only the operator pause blocks every answer. | `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate` |
 | Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction ([D-138](../decision-log.md#d-138)). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 40, production 125. | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` (`authorizeAnswer`) |
 | Exact lookup | Finds exact identifiers. A hit becomes a `related` link. A failed lookup fails soft: the answer ships without links ([D-98](../decision-log.md#d-98)). | `src/adapters/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
-| Generation | Default: hybrid search on the S3 Vectors index (1 embedding, 1 `QueryVectors` with a vector and a keyword part), optional rerank in eu-central-1, then `Converse` with the tagged `eu.` model profile and the input-output guardrail. Follow-ups: the last 3 turns in `ConversationTable`, 24 h. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve`. Rollback `generationPath=retrieve-and-generate`: 1 `RetrieveAndGenerate` call with a Bedrock session and the bundled prompt file. | `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; `src/adapters/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/adapters/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore`; rollback `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval`, prompt `infra/prompts/generation-prompt.txt` |
+| Generation | Default: hybrid search on the S3 Vectors index (1 embedding, 1 `QueryVectors` with a vector and a keyword part), optional rerank in eu-central-1, then `Converse` with the tagged `eu.` model profile and the input-output guardrail. Follow-ups: the last 3 turns in `ConversationTable`, 24 h. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve`. No second answer path (D-203). | `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; `src/adapters/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/adapters/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` |
 | Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Answerability judge, on unless context `answerabilityCheck=off`; it fails open. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/adapters/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/adapters/bedrock/bedrock-answerability.ts` `BedrockAnswerability` |
 | Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). It holds the question text and the source IP. An answer fails closed when the audit write fails. | `src/modules/serving/handler.ts` `writeAudit`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
 | Feedback | `POST /feedback` stores 1 verdict per answer in the feedback table. | `src/modules/serving/feedback-handler.ts` `handleFeedback`; `src/adapters/dynamo/dynamo-feedback.ts` `DynamoFeedback` |
@@ -243,7 +243,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 | CDK shape | 2 stacks (ADR-0016). | Ingestion and query fail and deploy apart. |
 | Chunking, embedding, vector store | Bedrock KB on S3 Vectors (ADR-0017), `SEMANTIC` chunking (ADR-0021). | No vector cluster to operate; OpenSearch is excluded on cost. |
 | Hybrid search and reranking | Hybrid search on S3 Vectors through `QueryVectors`, the default. Rerank is optional, in eu-central-1. | A KB on S3 Vectors has no hybrid search type, so the Lambda calls the index itself. eu-west-1 has no Bedrock reranker. |
-| Answer generation | Behind `AnswerGenerationPort`. `ConverseGeneration` is the default; `S3VectorsRetrieval` (`RetrieveAndGenerate`) is the rollback. | 2 production adapters make the port a real seam. |
+| Answer generation | Behind `AnswerGenerationPort`. `ConverseGeneration` is the 1 production adapter; `FakeAnswerGeneration` is its test double. | 1 production adapter: a boundary port, not a real seam (ADR-0012, D-203). |
 | Sources | Custom export to S3 through 1 Python engine, 1 adapter per source. Confluence as rendered page HTML. No Jira, no attachments. | Bedrock KB has no GitLab connector; the S3 evidence spine can be re-indexed. |
 | Exact identifiers | DynamoDB exact index. Hits become `related` links, not evidence. | Vector search is weak on exact IDs, flags, routes and error codes. |
 | Cost | Org-wide daily cap, kill switch, monthly budget breaker (ADR-0005, ADR-0007). | No per-team cost logic (AGENTS.md rule 6). |

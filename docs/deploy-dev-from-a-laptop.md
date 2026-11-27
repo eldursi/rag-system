@@ -51,12 +51,9 @@ Optional settings for after this guide, each set only when the human asks:
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query`. Each run asks every golden case, so it can spend the
   whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
-- `generationPath=retrieve-and-generate`: the rollback. The answer then comes from 1
-  `RetrieveAndGenerate` call with a Bedrock session. Unset means `converse`, the default: retrieval,
-  then `Converse` with the input-output guardrail and the `ConversationTable` for follow-ups.
-- `retrievalMode=semantic`: the Converse path uses the Knowledge Base `Retrieve` instead of hybrid
-  search. Unset means `hybrid`. `hybrid` with `generationPath=retrieve-and-generate` fails synth.
-- `rerankerModelArn=<foundation-model ARN in eu-central-1>`: used only on the Converse path. It adds
+- `retrievalMode=semantic`: the answer path uses the Knowledge Base `Retrieve` instead of hybrid
+  search. Unset means `hybrid`.
+- `rerankerModelArn=<foundation-model ARN in eu-central-1>`: it adds
   a Rerank step, which sends the question and the retrieved passages to eu-central-1, the only EU
   Region with Rerank. The deploy residency check does not resolve this ARN yet. A production config refuses any other Region.
 - `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so

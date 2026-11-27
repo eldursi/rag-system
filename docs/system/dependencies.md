@@ -105,7 +105,7 @@ pinned SDK version ships, not the runtime's.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
-| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `RetrieveAndGenerate`, `Rerank` (`src/adapters/bedrock/{s3-vectors-retrieval,converse-generation,knowledge-base-retrieval}.ts`) |
+| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `Rerank` (`src/adapters/bedrock/{converse-generation,knowledge-base-retrieval}.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answerability judge, Converse path) and `InvokeModel` (the hybrid query embedding) (`src/adapters/bedrock/{guardrails-grounding,bedrock-answerability,converse-generation}.ts`, `src/adapters/s3vectors/hybrid-retrieval.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`) |
 | `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback / the feedback email's daily counter / conversation turns |

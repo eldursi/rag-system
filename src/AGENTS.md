@@ -15,9 +15,8 @@ Rules: see the root AGENTS.md.
 - `adapters/aws-client-config.ts` - the one region and every retry budget: 1 attempt for writes and model calls, 3 for
   the DynamoDB read client (kill switch, freshness), the audit log and the ops email.
   `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1.
-- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the default path: retrieve, optional Rerank, Converse with the
+- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the 1 answer path (D-203): retrieve, optional Rerank, Converse with the
   input-output guardrail, and follow-ups from the conversation store.
-- `adapters/bedrock/generation-shared.ts` - what both generation adapters share: the session id rule, the blocked-input text, `emptyDraft`.
 - `adapters/s3vectors/hybrid-retrieval.ts` - `hybridRetriever`, the default retriever (`RETRIEVAL_MODE=hybrid`): 1 embedding with
   the KB's model, then 1 S3 Vectors `QueryVectors` with a vector and a keyword (BM25) part. While the full-text field builds, it
   runs vector-only and the audit record says `hybridFallback`. `RETRIEVAL_MODE=semantic` uses the KB `Retrieve` (`semanticRetriever`).
@@ -34,13 +33,14 @@ Rules: see the root AGENTS.md.
 - Pipeline (`modules/router/router.ts`): freshness gate → cost guard → exact lookup → generate → Answer policy.
 
 ## Seams
-- `AnswerGenerationPort` is the only real seam. `GENERATION_PATH` selects `ConverseGeneration` (the default) or `S3VectorsRetrieval` (RetrieveAndGenerate, the rollback).
-  On the Converse path, `RETRIEVAL_MODE` selects the retriever: `hybrid` (the default) or `semantic`.
+- `AnswerGenerationPort` hides the answer engine: 1 production adapter, `ConverseGeneration`, and the fake `FakeAnswerGeneration`.
+  Since D-203 it is a boundary port, not a real seam (ADR-0012); a second engine is a new adapter behind it.
+  `RETRIEVAL_MODE` selects the retriever: `hybrid` (the default) or `semantic`.
 - Every retriever maps results through `toPassage` in `adapters/bedrock/knowledge-base-retrieval.ts`, and every SDK error through `toRetrievalError`.
 - Every other port has one production adapter and one fake.
 
 ## Tests that pin the rules
-- `adapters/bedrock/answer-generation-seam.test.ts` - every engine returns the same Draft and the same error kinds.
+- `adapters/bedrock/answer-generation-seam.test.ts` - the adapter and the fake return the same Draft; the adapter maps every SDK error to the same kinds.
 - `modules/answering/answer-policy.test.ts` - grounding fails closed; the answerability judge fails open (rule 5).
 - `modules/serving/handler.test.ts` - no internal detail reaches the caller; the audit write fails closed (ADR-0019).
 - `adapters/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
@@ -55,14 +55,13 @@ Rules: see the root AGENTS.md.
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
 - Env contract `presence`: `required` fails synth and cold start; `required-at-cold-start` (`MODEL_ARN`) may be absent at synth, because the dev default sets no model.
 - Exact-lookup hits are `related` links, never citations. A lookup fault fails soft: no `related`, and the fault goes to `lookupFault` on the audit record only (D-98).
-- Both generation adapters send the input-output guardrail in-call; neither does grounding, which stays the one check in `AnswerPolicy`.
+- `ConverseGeneration` sends the input-output guardrail in-call; it does no grounding, which stays the one check in `AnswerPolicy`.
   `ConverseGeneration` guards only the question as guard content; an output intervention goes on to grounding.
   A guardrail block is an empty Draft with `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT`.
 - Module tests can import `adapters/fake/`; production module code cannot.
 - The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
 - Conversations: the edge carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
   (`modules/serving/session-binding.ts`, D-122): the answer returns a sealed token, and a token sealed for someone else starts a new session.
-  `S3VectorsRetrieval` sends the id to Bedrock or starts a new session (a malformed id, or 1 retry when Bedrock's error names the session).
   `ConverseGeneration` keeps its own sessions in `ConversationTable`; a follow-up is rewritten into a standalone question for retrieval only.
   A session fault never errors: a read fault starts a new session; a save fault sets `sessionSaveFailed`. The audit record keeps
   `sessionHash` (SHA-256 of the id, never the raw id), `sessionRestarted`, `sessionOwnerMismatch`, `retrievalMode` and `hybridFallback`.

@@ -288,9 +288,8 @@ describe('ConverseGeneration: retriever and guardrail', () => {
   });
 });
 
-// Follow-up conversations on the Converse path, the same observable
-// behaviour as RetrieveAndGenerate: a known session continues, anything else starts a new
-// one, and no session fault is ever an error to the caller.
+// Follow-up conversations on the Converse path: a known session continues, anything else starts
+// a new one, and no session fault is ever an error to the caller.
 describe('ConverseGeneration: follow-up conversations', () => {
   const REWRITE_MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.rewrite-model';
   const passage = { text: 'Alpha text', sourceUri: 'https://wiki/alpha', key: 'a.html', title: 'Alpha' };

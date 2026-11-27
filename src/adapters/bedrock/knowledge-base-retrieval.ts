@@ -1,10 +1,9 @@
-// Knowledge Base retrieval: what both generation adapters and the hybrid retriever build on. It owns
+// Knowledge Base retrieval: what the generation adapter and the hybrid retriever build on. It owns
 // 3 things, each in one place:
 //   - the vector search configuration (top-k and the `deprecated` filter);
 //   - the mapping from a Knowledge Base result to a Passage, with its object key and, where the API
-//     returns one, its score. A `Retrieve` result and a RetrieveAndGenerate cited reference have
-//     the same content/location/metadata shape, so one mapping serves both;
-//   - the plain `Retrieve` call, the semantic retriever of the Converse path.
+//     returns one, its score. The hybrid retriever builds the same shape, so one mapping serves both;
+//   - the plain `Retrieve` call, the semantic retriever.
 // It is not a port: nothing varies behind it.
 import { RetrieveCommand, type KnowledgeBaseRetrievalResult } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
@@ -22,13 +21,13 @@ export interface KnowledgeBaseSettings {
   readonly suppressDeprecated?: boolean;
 }
 
-// A Retrieve result or a RetrieveAndGenerate retrieved reference: same fields, score only on the first.
+// A Retrieve result, or the same fields built by the hybrid retriever.
 export type KnowledgeBaseResult = Partial<Pick<KnowledgeBaseRetrievalResult, 'content' | 'location' | 'metadata' | 'score'>>;
 
 // The hybrid retriever imports it, so both paths read the same number.
 export const DEFAULT_NUMBER_OF_RESULTS = 12;
 
-// One builder, so Retrieve and RetrieveAndGenerate filter identically.
+// One builder for the `Retrieve` search settings.
 export function vectorSearchConfiguration(
   settings: KnowledgeBaseSettings,
 ): { numberOfResults: number; filter?: { notEquals: { key: string; value: boolean } } } {

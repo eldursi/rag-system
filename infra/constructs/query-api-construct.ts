@@ -14,8 +14,6 @@ import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { resolveGenerationPromptTemplate } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 import { IDEMPOTENCY_HEADER, SESSION_HEADER } from '../../src/adapters/serving/lambda-handler.js';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
@@ -41,10 +39,6 @@ export function queryLambdaEnvironment(values: Readonly<Record<string, string | 
   return environment;
 }
 
-// The checked-in generation prompt, bundled into the query Lambda. Both placeholders are checked at synth.
-const GENERATION_PROMPT_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'prompts', 'generation-prompt.txt');
-const GENERATION_PROMPT_NAME = 'generation-prompt.txt';
-resolveGenerationPromptTemplate(readFileSync(GENERATION_PROMPT_FILE, 'utf8'));
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
 
 // Provisional GROUNDING threshold until the eval harness calibrates it (ADR-0008).
@@ -144,17 +138,13 @@ export interface QueryApiConstructProps {
   readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
   readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS
-  readonly queryDecomposition?: boolean; // true -> QUERY_DECOMPOSITION=on (default OFF)
-  // The generation path -> GENERATION_PATH, always written; default 'converse', 'retrieve-and-generate'
-  // is the rollback. The reranker ARN (eu-central-1) is written only on the converse path, where it
-  // turns the Rerank step on.
-  readonly generationPath?: GenerationPath;
+  // The reranker ARN (eu-central-1) -> RERANKER_MODEL_ARN; set, it turns the Rerank step on.
   readonly rerankerModelArn?: string;
-  // The retriever on the converse path -> RETRIEVAL_MODE (unset = 'hybrid'), with the index
-  // ARN and the KB's embedding model from IngestionStack -> VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN.
-  // RETRIEVAL_MODE and the index grant exist only on the converse path. The 2 ARNs are written on every
-  // path: the index ARN is a strong cross-stack export, and dropping its import on a rollback to
-  // retrieve-and-generate would fail the RagIngestionStack deploy (export still in use).
+  // The retriever -> RETRIEVAL_MODE (unset = 'hybrid'), with the index ARN and the KB's embedding
+  // model from IngestionStack -> VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN. The index grant exists only in
+  // mode hybrid. The 2 ARNs are written in every mode: the index ARN is a strong cross-stack export,
+  // and dropping its import on a switch to semantic would fail the RagIngestionStack deploy (export
+  // still in use).
   readonly retrievalMode?: RetrievalMode;
   readonly vectorIndexArn?: string;
   readonly embeddingModelArn?: string;
@@ -164,20 +154,9 @@ export interface QueryApiConstructProps {
   readonly apiProtection?: string;
 }
 
-export type GenerationPath = 'retrieve-and-generate' | 'converse';
-
-// Context `generationPath`: unset = 'converse'; 'retrieve-and-generate' is the rollback; anything
-// else fails synth.
-export function parseGenerationPath(value: unknown): GenerationPath {
-  if (value === undefined || value === null || value === '') return 'converse';
-  if (value === 'retrieve-and-generate' || value === 'converse') return value;
-  throw new Error(`generationPath must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(value)})`);
-}
-
 export type RetrievalMode = 'semantic' | 'hybrid';
 
-// Context `retrievalMode`: unset = undefined, which the Converse path reads as 'hybrid' and
-// RetrieveAndGenerate ignores, so the rollback needs no second flag. Anything else fails synth.
+// Context `retrievalMode`: unset = undefined, which reads as 'hybrid'. Anything else fails synth.
 export function parseRetrievalMode(value: unknown): RetrievalMode | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (value === 'semantic' || value === 'hybrid') return value;
@@ -198,13 +177,9 @@ export class QueryApiConstruct extends Construct {
     if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
     const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
-    const converse = (props.generationPath ?? 'converse') === 'converse';
-    // Hybrid runs only inside ConverseGeneration and needs the index and the KB's embedding model.
-    if (props.retrievalMode === 'hybrid' && !converse) {
-      throw new Error("retrievalMode 'hybrid' needs generationPath 'converse' (RetrieveAndGenerate has no hybrid retriever)");
-    }
-    // The retriever that actually runs: unset on the Converse path means hybrid.
-    const hybrid = converse && (props.retrievalMode ?? 'hybrid') === 'hybrid';
+    // The retriever that runs: unset means hybrid, which needs the index and the KB's embedding model.
+    const retrievalMode = props.retrievalMode ?? 'hybrid';
+    const hybrid = retrievalMode === 'hybrid';
     if (hybrid && (!props.vectorIndexArn || !props.embeddingModelArn)) {
       throw new Error("retrievalMode 'hybrid' needs vectorIndexArn and embeddingModelArn from IngestionStack");
     }
@@ -310,12 +285,6 @@ export class QueryApiConstruct extends Construct {
       reservedConcurrentExecutions: QUERY_RESERVED_CONCURRENCY,
       bundling: {
         externalModules: [],
-        // The generation prompt ships as a file in the package.
-        commandHooks: {
-          beforeBundling: () => [],
-          beforeInstall: () => [],
-          afterBundling: (_inputDir: string, outputDir: string) => [`cp "${GENERATION_PROMPT_FILE}" "${outputDir}/${GENERATION_PROMPT_NAME}"`],
-        },
       },
       logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
       // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
@@ -346,10 +315,8 @@ export class QueryApiConstruct extends Construct {
         ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
         ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
         ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
-        ...(props.queryDecomposition !== undefined ? { QUERY_DECOMPOSITION: props.queryDecomposition ? 'on' : 'off' } : {}),
-        GENERATION_PATH: props.generationPath ?? 'converse',
-        ...(converse && props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
-        ...(converse ? { RETRIEVAL_MODE: props.retrievalMode ?? 'hybrid' } : {}),
+        ...(props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
+        RETRIEVAL_MODE: retrievalMode,
         ...(props.vectorIndexArn ? { VECTOR_INDEX_ARN: props.vectorIndexArn } : {}),
         ...(props.embeddingModelArn ? { EMBEDDING_MODEL_ARN: props.embeddingModelArn } : {}),
       }),
@@ -383,16 +350,17 @@ export class QueryApiConstruct extends Construct {
     }));
     proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
 
-    // Bedrock grants: Retrieve and RetrieveAndGenerate on the KB, plus model invocation for generation.
-    // The eu. inference profile routes across EU Regions, so the foundation-model grant names the 6 EU
-    // Regions (EU_INFERENCE_REGIONS). RetrieveAndGenerate with an inference-profile ARN also needs
-    // `bedrock:GetInferenceProfile` to resolve the profile (seen live in dev).
+    // Bedrock grants: Retrieve on the KB (mode semantic), ApplyGuardrail (grounding, and the in-call
+    // guardrail on Converse), and model invocation (Converse, the query embedding, the judge). The eu.
+    // inference profile routes across EU Regions, so the foundation-model grant names the 6 EU Regions
+    // (EU_INFERENCE_REGIONS). `bedrock:GetInferenceProfile` was added for the removed
+    // rollback answer path (seen live in dev, D-203); Converse was proven live with it in place (D-180).
+    // [VERIFY] whether Converse on an application inference profile needs it, before removing it.
     queryFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: [
           'bedrock:Retrieve',
-          'bedrock:RetrieveAndGenerate',
           'bedrock:ApplyGuardrail',
           'bedrock:InvokeModel',
           'bedrock:InvokeModelWithResponseStream',
@@ -410,10 +378,10 @@ export class QueryApiConstruct extends Construct {
         ],
       }),
     );
-    // Converse path with a reranker only: Rerank is the 1 new action (the reranker model in
+    // With a reranker only: Rerank is the 1 extra action (the reranker model in
     // eu-central-1 is covered by the EU foundation-model grant above). bedrock:Rerank has no resource
     // type, so '*' is its only possible scope.
-    if (converse && props.rerankerModelArn) {
+    if (props.rerankerModelArn) {
       queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
     }
     // The hybrid retriever's QueryVectors (with a filter and returnMetadata, which also need

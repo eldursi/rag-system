@@ -18,8 +18,8 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 |---|---|---|
 | Region | All stacks deploy to eu-west-1. Model calls use `eu.` inference profiles; the query role can call foundation models in 6 EU Regions. | [D-45](#d-45), [D-164](#d-164) |
 | Models | Model ARNs are CDK context, never code. CDK creates the tagged application inference profile copy. | [D-45](#d-45), [D-107](#d-107) |
-| Answer path | Converse generation with hybrid search on S3 Vectors is the default. `RetrieveAndGenerate` is the rollback path. | [D-180](#d-180) |
-| Follow-up questions | The Converse path keeps turns in the `ConversationTable` for 24 h. The rollback path uses a Bedrock session. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-180](#d-180), [D-120](#d-120), [D-122](#d-122) |
+| Answer path | 1 path: Converse generation with hybrid search on S3 Vectors (`retrievalMode=semantic` uses the KB `Retrieve`). No `RetrieveAndGenerate` rollback, no `degraded` field. | [D-180](#d-180), [D-203](#d-203) |
+| Follow-up questions | The `ConversationTable` keeps the turns for 24 h. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-180](#d-180), [D-122](#d-122), [D-203](#d-203) |
 | Lanes | Every question is generated, grounded and capped. The only lane is `answer`. | [D-53](#d-53), [D-189](#d-189) |
 | Grounding | 1 check per answer, in `AnswerPolicy.finalise`. It gets each distinct passage text once. | [D-49](#d-49), [D-156](#d-156) |
 | Agentic loop | No answer path runs an agentic loop. It reopens only with evidence and a new ADR. | [D-142](#d-142) |
@@ -2314,3 +2314,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - Secrets merged into `13_connecting_data_sources.md`.
 - The live proofs and the best-practices check are archived and redacted (account, API and profile ids became placeholders).
 - `RUNBOOK.md` has 1 row per alarm.
+
+<a id="d-203"></a>
+### D-203 🟢 1 answer path: the RetrieveAndGenerate rollback and the `degraded` field are removed *(2026-11-27, owner decisions)*
+- **Rollback removed.** Converse is the only answer path ([D-180](#d-180)). Gone: `S3VectorsRetrieval`, `GENERATION_PATH` and context `generationPath`, the bundled generation prompt, query decomposition (`queryDecomposition`) and `bedrock:RetrieveAndGenerate` on the query role. A production file that still sets `generationPath` or `queryDecomposition` fails review.
+- **Why.** 2 paths cost about 700 lines, an extra IAM action and a second store of personal data at Bedrock, with retention not verified. The rollback had no hybrid search anyway. The owner chose 1 path.
+- **`degraded` removed.** It was always `false`, and nothing read it.
+- **Proven.** Converse single-turn answers ran live in dev on 2026-11-26 (D-180). Not proven: a live follow-up on Converse. To undo a bad change, redeploy an earlier commit.

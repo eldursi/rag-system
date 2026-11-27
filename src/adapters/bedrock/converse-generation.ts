@@ -1,4 +1,4 @@
-// ConverseGeneration: the default AnswerGenerationPort adapter (GENERATION_PATH=converse). Steps:
+// ConverseGeneration: the 1 AnswerGenerationPort adapter (D-203). Steps:
 //   1. retrieve top-k: the hybrid S3 Vectors retriever (the default) or the KB `Retrieve`;
 //   2. optional Rerank (Bedrock Rerank API, eu-central-1: eu-west-1 has none), a step, not a port;
 //   3. Converse on the configured `modelArn`, with the passages numbered [1]..[k];
@@ -26,7 +26,6 @@ import type { AnswerGenerationPort } from '../../modules/ports/answer-generation
 import type { ConversationStorePort, RecordedTurn } from '../../modules/ports/conversation-store-port.js';
 import { toRetrievalError } from './retrieval-error-map.js';
 import { semanticRetriever, type KnowledgeBaseSettings, type Retriever } from './knowledge-base-retrieval.js';
-import { BEDROCK_SESSION_ID, IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE, emptyDraft } from './generation-shared.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
 export interface ConverseGenerationConfig extends KnowledgeBaseSettings {
@@ -45,6 +44,21 @@ export interface ConverseGenerationConfig extends KnowledgeBaseSettings {
   readonly conversations?: ConversationStorePort;
   // The model that rewrites a follow-up into a standalone question. Absent = `modelArn`.
   readonly rewriteModelArn?: string;
+}
+
+// A session id this adapter continues: 2 to 100 characters of `[0-9a-zA-Z._:-]` (the Bedrock
+// session id rule, kept for the ids it mints and accepts). Any other id starts a new session.
+const SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
+
+// The text Converse returns in place of an answer when the input-output guardrail blocks the
+// question: its `blockedInputMessaging` in infra/constructs/query-api-construct.ts. The fallback
+// sign of an input block when the guardrail trace is missing.
+// tests/fitness/guardrail-version.fitness.test.ts pins the 2 strings equal.
+export const IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE = 'This request cannot be processed.';
+
+// The refusal-eligible Draft: no text, no Evidence, and a trace that names the reason.
+function emptyDraft(trace: TraceEvent[], retrievalTrace: Draft['retrievalTrace'] = [], guardrailBlocked = false): Draft {
+  return { text: '', evidence: { passages: [], citations: [], trace, ...(guardrailBlocked ? { guardrailBlocked } : {}) }, retrievalTrace };
 }
 
 // The Rerank step: a client in eu-central-1 and the reranker model ARN from configuration.
@@ -139,7 +153,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
     asked: string | undefined,
     events: TraceEvent[],
   ): Promise<{ id: string; restarted: boolean; turns: readonly RecordedTurn[] }> {
-    if (asked !== undefined && BEDROCK_SESSION_ID.test(asked)) {
+    if (asked !== undefined && SESSION_ID.test(asked)) {
       const read = await store.recent(asked);
       if (read.ok && read.value.length > 0) return { id: asked, restarted: false, turns: read.value };
       if (!read.ok) events.push({ step: 0, type: 'session-read-failed' });
@@ -231,7 +245,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
 
   private toDraft(out: ConverseCommandOutput, passages: readonly Passage[], order: readonly number[]): Result<Draft, RetrievalError> {
     const raw = replyText(out);
-    // An input block becomes the empty Draft with `guardrailBlocked`, as on RetrieveAndGenerate.
+    // An input block becomes the empty Draft with `guardrailBlocked`.
     // The trace's input assessment
     // tells it apart from an output intervention; the blocked-input message is the fallback signal.
     // An output intervention (PII masked, or the blocked-output message) goes on, with a trace event:

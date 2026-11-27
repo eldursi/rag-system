@@ -27,7 +27,7 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
   resources that is created and updated together. The deploy job refuses any other list.
 - The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only. A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
 - The answer path is Converse with hybrid search: it searches the vector index with keywords and vectors together. Do not set
-  `generationPath` or `retrievalMode`. The index must
+  `retrievalMode`. The index must
   be in mode `ENHANCED`; a new vector bucket starts in that mode `[VERIFY]`. 1 custom resource, `TextSearchConfig`, turns on
   the keyword search on the index. CloudFormation cannot set it yet, so the diff shows it and its Lambda function as additions.
 
@@ -227,7 +227,6 @@ Replace each `<…>` by the rule below the block.
     "groundingThreshold": 0.7,
     "numberOfResults": 12,
     "suppressDeprecated": true,
-    "queryDecomposition": false,
     "opsAlertEmail": "<ALERT_EMAIL>",
     "apiProtection": "<none or secret-header>",
     "monthlyBudgetUsd": <MONTHLY_BUDGET>
@@ -262,7 +261,7 @@ Replace each `<…>` by the rule below the block.
   | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
-- Keep the other values as shown. Leave every other optional key out. Never set `generationPath`,
+- Keep the other values as shown. Leave every other optional key out. Never set
   `retrievalMode`, `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
 Check the file on your machine. This command makes no AWS call:

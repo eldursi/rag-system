@@ -1,9 +1,8 @@
 // The conversation model: the turns a thread shows, and the session the next question continues.
 // Pure functions, no React; `useRagConversation` (`./react`) holds the state.
 //
-// The server keeps the conversation's memory. On the default Converse path the API stores the last
-// 3 turns of a session (question and answer text) in its `ConversationTable` for 24 hours after the
-// last turn; on the RetrieveAndGenerate rollback path Bedrock keeps the session. This client keeps
+// The server keeps the conversation's memory. The API stores the last 3 turns of a session
+// (question and answer text) in its `ConversationTable` for 24 hours after the last turn. This client keeps
 // only the session id and what it has already shown, in memory: nothing goes into browser storage,
 // so a page reload starts a new conversation.
 import type { RagResult } from './types.js';

@@ -48,8 +48,8 @@ function kindOf(res: QueryResponse): string | undefined {
 }
 
 describe('Query pipeline (at handleQuery, on fakes)', () => {
-  // The exact lookup still runs, but its hit is a link, never Evidence: RetrieveAndGenerate
-  // generates only from Knowledge Base retrieval and cannot take caller-supplied passages.
+  // The exact lookup still runs, but its hit is a link, never Evidence (D-98): the answer is
+  // generated and grounded only on what retrieval returned.
   it('returns an uncited exact hit under related, not as a citation', async () => {
     const exactLookup: ExactLookupPort = {
       async lookup() {

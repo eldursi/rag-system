@@ -118,8 +118,6 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   vector, not the raw S3 Vectors 2 KB filterable and 50 keys (D-25, D-44). Live in dev (2026-11-26, D-163):
   36 keys fail that 1 document (the job completes, `KbIngestionFailure` alarms); a metadata file over
   1 KB is skipped silently (0 failed, no alarm). The exporter quarantines at 921 bytes and 30 keys.
-- A custom generation prompt must contain `$search_results$` and `$output_format_instructions$`,
-  or citations come back empty and every answer refuses.
 
 ## Workflow for a plan row
 1. Write a failing test that encodes the row's **Done when**. Done: it fails for the intended reason.

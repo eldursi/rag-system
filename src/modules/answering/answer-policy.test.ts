@@ -40,8 +40,8 @@ describe('AnswerPolicy', () => {
     if (res.ok) expect(res.value.citations[0].modifiedAt).toBe(1717200000);
   });
 
-  // KB-4: RetrieveAndGenerate repeats a reference once per citation span. Grounding bills text
-  // units, so identical passage text goes to the check once, in first-seen order.
+  // KB-4: an engine may repeat a passage. Grounding bills text units, so identical passage text
+  // goes to the check once, in first-seen order.
   it('sends each distinct passage text to the grounding check once', async () => {
     let seen = '';
     const spy: GroundingPort = {
@@ -83,7 +83,7 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  // RetrieveAndGenerate emits the same source as several passages (distinct passageRefs);
+  // An engine may emit the same source as several passages (distinct passageRefs);
   // content-identical citations must collapse to one card, not repeat the source.
   it('dedupes citations that are DIFFERENT passages but the SAME source content', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true));

@@ -33,8 +33,7 @@ The source stays here while the API still changes. `pnpm run backstage:check` pr
 A reader can ask a follow-up ("and for production?") in the same thread.
 
 - **Where the memory lives.** On the server. The first answer returns a `sessionId`. The client sends it back in the `x-rag-session-id` header with the next question.
-  - On the default Converse path, the API stores the last 3 turns of each session (the question and the answer text) in its DynamoDB `ConversationTable`. An item expires 24 hours after its last turn. DynamoDB deletes expired items lazily, usually within a few days. A follow-up is rewritten into a standalone question for retrieval. Turn text is personal data: see `docs/system/data-flow-inventory.md`.
-  - On the RetrieveAndGenerate rollback path, a Bedrock session holds the memory instead.
+  - The API stores the last 3 turns of each session (the question and the answer text) in its DynamoDB `ConversationTable`. An item expires 24 hours after its last turn. DynamoDB deletes expired items lazily, usually within a few days. A follow-up is rewritten into a standalone question for retrieval. Turn text is personal data: see `docs/system/data-flow-inventory.md`.
 - **What the browser keeps.** `@rag/chat-core` has the conversation model (`conversation.ts`) and the hook `useRagConversation` (`react.ts`). They keep the turns on screen and the session id, in memory only. A page reload starts a new conversation; nothing goes into browser storage, because questions can hold personal data.
 - **What the reader sees.** `<RagChat>` shows every question above its answer, and a "New conversation" button once there is a turn. The button stops any request in flight and forgets the turns and the session id in the browser. The server copy expires on its own.
 - **The backend plugin.** It forwards `x-rag-session-id` on `/query` only and never logs it (`src/router.ts`).

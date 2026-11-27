@@ -87,7 +87,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
   });
 
   // Verifies the serving stack runs the s3-vectors engine: /query REST API present, a query
-  // Lambda on the KB, and RetrieveAndGenerate granted. The managed-KB engine was removed (D-127).
+  // Lambda on the KB, and the KB Retrieve granted. The managed-KB engine was removed (D-127).
   it('RetrievalStack serves /query on the s3-vectors engine', () => {
     retrievalTemplate.resourceCountIs('AWS::ApiGateway::RestApi', 1);
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
@@ -98,7 +98,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     retrievalTemplate.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: Match.objectLike({
         Statement: Match.arrayWith([
-          Match.objectLike({ Action: Match.arrayWith(['bedrock:RetrieveAndGenerate']) }),
+          Match.objectLike({ Action: Match.arrayWith(['bedrock:Retrieve']) }),
         ]),
       }),
     });
