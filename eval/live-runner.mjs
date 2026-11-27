@@ -1,11 +1,11 @@
 // The live evaluation runner (D-83): the ONLY evaluation path. It sends each golden case to the
 // deployed /query API (router + the configured answer path + Answer policy - what a user gets), then reads
 // that request's audit record by traceId from CloudWatch Logs with IAM credentials. The retrieval
-// trace lives only in the audit record (D-76); the public API never returns it.
+// trace lives only in the audit record; the public API never returns it.
 //
 // Per case it scores Citation recall (the expected source is cited) or Refusal correctness, and
 // reports both per category against the bars. It also returns an observations document, which the
-// offline scorer (`score.py`) re-scores, adds the LLM judge to, and gates on in CI.
+// offline scorer (`score.py`) re-scores, optionally adds the AgentCore judges to, and gates on in CI.
 //
 // No file system, no process exit and no AWS SDK here: the CLI (`run_live_eval.mjs`) and the
 // scheduled runner Lambda (`infra/lambdas/eval-runner`) supply those.
@@ -58,11 +58,6 @@ export function citesSource(uri, expectSource) {
   if (!uri || !expectSource) return false;
   const u = uri.replace(/\/$/, '');
   return u === expectSource || u.endsWith(`/${expectSource}`);
-}
-
-// Citation recall: the expected source appears among the cited URIs.
-function cites(body, expectSource) {
-  return (body.citations || []).some((x) => citesSource(x.sourceUri, expectSource));
 }
 
 /**
@@ -141,7 +136,7 @@ export async function runLiveEval({
     } else if (b.refused) {
       why = 'refused an answerable question';
     } else {
-      why = cites(b, c.expectSource) ? '' : `expected source ${c.expectSource} not cited`;
+      why = (b.citations || []).some((x) => citesSource(x.sourceUri, c.expectSource)) ? '' : `expected source ${c.expectSource} not cited`;
     }
     observations.push({
       id: c.id,

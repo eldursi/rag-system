@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 2: the problem the talk starts from (owner, 2026-11-19). Our docs sit in 3 tools:
+// the problem the talk starts from (owner, 2026-11-19). Our docs sit in 3 tools:
 // Backstage TechDocs, GitLab and Confluence. Each tool has its own search, and a link from one
 // tool to another is added by hand. TechDocs pages are built from Markdown in GitLab repos, so a
 // dotted line joins the 2 panels.

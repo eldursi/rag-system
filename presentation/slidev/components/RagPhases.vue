@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Slide 4: how RAG works, drawn as 2 rows. Row 1 (index, ahead of time) uses the green of the
+// how RAG works, drawn as 2 rows. Row 1 (index, ahead of time) uses the green of the
 // sync path; row 2 (ask, per question) uses the blue of the question path. The architecture
 // diagram (ArchDiagram) uses the same colours. Its letters and numbers count other steps, so the
 // arrows here carry no labels (Claude review 2026-11-19, finding 2).

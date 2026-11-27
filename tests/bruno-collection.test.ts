@@ -20,8 +20,8 @@ function urlOf(text: string): string {
 describe('bruno collection', () => {
   const texts = requestFiles.map((f) => ({ f, text: readFileSync(join(DIR, f), 'utf8') }));
 
-  it('finds the 9 requests', () => {
-    expect(requestFiles).toHaveLength(9);
+  it('finds the 8 requests', () => {
+    expect(requestFiles).toHaveLength(8);
   });
 
   it('has a thumbs-down request with a valid category, the event that sends the feedback email (D-167)', () => {
@@ -35,7 +35,7 @@ describe('bruno collection', () => {
 
   it('uses only the public paths', () => {
     for (const { f, text } of texts) {
-      expect(['{{baseUrl}}query', '{{baseUrl}}feedback', '{{baseUrl}}'], f).toContain(urlOf(text));
+      expect(['{{baseUrl}}query', '{{baseUrl}}feedback'], f).toContain(urlOf(text));
     }
   });
 
@@ -56,7 +56,6 @@ describe('bruno collection', () => {
       expect(collection, route).toContain(route.slice(1));
       expect(urls, route).toContain(`{{baseUrl}}${route.slice(1)}`);
     }
-    expect(urls).toContain('{{baseUrl}}');
   });
 
   it('sends the proxy secret header from an environment variable that is empty by default (D-95)', () => {

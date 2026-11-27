@@ -20,7 +20,7 @@ from typing import Callable, Sequence
 
 from builtin_judges import Judge, JudgeError, JudgeScore
 
-# Fault test A1 (D-155): every wrong answer scored 0.75 or lower, every correct answer 1.0.
+# In the fault test every wrong answer scored 0.75 or lower and every correct answer 1.0.
 FAITHFULNESS_FAILS_AT = 0.75
 
 
