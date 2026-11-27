@@ -1,14 +1,12 @@
-// DynamoFreshnessGate: the operator pause (a fail-closed hard stop) and the index age (D-75).
-// A source watermark is written only by the shared ingestion engine AFTER the exact data-source job
-// completes (D-70). The query path reads it before every answer lane. Only the pause blocks; a
-// stale, unknown or unreadable watermark answers and reports itself in `index`.
+// DynamoFreshnessGate: the operator pause (a fail-closed hard stop) and the index age. The
+// ingestion engine writes a source watermark only after that source's data-source job completes.
+// Only the pause blocks; a stale, unknown or unreadable watermark answers and reports itself in
+// `index`.
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { err, ok, type Result } from '../../core/result/result.js';
 import { errorMessage, type FreshnessError } from '../../core/errors/errors.js';
 import type { FreshnessAdmission, FreshnessGatePort, IndexStatus } from '../../modules/ports/freshness-gate-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
-
-export type DocClient = AwsSendClient;
 
 // The operator pause item's key in the control table. scripts/freshness-control.ts writes it.
 export const PAUSE_KEY = 'pause';
@@ -17,34 +15,22 @@ export interface DynamoFreshnessGateConfig {
   readonly tableName: string;
   // Source names are CDK-derived from the enabled exporter branches, never request input.
   readonly requiredSources: readonly string[];
-  readonly partitionKeyName?: string;
   // An index older than this many hours is reported stale (CDK context `indexWarnAfterHours`).
   readonly indexWarnAfterHours: number;
   readonly now?: () => number;
 }
 
-interface FreshnessItem {
-  readonly pk?: unknown;
-  readonly engaged?: unknown;
-  readonly reason?: unknown;
-  readonly snapshotCapturedAt?: unknown;
-  readonly indexedAt?: unknown;
-  readonly jobId?: unknown;
-  readonly partial?: unknown;
-  readonly [attribute: string]: unknown;
-}
+type FreshnessItem = Readonly<Record<string, unknown>>;
 
 export class DynamoFreshnessGate implements FreshnessGatePort {
-  private readonly pk: string;
   private readonly warnAfterMs: number;
   private readonly now: () => number;
   private readonly sources: readonly string[];
 
   constructor(
-    private readonly client: DocClient,
+    private readonly client: AwsSendClient,
     private readonly config: DynamoFreshnessGateConfig,
   ) {
-    this.pk = config.partitionKeyName ?? 'pk';
     if (!Number.isInteger(config.indexWarnAfterHours) || config.indexWarnAfterHours <= 0) {
       throw new Error('indexWarnAfterHours must be a positive integer');
     }
@@ -55,12 +41,10 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
   }
 
   async authorizeAnswering(): Promise<Result<FreshnessAdmission, FreshnessError>> {
-    const keys = [{ [this.pk]: PAUSE_KEY }, ...this.sources.map((source) => ({ [this.pk]: `source#${source}` }))];
+    const keys = [{ pk: PAUSE_KEY }, ...this.sources.map((source) => ({ pk: `source#${source}` }))];
     try {
       const response = (await this.client.send(new BatchGetCommand({
-        // A committed urgent pause must be visible to the request that follows it. BatchGet is
-        // eventually consistent by default, which could otherwise admit an answer during a
-        // withdrawal pause; use the control table's strongly consistent read mode instead.
+        // Strongly consistent: a committed pause must be visible to the very next request.
         RequestItems: { [this.config.tableName]: { Keys: keys, ConsistentRead: true } },
       }))) as {
         Responses?: Record<string, FreshnessItem[]>;
@@ -72,13 +56,12 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
       const items = response.Responses?.[this.config.tableName] ?? [];
       const byKey = new Map<string, FreshnessItem>();
       for (const item of items) {
-        const key = item[this.pk];
+        const key = item.pk;
         if (typeof key === 'string') byKey.set(key, item);
       }
 
       const index = this.indexStatus(byKey);
-      // The pause is a fixed hard stop (owner decision): an invalid pause record cannot prove the
-      // pause is off, so it blocks too.
+      // An invalid pause record cannot prove the pause is off, so it blocks too.
       const pause = byKey.get(PAUSE_KEY);
       if (pause && typeof pause.engaged !== 'boolean') {
         return ok({ decision: 'blocked', index, reason: 'urgent-pause control has an invalid state' });
@@ -95,10 +78,9 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
     }
   }
 
-  // The oldest verified capture across the configured sources. A missing, invalid or future
-  // watermark makes the age unknown (null), and unknown reads as stale. The age is measured from
-  // exporter capture rather than job completion, so a late-completing old snapshot cannot present
-  // itself as current.
+  // The oldest capture time across the configured sources. A missing, invalid or future watermark
+  // makes the age unknown (null), and unknown reads as stale. The age counts from exporter capture,
+  // not job completion, so an old snapshot that completes late cannot present itself as current.
   private indexStatus(byKey: ReadonlyMap<string, FreshnessItem>): IndexStatus {
     const now = this.now();
     let oldest: number | null = null;

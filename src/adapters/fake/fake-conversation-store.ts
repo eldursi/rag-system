@@ -1,4 +1,4 @@
-// FakeConversationStore: test double for ConversationStorePort (ADR-0012). Holds 1 window per
+// Test double (ADR-0012) for ConversationStorePort. Holds 1 window per
 // session in memory: the seeded ones, replaced by every save, so a test can run a conversation turn
 // by turn. `fail` forces the read or the write to return its typed error.
 import { ok, err, type Result } from '../../core/result/result.js';

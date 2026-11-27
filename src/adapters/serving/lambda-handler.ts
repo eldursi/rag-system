@@ -1,11 +1,10 @@
-// API Gateway REST → handler adapter. Maps the proxy event to the transport-agnostic QueryRequest
-// (handler.ts owns the actual logic, D-69), and the QueryResponse back to a proxy result.
+// API Gateway REST -> handler adapter. Maps the proxy event to the transport-agnostic QueryRequest
+// (handler.ts owns the logic) and the QueryResponse back to a proxy result.
 //
-// ACCESS (ADR-0019, ADR-0020): in mode `none` the API is public and unauthenticated; there is no IP
-// allowlist. Do not add IP filtering here. In mode `secret-header` the edge accepts a request only
-// when `x-rag-proxy-secret` equals the deployed secret (D-95). Otherwise this adapter only
-// shapes request/response. AWS Lambda/event types are kept as a minimal local
-// interface so we don't take a dependency just for a few fields (no AWS SDK import needed here).
+// Access (ADR-0019, ADR-0020): in mode `none` the API is public and unauthenticated, with no IP
+// allowlist. In mode `secret-header` the edge accepts a request only when `x-rag-proxy-secret`
+// equals the deployed secret. The Lambda event types are a minimal local interface, so no
+// dependency is needed for a few fields.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { auditRejected, handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
 import { handleFeedback } from '../../modules/serving/feedback-handler.js';
@@ -19,11 +18,10 @@ export interface ApiGatewayProxyEvent {
   readonly body: string | null;
   readonly isBase64Encoded?: boolean;
   readonly headers?: Record<string, string | undefined> | null;
-  // The API Gateway resource path ('/query', '/feedback') - entry.ts dispatches on it so one
-  // Lambda serves both endpoints.
+  // '/query' or '/feedback': entry.ts dispatches on it, so one Lambda serves both endpoints.
   readonly resource?: string;
-  // requestId is the API Gateway correlation id; passed through as the response traceId so a
-  // user-facing answer can be tied back to CloudWatch logs (response v2).
+  // requestId is the API Gateway correlation id, returned as the response traceId so an answer can
+  // be tied to the logs.
   readonly requestContext?: {
     readonly identity?: { readonly sourceIp?: string };
     readonly requestId?: string;
@@ -40,41 +38,34 @@ export interface LambdaInvocationContext {
   getRemainingTimeInMillis(): number;
 }
 
-// Kinds this EDGE emits, before a request ever reaches the Router - so they are not `AppError`
-// kinds, but they are on the wire in `body.kind` exactly like one. The client narrows `kind`
-// against the union of both lists, and without this it classified all three as "unknown".
-//
-// Exported because this list is half of what `contracts/query-response.contract.json` pins.
-//
-// The SITES below still use the literal, deliberately. An earlier version addressed them by index
-// - `kind: REQUEST_ERROR_KINDS[0]` - which removed a duplicated string and, in exchange, made a
-// 403 unreadable at the place you actually read it. The type below is the union, so a literal the
-// list does not know about is a compile error; the duplication was never the risk.
+// Kinds this edge emits before a request reaches the Router. They are not AppError kinds, but they
+// reach `body.kind` the same way, so `contracts/query-response.contract.json` pins this list too.
 export const REQUEST_ERROR_KINDS = [
   'request/disallowed-origin',
   'request/unsupported-media-type',
   'request/malformed',
   'request/forbidden',
 ] as const;
+type RequestErrorKind = (typeof REQUEST_ERROR_KINDS)[number];
 
-// secret-header mode (ADR-0020, D-95): the header the trusted proxy (the Backstage backend plugin)
-// injects, and the source of the expected value (read once per cold start by the composition root).
+// secret-header mode: the header the trusted proxy (the Backstage backend plugin) sets, and the
+// source of the expected value (read once per cold start by the composition root).
 export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
 export type ProxySecret = () => Promise<string>;
 
-// The conversation header (ticket 70, D-120): the session id an earlier answer returned. The
-// Backstage backend plugin forwards it on /query (its `apiProtection.ts`); CORS allows it.
+// The session id an earlier answer returned. The Backstage backend plugin forwards it on /query;
+// CORS allows it.
 export const SESSION_HEADER = 'x-rag-session-id';
-// The caller's correlation key for the audit record (ADR-0007). The CORS preflight allows it (infra).
+// The caller's correlation key for the audit record. The CORS preflight allows it.
 export const IDEMPOTENCY_HEADER = 'x-idempotency-key';
 
-// The caller header the Backstage backend plugin sets: a SHA-256 of the signed-in user (D-93).
-// Read only in secret-header mode, where only the plugin can reach this code, to bind a session to
-// its owner (D-122). In mode `none` anyone can send it, so it binds nothing there.
+// The caller header the Backstage backend plugin sets: a SHA-256 of the signed-in user. Read only
+// in secret-header mode, where only the plugin can reach this code, to bind a session to its
+// owner. In mode `none` anyone can send it, so it binds nothing there.
 export const USER_HEADER = 'x-rag-user';
 
 // Constant-time comparison. Hashing first gives both sides the same length, so neither the
-// comparison nor an early length check leaks how much of the secret a guess got right.
+// comparison nor a length check leaks how much of the secret a guess got right.
 async function hasProxySecret(event: ApiGatewayProxyEvent, proxySecret: ProxySecret): Promise<boolean> {
   const given = header(event, PROXY_SECRET_HEADER);
   if (!given) return false;
@@ -82,35 +73,33 @@ async function hasProxySecret(event: ApiGatewayProxyEvent, proxySecret: ProxySec
   return timingSafeEqual(digest(given), digest(await proxySecret()));
 }
 
-// The hard Lambda timeout is 25s (D-33). Keep four seconds for serialisation and the required audit
-// write after cancellation rather than letting the runtime terminate the process mid-request (D-86).
+// The hard Lambda timeout is 25 s. Keep 4 s for serialisation and the required audit write after
+// cancellation, rather than letting the runtime stop the process mid-request.
 export const QUERY_DEADLINE_AUDIT_RESERVE_MS = 4_000;
 
 export interface BrowserRequestPolicy {
-  // Origins permitted to make browser requests directly to this API. An empty list deliberately
-  // disables direct browser access while allowing originless server-to-server calls, including the
-  // Backstage backend proxy (browser-origin policy, D-86). No network admission control exists
-  // (ADR-0019, D-48). This policy only stops untrusted browser pages from starting paid work.
+  // Origins allowed to call this API from a browser. An empty list disables direct browser access
+  // and keeps originless server-to-server calls, including the Backstage backend proxy. It only
+  // stops untrusted browser pages from starting paid work; it is not access control.
   readonly trustedOrigins: readonly string[];
 }
 
 const NO_BROWSER_ORIGINS: BrowserRequestPolicy = { trustedOrigins: [] };
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
-// Upper bound on a query (chars). Defence-in-depth on the no-auth, public endpoint
-// (ADR-0019 accepts no per-user throttling): an unbounded body would flow straight into a paid
-// answer-lane call. Generous for real questions; well under the API Gateway 10 MB payload limit (D-32).
+// Upper bound on a query (chars) on the unauthenticated endpoint: an unbounded body would flow
+// into a paid model call. Generous for real questions, well under the API Gateway 10 MB limit.
 const MAX_QUERY_CHARS = 4000;
 // Upper bound on the caller's correlation key, so a huge header cannot bloat the audit record.
 const MAX_IDEMPOTENCY_KEY_CHARS = 256;
 
 // The marker the audit-delivery failure metric filter counts in the query Lambda's log group
-// (infra/constructs/observability-construct.ts, D-76); the observability fitness test pins both.
+// (infra/constructs/observability-construct.ts); the observability fitness test pins both.
 export const AUDIT_DELIVERY_FAILED = 'audit-delivery-failed';
 
-// A rejected request is audited best effort (ADR-0019), so its failed write never changes the
-// response; an answered one fails closed. This wrapper makes either failure visible: one log line
-// per failed or thrown write.
+// A rejected request is audited best effort, so its failed write never changes the response; an
+// answered one fails closed. This wrapper logs 1 line per failed or thrown write on both paths,
+// so the audit-failure alarm sees the one that withholds answers too.
 function reportingDeliveryFailure(auditLog: AuditLogPort): AuditLogPort {
   return {
     recordQuery: async (event) => {
@@ -126,79 +115,88 @@ function reportingDeliveryFailure(auditLog: AuditLogPort): AuditLogPort {
   };
 }
 
-// Builds the Lambda handler bound to a composed Router + AuditLogPort, so the same mapping is
-// testable with fakes and the production entry just supplies real adapters.
+interface EdgeRejection {
+  readonly status: number;
+  readonly error: string; // to the caller
+  readonly note: string; // to the /query audit record
+  readonly kind: RequestErrorKind;
+}
+
+// The checks both routes run, in order: the proxy secret first (so an anonymous caller cannot spend
+// the org-wide cap), then the browser origin, then the content type, then the body parse.
+// CORS only stops an untrusted page from reading a response, not from starting paid work, so a
+// browser Origin is rejected before routing. A request without Origin is kept for the Backstage
+// server-side proxy and other non-browser callers.
+async function edgeGate(
+  event: ApiGatewayProxyEvent,
+  browserPolicy: BrowserRequestPolicy,
+  proxySecret: ProxySecret | undefined,
+): Promise<Result<object, EdgeRejection>> {
+  if (proxySecret && !(await hasProxySecret(event, proxySecret))) {
+    return err({ status: 403, error: 'forbidden', note: 'missing or wrong proxy secret', kind: 'request/forbidden' });
+  }
+  const origin = header(event, 'origin');
+  if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
+    return err({ status: 403, error: 'browser origin is not allowed', note: 'disallowed origin', kind: 'request/disallowed-origin' });
+  }
+  if (!isJsonContentType(header(event, 'content-type'))) {
+    return err({ status: 415, error: 'content-type must be application/json', note: 'unsupported content type', kind: 'request/unsupported-media-type' });
+  }
+  const body = parseJsonObjectBody(event);
+  if (!body.ok) return err({ status: 400, error: body.error.message, note: body.error.note, kind: 'request/malformed' });
+  return body;
+}
+
+// Builds the /query Lambda handler over a composed Router and AuditLogPort, so tests run it with
+// fakes and the production entry supplies real adapters.
 export function makeApiGatewayHandler(
   router: Router,
   auditLog: AuditLogPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
-  proxySecret?: ProxySecret, // set only in secret-header mode (ADR-0020)
+  proxySecret?: ProxySecret, // set only in secret-header mode
 ): (event: ApiGatewayProxyEvent, context?: LambdaInvocationContext) => Promise<ApiGatewayProxyResult> {
-  // Both audit paths log a failed write: the best-effort rejected path and the fail-closed answered
-  // path, so the audit-failure alarm sees the one that withholds answers too (review M10).
   const reportedAuditLog = reportingDeliveryFailure(auditLog);
   return async (event, context) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
-    // A request rejected here is still audited, through the same audit projection as an answered
-    // one. `auditRejected` applies the best-effort policy (ADR-0019, D-69): a 400 stays a 400.
+    // A rejected request is still audited, best effort: a 400 stays a 400.
     const reject = async (
-      status: number,
-      error: string,
-      note: string,
+      { status, error, note, kind }: EdgeRejection,
       queryText = '',
       idempotencyKey = '',
-      kind: (typeof REQUEST_ERROR_KINDS)[number] = 'request/malformed',
     ): Promise<ApiGatewayProxyResult> => {
       await auditRejected(reportedAuditLog, { status, note, queryText, idempotencyKey, sourceIp });
       return json(status, { error, kind }, origin, browserPolicy);
     };
+    const malformed = (error: string, note = error): EdgeRejection => ({ status: 400, error, note, kind: 'request/malformed' });
 
-    // First check: an anonymous caller is turned away before any other work, and long before the
-    // Router's cost guard, so it cannot spend the org-wide cap (ADR-0020, D-95).
-    if (proxySecret && !(await hasProxySecret(event, proxySecret))) {
-      return reject(403, 'forbidden', 'missing or wrong proxy secret', '', '', 'request/forbidden');
-    }
-    // CORS only prevents an untrusted page from READING a response; it does not reliably prevent
-    // that page from initiating paid work. Reject a browser Origin before parsing or routing. A
-    // request without Origin is intentionally retained for the Backstage server-side proxy and
-    // other non-browser integrations (browser-origin policy, D-86).
-    if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
-      return reject(403, 'browser origin is not allowed', 'disallowed origin', '', '', 'request/disallowed-origin');
-    }
-    if (!isJsonContentType(header(event, 'content-type'))) {
-      return reject(415, 'content-type must be application/json', 'unsupported content type', '', '', 'request/unsupported-media-type');
-    }
-
-    const body = parseJsonObjectBody(event);
-    if (!body.ok) return reject(400, body.error.message, body.error.note);
+    const body = await edgeGate(event, browserPolicy, proxySecret);
+    if (!body.ok) return reject(body.error);
     const fields = body.value as { text?: unknown; idempotencyKey?: unknown };
     const text = typeof fields.text === 'string' ? fields.text : '';
     if (text.trim() === '') {
-      return reject(400, 'missing required field: text', 'missing text');
+      return reject(malformed('missing required field: text', 'missing text'));
     }
     if (text.length > MAX_QUERY_CHARS) {
-      // Reject oversized input as 400 here rather than letting it hit Bedrock and surface as 502.
-      return reject(400, `text exceeds ${MAX_QUERY_CHARS} characters`, 'text too long', text.slice(0, MAX_QUERY_CHARS));
+      return reject(malformed(`text exceeds ${MAX_QUERY_CHARS} characters`, 'text too long'), text.slice(0, MAX_QUERY_CHARS));
     }
 
-    // Request key is caller-supplied correlation carried to the required audit record. It does not
-    // deduplicate or authorize paid work: each fresh request consumes a new allowance (ADR-0007).
-    // Keep an explicit key so a caller can correlate a retry with its separate audit entries.
+    // The request key is correlation only: it does not deduplicate or authorize paid work, and
+    // each request takes a new allowance (ADR-0007).
     const idempotencyKey = (
       header(event, IDEMPOTENCY_HEADER) ??
       (typeof fields.idempotencyKey === 'string' ? fields.idempotencyKey : '')
     ).trim();
     if (idempotencyKey === '') {
-      return reject(400, 'missing idempotency key', 'missing idempotency key', text);
+      return reject(malformed('missing idempotency key'), text);
     }
     if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_CHARS) {
-      return reject(400, 'idempotency key too long', 'idempotency key too long', text);
+      return reject(malformed('idempotency key too long'), text);
     }
 
-    // Ticket 70 (D-120): the conversation to continue. Carried, not checked: the format is the
-    // generation engine's, and a value it cannot continue starts a new session, never a 4xx.
-    // In secret-header mode the session is bound to the caller (D-122, `session-binding.ts`).
+    // The session id is carried, not checked: its format is the generation engine's, and a value it
+    // cannot continue starts a new session, never a 4xx. In secret-header mode the session is bound
+    // to the caller (`session-binding.ts`).
     const sessionId = header(event, SESSION_HEADER)?.trim();
     const binding = proxySecret ? { owner: header(event, USER_HEADER)?.trim() ?? '', secret: await proxySecret() } : undefined;
 
@@ -207,7 +205,7 @@ export function makeApiGatewayHandler(
       sourceIp,
       idempotencyKey,
       ...(sessionId ? { sessionId } : {}),
-      traceId: event.requestContext?.requestId, // handler mints one if API Gateway didn't supply it
+      traceId: event.requestContext?.requestId, // handler mints one if API Gateway did not supply it
       ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),
     };
     const response = await handleQuery(router, reportedAuditLog, req, binding);
@@ -215,28 +213,18 @@ export function makeApiGatewayHandler(
   };
 }
 
-// /feedback edge (same public REST API). Parses the proxy event into a FeedbackRequest and
-// delegates to the transport-agnostic handler. Isolated from /query - feedback never touches
-// retrieval, cost, or the answer path.
+// /feedback edge. Feedback never touches retrieval, cost or the answer path, and a rejection is
+// not audited.
 export function makeFeedbackHandler(
   feedback: FeedbackPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
-  proxySecret?: ProxySecret, // set only in secret-header mode (ADR-0020)
+  proxySecret?: ProxySecret, // set only in secret-header mode
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
-    if (proxySecret && !(await hasProxySecret(event, proxySecret))) {
-      return json(403, { error: 'forbidden', kind: 'request/forbidden' }, origin, browserPolicy);
-    }
-    if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
-      return json(403, { error: 'browser origin is not allowed', kind: 'request/disallowed-origin' }, origin, browserPolicy);
-    }
-    if (!isJsonContentType(header(event, 'content-type'))) {
-      return json(415, { error: 'content-type must be application/json', kind: 'request/unsupported-media-type' }, origin, browserPolicy);
-    }
-    const body = parseJsonObjectBody(event);
-    if (!body.ok) return json(400, { error: body.error.message }, origin, browserPolicy);
+    const body = await edgeGate(event, browserPolicy, proxySecret);
+    if (!body.ok) return json(body.error.status, { error: body.error.error, kind: body.error.kind }, origin, browserPolicy);
     const f = body.value as { traceId?: unknown; verdict?: unknown; category?: unknown; comment?: unknown };
     const response = await handleFeedback(
       {
@@ -300,9 +288,8 @@ function isTrustedBrowserOrigin(
   browserPolicy: BrowserRequestPolicy,
 ): boolean {
   if (browserPolicy.trustedOrigins.includes(origin)) return true;
-  // The built-in diagnostic console is served from this exact REST API. Same-origin browser
-  // requests are not cross-origin CORS traffic and retain the existing console path;
-  // do not require operators to know the generated API hostname at deploy time (D-86).
+  // The diagnostic console (infra/ui) is served from this same REST API, so a same-origin request
+  // is allowed without operators knowing the generated API hostname at deploy time.
   try {
     const parsed = new URL(origin);
     return parsed.protocol === 'https:' && parsed.host === header(event, 'host');

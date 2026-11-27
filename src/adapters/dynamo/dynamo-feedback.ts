@@ -1,43 +1,28 @@
-// DynamoFeedback: the production FeedbackPort adapter over a DynamoDB table. One item per answer
-// (pk = the answer's traceId, last-write-wins if a user changes their verdict); each item receives
-// a one-month DynamoDB TTL, so harvesters must copy only approved derived cases before expiry.
-//
-// AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no throwing
-// across the boundary - failures become a typed FeedbackError in a Result).
+// DynamoFeedback: the production FeedbackPort adapter. One item per answer (pk = the answer's
+// traceId; a changed verdict overwrites). Each item gets a 30-day TTL, the same retention as the
+// audit and operational logs, so harvesters must copy approved cases before expiry. TTL deletion
+// is asynchronous: an item can outlive the window.
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type FeedbackError } from '../../core/errors/errors.js';
 import type { FeedbackEvent, FeedbackPort } from '../../modules/ports/feedback-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
+import { SECONDS_PER_DAY, epochSeconds } from './time.js';
 
-export type DocClient = AwsSendClient;
-
-const SECONDS_PER_DAY = 86_400;
+const RETENTION_SECONDS = 30 * SECONDS_PER_DAY;
 
 export interface DynamoFeedbackConfig {
   readonly tableName: string;
-  readonly partitionKeyName?: string; // default 'pk' (stores the traceId)
-  // Raw feedback shares the one-month retention policy with audit and operational logs (D-26).
-  // DynamoDB TTL is asynchronous, so this marks the item eligible for deletion after the window.
-  readonly retentionDays?: number;
   readonly nowEpochSeconds?: () => number;
 }
 
 export class DynamoFeedback implements FeedbackPort {
-  private readonly pk: string;
-  private readonly retentionSeconds: number;
   private readonly nowSec: () => number;
   constructor(
-    private readonly client: DocClient,
+    private readonly client: AwsSendClient,
     private readonly config: DynamoFeedbackConfig,
   ) {
-    this.pk = config.partitionKeyName ?? 'pk';
-    const retentionDays = config.retentionDays ?? 30;
-    if (!Number.isInteger(retentionDays) || retentionDays <= 0) {
-      throw new Error('retentionDays must be a positive integer');
-    }
-    this.retentionSeconds = retentionDays * SECONDS_PER_DAY;
-    this.nowSec = config.nowEpochSeconds ?? (() => Math.floor(Date.now() / 1_000));
+    this.nowSec = config.nowEpochSeconds ?? epochSeconds;
   }
 
   async record(event: FeedbackEvent): Promise<Result<void, FeedbackError>> {
@@ -46,10 +31,10 @@ export class DynamoFeedback implements FeedbackPort {
         new PutCommand({
           TableName: this.config.tableName,
           Item: {
-            [this.pk]: event.traceId,
+            pk: event.traceId,
             verdict: event.verdict,
             timestamp: event.timestamp,
-            ttl: this.nowSec() + this.retentionSeconds,
+            ttl: this.nowSec() + RETENTION_SECONDS,
             ...(event.category ? { category: event.category } : {}),
             ...(event.comment ? { comment: event.comment } : {}),
             ...(event.sourceIp ? { sourceIp: event.sourceIp } : {}),

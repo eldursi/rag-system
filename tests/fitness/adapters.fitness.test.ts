@@ -13,10 +13,10 @@ import { DynamoFeedback } from '../../src/adapters/dynamo/dynamo-feedback.js';
 import type { AwsSendClient as RuntimeClient } from '../../src/adapters/aws-send-client.js';
 import { S3VectorsRetrieval } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
 import { ConverseGeneration } from '../../src/adapters/bedrock/converse-generation.js';
-import { GuardrailsGrounding, type GuardrailClient } from '../../src/adapters/bedrock/guardrails-grounding.js';
-import { DynamoExactLookup, type DocClient as ExactDocClient } from '../../src/adapters/dynamo/dynamo-exact-lookup.js';
-import { DynamoCostGuard, type DocClient as CostDocClient } from '../../src/adapters/dynamo/dynamo-cost-guard.js';
-import { CloudWatchAuditLog, type LogsClient } from '../../src/adapters/cloudwatch/cloudwatch-audit-log.js';
+import { GuardrailsGrounding } from '../../src/adapters/bedrock/guardrails-grounding.js';
+import { DynamoExactLookup } from '../../src/adapters/dynamo/dynamo-exact-lookup.js';
+import { DynamoCostGuard } from '../../src/adapters/dynamo/dynamo-cost-guard.js';
+import { CloudWatchAuditLog } from '../../src/adapters/cloudwatch/cloudwatch-audit-log.js';
 
 // FITNESS (ADR-0012, author-owned): the SPLIT adapter rule.
 //  - External-boundary ports: exactly one real adapter + one fake (preserves no-AWS-in-core).
@@ -39,10 +39,9 @@ describe('fitness: adapter rule (ADR-0012)', () => {
 
   it('current external-boundary ports have production adapters', () => {
     const runtimeClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
-    const guardrailClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies GuardrailClient;
-    const docClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies ExactDocClient &
-      CostDocClient;
-    const logsClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies LogsClient;
+    const guardrailClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
+    const docClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
+    const logsClient = { send: async (_command: unknown): Promise<unknown> => ({}) } satisfies RuntimeClient;
 
     expect(
       new GuardrailsGrounding(guardrailClient, { guardrailIdentifier: 'gr-test', guardrailVersion: '1' }),

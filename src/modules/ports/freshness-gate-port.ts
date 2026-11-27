@@ -1,7 +1,6 @@
-// FreshnessGatePort is the single admission control for the operator pause, and the one reader of
-// the index age. It runs before every answer lane. Only the operator pause blocks (D-75): a stale,
-// unknown or unreadable Source Watermark answers and reports itself in `index`. Concrete DynamoDB
-// state stays in adapters.
+// FreshnessGatePort: the operator pause and the one reader of the index age. It runs before every
+// answer. Only the pause blocks: a stale, unknown or unreadable Source Watermark answers and reports
+// itself in `index`.
 import type { FreshnessError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 

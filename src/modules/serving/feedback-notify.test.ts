@@ -1,4 +1,4 @@
-// Feedback notifier logic (ticket 71): skip, cap, closing line, message text. Fakes only, no AWS.
+// Feedback notifier logic: skip, cap, closing line, message text. Fakes only, no AWS.
 import { describe, expect, it } from 'vitest';
 import { FakeNotifyCap, FakeOpsNotifier } from '../../adapters/fake/fake-feedback-notify.js';
 import {

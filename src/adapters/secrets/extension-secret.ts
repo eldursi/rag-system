@@ -1,5 +1,5 @@
 // Reads one Secrets Manager secret through the AWS Parameters and Secrets Lambda Extension (a layer
-// the query Lambda carries only in secret-header mode, ADR-0020, D-95). The extension serves
+// the query Lambda carries only in secret-header mode, ADR-0020). The extension serves
 // GetSecretValue on localhost, so no Secrets Manager SDK client is bundled. The request carries the
 // function's session token, as the extension requires:
 // https://docs.aws.amazon.com/secretsmanager/latest/userguide/retrieving-secrets_lambda.html

@@ -154,7 +154,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  // Ticket 22 (D-76): best effort must not mean invisible. A failed rejected-request audit write
+  // Best effort must not mean invisible. A failed rejected-request audit write
   // logs one `audit-delivery-failed` line, which a metric filter on the query Lambda logs counts.
   it('logs audit-delivery-failed when auditing a rejected request fails', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -226,7 +226,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   });
 });
 
-// secret-header mode (ADR-0020, D-95): the API accepts a request only when x-rag-proxy-secret equals
+// secret-header mode (ADR-0020): the API accepts a request only when x-rag-proxy-secret equals
 // the deployed secret. A missing or wrong header is a 403 BEFORE the cost guard, so an anonymous
 // caller cannot spend the org-wide cap, and it is audited best effort like other edge rejects.
 describe('secret-header API protection (ADR-0020)', () => {
@@ -243,7 +243,7 @@ describe('secret-header API protection (ADR-0020)', () => {
     ['with a wrong header', { 'x-rag-proxy-secret': 'guess' }],
     ['with an empty header', { 'x-rag-proxy-secret': '' }],
   ])('rejects a query %s with 403 request/forbidden, audited, before the cost guard', async (_name, headers) => {
-    const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAgenticCall');
+    const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
     try {
       const audit = new FakeAuditLog();
       const res = await guarded(audit)(event(question, { 'x-idempotency-key': 'k1', ...headers }));
@@ -258,7 +258,7 @@ describe('secret-header API protection (ADR-0020)', () => {
   });
 
   it('answers a query that carries the right header (any case)', async () => {
-    const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAgenticCall');
+    const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
     try {
       const res = await guarded()(event(question, { 'x-idempotency-key': 'k1', 'X-Rag-Proxy-Secret': SECRET }));
       expect(res.statusCode).toBe(200);
@@ -280,9 +280,9 @@ describe('secret-header API protection (ADR-0020)', () => {
   });
 });
 
-// Ticket 70 (D-120): the caller continues a conversation with the `x-rag-session-id` header. The
+// The caller continues a conversation with the `x-rag-session-id` header. The
 // edge only carries it to the Router; a bad value is never a 4xx or a 5xx.
-describe('x-rag-session-id, the conversation header (ticket 70, D-120)', () => {
+describe('x-rag-session-id, the conversation header', () => {
   async function sessionSeenBy(headers: Record<string, string>): Promise<{ status: number; sessionId: string | undefined }> {
     const router = createFakeRouter();
     const run = vi.spyOn(router, 'run');
@@ -305,10 +305,10 @@ describe('x-rag-session-id, the conversation header (ticket 70, D-120)', () => {
   });
 });
 
-// D-122 (Codex review H1): in mode `secret-header` only the Backstage plugin can call the API, so
+// In mode `secret-header` only the Backstage plugin can call the API, so
 // its `x-rag-user` names the signed-in user and the edge binds the session to it. In mode `none`
 // anyone can send any `x-rag-user`, so there is no binding: per-user session privacy is impossible.
-describe('the session is bound to x-rag-user in mode secret-header (D-122)', () => {
+describe('the session is bound to x-rag-user in mode secret-header', () => {
   const SECRET = 'the-shared-proxy-secret';
 
   // A fake pipeline whose every turn ends in the Bedrock session 'sess-1'.

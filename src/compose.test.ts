@@ -1,5 +1,5 @@
-// compose tests: the production wiring must fail fast on missing config and otherwise build the
-// app graph. Constructing the AWS clients makes NO network calls, so this stays AWS-free (ADR-0013).
+// The production wiring fails fast on missing config and otherwise builds the app graph.
+// Constructing the AWS clients makes no network call.
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { createFakeRouter, createProductionApp, readConfig } from './compose.js'
 import { S3VectorsRetrieval } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { ConverseGeneration, type ConverseGenerationConfig } from './adapters/bedrock/converse-generation.js';
 
-// LAMBDA_TASK_ROOT: the Lambda package root, where generation-prompt.txt is bundled (D-129).
+// LAMBDA_TASK_ROOT: the Lambda package root, where generation-prompt.txt is bundled.
 const FULL_ENV = {
   LAMBDA_TASK_ROOT: join(import.meta.dirname, '..', 'infra', 'prompts'),
   KNOWLEDGE_BASE_ID: 'kb-1',
@@ -19,7 +19,7 @@ const FULL_ENV = {
   CONVERSATION_TABLE_NAME: 'conversations',
   FRESHNESS_REQUIRED_SOURCES: 'gitlab,confluence',
   INDEX_WARN_AFTER_HOURS: '48',
-  DAILY_CAP: '2000',
+  DAILY_CAP: '40',
   GUARDRAIL_ID: 'gr-1',
   GUARDRAIL_VERSION: 'DRAFT',
   IO_GUARDRAIL_ID: 'gr-io',
@@ -27,7 +27,7 @@ const FULL_ENV = {
   AUDIT_LOG_GROUP: '/rag/audit',
   AUDIT_LOG_STREAM: 'stream-1',
   MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
-  // D-180: the stacks always write these; the default Converse path in mode hybrid needs them.
+  // The stacks always write these; the default Converse path in mode hybrid needs them.
   VECTOR_INDEX_ARN: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
   EMBEDDING_MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
 } as NodeJS.ProcessEnv;
@@ -48,20 +48,8 @@ describe('composition root', () => {
     expect(app.auditLog).toBeDefined();
   });
 
-  // D-127: one engine. The managed-KB engine and its RETRIEVAL_BACKEND switch were removed, so a
-  // stray RETRIEVAL_BACKEND is an unlisted variable and is ignored like any other.
-  it('has one engine: no RETRIEVAL_BACKEND switch', () => {
-    const generationOf = (env: NodeJS.ProcessEnv): unknown =>
-      (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
-    // D-180: the default generation path is Converse.
-    expect(generationOf(FULL_ENV)).toBeInstanceOf(ConverseGeneration);
-    expect(generationOf({ ...FULL_ENV, RETRIEVAL_BACKEND: 'managed-kb' })).toBeInstanceOf(ConverseGeneration);
-  });
-
-  // The index age (D-75) is read per configured source. With NO sources configured there is no age
-  // to report, and every response would say `updatedAt: null` on a deployment that looks healthy.
-  // The production deploy script already rejects empty source lists, but that is a check in a
-  // different program; the serving application refuses the configuration itself.
+  // With no sources configured, every response would say `updatedAt: null` on a deployment that
+  // looks healthy, so the serving application refuses the configuration itself.
   it('refuses to serve with no freshness sources to enforce', () => {
     expect(() =>
       createProductionApp({ ...FULL_ENV, FRESHNESS_REQUIRED_SOURCES: '' }),
@@ -85,12 +73,9 @@ describe('composition root', () => {
   });
 });
 
-// D-23 / D-129: the generation prompt is the file `generation-prompt.txt` in the Lambda package root
-// (LAMBDA_TASK_ROOT). Its validation is one call in composition, and nothing else exercised it through
-// composition: a prompt without `$search_results$` or `$output_format_instructions$` makes every grounded
-// query refuse (empty retrievedReferences). Absent file = Bedrock's default prompt.
-// The prompt belongs to RetrieveAndGenerate only, so these tests select that path (D-180 made Converse the default).
-const VALID_PROMPT = '$search_results$ $output_format_instructions$';
+// The generation prompt is the file `generation-prompt.txt` in the Lambda package root. A prompt
+// without `$search_results$` or `$output_format_instructions$` makes every grounded query refuse.
+// The prompt belongs to RetrieveAndGenerate only, so these tests select that path.
 
 describe('the generation-prompt guard is wired, not merely exported', () => {
   const withPrompt = (text: string | undefined) => {
@@ -115,17 +100,14 @@ describe('the generation-prompt guard is wired, not merely exported', () => {
     expect(() => createProductionApp(withPrompt(undefined))).toThrow(/generation-prompt\.txt/);
   });
 
-  it('ignores a GENERATION_PROMPT_TEMPLATE env value: the variable is gone', () => {
-    expect(() => createProductionApp({ ...withPrompt(VALID_PROMPT), GENERATION_PROMPT_TEMPLATE: 'answer nicely' })).not.toThrow();
-  });
 });
 
-// D-104 (ticket 26): compose reads the environment only through readConfig, built from the env
-// contract. Missing required -> named at cold start; unknown in env -> ignored; unlisted read -> throws.
+// Compose reads the environment only through readConfig, built from the env contract. Missing
+// required -> named at cold start; unknown in env -> ignored; unlisted read -> throws.
 describe('readConfig (the env contract reader)', () => {
   it('names each missing required variable at cold start', () => {
-    // FEEDBACK_TABLE_NAME: required since D-127 removed the no-op store (every stack has a feedback table).
-    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME']) {
+    // MODEL_ARN is `required-at-cold-start`: synth may omit it, the Lambda may not.
+    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION', 'FRESHNESS_REQUIRED_SOURCES']) {
       const { [name]: _omit, ...partial } = FULL_ENV;
       expect(() => readConfig(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
     }
@@ -140,14 +122,14 @@ describe('readConfig (the env contract reader)', () => {
   });
 
   it('returns the contract default for an absent optional variable', () => {
-    expect(readConfig(FULL_ENV).optional('GENERATION_PATH')).toBe('converse'); // D-180
+    expect(readConfig(FULL_ENV).optional('GENERATION_PATH')).toBe('converse');
     expect(readConfig(FULL_ENV).optional('API_PROTECTION')).toBe('none');
     expect(readConfig({ ...FULL_ENV, ANSWERABILITY_CHECK: '' }).optional('ANSWERABILITY_CHECK')).toBe('on');
   });
 });
 
 // The answerability judge is a yes/no call, so it can run on a cheaper model than generation.
-// Tested through the composed app (D-127 removed a test-only copy of this fallback).
+// Tested through the composed app.
 describe('answerability judge model selection', () => {
   const JUDGE = 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.judge';
   const judgeOf = (env: NodeJS.ProcessEnv): { config: { modelArn: string } } | undefined =>
@@ -172,7 +154,7 @@ describe('answerability judge model selection', () => {
   });
 });
 
-// API protection (ADR-0020, D-95): API_PROTECTION selects the edge mode. Unset is `none` (no proxy
+// API protection (ADR-0020): API_PROTECTION selects the edge mode. Unset is `none` (no proxy
 // secret); `secret-header` needs the secret's ARN; anything else fails at cold start.
 describe('API protection mode', () => {
   it('has no proxy secret by default', () => {
@@ -192,8 +174,8 @@ describe('API protection mode', () => {
   });
 });
 
-// Ticket 16 (D-100): GENERATION_PATH selects the generation adapter.
-// D-180: unset is Converse; RetrieveAndGenerate is the rollback when set; an unknown value fails at cold start.
+// GENERATION_PATH selects the generation adapter.
+// Unset is Converse; RetrieveAndGenerate is the rollback when set; an unknown value fails at cold start.
 describe('generation path switch', () => {
   const generationOf = (env: NodeJS.ProcessEnv): unknown =>
     (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
@@ -215,10 +197,10 @@ describe('generation path switch', () => {
   });
 });
 
-// D-180: RETRIEVAL_MODE picks the retriever on the Converse path. `semantic` leaves the KB
+// RETRIEVAL_MODE picks the retriever on the Converse path. `semantic` leaves the KB
 // Retrieve inside ConverseGeneration; `hybrid` (unset, the default) is the S3 Vectors QueryVectors retriever and needs the
 // index ARN and the KB's embedding model. The input-output guardrail is applied on this path too (C3).
-describe('retrieval mode switch (D-180)', () => {
+describe('retrieval mode switch', () => {
   const HYBRID_ENV = {
     ...FULL_ENV,
     GENERATION_PATH: 'converse',

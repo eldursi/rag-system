@@ -1,16 +1,13 @@
-// Feedback handler module: transport-agnostic /feedback logic (AWS-free). Validates a user's verdict
-// on an answer and records it through FeedbackPort for the eval-harvesting loop (ADR-0002). The
-// API Gateway Lambda adapter owns HTTP parsing (ADR-0019: no IP allowlist); this owns validation
-// + response shaping. No AWS types here (AGENTS.md rule 3).
+// Feedback handler: transport-agnostic /feedback logic. Validates a user's verdict on an answer and
+// records it through FeedbackPort. The Lambda adapter owns HTTP parsing.
 import { FEEDBACK_CATEGORIES, type FeedbackCategory, type FeedbackPort, type FeedbackVerdict } from '../ports/feedback-port.js';
 
-// Bound on the optional comment: defence-in-depth on the no-auth, public endpoint (a huge
-// body would flow into DynamoDB). Generous for a real note, well under the DynamoDB 400 KB item cap.
+// Bound on the optional comment on the unauthenticated endpoint. Generous for a real note, well
+// under the DynamoDB 400 KB item limit.
 const MAX_COMMENT_CHARS = 2000;
 
-// Bound on traceId: it is the DynamoDB partition key (dynamo-feedback), whose value is hard-capped
-// at 2048 bytes - an over-long traceId would fail the write as a 502 instead of a clean 400. A real
-// traceId is a UUID-length id (~36 chars); 256 mirrors the /query idempotency-key cap and is ample.
+// Bound on traceId: it is the DynamoDB partition key, capped at 2048 bytes, so an over-long one
+// would fail the write as a 502 instead of a clean 400. A real traceId is about 36 characters.
 const MAX_TRACE_ID_CHARS = 256;
 
 export interface FeedbackRequest {

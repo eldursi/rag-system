@@ -1,7 +1,8 @@
-// DynamoFreshnessGate tests against a mock client (zero AWS calls): the operator pause blocks, a
-// failed control read fails closed, and a stale index answers with its age (D-75).
+// DynamoFreshnessGate against a mock client: the operator pause blocks, a failed control read
+// fails closed, and a stale index answers with its age.
 import { describe, expect, it } from 'vitest';
-import { DynamoFreshnessGate, type DocClient } from './dynamo-freshness-gate.js';
+import { DynamoFreshnessGate } from './dynamo-freshness-gate.js';
+import { failingClient, recordingClient } from '../test-support/clients.js';
 
 const NOW = Date.parse('2026-09-23T12:00:00.000Z');
 const CFG = {
@@ -11,10 +12,7 @@ const CFG = {
   now: () => NOW,
 };
 
-function clientWith(items: Record<string, unknown>[]): DocClient & { inputs: unknown[] } {
-  const inputs: unknown[] = [];
-  return { inputs, async send(command: any) { inputs.push(command.input); return { Responses: { freshness: items } }; } };
-}
+const clientWith = (items: Record<string, unknown>[]) => recordingClient(() => ({ Responses: { freshness: items } }));
 
 function watermark(source: string, capturedAt = '2026-09-23T11:00:00.000Z'): Record<string, unknown> {
   return { pk: `source#${source}`, snapshotCapturedAt: capturedAt, indexedAt: '2026-09-23T11:30:00.000Z', jobId: 'job-1' };
@@ -24,7 +22,7 @@ async function admit(items: Record<string, unknown>[], cfg: Partial<typeof CFG> 
   return new DynamoFreshnessGate(clientWith(items), { ...CFG, ...cfg }).authorizeAnswering();
 }
 
-// D-75: only the operator pause blocks. Every other state answers and reports `index`.
+// Only the operator pause blocks. Every other state answers and reports `index`.
 describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
   it('reads the pause and every source in one consistent read, and reports a current index', async () => {
     const client = clientWith([watermark('gitlab'), watermark('confluence')]);
@@ -111,8 +109,7 @@ describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
   });
 
   it('fails closed when DynamoDB cannot prove the pause is off', async () => {
-    const client: DocClient = { async send() { throw new Error('DynamoDB unavailable'); } };
-    const result = await new DynamoFreshnessGate(client, CFG).authorizeAnswering();
+    const result = await new DynamoFreshnessGate(failingClient(), CFG).authorizeAnswering();
     expect(result).toEqual({ ok: false, error: { kind: 'freshness/backend-unavailable', message: 'DynamoDB unavailable' } });
   });
 

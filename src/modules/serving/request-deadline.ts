@@ -1,14 +1,7 @@
-// Request-scoped cancellation context. This is the AWS-FREE half of the deadline mechanism: an
-// ambient AbortSignal that the serving module establishes for the answer-producing work, and that
-// the adapter layer reads to cancel whatever transport it happens to be using.
-//
-// It lives in `modules/` and NOT in `adapters/` on purpose. The serving module is the thing that
-// OWNS a request deadline - it decides what runs inside one and what (the audit write) runs
-// outside. Placing the store in `adapters/` forced `handler.ts` to import downward into the
-// adapter layer, inverting the dependency direction the hexagon exists to protect. Nothing here
-// knows about AWS, HTTP, or Lambda; `node:async_hooks` is stdlib, like `node:crypto` in
-// `handler.ts`. The adapter-bound decorator that consumes this store stays in
-// `src/adapters/request-deadline.ts`, which may import modules - that direction is allowed.
+// The AWS-free half of the request deadline: an ambient AbortSignal that the serving module sets
+// for the answer-producing work. It lives in `modules/` because the serving module owns the
+// deadline (the audit write runs outside it), and modules must not import adapters.
+// `src/adapters/request-deadline.ts` reads it to cancel SDK calls.
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const requestAbortSignals = new AsyncLocalStorage<AbortSignal>();

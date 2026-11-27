@@ -1,7 +1,6 @@
-// ConversationStorePort contract (D-180): the latest turns of a conversation on the Converse path,
-// which has no engine session of its own (RetrieveAndGenerate keeps its sessions in Bedrock, D-120).
-// The store keeps 1 window of turns per session; the Dynamo adapter expires it 24 hours after its last
-// write. A failure is a typed error the generation adapter turns into a soft fault: a new session, or
+// ConversationStorePort: the latest turns of a conversation on the Converse path, which has no
+// engine session of its own (RetrieveAndGenerate keeps its sessions in Bedrock). 1 window of turns
+// per session. A failure is a typed error the generation adapter turns into a soft fault: a new session, or
 // an answer whose turn was not saved.
 import type { Result } from '../../core/result/result.js';
 import type { ConversationStoreError } from '../../core/errors/errors.js';

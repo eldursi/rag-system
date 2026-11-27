@@ -1,4 +1,4 @@
-// ConverseGeneration's own API mapping (ticket 16, D-100): the Converse request, the Rerank step,
+// ConverseGeneration's own API mapping: the Converse request, the Rerank step,
 // the Citation-marker contract and the retrieval trace. Shared Draft behaviour is in
 // answer-generation-seam.test.ts. The 3 SDK calls are faked by command type: no AWS.
 import { describe, it, expect } from 'vitest';
@@ -190,8 +190,8 @@ describe('parseCitationMarkers', () => {
   });
 });
 
-// D-180: the retriever switch and the input-output guardrail on the Converse path.
-describe('ConverseGeneration: retriever and guardrail (D-180)', () => {
+// The retriever switch and the input-output guardrail on the Converse path.
+describe('ConverseGeneration: retriever and guardrail', () => {
   const GUARDRAIL = { guardrailId: 'io-guard', guardrailVersion: '3' };
   const passage = { text: 'Alpha text', sourceUri: 'https://wiki/alpha', key: 'a.html', title: 'Alpha' };
 
@@ -288,10 +288,10 @@ describe('ConverseGeneration: retriever and guardrail (D-180)', () => {
   });
 });
 
-// D-180 (Codex review C6): follow-up conversations on the Converse path, the same observable
-// behaviour as RetrieveAndGenerate (D-120): a known session continues, anything else starts a new
+// Follow-up conversations on the Converse path, the same observable
+// behaviour as RetrieveAndGenerate: a known session continues, anything else starts a new
 // one, and no session fault is ever an error to the caller.
-describe('ConverseGeneration: follow-up conversations (D-180)', () => {
+describe('ConverseGeneration: follow-up conversations', () => {
   const REWRITE_MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.rewrite-model';
   const passage = { text: 'Alpha text', sourceUri: 'https://wiki/alpha', key: 'a.html', title: 'Alpha' };
   const HISTORY: RecordedTurn[] = [

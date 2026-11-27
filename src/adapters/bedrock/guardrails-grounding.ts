@@ -1,19 +1,8 @@
 // GuardrailsGrounding: the production GroundingPort adapter over Bedrock Guardrails contextual
-// grounding (ApplyGuardrail). AnswerPolicy calls this once per answer, on every answer (D-49).
-// The grounding threshold still needs calibration with the eval harness (ADR-0002); this adapter
-// just calls the guardrail it is given.
-//
-// ADR-0008 stance encoded here: BLOCK-only (MASK unsupported). Any guardrail intervention is
-// treated as "not grounded", which AnswerPolicy turns into a GRACEFUL refusal - never a block
-// page. AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no
-// throwing across the boundary - failures become a typed GroundingError in a Result).
-//
-// CONTEXTUAL GROUNDING REQUIRES ALL THREE inputs (confirmed live 2026-06-23): grounding_source
-// (evidence), query, and guard_content (answer). ApplyGuardrail REJECTS a contextual-grounding
-// call missing any of them ("Grounding source, query and content to guard are required"). The
-// query is now threaded through GroundingPort.check(query, answer, evidence). With the query
-// present, a RELEVANCE filter could also be enabled later (our guardrail currently configures
-// only GROUNDING).
+// grounding (ApplyGuardrail). AnswerPolicy calls it once per answer. BLOCK only (ADR-0008): any
+// guardrail intervention counts as "not grounded", which AnswerPolicy turns into a graceful refusal.
+// Contextual grounding needs all 3 inputs: grounding_source (evidence), query and guard_content
+// (answer); ApplyGuardrail rejects a call without any of them.
 import {
   ApplyGuardrailCommand,
   type ApplyGuardrailResponse,
@@ -25,21 +14,18 @@ import { errorMessage, type GroundingError } from '../../core/errors/errors.js';
 import type { GroundingDecision, GroundingPort } from '../../modules/ports/grounding-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
-// Narrow client surface (just `send`) so tests substitute a fake without the full SDK client.
-export type GuardrailClient = AwsSendClient;
-
 export interface GuardrailsGroundingConfig {
   readonly guardrailIdentifier: string;
   readonly guardrailVersion: string;
 }
 
 // Maxima for the contextual-grounding policy's three inputs, from the Bedrock service quota table
-// (https://docs.aws.amazon.com/general/latest/gr/bedrock.html, verified 2026-09-24): in eu-west-1
-// the source is 50 text units (not the 100 the user guide quotes), the query 1, the response 5;
-// 1 text unit = 1,000 characters, none adjustable. The edge accepts 4,000-character questions
-// (D-32), so each input is clamped here, not rejected: retrieval still sees the whole question, and
-// the trace records the clamp. AWS does not document the behaviour on exceed. A clamped answer
-// is refused, because its tail was never checked (review M2, D-105).
+// (https://docs.aws.amazon.com/general/latest/gr/bedrock.html): in eu-west-1 the source is 50 text
+// units (not the 100 the user guide quotes), the query 1, the response 5; 1 text unit = 1,000
+// characters, none adjustable. The edge accepts 4,000-character questions, so each input is clamped
+// here, not rejected: retrieval still sees the whole question, and the trace records the clamp.
+// AWS does not document the behaviour on exceed. A clamped answer is refused, because its tail was
+// never checked.
 const GROUNDING_SOURCE_MAX_CHARS = 50_000;
 const QUERY_MAX_CHARS = 1_000;
 const GUARD_CONTENT_MAX_CHARS = 5_000;
@@ -53,8 +39,7 @@ function clamp(text: string, max: number): Clamped {
   return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
 }
 
-// Serialises a contextual-grounding filter into a TraceEvent for refusal tuning/audit (ADR-0008:
-// log every block with its trace) without leaking SDK types past the boundary.
+// A contextual-grounding filter as a TraceEvent, so every block is logged with its trace (ADR-0008).
 function filterToTrace(filter: GuardrailContextualGroundingFilter, step: number): TraceEvent {
   return {
     step,
@@ -67,7 +52,7 @@ export class GuardrailsGrounding implements GroundingPort {
   // Client is injected so the composition root owns region-pinned wiring (client.ts) and tests
   // pass a mock - keeping this adapter free of live AWS calls (ADR-0013).
   constructor(
-    private readonly client: GuardrailClient,
+    private readonly client: AwsSendClient,
     private readonly config: GuardrailsGroundingConfig,
   ) {}
 
@@ -145,16 +130,13 @@ export class GuardrailsGrounding implements GroundingPort {
           f.action === 'BLOCKED' ||
           (typeof f.score === 'number' && typeof f.threshold === 'number' && f.score < f.threshold),
       );
-      // FAIL CLOSED on a clamped answer (review M2): the guardrail checked only the first
+      // Fail closed on a clamped answer: the guardrail checked only the first
       // GUARD_CONTENT_MAX_CHARS characters, so the rest is unchecked and the answer must not ship.
       if (ungrounded || answer.truncated) {
         return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
       }
       return ok({ grounded: true, ...(trace.length ? { trace } : {}) });
     } catch (e) {
-      // Only one GroundingError kind exists; a Guardrails failure must not throw across the port.
-      // Grounding never fails soft, so the kind does not change behaviour. A permanent/transient
-      // split like RetrievalError's would help the operator; it is not done.
       return err({ kind: 'grounding/backend-unavailable', message: errorMessage(e) });
     }
   }

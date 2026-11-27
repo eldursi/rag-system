@@ -1,26 +1,25 @@
-// Shared Bedrock→RetrievalError mapping used by every AnswerGenerationPort production adapter
-// (s3-vectors-retrieval.ts, converse-generation.ts) and the Knowledge Base retrieval module, so every
-// engine reports one failure vocabulary (AGENTS.md rule 4 - no throwing across the boundary).
-//
-// The split names the failure for the audit record and the operator only; no path degrades (D-53):
+// The one SDK error -> RetrievalError mapping, used by both generation adapters, the Knowledge Base
+// retrieval module and the hybrid retriever. The split names the failure for the audit record and
+// the operator; no path degrades on it:
 //  - transient (timeout, throttling, internal, dependency, bad-gateway, network);
-//  - permanent (access denied or a Legacy model = IAM/config, ResourceNotFound = wrong KB id, quota);
+//  - permanent (access denied or a Legacy model = IAM/config, a missing KB or index, quota);
 //  - invalid-query (ValidationException = our query shaping).
-import { errorMessage, type RetrievalError } from '../../core/errors/errors.js';
+import { errorMessage, errorName, type RetrievalError } from '../../core/errors/errors.js';
 
 // Bedrock refuses a Legacy model with "Access denied. This Model is marked by provider as Legacy",
-// and RetrieveAndGenerate reports it under a ValidationException name (dev deploy, D-86).
+// and RetrieveAndGenerate reports it under a ValidationException name.
 const PROVIDER_REFUSAL = /marked by provider as legacy/i;
 
-// Maps a thrown Bedrock SDK error to a RetrievalError kind; never throws.
+// Never throws.
 export function toRetrievalError(e: unknown): RetrievalError {
-  const name = (e as { name?: string } | null)?.name ?? '';
+  const name = errorName(e);
   const message = errorMessage(e);
   // Permanent (config/permission/quota): the operator must change config. Quota exhaustion is
   // persistent under load, not a transient blip, so it is permanent too.
   if (
     /AccessDenied/i.test(name) ||
     name === 'ResourceNotFoundException' ||
+    name === 'NotFoundException' || // S3 Vectors: a missing index
     name === 'ServiceQuotaExceededException' ||
     (name === 'ValidationException' && PROVIDER_REFUSAL.test(message))
   ) {

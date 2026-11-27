@@ -1,28 +1,13 @@
-// Knowledge Base retrieval module tests (ticket 47): the ONE mapping from Knowledge Base results to
-// Passages, plus the Retrieve call the Converse adapter (ticket 16) builds on. Mock client, zero
-// live AWS calls.
+// Knowledge Base retrieval: the one mapping from Knowledge Base results to Passages, and the plain
+// Retrieve call the Converse path builds on. The error mapping is in answer-generation-seam.test.ts.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { objectKey, retrieve, toPassage, vectorSearchConfiguration } from './knowledge-base-retrieval.js';
+import { clientReturning } from '../test-support/clients.js';
 
 const SETTINGS = { knowledgeBaseId: 'kb-s3v' } as const;
 
-function clientReturning(response: unknown, sent: unknown[] = []) {
-  return {
-    async send(command: unknown): Promise<unknown> {
-      sent.push(command);
-      if (response instanceof Error) throw response;
-      return response;
-    },
-  };
-}
-
-function namedError(name: string): Error {
-  const e = new Error(`${name} boom`);
-  e.name = name;
-  return e;
-}
 
 describe('toPassage: one mapping for Retrieve results and RetrieveAndGenerate references', () => {
   // Live defect D2 (2026-11-26): the link is the page URL from the metadata `url`, not the S3 location,
@@ -82,7 +67,7 @@ describe('objectKey', () => {
 });
 
 describe('vectorSearchConfiguration', () => {
-  it('defaults to top-12 with the deprecation filter (slice 5)', () => {
+  it('defaults to top-12 with the deprecation filter', () => {
     expect(vectorSearchConfiguration(SETTINGS)).toEqual({
       numberOfResults: 12,
       filter: { notEquals: { key: 'deprecated', value: true } },
@@ -94,12 +79,9 @@ describe('vectorSearchConfiguration', () => {
   });
 });
 
-// Moved from retrieval-parameters.contract.test.ts (D-83). The adapter defaults are never reached in
-// production: `numberOfResults` and `suppressDeprecated` are required fields of the reviewed config
-// and flow through CDK context into the query Lambda. On 2026-09-24 that file was committed by
-// accident with numberOfResults 20 / suppressDeprecated false, and every test stayed green.
-// `suppressDeprecated: false` turns off the ADR-0010 deprecation filter in production, so a change
-// here must be deliberate.
+// The adapter defaults are never reached in production: `numberOfResults` and `suppressDeprecated`
+// are required fields of the reviewed config. `suppressDeprecated: false` turns off the deprecation
+// filter (ADR-0010) in production, so a change here must be deliberate.
 describe('the reviewed production config', () => {
   const production = JSON.parse(
     readFileSync(new URL('../../../deployment/production.json', import.meta.url), 'utf8'),
@@ -147,8 +129,7 @@ describe('retrieve (plain Retrieve, the base of the Converse path)', () => {
     });
   });
 
-  // Moved from retrieval-parameters.contract.test.ts (D-83): the request that leaves the process
-  // with no overrides carries the ADR-0010 deprecation filter, not only the helper's return value.
+  // The request that leaves the process with no overrides carries the deprecation filter (ADR-0010).
   it('sends top-12 with the deprecation filter when nothing overrides the defaults', async () => {
     const sent: unknown[] = [];
     await retrieve(clientReturning({ retrievalResults: [] }, sent), SETTINGS, { text: 'q' });
@@ -161,19 +142,4 @@ describe('retrieve (plain Retrieve, the base of the Converse path)', () => {
   it('returns no passages, not an error, when nothing matches', async () => {
     expect(await retrieve(clientReturning({ retrievalResults: [] }), SETTINGS, { text: 'q' })).toEqual({ ok: true, value: [] });
   });
-
-  const cases = [
-    ['ValidationException', 'retrieval/invalid-query'],
-    ['AccessDeniedException', 'retrieval/permanent'],
-    ['ResourceNotFoundException', 'retrieval/permanent'],
-    ['ServiceQuotaExceededException', 'retrieval/permanent'],
-    ['TimeoutError', 'retrieval/timeout'],
-    ['ThrottlingException', 'retrieval/backend-unavailable'],
-  ] as const;
-  for (const [name, kind] of cases) {
-    it(`maps ${name} to ${kind} without throwing`, async () => {
-      const res = await retrieve(clientReturning(namedError(name)), SETTINGS, { text: 'q' });
-      expect(!res.ok && res.error.kind).toBe(kind);
-    });
-  }
 });
