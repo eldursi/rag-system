@@ -443,7 +443,8 @@ or no marker, gives an empty Draft, so the Answer policy refuses. On the rollbac
 item 24 hours after the last turn. `DynamoConversationStore` (port `ConversationStorePort`) reads and
 writes by key only (`GetItem`, `PutItem`, D-164). A follow-up is rewritten into a standalone question
 for retrieval only. The rewrite runs on `ANSWERABILITY_MODEL_ARN`, else on `MODEL_ARN`. The guardrail
-and the answer get the original question. A refused turn is stored with an empty answer. A store fault
+and the answer get the original question. A turn with an empty draft (a guardrail block or no evidence)
+is stored with an empty answer; a draft that the answer gate refuses keeps its text (D-180, accepted). A store fault
 fails soft: a new session, or an answer with `sessionSaveFailed` on the audit record.
 
 `MODEL_ARN` is the ARN of the stack's tagged application inference profile. The stack copies it from the

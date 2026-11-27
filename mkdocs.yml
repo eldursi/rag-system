@@ -134,6 +134,8 @@ nav:
       - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
       - Codex readability review 2026-11-26: reviews/codex-readability-review-2026-11-26.md
       - AWS diagram files for slides: diagrams/README.md
+      - Research 2026-11-27:
+          - Repo structure: research/repo-structure-2026-11-27.md
       - Research 2026-11-26:
           - Agentic RAG uses: research/agentic-rag-uses-2026-11-26.md
       - Research 2026-11-25:

@@ -46,10 +46,12 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 
 ## Repository layout
 
+1 top-level folder per deployable unit or shared input ([D-181](docs/decision-log.md#d-181)).
+
 | Path | What |
 |---|---|
 | `infra/` | AWS CDK app - the stacks (`infra/app.ts`) + constructs |
-| `src/` | Application layer (core / modules / adapters), TypeScript |
+| `src/` | The query Lambda (`POST /query`, `POST /feedback`) and the feedback-email Lambda: core / modules / adapters, TypeScript. Unit tests sit next to the code |
 | `ingestion/` | Python exporters (GitLab, Confluence) |
 | `eval/` | Answer and refusal regression harness through `/query` (D-83) |
 | `frontend/` | Headless chat core + chat UI + Backstage frontend and backend plugins + standalone app (local dev harness only) |
@@ -58,8 +60,11 @@ The generation model is configuration (`modelArn`, D-45). The dev default is Cla
 | `deployment/` | The reviewed production context (`production.json`, no secrets) |
 | `presentation/` | The 28-minute conference talk (a Slidev deck in `presentation/slidev/`, PDF copies beside it) and the Q&A preparation |
 | `sample-corpus/` | Seed docs used for dev deploys |
+| `sample-confluence/` | Confluence sample pages made by the real exporter, for the eval cases (D-179) |
 | `docs/` | Full documentation set (start at [`docs/index.md`](docs/index.md)) |
 | `scripts/` | `doctor.sh`, `deploy-dev.sh` (with `--preflight`), `deploy-production.ts`, `smoke.mjs` |
+| `tests/` | Tests that span folders: CDK synth tests, fitness tests (architecture rules), script and doc tests (`tests/AGENTS.md`) |
+| `.scratch/` | The issue tracker: specs and tickets as Markdown (`AGENTS.md`, "Issue tracker") |
 
 ## Quick start
 
