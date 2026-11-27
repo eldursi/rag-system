@@ -16,10 +16,10 @@ const template = Template.fromStack(
 ).toJSON() as { Resources: Record<string, Resource> };
 const resources = template.Resources;
 
-// Each exporter's sync state key, read from the Python that writes it (Codex review 2026-11-26, D-175).
+// Each exporter's sync state key, read from the Python that writes it (D-175: each exporter gets only its own state).
 const stateKey = (file: string): string =>
-  /^MANIFEST_KEY = "([^"]+)"$/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
-const GITLAB_STATE = stateKey('gitlab_export/manifest.py');
+  /^STATE_KEY = "([^"]+)"$/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
+const GITLAB_STATE = stateKey('gitlab_export/content.py');
 const CONFLUENCE_STATE = stateKey('confluence_export/content.py');
 
 const EXPORTERS = [
@@ -40,7 +40,7 @@ const EXPORTERS = [
     handler: 'confluence_export.handler.lambda_handler',
     policy: 'ConfluenceIngestionExportFnServiceRoleDefaultPolicyCB3C1912',
     alarm: 'ConfluenceIngestionExportErrorsAlarm',
-    prefixes: ['/confluence/*', `/${CONFLUENCE_STATE}`],
+    prefixes: ['/confluence/*', `/${CONFLUENCE_STATE.replace(/[^/]+$/, '*')}`],
     secret: 'ConfluenceToken',
     otherPrefix: '/gitlab/*',
     otherState: GITLAB_STATE,

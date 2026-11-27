@@ -24,8 +24,8 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
   ['infra/constructs/feedback-notify-construct.ts', '= 25;'],
   ['infra/constructs/feedback-notify-construct.ts', "'notify-cap#"],
   // #12 the KB text key and the index dimension: home src/adapters/s3vectors/hybrid-retrieval.ts
-  // (NON_FILTERABLE_METADATA_KEYS keeps its literals: a one-way door, read as text by
-  // ingestion/tests/test_metadata_identifiers.py.)
+  // (NON_FILTERABLE_METADATA_KEYS keeps its literals: a one-way door; document-metadata-contract.test.ts
+  // checks the synthesized list.)
   ['infra/constructs/s3-vectors-kb-construct.ts', "TEXT_SEARCH_KEY = 'AMAZON_BEDROCK_TEXT'"],
   ['infra/constructs/s3-vectors-kb-construct.ts', '= 1024;'],
   // #12 the pause key: home src/adapters/dynamo/dynamo-freshness-gate.ts

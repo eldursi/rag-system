@@ -52,10 +52,11 @@ describe('metadata contract: the TypeScript readers', () => {
     expect([...IDENTIFIER_KINDS]).toEqual(CONTRACT.identifierKinds);
   });
 
-  it('the vector index keeps url and title non-filterable and the filter key filterable', () => {
+  it('the vector index keeps url and title non-filterable, and the filter key and identifiers filterable', () => {
     const index = Object.values(Template.fromStack(buildIngestionStack(new App(), false)).findResources('AWS::S3Vectors::Index'))[0]!;
     const keys = (index.Properties as { MetadataConfiguration: { NonFilterableMetadataKeys: string[] } }).MetadataConfiguration.NonFilterableMetadataKeys;
     for (const key of CONTRACT.nonFilterable) expect(keys).toContain(key);
     expect(keys).not.toContain(CONTRACT.filterKey);
+    expect(keys).not.toContain('identifiers');
   });
 });

@@ -31,15 +31,15 @@ export const SOURCE_EXPORTS: Readonly<Record<SyncSource, SourceExport>> = {
     label: 'GitLab',
     handler: 'gitlab_export.handler.lambda_handler',
     allowlistFile: 'allowed-projects.json',
-    // The state key is MANIFEST_KEY in ingestion/gitlab_export/manifest.py.
+    // The state key is STATE_KEY in ingestion/gitlab_export/content.py.
     objectKeyPatterns: [`${CORPUS_PREFIX}*`, 'ingestion-state/gitlab/*'],
   },
   confluence: {
     label: 'Confluence',
     handler: 'confluence_export.handler.lambda_handler',
     allowlistFile: 'allowed-spaces.json',
-    // The state key is MANIFEST_KEY in ingestion/confluence_export/content.py.
-    objectKeyPatterns: [`${CONFLUENCE_PREFIX}*`, 'ingestion-state/confluence-manifest.json'],
+    // The state key is STATE_KEY in ingestion/confluence_export/content.py.
+    objectKeyPatterns: [`${CONFLUENCE_PREFIX}*`, 'ingestion-state/confluence/*'],
   },
 };
 
