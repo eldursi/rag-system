@@ -7,7 +7,8 @@ export interface Config {
      */
     apiBaseUrl: string;
     /**
-     * How long the plugin waits for the RAG API, in milliseconds. Default 35000.
+     * How long the plugin waits for the RAG API, in milliseconds. The default is
+     * `DEFAULT_TIMEOUT_MS` in `src/router.ts`.
      */
     timeoutMs?: number;
     /**
@@ -19,8 +20,8 @@ export interface Config {
     proxySecret?: string;
     apiProtection?: {
       /**
-       * How the plugin proves itself to the RAG API. Only `none` exists (default); any other
-       * value fails at plugin start.
+       * Kept so existing app-config files stay valid. Only `none` exists (default); any other
+       * value fails at plugin start. The proxy secret is sent whenever `proxySecret` is set.
        */
       mode?: 'none';
     };

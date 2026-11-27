@@ -4,19 +4,19 @@ This folder is its own pnpm workspace (a set of packages that share one install)
 The workspace lists 3 of them: 2 packages and the app (`pnpm-workspace.yaml`). The 2 Backstage plugins each have their own pnpm root and lock file.
 The rules and entry points are in `frontend/AGENTS.md`.
 
-- `packages/rag-chat-core` - the API client (`src/client.ts`), the types for data sent over the network (`src/types.ts`),
-  and the answer view-model (`src/answer-view.ts`, D-60). The view-model turns an API answer into the text the page shows. React hooks are in `@rag/chat-core/react`.
-- `packages/rag-chat-ui` - the `<RagChat>` React component and its scoped CSS. The standalone page and the Backstage plugin both render it. It shows every turn of a conversation and a "New conversation" button (D-120). A citation card shows only its number and its title as a link (D-119).
-- `packages/backstage-plugin-rag` - the Backstage frontend plugin: a floating widget and an optional page (Material UI v4). Both render `<RagChat>` from `rag-chat-ui`. It has its own pnpm root and lock file.
-- `packages/backstage-plugin-rag-backend` - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API (D-90, D-91). On `/query` it also forwards the `x-rag-session-id` header of a follow-up (D-120). It has its own pnpm root and lock file. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
+- `packages/rag-chat-core` (`@rag/chat-core`) - the API client (`src/client.ts`), the wire types (`src/types.ts`),
+  and the answer view-model (`src/answer-view.ts`). The view-model turns an API answer into the text the page shows. The base entry has no React; the hooks are in `@rag/chat-core/react`.
+- `packages/rag-chat-ui` (`@rag/chat-ui`) - the `<RagChat>` React component and its scoped CSS. The standalone page and the Backstage plugin both render it.
+- `packages/backstage-plugin-rag` (`@internal/plugin-rag`) - the Backstage frontend plugin (Material UI v4): the floating widget `RagChatWidget` and the optional page `RagPage`. Both render `<RagChat>` through `ThemedRagChat`, which copies the host theme into the chat.
+- `packages/backstage-plugin-rag-backend` (`@internal/plugin-rag-backend`) - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API. With `rag.proxySecret` set it sends `x-rag-proxy-secret` (API mode `secret-header`). On `/query` it also forwards the `x-rag-session-id` header of a follow-up and never logs it. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that shows `<RagChat>`. You use it to test the chat on your own computer.
   It runs in a browser and sends no `x-rag-proxy-secret`. So it works only against a stub, or against an API in mode `none`
-  whose `allowedOrigins` lists the page's origin (D-86). Otherwise the API returns 403 (ADR-0020; live dev, `docs/live-proof-2026-11-26.md` D6).
+  whose `allowedOrigins` lists the page's origin. Otherwise the API returns 403.
 
 ## Prerequisites
 
 - Node 24 (the version in `.nvmrc` at the repo root).
-- pnpm at the version in the `packageManager` field of `package.json`. CI installs it with Corepack and the pinned hash (D-168). On your computer, `scripts/doctor.sh` prints the install command.
+- pnpm at the version in the `packageManager` field of `package.json`. CI installs it with Corepack and the pinned hash. On your computer, `scripts/doctor.sh` prints the install command.
 - Run `pnpm install --frozen-lockfile` in `frontend/` before the first build.
 
 To check your work, run `pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`, then
@@ -37,9 +37,7 @@ the end of this section.
 - **The backend's error body is `{ error, kind }`, not `{ message, kind }`.** `toRagError` in
   `client.ts` reads `kind` *only* when `body.error` is a string. Otherwise it falls back to
   `unknown_error` → "Something went wrong" (or, for a 429, 502, 503 or 504, to `request/rate-limited`
-  → "Ask the docs is busy", D-143). A stub that sends `message` makes a correct client
-  look broken. This is on purpose: an unknown or malformed error body must fall back, not throw.
-  But a stub or mock with the wrong shape will mislead you.
+  → "Ask the docs is busy"). A stub that sends `message` makes a correct client look broken.
 
 To run the check, run:
 

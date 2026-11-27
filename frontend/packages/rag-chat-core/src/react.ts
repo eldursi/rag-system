@@ -27,16 +27,14 @@ export interface UseRagQueryResult {
 /**
  * Drives a single `RagClient.query()` call and tracks its loading/result state.
  *
- * This hook is the only loading-state owner for `<RagChat>`, which both surfaces render (the
- * standalone page and the Backstage plugin, D-90), so the three things that can go wrong with an in-flight request
- * are handled once, here:
+ * This hook is the only loading-state owner for `<RagChat>`, which both surfaces render, so the
+ * three things that can go wrong with an in-flight request are handled once, here:
  *
  * 1. **It never comes back.** Every call carries a `timeoutMs` deadline, after which the request
- *    is aborted and reported as `kind: 'timeout'`. Without it a wedged backend left the UI on
- *    "Asking…" with no escape.
- * 2. **The tree unmounts while it is in flight.** The request is aborted on unmount and no state
- *    is set afterwards - navigating away mid-query used to set state on a dead tree and left the
- *    browser holding a socket for a page nobody is looking at.
+ *    is aborted and reported as `kind: 'timeout'`, so a wedged backend cannot leave the UI on
+ *    "Asking…".
+ * 2. **The tree unmounts while it is in flight.** The request is aborted on unmount, so the
+ *    browser does not hold a socket for a page nobody is looking at, and its response is dropped.
  * 3. **A newer question supersedes it.** Two Enter presses in the same frame both observe
  *    `loading === false` (`setLoading(true)` has not flushed yet), so the component-level guard
  *    cannot stop the second. A monotonic request id decides which response is allowed to land.
@@ -51,18 +49,11 @@ export function useRagQuery(
   /** Monotonic: only the response whose id is still the latest may write state. */
   const latestRequestId = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
-  /**
-   * React 18 turned a setState-after-unmount into a silent no-op, so under the test renderer this
-   * flag is belt-and-braces and cannot be mutation-tested. It stays because the Backstage plugin
-   * still declares `react: ^17 || ^18` as a peer, and on 17 the same call logs a warning at every
-   * host that navigates away mid-query.
-   */
-  const mounted = useRef(true);
 
   useEffect(() => {
-    mounted.current = true;
     return () => {
-      mounted.current = false;
+      // Bumping the id drops the in-flight response, so `ask` resolves to null after unmount.
+      latestRequestId.current += 1;
       inFlight.current?.abort(RAG_CANCEL_ABORT_REASON);
       inFlight.current = null;
     };
@@ -84,28 +75,18 @@ export function useRagQuery(
       const controller = new AbortController();
       inFlight.current = controller;
 
-      /*
-       * Hand-rolled rather than `AbortSignal.any([controller.signal, AbortSignal.timeout(ms)])`,
-       * for two independent reasons:
-       *
-       * - A composed signal reports only THAT it aborted, never which input fired. The whole
-       *   point of the two abort reasons is that a timeout and a user cancellation need different
-       *   copy; `AbortSignal.any()` would throw that distinction away.
-       * - Its browser baseline is materially newer than `AbortSignal.timeout()`'s (Safari 17.4+
-       *   against 16+), and this ships into a Backstage host on a corporate fleet where the
-       *   browser floor is not ours to choose.
-       *
-       * `setTimeout`/`clearTimeout` cost three lines and have no baseline question at all.
-       */
+      // Not `AbortSignal.any([controller.signal, AbortSignal.timeout(ms)])`: a composed signal does
+      // not say which input fired, so a timeout and a Stop could not get different copy. It also
+      // needs Safari 17.4+, and the Backstage host's browser floor is not ours to choose.
       const timer = setTimeout(() => controller.abort(RAG_TIMEOUT_ABORT_REASON), timeoutMs);
 
       setLoading(true);
       try {
         const next = await client.query(text, { ...opts, signal: controller.signal });
-        // Drop the response outright if the tree is gone or a newer ask() has overtaken this one.
-        // The id check matters even though the superseded request was aborted above: a host
-        // `fetchImpl` need not honour abort, and then a stale answer would land on a fresh one.
-        if (!mounted.current || requestId !== latestRequestId.current) return null;
+        // Drop the response if the tree is gone or a newer ask() has overtaken this one. The id
+        // check matters even though the superseded request was aborted above: a host `fetchImpl`
+        // need not honour abort, and then a stale answer would land on a fresh one.
+        if (requestId !== latestRequestId.current) return null;
         setResult(next);
         return next;
       } finally {
@@ -113,7 +94,7 @@ export function useRagQuery(
         if (inFlight.current === controller) inFlight.current = null;
         // Only the newest request may clear `loading` - otherwise a superseded one finishing
         // first would show an idle form while a real request is still running.
-        if (mounted.current && requestId === latestRequestId.current) setLoading(false);
+        if (requestId === latestRequestId.current) setLoading(false);
       }
     },
     [client, timeoutMs]
@@ -137,9 +118,9 @@ export interface UseRagConversationResult {
 }
 
 /**
- * The thread `<RagChat>` shows (ticket 70, D-120), on top of `useRagQuery`, which keeps the
- * deadline, cancel and unmount rules. The backend keeps the conversation's memory; this hook keeps
- * the session id and the turns, in memory only (`conversation.ts` says why).
+ * The thread `<RagChat>` shows, on top of `useRagQuery`, which keeps the deadline, cancel and
+ * unmount rules. The backend keeps the conversation's memory; this hook keeps the session id and
+ * the turns, in memory only (`conversation.ts` says why).
  *
  * A reset bumps a generation counter, so an answer still in flight when the reader starts a new
  * conversation is dropped instead of landing in the new, empty thread.
@@ -194,12 +175,9 @@ export interface UseRagFeedbackResult {
 export function useRagFeedback(client: RagClient): UseRagFeedbackResult {
   const [state, setState] = useState<UseRagFeedbackState>('idle');
   const inFlight = useRef<AbortController | null>(null);
-  const mounted = useRef(true);
 
   useEffect(() => {
-    mounted.current = true;
     return () => {
-      mounted.current = false;
       inFlight.current?.abort(RAG_CANCEL_ABORT_REASON);
       inFlight.current = null;
     };
@@ -214,7 +192,8 @@ export function useRagFeedback(client: RagClient): UseRagFeedbackResult {
       setState('sending');
       try {
         const { ok } = await client.submitFeedback(input, { signal: controller.signal });
-        if (!mounted.current || controller.signal.aborted) return;
+        // Unmount and a newer submit both abort this controller.
+        if (controller.signal.aborted) return;
         setState(ok ? 'sent' : 'error');
       } finally {
         if (inFlight.current === controller) inFlight.current = null;

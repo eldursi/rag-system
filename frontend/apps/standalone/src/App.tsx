@@ -1,4 +1,4 @@
-// The standalone page: a header and `<RagChat>`. A local dev harness, not hosted (D-51).
+// The standalone page: a header and `<RagChat>`. A local dev harness, not hosted.
 import { RagChat } from '@rag/chat-ui';
 import '@rag/chat-ui/styles.css';
 

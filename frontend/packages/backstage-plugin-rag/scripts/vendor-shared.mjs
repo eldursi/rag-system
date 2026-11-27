@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// D-30, extended by D-90: make the published plugin self-contained.
+// Make the published plugin self-contained.
 //
 // The plugin renders `@rag/chat-ui`, which runs on `@rag/chat-core`. Both live in this repository
 // and are published to no registry, so a tarball that imported them by name would install in a

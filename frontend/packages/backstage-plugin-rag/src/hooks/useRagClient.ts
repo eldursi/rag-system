@@ -1,6 +1,6 @@
-// Builds the `RagClient` both the widget and the page use (D-90, D-91). By default it calls the
+// Builds the `RagClient` both the widget and the page use. By default it calls the
 // rag backend plugin (`/api/rag/query`, `/api/rag/feedback`), which forwards to the RAG API.
-// ADR-0019: Backstage is the intended route, not an enforced boundary.
+// In API mode `none` Backstage is the intended route, not an enforced boundary (ADR-0019).
 import { useMemo } from 'react';
 import { configApiRef, discoveryApiRef, fetchApiRef, useApi } from '@backstage/core-plugin-api';
 import { RagClient } from '@rag/chat-core';

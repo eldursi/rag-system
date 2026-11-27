@@ -1,4 +1,4 @@
-// Registers the classic Backstage plugin `rag` and its 2 extensions (D-90): the floating widget
+// Registers the classic Backstage plugin `rag` and its 2 extensions: the floating widget
 // for the app root (primary) and the routable page (secondary).
 import {
   createComponentExtension,

@@ -1,5 +1,5 @@
 // The routable "Ask the docs" page: Backstage header and layout around the themed `<RagChat>`.
-// The secondary export; the widget is the primary one (D-90).
+// The secondary export; the widget is the primary one.
 import { Content, ContentHeader, Header, Page, SupportButton } from '@backstage/core-components';
 import { ThemedRagChat } from '../ThemedRagChat/index.js';
 

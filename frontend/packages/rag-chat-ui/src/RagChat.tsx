@@ -1,7 +1,6 @@
-// `<RagChat>`: the question box, status line and the conversation thread (ticket 70, D-120).
-// It only draws what `rag-chat-core` decides (D-60); request and thread state live in
-// `useRagConversation`.
-// The Backstage plugin renders it too (D-90), theming it through `style`.
+// `<RagChat>`: the question box, status line and the conversation thread. It only draws what
+// `rag-chat-core` decides; request and thread state live in `useRagConversation`.
+// The standalone page and the Backstage plugin both render it; the plugin themes it through `style`.
 import {
   useCallback,
   useId,
@@ -53,12 +52,7 @@ function resolveClient(props: RagChatProps): RagClient {
   return new RagClient({ apiBaseUrl: props.apiBaseUrl });
 }
 
-/**
- * The standalone surface's chat component: a query box, loading state, and the
- * answer view (Markdown answer, numbered citations, refusal surface,
- * and the feedback/report control). Consumes
- * `@rag/chat-core` only — no host-specific styling assumptions.
- */
+/** The chat both surfaces render: question box, loading state and one turn per question. */
 export function RagChat(props: RagChatProps): React.JSX.Element {
   // Rebuild the client only when the identity of what was passed changes.
   const clientIdentity = 'client' in props ? props.client : props.apiBaseUrl;
@@ -76,9 +70,8 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
   const submit = useCallback(() => {
     const trimmed = text.trim();
     if (!trimmed || loading) return;
-    // The field keeps the question while it is in flight (it stays readable and focused, see the
-    // textarea below). It empties once an answer is in the thread; after an error, a timeout or a
-    // Stop the question stays, so the reader can send it again with one press.
+    // The field empties once an answer is in the thread; after an error, a timeout or a Stop the
+    // question stays, so the reader can send it again with one press.
     void ask(trimmed).then((result) => {
       if (result?.ok) setText('');
     });
@@ -94,7 +87,6 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      // The submit-key rule lives in chat-core, beside the other display decisions (D-60).
       if (isSubmitKey({
           key: event.key,
           shiftKey: event.shiftKey,
@@ -117,13 +109,10 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
         <label className="rag-chat__label" htmlFor={inputId}>
           Ask a question
         </label>
-          {/*
-            `readOnly`, not `disabled`, while a request is in flight. A disabled element cannot hold
-            focus, so pressing Enter used to disable the very element the user was focused on and
-            drop focus to <body> for up to 35 seconds - no way to re-read or copy their own
-            question, and nothing for a screen reader to return to. `readOnly` blocks edits, keeps
-            focus and selection, and leaves the field in the tab order.
-          */}
+        {/*
+          `readOnly`, not `disabled`, while a request is in flight: a disabled field loses focus,
+          while `readOnly` blocks edits, keeps focus and selection, and stays in the tab order.
+        */}
         <textarea
           id={inputId}
           className="rag-chat__input"
@@ -138,12 +127,7 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
           <button className="rag-chat__submit" type="submit" disabled={loading || !text.trim()}>
             {loading ? 'Asking…' : 'Ask'}
           </button>
-          {/*
-            The escape hatch. Rendered only while a request is in flight, so the control appears
-            exactly when it can do something. Without it the only way out of a wedged request was
-            the deadline - correct, but up to 35 seconds of waiting for a user who has already
-            decided they are done.
-          */}
+          {/* Shown only while a request is in flight, the only time it can do something. */}
           {loading && (
             <button className="rag-chat__cancel" type="button" onClick={cancel}>
               Stop
@@ -160,8 +144,8 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
         {loading && <p className="rag-chat__status">Thinking…</p>}
       </div>
       {/*
-        "New conversation" (ticket 70): the next question starts without the earlier turns'
-        context. Shown once there is something to forget; it also stops a request in flight.
+        "New conversation": the next question starts without the earlier turns' context. Shown
+        once there is something to forget; it also stops a request in flight.
       */}
       {conversation.turns.length > 0 && (
         <button className="rag-chat__new" type="button" onClick={reset}>

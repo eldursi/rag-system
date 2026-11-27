@@ -1,5 +1,4 @@
-// The citation presentation helpers, which until now existed TWICE - once in `@rag/chat-ui` and
-// once in the Backstage plugin. Pure, framework-free, and copied, which is how they drifted.
+// `isHttpUrl`: only an http(s) URL becomes a link.
 import { describe, it, expect } from 'vitest';
 import { isHttpUrl } from '../src/citation-view.js';
 

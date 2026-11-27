@@ -1,9 +1,11 @@
-// The conversation model (ticket 70, D-120): the turns a thread shows, and the session the next
-// question continues. Pure functions, no React; `useRagConversation` (`./react`) holds the state.
+// The conversation model: the turns a thread shows, and the session the next question continues.
+// Pure functions, no React; `useRagConversation` (`./react`) holds the state.
 //
-// The backend keeps the conversation's memory (Bedrock's session); this client keeps only the
-// session id and what it has already shown. The thread lives in memory: nothing goes into browser
-// storage, so a page reload starts a new conversation.
+// The server keeps the conversation's memory. On the default Converse path the API stores the last
+// 3 turns of a session (question and answer text) in its `ConversationTable` for 24 hours after the
+// last turn; on the RetrieveAndGenerate rollback path Bedrock keeps the session. This client keeps
+// only the session id and what it has already shown, in memory: nothing goes into browser storage,
+// so a page reload starts a new conversation.
 import type { RagResult } from './types.js';
 
 /** One question and what came back for it: an answer, a refusal or an error. */
@@ -24,8 +26,7 @@ export const NEW_CONVERSATION: RagConversation = { turns: [] };
 /**
  * Adds a turn. The session follows the backend:
  * - an answer (a refusal included) carries the session it ended in, and the next question continues
- *   it; an answer with no session (the Converse path keeps none) clears it, so the next question
- *   starts fresh;
+ *   it; an answer with no session clears it, so the next question starts fresh;
  * - an error or a cancellation never reached the conversation's memory, so the session stays.
  */
 export function addTurn(conversation: RagConversation, question: string, result: RagResult): RagConversation {

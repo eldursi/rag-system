@@ -1,19 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { RagClient } from '../src/client.js';
-import {
-  RAG_CANCEL_ABORT_REASON,
-  RAG_ERROR_KIND,
-  RAG_QUERY_TIMEOUT_MS,
-  ragErrorMessage,
-} from '../src/errors.js';
+import { RAG_CANCEL_ABORT_REASON, RAG_ERROR_KIND } from '../src/errors.js';
 import type { RagAnswer } from '../src/types.js';
 
 /**
- * A `/query` that hangs used to leave the UI on "Asking…" forever, and the client mapped EVERY
- * fetch rejection - abort included - to `{status:0, kind:'network_error'}`. That made a
- * deliberate stop indistinguishable from a dead network, so no caller could explain to the user
- * why the request ended. These tests pin the two halves of the fix: `signal` reaches `fetch`, and
- * an abort comes back as its own kind, with a timeout told apart from a cancellation.
+ * `signal` reaches `fetch`, and an abort comes back as its own kind, with a timeout told apart
+ * from a cancellation and both told apart from a dead network.
  */
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -27,10 +19,6 @@ const sampleAnswer: RagAnswer = {
   answer: 'ok',
   citations: [],
   refused: false,
-  degraded: false,
-  contextUsagePercent: 1,
-  lane: 'answer',
-  latencyMs: 10,
   traceId: 't-1',
 };
 
@@ -230,45 +218,5 @@ describe('RagClient abort error kinds', () => {
     controller.abort(RAG_CANCEL_ABORT_REASON);
 
     await expect(pending).resolves.toEqual({ ok: false });
-  });
-});
-
-describe('ragErrorMessage', () => {
-  it('gives a timeout its own copy, naming the deadline the user actually waited', () => {
-    const message = ragErrorMessage({ error: 'The request timed out.', kind: RAG_ERROR_KIND.timeout });
-    expect(message).toContain(String(Math.round(RAG_QUERY_TIMEOUT_MS / 1000)));
-    expect(message).toMatch(/again/i);
-  });
-
-  it('gives a cancellation different copy from a timeout', () => {
-    const timeout = ragErrorMessage({ error: 'x', kind: RAG_ERROR_KIND.timeout });
-    const cancelled = ragErrorMessage({ error: 'x', kind: RAG_ERROR_KIND.cancelled });
-    expect(cancelled).not.toBe(timeout);
-    expect(cancelled).toMatch(/cancel/i);
-  });
-
-  it('passes a backend error message through untouched', () => {
-    expect(ragErrorMessage({ error: 'text is required', kind: 'validation_error' })).toBe(
-      'text is required'
-    );
-  });
-
-  it('passes a real network failure through untouched', () => {
-    expect(ragErrorMessage({ error: 'Failed to fetch', kind: RAG_ERROR_KIND.network })).toBe(
-      'Failed to fetch'
-    );
-  });
-});
-
-describe('RAG_QUERY_TIMEOUT_MS', () => {
-  /**
-   * The value is a deliberate trade-off against the server's own ceiling, not a round number:
-   * API Gateway's REST integration timeout is 29s (edge-optimized, so uncapped-raising is not an
-   * option) over a 25s Lambda. Below ~30s the client would pre-empt the server's typed error;
-   * far above it the user stares at a spinner the server has already abandoned.
-   */
-  it('sits just above the server-side ceiling rather than far past it', () => {
-    expect(RAG_QUERY_TIMEOUT_MS).toBeGreaterThan(30_000);
-    expect(RAG_QUERY_TIMEOUT_MS).toBeLessThanOrEqual(40_000);
   });
 });

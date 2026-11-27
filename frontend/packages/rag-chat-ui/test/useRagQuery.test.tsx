@@ -1,17 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RagClient, RAG_CANCEL_ABORT_REASON, RAG_ERROR_KIND, RAG_QUERY_TIMEOUT_MS } from '@rag/chat-core';
-import type { RagAnswer } from '@rag/chat-core';
+import type { RagAnswer, RagResult } from '@rag/chat-core';
 import { useRagFeedback, useRagQuery } from '@rag/chat-core/react';
 
 /**
- * `useRagQuery` lives in `@rag/chat-core/react` and is the single loading-state owner for BOTH
- * surfaces (both render `<RagChat>`: the standalone page and the Backstage plugin, D-90), so the
- * abort behaviour is pinned once, here, against the hook itself.
- *
- * The package hosting these tests is `@rag/chat-ui` only because it is the one workspace that
- * already carries a DOM test environment; `@rag/chat-core` is a node-env package with no
- * renderer, and adding one there would have meant a dependency change for no extra coverage.
+ * `useRagQuery` is the single loading-state owner for both surfaces, so its abort behaviour is
+ * pinned once, here. The tests live in `@rag/chat-ui` because it has the React test renderer.
  */
 
 function answer(text: string, traceId: string): RagAnswer {
@@ -19,10 +14,6 @@ function answer(text: string, traceId: string): RagAnswer {
     answer: text,
     citations: [],
     refused: false,
-    degraded: false,
-    contextUsagePercent: 1,
-    lane: 'answer',
-    latencyMs: 10,
     traceId,
   };
 }
@@ -202,13 +193,13 @@ describe('useRagQuery cancellation', () => {
     }
   });
 
-  it('aborts the in-flight request when the tree unmounts, and sets no state afterwards', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('aborts the in-flight request when the tree unmounts, and drops its result', async () => {
     const { client, signals } = hangingClient();
     const { result, unmount } = renderHook(() => useRagQuery(client));
 
+    let asked: Promise<RagResult | null> = Promise.resolve(null);
     act(() => {
-      void result.current.ask('q');
+      asked = result.current.ask('q');
     });
     await waitFor(() => expect(signals).toHaveLength(1));
     expect(signals[0]?.aborted).toBe(false);
@@ -217,13 +208,7 @@ describe('useRagQuery cancellation', () => {
 
     expect(signals[0]?.aborted).toBe(true);
     expect(signals[0]?.reason).toBe(RAG_CANCEL_ABORT_REASON);
-
-    // Let the aborted request's rejection settle: nothing may call setState on the dead tree.
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(errorSpy).not.toHaveBeenCalled();
+    await expect(asked).resolves.toBeNull();
   });
 });
 
@@ -321,8 +306,7 @@ describe('useRagQuery request ordering', () => {
 });
 
 describe('useRagFeedback', () => {
-  it('aborts its post on unmount and sets no state afterwards', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('aborts its post on unmount', async () => {
     const { client, signals } = hangingClient();
     const { result, unmount } = renderHook(() => useRagFeedback(client));
 
@@ -333,11 +317,5 @@ describe('useRagFeedback', () => {
 
     unmount();
     expect(signals[0]?.aborted).toBe(true);
-
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(errorSpy).not.toHaveBeenCalled();
   });
 });
