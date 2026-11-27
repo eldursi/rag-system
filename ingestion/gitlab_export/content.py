@@ -176,7 +176,7 @@ def build_metadata(doc: SourceDoc) -> str:
 
     ``repo`` and ``path`` are absent on purpose (D-44): the 1 KB per-vector metadata cap fails the
     whole ingestion job, and ``url`` already holds both. ``commit`` and ``source`` are kept (D-44).
-    See ``docs/archive/plans/sidecar-metadata-cap-plan.md``.
+    See ``docs/archive/plans/metadata-cap-plan.md``.
     """
     meta, _body = parse_front_matter(doc.content)
     attributes = {

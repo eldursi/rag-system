@@ -94,8 +94,7 @@ KB_METADATA_CAP_BYTES = 1024
 KB_METADATA_CAP_KEYS = 35
 METADATA_MAX_BYTES = KB_METADATA_CAP_BYTES * 9 // 10  # 921: 10% margin
 METADATA_MAX_KEYS = KB_METADATA_CAP_KEYS - 5  # 30
-# Value kept: it is stored in quarantine records and logged in RAG_INGEST_QUARANTINE.
-METADATA_OVER_CAP = "sidecar-over-cap"
+METADATA_OVER_CAP = "metadata-over-cap"
 
 
 class PermanentDocumentError(Exception):

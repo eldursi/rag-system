@@ -88,10 +88,10 @@ Row written in the exporter shape (`ingestion/gitlab_export/aws_adapters.py:29-4
 
 | Test | Action | Expected | Actual | Result |
 | --- | --- | --- | --- | --- |
-| Deprecated flip | `data-classification.md` sidecar `deprecated:true`, job `AYPSETDVU4` | page filtered | job COMPLETE (metadata modified 1); query refused, `retrievalTrace` = README.md only | PASS |
+| Deprecated flip | `data-classification.md` metadata file `deprecated:true`, job `AYPSETDVU4` | page filtered | job COMPLETE (metadata modified 1); query refused, `retrievalTrace` = README.md only | PASS |
 | Restore by S3 version delete | deleted my version, original version current again; job `AATQAD8OIZ` | metadata update | job COMPLETE but `numberOfMetadataDocumentsModified:0`; Retrieve still showed `deprecated:true` | **FAIL (D4)** |
 | Restore by re-upload | same bytes (MD5 `30f8f59a...`), job `F6JF7Z1JWL` | metadata update | `numberOfMetadataDocumentsModified:1`; Retrieve shows `deprecated:false` | PASS |
-| Sidecar file > 1024 bytes | 36 keys, verbose format, 1929 bytes, job `XYCR0ES4ED` | doc fails (AGENTS.md "fails the whole job") | job COMPLETE, `numberOfDocumentsFailed:0`; `failureReasons`: "Ignored 1 files as the associated metadata was larger than service limit of MaximumFileSizeSupported: 1024 bytes" | **FAIL (D3)**: silent skip |
+| Metadata file > 1024 bytes | 36 keys, verbose format, 1929 bytes, job `XYCR0ES4ED` | doc fails (AGENTS.md "fails the whole job") | job COMPLETE, `numberOfDocumentsFailed:0`; `failureReasons`: "Ignored 1 files as the associated metadata was larger than service limit of MaximumFileSizeSupported: 1024 bytes" | **FAIL (D3)**: silent skip |
 | 36 attributes, 415 bytes | compact format, job `NSCMU2UKFG` | job fails | job COMPLETE, `numberOfDocumentsFailed:1`, reason "Metadata file cannot have more than 35 attributes"; `KbIngestionFailureAlarm` -> ALARM 00:29:50 (about 1.5 min after the log line) | PASS for alarm; **doc mismatch (D3)** |
 | Clean-up reindex | removed all my objects, job `OE1KAKWVNG` | clean COMPLETE | COMPLETE, 11 scanned, 0 failed, `failureReasons:null` | PASS |
 
@@ -145,8 +145,8 @@ title with no link (D2 root cause). All 4 shots show the stale-index banner beca
 | --- | --- | --- | --- |
 | D1 | README: `dev` env is "the live dev endpoint" | `dev.bru` holds `https://REPLACE-WITH-YOUR-API-ID...` (D-116 removed the live URL); `bru run --env dev` fails all requests | `bruno/README.md:11`, `bruno/rag-system/environments/dev.bru:2` |
 | D2 | Citation cards link to the page (D-119); a cited page is not repeated in `related` (D-160) | Citation `sourceUri` is `s3://...` (location-first), so the UI renders no link, and the `related` dedupe compares `s3://` with the https row URL, so a cited page also shows as related | `src/adapters/bedrock/knowledge-base-retrieval.ts:49-50`, `src/modules/router/router.ts:64-68`, `frontend/packages/rag-chat-core/src/answer-view.ts:70` |
-| D3 | "An over-cap vector fails the whole ingestion job" (D-25, D-44) | 36 attributes: job COMPLETE, 1 doc failed, alarm fires. Sidecar file > 1024 bytes: doc silently ignored, `numberOfDocumentsFailed:0`, no alarm. The 1 KB limit applies to the sidecar file size; current sidecars are 508-552 bytes | `AGENTS.md:131-132`; `KbIngestionFailures` filter, `infra/constructs/s3-vectors-kb-construct.ts:212-220` |
-| D4 | A restored sidecar is reindexed | Restoring by S3 version delete (older LastModified) is not detected by incremental sync; re-upload is needed | Runbook/operations note; no code line |
+| D3 | "An over-cap vector fails the whole ingestion job" (D-25, D-44) | 36 attributes: job COMPLETE, 1 doc failed, alarm fires. Metadata file > 1024 bytes: doc silently ignored, `numberOfDocumentsFailed:0`, no alarm. The 1 KB limit applies to the metadata file size; current metadata files are 508-552 bytes | `AGENTS.md:131-132`; `KbIngestionFailures` filter, `infra/constructs/s3-vectors-kb-construct.ts:212-220` |
+| D4 | A restored metadata file is reindexed | Restoring by S3 version delete (older LastModified) is not detected by incremental sync; re-upload is needed | Runbook/operations note; no code line |
 | D5 | Output PII masked and shown | Answer from the PII page refused by grounding (score 0.47). Offline, the masked text scores 0.89, so the cause is unverified. Next check: enable invocation logging in dev for 1 query | `rzgnr9f21sy2` v5 + `kd30soo2i20w` v2 |
 | D6 | Standalone harness works against dev (`frontend/AGENTS.md`) | No `trustedOrigins` and no OPTIONS route: a browser on `localhost:5173` gets 403 `request/disallowed-origin` | `lambda-handler.ts:164`, Lambda env has no origins variable |
 
@@ -160,7 +160,7 @@ title with no link (D2 root cause). All 4 shots show the stale-index banner beca
 | Exact row `jira-key#PAY-5009` | created, changed, deleted | table count 0 |
 | Feedback rows | 3 created (2 tests, 1 Bruno) | get-item: none |
 | S3 `security/data-classification.md.metadata.json` | flipped, then restored | ETag `30f8f59a30ba4b93fb5fa5fe73c465b3`, 527 bytes, Retrieve `deprecated:false`. New LastModified 2026-11-26T00:26:56Z |
-| S3 `zz-seam-test/*` | pii.md, overcap.md (+ sidecars) | all versions deleted; 0 versions under prefix; bucket has 22 objects as before |
+| S3 `zz-seam-test/*` | pii.md, overcap.md (+ metadata files) | all versions deleted; 0 versions under prefix; bucket has 22 objects as before |
 | KB index | 6 jobs | last job `OE1KAKWVNG` COMPLETE, 11 scanned, 0 failed |
 | ExportAll | 1 execution FAILED | 0 RUNNING; no lock row |
 | Local | proxy, Vite, `.env.local`, 3 `.playwright-mcp` files | stopped and removed |

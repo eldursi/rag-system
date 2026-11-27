@@ -17,7 +17,7 @@ answers are text with citations. A diagram written as text (Mermaid, PlantUML) i
 2. Quality: run 10 real architecture images from the owner's Confluence through the parser; score
    whether the description would answer 5 real questions.
 3. Cost: parser cost per page/image and extra tokens per question; against the monthly budget.
-4. One-way doors: changing the embedding model replaces the index (D-22); the sidecar 1 KB cap
+4. One-way doors: changing the embedding model replaces the index (D-22); the metadata 1 KB cap
    (D-25/D-44) for image metadata.
 5. UI: how a citation to an image is rendered in the Backstage widget (and what the image's S3 URL
    needs for access in mode `none`).

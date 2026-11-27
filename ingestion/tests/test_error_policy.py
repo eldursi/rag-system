@@ -195,10 +195,10 @@ class TestMetadataOverCap(unittest.TestCase):
         self.assertEqual((result.quarantined, result.tombstoned), (1, 0))
         self.assertTrue(result.export_complete)
         record = stored_manifest(store).quarantined[BAD_KEY]
-        self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "sidecar-over-cap"))
+        self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "metadata-over-cap"))
         line = next(m for m in logs.output if "RAG_INGEST_QUARANTINE" in m)
         payload = json.loads(line.split("RAG_INGEST_QUARANTINE", 1)[1])
-        self.assertEqual(payload, {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "sidecar-over-cap"})
+        self.assertEqual(payload, {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "metadata-over-cap"})
 
     def test_a_new_document_over_the_cap_writes_nothing(self):
         store = Store()
@@ -224,7 +224,7 @@ class TestMetadataOverCap(unittest.TestCase):
         doc = engine.Document(key="k.md", body="b", metadata_json=json.dumps({"metadataAttributes": attrs}), scope="s", path="p")
         with self.assertRaises(engine.PermanentDocumentError) as caught:
             engine.check_metadata_cap(doc)
-        self.assertEqual(caught.exception.reason, "sidecar-over-cap")
+        self.assertEqual(caught.exception.reason, "metadata-over-cap")
 
 
 class TestTransientRetries(unittest.TestCase):

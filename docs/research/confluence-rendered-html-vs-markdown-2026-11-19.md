@@ -44,7 +44,7 @@ or first 300 characters per value. The 20-page test in section 10 records them.
 `GET /wiki/api/v2/pages/{id}` returns the same page fields for every `body-format` (schema `PageSingle`):
 `id`, `status`, `title`, `spaceId`, `parentId`, `parentType`, `position`, `authorId`, `ownerId`, `lastOwnerId`,
 `createdAt`, `version` (`number`, `createdAt`, `authorId`, `message`, `minorEdit`), `body`, `_links`, and
-`labels` with `include-labels=true`. So the switch keeps every field that the sidecar uses today:
+`labels` with `include-labels=true`. So the switch keeps every field that the metadata file uses today:
 title, version, `version.createdAt`, labels (`deprecated`), `parentId` and `_links.base` + `_links.webui`.
 
 What each body format is, from the spec and the bug reports in section 12:
@@ -124,7 +124,7 @@ Our data source, read live with `GetDataSource` (KB `V6FGDQ4WNO`, data source `W
 It matches `infra/constructs/s3-vectors-kb-construct.ts`.
 
 **One-way doors: none touched.** A new file extension changes no chunking, parsing, index or `nonFilterableMetadataKeys` setting.
-The sidecar keeps the same keys, so the 1 KB metadata budget (D-25, D-44) does not change.
+The metadata file keeps the same keys, so the 1 KB metadata budget (D-25, D-44) does not change.
 
 ## 6. Determinism (invariant I1)
 
@@ -165,7 +165,7 @@ No code changes in this task. The plan, for a builder ticket:
 6. `ingestion/tests/test_confluence_sync.py`: keys `confluence/ENG/1.md` become `.html`. Add 1 test for the wrapper and 1 for the escaped title.
 7. Docs: a new decision-log entry that supersedes D-62; `ingestion/AGENTS.md` line 19; `docs/system/architecture.md`; the data-flow inventory (names).
 
-No change: the sidecar (`deprecated`, `url`, labels, the 1 KB budget), the listing, the state format, infra.
+No change: the metadata file (`deprecated`, `url`, labels, the 1 KB budget), the listing, the state format, infra.
 Keys move from `.md` to `.html`, so the engine tombstones each old `.md` key and writes the `.html` one. That is the one-time full re-index.
 In dev it is 0 pages. In production it is 0 pages until the first Confluence sync.
 

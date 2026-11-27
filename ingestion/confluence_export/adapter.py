@@ -13,11 +13,11 @@ Sync state (``content.MANIFEST_KEY``, format version 2)::
     {"version": 2,
      "spaces": {"<space key>": {"spaceId": "...", "deprecated": "<page id>,<page id>"}},
      "pages": {"confluence/<space key>/<page id>.md":
-               {"version": "3", "parentId": "...", "title": "...", "sha": "...", "sidecar_sha": "..."}},
+               {"version": "3", "parentId": "...", "title": "...", "sha": "...", "metadata_sha": "..."}},
      "quarantined": {...}, "stale": {...}}   # absent when empty (D-61, D-74)
 
-A state written before D-77 (``{"pages": {"<space>:<id>": {"key", "sha", "sidecar_sha"}}}``) still
-loads; its pages have no version, so each is fetched once and the SHA gate keeps unchanged objects.
+Any other version, a state written before D-77, or a state with the old key name ``sidecar_sha``
+(before D-183) fails closed (D-127): delete it once and the next run rebuilds it.
 
 Confluence exports page text only; attachment capture was deleted (D-71).
 """
@@ -74,12 +74,11 @@ class ConfluenceAdapter:
             for key, e in parsed.get("pages", {}).items():
                 if not key.startswith(content.PAGE_PREFIX):
                     raise ValueError("page key outside the Confluence prefix")
-                # stored key name kept: renaming it would fail every existing sync state closed (D-127)
-                fields = ("version", "parentId", "title", "sha", "sidecar_sha")
+                fields = ("version", "parentId", "title", "sha", "metadata_sha")
                 if any(not isinstance(e.get(f), str) for f in fields):
                     raise ValueError("page record is missing a string field")
                 entries[key] = StateEntry(
-                    key=key, body_sha=e["sha"], metadata_sha=e["sidecar_sha"], version=e["version"],
+                    key=key, body_sha=e["sha"], metadata_sha=e["metadata_sha"], version=e["version"],
                     label=e["title"], parent=e["parentId"],
                 )
             cursors = {}
@@ -102,7 +101,7 @@ class ConfluenceAdapter:
             "spaces": {prefix[len(content.PAGE_PREFIX):-1]: dict(c) for prefix, c in state.cursors.items()},
             "pages": {
                 e.key: {"version": e.version, "parentId": e.parent, "title": e.label,
-                        "sha": e.body_sha, "sidecar_sha": e.metadata_sha}
+                        "sha": e.body_sha, "metadata_sha": e.metadata_sha}
                 for e in state.entries.values()
             },
             **encode_side_records(state),

@@ -114,7 +114,7 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude
 Most samples say they are demos or not for production. Say "we follow the AWS sample pattern", not "AWS recommends".
 
 **We already do what the samples do.**
-- A Bedrock KB with a metadata sidecar per file, and a scheduled Confluence sync to S3:
+- A Bedrock KB with a metadata file per file, and a scheduled Confluence sync to S3:
   `sample-bedrock-kb-confluence-ingestion` (`src/ckn_ingestion/metadata_enricher.py`).
 - 1 governed pipeline with a daily quota and a kill switch: `sample-agent-platform-with-agentcore` (README, decision 4).
 - API Gateway, then a Lambda, then the managed service by IAM, so no user token reaches Bedrock:

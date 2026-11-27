@@ -892,7 +892,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   write today (GitLab manifest version 4, Confluence state version 2). The readers for older formats
   and the exact-row migration were removed: production never ran, and dev held no state. An older
   state stops the run with `StateCorruptError`. Remove the state object and its corpus prefix, then
-  run one full sync, as for a first run.
+  run one full sync, as for a first run. A state written before D-183 holds the old key `sidecar_sha`
+  and is such a state: dev needs this reset once after that change.
 
 ## Known limits (not yet seen live)
 

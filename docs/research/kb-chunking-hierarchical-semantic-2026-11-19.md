@@ -180,8 +180,8 @@ What this means for us:
   after 2026-09-30 is `ENHANCED` by default `[VERIFY at the production deploy]`.
 - A 512-token chunk is about 2 KB of text. Table context is capped at 10,000 characters by Bedrock.
   Both fit well under 40 KB.
-- The 1 KB / 35-key cap is for **custom** metadata (our sidecar). Chunk text and Bedrock's own keys are
-  not custom metadata `[VERIFY]`. Semantic chunking does not change our sidecar.
+- The 1 KB / 35-key cap is for **custom** metadata (our metadata file). Chunk text and Bedrock's own keys are
+  not custom metadata `[VERIFY]`. Semantic chunking does not change our metadata file.
 - Hierarchical stores parent text as non-filterable metadata. A 1,500-token parent is about 6 KB. It
   would fit, but AWS still says "not recommended". Which key holds it is not documented `[VERIFY]`.
 

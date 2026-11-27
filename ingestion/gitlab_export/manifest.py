@@ -123,8 +123,7 @@ def serialize_manifest(manifest: Manifest) -> str:
                 "path": e.path,
                 "s3_key": e.s3_key,
                 "body_sha": e.body_sha,
-                # stored key name kept: renaming it would fail every existing sync state closed (D-127)
-                "sidecar_sha": e.metadata_sha,
+                "metadata_sha": e.metadata_sha,
                 "blob_id": e.blob_id,
                 "identifiers": [{"kind": i.kind, "value": i.value} for i in e.identifiers],
                 **({"claimed": [{"kind": i.kind, "value": i.value} for i in e.claimed]} if e.claimed else {}),
@@ -181,7 +180,7 @@ def deserialize_manifest(text: str | None) -> Manifest:
         try:
             if not isinstance(raw, dict):
                 raise TypeError("entry is not an object")
-            required = ("path", "s3_key", "body_sha", "sidecar_sha")
+            required = ("path", "s3_key", "body_sha", "metadata_sha")
             if any(not isinstance(raw.get(field), str) or not raw[field] for field in required):
                 raise TypeError("entry is missing a required non-empty string")
             if not raw["s3_key"].startswith(f"{content.S3_PREFIX}/"):
@@ -194,8 +193,7 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 path=raw["path"],
                 s3_key=raw["s3_key"],
                 body_sha=raw["body_sha"],
-                # stored key name kept: renaming it would fail every existing sync state closed (D-127)
-                metadata_sha=raw["sidecar_sha"],
+                metadata_sha=raw["metadata_sha"],
                 blob_id=raw.get("blob_id", ""),
                 identifiers=ids,
                 claimed=claimed,

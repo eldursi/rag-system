@@ -192,7 +192,7 @@ Ordered. None of these 10 items crosses a one-way door.
 - KB chunking settings. A change replaces the data source and must change the `-sem` name suffix (ADR-0021, D-128).
 - The vector index dimension, metric and `nonFilterableMetadataKeys`. A change replaces the index; the fixed KB name then fails with a 409 (D-22).
   So do not change the embedding model or dimension to save cost or latency.
-- The sidecar metadata budget: 1 KB and 35 keys per vector under a Bedrock KB (D-25, D-44).
+- The metadata budget: 1 KB and 35 keys per vector under a Bedrock KB (D-25, D-44).
 - A custom generation prompt must keep `$search_results$` and `$output_format_instructions$`.
 
 Near-one-way: ING-7 changes the Sync State format. An older format fails closed (D-127), so it needs a one-time migration.

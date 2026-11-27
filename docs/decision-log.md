@@ -17,11 +17,11 @@ prose. If you are about to re-argue something, check here first.
 ---
 
 <a id="d-183"></a>
-### D-183 🟢 "Metadata file", not "sidecar" *(2026-11-27, owner: "I dont like jargon like sidecar", "Yes do both")*
+### D-183 🟢 "Metadata file", not "sidecar" *(2026-11-27, owner: "I dont like jargon like sidecar", "Yes do both", "Rename all of it. It's not been deployed really.")*
 - **Term.** The small JSON file next to each document in S3 (`<file>.metadata.json`) is a "metadata file", the AWS term. Its contents are "metadata". `CONTEXT.md` lists "sidecar" under _Avoid_.
-- **Renamed.** Code names (`METADATA_MAX_BYTES`, `check_metadata_cap`, `build_metadata`, `build_page_metadata`, `serialize_metadata`, `StateEntry.metadata_sha`, `Document.metadata_json`) and files: `scripts/gen_seed_metadata.py`, `contracts/document-metadata.contract.json`, `tests/document-metadata-contract.test.ts`, and `ingestion/tests/test_document_metadata_contract.py`, `test_metadata_size_budget.py`, `test_metadata_identifiers.py`, `test_metadata_bytes.py`, `test_seed_metadata.py`. Behaviour does not change.
-- **Kept.** 2 stored values keep the old word: the sync-state key `"sidecar_sha"` (GitLab `manifest.json`, Confluence state), because a renamed key fails every existing sync state closed (D-127); and the quarantine reason `"sidecar-over-cap"`, because quarantine records and `RAG_INGEST_QUARANTINE` log lines store it. `ingestion/tests/test_stored_key_names.py` pins `"sidecar_sha"` on both exporters; `test_error_policy.py` pins the reason.
-- **Not changed.** Dated records (`docs/archive/`, `docs/research/`, `docs/live-proof-*.md`, `docs/test-scenarios-2026-11-26.md`, `.scratch/`, generated diagrams) keep "sidecar". Links into the archive keep their paths.
+- **Renamed.** Code names (`METADATA_MAX_BYTES`, `check_metadata_cap`, `build_metadata`, `build_page_metadata`, `serialize_metadata`, `StateEntry.metadata_sha`, `Document.metadata_json`) and files: `scripts/gen_seed_metadata.py`, `contracts/document-metadata.contract.json`, `tests/document-metadata-contract.test.ts`, and `ingestion/tests/test_document_metadata_contract.py`, `test_metadata_size_budget.py`, `test_metadata_identifiers.py`, `test_metadata_bytes.py`, `test_seed_metadata.py`. The archive plan is now `docs/archive/plans/metadata-cap-plan.md`.
+- **Stored values renamed too (owner: production never ran).** The sync-state key is `"metadata_sha"` (GitLab `manifest.json`, Confluence state) and the quarantine reason is `"metadata-over-cap"`. No format version changes: a state with the old key `sidecar_sha` fails closed with `StateCorruptError`, like any older format (D-127). **Dev needs 1 reset:** delete each exporter's sync-state object and its corpus prefix, then run 1 full sync (`docs/RUNBOOK.md`, "A sync state in an older format fails closed"). `ingestion/tests/test_old_state_key_fails_closed.py` pins this on both exporters.
+- **Every doc, dated records included,** uses the plain term. The word stays only in this entry, the glossary _Avoid_ list, the real name of the deleted `scripts/gen-seed-sidecars.mjs`, and the code and test that name the old key so it fails closed.
 
 ---
 
@@ -973,7 +973,7 @@ Shared in `common/` (one implementation): `common/config.py` (`required`, `csv`)
 
 Tests: assertions unchanged; only the entry point moved to `engine.run_sync` / `engine.plan_sync` (helpers `tests/fakes.sync_gitlab` and `read_listing`). Error types asserted are now `StateCorruptError` and `SourceUnavailable` (subclasses of the `RuntimeError` the tests asserted before). Deleted tests and their equivalents: `test_confluence_config.test_region_defaults_to_eu_west_1` and `test_region_is_overridable` are replaced by the same 2 tests in `test_engine.TestSharedHandler`, which assert the region `run_export` gives the boto3 session. `test_engine.test_one_snapshot_helper` (it asserted re-export identity) became `test_one_snapshot_and_summary_helper`: no source package defines `snapshot_captured_at`, `export_summary` or `run_sync`. Ingestion suite: 271 before, 276 after (5 new tests, 0 lost).
 
-Also: stale comments fixed (28-hour refusal, CIDR allowlist, "three sidecar builders", "unconditional" trigger, archived review IDs replaced by D-entries and ADRs), module docstrings match their files, `ingestion/README.md` is rewritten as a short map, and `docs/system/architecture.md` §3.2 describes the engine, 2 adapters and `common/`. Not done (Low, left for a later pass): renaming the Python "manifest" names (F3.17), splitting `run_sync` (F3.18), merging the duplicated test fakes (F6.5) and the `eval/` findings (ticket 12).
+Also: stale comments fixed (28-hour refusal, CIDR allowlist, "three metadata file builders", "unconditional" trigger, archived review IDs replaced by D-entries and ADRs), module docstrings match their files, `ingestion/README.md` is rewritten as a short map, and `docs/system/architecture.md` §3.2 describes the engine, 2 adapters and `common/`. Not done (Low, left for a later pass): renaming the Python "manifest" names (F3.17), splitting `run_sync` (F3.18), merging the duplicated test fakes (F6.5) and the `eval/` findings (ticket 12).
 
 <a id="d-87"></a>
 ### D-87 🟢 Infra code-quality pass: decisions moved out of comments; fitness-test names cite rules *(2026-11-18, infra quality review)*
@@ -1182,7 +1182,7 @@ source on every run. Before it writes anything for a fetched document, the engin
 written, in UTF-8 bytes. This is an upper bound on its `metadataAttributes`. It also counts the
 keys in `metadataAttributes`. The budget keeps a margin for the metadata that Bedrock adds per
 vector: at most 921 bytes (90 % of 1,024) and 30 keys (35 - 5). A document over the budget is
-quarantined with reason `sidecar-over-cap` on the same path as not-UTF-8 and over-1-MiB documents:
+quarantined with reason `metadata-over-cap` on the same path as not-UTF-8 and over-1-MiB documents:
 its stored body and metadata file stay, nothing is written, one `RAG_INGEST_QUARANTINE` line is logged,
 it counts in `quarantined`, and the commit sets `partial`. It is fetched again only when its
 version changes. `Document` gains `scope` and `path` (set by both adapters) for the quarantine
@@ -1440,7 +1440,7 @@ separate decision on its own merits, not part of this one.
 
 **Scope and honesty.** This is headroom, not a bound: a long enough path still tips over, and the
 behaviour when it does is unchanged. Option B in
-[`plans/sidecar-metadata-cap-plan.md`](archive/plans/sidecar-metadata-cap-plan.md) (skip the document and
+[`plans/metadata-cap-plan.md`](archive/plans/metadata-cap-plan.md) (skip the document and
 report it, the F3 shape) remains the real bound and still wants an ADR, because it quietly shrinks
 an ADR-0010-approved corpus. Below the ADR bar as a `D-#` because nothing is omitted, no citation
 changes and no consumer is touched. The DynamoDB exact-lookup index still stores `repo` and `path`

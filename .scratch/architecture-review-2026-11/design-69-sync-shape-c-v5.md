@@ -665,7 +665,7 @@ Risks the owner accepts with v5.3:
 | R4 | Weights are guesses. | Slower import, or timeouts. | `RAG_INGEST_SCOPE_DONE` gives real calls per scope. |
 | R5 | A failed batch stops its source for the run. | Progress waits until the next run (9 h or 15 h). | The next run resumes from the checkpoint. |
 | R6 | A busy KB returns another error than `ConflictException` `[VERIFY]`. | The source fails, not skips. | The next run retries. |
-| R7 | A body and its sidecar half written at a timeout. | 1 document with an old sidecar for up to 12 h `[VERIFY]`. | The next run rewrites it. |
+| R7 | A body and its metadata file half written at a timeout. | 1 document with an old metadata file for up to 12 h `[VERIFY]`. | The next run rewrites it. |
 | R9 | A deploy removes a scope during a run. | That batch fails; its source fails for the run. | The next run plans from the new list. |
 | R10 | New: a long first import overlaps the next scheduled run. | That run skips the held source, silently. | None needed: the holder finishes the work. |
 | R11 | New: a KB job outlives the 24 h IngestAll timeout. | The lock expires 30 min later; a new export can write while the old job reads. | `IngestAllTimedOutExecutionsAlarm`; runbook: stop the job before a rerun. |

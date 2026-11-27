@@ -30,6 +30,6 @@ Then: problem statement · design (ports/adapters/constructs touched, staying in
 
 ## Earlier plans
 `docs/archive/plans/` keeps 2 built plans that the decision log links: `final-improvements-plan.md` and
-`sidecar-metadata-cap-plan.md`.
+`metadata-cap-plan.md`.
 
 For retrieval and answer-quality ideas, see `docs/14_rag_quality_roadmap.md`.

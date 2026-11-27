@@ -22,8 +22,8 @@ Terms:
 - **Candidate**: a project that a configured group lists this run. Forks and archived projects are not candidates.
 - **Marker file**: `catalog-info.yaml` at the repository root on the default branch.
 - **Blob id**: GitLab's hash of a file's content. A new blob id means the file changed.
-- **Tombstone**: the engine deletes a document's object, its sidecar and its exact rows (D-101).
-  A sidecar is the small JSON file stored next to each document that holds its metadata.
+- **Tombstone**: the engine deletes a document's object, its metadata file and its exact rows (D-101).
+  A metadata file is the small JSON file stored next to each document that holds its metadata.
 - **Stale**: the run could not prove anything about a project. The project keeps all its documents.
   The run reports it in `stale_scopes`, so `StaleProjectAlarm` fires and answers carry `index.partial: true` (D-74).
 - **Admission check**: a check at deploy time that refuses a configuration. It is not a check during a run.

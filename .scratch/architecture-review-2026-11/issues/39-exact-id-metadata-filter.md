@@ -18,11 +18,11 @@ Test whether a filtered Retrieve can replace the separate exact-ID table. On the
 Query behaviour + live dev test.
 
 ## Notes
-Adding the identifier attribute changes sidecars, so documents re-embed once. On a CLASSIC index a filter with few matches can return fewer than top-k results, which is why ticket 51 comes first. Sources: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html (no `startsWith`/`stringContains` on S3 Vectors) ; https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-metadata-filtering.html ; https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html (1 KB, 35 keys).
+Adding the identifier attribute changes metadata files, so documents re-embed once. On a CLASSIC index a filter with few matches can return fewer than top-k results, which is why ticket 51 comes first. Sources: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html (no `startsWith`/`stringContains` on S3 Vectors) ; https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-metadata-filtering.html ; https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html (1 KB, 35 keys).
 
 ## Comments
 - 2026-11-26 (owner): build the code part now (identifiers as a filterable attribute). The live test over
   10 identifier fixtures waits for real GitLab data from the deployer's sync.
-- 2026-11-26: code part built (D-166): `identifiers` `STRING_LIST` in the GitLab sidecar, at most 10, budget wins.
+- 2026-11-26: code part built (D-166): `identifiers` `STRING_LIST` in the GitLab metadata file, at most 10, budget wins.
   Open: the live test (needs real GitLab data and `GetIndex`), then the switch or the close. The seed corpus generator
-  now emits `identifiers` too; a test compares each seed sidecar with `build_sidecar`.
+  now emits `identifiers` too; a test compares each seed metadata file with `build_metadata`.

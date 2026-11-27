@@ -191,7 +191,7 @@ class ConfluenceMetadataHasTheSameBudget(unittest.TestCase):
     """The cap is a property of the KNOWLEDGE BASE, not of the GitLab exporter.
 
     D-44 shrank the GitLab metadata file and this file pinned the result, but the Confluence builder was
-    explicitly out of scope (`docs/archive/plans/sidecar-metadata-cap-plan.md`) on the reasoning that the
+    explicitly out of scope (`docs/archive/plans/metadata-cap-plan.md`) on the reasoning that the
     Confluence path was unexercised. That reasoning no longer holds: the production deploy gate
     refuses until BOTH `gitlabProjects` and `confluenceSpaces` are configured, so a production
     deploy exercises this builder on day one.

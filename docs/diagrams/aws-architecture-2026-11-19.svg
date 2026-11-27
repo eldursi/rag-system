@@ -443,7 +443,7 @@
 <text class="el" x="300" y="886" text-anchor="middle">(HTTPS REST API, token)</text>
 <text class="el" x="300" y="1026" text-anchor="middle">changed page text</text>
 <text class="el" x="300" y="1046" text-anchor="middle">(HTTPS REST API, token)</text>
-<text class="el" x="1491" y="886" text-anchor="middle">export Markdown + sidecar (metadata JSON)</text>
+<text class="el" x="1491" y="886" text-anchor="middle">export Markdown + metadata file (metadata JSON)</text>
 <text class="el" x="1330" y="1046" text-anchor="middle">API tokens</text>
 <text class="el" x="748" y="770" text-anchor="end">exact-index rows,</text>
 <text class="el" x="748" y="790" text-anchor="end">freshness, leases</text>
