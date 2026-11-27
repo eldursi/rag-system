@@ -1,18 +1,6 @@
 <script setup lang="ts">
-// The sync of design 69 Shape C (built in slice 69e, D-133; in dev since 2026-11-25; ExportAll took the failure path once on 2026-11-26, IngestAll not run yet), redrawn in the deck style: white
-// background, thin navy boxes, 1 AWS icon per concept, open arrowheads, green arrows for the sync
-// path, a red dashed arrow for the failure path.
-// Source: .scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md (sections 3 to 6)
-// and docs/diagrams/sync-design-69-v5-2026-11-19.svg. Owner wording of 2026-11-19: "Add DynamoDB
-// lock", "Remove DynamoDB lock", "publish to SNS OpsAlerts (email)",
-// "Record the watermark in DynamoDB".
-// part = 'export': ExportAll, 2 branches at the same time. part = 'ingest': IngestAll, 1 source
-// at a time, and the data it reads.
-// Focus rule (owner, 2026-11-18): the part in focus gets a thin green outline, the rest drops to
-// 40% opacity. Step 0 and the last step show the whole drawing (the PDF shows the last step).
-// Sizes: viewBox 1840 wide shown at 900 px; 24-unit text projects at about 17 pt at 1920 px, under
-// the 24 pt floor. These 2 slides are backup slides (2026-11-25), shown only on request.
-// Failure boxes carry a cross and the success box a tick, so red and green never carry the meaning alone.
+// The 2 sync machines: `part="export"` draws ExportAll, `part="ingest"` draws IngestAll
+// and the data it reads.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ part: 'export' | 'ingest', step?: number }>(), { step: 0 })

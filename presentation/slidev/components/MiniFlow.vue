@@ -1,14 +1,6 @@
 <script setup lang="ts">
-// A small left-to-right flow in the same AWS style as ArchDiagram: thin navy boxes, an optional
-// official icon on top, the name under it, open arrowheads and black numbered circles on the
-// arrows. Used for the GitLab and Confluence connections (2 rows on 1 slide) and the guardrails.
-// `focus` (0-based box index list) outlines those boxes and drops the rest to 40% opacity.
-// `colour` sets the arrow colour (blue = the question path, green = the sync path, as on
-// ArchDiagram); `labels` replaces the numbers in the circles (for example the sync letters).
-// An external box with no icon gets the same document glyph as ArchDiagram.
-// Sizes: 1 box is 300 units wide. 3 boxes: viewBox 1140 at 760 px (x 0.667); 4 boxes: 1550 at 900 px
-// (x 0.58). 30-unit text projects at 25.6 pt at 1920 px in the 4-box flow (floor: 24 pt). Use at most
-// 4 boxes at 900 px; 5 boxes fall under the floor. Secondary text is navy, not grey.
+// A small left-to-right flow of up to 4 boxes. `focus` outlines boxes, `colour` sets the path
+// colour, and `labels` replaces the numbers in the circles.
 import { computed } from 'vue'
 
 type Item = { name: string, lines?: string[], icon?: string, ext?: boolean, tone?: 'red' | 'green' }

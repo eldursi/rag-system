@@ -1,15 +1,6 @@
 <script setup lang="ts">
-// the problem the talk starts from (owner, 2026-11-19). Our docs sit in 3 tools:
-// Backstage TechDocs, GitLab and Confluence. Each tool has its own search, and a link from one
-// tool to another is added by hand. TechDocs pages are built from Markdown in GitLab repos, so a
-// dotted line joins the 2 panels.
-// Why this opening: internal-docs RAG talks open with the scattered-docs problem before RAG.
-// Style: the AWS style of the other diagrams (white background, thin navy boxes, dashed boxes for
-// systems outside AWS, open arrowheads, blue outline on the part in focus, the rest at 40%).
-// Steps: 0 = the 3 tools and 1 person; 1 = finding (each search in focus); 2 = linking (the links
-// by hand appear, in focus); 3 = the whole picture again (the PDF shows the last step).
-// Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.
-// The links by hand run above the documents, so they never cross the "own search" labels.
+// Our docs today: 3 tools (Backstage TechDocs, GitLab, Confluence), each with its own search,
+// and links between them added by hand.
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })

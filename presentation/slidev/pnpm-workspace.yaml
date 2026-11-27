@@ -4,6 +4,6 @@
 # Under the default `strictDepBuilds`, an install fails for any dependency build script that has
 # no decision. Each entry below is a decision.
 allowBuilds:
-  # `pnpm run export` (the PDF) drives a headless Chromium. This package's install script
-  # downloads that browser. Without it the export fails with "browser not found".
+  # The install script of this package downloads a headless Chromium. Nothing in the deck uses it
+  # since the PDF export was removed; it goes with the next lock file change.
   playwright-chromium: true

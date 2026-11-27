@@ -1,13 +1,5 @@
 <script setup lang="ts">
-// how RAG works, drawn as 2 rows. Row 1 (index, ahead of time) uses the green of the
-// sync path; row 2 (ask, per question) uses the blue of the question path. The architecture
-// diagram (ArchDiagram) uses the same colours. Its letters and numbers count other steps, so the
-// arrows here carry no labels (Claude review 2026-11-19, finding 2).
-// Why 2 rows: LangChain and the Bedrock User Guide draw indexing and answering as 2 separate
-// pictures.
-// Steps: 0 = whole, 1 = the index row in focus, 2 = the ask row in focus, 3 = whole again
-// (so the PDF, which shows the last step, shows both rows).
-// Sizes: viewBox 1800 wide shown at 900 px (x 0.5); 33-unit text projects at 24.3 pt at 1920 px.
+// RAG in 2 rows: index ahead of time (green), then answer each question (blue).
 import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
