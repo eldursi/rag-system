@@ -136,7 +136,7 @@ async function edgeGate(
     return err({ status: 403, error: 'forbidden', note: 'missing or wrong proxy secret', kind: 'request/forbidden' });
   }
   const origin = header(event, 'origin');
-  if (origin && !isTrustedBrowserOrigin(event, origin, browserPolicy)) {
+  if (origin && !browserPolicy.trustedOrigins.includes(origin)) {
     return err({ status: 403, error: 'browser origin is not allowed', note: 'disallowed origin', kind: 'request/disallowed-origin' });
   }
   if (!isJsonContentType(header(event, 'content-type'))) {
@@ -282,21 +282,6 @@ function isJsonContentType(value: string | undefined): boolean {
   return value?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json';
 }
 
-function isTrustedBrowserOrigin(
-  event: ApiGatewayProxyEvent,
-  origin: string,
-  browserPolicy: BrowserRequestPolicy,
-): boolean {
-  if (browserPolicy.trustedOrigins.includes(origin)) return true;
-  // The diagnostic console (infra/ui) is served from this same REST API, so a same-origin request
-  // is allowed without operators knowing the generated API hostname at deploy time.
-  try {
-    const parsed = new URL(origin);
-    return parsed.protocol === 'https:' && parsed.host === header(event, 'host');
-  } catch {
-    return false;
-  }
-}
 
 function json(
   statusCode: number,

@@ -94,7 +94,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('permits the same-origin diagnostic console without configuring a cross-origin allowlist', async () => {
+  it('rejects a browser origin equal to the API host when it is not in the allowlist', async () => {
     const res = await handlerWith()(
       event(JSON.stringify({ text: 'how do services depend on each other?' }), {
         'x-idempotency-key': 'k1',
@@ -102,8 +102,8 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
         host: 'api.example.test',
       }),
     );
-    expect(res.statusCode).toBe(200);
-    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).kind).toBe('request/disallowed-origin');
   });
 
   it('rejects a non-JSON content type before query work', async () => {

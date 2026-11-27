@@ -440,8 +440,8 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 
   it('withholds a raw AWS failure message but keeps it in the audit record', async () => {
     // The shape a real AccessDeniedException arrives in.
-    const AWS = 'User: arn:aws:sts::284455008985:assumed-role/RagQueryFn/abc is not authorized to '
-      + 'perform: bedrock:RetrieveAndGenerate on resource: arn:aws:bedrock:eu-west-1:284455008985:'
+    const AWS = 'User: arn:aws:sts::123456789012:assumed-role/RagQueryFn/abc is not authorized to '
+      + 'perform: bedrock:RetrieveAndGenerate on resource: arn:aws:bedrock:eu-west-1:123456789012:'
       + 'knowledge-base/KB123456';
     const audit = new FakeAuditLog();
     const res = await handleQuery(
@@ -451,7 +451,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
     );
 
     expect(res.status).toBe(503);
-    for (const secret of ['arn:aws', '284455008985', 'assumed-role', 'KB123456', 'bedrock:']) {
+    for (const secret of ['arn:aws', '123456789012', 'assumed-role', 'KB123456', 'bedrock:']) {
       expect(errorBody(res).error, `must not leak ${secret}`).not.toContain(secret);
     }
     expect(audit.events[0]).toMatchObject({ errorDetail: AWS });
