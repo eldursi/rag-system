@@ -38,18 +38,17 @@ pipeline has not run. `deployment/production.json` still holds placeholder value
 
 ## Where it runs
 
-Live, read 2026-11-26. This is the only dev status block. Other pages link here and do not repeat it.
+Live, read 2026-11-27. This is the only dev status block. Other pages link here and do not repeat it.
 
-- Dev account: `RagIngestionStack` last deployed 2026-11-26 17:19 UTC, with full-text search on the vector
-  index. `RagRetrievalStack` last deployed 2026-11-26 17:55 UTC.
-- Not yet in dev: the cleanup of 2026-11-27. It deletes the dev query console (`GET /`) and gives both
-  exporters 1 sync-state layout (`ingestion-state/<source>/state.json`). The next dev deploy needs the
-  one-time state reset in the [runbook](../RUNBOOK.md).
+- Dev account: `RagIngestionStack` last deployed 2026-11-27 16:05 UTC and `RagRetrievalStack` 16:08 UTC, from commit `8c3f609`, with the
+  cleanup of 2026-11-27 (no query console, 1 sync-state layout). The state prefix `ingestion-state/` was
+  already empty, so no state reset was needed ([D-205](../decision-log.md#d-205)).
+- Dev runs with context `gitlabProjects=meridian/handbook`, because the query Lambda does not start with no
+  source (D-35). That project is not real: the GitLab export fails twice a day with `401` and emails the ops topic.
 - Dev answer path: Converse, the only path (D-203). The query Lambda reads `RETRIEVAL_MODE` = `hybrid`,
-  with no reranker. The deployed dev stack still sets `GENERATION_PATH` until the next deploy; the code no longer reads it.
+  with no reranker.
 - Proven in dev (2026-11-26): a question, a guardrail block and an unknown session answer as designed.
-  Live Converse follow-up `[VERIFY]`: this page notes a live Converse follow-up on 2026-11-26
-  (`ConversationTable` held 2 turns), but no dated record holds the evidence. Re-run it at the next dev deploy.
+  Proven in dev (2026-11-27): a Converse follow-up answers in context with a citation ([D-205](../decision-log.md#d-205)).
 - Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email
   function `FeedbackNotifyFn`. 1 email per thumbs-down is not yet proven `[VERIFY]`.
 - Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 GitLab sample pages and
