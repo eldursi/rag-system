@@ -1,37 +1,14 @@
-// The live eval runner, tested against a stub of the /query API it scores.
-//
-// `eval/run_live_eval.mjs` produces the numbers recorded as this system's measured quality
-// baseline, and nothing checked what it does when the endpoint does not answer. Two defects it
-// carried, both already found and fixed in its sibling `scripts/smoke.mjs` and left alive here:
-//
-//   1. The usage guard could never fire. It validated `base` AFTER normalising, and
-//      `''.replace(/\/?$/, '/')` is `'/'` - truthy. No environment variable produced
-//      "TypeError: Failed to parse URL from /query" and a stack trace.
-//   2. `res.ok` was never checked. A 403 (access denied), 429 (daily cap exhausted) or 503
-//      (answering paused) parsed to `{}`, so a non-refusal case scored "expected source not
-//      cited" - recording an OUTAGE as a retrieval regression, in exactly the artefact whose
-//      numbers get believed.
-//
-// The second one compounds: the golden set is 9 cases and the daily answer cap defaults to 40 (D-177),
-// so a run can exhaust the budget partway and then score its own budget exhaustion as a quality
-// drop. These tests assert the runner refuses to publish a rate it cannot stand behind.
-import { describe, it, expect, vi } from 'vitest';
+// The live eval runner against a stub /query API. A 403, 429 or 503 must read as an access,
+// budget or pause result, never as an answer-quality result, and a missing RAG_BASE_URL prints usage.
+import { describe, it, expect } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { citesSource, cloudWatchAuditReader, diagnose, parseBaseUrl, runLiveEval } from '../eval/live-runner.mjs';
+import { useSpawnTimeout } from './support/spawn-timeout.js';
 
-// Vitest's default `testTimeout` is 5000 ms, and every test in this file spawns a real Node
-// subprocess. The first one also pays interpreter start-up, so it is the one that tips over: its
-// equivalent case in this file already measures 4217 ms against that 5000 ms ceiling, so it needs
-// only a slightly slower machine to fail - no contention required. Its sibling
-// tests/smoke-script.test.ts did exactly that on 2026-09-26, at 5108 ms.
-// A required check that fails randomly teaches people to re-run instead of investigate, so the
-// budget is raised here rather than left to luck. Scoped to this file deliberately: a global raise
-// would hide slowness in the ~450 tests that legitimately run in milliseconds.
-vi.setConfig({ testTimeout: 30_000 });
-
+useSpawnTimeout();
 
 const SCRIPT = fileURLToPath(new URL('../eval/run_live_eval.mjs', import.meta.url));
 const GOLDEN = JSON.parse(
@@ -117,11 +94,10 @@ describe('live eval: it tells you how to run it', () => {
 describe('live eval: an outage is not an answer-quality result', () => {
   it('reports a 429 as a budget result, never as a retrieval failure', async () => {
     await withStub(
-      () => ({ status: 429, body: { kind: 'cost/cap-exhausted' } }),
+      () => ({ status: 429, body: { kind: 'cost/over-cap' } }),
       async (baseUrl) => {
         const { code, out } = await runEval(baseUrl);
-        expect(out).toContain('DAILY CAP');
-        // The defect: this used to read as "expected source ... not cited".
+        expect(out).toContain('DAILY CAP is exhausted (cost/over-cap)');
         expect(out).not.toContain('not cited');
         expect(out).toContain('INCONCLUSIVE');
         expect(code).toBe(2); // not 1 - "below bar" would claim it measured quality

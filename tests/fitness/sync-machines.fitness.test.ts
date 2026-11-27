@@ -1,7 +1,6 @@
-// Pins design 69 v5.3 section 4.2 and slices 69c (D-132) and 69e (D-133): the ExportAll machine, its
-// schedule, and its wiring into RagIngestionStack. Runs the synthesized definition in the ASL simulator.
-// Amended 2026-11-25 (D-136, design 69 amendment): a batch timeout makes the batch incomplete, not the source failed.
-// IngestAll's cases are in tests/ingest-all-construct.test.ts.
+// Fitness (D-133): the ExportAll machine and its wiring into RagIngestionStack, run in the ASL
+// simulator. This is the 1 home for ExportAll's paths, including its per-source branch (sync-steps.ts).
+// IngestAll's paths: ingest-all-construct.test.ts. The schedule: fitness/sync-cadence.
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -9,8 +8,7 @@ import { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import { ExportAll } from '../../infra/constructs/export-all-construct.js';
-import { buildApp } from '../../infra/app.js';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { synthIngestion } from '../support/synth.js';
 import { definitions, simulate, TaskFailure, type AslDefinition, type AslState, type TaskCall } from '../support/asl-simulator.js';
 
 const SOURCES = ['gitlab', 'confluence'] as const;
@@ -53,7 +51,7 @@ const names = (calls: TaskCall[], re: RegExp) => calls.filter((c) => re.test(c.s
 type Email = { Message: { source: string; error: string; execution: string } };
 const email = (c: TaskCall) => (c.input as Email).Message;
 
-describe('ExportAll (design 69 v5.3, slice 69c)', () => {
+describe('ExportAll', () => {
   it('both ok: IngestAll starts with the same name and the version 2 input; no email', () => {
     const run = simulate(DEF, exporter());
     expect(run.end).toEqual({ state: 'ExportAllSucceeded', type: 'Succeed' });
@@ -64,6 +62,19 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
       Input: { version: 2, sources: SOURCES.map((source) => ({ source, outcome: 'ok', export: EXPORT })) },
     });
     expect(names(run.calls, /^Notify/)).toEqual([]);
+  });
+
+  it('each exporter call carries its action, the export owner and the source', () => {
+    const run = simulate(DEF, exporter());
+    const owner = 'export#exec-1';
+    expect(callsTo(run.calls, 'AddLock-gitlab')[0]!.input).toEqual({ action: 'acquire', owner, source: 'gitlab', plan: true });
+    expect(callsTo(run.calls, 'ExportBatch-gitlab').map((c) => c.input))
+      .toEqual(plan(2).map((b) => ({ action: 'exportBatch', owner, source: 'gitlab', ...b })));
+    expect(callsTo(run.calls, 'Summarise-gitlab')[0]!.input).toEqual({
+      action: 'summarise', owner, source: 'gitlab', startedAt: EXPORT.snapshotCapturedAt,
+      batches: [0, 1].map((index) => ({ index, complete: true, quarantined: 0, stale: 0 })),
+    });
+    expect(callsTo(run.calls, 'RemoveLock-gitlab')[0]!.input).toEqual({ action: 'release', owner, source: 'gitlab' });
   });
 
   // D-136 (ING-1): a Lambda timeout (Sandbox.Timedout, or Lambda.Unknown in older runtimes) or a Task
@@ -95,7 +106,10 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
       return undefined;
     }, { gitlab: 48 }));
     expect(callsTo(run.calls, 'ExportBatch-gitlab').length).toBe(3);
-    expect(callsTo(run.calls, 'ReleaseLockOnFailure-gitlab').length).toBe(1);
+    expect(names(run.calls, /-gitlab$/).slice(-2)).toEqual(['ReleaseLockOnFailure-gitlab', 'NotifyFailure-gitlab']);
+    const notify = callsTo(run.calls, 'NotifyFailure-gitlab')[0]!;
+    expect(email(notify)).toEqual({ source: 'gitlab', error: 'LockLost', execution: EXECUTION });
+    expect((notify.input as { Subject: string }).Subject).toBe('RAG sync: export failed (gitlab)');
     expect(callsTo(run.calls, 'ExportBatch-confluence').length).toBe(2);
     expect(callsTo(run.calls, 'StartIngestAll').length).toBe(1);
     expect((callsTo(run.calls, 'StartIngestAll')[0]!.input as { Input: { sources: unknown[] } }).Input.sources)
@@ -106,6 +120,7 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
   it('lock held: Skipped, no SNS call; every source skipped starts no IngestAll and succeeds', () => {
     const held = simulate(DEF, exporter(({ state }) => (state === 'AddLock-gitlab' ? { acquired: false, heldBy: 'ingest#x' } : undefined)));
     expect(names(held.calls, /^Notify/)).toEqual([]);
+    expect(names(held.calls, /-gitlab$/)).toEqual(['AddLock-gitlab']);
     expect(callsTo(held.calls, 'StartIngestAll').length).toBe(1);
     const all = simulate(DEF, exporter(({ state }) => (state.startsWith('AddLock-') ? { acquired: false, heldBy: 'ingest#x' } : undefined)));
     expect(callsTo(all.calls, 'StartIngestAll')).toEqual([]);
@@ -119,6 +134,22 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
     }));
     expect(callsTo(run.calls, 'AddLock-gitlab').length).toBe(7);
     expect(names(run.calls, /^(ReleaseLockOnFailure|Notify)/)).toEqual([]);
+  });
+
+  it('a malformed acquire result goes to the failure path with a named error, never States.Runtime', () => {
+    const run = simulate(DEF, exporter(({ state }) => (state === 'AddLock-gitlab' ? { acquired: true } : undefined)));
+    expect(email(callsTo(run.calls, 'NotifyFailure-gitlab')[0]!).error).toBe('UnexpectedResult');
+    expect((callsTo(run.calls, 'StartIngestAll')[0]!.input as { Input: { sources: unknown[] } }).Input.sources[0])
+      .toEqual({ source: 'gitlab', outcome: 'failed' });
+  });
+
+  it('summarise says failed: release on the failure path, email, outcome failed', () => {
+    const run = simulate(DEF, exporter(({ state }) => (state === 'Summarise-gitlab' ? { outcome: 'failed' } : undefined)));
+    expect(callsTo(run.calls, 'RemoveLock-gitlab')).toEqual([]);
+    expect(callsTo(run.calls, 'ReleaseLockOnFailure-gitlab').length).toBe(1);
+    expect(callsTo(run.calls, 'NotifyFailure-gitlab').length).toBe(1);
+    expect((callsTo(run.calls, 'StartIngestAll')[0]!.input as { Input: { sources: unknown[] } }).Input.sources[0])
+      .toEqual({ source: 'gitlab', outcome: 'failed' });
   });
 
   it('a release throttled 3 times, then runs', () => {
@@ -204,6 +235,10 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
       expect(map.ItemProcessor!.States['BatchTimedOut-gitlab']!.Type).toBe('Pass');
     });
 
+    it('ExportBatch has a 960 s Task timeout; every other exporter Task 30 s', () => {
+      for (const [name, s] of lambdaTasks) expect(s.TimeoutSeconds, name).toBe(name.startsWith('ExportBatch-') ? 960 : 30);
+    });
+
     it('every exporter Task has EXPORTER_BUSY_RETRY with no jitter', () => {
       expect(lambdaTasks.length).toBe(SOURCES.length * 6);
       for (const [name, s] of lambdaTasks) {
@@ -250,10 +285,10 @@ describe('ExportAll (design 69 v5.3, slice 69c)', () => {
   });
 });
 
-// Slice 69e (D-133, D-132 item 1): the wired stack. Step Functions has no resource-based policy, so
-// only identity policies can start a machine: the test reads every StartExecution grant in the stack.
-describe('ExportAll and IngestAll wired into RagIngestionStack (slice 69e)', () => {
-  const wired = Template.fromStack(buildIngestionStack(new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }), false));
+// Step Functions has no resource-based policy, so only identity policies can start a machine: the
+// test reads every StartExecution grant in the stack.
+describe('ExportAll and IngestAll wired into RagIngestionStack', () => {
+  const wired = synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
   const machineId = (prefix: string) => Object.keys(wired.findResources('AWS::StepFunctions::StateMachine')).find((id) => id.startsWith(prefix))!;
 
   it('only the ExportAll role may start IngestAll, and only the schedule role may start ExportAll', () => {
@@ -268,6 +303,14 @@ describe('ExportAll and IngestAll wired into RagIngestionStack (slice 69e)', () 
     expect(JSON.stringify(trust.Properties.AssumeRolePolicyDocument)).toContain('aws:SourceAccount');
   });
 
+  // A batch is retried only when the exporter refused it; reserved concurrency 1 makes a 2nd call a refusal.
+  it('each exporter has reserved concurrency 1', () => {
+    const reserved = Object.values(wired.findResources('AWS::Lambda::Function'))
+      .filter((fn) => String(fn.Properties?.Handler).endsWith('_export.handler.lambda_handler'))
+      .map((fn) => fn.Properties.ReservedConcurrentExecutions);
+    expect(reserved).toEqual([1, 1]);
+  });
+
   it('SyncNoRedrive denies states:RedriveExecution on the executions of both machines (D25)', () => {
     const [policy] = Object.entries(wired.findResources('AWS::IAM::ManagedPolicy')).filter(([id]) => id.startsWith('SyncNoRedrive'));
     expect(policy, 'the SyncNoRedrive managed policy').toBeDefined();
@@ -277,14 +320,6 @@ describe('ExportAll and IngestAll wired into RagIngestionStack (slice 69e)', () 
     const resources = JSON.stringify(statements[0]!.Resource);
     for (const prefix of ['ExportAll', 'IngestAll']) expect(resources).toContain(machineId(prefix));
     expect(resources.match(/:execution:/g)).toHaveLength(2);
-  });
-
-  it('no stack holds the old sync machine', () => {
-    for (const s of buildApp({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' }).node.children.filter((c): c is Stack => c instanceof Stack)) {
-      const text = JSON.stringify(Template.fromStack(s).toJSON());
-      expect(text).not.toContain('SyncWorkflow');
-      expect(text).not.toContain('NightlySchedule');
-    }
   });
 });
 

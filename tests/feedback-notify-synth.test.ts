@@ -1,22 +1,16 @@
-// Ticket 71: the feedback notifier as synthesised. The stream on FeedbackTable, the event source
-// mapping settings, least-privilege IAM, the topic ARN in the env, the errors alarm, and nothing new
-// on the query Lambda.
+// The feedback notifier as synthesized (D-167): the FeedbackTable stream, the event source mapping,
+// least-privilege IAM, the ops topic in the env, the errors alarm, and nothing new on the query Lambda.
 import { describe, expect, it } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { queryLambda, synthStacks } from './support/synth.js';
 
-// The existing ops-topic export: the notifier reuses it, so IngestionStack gains no new export.
-const OPS_TOPIC = { 'Fn::ImportValue': 'RagIngestionStack:ExportsOutputRefOpsAlertsB39E82AA7157E178' };
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+const { ingestionTemplate, retrievalTemplate: t } = synthStacks(
+  { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG', opsAlertEmail: 'ops@example.test' });
 
-function retrieval(): Template {
-  const app = new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG', opsAlertEmail: 'ops@example.test' } });
-  const ingestion = buildIngestionStack(app, false);
-  return Template.fromStack(buildRetrievalStack(app, ingestion, false));
-}
-
-const t = retrieval();
+// The notifier reuses the ingestion stack's ops-topic export, read from that stack's outputs.
+const opsTopicId = Object.keys(ingestionTemplate.findResources('AWS::SNS::Topic')).find((id) => id.startsWith('OpsAlerts'))!;
+const opsTopicExport = Object.values(ingestionTemplate.toJSON().Outputs as Record<string, { Value: unknown; Export?: { Name: string } }>)
+  .find((o) => JSON.stringify(o.Value) === JSON.stringify({ Ref: opsTopicId }))!.Export!.Name;
+const OPS_TOPIC = { 'Fn::ImportValue': opsTopicExport };
 const resources = (type: string) => t.findResources(type);
 const logicalId = (type: string, prefix: string): string => {
   const ids = Object.keys(resources(type)).filter((id) => id.startsWith(prefix));
@@ -24,15 +18,14 @@ const logicalId = (type: string, prefix: string): string => {
   return ids[0]!;
 };
 const notifyFnId = () => logicalId('AWS::Lambda::Function', 'FeedbackNotifyFn');
-const statementsOf = (fnId: string): any[] => {
-  const fn = resources('AWS::Lambda::Function')[fnId]!;
+const statementsOf = (fn: any): any[] => {
   const roleId = fn.Properties.Role['Fn::GetAtt'][0];
   return Object.values(resources('AWS::IAM::Policy'))
     .filter((p: any) => p.Properties.Roles.some((r: any) => r.Ref === roleId))
     .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
 };
 
-describe('feedback notifier (ticket 71)', () => {
+describe('feedback notifier', () => {
   it('FeedbackTable has a NEW_AND_OLD_IMAGES stream', () => {
     const table = resources('AWS::DynamoDB::Table')[logicalId('AWS::DynamoDB::Table', 'FeedbackTable')]!;
     expect(table.Properties.StreamSpecification).toEqual({ StreamViewType: 'NEW_AND_OLD_IMAGES' });
@@ -60,7 +53,7 @@ describe('feedback notifier (ticket 71)', () => {
   });
 
   it('the role publishes only to the ops topic and writes only notify-cap# items', () => {
-    const statements = statementsOf(notifyFnId());
+    const statements = statementsOf(resources('AWS::Lambda::Function')[notifyFnId()]);
     const publish = statements.filter((s) => [s.Action].flat().includes('sns:Publish'));
     expect(publish).toHaveLength(1);
     expect(publish[0].Resource).toEqual(OPS_TOPIC);
@@ -82,8 +75,6 @@ describe('feedback notifier (ticket 71)', () => {
   });
 
   it('the query Lambda gains no sns:Publish', () => {
-    const queryFn = Object.entries(resources('AWS::Lambda::Function'))
-      .find(([, f]: any) => f.Properties.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined)!;
-    expect(statementsOf(queryFn[0]).some((s) => [s.Action].flat().includes('sns:Publish'))).toBe(false);
+    expect(statementsOf(queryLambda(t)).some((s) => [s.Action].flat().includes('sns:Publish'))).toBe(false);
   });
 });

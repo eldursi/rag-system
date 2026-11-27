@@ -1,22 +1,19 @@
-// Ticket 27 (D-50): both exporters run on the shared ingestion engine, deployed once per source.
-// Moving the Python into one engine must not move anything AWS can see: each exporter keeps its
-// logical ID (a changed ID replaces the function and its stateful DLQ and log group), its own
-// role with only its own prefixes, secret and lease key, its timeout and alarm, and the sync
-// machines (ExportAll, IngestAll; design 69, D-133) invoke the same two functions.
+// Both exporters run the shared ingestion engine, deployed once per source (D-50). The function
+// logical ids are pinned on purpose: a changed id replaces the function and its log group. Each
+// exporter has its own role with only its own prefixes, secret and lease key, and its own alarm.
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { synthIngestion } from './support/synth.js';
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 
-const template = Template.fromStack(
-  buildIngestionStack(new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }), false),
-).toJSON() as { Resources: Record<string, Resource> };
-const resources = template.Resources;
+const resources = (synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' }).toJSON() as
+  { Resources: Record<string, Resource> }).Resources;
+// The role's default policy, found by its id prefix: policy ids may change without replacing state.
+const policyOf = (fnId: string): Resource | undefined => Object.entries(resources)
+  .find(([id, r]) => r.Type === 'AWS::IAM::Policy' && id.startsWith(`${fnId.replace(/[0-9A-F]{8}$/, '')}ServiceRoleDefaultPolicy`))?.[1];
 
-// Each exporter's sync state key, read from the Python that writes it (D-175: each exporter gets only its own state).
+// Each exporter's sync state key, read from the Python that writes it (D-175).
 const stateKey = (file: string): string =>
   /^STATE_KEY = "([^"]+)"$/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
 const GITLAB_STATE = stateKey('gitlab_export/content.py');
@@ -27,7 +24,6 @@ const EXPORTERS = [
     source: 'gitlab',
     fn: 'IngestionExportFnB87E49AE',
     handler: 'gitlab_export.handler.lambda_handler',
-    policy: 'IngestionExportFnServiceRoleDefaultPolicy884E53CB',
     alarm: 'IngestionExportErrorsAlarm',
     prefixes: ['/gitlab/*', `/${GITLAB_STATE.replace(/[^/]+$/, '*')}`],
     secret: 'GitlabToken',
@@ -38,7 +34,6 @@ const EXPORTERS = [
     source: 'confluence',
     fn: 'ConfluenceIngestionExportFnF7FE3CAD',
     handler: 'confluence_export.handler.lambda_handler',
-    policy: 'ConfluenceIngestionExportFnServiceRoleDefaultPolicyCB3C1912',
     alarm: 'ConfluenceIngestionExportErrorsAlarm',
     prefixes: ['/confluence/*', `/${CONFLUENCE_STATE.replace(/[^/]+$/, '*')}`],
     secret: 'ConfluenceToken',
@@ -47,11 +42,11 @@ const EXPORTERS = [
   },
 ] as const;
 
-describe('shared ingestion engine: one deployment per source (ticket 27)', () => {
+describe('shared ingestion engine: one deployment per source', () => {
   for (const e of EXPORTERS) {
     describe(e.source, () => {
       const fn = resources[e.fn];
-      const policy = JSON.stringify(resources[e.policy]?.Properties ?? {});
+      const policy = JSON.stringify(policyOf(e.fn)?.Properties ?? {});
 
       it('keeps its function logical ID, handler, timeout and environment source name', () => {
         expect(fn?.Type).toBe('AWS::Lambda::Function');
@@ -84,8 +79,8 @@ describe('shared ingestion engine: one deployment per source (ticket 27)', () =>
   }
 
   it('only the GitLab exporter may write the exact index', () => {
-    expect(JSON.stringify(resources[EXPORTERS[0].policy]!.Properties)).toContain('ExactIndexTable');
-    expect(JSON.stringify(resources[EXPORTERS[1].policy]!.Properties)).not.toContain('ExactIndexTable');
+    expect(JSON.stringify(policyOf(EXPORTERS[0].fn)!.Properties)).toContain('ExactIndexTable');
+    expect(JSON.stringify(policyOf(EXPORTERS[1].fn)!.Properties)).not.toContain('ExactIndexTable');
   });
 
   it('each sync machine (ExportAll, IngestAll) invokes exactly these two exporters', () => {

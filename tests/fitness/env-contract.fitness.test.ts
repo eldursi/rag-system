@@ -1,83 +1,19 @@
-// Fitness: the query Lambda env is written from contracts/query-lambda-env.contract.json and read only through it (D-104, D-100).
-// FITNESS (author-owned - do not weaken): the deploy-time env-var contract.
-//
-// `infra/constructs/query-api-construct.ts` WRITES ~15 environment variables onto the query
-// Lambda. `src/compose.ts` READS them. Every name is a bare string literal on both sides, and
-// there is no compiler link in either direction: `src` never imports `infra`, and `infra` refers
-// to `src` only as a file PATH for esbuild. Nothing but this test makes the two agree.
-//
-// Why that matters more than an ordinary duplication: the failure is not symmetric.
-//   - Drop a REQUIRED name (KNOWLEDGE_BASE_ID, GUARDRAIL_ID, MODEL_ARN, ...) and `createProductionApp` throws on the FIRST invocation after
-//     deploy. Loud, but only in production, and only once traffic arrives.
-//   - Drop an OPTIONAL one and nothing fails at all - the policy silently inverts. A missing
-//     SUPPRESS_DEPRECATED leaves deprecated-document suppression ON (safe), but a missing
-//     TRUSTED_ORIGINS silently disables browser access.
-//
-// So this synthesises the real stack, takes the real variable names off the real Lambda, and
-// boots the real composition root with them. It is the only place the two halves meet.
+// Fitness: the query Lambda env is written from contracts/query-lambda-env.contract.json and read only through it (D-104).
+// infra writes the variables and src/compose.ts reads them, with no compiler link between the two.
+// This synthesizes the real stack and boots the real composition root with its env. A dropped
+// optional variable changes behaviour silently, so the guards below name each one.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { SOURCE_LOCK } from '../../infra/constructs/sync-timing.js';
 import { queryLambdaEnvironment } from '../../infra/constructs/query-api-construct.js';
 import { createProductionApp } from '../../src/compose.js';
+import {
+  PRODUCTION_CONTEXT, asDeployedEnv, grantCovers, policyStatements, queryLambdaEnv as envOf, synthIngestion, synthRetrieval,
+} from '../support/synth.js';
 
-// A PRODUCTION-SHAPED context. This matters: synthesising with CDK defaults produces a stack that
-// never ships. `parseProductionConfig` (infra/deployment-config.ts) calls `assertExactKeys` over
-// this exact key list and validates each one - modelArn must be an eu-west-1 inference-profile
-// ARN, and so on - so a sanctioned deploy cannot omit them.
-// Testing the default synth instead would report "MODEL_ARN missing" as a defect when it is
-// simply a variable the dev default does not set and production always does.
-//
-// Keep in step with PRODUCTION_STACKS' context list in infra/deployment-config.ts.
-const PRODUCTION_CONTEXT: Record<string, unknown> = {
-  modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
-  dailyCap: '10',
-  allowedOrigins: 'https://backstage.example.test',
-  // Non-empty is load-bearing: freshnessSources derives from these two, and an empty pair makes
-  // FRESHNESS_REQUIRED_SOURCES empty, which compose rejects outright.
-  gitlabProjects: 'group/repo',
-  gitlabBaseUrl: 'https://gitlab.example.test',
-  confluenceSpaces: 'ENG',
-  confluenceBaseUrl: 'https://example.atlassian.net',
-  groundingThreshold: '0.7',
-  numberOfResults: '12',
-  suppressDeprecated: 'true',
-  queryDecomposition: 'off',
-  opsAlertEmail: 'ops@example.test',
-};
-
-// Pulls the query Lambda's environment block out of the synthesised template. Identified by
-// KNOWLEDGE_BASE_ID rather than by logical id, so a construct rename does not silently make this
-// test assert nothing (the /-serving UI Lambda in the same stack has its own, different block).
-function queryLambdaEnv(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  const app = new App({ context: { ...PRODUCTION_CONTEXT, ...overrides } });
-  const ingestion = buildIngestionStack(app, false);
-  const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
-  const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-    (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
-  );
-  expect(fns, 'exactly one query Lambda in RagRetrievalStack').toHaveLength(1);
-  return (fns[0] as any).Properties.Environment.Variables as Record<string, unknown>;
-}
-
-// CloudFormation resolves table names, guardrail ids and log-group names at DEPLOY time, so in the
-// template they are intrinsics ({"Ref": ...} / {"Fn::GetAtt": ...}), not strings. compose only
-// cares that a name is PRESENT and non-empty, so substituting a placeholder for each unresolved
-// value tests exactly the thing that can drift - the KEY SET - without pretending to test values.
-function asDeployedEnv(vars: Record<string, unknown>): Record<string, string> {
-  // LAMBDA_TASK_ROOT is set by the Lambda runtime, not by infra: it is the package root, where the bundled
-  // generation-prompt.txt lives (D-129). Here it points at the checked-in prompt folder.
-  const out: Record<string, string> = { LAMBDA_TASK_ROOT: join(import.meta.dirname, '..', '..', 'infra', 'prompts') };
-  for (const [name, value] of Object.entries(vars)) {
-    out[name] = typeof value === 'string' ? value : `resolved-at-deploy-${name}`;
-  }
-  return out;
-}
+// The production context: the dev default omits keys (modelArn) that every production deploy sets.
+const queryLambdaEnv = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+  envOf(synthRetrieval({ ...PRODUCTION_CONTEXT, ...overrides }));
 
 describe('fitness: the query Lambda env contract satisfies the composition root', () => {
   it('composes the production app from exactly the variables infra deploys', () => {
@@ -109,13 +45,7 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
   // refuses to build a deploy without it. Pinned so nobody "fixes" the omission by giving
   // MODEL_ARN a default: a fallback value would hide a missing production setting. The guarantee lives in the deploy gate, not in a fallback value.
   it('leaves MODEL_ARN unset on the dev default, where the deploy gate is what enforces it', () => {
-    const app = new App();
-    const ingestion = buildIngestionStack(app, false);
-    const template = Template.fromStack(buildRetrievalStack(app, ingestion, false));
-    const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-      (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
-    );
-    expect((fns[0] as any).Properties.Environment.Variables.MODEL_ARN).toBeUndefined();
+    expect(envOf(synthRetrieval()).MODEL_ARN).toBeUndefined();
   });
 
   // Guards the direction that fails silently rather than loudly. These three change BEHAVIOUR by
@@ -140,14 +70,11 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
   });
 });
 
-// D-100 (ticket 16): the Converse generation experiment. Context `generationPath` reaches the Lambda
-// as GENERATION_PATH, always stated (default `retrieve-and-generate`, the rollback); the reranker ARN
-// and the bedrock:Rerank grant exist only when the path is on. Synthesised both ways.
+// Context `generationPath` reaches the Lambda as GENERATION_PATH, always stated (default `converse`,
+// D-180; `retrieve-and-generate` is the rollback). The reranker ARN and the Rerank grant exist only when set.
 describe('fitness: the generation path switch (D-100)', () => {
   const queryPolicyActions = (overrides: Record<string, unknown> = {}): string[] => {
-    const app = new App({ context: { ...PRODUCTION_CONTEXT, ...overrides } });
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-    const json = JSON.stringify(template.findResources('AWS::IAM::Policy'));
+    const json = JSON.stringify(synthRetrieval({ ...PRODUCTION_CONTEXT, ...overrides }).findResources('AWS::IAM::Policy'));
     return [...json.matchAll(/"(bedrock:[A-Za-z]+)"/g)].map((m) => m[1]!);
   };
   const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
@@ -182,15 +109,9 @@ describe('fitness: the generation path switch (D-100)', () => {
   // foundation-model grant would make every Rerank call fail with AccessDenied.
   it('grants bedrock:InvokeModel on the eu-central-1 reranker model', () => {
     const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0';
-    const app = new App({ context: { ...PRODUCTION_CONTEXT, generationPath: 'converse', rerankerModelArn: reranker } });
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-    type Statement = { Action: string | string[]; Resource: unknown };
-    const statements = Object.values(template.findResources('AWS::IAM::Policy'))
-      .flatMap((p) => (p.Properties.PolicyDocument.Statement as Statement[]))
+    const statements = policyStatements(synthRetrieval({ ...PRODUCTION_CONTEXT, generationPath: 'converse', rerankerModelArn: reranker }))
       .filter((s) => [s.Action].flat().includes('bedrock:InvokeModel'));
-    const covers = (resource: unknown) => typeof resource === 'string'
-      && new RegExp(`^${resource.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(reranker);
-    expect(statements.some((s) => [s.Resource].flat().some(covers))).toBe(true);
+    expect(statements.some((s) => [s.Resource].flat().some((r) => grantCovers(r, reranker)))).toBe(true);
   });
 
   it('refuses an unknown path at synth', () => {
@@ -198,18 +119,12 @@ describe('fitness: the generation path switch (D-100)', () => {
   });
 });
 
-// The lock duration is a DERIVED value: SOURCE_LEASE_SECONDS = SOURCE_LOCK (design 69 v5.3 section
-// 6.2; slice 69e, D-133). SOURCE_LOCK = the longer machine timeout (24 h) + LOCK_MARGIN (30 min), so
-// an expired lock means "the holder has stopped" rather than "the holder is slow" - and handing a
-// source to another run is only safe under the first reading.
-//
-// TYPES ALONE CANNOT HOLD THIS: a `?? 14400` fallback on the construct prop still compiles. So the
-// guard asserts the synthesised VALUE against the derivation. It catches the divergence that hurts:
-// a machine timeout raised while a hard-coded lock stays behind.
+// SOURCE_LOCK is derived from the longest machine timeout plus a margin, so an expired lock means the
+// holder has stopped. A hard-coded fallback on the construct prop would still compile, so this checks
+// the synthesized value.
 describe('fitness: the deployed lock duration is SOURCE_LOCK', () => {
   it('every exporter locks its source for exactly SOURCE_LOCK', () => {
-    const app = new App({ context: PRODUCTION_CONTEXT });
-    const template = Template.fromStack(buildIngestionStack(app, false));
+    const template = synthIngestion(PRODUCTION_CONTEXT);
     const leased = Object.values(template.findResources('AWS::Lambda::Function')).filter(
       (fn) => (fn as any).Properties?.Environment?.Variables?.SOURCE_LEASE_SECONDS !== undefined,
     );
@@ -224,9 +139,7 @@ describe('fitness: the deployed lock duration is SOURCE_LOCK', () => {
   });
 });
 
-// D-104 (ticket 26): one env contract, `contracts/query-lambda-env.contract.json`. Infrastructure
-// writes from it and the composition root reads through it, so the two halves cannot name different
-// variables. Two directions: every listed key is deployable, and compose reads nothing unlisted.
+// Two directions: every contract key is deployable, and compose reads nothing unlisted.
 describe('fitness: the query Lambda env contract file (D-104)', () => {
   const contract = JSON.parse(readFileSync(new URL('../../contracts/query-lambda-env.contract.json', import.meta.url), 'utf8')) as {
     variables: { name: string }[];
@@ -271,7 +184,7 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
     expect(() => queryLambdaEnvironment(missing)).toThrow(/DAILY_CAP/);
   });
 
-  it('ANSWERABILITY_CHECK is settable by deploy (ticket 42 decides its future)', () => {
+  it('ANSWERABILITY_CHECK is settable by deploy', () => {
     expect(queryLambdaEnv({ answerabilityCheck: 'off' }).ANSWERABILITY_CHECK).toBe('off');
   });
 });

@@ -21,7 +21,7 @@ const valid = {
     numberOfResults: 12,
     suppressDeprecated: true,
     queryDecomposition: false,
-    opsAlertEmail: 'hiba@example.com',
+    opsAlertEmail: 'ops@example.test',
   },
 };
 
@@ -35,7 +35,7 @@ describe('production deployment configuration', () => {
       '--context', 'confluenceSpaces=ENG', '--context', 'confluenceBaseUrl=https://company.atlassian.net',
       '--context', 'groundingThreshold=0.7', '--context', 'numberOfResults=12',
       '--context', 'suppressDeprecated=true', '--context', 'queryDecomposition=off',
-      '--context', 'opsAlertEmail=hiba@example.com',
+      '--context', 'opsAlertEmail=ops@example.test',
     ]);
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
@@ -91,8 +91,7 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withArn(5))).toThrow(/anomalyMonitorArn/);
   });
 
-  // Ticket 26 (D-104): the settings D-99 and D-100 left to dev context are reviewed production keys,
-  // optional, validated, and emitted only when present.
+  // These settings are reviewed production keys (D-104): optional, validated, emitted only when present.
   it('validates and emits generationPath, rerankerModelArn, guardrailTier and embeddingModelArn (D-104)', () => {
     const withKeys = (keys: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...keys } });
     const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0';
@@ -223,9 +222,7 @@ describe('production deployment configuration', () => {
     expect(() => assertDeployableProductionConfig(config)).not.toThrow('fields still need');
   });
 
-  // The gate used to throw on the FIRST placeholder. The only command that reaches production is
-  // GitLab-CI-only, so that cost one pipeline run per field name - six to learn a list the function
-  // already had on its first call.
+  // A production deploy runs only in CI, so the gate names every missing field in 1 run.
   describe('an unconfigured production config names every missing field at once', () => {
     const templateContext = {
       modelArn: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/replace-me',

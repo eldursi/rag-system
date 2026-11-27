@@ -1,13 +1,10 @@
-// Hybrid retrieval wiring (D-180): context `retrievalMode` reaches the query Lambda together with the
-// index ARN and the Knowledge Base's own embedding model (Codex C2, C11), the query role may read only
-// that index, and only on the Converse path. Synth-level; no AWS call.
+// Hybrid retrieval wiring (D-180): context `retrievalMode` reaches the query Lambda with the index ARN
+// and the Knowledge Base's own embedding model; the query role may read only that index, and only on
+// the Converse path.
 import { describe, it, expect } from 'vitest';
-import { join } from 'node:path';
-import { App, Stack } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { Stack } from 'aws-cdk-lib';
 import { createProductionApp } from '../src/compose.js';
+import { asDeployedEnv, grantCovers, policyStatements, queryLambdaEnv, synthStacks, type Statement } from './support/synth.js';
 
 const CONTEXT: Record<string, unknown> = {
   modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
@@ -20,28 +17,9 @@ const CONVERSE = { generationPath: 'converse' };
 const HYBRID = { generationPath: 'converse', retrievalMode: 'hybrid' };
 const RAG = { generationPath: 'retrieve-and-generate' }; // the rollback path (D-180)
 
-type Statement = { Action: string | string[]; Resource: unknown };
-
 function synth(overrides: Record<string, unknown> = {}) {
-  const app = new App({ context: { ...CONTEXT, ...overrides } });
-  const ingestion = buildIngestionStack(app, false);
-  const retrieval = buildRetrievalStack(app, ingestion, false);
-  const template = Template.fromStack(retrieval);
-  const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-    (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
-  );
-  expect(fns, 'exactly one query Lambda').toHaveLength(1);
-  const env = (fns[0] as any).Properties.Environment.Variables as Record<string, unknown>;
-  const statements = Object.values(template.findResources('AWS::IAM::Policy'))
-    .flatMap((p) => p.Properties.PolicyDocument.Statement as Statement[]);
-  return { ingestion, retrieval, template, env, statements };
-}
-
-// Unresolved CloudFormation values become placeholders: compose checks presence, not values.
-function asDeployedEnv(vars: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = { LAMBDA_TASK_ROOT: join(import.meta.dirname, '..', 'infra', 'prompts') };
-  for (const [name, value] of Object.entries(vars)) out[name] = typeof value === 'string' ? value : `resolved-at-deploy-${name}`;
-  return out;
+  const { ingestion, retrieval, ingestionTemplate, retrievalTemplate: template } = synthStacks({ ...CONTEXT, ...overrides });
+  return { ingestion, retrieval, ingestionTemplate, template, env: queryLambdaEnv(template), statements: policyStatements(template) };
 }
 
 const s3VectorsStatements = (statements: readonly Statement[]) =>
@@ -56,9 +34,9 @@ describe('hybrid retrieval wiring (D-180)', () => {
     expect(() => createProductionApp(asDeployedEnv(hybrid.env))).not.toThrow();
   });
 
-  // C2: the query embedding must come from the same model as the index embeddings.
+  // The query embedding must come from the same model as the index embeddings.
   it('passes the embedding model ARN the Knowledge Base uses, not a second setting', () => {
-    const kb = Object.values(Template.fromStack(hybrid.ingestion).findResources('AWS::Bedrock::KnowledgeBase'))[0]!;
+    const kb = Object.values(hybrid.ingestionTemplate.findResources('AWS::Bedrock::KnowledgeBase'))[0]!;
     const kbEmbedding = (kb.Properties as { KnowledgeBaseConfiguration: { VectorKnowledgeBaseConfiguration: { EmbeddingModelArn: unknown } } })
       .KnowledgeBaseConfiguration.VectorKnowledgeBaseConfiguration.EmbeddingModelArn;
     expect(hybrid.env.EMBEDDING_MODEL_ARN).toEqual(kbEmbedding);
@@ -83,7 +61,7 @@ describe('hybrid retrieval wiring (D-180)', () => {
     expect(() => synth({ ...RAG, retrievalMode: 'hybrid' })).toThrow(/retrievalMode.*converse/);
   });
 
-  // C11: QueryVectors and GetVectors on the one index ARN, never a wildcard; Converse path only.
+  // QueryVectors and GetVectors on the one index ARN, never a wildcard; Converse path only.
   it('grants s3vectors:QueryVectors and s3vectors:GetVectors on the index ARN only, only on the Converse path', () => {
     const granted = s3VectorsStatements(hybrid.statements);
     expect(granted).toHaveLength(1);
@@ -101,10 +79,8 @@ describe('hybrid retrieval wiring (D-180)', () => {
     const embedding = JSON.stringify(Stack.of(hybrid.ingestion).resolve(hybrid.ingestion.embeddingModelArn));
     expect(embedding).toContain(':bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0');
     const model = 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0';
-    const covers = (resource: unknown) => typeof resource === 'string'
-      && new RegExp(`^${resource.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(model);
     const invoke = hybrid.statements.filter((s) => [s.Action].flat().includes('bedrock:InvokeModel'));
-    expect(invoke.some((s) => [s.Resource].flat().some(covers))).toBe(true);
+    expect(invoke.some((s) => [s.Resource].flat().some((r) => grantCovers(r, model)))).toBe(true);
   });
 });
 
@@ -138,8 +114,7 @@ describe('the conversation table (D-180)', () => {
   });
 });
 
-// Review finding (D-180): the first default deploy lacked the grant because it sat inside the reranker
-// check. With NO generationPath, retrievalMode or reranker set, the query role must still be able to run hybrid.
+// With no generationPath, retrievalMode or reranker set, the query role must still be able to run hybrid.
 describe('the default deploy can run hybrid search', () => {
   it('grants s3vectors:QueryVectors and GetVectors on the index with no context at all', () => {
     const { env, statements } = synth();

@@ -1,12 +1,6 @@
-// The production deploy gate.
-//
-// This script performs the only deploy that touches production, and NONE of its refusals had a
-// test - not because they were judged low risk, but because `main(process.argv.slice(2))` ran at
-// import time, so importing the module to exercise a refusal would instead execute a deploy
-// command. It was untestable by construction. The entry point is now guarded, which is what makes
-// the tests below possible at all.
-//
-// Everything here tests a REFUSAL. A deploy gate is only worth what it declines.
+// The production deploy gate (scripts/deploy-production.ts): every test here is a refusal. Checks that
+// need AWS cannot run through main(), and main() takes no injected checks, so their call order in the
+// review and deploy branches is pinned by reading the script source.
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -119,8 +113,7 @@ describe('deploy gate: option parsing', () => {
 // the review/deploy branch, so that single call guards both paths. Which is also why deleting it
 // opens both at once, and why nothing noticing would be bad: every existing test here either calls
 // that function directly, or drives `main(['deploy'])` and is satisfied by the GitLab-CI refusal
-// that throws earlier. So the call site itself was unguarded - the same hollow shape found twice
-// this week in the grounding-threshold and retrieval-breadth guards.
+// that throws earlier, so this pins the call site itself.
 //
 // Drives the real entry point against the real checked-in template, which still carries
 // `replace-me` values. It cannot reach AWS: validation throws before `assertIdentity`.
@@ -142,7 +135,7 @@ describe('deploy gate: the placeholder check is wired, not merely exported', () 
   }
 });
 
-// Ticket 63, D-146: `deploy:review` checks the `project` cost-allocation tag with the D-145 rule that
+// D-146: `deploy:review` checks the `project` cost-allocation tag with the D-145 rule that
 // `deploy-dev.sh --preflight` uses. Without the tag both budgets match no spend, so the monthly stop
 // (the budget that sets the kill switch) cannot fire.
 describe('deploy gate: review refuses while the project cost tag is inactive (D-146)', () => {
@@ -171,8 +164,7 @@ describe('deploy gate: review refuses while the project cost tag is inactive (D-
     expect(costTagVerdict(undefined, false).level).toBe('warn');
   });
 
-  // The check needs AWS, so no test can drive main(['review']) to it. Pin the call site instead:
-  // an exported check that review never calls is the hollow shape described above.
+  // The check needs AWS and main() takes no injected checks, so the call site is pinned in the source.
   it('is called in the review branch, before cdk diff', () => {
     const source = readFileSync('scripts/deploy-production.ts', 'utf8');
     const review = source.slice(source.indexOf("if (command === 'review')"));

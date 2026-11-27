@@ -38,7 +38,6 @@ def _build(session, retry=None) -> Wiring:
         base_url=cfg.gitlab_base_url,
         token=token,
         allowed_projects=cfg.allowed_projects,
-        allowed_path_prefixes=cfg.allowed_path_prefixes,
         retry=retry,
     )
     return Wiring(

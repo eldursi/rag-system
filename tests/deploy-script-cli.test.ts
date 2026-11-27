@@ -1,25 +1,14 @@
-// The deploy gate's CLI SURFACE, as an operator actually meets it.
-//
-// `deploy-production.test.ts` covers what the gate refuses, by calling main() and asserting it
-// throws. That is the right shape for the logic, but it cannot see what a human reads: main() threw
-// straight out of the entry point, so Node printed a source excerpt plus six stack frames around
-// the one line saying what to do. Every refusal in this script is a safety property - the CI-only
-// gate, the expected-account check, the review-artifact match, the placeholder rejection - and each
-// one arrives when someone is mid-deploy and least able to read past noise.
-//
-// These tests spawn the real script, because the defect only exists at the process boundary.
-//
-// Own file with an explicit testTimeout: spawning tsx pays Node start-up plus a TypeScript
-// transform, and vitest's default 5000 ms has already been observed flaking on exactly this shape
-// (see CLAUDE.md - tests/smoke-script.test.ts, tests/live-eval-script.test.ts). Keeping it out of
-// deploy-production.test.ts also keeps that file's 12 fast unit tests fast.
-import { describe, it, expect, vi } from 'vitest';
+// The production deploy script's refusals as an operator reads them: each refusal prints its fix
+// line with no stack trace. deploy-production.test.ts covers what the gate refuses; this file spawns
+// the real script, because the output only exists at the process boundary.
+import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { useSpawnTimeout } from './support/spawn-timeout.js';
 
-vi.setConfig({ testTimeout: 30_000 });
+useSpawnTimeout();
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'deploy-production.ts');

@@ -4,10 +4,6 @@ import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { buildApp } from '../../infra/app.js';
 
-// FITNESS (invariant #1, author-owned): every CDK stack is pinned to eu-west-1. A stack with
-// an unpinned/other region fails the gate. (This test legitimately imports aws-cdk-lib - it
-// lives in tests/, not core/modules.)
-// Groups region checks for the synthesized CDK app, not individual constructs.
 describe('fitness: region pinned to eu-west-1 (#1)', () => {
   // Verifies every synthesized stack has the pinned region, because the docs and Bedrock
   // availability assumptions are scoped to Dublin.

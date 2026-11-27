@@ -1,5 +1,5 @@
-// Unit tests for the ASL simulator (tests/support/asl-simulator.ts), 1 group per operator
-// (design 69 v5.3, slice 69a). The simulator is the evidence for every sync machine path, so each
+// Unit tests for the ASL simulator (tests/support/asl-simulator.ts), 1 group per operator.
+// The simulator is the evidence for every sync machine path, so each
 // rule it applies is pinned here against a hand-written definition, not a synthesized one.
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';

@@ -1,6 +1,6 @@
-// Ticket 20 / D-51: the optional docs stack (RagDocsStack) is added only by an explicit context flag,
+// D-51: the optional docs stack (RagDocsStack) is added only by an explicit context flag,
 // never by the presence of a build folder. A stray `site/` or standalone `dist/` must not change what
-// `cdk synth` produces. The CloudFront chat app (RagWebStack) is removed: no synth contains it.
+// `cdk synth` produces. No synth contains a CloudFront chat stack (RagWebStack).
 import { describe, it, expect, afterEach } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
@@ -46,23 +46,13 @@ describe('the optional docs stack needs an explicit context flag (D-51)', () => 
     expect(n).not.toContain('RagWebStack');
   });
 
-  it('no synth contains a CloudFront chat stack, even with the old webStack flag (ticket 20)', () => {
-    fakeBuild(DOCS_SITE_PATH);
-    fakeBuild(STANDALONE_DIST);
-    for (const context of [undefined, { webStack: 'true' }, { docsStack: 'true', webStack: 'true' }]) {
-      expect(names(context)).not.toContain('RagWebStack');
-    }
-    expect(names({ webStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
-  });
-
   it('a flag with no build folder fails with a clear message, not a silent skip', () => {
     if (existsSync(DOCS_SITE_PATH)) return; // a real build exists here; nothing to prove
     expect(() => names({ docsStack: 'true' })).toThrow(/docsStack.*site/);
   });
 });
 
-// Ticket 25 (D-109): the legacy RagStack is deleted. The app builds the 2 target stacks, plus
-// RagDocsStack with `--context docsStack=true`. The old `legacyStack` flag adds nothing.
+// The app builds the 2 target stacks, plus RagDocsStack with `--context docsStack=true` (D-109).
 describe('only the target stacks synthesize (D-109)', () => {
   it('a plain synth has only the 2 target stacks', () => {
     expect(names()).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
@@ -71,13 +61,5 @@ describe('only the target stacks synthesize (D-109)', () => {
   it('docsStack=true adds exactly RagDocsStack', () => {
     fakeBuild(DOCS_SITE_PATH);
     expect(names({ docsStack: 'true' })).toEqual(['RagDocsStack', 'RagIngestionStack', 'RagRetrievalStack']);
-  });
-
-  it('the removed legacyStack flag no longer adds RagStack', () => {
-    expect(names({ legacyStack: 'true' })).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
-  });
-
-  it('infra/app.ts no longer exports RagStack', async () => {
-    expect(Object.keys(await import('../infra/app.js'))).not.toContain('RagStack');
   });
 });

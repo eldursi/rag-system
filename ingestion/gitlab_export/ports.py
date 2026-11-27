@@ -14,8 +14,7 @@ class GitLabSource(Protocol):
     projects: tuple[str, ...]  # the allowlisted projects (ADR-0010)
 
     def in_scope(self, path: str) -> bool:
-        """True for a ``.md`` file under an allowed path prefix. Restricted paths must never reach
-        the engine."""
+        """True for a ``.md`` file; no other file reaches the engine."""
         ...
 
     def head(self, project: str) -> ProjectHead:

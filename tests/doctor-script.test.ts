@@ -2,14 +2,15 @@
 //
 // The script is spawned for real, because exit codes and printed lines are its whole interface.
 // "Hide a tool" builds a PATH where every executable stays visible except the named one.
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { repoPath } from './support/live-docs.js';
+import { repoPath } from './support/repo.js';
+import { useSpawnTimeout } from './support/spawn-timeout.js';
 
-vi.setConfig({ testTimeout: 60_000 });
+useSpawnTimeout(60_000);
 
 const DOCTOR = repoPath('scripts/doctor.sh');
 

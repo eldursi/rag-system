@@ -1,16 +1,15 @@
 // The deploy tooling runs the model residency check (D-56) and prints each model's destination
-// regions. These tests spawn the real entry points with a FAKE `aws` first on PATH, so nothing here
-// reaches AWS: the fake answers `sts get-caller-identity` and `bedrock get-inference-profile`.
-// Own file with a 30 s timeout: spawning tsx is slow under load (see tests/deploy-script-cli.test.ts).
-import { describe, it, expect, vi } from 'vitest';
+// Regions. The real entry points run with a fake `aws` first on PATH, so nothing reaches AWS.
+import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { useSpawnTimeout } from './support/spawn-timeout.js';
 
-vi.setConfig({ testTimeout: 30_000 });
+useSpawnTimeout();
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const run = promisify(execFile);
@@ -56,6 +55,7 @@ describe('model residency CLI (called by scripts/deploy-dev.sh)', () => {
     expect(stderr).toContain('us-east-1');
   });
 
+  // deploy-dev.sh is bash with no test seam, so the call order is read from the script.
   it('is called by deploy-dev.sh through a function, before cdk diff or deploy', () => {
     const script = readFileSync(join(REPO, 'scripts', 'deploy-dev.sh'), 'utf8');
     expect(script).toMatch(/^check_model_residency\(\) \{/m);

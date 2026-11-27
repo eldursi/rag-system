@@ -15,7 +15,7 @@ from pathlib import Path
 from common.allowlist import load_allowlist
 from common.config import required
 
-# Written at synth time into the deployment package (infra/constructs/confluence-ingestion-construct.ts).
+# Written at synth time into the deployment package (infra/constructs/source-export-construct.ts).
 ALLOWED_SPACES_FILE = "allowed-spaces.json"
 
 

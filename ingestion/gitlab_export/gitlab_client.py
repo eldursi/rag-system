@@ -5,7 +5,7 @@ bundling step, so it must not depend on third-party packages - `boto3` comes fro
 runtime, everything here is stdlib, and the few REST calls are hand-rolled.
 
 Scope discipline (ADR-0010): only the explicitly-allowlisted projects are read, and only their
-Markdown files (optionally under allowed path prefixes). No "discover all projects".
+Markdown files. No "discover all projects".
 
 Requests (gitlab.com REST v4, ``read_api``): ``head`` reads the project (its ``default_branch``)
 and that branch (its HEAD commit) - 2 calls, all an unchanged project costs. ``compare`` asks
@@ -41,20 +41,9 @@ _PER_PAGE = 100  # the GitLab REST maximum per page: fewest calls for a full tre
 _FALLBACK_DEFAULT_BRANCH = "main"
 
 
-def _is_markdown(path: str) -> bool:
+def in_scope(path: str) -> bool:
+    """A ``.md`` file: the only files the exporter reads (D-11)."""
     return path.lower().endswith(MARKDOWN_EXTENSIONS)
-
-
-def _allowed_path(path: str, prefixes: tuple[str, ...]) -> bool:
-    # Segment-boundary match: prefix "docs" matches "docs/x.md" but NOT "docs-private/".
-    if not prefixes:
-        return True
-    return any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in prefixes)
-
-
-def in_scope(path: str, prefixes: tuple[str, ...]) -> bool:
-    """A ``.md`` file under an allowed path prefix (no prefixes = the whole repo)."""
-    return _is_markdown(path) and _allowed_path(path, prefixes)
 
 
 def _title_for(meta: dict[str, str], body: str, path: str) -> str:
@@ -74,14 +63,12 @@ class GitLabHttpSource:
         base_url: str,
         token: str,
         allowed_projects: tuple[str, ...],
-        allowed_path_prefixes: tuple[str, ...],
         retry: RetryPolicy | None = None,  # one policy per run: it holds the run's retry budget
     ) -> None:
         validated_https_base(base_url, "GITLAB_BASE_URL")  # we only ever hit `<base>/api/v4/...`
         self._api = f"{base_url.rstrip('/')}/api/v4"
         self._token = token
         self.projects = tuple(allowed_projects)
-        self._allowed_path_prefixes = tuple(allowed_path_prefixes)
         self._retry = retry or RetryPolicy()
 
     # --- HTTP helpers -------------------------------------------------------
@@ -97,7 +84,7 @@ class GitLabHttpSource:
 
     # --- GitLabSource -------------------------------------------------------
     def in_scope(self, path: str) -> bool:
-        return in_scope(path, self._allowed_path_prefixes)
+        return in_scope(path)
 
     def head(self, project: str) -> ProjectHead:
         pid = self._project_id(project)

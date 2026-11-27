@@ -2,28 +2,12 @@
 // tested in deployment-config.test.ts). Models must be swappable by context alone, without letting
 // a non-EU inference profile through: prompts carry retrieved document text.
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import type { Template } from 'aws-cdk-lib/assertions';
 import { EU_INFERENCE_REGIONS } from '../infra/config.js';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { policyStatements, queryLambdaEnv, synthIngestion, synthRetrieval as synth } from './support/synth.js';
 
 const GEN = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.gen';
 const JUDGE = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.judge';
-
-function synth(context: Record<string, unknown>): Template {
-  const app = new App({ context });
-  const ingestion = buildIngestionStack(app, false);
-  return Template.fromStack(buildRetrievalStack(app, ingestion, false));
-}
-
-function queryLambdaEnv(template: Template): Record<string, unknown> {
-  const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-    (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
-  );
-  expect(fns).toHaveLength(1);
-  return (fns[0] as any).Properties.Environment.Variables;
-}
 
 describe('model configuration on the retrieval stack', () => {
   // D-107: each env var holds the ARN of the stack's tagged copy of that model (a deploy-time
@@ -60,11 +44,11 @@ describe('model configuration on the retrieval stack', () => {
   });
 });
 
-// Ticket 26 (D-104): the embedding model is configuration (context `embeddingModelArn`), with Titan
-// Text Embeddings V2 as the default. Changing it replaces the KB index (D-22).
+// The embedding model is context `embeddingModelArn`, Titan Text Embeddings V2 by default.
+// Changing it replaces the KB index (D-22).
 describe('embedding model configuration on the ingestion stack', () => {
   const kbEmbeddingModel = (context: Record<string, unknown>): unknown => {
-    const kb = Object.values(Template.fromStack(buildIngestionStack(new App({ context }), false)).findResources('AWS::Bedrock::KnowledgeBase'));
+    const kb = Object.values(synthIngestion(context).findResources('AWS::Bedrock::KnowledgeBase'));
     expect(kb).toHaveLength(1);
     return JSON.stringify((kb[0] as any).Properties.KnowledgeBaseConfiguration.VectorKnowledgeBaseConfiguration.EmbeddingModelArn);
   };
@@ -84,7 +68,7 @@ describe('embedding model configuration on the ingestion stack', () => {
   });
 });
 
-// Ticket 58 (D-107): CDK makes the tagged application inference profile. The deployer names only
+// CDK makes the tagged application inference profile (D-107). The deployer names only
 // the source profile (context `modelArn`). The stack copies it into a profile tagged
 // `project=rag-system`, and the query Lambda calls that copy, so the budget sees model spend.
 describe('the tagged application inference profile is part of the stack', () => {
@@ -140,10 +124,9 @@ describe('the tagged application inference profile is part of the stack', () => 
   it('lets the query role invoke the profile, its source profile and the foundation models', () => {
     const template = synth({ modelArn: GEN });
     const [id] = profiles(template)[0];
-    const invokeResources = Object.values(template.findResources('AWS::IAM::Policy'))
-      .flatMap((p: any) => p.Properties.PolicyDocument.Statement)
-      .filter((s: any) => [s.Action].flat().includes('bedrock:InvokeModel'))
-      .flatMap((s: any) => [s.Resource].flat());
+    const invokeResources = policyStatements(template)
+      .filter((s) => [s.Action].flat().includes('bedrock:InvokeModel'))
+      .flatMap((s) => [s.Resource].flat());
     expect(invokeResources).toContainEqual(arnOf(id));
     expect(invokeResources).toContain(GEN);
     for (const region of EU_INFERENCE_REGIONS) expect(invokeResources).toContain(`arn:aws:bedrock:${region}::foundation-model/*`);
@@ -153,7 +136,6 @@ describe('the tagged application inference profile is part of the stack', () => 
   // changes, and it cannot create the new one under a name the old one still holds.
   it('names the profile after the stack and its source, so a model change can replace it', () => {
     const name = (modelArn: string) => profiles(synth({ modelArn }))[0][1].Properties.InferenceProfileName as string;
-    expect(name(GEN)).toBe(name(GEN));
     expect(name(GEN)).toMatch(/^RagRetrievalStack-generation-[0-9a-f]{8}$/);
     expect(name(GEN)).not.toBe(name(JUDGE));
   });

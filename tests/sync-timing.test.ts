@@ -1,5 +1,5 @@
-// Design 69 v5.3, slice 69a: the timing numbers of the sync machines (sections 6.1, 6.2, 6.4).
-// Each test pins a relation the design proves, so a changed number fails here, not in production.
+// The 1 home for the sync machines' timing numbers (infra/constructs/sync-timing.ts). Each test pins
+// a number or a relation between numbers; fitness/sync-cadence checks the deployed values.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import {
 
 const DAY = 86_400;
 
-describe('sync timing (design 69 v5.3, section 6)', () => {
+describe('sync timing', () => {
   it('both machines time out after 24 h; the ExportBatch Task timeout is above the Lambda timeout', () => {
     expect(SYNC_TIMING.exportAllTimeout.toSeconds()).toBe(DAY);
     expect(SYNC_TIMING.ingestAllTimeout.toSeconds()).toBe(DAY);

@@ -1,16 +1,16 @@
-// `scripts/deploy-dev.sh --preflight` (ticket 00d, D-67): account checks with one fix line per
-// failure. All calls are reads except 1 opt-out model probe (D-67 amendment, 2026-11-18). These tests spawn the real script with a FAKE `aws` first on PATH that returns canned
-// JSON per call and logs every call, so nothing here reaches AWS.
-// Own file with a 30 s timeout: the residency check spawns tsx (see tests/deploy-script-cli.test.ts).
-import { describe, it, expect, vi } from 'vitest';
+// `scripts/deploy-dev.sh --preflight` (D-67): account checks with 1 fix line per failure. The real
+// script runs with a fake `aws` first on PATH that returns canned JSON and logs every call, so
+// nothing reaches AWS. All calls are reads except 1 opt-out model probe.
+import { describe, it, expect } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { useSpawnTimeout } from './support/spawn-timeout.js';
 
-vi.setConfig({ testTimeout: 30_000 });
+useSpawnTimeout();
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'deploy-dev.sh');

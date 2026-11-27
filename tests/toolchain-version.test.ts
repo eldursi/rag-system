@@ -1,36 +1,15 @@
-// The declared Node version must be the one the Lambdas actually run on.
-//
-// The project has a definite target, stated three times: seven Lambdas deploy on
-// `Runtime.NODEJS_24_X`, and every `node:*` job in `.gitlab-ci.yml` pins the same major. Nothing
-// said so to a developer — no `engines`, no `.nvmrc`, no line in any document — so the version you
-// happen to have is the version you validate on. Every "green" I reported across this session was
-// produced on Node 26, which is not the version CI or Lambda use.
-//
-// The declarations fix that. This test exists because a STALE declaration is worse than an absent
-// one: `engines.node: ">=24"` left behind after the Lambdas move to 26 would actively tell people
-// the wrong thing, and npm would keep accepting it silently. So the runtime stays the source of
-// truth and the declarations are checked against it, rather than the number being typed in three
-// more places.
+// The declared Node version (engines, .nvmrc, CI images) must be the one the Lambdas run on. The
+// Lambda runtime in infra/ is the source of truth; a stale declaration misleads more than none.
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { repoPath } from './support/live-docs.js';
+import { readFileSync } from 'node:fs';
+import { repoPath, walkFiles } from './support/repo.js';
 
 /** The Node major every Lambda in `infra/` is deployed on. */
 function lambdaNodeMajor(): number {
   const found = new Set<number>();
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith('.ts')) {
-        for (const [, major] of readFileSync(full, 'utf8').matchAll(/NODEJS_(\d+)_X/g)) {
-          found.add(Number(major));
-        }
-      }
-    }
-  };
-  walk(repoPath('infra'));
+  for (const file of walkFiles(repoPath('infra'), (name) => name.endsWith('.ts'))) {
+    for (const [, major] of readFileSync(file, 'utf8').matchAll(/NODEJS_(\d+)_X/g)) found.add(Number(major));
+  }
   // A mixed set is its own defect: two runtimes means one of them is unintended.
   expect([...found], 'infra declares more than one Node Lambda runtime').toHaveLength(1);
   return [...found][0]!;

@@ -1,21 +1,10 @@
-// Every `handler:` string a construct deploys must name a function that exists.
-//
-// A Lambda's entry point is configured as a STRING - `handler: 'isComplete'`,
-// `handler: 'gitlab_export.handler.lambda_handler'` - so nothing type-checks it. Rename the
-// function it names and the deployed Lambda cannot start, while the local gate stays green: the
-// tests import those functions directly and never through the string.
-//
-// The existing fitness tests look like coverage and are not: they assert the template contains
-// `Handler: 'gitlab_export.handler.lambda_handler'`, comparing the construct's literal to their own
-// copy of it. That proves the string is UNCHANGED, not that anything with that path exists.
-// Renaming the real Python function leaves all 189 ingestion tests green.
-//
-// Roots and handler strings are both read off disk, so a new Lambda is covered by existing here
-// rather than by being added to a list.
+// Every `handler:` string a construct deploys names a function that exists. The string has no
+// compiler link, and unit tests import the functions directly, so a rename would pass them. Roots and
+// handler strings are both read from disk, so a new Lambda is covered without a list.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoPath } from './support/live-docs.js';
+import { repoPath } from './support/repo.js';
 
 const CONSTRUCTS = repoPath(join('infra', 'constructs'));
 

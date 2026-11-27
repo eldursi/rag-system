@@ -1,20 +1,16 @@
 // Hybrid search (D-180): the S3 Vectors index makes the chunk text full-text searchable, and the
-// one-way-door keys (D-22) stay exactly as they are.
+// index ARN and embedding model reach the stack outputs. The one-way-door index keys: fitness/stack-ownership.
 import { describe, it, expect } from 'vitest';
-import { App, Stack } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { Stack } from 'aws-cdk-lib';
+import { synthStacks } from './support/synth.js';
 
 describe('the vector index for hybrid search', () => {
-  const ingestion = buildIngestionStack(new App(), false);
-  const template = Template.fromStack(ingestion);
+  const { ingestion, ingestionTemplate: template } = synthStacks();
   const index = Object.values(template.findResources('AWS::S3Vectors::Index'))[0]!;
   const metadata = (index.Properties as { MetadataConfiguration: Record<string, unknown> }).MetadataConfiguration;
 
-  // The CloudFormation update handler for TextSearchConfigurations fails in eu-west-1 with "security
-  // token invalid" (dev, 2026-11-26, twice), and AWS documents only the SDK, CLI and console for an
-  // existing index. So the index template must NOT carry the property (CloudFormation would retry
-  // the failing update) and 1 custom resource makes the documented API call instead.
+  // CloudFormation's update of TextSearchConfigurations fails in eu-west-1, and AWS documents only the
+  // API for an existing index. So the template omits the property and 1 custom resource calls the API.
   it('leaves TextSearchConfigurations off the index template', () => {
     expect(metadata.TextSearchConfigurations).toBeUndefined();
   });
@@ -38,10 +34,6 @@ describe('the vector index for hybrid search', () => {
     const statement = JSON.parse(policies.match(/\{[^{}]*"Action":"s3vectors:UpdateMetadataConfiguration"[^{}]*\{[^{}]*\}[^{}]*\}/)![0]) as { Resource: unknown };
     expect(JSON.stringify(statement.Resource)).toContain('IndexArn');
     expect(policies).not.toContain('"s3vectors:*"');
-  });
-
-  it('keeps the non-filterable keys unchanged (a change replaces the index, D-22)', () => {
-    expect(metadata.NonFilterableMetadataKeys).toEqual(['AMAZON_BEDROCK_TEXT', 'AMAZON_BEDROCK_METADATA', 'url', 'title', 'commit']);
   });
 
   it('exposes the index ARN and the embedding model ARN the Knowledge Base uses', () => {
