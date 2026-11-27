@@ -1,6 +1,6 @@
 // Circuit-breaker Lambda (ticket #14, ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic;
 // when the daily cost budget is breached it ENGAGES the kill-switch by writing the kill-switch item
-// in the cost table (pk='killswitch', engaged=true). DynamoCostGuard's strongly consistent GetItem
+// in the cost table (pk=KILL_SWITCH_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
 // on that item then blocks every subsequent answer-lane call (D-138).
 //
 // The kill-switch substrate is DynamoDB, not SSM (ADR-0007 update 2026-06-22) - so the breaker just
@@ -18,6 +18,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ACCOUNT_ID, BREAKER_UNRECOGNISED_LOG_EVENT, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
+import { KILL_SWITCH_KEY } from '../../../src/adapters/dynamo/dynamo-cost-guard.js';
 
 export interface DocClient {
   send(command: unknown): Promise<unknown>;
@@ -170,7 +171,6 @@ export async function handleBudgetEvent(
 
 const TABLE = process.env.COST_TABLE_NAME ?? '';
 const PK = process.env.PARTITION_KEY_NAME ?? 'pk';
-const KILL_KEY = process.env.KILL_SWITCH_KEY ?? 'killswitch';
 const BUDGET_TOPIC_ARN = process.env.BUDGET_TOPIC_ARN ?? '';
 const EXPECTED_ACCOUNT_ID = process.env.EXPECTED_ACCOUNT_ID ?? '';
 const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -184,7 +184,7 @@ export async function handler(event: unknown): Promise<void> {
       killSwitch: {
         tableName: TABLE,
         partitionKeyName: PK,
-        killSwitchKey: KILL_KEY,
+        killSwitchKey: KILL_SWITCH_KEY,
         nowIso: new Date().toISOString(),
       },
       expected: { topicArn: BUDGET_TOPIC_ARN, accountId: EXPECTED_ACCOUNT_ID },

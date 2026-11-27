@@ -64,7 +64,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   A third source needs: an adapter; its own construct; a `branches` entry (`SyncBranch[]`, from
   `ingest-all-construct.ts`) and a data source id in `infra/ingestion-stack.ts`; its prefix in `INDEXED_PREFIXES`
   (`infra/config.ts`); its pacer rate and scope weights under `plan.sources` in `contracts/sync-protocol.contract.json`;
-  its name in `SyncSource` (`sync-timing.ts`); its key in `grantSourceLease` (`python-export-lambda.ts`).
+  that entry also adds it to `SyncSource` (`sync-timing.ts`), which `grantSourceLease` (`python-export-lambda.ts`) uses.
   Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
   `tests/fitness/sync-machines.fitness.test.ts`, `tests/fitness/alarm-names.fitness.test.ts` (+5 alarms per source: ExportErrors, ExportDuration, Quarantine, StaleProject and `IngestAllSourceFreshnessAlarm<source>`),
   `tests/ingest-all-construct.test.ts`, `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.

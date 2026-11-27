@@ -17,6 +17,9 @@ import type { AwsSendClient } from '../aws-send-client.js';
 export type DocClient = AwsSendClient;
 
 const SECONDS_PER_DAY = 86_400;
+// The kill-switch item's key in the cost table. 1 home: the circuit breaker writes this item and
+// CostControlConstruct imports it too (review #4).
+export const KILL_SWITCH_KEY = 'killswitch';
 // The counter update is not idempotent: the write client makes 1 SDK attempt, and this code
 // retries only a throttled request, which DynamoDB rejected before it wrote. A 500 or a timeout
 // may have written, so it is never retried (DynamoDB error handling: "When you receive a status
@@ -34,7 +37,7 @@ export interface DynamoCostGuardConfig {
   // The real number is reconciled against measured usage/billing (ADR-0007; the default is 40, D-177).
   readonly dailyCap: number;
   readonly partitionKeyName?: string; // default 'pk'
-  readonly killSwitchKey?: string; // default 'killswitch'
+  readonly killSwitchKey?: string; // default KILL_SWITCH_KEY
   readonly counterTtlDays?: number; // daily-counter item TTL; default 2 days
   // Injected for deterministic tests; default to the real clock, Math.random and setTimeout.
   readonly today?: () => string; // 'YYYY-MM-DD' (org-wide day bucket, UTC)
@@ -60,7 +63,7 @@ export class DynamoCostGuard implements CostGuardPort {
     private readonly readClient: DocClient = client,
   ) {
     this.pk = config.partitionKeyName ?? 'pk';
-    this.killKey = config.killSwitchKey ?? 'killswitch';
+    this.killKey = config.killSwitchKey ?? KILL_SWITCH_KEY;
     this.counterTtlDays = config.counterTtlDays ?? 2;
     this.today = config.today ?? (() => new Date().toISOString().slice(0, 10));
     this.nowSec = config.nowEpochSeconds ?? (() => Math.floor(Date.now() / 1000));

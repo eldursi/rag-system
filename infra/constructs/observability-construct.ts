@@ -15,6 +15,8 @@ import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { opsAlarm } from './ops-alarm.js';
+import type { QueryAuditEvent, QueryAuditOutcome } from '../../src/modules/ports/audit-log-port.js';
+import type { AppError } from '../../src/core/errors/errors.js';
 
 export const QUERY_METRICS_NAMESPACE = 'RagSystem/Query';
 
@@ -82,15 +84,20 @@ export class ObservabilityConstruct extends Construct {
       logGroups: [props.auditLogGroup],
     });
 
-    const answered = fromAudit('Answered', FilterPattern.stringValue('$.outcome', '=', 'answered'));
-    const refused = fromAudit('Refused', FilterPattern.stringValue('$.outcome', '=', 'refused'));
-    const errors = fromAudit('Errors', FilterPattern.stringValue('$.outcome', '=', 'error'));
-    const latency = fromAudit('Latency', FilterPattern.exists('$.latencyMs'), '$.latencyMs');
-    const contextUsage = fromAudit('ContextUsagePercent', FilterPattern.exists('$.contextUsagePercent'), '$.contextUsagePercent');
-    fromAudit('QueriesByTier', FilterPattern.exists('$.tier'), '1', { Tier: '$.tier' });
+    // The field names and values come from the audit record type (src/modules/ports/audit-log-port.ts):
+    // a renamed field or outcome fails tsc here, not silently in the deployed filter (review #6).
+    const field = (name: keyof QueryAuditEvent) => `$.${name}`;
+    const outcomeIs = (outcome: QueryAuditOutcome) => FilterPattern.stringValue(field('outcome'), '=', outcome);
+    const errorKindIs = (kind: AppError['kind']) => FilterPattern.stringValue(field('errorKind'), '=', kind);
+    const answered = fromAudit('Answered', outcomeIs('answered'));
+    const refused = fromAudit('Refused', outcomeIs('refused'));
+    const errors = fromAudit('Errors', outcomeIs('error'));
+    const latency = fromAudit('Latency', FilterPattern.exists(field('latencyMs')), field('latencyMs'));
+    const contextUsage = fromAudit('ContextUsagePercent', FilterPattern.exists(field('contextUsagePercent')), field('contextUsagePercent'));
+    fromAudit('QueriesByTier', FilterPattern.exists(field('tier')), '1', { Tier: field('tier') });
     // D-94: the error kinds that stop every question, read from `errorKind` in the audit record.
-    const capReached = fromAudit('CapReached', FilterPattern.stringValue('$.errorKind', '=', 'cost/over-cap'));
-    const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', FilterPattern.stringValue('$.errorKind', '=', 'retrieval/permanent'));
+    const capReached = fromAudit('CapReached', errorKindIs('cost/over-cap'));
+    const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', errorKindIs('retrieval/permanent'));
 
     // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/adapters/serving/lambda-handler.ts;
     // the fitness test pins the two together) when an audit write fails: a best-effort rejected

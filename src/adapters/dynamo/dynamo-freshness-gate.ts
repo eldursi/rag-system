@@ -10,6 +10,9 @@ import type { AwsSendClient } from '../aws-send-client.js';
 
 export type DocClient = AwsSendClient;
 
+// The operator pause item's key in the control table. scripts/freshness-control.ts writes it.
+export const PAUSE_KEY = 'pause';
+
 export interface DynamoFreshnessGateConfig {
   readonly tableName: string;
   // Source names are CDK-derived from the enabled exporter branches, never request input.
@@ -52,7 +55,7 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
   }
 
   async authorizeAnswering(): Promise<Result<FreshnessAdmission, FreshnessError>> {
-    const keys = [{ [this.pk]: 'pause' }, ...this.sources.map((source) => ({ [this.pk]: `source#${source}` }))];
+    const keys = [{ [this.pk]: PAUSE_KEY }, ...this.sources.map((source) => ({ [this.pk]: `source#${source}` }))];
     try {
       const response = (await this.client.send(new BatchGetCommand({
         // A committed urgent pause must be visible to the request that follows it. BatchGet is
@@ -76,7 +79,7 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
       const index = this.indexStatus(byKey);
       // The pause is a fixed hard stop (owner decision): an invalid pause record cannot prove the
       // pause is off, so it blocks too.
-      const pause = byKey.get('pause');
+      const pause = byKey.get(PAUSE_KEY);
       if (pause && typeof pause.engaged !== 'boolean') {
         return ok({ decision: 'blocked', index, reason: 'urgent-pause control has an invalid state' });
       }

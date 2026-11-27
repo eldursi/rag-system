@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
 import { ACCOUNT_ID, assertEuModelArn, parseEmbeddingModelArn, parseGenerationMaxTokens, parseGenerationTemperature, parseOrigins } from './config.js';
+import { RERANK_REGION } from '../src/adapters/bedrock/client.js';
 import { parseGenerationPath, parseGuardrailTier, parseRetrievalMode, type GenerationPath, type GuardrailTier, type RetrievalMode } from './constructs/query-api-construct.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
@@ -200,8 +201,8 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     const region = RERANKER_MODEL_ARN.exec(rerankerModelArn)?.[1];
     // D-111: the Rerank client is pinned to eu-central-1 (the only EU Region with Rerank), so a
     // reranker ARN anywhere else passes review and then fails every reranked request at runtime.
-    if (region !== 'eu-central-1') {
-      throw new Error('context.rerankerModelArn must be a Bedrock foundation-model ARN in eu-central-1, the only EU Region with Rerank (D-56, D-111)');
+    if (region !== RERANK_REGION) {
+      throw new Error(`context.rerankerModelArn must be a Bedrock foundation-model ARN in ${RERANK_REGION}, the only EU Region with Rerank (D-56, D-111)`);
     }
   }
   const embeddingModelArn = context.embeddingModelArn === undefined

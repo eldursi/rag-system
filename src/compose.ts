@@ -180,11 +180,14 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const rerankerModelArn = config.optional('RERANKER_MODEL_ARN');
   const numberOfResults = optionalPositiveInt('NUMBER_OF_RESULTS');
   const suppressDeprecated = config.optional('SUPPRESS_DEPRECATED') !== 'false';
+  // 1 Bedrock runtime client: Converse, the hybrid embedding, grounding and the answerability judge.
+  // `deadlineAwareClient` keeps no state (it reads the current request's signal per call), so 1 wrapper serves all.
+  const bedrockRuntime = deadlineAwareClient(makeBedrockRuntimeClient());
   const generation =
     generationPath === 'converse'
       ? new ConverseGeneration(
           agentRuntime,
-          deadlineAwareClient(makeBedrockRuntimeClient()),
+          bedrockRuntime,
           {
             knowledgeBaseId,
             modelArn,
@@ -194,7 +197,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
             generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
             ...(retrievalMode === 'hybrid'
               ? {
-                  retriever: hybridRetriever(deadlineAwareClient(makeBedrockRuntimeClient()), deadlineAwareClient(makeS3VectorsClient()), {
+                  retriever: hybridRetriever(bedrockRuntime, deadlineAwareClient(makeS3VectorsClient()), {
                     indexArn: required('VECTOR_INDEX_ARN'),
                     embeddingModelArn: required('EMBEDDING_MODEL_ARN'),
                     numberOfResults,
@@ -214,10 +217,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       : new S3VectorsRetrieval(agentRuntime, {
           knowledgeBaseId,
           modelArn,
-          numberOfResults: optionalPositiveInt('NUMBER_OF_RESULTS'),
+          numberOfResults,
           // Freshness (slice 5): suppress deprecated docs unless explicitly disabled. Toggle without
           // a code redeploy if the live S3 Vectors filter shape differs ([VERIFY] at first deploy).
-          suppressDeprecated: config.optional('SUPPRESS_DEPRECATED') !== 'false',
+          suppressDeprecated,
           queryDecomposition: config.optional('QUERY_DECOMPOSITION') === 'on', // docs/14 R2, default OFF
           generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'), // D-57
           generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
@@ -243,7 +246,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       indexWarnAfterHours: requiredPositiveInt('INDEX_WARN_AFTER_HOURS'), // D-75
     }),
     answerPolicy: new AnswerPolicy(
-      new GuardrailsGrounding(deadlineAwareClient(makeBedrockRuntimeClient()), {
+      new GuardrailsGrounding(bedrockRuntime, {
         guardrailIdentifier: guardrailId,
         guardrailVersion,
       }),
@@ -252,7 +255,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       // score gate can't catch (docs/14 R1). Fails open, so a judge outage never refuses good answers.
       // It may run on a cheaper model: ANSWERABILITY_MODEL_ARN overrides, else it reuses MODEL_ARN.
       config.optional('ANSWERABILITY_CHECK') !== 'off'
-        ? new BedrockAnswerability(deadlineAwareClient(makeBedrockRuntimeClient()), { modelArn: config.optional('ANSWERABILITY_MODEL_ARN') ?? modelArn })
+        ? new BedrockAnswerability(bedrockRuntime, { modelArn: config.optional('ANSWERABILITY_MODEL_ARN') ?? modelArn })
         : undefined,
     ),
   });
