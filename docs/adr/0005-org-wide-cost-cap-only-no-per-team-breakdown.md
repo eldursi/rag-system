@@ -1,11 +1,25 @@
-# Org-wide cost cap only - no per-team breakdown
+# ADR-0005 - Org-wide cost cap only, no per-team breakdown
 
-The v3.1 docs build cost control around **per-team** reserve/reconcile (reserve a budget before a call, then settle the real cost after it) and per-team quotas. They also use one Application Inference Profile for *each team* to attribute cost. The text says: "org-wide means per-team quotas, not a single shared cap" (diagram §6). This is not possible here. We **cannot break down cost by team**. We can only set caps for the whole organisation.
+- **Status:** accepted. Still holds.
 
-**Decision:** cost control is **org-wide only**. One org-wide cap, plus a kill-switch, governs spend. We do no per-team enforcement. We do not rely on per-team attribution or tagging. This removes three things from scope: the mapping from identity to team, the policy for splitting the budget, and the per-team counters.
+## Rule today
 
-**Consequences:**
-- `CostGuardPort` (the code interface for cost control) uses the shape from ADR-0007 and ADR-0012. It has one `authorizeAgenticCall()` check that also increments a counter. The counter is the org-wide daily cap on the number of queries. Each new execution uses up one allowance. Request keys serve only to link audit records. The older reserve/reconcile shape is dropped. Cost control in the MVP is not per-team. On the expected `MANAGED` path it is also not metered per call.
-- The per-team Application Inference Profile tagging in diagram §6 and build-plan slice 6 is **removed** from the MVP.
-- We defend against *the whole system running away*, for example a buggy loop or abuse. We do not defend against *one team starving another*. Org-wide enforcement covers the first risk.
-- `Reservation` in the domain model is replaced by an **org-wide increment of the query count**. It is not a per-team or per-call cost reservation.
+Cost control is org-wide only. "Org-wide" means this project: the budgets filter on the project's cost tag
+(ADR-0018).
+
+- 1 shared daily question cap and 1 kill switch govern spend (mechanism: ADR-0007).
+- No per-team quotas, counters, budget splits or cost attribution. No mapping from a user to a team.
+- `CostGuardPort` has 1 call, `authorizeAnswer()`. It checks the kill switch and adds 1 to the org-wide daily
+  count. Client request keys only link audit records.
+
+## Why
+
+We cannot break down cost by team. The cap defends against the whole system running away (a bug or abuse). It
+does not defend against 1 team starving another.
+
+## History
+
+- First version: the v3.1 docs planned per-team reserve-and-reconcile and per-team inference profiles. This ADR
+  dropped them (D-14).
+- 2026-09-11: the budgets filter on the project cost tag, not the whole account (ADR-0018, D-21).
+- 2026-11-27: `authorizeAgenticCall()` was renamed `authorizeAnswer()` (D-191).

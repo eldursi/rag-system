@@ -6,7 +6,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
 ## Two roles
 - The **builder** implements tickets on this repo, tests them, and commits.
-- The **deployer** only configures and deploys. Start at `DEPLOYER.md` (1 page: what you deploy,
+- The **deployer** only configures and deploys. Start at `DEPLOYER.md` (what you deploy,
   what to have first, the settings you may change, the GitLab CI steps, how to prove it works).
   Change only the settings that page lists (`deployment/production.json` and the CI variables),
   and stop and report when code would need to change.
@@ -16,7 +16,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
   `Blocked by` tickets are done (a ticket that no longer exists is done: done tickets are deleted); its **Done when** list is the completion check. If no ticket qualifies, build nothing: report which owner
   inputs (tickets with `needs-info`) block the queue. Rationale per ticket:
-  `docs/plans/architecture-review-2026-11-plan.md` (row IDs R1-R25).
+  `docs/plans/architecture-review-2026-11-plan.md` (row IDs R1-R27).
 - **Issue tracker** → Markdown in this repo: `.scratch/<feature>/spec.md` plus
   `.scratch/<feature>/issues/NN-<slug>.md`. Status values: `needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix`, and `done` once finished. Append notes under `## Comments`.
@@ -25,28 +25,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   holds rules, not status.
 - **System map (start here)** → `docs/system/system-map.md`
 - **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
-- **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Several ADRs
-  are being amended (plan row R24); the owner decisions in the plan override them until then.
-  Why-index (`docs/decision-log.md`): a failed exact lookup fails soft, not 502 = D-98; the query
-  Lambda env contract = D-104; the sync machines ExportAll and IngestAll (design 69 Shape C, no time budget) = D-133; the tagged model profile copy = D-107;
-  alarms on the first event = D-94; audit trace names = D-108; legacy `RagStack` deleted = D-109; the managed-KB engine and other dead code removed = D-127;
-  output PII list without NAME = D-118; without EMAIL, PHONE, USERNAME, and filters at MEDIUM = D-125; citation cards show only the link = D-119; follow-up
-  questions through a Bedrock session on the rollback path = D-120 (on the Converse path, the `ConversationTable` = D-180), bound to the user in mode `secret-header` = D-122;
-  exporter allowlists as bundled files = D-121; the cost guard's strong kill-switch read, counter update and retries = D-138;
-  a batch timeout makes only that batch incomplete = D-136; sync schedule 03:00 and 12:00 UTC, freshness alarm 22 h = D-137;
-  Backstage backend limits and the stage throttle = D-139, D-141; Backstage plugin versions = D-140;
-  no agentic loop, why and how to reopen = D-142; Managed KB and Amazon Q Business closed, AgentCore Evaluations
-  adopted = D-149; libraries earn their place, no framework banned by name = D-151; only our own MCP server = D-152;
-  cost widgets, opt-in invocation logging (off in dev) and the judge trial = D-153; AgentCore Evaluations kept,
-  MCP later (Cursor and Kiro first) = D-154; built-in judges only with the exact `refused` gate, denied topics
-  removed, the block text and its title, lane `answer`, feedback category = D-155; the grounding check gets each
-  distinct passage text once = D-156; review follow-ups (M5 as designed, M7 covered, M9 declined: all company repos are
-  private) = D-157; production needs at least 1 source = D-158; the kill switch titled "Service paused" = D-159;
-  the chat shows related links = D-160; docs reading path, user journeys, readable diagrams, no grey = D-161;
-  the MCP server on AgentCore Gateway = D-162; citations link to the page URL, live seam tests = D-163;
-  the query role in 6 EU Regions without Scan = D-164; the truncated GitLab compare walks the tree = D-165; identifiers as a `STRING_LIST` metadata attribute = D-166;
-  a thumbs-down emails `OpsAlerts`, 25 a day = D-167; Corepack and the template hash in CI = D-168; REGIONAL API with TLS 1.2 or 1.3 (an existing EDGE API needs 2 deploys) = D-169;
-  `contextUsagePercent` kept = D-170; the weekly unanswered-questions query = D-171; the golden-set drafting script = D-172; the docs-sweep owner decisions (rule 3 names 2 composition roots, dev cap 10, 1 home per duplicate) = D-173; the Codex readability review (API stays `none`, 3 doc fixes) = D-174; each exporter gets only its own sync state = D-175; the stale-files sweep (requirements in 1 home, archive, dead code) = D-176; the dev cap is 40 by default = D-177; the default monthly budget is 84 USD = D-178; Confluence sample pages and what Bedrock does with their HTML = D-179; hybrid search on S3 Vectors, the Converse path as the default with the guardrail and the `ConversationTable` = D-180; the repo layout rule (1 top-level folder per deployable unit or shared input, no moves) = D-181; the duplication audit fixes (1 home per rule, the metadata contract) = D-182; "metadata file", not "sidecar" = D-183.
+- **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Each ADR states
+  its current rule first. **Why is it like this?** → the "Current decisions" table at the top of
+  `docs/decision-log.md`: 1 row per topic, with the entry or ADR that holds the reason.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
@@ -58,13 +39,14 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   scopes and saves the state every 200 documents; no time budget, D-133); the exporter actions are in
   `ingestion/common/protocol.py` (contract `contracts/sync-protocol.contract.json`); one adapter per source in
   `ingestion/<source>_export/adapter.py`; HTTP, config and retries in `ingestion/common/{http,config,retry}.py`.
-  Per-source Lambdas and alarms: `infra/constructs/ingestion-construct.ts` (GitLab) and
-  `confluence-ingestion-construct.ts`. The 2 sync machines: `infra/constructs/export-all-construct.ts` (ExportAll,
+  Per-source Lambdas and alarms: `SourceExportConstruct` in `infra/constructs/source-export-construct.ts`; the
+  per-source values (handler, allowlist file, S3 keys) are its `SOURCE_EXPORTS` entries. The 2 sync machines: `infra/constructs/export-all-construct.ts` (ExportAll,
   its schedule) and `ingest-all-construct.ts` (IngestAll); their numbers: `infra/constructs/sync-timing.ts`.
-  A third source needs: an adapter; its own construct; a `branches` entry (`SyncBranch[]`, from
-  `ingest-all-construct.ts`) and a data source id in `infra/ingestion-stack.ts`; its prefix in `INDEXED_PREFIXES`
-  (`infra/config.ts`); its pacer rate and scope weights under `plan.sources` in `contracts/sync-protocol.contract.json`;
-  that entry also adds it to `SyncSource` (`sync-timing.ts`), which `grantSourceLease` (`python-export-lambda.ts`) uses.
+  A third source needs: an adapter; its pacer rate and scope weights under `plan.sources` in
+  `contracts/sync-protocol.contract.json` (that entry adds it to `SyncSource` in `sync-timing.ts`, which
+  `SOURCE_EXPORTS` and `grantSourceLease` use); a `SOURCE_EXPORTS` entry; in `infra/ingestion-stack.ts`, a
+  `SourceExportConstruct`, a `branches` entry (`SyncBranch[]`, from `ingest-all-construct.ts`) and a data source id;
+  its prefix in `INDEXED_PREFIXES` (`infra/config.ts`).
   Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,
   `tests/fitness/sync-machines.fitness.test.ts`, `tests/fitness/alarm-names.fitness.test.ts` (+5 alarms per source: ExportErrors, ExportDuration, Quarantine, StaleProject and `IngestAllSourceFreshnessAlarm<source>`),
   `tests/ingest-all-construct.test.ts`, `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
@@ -111,7 +93,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
    `ingestion/common/engine.py`; a new source is an adapter (D-50). No document-level ACL, no Jira tier.
 8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` has 2 modes
-   (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019) and
+   (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019, re-confirmed 2026-11-27) and
    `secret-header` (the API accepts only requests with the shared `x-rag-proxy-secret`, ADR-0020). Answered requests fail closed on the audit write;
    rejected requests log best effort. There is no IP allowlist. In mode `none`, Backstage is the
    intended route, not an enforced boundary: anyone with the URL can read the corpus. A follow-up
@@ -158,7 +140,7 @@ as `pnpm run <name>`, because built-ins such as `pnpm deploy` win over same-name
 
 Green checkpoint, all 4, one at a time (the suite is not parallel-safe):
 ```bash
-pnpm run check                                        # tsc, eslint, mermaid lint, vitest, eval gate, cdk synth
+pnpm run check                                        # tsc, eslint, mermaid lint, vitest, cdk synth
 cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
 mkdocs build --strict                                # the only check of documentation links
