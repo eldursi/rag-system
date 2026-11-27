@@ -25,14 +25,17 @@ export interface LiveEvalResult {
 export type AuditReader = (traceId: string) => Promise<unknown>;
 
 export const REQUEST_TIMEOUT_MS: number;
-export function diagnose(status: number): string;
+export function parseBaseUrl(raw: string | undefined): { baseUrl: string; error?: undefined } | { error: string; baseUrl?: undefined };
+export function diagnose(status: number, kind?: string): string;
+export function citesSource(uri: string | null | undefined, expectSource: string): boolean;
 export function cloudWatchAuditReader(
   filterLogEvents: (params: {
     logGroupName: string;
     startTime?: number;
     filterPattern: string;
     limit: number;
-  }) => Promise<{ events?: { message?: string }[] } | undefined>,
+    nextToken?: string;
+  }) => Promise<{ events?: { message?: string }[]; nextToken?: string } | undefined>,
   logGroupName: string,
   options?: { startTime?: number; attempts?: number; delayMs?: number },
 ): AuditReader;

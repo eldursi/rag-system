@@ -1,9 +1,6 @@
-"""The Python half of the seed-sidecar byte contract.
+"""The sidecar bytes: keys sorted at every level, no spaces, insertion order ignored (I1).
 
-`tests/seed-sidecar-bytes.test.ts` asserts the JavaScript seed generator against the same GOLDEN
-string. The generator claimed to be byte-identical to `serialize_sidecar` and was not: json.dumps
-with sort_keys=True sorts at every level, while the generator sorted only the outer attribute
-names. Either side drifting from GOLDEN now turns its own suite red.
+The sidecar SHA gates re-embedding, so identical metadata must serialize to identical bytes.
 """
 import unittest
 

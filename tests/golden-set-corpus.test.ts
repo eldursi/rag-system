@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoPath } from './support/live-docs.js';
+import { citesSource } from '../eval/live-runner.mjs';
 
 const CORPUS = repoPath(join('sample-corpus'));
 const CONFLUENCE = repoPath(join('sample-confluence', 'corpus'));
@@ -28,7 +29,7 @@ function sourceText(expectSource: string): string {
   const file = join(CONFLUENCE, page[1]!, `${page[2]}.html`);
   const sidecar = JSON.parse(readFileSync(`${file}.metadata.json`, 'utf8'));
   const url: string = sidecar.metadataAttributes.url.value.stringValue;
-  if (!url.endsWith(expectSource)) throw new Error(`${file} has url ${url}, not ...${expectSource}`);
+  if (!citesSource(url, expectSource)) throw new Error(`${file} has url ${url}, not ...${expectSource}`);
   return readFileSync(file, 'utf8').replace(/<[^>]+>/g, ' ');
 }
 
@@ -70,6 +71,17 @@ describe('every golden case still matches the corpus it was written against', ()
       ).toContain(c.expectAnswerContains!.toLowerCase());
     },
   );
+
+  // The live eval scores a case by the cited link, the sidecar `url` (D-163), with `citesSource`
+  // (a path-boundary suffix match). A case whose seeded url does not match can never pass live.
+  it.each(sourced.map((c) => [c.id, c] as const))('%s matches its seeded sidecar url', (_id, c) => {
+    const page = /^spaces\/([^/]+)\/pages\/(\d+)\//.exec(c.expectSource!);
+    const sidecar = page
+      ? join(CONFLUENCE, page[1]!, `${page[2]}.html.metadata.json`)
+      : join(CORPUS, `${c.expectSource}.metadata.json`);
+    const url: string = JSON.parse(readFileSync(sidecar, 'utf8')).metadataAttributes.url.value.stringValue;
+    expect(citesSource(url, c.expectSource!), `${c.id}: ${url} does not cite ${c.expectSource}`).toBe(true);
+  });
 
   // Refusal cases are the control group: they exist to prove the system declines, so a citation
   // would defeat their purpose. Asserted so nobody "helpfully" gives them a source.

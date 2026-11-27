@@ -136,6 +136,22 @@ describe('smoke script: a failure says whose fault it is', () => {
     });
   }
 
+  it('names a 429 from the stage throttle by its body kind (D-143)', async () => {
+    await withStub({ query: { status: 429, body: { kind: 'request/rate-limited' } } }, async (base) => {
+      const { code, out } = await runSmoke(base);
+      expect(code).toBe(1);
+      expect(out).toContain('stage throttle');
+      expect(out).not.toContain('DAILY CAP');
+    });
+  });
+
+  it('names a 504 as a backend failure, like a 502', async () => {
+    await withStub({ query: { status: 504, body: {} } }, async (base) => {
+      const { out } = await runSmoke(base);
+      expect(out).toContain('backend failure');
+    });
+  });
+
   it('announces the feedback check as SKIPPED when there is no traceId to use', async () => {
     await withStub({ query: { status: 500, body: {} } }, async (base) => {
       const { code, out } = await runSmoke(base);

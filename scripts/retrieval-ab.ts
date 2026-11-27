@@ -9,6 +9,7 @@ import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from '../src/
 import { semanticRetriever, type Retriever } from '../src/adapters/bedrock/knowledge-base-retrieval.js';
 import { hybridRetriever } from '../src/adapters/s3vectors/hybrid-retrieval.js';
 import { makeS3VectorsClient } from '../src/adapters/s3vectors/client.js';
+import { citesSource } from '../eval/live-runner.mjs';
 
 interface Case { id: string; category: string; query: string; expectSource?: string }
 
@@ -18,9 +19,10 @@ function env(name: string): string {
   return value;
 }
 
-// The rank (1-based) of the first passage whose link ends with the expected source, or undefined.
+// The rank (1-based) of the first passage whose link cites the expected source (`citesSource`, the
+// live eval's rule), or undefined.
 export function rankOf(links: readonly (string | undefined)[], expectSource: string): number | undefined {
-  const i = links.findIndex((link) => (link ?? '').replace(/\/$/, '').endsWith(expectSource));
+  const i = links.findIndex((link) => citesSource(link, expectSource));
   return i === -1 ? undefined : i + 1;
 }
 

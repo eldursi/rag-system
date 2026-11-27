@@ -2,6 +2,7 @@
 title: Incident Response Runbook (LEGACY - superseded)
 status: deprecated
 identifiers: jira-key:SRE-101
+date: 2025-11-22
 ---
 
 # Incident Response Runbook (LEGACY)

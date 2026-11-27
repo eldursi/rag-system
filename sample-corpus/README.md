@@ -1,5 +1,6 @@
 ---
 title: Meridian Engineering Handbook
+date: 2024-07-10
 ---
 
 # Meridian Engineering Handbook
@@ -11,7 +12,9 @@ and seeding a Knowledge Base data source in dev. The bake-off is closed. All con
 ## How this maps to the system
 - Files use the GitLab-ingestion **front-matter contract**: a leading `---` fence with `title:` and
   optional `identifiers:` (a comma list of `kind:value`, kinds = `jira-key | feature-flag | route |
-  service-repo`). The ingestion path extracts these into the exact-lookup index.
+  service-repo`). The ingestion path extracts these into the exact-lookup index. Each file also
+  declares a `date:`; `scripts/gen_seed_sidecars.py` runs the files through the real exporter, which
+  writes it as `modified_at` in the `.metadata.json` sidecar.
 - Each identifier is declared by **exactly one** doc (a doc claiming an identifier another doc also
   claims is dropped as ambiguous - by design), so they all index cleanly.
 

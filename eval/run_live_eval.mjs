@@ -1,5 +1,5 @@
 // LIVE end-to-end evaluation CLI (D-83): runs the golden set against a DEPLOYED /query endpoint (the
-// real user path - router + RetrieveAndGenerate + Answer policy). The runner itself is
+// real user path - router + the configured answer path + Answer policy). The runner itself is
 // `live-runner.mjs`; the scheduled runner Lambda uses the same module.
 //
 // Reports Citation recall and Refusal correctness per category against `bars.json` and exits
@@ -18,20 +18,11 @@
 //         [EVAL_OBSERVATIONS_OUT=run.json] node eval/run_live_eval.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { cloudWatchAuditReader, runLiveEval } from './live-runner.mjs';
+import { cloudWatchAuditReader, parseBaseUrl, runLiveEval } from './live-runner.mjs';
 
-// Validate the RAW value, then parse: `''.replace(/\/?$/, '/')` is '/', which is truthy, so a guard
-// on the normalised value could never fire (the same defect was fixed in scripts/smoke.mjs).
-const rawBase = (process.env.RAG_BASE_URL ?? '').trim();
-if (!rawBase) {
-  console.error('RAG_BASE_URL is required (the /query REST API base, e.g. https://xxxx.execute-api.eu-west-1.amazonaws.com/prod/)');
-  process.exit(2);
-}
-let baseUrl;
-try {
-  baseUrl = new URL(rawBase).toString().replace(/\/?$/, '/');
-} catch {
-  console.error(`RAG_BASE_URL is not a valid URL: ${rawBase}`);
+const { baseUrl, error } = parseBaseUrl(process.env.RAG_BASE_URL);
+if (error) {
+  console.error(error);
   process.exit(2);
 }
 

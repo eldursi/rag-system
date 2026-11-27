@@ -43,8 +43,16 @@ class Observation:
 
 def citation_hit(expect_source: str, cited_uris: Sequence[str]) -> bool:
     """True if the expected source doc (a path suffix like 'services/checkout-api.md') is cited.
-    Suffix match so the golden set is bucket/prefix-agnostic."""
-    return any(uri.rstrip("/").endswith(expect_source) for uri in cited_uris)
+    Suffix match so the golden set is bucket/prefix-agnostic. The match stops at a path boundary
+    (``a/b.md`` is not ``xa/b.md``) and ignores 1 trailing slash: the rule of ``citesSource`` in
+    ``live-runner.mjs``."""
+    if not expect_source:
+        return False
+    for uri in cited_uris:
+        u = uri[:-1] if uri.endswith("/") else uri
+        if u == expect_source or u.endswith("/" + expect_source):
+            return True
+    return False
 
 
 def score_case(case: dict, obs: Observation, judge: JudgeScore | None = None) -> CaseResult:

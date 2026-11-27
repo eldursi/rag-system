@@ -1,6 +1,7 @@
 ---
 title: Deployment and Rollback Runbook
 identifiers: service-repo:platform/deployer, route:/internal/deploy
+date: 2025-06-03
 ---
 
 # Deployment and Rollback Runbook

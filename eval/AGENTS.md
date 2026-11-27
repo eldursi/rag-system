@@ -7,7 +7,9 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `golden_set.json` - the starter cases by category. `bars.json` - per-category bars (placeholders, ADR-0002).
 - `live-runner.mjs` - `/query` per case, then the audit record by `traceId` from CloudWatch Logs (D-76).
-  Each case uses 1 unit of the daily cap. `run_live_eval.mjs` is its CLI.
+  Each case uses 1 unit of the daily cap. `run_live_eval.mjs` is its CLI. It holds the 1 copy of
+  `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and `citesSource` (a path-boundary suffix match);
+  `../scripts/smoke.mjs` and `../scripts/retrieval-ab.ts` import them, and `scoring.py` `citation_hit` follows the same rule.
 - `score.py` and `scoring.py` - the offline scorer and gate over an observations document. Exit 0 at bar,
   1 below bar, 2 inconclusive.
 - `builtin_judges.py` and `aws_judges.py` - the opt-in answer-quality judge (D-155): per answered case, the 4
@@ -69,11 +71,12 @@ Owner approval:
   Run: `cd eval && python3 -m unittest discover -s tests -t .`
 - `tests/general-use-gate.test.mjs` - the gate fails closed (`pnpm run eval:gate:test`, part of `pnpm run check`).
 - `../tests/live-eval-script.test.ts` - the live runner against a stub API.
-- `../tests/golden-set-corpus.test.ts` - every golden-set case still hits the seeded corpus (a Confluence case through its sidecar `url`, D-179).
+- `../tests/golden-set-corpus.test.ts` - every golden-set case still hits the seeded corpus, and its seeded sidecar `url` matches with `citesSource` (D-179).
 - `../tests/retrieval-ab.test.ts` - the A/B script's rank and recall summary (D-180).
 
 ## Gotchas
-- A live run spends real model calls and the org-wide daily cap; a 429 is the cap, not a regression.
+- A live run spends real model calls and the org-wide daily cap. A 429 is the cap, the kill switch or the stage
+  throttle (body `kind` `request/rate-limited`, D-143), not a regression; the runner names which from the `kind`.
 - In API protection mode `secret-header` the runner sends no header and gets 403 (ADR-0020). Run it against a `none` deployment.
 - Correctness and relevance gate only where `bars.json` has a `judge` bar; none is set (owner input, ticket 13).
 - Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). A judge error makes the run inconclusive (exit 2).

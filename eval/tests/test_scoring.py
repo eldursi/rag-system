@@ -48,6 +48,14 @@ class TestCitationHit(unittest.TestCase):
     def test_no_citations_miss(self):
         self.assertFalse(citation_hit("x.md", []))
 
+    def test_suffix_match_stops_at_a_path_boundary(self):
+        # The rule of `citesSource` in live-runner.mjs (audit #8): `a/b.md` is not `xa/b.md`.
+        self.assertFalse(citation_hit("a/b.md", ["https://x/xa/b.md"]))
+        self.assertTrue(citation_hit("a/b.md", ["https://x/a/b.md"]))
+        self.assertTrue(citation_hit("a/b.md", ["a/b.md"]))
+        self.assertTrue(citation_hit("spaces/ENG/pages/1/T", ["https://x/spaces/ENG/pages/1/T/"]))
+        self.assertFalse(citation_hit("", ["https://x/a/b.md"]))
+
 
 class TestScoreCase(unittest.TestCase):
     def test_expected_source_cited_passes(self):
