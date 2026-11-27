@@ -9,7 +9,7 @@ import { clientReturning } from '../test-support/clients.js';
 const SETTINGS = { knowledgeBaseId: 'kb-s3v' } as const;
 
 
-describe('toPassage: one mapping for Retrieve results and RetrieveAndGenerate references', () => {
+describe('toPassage: one mapping for Knowledge Base results', () => {
   // Live defect D2 (2026-11-26): the link is the page URL from the metadata `url`, not the S3 location,
   // or the chat shows a citation with no link and repeats the cited page under "Related pages".
   it('maps text, the page URL as sourceUri, title and the object key from the location', () => {

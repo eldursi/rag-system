@@ -16,7 +16,6 @@
     "groundingThreshold": 0.7,
     "numberOfResults": 12,
     "suppressDeprecated": true,
-    "queryDecomposition": false,
     "opsAlertEmail": "replace-me@example.invalid"
   }
 }

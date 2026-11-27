@@ -2,7 +2,7 @@
 
 A prioritized, research-backed list of retrieval/answer-quality improvements for **this** system - a
 customer-managed classic `VECTOR` Knowledge Base on **S3 Vectors** (Titan V2, hybrid `QueryVectors` +
-`Converse` by default, `RetrieveAndGenerate` as the rollback, `eu.` Claude), eu-west-1. Highest ROI first. Each notes effort and whether it
+`Converse`, `eu.` Claude), eu-west-1. Highest ROI first. Each notes effort and whether it
 stays inside the **managed-KB / S3 Vectors** constraints (ADR-0017). This is a roadmap, not a
 commitment; items graduate to tickets in `.scratch/` when picked up.
 
@@ -27,20 +27,18 @@ turns it off. Ticket 42 decides on the golden set whether the judge earns its co
 ### Hybrid search (built, default ON)
 S3 Vectors fuses a BM25 keyword ranking with the vector ranking (RRF) in 1 `QueryVectors` call. The
 Knowledge Base still has no `HYBRID` search type on S3 Vectors, so `src/adapters/s3vectors/hybrid-retrieval.ts`
-calls the index itself, on the Converse path. Measured in dev over 25 golden cases (`scripts/retrieval-ab.ts`):
-recall@12 equal in every category; exact-identifier recall@1 4 to 5, recall@5 7 to 8. The rollback is
-context `retrievalMode=semantic` (Converse) or `generationPath=retrieve-and-generate` (ADR-0017
-amendment 2026-11-26).
+calls the index itself. Measured in dev over 25 golden cases (`scripts/retrieval-ab.ts`):
+recall@12 equal in every category; exact-identifier recall@1 4 to 5, recall@5 7 to 8. The fallback is
+context `retrievalMode=semantic` (the KB `Retrieve`). The `RetrieveAndGenerate` rollback was deleted (D-203).
 
 ## Open levers - small effort, S3-Vectors-compatible
 
-### R2. Native query decomposition  ·  effort S  ·  built, default OFF
-`RetrieveAndGenerate` `orchestrationConfiguration` supports `QUERY_DECOMPOSITION` - it rewrites/splits
-multi-part questions and retrieves per sub-query. Env `QUERY_DECOMPOSITION=on` turns it on. Ticket 21
-measures it on the golden set. *Skip HyDE / aggressive expansion:* limited benefit and can hurt on
+### R2. Query decomposition  ·  effort M  ·  removed, not built on Converse
+Bedrock's native `QUERY_DECOMPOSITION` exists only in `RetrieveAndGenerate`. It went with that path,
+unmeasured (D-203). On Converse it would be 1 extra model call that splits the question; it is not an
+agentic loop if it runs once. *Skip HyDE / aggressive expansion:* limited benefit and can hurt on
 precise identifier/numeric queries - the exact-identifier lookup (shown as `related` links)
-already covers those (arxiv 2504.08231). Decomposition is `RetrieveAndGenerate`-only (not plain `Retrieve`),
-so it does not run on the default Converse path.
+already covers those (arxiv 2504.08231).
 
 ### R3. Wide retrieve + rerank or reordering  ·  effort S
 Raise `numberOfResults` (env-configurable already) from 12 toward **20-40** to fix recall. Then either
@@ -70,10 +68,9 @@ generation metrics.
 - **R7. Metadata-filter hardening (S):** S3 Vectors KBs support only `equals/greaterThan/lessThan/in/notIn`
   (no `startsWith`/`stringContains`). Our `deprecated!=true` + `modified_at` filters are within that set.
   Optionally test Bedrock *implicit* metadata filtering (adds an inference hop).
-- **R8. Multi-turn query rewriting (S, built):** on the default Converse path a follow-up is
+- **R8. Multi-turn query rewriting (S, built):** a follow-up is
   rewritten into a standalone question for retrieval (1 `Converse` call, the last 3 turns from
-  `ConversationTable`). On the rollback, Bedrock rewrites it inside the `RetrieveAndGenerate` session.
-  Open: measure follow-up answers on the golden set.
+  `ConversationTable`). Open: test a follow-up live, and measure follow-up answers on the golden set.
 - **R9. Cost/latency:** each added stage multiplies model calls (decomposition + wide-retrieve + judge can
   be 3-5 calls). Use **Haiku** for judge/decomposition hops; cap chunks passed after wide retrieve.
 

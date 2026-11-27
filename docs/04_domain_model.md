@@ -21,18 +21,18 @@ The query Lambda runs 1 fixed pipeline (`src/modules/router/router.ts`):
 freshness gate → cost guard → exact lookup → generate (AnswerGenerationPort) → Answer policy
 ```
 
-## The seam: `AnswerGenerationPort`
+## The answer port: `AnswerGenerationPort`
 
 A port is an interface through which our code calls an outside service. `AnswerGenerationPort`
-(`src/modules/ports/answer-generation-port.ts`) is the one real seam (ADR-0012). Every
-answer engine sits behind it and returns the same thing: a **Draft**.
+(`src/modules/ports/answer-generation-port.ts`) hides the answer engine (ADR-0012). The
+engine and its test fake sit behind it and return the same thing: a **Draft**.
 
 | Adapter | When it runs | What it does |
 |---|---|---|
-| `ConverseGeneration` | Default (`GENERATION_PATH=converse`) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStorePort`. |
-| `S3VectorsRetrieval` | Rollback (`GENERATION_PATH=retrieve-and-generate`) | 1 `RetrieveAndGenerate` call on the S3 Vectors Knowledge Base. It also sends the input-output guardrail in the call. Bedrock keeps its follow-up sessions. |
+| `ConverseGeneration` | Always (the 1 production adapter, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStorePort`. |
+| `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
-`src/compose.ts` picks the adapter. It is the composition root of the query Lambda; the only other
+`src/compose.ts` wires the adapter. It is the composition root of the query Lambda; the only other
 composition root is `src/adapters/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
 `answer-generation-seam.test.ts` checks that every adapter returns the same Draft shape.
 
@@ -76,7 +76,7 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
 - **G1 - Grounding:** an Answer passes the guardrail contextual-grounding check or is refused.
   The check only blocks; it never edits the Answer. It runs once, after generation, in
   `AnswerPolicy.finalise` through `ApplyGuardrail`, with all 3 inputs: source, query and answer
-  (AGENTS.md rule 5). The in-call guardrail on `ConverseGeneration` and `S3VectorsRetrieval` checks
+  (AGENTS.md rule 5). The in-call guardrail on `ConverseGeneration` checks
   input and PII only; it is not a grounding check. The threshold is provisional (ADR-0008).
 - **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find a grounded
   answer in the docs" instead of guessing. It writes the reason to the audit log as a TraceEvent.

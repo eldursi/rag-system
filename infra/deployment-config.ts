@@ -11,7 +11,7 @@ import {
   parseOptionalPositiveInteger, parseOptionalUnitInterval, parseOrigins,
 } from './config.js';
 import { RERANK_REGION } from '../src/adapters/bedrock/client.js';
-import { parseGenerationPath, parseGuardrailTier, parseRetrievalMode, type GenerationPath, type GuardrailTier, type RetrievalMode } from './constructs/query-api-construct.js';
+import { parseGuardrailTier, parseRetrievalMode, type GuardrailTier, type RetrievalMode } from './constructs/query-api-construct.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -40,7 +40,6 @@ export interface DeploymentConfig {
     readonly groundingThreshold: number;
     readonly numberOfResults: number;
     readonly suppressDeprecated: boolean;
-    readonly queryDecomposition: boolean;
     readonly generationTemperature?: number;
     // Named without "tokens": the secret-key scan in assertNoSecretKeys matches that word. Emitted as
     // the generationMaxTokens CDK context.
@@ -52,7 +51,6 @@ export interface DeploymentConfig {
     readonly organizationManagementAccount?: boolean;
     // Subscribe to this existing Cost Anomaly monitor instead of creating one.
     readonly anomalyMonitorArn?: string;
-    readonly generationPath?: GenerationPath;
     readonly retrievalMode?: RetrievalMode;
     readonly rerankerModelArn?: string;
     readonly guardrailTier?: GuardrailTier;
@@ -138,7 +136,6 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
   { key: 'groundingThreshold', required: true, parse: (value, name) => parseOptionalUnitInterval(number(value, name), name) },
   { key: 'numberOfResults', required: true, parse: positiveInteger },
   { key: 'suppressDeprecated', required: true, parse: boolean },
-  { key: 'queryDecomposition', required: true, parse: boolean, emit: (on) => (on ? 'on' : 'off') },
   { key: 'generationTemperature', parse: (value) => parseGenerationTemperature(value) },
   { key: 'generationMaxOutput', cli: 'generationMaxTokens', parse: (value) => parseGenerationMaxTokens(value) },
   { key: 'apiProtection', parse: (value, name) => parseApiProtection(value, name) },
@@ -154,7 +151,6 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
       return arn;
     },
   },
-  { key: 'generationPath', parse: (value, name) => parseGenerationPath(string(value, name)) },
   { key: 'retrievalMode', parse: (value, name) => parseRetrievalMode(string(value, name)) },
   {
     key: 'rerankerModelArn',

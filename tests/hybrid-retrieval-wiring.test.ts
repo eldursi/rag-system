@@ -1,6 +1,6 @@
 // Hybrid retrieval wiring (D-180): context `retrievalMode` reaches the query Lambda with the index ARN
-// and the Knowledge Base's own embedding model; the query role may read only that index, and only on
-// the Converse path.
+// and the Knowledge Base's own embedding model; the query role may read only that index, and only in
+// mode hybrid.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { createProductionApp } from '../src/compose.js';
@@ -13,9 +13,8 @@ const CONTEXT: Record<string, unknown> = {
   confluenceSpaces: 'ENG',
   confluenceBaseUrl: 'https://example.atlassian.net',
 };
-const CONVERSE = { generationPath: 'converse' };
-const HYBRID = { generationPath: 'converse', retrievalMode: 'hybrid' };
-const RAG = { generationPath: 'retrieve-and-generate' }; // the rollback path (D-180)
+const HYBRID = { retrievalMode: 'hybrid' };
+const SEMANTIC = { retrievalMode: 'semantic' };
 
 function synth(overrides: Record<string, unknown> = {}) {
   const { ingestion, retrieval, ingestionTemplate, retrievalTemplate: template } = synthStacks({ ...CONTEXT, ...overrides });
@@ -28,7 +27,7 @@ const s3VectorsStatements = (statements: readonly Statement[]) =>
 describe('hybrid retrieval wiring (D-180)', () => {
   const hybrid = synth(HYBRID);
 
-  it('writes RETRIEVAL_MODE, VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN on the Converse path, and composes in mode hybrid', () => {
+  it('writes RETRIEVAL_MODE, VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN, and composes in mode hybrid', () => {
     expect(hybrid.env.RETRIEVAL_MODE).toBe('hybrid');
     expect(JSON.stringify(hybrid.env.VECTOR_INDEX_ARN)).toContain('IndexArn');
     expect(() => createProductionApp(asDeployedEnv(hybrid.env))).not.toThrow();
@@ -42,27 +41,26 @@ describe('hybrid retrieval wiring (D-180)', () => {
     expect(hybrid.env.EMBEDDING_MODEL_ARN).toEqual(kbEmbedding);
   });
 
-  // The index ARN is a strong cross-stack export. If only the Converse path imported it, the rollback to
-  // RetrieveAndGenerate would deploy RagIngestionStack first and fail to delete an export still in use.
-  // So both ARNs are written on every path; only RETRIEVAL_MODE (and the grant) depend on the path.
-  it('defaults to hybrid on the Converse path; RetrieveAndGenerate keeps the ARNs but states no mode', () => {
-    const converse = synth(CONVERSE).env;
-    expect(converse.RETRIEVAL_MODE).toBe('hybrid');
-    const plain = synth(RAG).env;
-    expect(plain.RETRIEVAL_MODE).toBeUndefined();
-    for (const env of [converse, plain]) {
+  // The index ARN is a strong cross-stack export. If only mode hybrid imported it, a switch to
+  // semantic would deploy RagIngestionStack first and fail to delete an export still in use.
+  // So both ARNs are written in every mode; only RETRIEVAL_MODE and the grant depend on it.
+  it('defaults to hybrid; semantic keeps the ARNs', () => {
+    const plain = synth().env;
+    expect(plain.RETRIEVAL_MODE).toBe('hybrid');
+    const semantic = synth(SEMANTIC).env;
+    expect(semantic.RETRIEVAL_MODE).toBe('semantic');
+    for (const env of [plain, semantic]) {
       expect(JSON.stringify(env.VECTOR_INDEX_ARN)).toContain('IndexArn');
       expect(env.EMBEDDING_MODEL_ARN).toBeDefined();
     }
   });
 
-  it('refuses an unknown retrievalMode, and hybrid without the Converse path, at synth', () => {
-    expect(() => synth({ ...CONVERSE, retrievalMode: 'keyword' })).toThrow(/retrievalMode/);
-    expect(() => synth({ ...RAG, retrievalMode: 'hybrid' })).toThrow(/retrievalMode.*converse/);
+  it('refuses an unknown retrievalMode at synth', () => {
+    expect(() => synth({ retrievalMode: 'keyword' })).toThrow(/retrievalMode/);
   });
 
-  // QueryVectors and GetVectors on the one index ARN, never a wildcard; Converse path only.
-  it('grants s3vectors:QueryVectors and s3vectors:GetVectors on the index ARN only, only on the Converse path', () => {
+  // QueryVectors and GetVectors on the one index ARN, never a wildcard; mode hybrid only.
+  it('grants s3vectors:QueryVectors and s3vectors:GetVectors on the index ARN only, only in mode hybrid', () => {
     const granted = s3VectorsStatements(hybrid.statements);
     expect(granted).toHaveLength(1);
     expect([granted[0]!.Action].flat().sort()).toEqual(['s3vectors:GetVectors', 's3vectors:QueryVectors']);
@@ -70,7 +68,7 @@ describe('hybrid retrieval wiring (D-180)', () => {
     expect(resources).toHaveLength(1);
     expect(JSON.stringify(resources[0])).toContain('IndexArn');
     expect(JSON.stringify(resources[0])).not.toContain('*');
-    expect(s3VectorsStatements(synth(RAG).statements)).toEqual([]);
+    expect(s3VectorsStatements(synth(SEMANTIC).statements)).toEqual([]);
   });
 
   // The query embedding is 1 InvokeModel on the KB's model (Titan Text Embeddings V2 in eu-west-1).
@@ -87,7 +85,7 @@ describe('hybrid retrieval wiring (D-180)', () => {
 // D-180 step 4: the Converse path keeps follow-up conversations in its own table, 24 h per turn.
 describe('the conversation table (D-180)', () => {
   it('has pk sessionId only, TTL on ttl, pay per request', () => {
-    const { template } = synth(CONVERSE);
+    const { template } = synth();
     const tables = Object.values(template.findResources('AWS::DynamoDB::Table'))
       .filter((t) => JSON.stringify(t).includes('"sessionId"'));
     expect(tables).toHaveLength(1);
@@ -98,7 +96,7 @@ describe('the conversation table (D-180)', () => {
   });
 
   it('reaches the query Lambda as CONVERSATION_TABLE_NAME, and the role may only GetItem and PutItem on it', () => {
-    const { env, statements, retrieval, template } = synth(CONVERSE);
+    const { env, statements, retrieval, template } = synth();
     const tableId = Object.entries(template.findResources('AWS::DynamoDB::Table')).find(([, t]) => JSON.stringify(t).includes('"sessionId"'))![0];
     expect(Stack.of(retrieval).resolve(env.CONVERSATION_TABLE_NAME)).toEqual({ Ref: tableId });
     const onTable = statements.filter((s) => JSON.stringify(s.Resource).includes(tableId));
@@ -106,7 +104,7 @@ describe('the conversation table (D-180)', () => {
   });
 
   it('composes the conversation store and the rewrite model on the Converse path', () => {
-    const { env } = synth(CONVERSE);
+    const { env } = synth();
     const app = createProductionApp({ ...asDeployedEnv(env), ANSWERABILITY_MODEL_ARN: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.cheap' } as NodeJS.ProcessEnv);
     const config = (app.router as unknown as { deps: { generation: { config: { conversations?: unknown; rewriteModelArn?: string } } } }).deps.generation.config;
     expect(config.conversations).toBeDefined();
@@ -114,11 +112,10 @@ describe('the conversation table (D-180)', () => {
   });
 });
 
-// With no generationPath, retrievalMode or reranker set, the query role must still be able to run hybrid.
+// With no retrievalMode or reranker set, the query role must still be able to run hybrid.
 describe('the default deploy can run hybrid search', () => {
   it('grants s3vectors:QueryVectors and GetVectors on the index with no context at all', () => {
     const { env, statements } = synth();
-    expect(env.GENERATION_PATH).toBe('converse');
     expect(env.RETRIEVAL_MODE).toBe('hybrid');
     const grant = statements.filter((s) => [s.Action].flat().includes('s3vectors:QueryVectors'));
     expect(grant).toHaveLength(1);

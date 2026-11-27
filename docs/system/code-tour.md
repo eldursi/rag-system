@@ -30,7 +30,7 @@ Some words used below:
 | 5 | Serving | In mode `secret-header` it opens the caller's session token and seals the returned id for the same user. Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `sealSession` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
 | 6 | Query pipeline | Classifies the question once, then runs the 1 answer lane: freshness gate, cost guard, exact lookup, generation, answer policy. | `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `classify`; `src/adapters/dynamo/dynamo-freshness-gate.ts` `DynamoFreshnessGate.authorizeAnswering` | Operator pause: 503. A stale index still answers and warns. A lookup fault only drops the related links. |
 | 7 | Cost guard | 1 strongly consistent read checks the kill switch; 1 conditional update counts the question. | `src/adapters/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer` | Over the daily cap (context `dailyCap`; `DEFAULT_DAILY_CAP` 40 in `infra/config.ts` when unset, production 125) or kill switch on: 429. |
-| 8 | Generation | `AnswerGenerationPort.generate` returns a Draft. The default adapter is `ConverseGeneration`. It reads the session's last turns, and a follow-up is first rewritten into a standalone question. The hybrid retriever embeds the question and calls S3 Vectors `QueryVectors` (vector plus keyword): top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`). Then `Converse` runs with the input-output guardrail inside the call, and the turn is saved. The rollback (`generationPath=retrieve-and-generate`) is `S3VectorsRetrieval`: 1 `RetrieveAndGenerate` call with a Bedrock session. | `src/modules/ports/answer-generation-port.ts` `AnswerGenerationPort`; `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; `src/adapters/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/adapters/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore`; `src/adapters/bedrock/s3-vectors-retrieval.ts` `S3VectorsRetrieval` | Timeout: 504. Empty text, an unknown citation marker or a blocked question: an empty Draft, so the answer policy refuses. A conversation-store fault fails soft (`sessionSaveFailed`). |
+| 8 | Generation | `AnswerGenerationPort.generate` returns a Draft. The 1 production adapter is `ConverseGeneration`. It reads the session's last turns, and a follow-up is first rewritten into a standalone question. The hybrid retriever embeds the question and calls S3 Vectors `QueryVectors` (vector plus keyword): top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`). Then `Converse` runs with the input-output guardrail inside the call, and the turn is saved. | `src/modules/ports/answer-generation-port.ts` `AnswerGenerationPort`; `src/adapters/bedrock/converse-generation.ts` `ConverseGeneration`; `src/adapters/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/adapters/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` | Timeout: 504. Empty text, an unknown citation marker or a blocked question: an empty Draft, so the answer policy refuses. A conversation-store fault fails soft (`sessionSaveFailed`). |
 | 9 | Answer policy | Resolves the citations, runs the 1 grounding check, then the answerability judge. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise` | No support: 200 with `refused: true` (a graceful refusal). |
 | 10 | Audit | Writes the audit record with the retrieval trace and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. The Converse path adds `retrievalMode`, `hybridFallback` and `sessionSaveFailed`. An answered question fails closed: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/adapters/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
 
@@ -45,16 +45,15 @@ the feedback email (AGENTS.md rule 3).
 The port has 1 method: `generate(query)` returns a Draft (text, Evidence, retrieval trace).
 It has 2 adapters:
 
-- `ConverseGeneration` (`src/adapters/bedrock/converse-generation.ts`): the default. It retrieves, runs an optional Rerank in eu-central-1, then
+- `ConverseGeneration` (`src/adapters/bedrock/converse-generation.ts`): the 1 production adapter (D-203). It retrieves, runs an optional Rerank in eu-central-1, then
   calls `Converse`. `parseCitationMarkers` turns `[n]` markers into citations. An unknown marker gives
   an empty Draft, so the answer policy refuses. The retrieval step is a `Retriever` function:
   `hybridRetriever` (`src/adapters/s3vectors/hybrid-retrieval.ts`, the default) or `semanticRetriever`
   (the KB `Retrieve`, `src/adapters/bedrock/knowledge-base-retrieval.ts`). `RETRIEVAL_MODE` picks it.
   Follow-up turns live in `ConversationTable` behind `ConversationStorePort`.
-- `S3VectorsRetrieval` (`src/adapters/bedrock/s3-vectors-retrieval.ts`): `RetrieveAndGenerate`. The
-  rollback: context `generationPath=retrieve-and-generate`.
+- `FakeAnswerGeneration` (`src/adapters/fake/fake-answer-generation.ts`): the test double.
 
-`src/compose.ts` picks the adapter from 1 setting, `GENERATION_PATH` (unset means `converse`). All production adapters pass 1 shared test:
+`src/compose.ts` wires the adapter. The adapter and the fake pass 1 shared test:
 `src/adapters/bedrock/answer-generation-seam.test.ts`.
 
 ### The env contract: every query Lambda setting in 1 file
@@ -75,19 +74,18 @@ A guardrail is a Bedrock filter that checks text. The system has 2:
 
 - The grounding guardrail, called by the answer policy. It is the only grounding check.
 - The input-output guardrail, sent
-  inside the `Converse` call (only the question is guard content) or inside `RetrieveAndGenerate`. It
+  inside the `Converse` call (only the question is guard content). It
   blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer
   (`OUTPUT_PII_ENTITIES`). It does not mask names, emails, phones or usernames
   ([D-118](../decision-log.md#d-118) and [D-125](../decision-log.md#d-125) give the reasons). CDK declares it
   as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
   `IO_GUARDRAIL_ID`.
 
-On an input block, both adapters return an empty Draft with `guardrailBlocked`. `AnswerPolicy` then
+On an input block, the adapter returns an empty Draft with `guardrailBlocked`. `AnswerPolicy` then
 refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not `REFUSAL_TEXT`
-(`src/adapters/bedrock/converse-generation.ts`, `src/adapters/bedrock/s3-vectors-retrieval.ts` `toDraft`,
+(`src/adapters/bedrock/converse-generation.ts` `toDraft`,
 `src/modules/answering/answer-policy.ts`). The trace says
-`guardrail-intervened/input` or `guardrail-intervened/output`. On
-the Converse path, an output intervention (a masked answer) goes on to the grounding check.
+`guardrail-intervened/input` or `guardrail-intervened/output`. An output intervention (a masked answer) goes on to the grounding check.
 
 ## Where to change what
 
@@ -108,6 +106,6 @@ the Converse path, an output intervention (a masked answer) goes on to the groun
 | Add a query Lambda setting | 1 row in `contracts/query-lambda-env.contract.json`; written by `queryLambdaEnvironment`, read by `readConfig` | `tests/fitness/env-contract.fitness.test.ts` |
 | Change a sync timeout, retrier, lock duration or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts` (there is no in-Lambda time budget, [D-133](../decision-log.md#d-133)); the batch plan numbers in `contracts/sync-protocol.contract.json` (`plan`) | `tests/sync-timing.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`, `ingestion/tests/test_batch_plan.py` |
 | Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/fitness/guardrail-version.fitness.test.ts` (block "output PII list and its version fingerprint (D-118)") |
-| Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `src/adapters/serving/lambda-handler.ts`; on the Converse path `HISTORY_TURNS` and the rewrite in `src/adapters/bedrock/converse-generation.ts` and `TTL_SECONDS` in `src/adapters/dynamo/dynamo-conversation-store.ts`; on the rollback `SESSION_REFERENCE` in `src/adapters/bedrock/s3-vectors-retrieval.ts`; the client in `frontend/packages/rag-chat-core/src/conversation.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts`, `src/adapters/serving/lambda-handler.test.ts`, `src/adapters/bedrock/converse-generation.test.ts`, `src/adapters/dynamo/dynamo-conversation-store.test.ts`, `src/adapters/bedrock/s3-vectors-retrieval.test.ts` |
+| Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `src/adapters/serving/lambda-handler.ts`; `HISTORY_TURNS` and the rewrite in `src/adapters/bedrock/converse-generation.ts` and `TTL_SECONDS` in `src/adapters/dynamo/dynamo-conversation-store.ts`; the client in `frontend/packages/rag-chat-core/src/conversation.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts`, `src/adapters/serving/lambda-handler.test.ts`, `src/adapters/bedrock/converse-generation.test.ts`, `src/adapters/dynamo/dynamo-conversation-store.test.ts` |
 | Change the approved projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the exporter package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-export-lambda.ts`) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
 | Add or rename an alarm | 1 of the 9 alarm files in `infra/constructs/` (AGENTS.md, "Alarms"), plus a row in `docs/RUNBOOK.md` | `tests/fitness/alarm-names.fitness.test.ts` |

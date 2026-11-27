@@ -22,8 +22,8 @@ export interface RouterDeps {
   readonly answerPolicy: AnswerPolicy;
 }
 
-// A document the exact lookup found that the answer does not cite. A link only, never Evidence:
-// RetrieveAndGenerate cannot take caller-supplied passages. A runtime field list, so
+// A document the exact lookup found that the answer does not cite. A link only, never Evidence
+// (D-98): grounding checks only what retrieval returned. A runtime field list, so
 // `contracts/query-response.contract.json` can pin it.
 export const RELATED_LINK_FIELDS = ['title', 'url'] as const;
 export type RelatedLink = { readonly [K in (typeof RELATED_LINK_FIELDS)[number]]: string };

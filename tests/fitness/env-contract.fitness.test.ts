@@ -70,36 +70,35 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
   });
 });
 
-// Context `generationPath` reaches the Lambda as GENERATION_PATH, always stated (default `converse`,
-// D-180; `retrieve-and-generate` is the rollback). The reranker ARN and the Rerank grant exist only when set.
-describe('fitness: the generation path switch (D-100)', () => {
+// 1 answer path since D-203: Converse. The RetrieveAndGenerate rollback, GENERATION_PATH and context
+// `generationPath` were removed. The reranker ARN and the Rerank grant exist only when set.
+describe('fitness: the one answer path (D-180, D-203)', () => {
   const queryPolicyActions = (overrides: Record<string, unknown> = {}): string[] => {
     const json = JSON.stringify(synthRetrieval({ ...PRODUCTION_CONTEXT, ...overrides }).findResources('AWS::IAM::Policy'));
     return [...json.matchAll(/"(bedrock:[A-Za-z]+)"/g)].map((m) => m[1]!);
   };
   const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
 
-  // D-180 (owner, 2026-11-26): the default answer path is Converse with hybrid S3 Vectors retrieval.
+  // D-180 (owner, 2026-11-26): the answer path is Converse with hybrid S3 Vectors retrieval.
   it('defaults to Converse + hybrid retrieval: no reranker variable and no Rerank grant', () => {
     const vars = queryLambdaEnv();
-    expect(vars.GENERATION_PATH).toBe('converse');
     expect(vars.RETRIEVAL_MODE).toBe('hybrid');
     expect(vars.RERANKER_MODEL_ARN).toBeUndefined();
     expect(queryPolicyActions()).not.toContain('bedrock:Rerank');
   });
 
-  // D-180: RetrieveAndGenerate stays the 1-setting rollback, and it composes.
-  it('keeps RetrieveAndGenerate as the rollback through context generationPath', () => {
-    const vars = queryLambdaEnv({ generationPath: 'retrieve-and-generate' });
-    expect(vars.GENERATION_PATH).toBe('retrieve-and-generate');
-    expect(vars.RETRIEVAL_MODE).toBeUndefined();
-    expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
+  // D-203: no path switch. A leftover context `generationPath` is not read: it changes nothing.
+  it('deploys no GENERATION_PATH and grants no bedrock:RetrieveAndGenerate', () => {
+    expect(queryLambdaEnv().GENERATION_PATH).toBeUndefined();
+    expect(queryLambdaEnv({ generationPath: 'retrieve-and-generate' })).toEqual(queryLambdaEnv());
+    expect(queryPolicyActions()).not.toContain('bedrock:RetrieveAndGenerate');
+    expect(queryPolicyActions()).toEqual(expect.arrayContaining(['bedrock:Retrieve', 'bedrock:InvokeModel', 'bedrock:ApplyGuardrail']));
   });
 
-  it('turns the Converse path on with its reranker, grants, and composes', () => {
-    const on = { generationPath: 'converse', rerankerModelArn: RERANKER };
+  it('turns the Rerank step on with its reranker, grants, and composes', () => {
+    const on = { rerankerModelArn: RERANKER };
     const vars = queryLambdaEnv(on);
-    expect(vars).toMatchObject({ GENERATION_PATH: 'converse', RERANKER_MODEL_ARN: RERANKER });
+    expect(vars).toMatchObject({ RERANKER_MODEL_ARN: RERANKER });
     expect(queryPolicyActions(on)).toEqual(expect.arrayContaining(['bedrock:Retrieve', 'bedrock:InvokeModel', 'bedrock:Rerank']));
     expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
   });
@@ -109,13 +108,9 @@ describe('fitness: the generation path switch (D-100)', () => {
   // foundation-model grant would make every Rerank call fail with AccessDenied.
   it('grants bedrock:InvokeModel on the eu-central-1 reranker model', () => {
     const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0';
-    const statements = policyStatements(synthRetrieval({ ...PRODUCTION_CONTEXT, generationPath: 'converse', rerankerModelArn: reranker }))
+    const statements = policyStatements(synthRetrieval({ ...PRODUCTION_CONTEXT, rerankerModelArn: reranker }))
       .filter((s) => [s.Action].flat().includes('bedrock:InvokeModel'));
     expect(statements.some((s) => [s.Resource].flat().some((r) => grantCovers(r, reranker)))).toBe(true);
-  });
-
-  it('refuses an unknown path at synth', () => {
-    expect(() => queryLambdaEnv({ generationPath: 'invoke' })).toThrow(/generationPath/);
   });
 });
 
@@ -152,7 +147,6 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
   it('the synthesised env keys, across the deploy modes, equal the contract keys', () => {
     const everyOptionOn = {
       apiProtection: 'secret-header',
-      generationPath: 'converse',
       rerankerModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker',
       answerabilityModelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.judge',
       answerabilityCheck: 'on',
@@ -174,11 +168,11 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
     });
     createProductionApp(env);
     expect(read.size, 'the proxy saw the reads').toBeGreaterThan(0);
-    expect([...read].filter((name) => name !== 'LAMBDA_TASK_ROOT' && !CONTRACT_KEYS.includes(name))).toEqual([]);
+    expect([...read].filter((name) => !CONTRACT_KEYS.includes(name))).toEqual([]);
   });
 
   it('the construct refuses a variable the contract does not list, and a missing required one', () => {
-    const { LAMBDA_TASK_ROOT: _runtime, ...deployed } = asDeployedEnv(queryLambdaEnv());
+    const deployed = asDeployedEnv(queryLambdaEnv());
     expect(() => queryLambdaEnvironment({ ...deployed, NOT_IN_CONTRACT: 'x' })).toThrow(/NOT_IN_CONTRACT/);
     const { DAILY_CAP: _omit, ...missing } = deployed;
     expect(() => queryLambdaEnvironment(missing)).toThrow(/DAILY_CAP/);

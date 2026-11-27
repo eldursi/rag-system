@@ -70,11 +70,11 @@ Rules: see the root AGENTS.md.
 - A changed construct ID on a stateful resource changes its logical ID; CloudFormation then replaces the resource.
 - KB chunking, index dimension, metric and non-filterable keys are one-way doors (root `AGENTS.md`). So is context
   `embeddingModelArn`: a new embedding model replaces the KB and needs a full re-ingest.
-- The reranker (context `rerankerModelArn`, Converse path only) lives in eu-central-1;
+- The reranker (context `rerankerModelArn`) lives in eu-central-1;
   `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`, and only when
   `rerankerModelArn` is set.
-- Context `generationPath`: unset = `converse`; `retrieve-and-generate` is the rollback. Context `retrievalMode`:
-  unset = `hybrid` on the Converse path; `semantic` = the KB `Retrieve`; `hybrid` with `retrieve-and-generate` fails synth.
+- Context `retrievalMode`: unset = `hybrid`; `semantic` = the KB `Retrieve`. There is 1 answer path, Converse; the
+  removed context `generationPath` is not read (D-203).
 - `scripts/deploy-production.ts` review refuses a production vector index that is not `ENHANCED` (`indexModeVerdict`);
   a first deploy only warns, because a new vector bucket defaults to `ENHANCED`.
 - Context `queryApiMigration=regional-first` is deploy 1 of 2 for a query API that is still `EDGE`: API Gateway
@@ -109,9 +109,8 @@ Rules: see the root AGENTS.md.
   the version description fingerprints both lists.
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
-- The input-output guardrail has no denied topics (D-155). The blocked-input message is read by exact text in
-  `s3-vectors-retrieval.ts` (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`; `converse-generation.ts` uses it as a fallback signal);
-  do not change it without the adapter constant.
+- The input-output guardrail has no denied topics (D-155). `converse-generation.ts` reads the blocked-input message by
+  exact text as a fallback signal (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`); do not change it without the adapter constant.
 - The query API has a CORS preflight route only when context `allowedOrigins` is set; it then allows
   `x-idempotency-key` and `x-rag-session-id`.
 - The stage throttle is 3 requests a second, burst 10 (`STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`), best effort.

@@ -31,7 +31,7 @@ The retrieval core that Bedrock manages. It reads the documents, cuts them into 
 _Avoid_: vector store, index, KB (in prose)
 
 **Answer lane**:
-The one retrieval path that every Query takes. The code names it `answer`, because no answer path runs a multi-step loop (an owner decision on cost and control, AGENTS.md rule 5). By default the Converse path makes a fixed sequence: 1 retrieval (Hybrid search, or the Knowledge Base `Retrieve` with `retrievalMode=semantic`), an optional Rerank, then `Converse`. The rollback, `generationPath=retrieve-and-generate`, makes a single `RetrieveAndGenerate` pass instead. Neither repeats.
+The one retrieval path that every Query takes. The code names it `answer`, because no answer path runs a multi-step loop (an owner decision on cost and control, AGENTS.md rule 5). It makes a fixed sequence: 1 retrieval (Hybrid search, or the Knowledge Base `Retrieve` with `retrievalMode=semantic`), an optional Rerank, then `Converse`. It does not repeat. There is no second answer path ([D-203][d-203]).
 _Avoid_: agentic retrieval, multi-hop search, agent loop
 
 **Hybrid search**:
@@ -90,7 +90,7 @@ An honest reply of the form "I couldn't find a grounded answer in the docs". The
 _Avoid_: fallback, error, no-answer
 
 **Conversation**:
-The questions and answers in one chat thread. On the Converse path (the default) the `ConversationTable` keeps the last 3 turns of a session for 24 hours; a follow-up is rewritten into a standalone question for retrieval. On the rollback path, Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question. In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is the raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
+The questions and answers in one chat thread. The `ConversationTable` keeps the last 3 turns of a session for 24 hours; a follow-up is rewritten into a standalone question for retrieval. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question. In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is the raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
 _Avoid_: chat history, memory, thread store
 
 **Surface**:
@@ -173,5 +173,6 @@ _Avoid_: go-live check, acceptance
 [d-28]: docs/decision-log.md#d-28
 [d-75]: docs/decision-log.md#d-75
 [d-122]: docs/decision-log.md#d-122
+[d-203]: docs/decision-log.md#d-203
 [d-133]: docs/decision-log.md#d-133
 [domain-model]: docs/04_domain_model.md

@@ -8,9 +8,9 @@
 - **No self-managed fallback.** Bedrock Knowledge Bases chunk, embed and index the corpus. We do not build or
   keep a second, self-managed pipeline (chunking, embeddings, vector store) as a contingency. That work is a
   second product.
-- **1 real seam.** `AnswerGenerationPort` (`src/modules/ports/answer-generation-port.ts`) hides the answer
-  backend. It has 2 production adapters: `ConverseGeneration` (the default) and `S3VectorsRetrieval`
-  (`RetrieveAndGenerate`, the rollback). A swap to another managed backend is a new adapter (ADR-0012).
+- **1 answer port.** `AnswerGenerationPort` (`src/modules/ports/answer-generation-port.ts`) hides the answer
+  backend. It has 1 production adapter, `ConverseGeneration`, and a fake. A swap to another managed backend is a
+  new adapter (ADR-0012).
 - **No early eval gate.** The owner chose the engine without a measured comparison (ADR-0017). The eval harness
   in `eval/` is a regression signal, not a release gate (`eval/AGENTS.md`).
 
@@ -27,3 +27,4 @@ deleted, and no measured gate ran before the build.
 - 2026-11-25: the Managed Knowledge Base engine and `BedrockRetrieval` were deleted (D-109, D-127).
 - 2026-11-26: `ConverseGeneration` with hybrid search became the default path ([D-180](../decision-log.md#d-180)).
 - 2026-11-27: the eval general-use gate code was deleted ([D-184](../decision-log.md#d-184)).
+- 2026-11-27: the `RetrieveAndGenerate` rollback adapter `S3VectorsRetrieval` was deleted ([D-203](../decision-log.md#d-203)).

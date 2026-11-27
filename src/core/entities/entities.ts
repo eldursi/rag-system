@@ -46,7 +46,7 @@ export interface Passage {
   // a fact is from. Absent when the source carried no date.
   readonly modifiedAt?: number;
   // The source's S3 object key (the URI itself for a non-S3 source) and the relevance score where
-  // the API returns one: `Retrieve` scores every result; RetrieveAndGenerate's references carry none.
+  // the API returns one (`Retrieve` and the hybrid retriever score every result).
   readonly key?: string;
   readonly score?: number;
 }
@@ -105,10 +105,10 @@ export interface Draft {
   readonly text: string;
   readonly evidence: Evidence;
   readonly retrievalTrace: readonly RetrievalTraceEntry[];
-  // Set by an engine that keeps conversations (Bedrock sessions on RetrieveAndGenerate, the
-  // conversation store on Converse). Absent otherwise: each turn stands alone.
+  // Set when the engine keeps conversations (the conversation store on Converse). Absent
+  // otherwise: each turn stands alone.
   readonly session?: Session;
-  readonly retrieval?: RetrievalInfo; // Converse path only
+  readonly retrieval?: RetrievalInfo; // absent when no retriever ran (the fake)
   // The Converse path answered but could not save the turn. Audit record only, never the response.
   readonly sessionSaveFailed?: true;
 }

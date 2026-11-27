@@ -10,7 +10,6 @@ import { FakeGrounding } from './adapters/fake/fake-grounding.js';
 import { FakeFreshnessGate, type FakeFreshnessState } from './adapters/fake/fake-freshness-gate.js';
 import type { TraceEvent } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
-import { S3VectorsRetrieval, loadBundledGenerationPrompt } from './adapters/bedrock/s3-vectors-retrieval.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
 import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
@@ -135,7 +134,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // GetItem and the freshness BatchGetItem.
   const dynamoReadClient = deadlineAwareClient(makeDynamoReadClient());
   // The grounding guardrail serves only the post-answer GroundingPort (ApplyGuardrail): one
-  // grounding check per answer, in AnswerPolicy. The generation adapters attach only the separate
+  // grounding check per answer, in AnswerPolicy. The generation adapter attaches only the separate
   // input-output guardrail (IO_GUARDRAIL_*) in-call.
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
@@ -150,21 +149,12 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     );
   }
 
-  // GENERATION_PATH: `converse` (the default) = retrieve (hybrid by default), optional Rerank
-  // (RERANKER_MODEL_ARN set), Converse; `retrieve-and-generate` = RetrieveAndGenerate, the rollback.
-  const generationPath = required('GENERATION_PATH');
-  if (generationPath !== 'retrieve-and-generate' && generationPath !== 'converse') {
-    throw new Error(`GENERATION_PATH must be 'retrieve-and-generate' or 'converse' (got ${JSON.stringify(generationPath)})`);
-  }
-  // The retriever on the Converse path: `hybrid` (the default) = S3 Vectors QueryVectors, with the
-  // query embedded by the KB's own model; `semantic` = the KB Retrieve. RetrieveAndGenerate has its
-  // own retrieval, so an explicit hybrid there fails here.
-  const retrievalMode = config.optional('RETRIEVAL_MODE') ?? (generationPath === 'converse' ? 'hybrid' : 'semantic');
+  // The 1 answer path (D-180, D-203): retrieve, optional Rerank (RERANKER_MODEL_ARN set), Converse.
+  // The retriever: `hybrid` (the default) = S3 Vectors QueryVectors, with the query embedded by the
+  // KB's own model; `semantic` = the KB Retrieve.
+  const retrievalMode = config.optional('RETRIEVAL_MODE') ?? 'hybrid';
   if (retrievalMode !== 'semantic' && retrievalMode !== 'hybrid') {
     throw new Error(`RETRIEVAL_MODE must be 'semantic' or 'hybrid' (got ${JSON.stringify(retrievalMode)})`);
-  }
-  if (retrievalMode === 'hybrid' && generationPath !== 'converse') {
-    throw new Error("RETRIEVAL_MODE 'hybrid' needs GENERATION_PATH 'converse'");
   }
   const rerankerModelArn = config.optional('RERANKER_MODEL_ARN');
   const numberOfResults = optionalPositiveInt('NUMBER_OF_RESULTS');
@@ -172,49 +162,34 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // 1 Bedrock runtime client: Converse, the hybrid embedding, grounding and the answerability judge.
   // `deadlineAwareClient` keeps no state (it reads the current request's signal per call), so 1 wrapper serves all.
   const bedrockRuntime = deadlineAwareClient(makeBedrockRuntimeClient());
-  const generation =
-    generationPath === 'converse'
-      ? new ConverseGeneration(
-          agentRuntime,
-          bedrockRuntime,
-          {
-            knowledgeBaseId,
-            modelArn,
-            numberOfResults,
-            suppressDeprecated,
-            generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'),
-            generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
-            ...(retrievalMode === 'hybrid'
-              ? {
-                  retriever: hybridRetriever(bedrockRuntime, deadlineAwareClient(makeS3VectorsClient()), {
-                    indexArn: required('VECTOR_INDEX_ARN'),
-                    embeddingModelArn: required('EMBEDDING_MODEL_ARN'),
-                    numberOfResults,
-                    suppressDeprecated,
-                  }),
-                }
-              : {}),
-            // Follow-up conversations. The standalone-question rewrite runs on the answerability
-            // model when one is set (usually cheaper), else on MODEL_ARN.
-            conversations: new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') }),
-            rewriteModelArn: config.optional('ANSWERABILITY_MODEL_ARN'),
-            inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
-          },
-          rerankerModelArn ? { client: deadlineAwareClient(makeBedrockRerankClient()), modelArn: rerankerModelArn } : undefined,
-        )
-      : new S3VectorsRetrieval(agentRuntime, {
-          knowledgeBaseId,
-          modelArn,
-          numberOfResults,
-          suppressDeprecated,
-          queryDecomposition: config.optional('QUERY_DECOMPOSITION') === 'on',
-          generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'),
-          generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
-          // The bundled infra/prompts/generation-prompt.txt in the Lambda package root. A missing file
-          // or a missing placeholder throws at cold start.
-          generationPromptTemplate: loadBundledGenerationPrompt(env.LAMBDA_TASK_ROOT ?? process.cwd()),
-          inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
-        });
+  const generation = new ConverseGeneration(
+    agentRuntime,
+    bedrockRuntime,
+    {
+      knowledgeBaseId,
+      modelArn,
+      numberOfResults,
+      suppressDeprecated,
+      generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'),
+      generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
+      ...(retrievalMode === 'hybrid'
+        ? {
+            retriever: hybridRetriever(bedrockRuntime, deadlineAwareClient(makeS3VectorsClient()), {
+              indexArn: required('VECTOR_INDEX_ARN'),
+              embeddingModelArn: required('EMBEDDING_MODEL_ARN'),
+              numberOfResults,
+              suppressDeprecated,
+            }),
+          }
+        : {}),
+      // Follow-up conversations. The standalone-question rewrite runs on the answerability
+      // model when one is set (usually cheaper), else on MODEL_ARN.
+      conversations: new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') }),
+      rewriteModelArn: config.optional('ANSWERABILITY_MODEL_ARN'),
+      inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
+    },
+    rerankerModelArn ? { client: deadlineAwareClient(makeBedrockRerankClient()), modelArn: rerankerModelArn } : undefined,
+  );
 
   const router = new Router({
     generation,

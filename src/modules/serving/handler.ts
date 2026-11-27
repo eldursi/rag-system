@@ -40,8 +40,6 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly answer: string;
   readonly citations: Answer['citations'];
   readonly refused: boolean;
-  // Always false. The frontend client still reads it; remove it there first, then here.
-  readonly degraded: boolean;
   // Documents the exact lookup found that the answer does not cite: links, never citations.
   readonly related: readonly RelatedLink[];
   // Share of retrieved passages the answer actually cited, 0–100. 0 on a refusal (nothing cited)
@@ -214,7 +212,6 @@ function toResponse(served: RoutedQuery): QueryResponse {
         answer: answer.text,
         citations: answer.citations,
         refused: answer.refused,
-        degraded: false,
         related: outcome.related ?? [],
         contextUsagePercent: contextUsagePercent(outcome),
         index: outcome.index ?? UNKNOWN_INDEX,

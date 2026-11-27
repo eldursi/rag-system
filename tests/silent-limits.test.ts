@@ -111,26 +111,6 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
   });
 });
 
-// A renamed context read falls back to undefined: the flag stays off, `queryDecomposition=on` is
-// ignored, and the guard that rejects a typo never runs.
-describe('the query-decomposition switch is connected to the thing it switches', () => {
-  const queryFnEnv = (context: Record<string, string>): Record<string, unknown> =>
-    queryLambdaEnv(synthRetrieval({ ...SOURCES, ...context }));
-
-  it('turns the flag on in the deployed Lambda when the context says on', () => {
-    expect(queryFnEnv({ queryDecomposition: 'on' }).QUERY_DECOMPOSITION).toBe('on');
-  });
-
-  it('leaves it unset when nothing asks for it, so the default stays the code default', () => {
-    expect(queryFnEnv({}).QUERY_DECOMPOSITION).toBeUndefined();
-  });
-
-  it('refuses a value that is neither on nor off rather than guessing', () => {
-    // Without the context read this guard never runs, so a typo would deploy silently.
-    expect(() => synthRetrieval({ ...SOURCES, queryDecomposition: 'true' })).toThrow(/queryDecomposition/);
-  });
-});
-
 // D-57: generation settings are CDK context written to the query Lambda; bad values fail at synth.
 describe('generation settings context (D-57)', () => {
   const env = (context: Record<string, string>): Record<string, unknown> =>

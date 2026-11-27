@@ -1,10 +1,11 @@
-// Seam suite for AnswerGenerationPort's production adapters (ADR-0012): ConverseGeneration and
-// S3VectorsRetrieval. Every test drives every adapter through the same situation and asserts the
-// same Draft, so a divergence fails here even when each per-adapter suite still passes. Per-adapter
-// suites test only their own API mapping.
+// Seam suite for AnswerGenerationPort (ADR-0012): the 1 production adapter, ConverseGeneration, and
+// FakeAnswerGeneration, the test double the Router and AnswerPolicy tests run on. Every test drives
+// every implementation through the same situation and asserts the same Draft, so the fake cannot drift
+// from the real Draft shape. The fake returns canned Drafts only, so the error cases run on Converse
+// alone. converse-generation.test.ts tests the API mapping.
 import { describe, it, expect } from 'vitest';
-import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
 import { ConverseGeneration } from './converse-generation.js';
+import { FakeAnswerGeneration } from '../fake/fake-answer-generation.js';
 import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
 import { TEST_MODEL_ARN as MODEL, failingClient } from '../test-support/clients.js';
@@ -15,16 +16,10 @@ const SOURCE = 's3://corpus-bucket/gitlab/policy.md';
 
 const throwing = (name: string) => failingClient(name, `${name} boom`);
 
-// Each entry builds the SAME upstream situation in whichever wire shape that engine speaks.
-// "A malformed response" is not the same BYTES on both sides: for S3 Vectors it is a
-// RetrieveAndGenerate body with no `output`. The suite asserts on the SITUATION, not on a literal
-// payload shape.
-//
 // For Converse the 2 calls are faked by command: `Retrieve` and Converse (Rerank is off
 // here; its own tests are in converse-generation.test.ts). "An answer with zero references" is a
-// Retrieve that finds nothing: the adapter then calls no model. The citation span is the one value
-// that differs per engine: RetrieveAndGenerate reports its own span; Converse spans the answer text
-// before the marker. So each entry states its span; everything else in the Draft is shared.
+// Retrieve that finds nothing: the adapter then calls no model. The citation spans the answer text
+// before the marker.
 function converseFake(retrieved: unknown[], converse: unknown) {
   return {
     async send(command: unknown): Promise<unknown> {
@@ -41,42 +36,11 @@ const ADAPTERS: ReadonlyArray<{
   citedSpan: { startIndex: number; endIndex: number };
   citedAnswer: () => AnswerGenerationPort;
   answerWithoutReferences: () => AnswerGenerationPort;
-  malformedResponse: () => AnswerGenerationPort;
-  failing: (sdkErrorName: string) => AnswerGenerationPort;
+  malformedResponse?: () => AnswerGenerationPort;
+  failing?: (sdkErrorName: string) => AnswerGenerationPort;
 }> = [
   {
-    name: 'S3VectorsRetrieval (RetrieveAndGenerate, the rollback)',
-    citedSpan: { startIndex: 4, endIndex: 16 },
-    citedAnswer: () =>
-      new S3VectorsRetrieval(
-        {
-          async send() {
-            return {
-              sessionId: 's',
-              output: { text: ANSWER },
-              citations: [
-                {
-                  generatedResponsePart: { textResponsePart: { span: { start: 4, end: 16 } } },
-                  retrievedReferences: [
-                    { content: { text: 'Freeze policy text' }, location: { s3Location: { uri: SOURCE } }, metadata: { title: 'Policy' } },
-                  ],
-                },
-              ],
-            };
-          },
-        },
-        { knowledgeBaseId: KB, modelArn: MODEL },
-      ),
-    answerWithoutReferences: () =>
-      new S3VectorsRetrieval(
-        { async send() { return { sessionId: 's', output: { text: 'an unsupported claim' }, citations: [] }; } },
-        { knowledgeBaseId: KB, modelArn: MODEL },
-      ),
-    malformedResponse: () => new S3VectorsRetrieval({ async send() { return { sessionId: 's' }; } }, { knowledgeBaseId: KB, modelArn: MODEL }),
-    failing: (name) => new S3VectorsRetrieval(throwing(name), { knowledgeBaseId: KB, modelArn: MODEL }),
-  },
-  {
-    name: 'ConverseGeneration (Retrieve + Converse, the default)',
+    name: 'ConverseGeneration (Retrieve + Converse)',
     citedSpan: { startIndex: 0, endIndex: ANSWER.length },
     citedAnswer: () =>
       converse(converseFake([FREEZE_RESULT], { output: { message: { role: 'assistant', content: [{ text: `${ANSWER} [1]` }] } } })),
@@ -84,9 +48,24 @@ const ADAPTERS: ReadonlyArray<{
     malformedResponse: () => converse(converseFake([FREEZE_RESULT], {})),
     failing: (name) => converse(throwing(name)),
   },
+  {
+    name: 'FakeAnswerGeneration (the test double)',
+    citedSpan: { startIndex: 0, endIndex: ANSWER.length },
+    citedAnswer: () =>
+      new FakeAnswerGeneration({
+        text: ANSWER,
+        evidence: {
+          passages: [{ text: 'Freeze policy text', sourceUri: SOURCE, key: 'gitlab/policy.md', title: 'Policy' }],
+          citations: [{ startIndex: 0, endIndex: ANSWER.length, passageRef: 0 }],
+        },
+        retrievalTrace: [{ key: 'gitlab/policy.md', cited: true }],
+      }),
+    answerWithoutReferences: () =>
+      new FakeAnswerGeneration({ text: '', evidence: { passages: [], citations: [], trace: [{ step: 0, type: 'no-evidence' }] }, retrievalTrace: [] }),
+  },
 ];
 
-describe('AnswerGenerationPort: every production adapter returns the same Draft', () => {
+describe('AnswerGenerationPort: the adapter and the fake return the same Draft', () => {
   for (const adapter of ADAPTERS) {
     describe(adapter.name, () => {
       it('a cited answer becomes a Draft: text, keyed Evidence and a cited retrieval trace', async () => {
@@ -98,7 +77,7 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
           { text: 'Freeze policy text', sourceUri: SOURCE, key: 'gitlab/policy.md', title: 'Policy' },
         ]);
         expect(res.value.evidence.citations).toEqual([{ ...adapter.citedSpan, passageRef: 0 }]);
-        // Neither path returns a score for a cited reference here; `score` is absent, not 0.
+        // The fixture result has no score, so `score` is absent, not 0.
         expect(res.value.retrievalTrace).toEqual([{ key: 'gitlab/policy.md', cited: true }]);
       });
 
@@ -117,8 +96,10 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
       });
 
       // The other side of the line, so "ok on empty" never swallows a genuinely malformed response.
+      const { malformedResponse, failing } = adapter;
+      if (!malformedResponse || !failing) return;
       it('a response carrying nothing usable is a backend failure', async () => {
-        const res = await adapter.malformedResponse().generate({ text: 'q' });
+        const res = await malformedResponse().generate({ text: 'q' });
         expect(!res.ok && res.error.kind).toBe('retrieval/backend-unavailable');
       });
 
@@ -130,7 +111,7 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
         ['ThrottlingException', 'retrieval/backend-unavailable'],
       ] as const) {
         it(`maps a thrown ${name} to ${kind}`, async () => {
-          const res = await adapter.failing(name).generate({ text: 'q' });
+          const res = await failing(name).generate({ text: 'q' });
           expect(!res.ok && res.error.kind).toBe(kind);
         });
       }

@@ -20,7 +20,6 @@ const valid = {
     groundingThreshold: 0.7,
     numberOfResults: 12,
     suppressDeprecated: true,
-    queryDecomposition: false,
     opsAlertEmail: 'ops@example.test',
   },
 };
@@ -34,7 +33,7 @@ describe('production deployment configuration', () => {
       '--context', 'gitlabProjects=group/approved-repository', '--context', 'gitlabBaseUrl=https://gitlab.example.com',
       '--context', 'confluenceSpaces=ENG', '--context', 'confluenceBaseUrl=https://company.atlassian.net',
       '--context', 'groundingThreshold=0.7', '--context', 'numberOfResults=12',
-      '--context', 'suppressDeprecated=true', '--context', 'queryDecomposition=off',
+      '--context', 'suppressDeprecated=true',
       '--context', 'opsAlertEmail=ops@example.test',
     ]);
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
@@ -92,19 +91,18 @@ describe('production deployment configuration', () => {
   });
 
   // These settings are reviewed production keys (D-104): optional, validated, emitted only when present.
-  it('validates and emits generationPath, rerankerModelArn, guardrailTier and embeddingModelArn (D-104)', () => {
+  it('validates and emits rerankerModelArn, guardrailTier and embeddingModelArn (D-104)', () => {
     const withKeys = (keys: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...keys } });
     const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0';
     const embedding = 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0';
     const args = contextArguments(parseDeploymentConfig(withKeys({
-      generationPath: 'converse', rerankerModelArn: reranker, guardrailTier: 'standard', embeddingModelArn: embedding,
+      rerankerModelArn: reranker, guardrailTier: 'standard', embeddingModelArn: embedding,
     })));
     expect(args).toEqual(expect.arrayContaining([
-      'generationPath=converse', `rerankerModelArn=${reranker}`, 'guardrailTier=standard', `embeddingModelArn=${embedding}`,
+      `rerankerModelArn=${reranker}`, 'guardrailTier=standard', `embeddingModelArn=${embedding}`,
     ]));
     const plain = contextArguments(parseDeploymentConfig(valid)).join(' ');
-    for (const key of ['generationPath', 'rerankerModelArn', 'guardrailTier', 'embeddingModelArn']) expect(plain).not.toContain(key);
-    expect(() => parseDeploymentConfig(withKeys({ generationPath: 'invoke' }))).toThrow(/generationPath/);
+    for (const key of ['rerankerModelArn', 'guardrailTier', 'embeddingModelArn']) expect(plain).not.toContain(key);
     expect(() => parseDeploymentConfig(withKeys({ guardrailTier: 'premium' }))).toThrow(/guardrailTier/);
     expect(() => parseDeploymentConfig(withKeys({ rerankerModelArn: 'arn:aws:bedrock:us-west-2::foundation-model/amazon.rerank-v1:0' }))).toThrow(/rerankerModelArn/);
     // D-111: the only Rerank client calls eu-central-1 (RERANK_REGION), so any other EU region is a
@@ -115,7 +113,7 @@ describe('production deployment configuration', () => {
 
   // D-180: the retriever on the Converse path is a reviewed key, optional, validated, emitted only when present.
   it('validates and emits retrievalMode (D-180)', () => {
-    const withMode = (v: unknown) => ({ ...valid, context: { ...valid.context, generationPath: 'converse', retrievalMode: v } });
+    const withMode = (v: unknown) => ({ ...valid, context: { ...valid.context, retrievalMode: v } });
     expect(contextArguments(parseDeploymentConfig(withMode('hybrid')))).toEqual(expect.arrayContaining(['--context', 'retrievalMode=hybrid']));
     expect(contextArguments(parseDeploymentConfig(withMode('semantic')))).toContain('retrievalMode=semantic');
     expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('retrievalMode');
@@ -125,8 +123,14 @@ describe('production deployment configuration', () => {
 
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
   // not be ignored: a silent ignore would let an operator believe the API is still gated.
-  it('rejects the removed generationPromptTemplate key: the prompt is always the bundled file (D-129)', () => {
+  it('rejects the removed generationPromptTemplate key (D-129)', () => {
     expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, generationPromptTemplate: 'off' } })).toThrow(/generationPromptTemplate/);
+  });
+
+  // D-203: the RetrieveAndGenerate rollback is gone, with its 2 settings. A reviewed file that still
+  // sets one fails review, so nobody believes a rollback exists.
+  it.each([['generationPath', 'retrieve-and-generate'], ['queryDecomposition', false]])('rejects the removed %s key (D-203)', (key, value) => {
+    expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, [key]: value } })).toThrow(new RegExp(`unknown: ${key}`));
   });
 
   describe('the removed IP allowlist key is refused', () => {

@@ -33,6 +33,14 @@ const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegEx
     files: /\.(ts|mjs|js|json|sh|html)$/,
     pattern: /allowedCidrs|ALLOWED_CIDRS|NotIpAddress|aws:SourceIp/,
   },
+  {
+    // The RetrieveAndGenerate rollback answer path, its switch, its prompt file and its query
+    // decomposition (D-203). Converse is the 1 answer path. Tests may name the removed keys to prove them gone.
+    feature: 'RetrieveAndGenerate rollback',
+    roots: ['src', 'infra', 'contracts', 'scripts', 'deployment'],
+    files: /^(?!.*\.test\.ts$).*\.(ts|mjs|js|json|sh|txt)$/,
+    pattern: /RetrieveAndGenerate|S3VectorsRetrieval|s3-vectors-retrieval|GENERATION_PATH|generationPath|GenerationPath|QUERY_DECOMPOSITION|queryDecomposition|generation-prompt/,
+  },
 ];
 
 describe('removed features stay removed', () => {

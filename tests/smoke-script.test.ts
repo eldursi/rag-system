@@ -59,7 +59,7 @@ function runSmoke(baseUrl: string | undefined, extraEnv: Record<string, string> 
 const GROUNDED = {
   status: 200,
   body: { answer: 'The on-call engineer owns it.', citations: [{ snippet: 'x' }], refused: false,
-          degraded: false, contextUsagePercent: 50, lane: 'answer', latencyMs: 120, traceId: 't-1' },
+          contextUsagePercent: 50, lane: 'answer', latencyMs: 120, traceId: 't-1' },
 };
 
 describe('smoke script: it tells you how to run it', () => {

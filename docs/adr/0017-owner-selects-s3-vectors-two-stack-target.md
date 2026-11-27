@@ -9,15 +9,15 @@
 **The engine.** A classic `VECTOR` Bedrock Knowledge Base with `S3_VECTORS` storage and Titan Text Embeddings V2.
 We own the S3 vector bucket and index. It is built in 2 stacks (ADR-0016), declared as native CloudFormation.
 
-**The default answer path: Converse with hybrid search.** The query Lambda calls S3 Vectors `QueryVectors` itself
+**The 1 answer path: Converse with hybrid search.** The query Lambda calls S3 Vectors `QueryVectors` itself
 for hybrid (full-text plus semantic) retrieval, then 1 Bedrock `Converse` call with the input-output guardrail, then
 `AnswerPolicy` (ADR-0008). Follow-up questions keep their context in the `ConversationTable`
 ([D-180](../decision-log.md#d-180)).
 
 - The Knowledge Base APIs (`Retrieve`, `RetrieveAndGenerate`) offer no hybrid search on S3 Vectors. That is why the
-  Lambda calls `QueryVectors` directly.
-- **Rollback:** context `generationPath=retrieve-and-generate` uses 1 `RetrieveAndGenerate` call, with follow-ups
-  through a Bedrock session (D-120).
+  Lambda calls `QueryVectors` directly. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve` instead.
+- **No rollback path.** The `RetrieveAndGenerate` rollback was deleted ([D-203](../decision-log.md#d-203)). To undo
+  a change, deploy an earlier commit.
 - **Rerank:** off by default. The Converse path can call Bedrock Rerank in eu-central-1 when context
   `rerankerModelArn` is set (D-100). No reranker model exists in eu-west-1.
 
@@ -34,7 +34,8 @@ Managed Knowledge Base costs only about 3 to 8 USD a month more. Owning the buck
 1. control: a visible index, hybrid search on our terms and semantic chunking (ADR-0021);
 2. EU certainty: Titan Text Embeddings V2 runs in eu-west-1. No AWS page states where a Managed Knowledge Base's
    embedding model and reranker run `[VERIFY]`;
-3. `RetrieveAndGenerate` with Bedrock sessions as a rollback. It "cannot be used with managed knowledge bases".
+3. our own conversation store and answer prompt: the Converse path calls the models directly, so nothing
+   depends on a Bedrock-managed session.
 
 ## Accepted risks
 
@@ -56,3 +57,4 @@ Managed Knowledge Base costs only about 3 to 8 USD a month more. Owning the buck
 - 2026-11-26: hybrid search on S3 Vectors closed the old risk "semantic-only retrieval"; the Converse path became
   the default (D-180).
 - 2026-11-27: ADR-0015 was archived.
+- 2026-11-27: the `RetrieveAndGenerate` rollback was deleted; Converse is the 1 answer path (D-203).

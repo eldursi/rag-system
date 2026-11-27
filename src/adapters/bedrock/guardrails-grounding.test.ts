@@ -141,7 +141,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
  * The serving handler accepts questions up to 4,000 characters - four times the query maximum -
  * and nothing between there and here shortened them. AWS does NOT document what happens on
  * exceed, and both possibilities are bad: an exception becomes `grounding/backend-unavailable`
- * -> 502 AFTER the caller has already paid for RetrieveAndGenerate; a silent truncation or skip
+ * -> 502 AFTER the caller has already paid for generation; a silent truncation or skip
  * quietly degrades the RELEVANCE score that ADR-0008's refusal gate depends on, invisibly.
  *
  * So the adapter clamps to the documented maxima rather than letting a caller's length choice
