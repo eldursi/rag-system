@@ -189,14 +189,13 @@ Citation resolution, the cost cap, Tombstones and EU residency.
 - Builder prerequisites: dev AWS credentials on the builder machine (tickets 02, 12, 14, 16, 17, 21, 39, 42, 51 need the live dev account) and the owner's golden set (13).
 - The daily question cap is configuration: `dailyCap` in the deploy config, delivered as the `DAILY_CAP` environment variable; change the value and redeploy (no SSM parameter needed).
 - Open owner questions: number of projects, spaces and documents; which Backstage frontend system; governance facts for the data-flow inventory; golden-set case owners and bars.
-- Facts still to confirm at build time: whether a `STRING_LIST` identifier attribute ingests and filters on S3 Vectors (39, D-166); Bedrock RAG evaluation in eu-west-1 (12); that application-inference-profile tags appear on RetrieveAndGenerate spend (02).
+- Facts still to confirm at build time: whether a `STRING_LIST` identifier attribute ingests and filters on S3 Vectors (39, D-166); Bedrock RAG evaluation in eu-west-1 (12); that application-inference-profile tags appear on Converse spend (02).
 
 ### Sources
 
 AWS (Bedrock and Well-Architected):
 - Geographic cross-region inference keeps requests inside the geography: https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html
-- RetrieveAndGenerate `textInferenceConfig` (temperature, topP, maxTokens) and S3 Vectors filter limits (no `startsWith`/`stringContains`): https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html
-- `modelArn` accepts an inference profile: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_KnowledgeBaseRetrieveAndGenerateConfiguration.html
+- S3 Vectors filter limits for the Knowledge Base (no `startsWith`/`stringContains`): https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html
 - Application inference profiles and cost attribution: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles.html , https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-application-inference-profiles.html
 - Knowledge Base metadata cap (1 KB, 35 keys) on S3 Vectors: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-setup.html
 - S3 Vectors metadata filtering (list `$eq` matches any element): https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-metadata-filtering.html
@@ -207,7 +206,7 @@ AWS (Bedrock and Well-Architected):
 - Contextual grounding limits and tiers: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html
 - Lambda execution roles and least privilege (one role per function is our choice): https://docs.aws.amazon.com/lambda/latest/dg/lambda-intro-execution-role.html
 - `ListExecutions` is eventually consistent (why the lease stays): https://docs.aws.amazon.com/step-functions/latest/apireference/API_ListExecutions.html
-- RetrieveAndGenerate generates from Knowledge Base results only: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_RetrieveAndGenerate.html ; an in-call guardrail applies to the input and the generated response: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-retrieve-generate.html
+- A guardrail in the Converse call applies to the input and the generated response: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-use-converse-api.html
 - Private REST APIs through an `execute-api` VPC endpoint (considered, not chosen): https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-apis.html
 - Well-Architected Generative AI Lens (GENSEC01, GENSEC02, GENOPS01–03, GENPERF01, GENCOST03, GENREL01): https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/generative-ai-lens.html
 
