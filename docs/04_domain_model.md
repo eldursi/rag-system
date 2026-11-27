@@ -10,7 +10,7 @@ writes an answer from them, and checks the answer before it returns it.
 
 The system is 2 stacks. A stack is one group of AWS resources that is deployed together (ADR-0016).
 
-- `RagIngestionStack` holds the source copies in S3, the exporters, the 2 sync machines (ExportAll and IngestAll, D-133) and the
+- `RagIngestionStack` holds the source copies in S3, the exporters, the 2 sync machines (ExportAll and IngestAll) and the
   Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks,
   turns them into embeddings and searches them. Its vector store is S3 Vectors (ADR-0017).
 - `RagRetrievalStack` holds the query Lambda, the guardrails, the cost guard and the audit log.
@@ -24,18 +24,20 @@ freshness gate → cost guard → exact lookup → generate (AnswerGenerationPor
 ## The seam: `AnswerGenerationPort`
 
 A port is an interface through which our code calls an outside service. `AnswerGenerationPort`
-(`src/modules/ports/answer-generation-port.ts`) is the one real seam (ADR-0012, D-68). Every
+(`src/modules/ports/answer-generation-port.ts`) is the one real seam (ADR-0012). Every
 answer engine sits behind it and returns the same thing: a **Draft**.
 
 | Adapter | When it runs | What it does |
 |---|---|---|
-| `ConverseGeneration` | Default (`GENERATION_PATH=converse`, D-100, D-180) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStorePort`. |
-| `S3VectorsRetrieval` | Rollback (`GENERATION_PATH=retrieve-and-generate`) | 1 `RetrieveAndGenerate` call on the S3 Vectors Knowledge Base. It also sends the input-output guardrail in the call (D-99). Bedrock keeps its follow-up sessions (D-120). |
+| `ConverseGeneration` | Default (`GENERATION_PATH=converse`) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStorePort`. |
+| `S3VectorsRetrieval` | Rollback (`GENERATION_PATH=retrieve-and-generate`) | 1 `RetrieveAndGenerate` call on the S3 Vectors Knowledge Base. It also sends the input-output guardrail in the call. Bedrock keeps its follow-up sessions. |
 
-`src/compose.ts` picks the adapter. It is the only file that names adapters (AGENTS.md rule 3).
+`src/compose.ts` picks the adapter. It is the composition root of the query Lambda; the only other
+composition root is `src/adapters/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
 `answer-generation-seam.test.ts` checks that every adapter returns the same Draft shape.
 
-Neither adapter repeats a search. So the system has no agentic loop (D-127).
+Neither adapter repeats a search. So the system has no agentic loop: an owner decision on cost and
+control (AGENTS.md rule 5).
 
 ## The chain from question to answer
 
@@ -53,19 +55,19 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
 | Concept | Definition | Owner |
 |---|---|---|
 | **Query** | The raw request: question text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
-| **QueryClassification** | The Tier plus the Identifiers found in the question. Every question takes the one answer lane (D-53). | ours (classifier) |
+| **QueryClassification** | The Tier plus the Identifiers found in the question. Every question takes the one answer lane. | ours (classifier) |
 | **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | Knowledge Base result, wrapped by us |
-| **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text (D-68). | Knowledge Base result, wrapped by us |
+| **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | Knowledge Base result, wrapped by us |
 | **Draft** | What an adapter hands the Answer policy: the generated text, its Evidence and the retrieval trace. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each adapter) |
-| **TraceEvent** | 1 diagnostic step in a Draft or Answer, for example `guardrail-intervened/input` or `no-evidence` (D-108). It goes to the audit log, never to the caller (D-36). | ours |
+| **TraceEvent** | 1 diagnostic step in a Draft or Answer, for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never to the caller. | ours |
 | **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it now: an answer with no cited passage is refused, and the answerability judge checks the rest (ADR-0008 amendment). | ours (Answer policy) |
-| **ExactMatch** | A fixed link from an Identifier to a document, found in the exact index. It is returned as a `related` link, never as the answer (D-53). | ours (DynamoDB) |
+| **ExactMatch** | A fixed link from an Identifier to a document, found in the exact index. It is returned as a `related` link, never as the answer. | ours (DynamoDB) |
 | **Answer** | The response the Answer policy releases: text, ResponseCitations, and a `refused` flag. | ours (Answer policy) |
 | **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | Knowledge Base shape, surfaced by us |
-| **ResponseCitation** | The citation the caller sees: a snippet, a title, a URL and a date. The caller can check C1 with it. | ours (Answer policy) |
+| **ResponseCitation** | The citation the caller sees: a title and a URL (the wire also carries a snippet and a date; the chat shows only the link). The caller can check C1 with it. | ours (Answer policy) |
 | **Reservation** | 1 unit of the org-wide daily query budget. Each guarded generation attempt takes 1 unit, retries included (ADR-0005/0007). | ours (cost guard) |
 | **Tombstone** | A marker for a document the source no longer lists. It keeps the document out of the index. | ours (ingestion engine) |
-| **Source Watermark** | The record that 1 source was captured and indexed fully. Every answer reports the oldest one as `index.updatedAt` (D-75). | ours (ingestion engine) |
+| **Source Watermark** | The record that 1 source was captured and indexed fully. Every answer reports the oldest one as `index.updatedAt`. | ours (ingestion engine) |
 
 ## Invariants (the rules tests check)
 
@@ -74,18 +76,18 @@ The definitions are short here. `CONTEXT.md` holds the full ones and the words t
 - **G1 - Grounding:** an Answer passes the guardrail contextual-grounding check or is refused.
   The check only blocks; it never edits the Answer. It runs once, after generation, in
   `AnswerPolicy.finalise` through `ApplyGuardrail`, with all 3 inputs: source, query and answer
-  (AGENTS.md rule 5, D-49). The in-call guardrail on `S3VectorsRetrieval` checks input and PII
-  only; it is not a grounding check (D-99). The threshold is provisional (ADR-0008).
+  (AGENTS.md rule 5). The in-call guardrail on `ConverseGeneration` and `S3VectorsRetrieval` checks
+  input and PII only; it is not a grounding check. The threshold is provisional (ADR-0008).
 - **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find a grounded
   answer in the docs" instead of guessing. It writes the reason to the audit log as a TraceEvent.
 - **F1 - Freshness:** the system never cites a tombstoned document. A stale index still answers,
-  but the answer says `stale` or `partial` (D-75). Only the operator pause stops answering.
+  but the answer says `stale` or `partial`. Only the operator pause stops answering.
 - **I1 - Incremental ingestion:** the exporters write an S3 object only when its content really
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
   (NFR-FRESH-07).
 - **B1 - Budget:** the org-wide daily query cap (default 40 per UTC day, `DEFAULT_DAILY_CAP` in
-  `infra/config.ts`, D-177; production sets 125) cannot be exceeded. It is an atomic counter, not a cost estimate per call
+  `infra/config.ts`; production sets 125) cannot be exceeded. It is an atomic counter, not a cost estimate per call
   (ADR-0005/0007).
 
 ## What stays ours, and why

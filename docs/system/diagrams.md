@@ -1,43 +1,156 @@
-# System Diagrams
+# System diagrams
 
-6 views of the same system, each drawn from the code cited in [`architecture.md`](architecture.md). They show
-the ADR-0017 target engine: `RagIngestionStack` plus `RagRetrievalStack`.
+All diagrams of the system, drawn from the code. [architecture.md](architecture.md) cites the code by
+file and symbol. The diagrams show the 2 stacks `RagIngestionStack` and `RagRetrievalStack`. What runs in
+the dev account now is on the [system map](system-map.md#where-it-runs).
 
 **Read the diagrams in this order** (new to the system?):
 
 1. [User journeys](journeys.md), the overview.
-2. [The system on AWS, 1 picture](../aws-architecture.html).
+2. [The system on AWS](#the-system-on-aws), on this page.
 3. [System map](system-map.md), the flow.
 4. [Journey 1](journey-employee.md) and [Journey 2](journey-content-owner.md).
 5. This page, section 5, then section 4.
-6. The builder views: sections 1, 2, 3 and 6 of this page, then
-   [Diagrams of sync, cost and deploy](../02_architecture_diagrams.md).
+6. The builder views: sections 1, 2, 3 and 6 to 10 of this page.
 
 **Which view answers which question:**
 
 | Section | The question it answers |
 |---|---|
+| [The system on AWS](#the-system-on-aws) | Which AWS services run, and what calls what? |
 | [1. Context](#1-context) | Who and what does the system talk to? |
 | [2. Components and dependency edges](#2-components-and-dependency-edges) | Which code depends on which, and where does AWS code live? |
-| [3. Deployment](#3-deployment) | Which AWS resources are in which stack, and what calls what? |
+| [3. Deployment](#3-deployment) | Which AWS resources are in which stack, with their limits and alarms? |
 | [4. Sequence: document ingestion](#4-sequence-document-ingestion) | What happens, step by step, in 1 scheduled sync? |
 | [5. Sequence: query to answer](#5-sequence-query-to-answer) | What happens, step by step, to 1 question? |
 | [6. Data flow: a document becomes a retrievable chunk](#6-data-flow-a-document-becomes-a-retrievable-chunk) | How does 1 GitLab file become a passage that an answer can cite? |
+| [7. Sync machines, state by state](#7-sync-machines-state-by-state) | Which Step Functions states does 1 source pass through? |
+| [8. Answer generation seam](#8-answer-generation-seam) | What does each adapter behind `AnswerGenerationPort` do? |
+| [9. Cost control](#9-cost-control) | How do the daily cap, the monthly budget and the kill switch work? |
+| [10. Deploy-time checks](#10-deploy-time-checks) | What do `cdk synth` and the deploy tools check? |
 
-> **Status boundary:** these are the current CDK and runtime design, not proof of deployed resources. What runs
-> in the dev account now is in 1 place: [Where it runs](system-map.md#where-it-runs) on the system map. The first dated live
-> proof is [live proof 2026-11-18](../live-proof-2026-11-18.md). The sources are GitLab Markdown and
-> Confluence pages as rendered HTML (D-126).
+These diagrams are the current CDK and runtime design, not proof of deployed resources.
+
+---
+
+## The system on AWS
+
+1 picture in 3 parts, drawn from `infra/app.ts`, `infra/ingestion-stack.ts` and `infra/retrieval-stack.ts`.
+All resources are in eu-west-1, except the optional Rerank call in eu-central-1. Sections 1 to 3 below
+show the same resources in more detail.
+
+**Part 1 of 3 - a question (`RagRetrievalStack`).** The default answer path is Converse with hybrid
+search. Context `generationPath=retrieve-and-generate` is the rollback: 1 `RetrieveAndGenerate` call on
+the Knowledge Base.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    BS["Backstage - frontend plugin and backend plugin<br/>outside AWS"]
+    subgraph ret["RagRetrievalStack"]
+        APIGW["API Gateway REST, REGIONAL<br/>POST /query, POST /feedback<br/>no authorizer, apiProtection none by default"]
+        QFN["Lambda QueryFn<br/>Node 24, 25 s, reserved concurrency 20"]
+        BR["Bedrock - Converse with the tagged eu. model profile,<br/>input-output guardrail in the call,<br/>grounding guardrail ApplyGuardrail, answerability judge"]
+        CONV[("DynamoDB ConversationTable<br/>last 3 turns, TTL 24 h")]
+        COST[("DynamoDB CostTable<br/>day counter, kill switch")]
+        FB[("DynamoDB FeedbackTable")]
+        AUD["CloudWatch Logs<br/>/rag/audit-retrieval, 1 month"]
+    end
+    subgraph ing["RagIngestionStack"]
+        VI["S3 Vectors index<br/>vector plus full-text search"]
+        EXT[("DynamoDB ExactIndexTable")]
+        FRESH[("DynamoDB FreshnessTable<br/>watermarks, pause")]
+        KB["Bedrock Knowledge Base<br/>rollback path only"]
+    end
+    RRK["Bedrock Rerank, eu-central-1<br/>optional, rerankerModelArn"]
+
+    BS -->|"POST /query"| APIGW --> QFN
+    QFN -->|"QueryVectors, hybrid"| VI
+    QFN -->|"embed, Converse,<br/>ApplyGuardrail"| BR
+    QFN -.->|"optional"| RRK
+    QFN -->|"GetItem, PutItem"| CONV
+    QFN -->|"cap check"| COST
+    QFN -->|"exact lookup"| EXT
+    QFN -->|"read"| FRESH
+    QFN -->|"verdicts"| FB
+    QFN -->|"1 audit record"| AUD
+    QFN -.->|"rollback:<br/>RetrieveAndGenerate"| KB
+```
+
+**Part 2 of 3 - the sync (`RagIngestionStack`).** The 2 sync machines exist only when at least 1 source
+is configured (context `gitlabProjects` or `confluenceSpaces`). Each exporter is 1 `SourceExportConstruct`
+(`infra/constructs/source-export-construct.ts`).
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    GL["GitLab Markdown<br/>outside AWS"]
+    CF["Confluence Cloud pages<br/>outside AWS"]
+    subgraph ing["RagIngestionStack"]
+        SCH["EventBridge Scheduler<br/>03:00 and 12:00 UTC"]
+        EA["Step Functions ExportAll<br/>1 parallel branch per source"]
+        EX["2 exporter Lambdas, Python<br/>SourceExportConstruct gitlab and confluence"]
+        SEC["Secrets Manager<br/>GitlabToken, ConfluenceToken"]
+        S3["S3 corpus bucket<br/>gitlab/, confluence/, ingestion-state/"]
+        EXT[("DynamoDB ExactIndexTable")]
+        FRESH[("DynamoDB FreshnessTable<br/>source lock, watermark")]
+        IA["Step Functions IngestAll<br/>1 ingestion job at a time"]
+        KB["Bedrock Knowledge Base<br/>SEMANTIC chunking, embedding model<br/>from context, default Titan V2"]
+        VI["S3 Vectors index"]
+    end
+
+    SCH --> EA --> EX
+    GL --> EX
+    CF --> EX
+    EX -.->|"read token"| SEC
+    EX -->|"changed documents<br/>and metadata files"| S3
+    EX -->|"identifier rows"| EXT
+    EX -->|"lock, watermark"| FRESH
+    EA -->|"start"| IA
+    IA -->|"acquire, commit, release"| EX
+    IA -->|"StartIngestionJob"| KB
+    KB -->|"reads"| S3
+    KB -->|"writes vectors"| VI
+```
+
+**Part 3 of 3 - alarms, money and the feedback email.** Both stacks publish to 1 SNS topic, `OpsAlerts`,
+created in `RagIngestionStack`.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    subgraph ret["RagRetrievalStack"]
+        FB[("DynamoDB FeedbackTable<br/>stream")]
+        FN["Lambda FeedbackNotifyFn<br/>thumbs-down only, at most 25 a day"]
+        BUD["AWS Budgets<br/>monthly trips, daily alerts"]
+        BT["SNS BudgetAlarmTopic"]
+        CB["Lambda circuit breaker"]
+        COST[("DynamoDB CostTable<br/>kill-switch item")]
+        AN["Cost Anomaly Detection"]
+        CWA["CloudWatch alarms<br/>and 1 dashboard"]
+    end
+    subgraph ing["RagIngestionStack"]
+        OPS["SNS OpsAlerts<br/>email from context opsAlertEmail"]
+    end
+    ONCALL["Operator email"]
+
+    FB --> FN --> OPS
+    BUD -->|"100 percent of the<br/>monthly budget"| BT --> CB --> COST
+    BUD -.->|"other notices"| OPS
+    AN -.-> OPS
+    CWA --> OPS
+    OPS --> ONCALL
+```
 
 ---
 
 ## 1. Context
 
 Who and what the system talks to. The only inbound path is the public `/query` and `/feedback` API. It has
-no IP allowlist, no resource policy and no authentication (ADR-0019, `apiProtection` mode `none`, the
-default, D-63). The optional mode `secret-header` (ADR-0020, D-95) admits only callers that send the
-`x-rag-proxy-secret` header. In practice that is the Backstage backend plugin. Backstage is the intended
-route. Only mode `secret-header` enforces it.
+no IP allowlist, no resource policy and no authentication: `apiProtection` mode `none` is the
+owner-accepted default (ADR-0019). The optional mode `secret-header` (ADR-0020) admits only callers that
+send the `x-rag-proxy-secret` header. In practice that is the Backstage backend plugin. Backstage is the
+intended route. Only mode `secret-header` enforces it.
 
 [![Animation of the architecture diagram from the talk: the question path 1 to 7, then the sync path A to F added](../assets/animations/architecture-full.gif)](../assets/animations/architecture-full.gif)
 
@@ -49,11 +162,11 @@ route. Only mode `secret-header` enforces it.
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
     subgraph people["People"]
-        EMP["Employee - Backstage, or chat SPA and console in dev only"]
+        EMP["Employee - Backstage, or the local standalone app in dev"]
     end
 
     subgraph bs["Backstage host"]
-        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret, forwards x-rag-session-id. Limits: 1 in flight per user, 10 per minute with burst 5, 18 in flight in total, 1 retry of a gateway 500 - D-139, D-141"]
+        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret, forwards x-rag-session-id. Limits: 1 in flight per user, 10 per minute with burst 5, 18 in flight in total, 1 retry of a gateway 500"]
     end
 
     subgraph rag["RAG System - this repository"]
@@ -63,7 +176,7 @@ graph TD
     EMP -->|"question, gets a cited<br/>answer or a Refusal,<br/>plus index age"| BSB
     EMP -->|"up or down verdict"| BSB
     BSB -->|"POST /query and /feedback"| API
-    EMP -.->|"dev only - SPA and<br/>console, mode none"| API
+    EMP -.->|"dev only - local<br/>standalone app, mode none"| API
 ```
 
 **Part 2 of 4 - the API calls the managed AWS services.**
@@ -82,7 +195,7 @@ graph TD
         CW["CloudWatch - audit log, metrics, dashboard, alarms"]
     end
 
-    API -->|"embed the question, Converse<br/>with the guardrail, then<br/>ApplyGuardrail - D-180"| BR
+    API -->|"embed the question, Converse<br/>with the guardrail, then<br/>ApplyGuardrail"| BR
     API -->|"QueryVectors - vector<br/>plus keyword, hybrid"| S3V
     API -.->|"optional Rerank -<br/>rerankerModelArn"| RRK
     BR -.->|"rollback only -<br/>RetrieveAndGenerate<br/>vector search"| S3V
@@ -141,14 +254,14 @@ graph TD
 
 The hexagonal shape of `src/`. Read the arrows as "depends on".
 **`modules/` points only at `ports/`, and only `adapters/` touch AWS**. 2 composition roots name
-adapters (AGENTS.md rule 3, D-173): `compose.ts` for the query Lambda (parts 1 to 4) and
-`notify/feedback-notify-entry.ts` for the feedback email Lambda `FeedbackNotifyFn` (parts 5 and 6, D-167).
-`src/modules/ports/` holds 10 port files: 9 for the query Lambda and 1 with the 2 ports of the feedback email. `AnswerGenerationPort` is the one real seam (D-68). A seam is the
-one place where you can swap one implementation for another. Each adapter behind it returns a
-Draft: the answer text, its Evidence and a retrieval trace. There are 2 adapters. Context
-`generationPath` picks between them: Converse with hybrid retrieval (the default, D-180) or
-RetrieveAndGenerate (the rollback, D-100). `compose.ts` reads its settings only through `readConfig`, which is built
-from `contracts/query-lambda-env.contract.json` (D-104).
+adapters (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4) and
+`notify/feedback-notify-entry.ts` for the feedback email Lambda `FeedbackNotifyFn` (parts 5 and 6).
+`src/modules/ports/` holds 10 port files: 9 for the query Lambda and 1 with the 2 ports of the feedback
+email. `AnswerGenerationPort` is the one real seam. A seam is the one place where you can swap one
+implementation for another. Each adapter behind it returns a Draft: the answer text, its Evidence and a
+retrieval trace. There are 2 adapters. Context `generationPath` picks between them: Converse with hybrid
+retrieval (the default) or RetrieveAndGenerate (the rollback). `compose.ts` reads its settings only
+through `readConfig`, which is built from `contracts/query-lambda-env.contract.json`.
 
 **Part 1 of 6 - who depends on whom: the edge, the composition root and the application.**
 
@@ -162,13 +275,13 @@ graph TD
 
     subgraph compose["Composition root"]
         CMP["compose.ts - createProductionApp, readConfig"]
-        ENVC["contracts/query-lambda-env.contract.json - every env var, D-104"]
+        ENVC["contracts/query-lambda-env.contract.json - every env var"]
     end
 
     subgraph modules["Application - src/modules, no AWS"]
         SRV["serving/handler.ts - toResponse, toAuditRecord"]
         FBH["serving/feedback-handler.ts - /feedback"]
-        SB["serving/session-binding.ts - binds a session to x-rag-user, D-122"]
+        SB["serving/session-binding.ts - binds a session to x-rag-user"]
         RTR["router/router.ts - Query pipeline, QueryOutcome"]
         CLS["router/classifier.ts - identifiers"]
         POL["answering/answer-policy.ts - finalise"]
@@ -188,7 +301,7 @@ graph TD
 ```
 
 **Part 2 of 6 - the application calls 8 of the query Lambda's 9 ports, and everything points at `core/`.**
-The 9th, `ConversationStorePort` (D-180), is called only inside `ConverseGeneration` (part 3).
+The 9th, `ConversationStorePort`, is called only inside `ConverseGeneration` (part 3).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -245,13 +358,14 @@ graph LR
         PA["AnswerabilityPort"]
         PAU["AuditLogPort"]
         PF["FeedbackPort"]
-        PCS["ConversationStorePort - D-180"]
+        PCS["ConversationStorePort"]
     end
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
         A1["bedrock/s3-vectors-retrieval.ts - rollback - RetrieveAndGenerate, input-output guardrail in-call"]
-        A0["bedrock/converse-generation.ts - default - retriever, optional Rerank, Converse with the guardrail, D-180"]
+        A0["bedrock/converse-generation.ts - default - retriever, optional Rerank, Converse with the guardrail"]
         AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors"]
+        AK["bedrock/knowledge-base-retrieval.ts - semanticRetriever, KB Retrieve"]
         ACS["dynamo/dynamo-conversation-store.ts - GetItem and PutItem"]
         AFG["dynamo/dynamo-freshness-gate.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
@@ -267,7 +381,8 @@ graph LR
 
     A1 -.implements.-> PR
     A0 -.implements.-> PR
-    A0 -->|"retriever"| AH
+    A0 -->|"retriever, hybrid"| AH
+    A0 -->|"retriever, semantic"| AK
     A0 -->|"uses"| PCS
     ACS -.implements.-> PCS
     AFG -.implements.-> PFG
@@ -291,7 +406,7 @@ graph LR
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
         A1["bedrock/s3-vectors-retrieval.ts - rollback - RetrieveAndGenerate, input-output guardrail in-call"]
-        A0["bedrock/converse-generation.ts - default - retriever, optional Rerank, Converse with the guardrail, D-180"]
+        A0["bedrock/converse-generation.ts - default - retriever, optional Rerank, Converse with the guardrail"]
         AFG["dynamo/dynamo-freshness-gate.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
         A3["dynamo/dynamo-exact-lookup.ts"]
@@ -319,7 +434,7 @@ graph LR
 ```
 
 
-**Part 5 of 6 - the second composition root names its adapters (the feedback email, D-167).**
+**Part 5 of 6 - the second composition root names its adapters (the feedback email).**
 `FeedbackNotifyFn` runs on the `FeedbackTable` stream. Its entry does not import `compose.ts` and does not
 read the query Lambda env contract.
 
@@ -380,18 +495,16 @@ graph TD
 AWS resources and the one-way stack dependency. `RagRetrievalStack`
 imports 7 values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
 (freshness, pause, lock), the configured source list, the shared OpsAlerts topic, and for hybrid
-search the vector index ARN and the KB's embedding model ARN (D-180).
+search the vector index ARN and the KB's embedding model ARN.
 
-A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack` (D-51).
-
-There is no chat-app stack. `UiFn` (the `GET /` console) exists only in dev. Every
-compute unit is Lambda or Step Functions.
+A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack`.
+There is no chat-app stack and no console. Every compute unit is Lambda or Step Functions.
 
 The query Lambda's environment variables come from 1 file,
-`contracts/query-lambda-env.contract.json` (D-104). `queryLambdaEnvironment` writes them from that
+`contracts/query-lambda-env.contract.json`. `queryLambdaEnvironment` writes them from that
 list, and synth fails on a variable the list does not name. The embedding model (the model that
 turns text into vectors for search) is context `embeddingModelArn`, default Titan Text Embeddings
-V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22, D-104).
+V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22).
 
 **Part 1 of 11 - the sync machines and the exporters.**
 
@@ -405,7 +518,7 @@ graph TD
         SCH["EventBridge Scheduler - 03:00 and 12:00 UTC"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
-        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
+        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
     end
 
     SCH -->|"start"| SFN
@@ -424,12 +537,12 @@ graph TD
 graph LR
     subgraph ing["RagIngestionStack - owns the evidence"]
         direction LR
-        BUCK["S3 corpus bucket - gitlab/, confluence/, ingestion-state/ - versioned, old versions expire after 30 days, D-105"]
+        BUCK["S3 corpus bucket - gitlab/, confluence/, ingestion-state/ - versioned, old versions expire after 30 days"]
         EXT["DynamoDB ExactIndexTable"]
         FRESH["DynamoDB control table - lock and source items, pause"]
-        VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT, D-180"]
-        TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration, D-180"]
-        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
+        VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT"]
+        TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration"]
+        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
         LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
         LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
         GLT["Secrets Manager GitlabToken - read_api token, filled by hand"]
@@ -461,7 +574,7 @@ graph LR
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
         DLQ["1 SQS dead letter queue - the schedule"]
-        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
+        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
         OPS["SNS OpsAlerts"]
     end
 
@@ -481,7 +594,7 @@ graph LR
     subgraph ret["RagRetrievalStack - owns the judgment"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
         GR["Bedrock grounding Guardrail - contextual grounding only, used by ApplyGuardrail"]
-        GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer - 6 types, not names, emails, phones or usernames, D-99, D-118 and D-125"]
+        GRIO["Bedrock InputOutputGuardrail - prompt attack and content filters on the question, PII mask on the answer - 6 types, not names, emails, phones or usernames"]
         MOD["application inference profile (CDK copy of modelArn), tagged project"]
     end
 
@@ -490,20 +603,18 @@ graph LR
     QFN -->|"ApplyGuardrail"| GR
 ```
 
-**Part 5 of 11 - the API, the console and the environment contract.**
+**Part 5 of 11 - the API and the environment contract.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
-        ENVC["contracts/query-lambda-env.contract.json - the only source of QueryFn env vars, D-104"]
+        APIGW["API Gateway REST, REGIONAL - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
+        ENVC["contracts/query-lambda-env.contract.json - the only source of QueryFn env vars"]
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
-        UIFN["Lambda UiFn - query console on GET /, dev only"]
     end
 
     APIGW --> QFN
-    APIGW --> UIFN
     ENVC -->|"queryLambdaEnvironment<br/>writes env at synth"| QFN
 ```
 
@@ -513,8 +624,8 @@ graph TD
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     subgraph ing["RagIngestionStack - owns the evidence"]
-        VB["S3 vector index - hybrid search, D-180"]
-        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn, D-104"]
+        VB["S3 vector index - hybrid search"]
+        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
         EMB["Bedrock embedding model - the KB's own, EMBEDDING_MODEL_ARN"]
     end
 
@@ -524,7 +635,7 @@ graph LR
     end
 
     subgraph central["eu-central-1"]
-        RRK["Bedrock Rerank - rerankerModelArn, converse path only, D-100"]
+        RRK["Bedrock Rerank - rerankerModelArn, converse path only"]
     end
 
     QFN -->|"embed the<br/>question"| EMB
@@ -548,7 +659,7 @@ graph LR
         QFN["Lambda QueryFn - Query pipeline, Node 24, reserved concurrency 20"]
         COST["DynamoDB CostTable - daily counter, kill switch"]
         FB["DynamoDB FeedbackTable"]
-        CONV["DynamoDB ConversationTable - last 3 turns per session, TTL 24 h, D-180"]
+        CONV["DynamoDB ConversationTable - last 3 turns per session, TTL 24 h"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
     end
 
@@ -582,7 +693,7 @@ graph TD
     QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
 
-**Part 9 of 11 - the feedback email (D-167).** A new thumbs-down becomes at most 1
+**Part 9 of 11 - the feedback email.** A new thumbs-down becomes at most 1
 email per batch to `OpsAlerts`, at most 25 a UTC day. The query Lambda and `/feedback` do not change.
 
 ```mermaid
@@ -635,16 +746,16 @@ graph TD
 ```
 
 **Part 11 of 11 - the opt-in parts and the docs stack.** AgentCore Evaluations deploys nothing: a laptop runs it
-offline, opt-in, on the eval runner's output (D-154, D-155).
+offline, opt-in, on the eval runner's output.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        APIGW["API Gateway REST - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
+        APIGW["API Gateway REST, REGIONAL - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
         MOD["application inference profile (CDK copy of modelArn), tagged project"]
-        ILC["InvocationLoggingConstruct - opt-in, context invocationLogging=on, D-153 - KMS key, log group /rag/bedrock-invocations, 1 AwsCustomResource"]
-        EVS["EvaluationScheduleConstruct - opt-in, context evalSchedule, D-83 - scheduled run through /query"]
+        ILC["InvocationLoggingConstruct - opt-in, context invocationLogging=on - KMS key, log group /rag/bedrock-invocations, 1 AwsCustomResource"]
+        EVS["EvaluationScheduleConstruct - opt-in, context evalSchedule - scheduled run through /query"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
     end
 
@@ -653,7 +764,7 @@ graph TD
     end
 
     subgraph laptop["Laptop - offline, deploys nothing"]
-        AGC["eval/score.py --judge agentcore - AgentCore Evaluations built-in judges, opt-in, D-154, D-155"]
+        AGC["eval/score.py --judge agentcore - AgentCore Evaluations built-in judges, opt-in"]
     end
 
     ILC -.->|"logs Bedrock<br/>model calls in<br/>the account and<br/>Region"| MOD
@@ -666,18 +777,18 @@ graph TD
 
 ## 4. Sequence: document ingestion
 
-The sync machines follow design 69 v5.3 ([D-133](../decision-log.md#d-133)). One scheduled run for one
+The sync machines follow design 69 Shape C ([D-133](../decision-log.md#d-133): no time budget). One scheduled run for one
 source `n` (`gitlab` or `confluence`). ExportAll runs the sources at the same time (1 Parallel
 branch each); IngestAll runs them 1 after the other. Every exporter call runs the one engine
 (`ingestion/common/engine.py`) through 1 protocol action (`ingestion/common/protocol.py`). The
-engine is the only writer of the source record (D-70); the machines write no DynamoDB item. Each
+engine is the only writer of the source record; the machines write no DynamoDB item. Each
 machine adds its own hold on `lock#n` and removes it again. A run that finds the lock held skips the source
 and sends no email (design 69 D17, D27). No clock decides anything (design 69 D5).
 
-The sources are independent (D-98). A failed source ends its own failure path and the other source
+The sources are independent. A failed source ends its own failure path and the other source
 carries on; the machine ends failed after all sources ran.
 
-Withdrawn content stops being cited (D-101). The Confluence adapter also lists the pages that
+Withdrawn content stops being cited. The Confluence adapter also lists the pages that
 carry the `deprecated` label in each space. When a stored document's newer version is quarantined,
 the engine sets `deprecated: true` in its stored metadata file. A metadata file is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
@@ -730,13 +841,13 @@ sequenceDiagram
         EA->>EX: ExportBatch-n - exportBatch
         EX->>DDB: re-read lock#n - LockLost if another owner
         EX->>SRC: list_changes for the batch's scopes only
-        opt Confluence - D-101
+        opt Confluence -
             EX->>SRC: list the space's content labels, then the pages labelled deprecated
         end
         Note over EX,S3: each changed document is handled as shown in part 3
         EX->>S3: Tombstone removed documents, save sync state
         EX-->>EA: batch result - complete, quarantined, stale
-        Note over EA,EX: a batch timeout is caught - complete false, later batches run, D-136
+        Note over EA,EX: a batch timeout is caught - complete false, later batches run
     end
 ```
 
@@ -754,7 +865,7 @@ sequenceDiagram
         EX->>SRC: fetch
         alt not UTF-8, over 1 MiB, or metadata file over the KB metadata cap
             EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
-            opt an older version is stored - D-101
+            opt an older version is stored -
                 EX->>S3: set deprecated true in its stored metadata file
                 EX->>DDB: delete its exact rows (GitLab only)
             end
@@ -807,7 +918,7 @@ sequenceDiagram
         IA->>KB: StartIngestionJob - ClientToken SHA-256 of owner and source
         loop until terminal - no poll limit
             IA->>IA: wait 60 seconds
-            IA->>KB: GetIngestionJob - 30 s timeout, 4 retries on a timeout or a transient error, D-136
+            IA->>KB: GetIngestionJob - 30 s timeout, 4 retries on a timeout or a transient error
         end
         Note over IA,KB: the job ended - the outcome follows in part 6
     end
@@ -835,7 +946,7 @@ sequenceDiagram
         IA->>EX: ReleaseLockOnFailure-n - release
     else GetIngestionJob timeout, or an unknown error from GetIngestionJob or StartIngestionJob
         IA->>SNS: NotifyHold-n
-        Note over IA,EX: no release - the lock stays until it expires (D-134)
+        Note over IA,EX: no release - the lock stays until it expires
     end
     IA->>IA: next source, then AnyFailed - IngestAllFailed if any source failed
 ```
@@ -844,27 +955,27 @@ sequenceDiagram
 
 ## 5. Sequence: query to answer
 
-The Query pipeline (D-69): one lane for every question (D-53),
+The Query pipeline: one lane for every question,
 freshness gate, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
 serving module projects that outcome twice: the audit record first (fail closed), then the
-response. A stale index answers and says so in `index` (D-75); only the operator pause blocks.
+response. A stale index answers and says so in `index`; only the operator pause blocks.
 
 Key behaviours:
 
-- **Two guardrails, one grounding check (D-99, D-180).** A guardrail is a Bedrock filter that checks text.
+- **Two guardrails, one grounding check.** A guardrail is a Bedrock filter that checks text.
   The input-output guardrail runs inside the generation call: `Converse` on the default path (the question
   only is guard content), `RetrieveAndGenerate` on the rollback.
   It blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer. Names
-  are not masked (D-118). Emails, phones and usernames are not masked (D-125, deployed to dev 2026-11-25).
+  are not masked. Emails, phones and usernames are not masked either (an owner choice: fewer false masks).
   It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
-  `AnswerPolicy` (D-49).
-- **Converse path with hybrid search, the default (D-100, D-180).** The adapter embeds the question
+  `AnswerPolicy`, so every answer path passes the same gate.
+- **Converse path with hybrid search, the default.** The adapter embeds the question
   and calls S3 Vectors `QueryVectors` with a vector and a keyword part. Then it runs an optional Rerank
   in eu-central-1, then Converse. Context `retrievalMode=semantic` uses the KB `Retrieve` instead.
   Context `generationPath=retrieve-and-generate` is the rollback to 1 `RetrieveAndGenerate` call.
 - **Exact lookup fails soft (D-98).** A lookup fault does not stop the question. The answer
   ships without `related` links, and the audit record keeps the fault in `lookupFault`.
-- **Follow-up questions (D-120, D-122, D-180).** A follow-up sends the last answer's `sessionId` in the
+- **Follow-up questions.** A follow-up sends the last answer's `sessionId` in the
   header `x-rag-session-id`. On the default path, `ConverseGeneration` reads the last 3 turns from
   `ConversationTable` and rewrites the question for retrieval. On the rollback, RetrieveAndGenerate
   continues the Bedrock session. In mode
@@ -884,7 +995,7 @@ Key behaviours:
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant U as Browser - Backstage, SPA or console
+    participant U as Browser - Backstage or the local standalone app
     participant GW as API Gateway REST - public
     participant L as QueryFn - lambda-handler and handleQuery
     participant A as CloudWatch audit log
@@ -920,7 +1031,7 @@ sequenceDiagram
     participant DF as DynamoDB control table
     participant DC as DynamoDB cost table
 
-    opt secret-header mode and a session token sent - D-122
+    opt secret-header mode and a session token sent -
         L->>L: openSession - a token sealed for another user starts a new session
     end
     L->>R: run with the request deadline
@@ -941,7 +1052,7 @@ sequenceDiagram
     end
 ```
 
-**Part 3 of 5 - the exact lookup and the default generation: Converse with hybrid search (D-180).**
+**Part 3 of 5 - the exact lookup and the default generation: Converse with hybrid search.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
@@ -955,7 +1066,7 @@ sequenceDiagram
 
     opt question has identifiers
         R->>DX: exact lookup
-        DX-->>R: matches, or a fault - kept as lookupFault, no related links - D-98
+        DX-->>R: matches, or a fault - kept as lookupFault, no related links -
     end
     opt a sessionId was sent
         R->>CT: GetItem - the last 3 turns, a fault starts a new session
@@ -980,11 +1091,11 @@ sequenceDiagram
     participant R as Router.run
     participant B as Bedrock eu-west-1 - KB and model
 
-    R->>B: RetrieveAndGenerate - top k 12, deprecated filtered, input-output guardrail in-call - D-99, sessionId when continuable - D-120
-    opt Bedrock refuses the session id and its error names the session - D-122
+    R->>B: RetrieveAndGenerate - top k 12, deprecated filtered, input-output guardrail in-call, sessionId when continuable -
+    opt Bedrock refuses the session id and its error names the session -
         R->>B: RetrieveAndGenerate again without the session id - a new session
     end
-    B-->>R: Draft - an input block or no references is an empty Draft, trace guardrail-intervened/input or no-evidence - D-108
+    B-->>R: Draft - an input block or no references is an empty Draft, trace guardrail-intervened/input or no-evidence -
 ```
 
 **Part 5 of 5 - the Answer policy, the audit record and the response.**
@@ -992,7 +1103,7 @@ sequenceDiagram
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 112, "actorMargin": 14, "messageMargin": 25}}}%%
 sequenceDiagram
-    participant U as Browser - Backstage, SPA or console
+    participant U as Browser - Backstage or the local standalone app
     participant L as QueryFn - lambda-handler and handleQuery
     participant R as Router.run
     participant G as Bedrock grounding Guardrail
@@ -1000,15 +1111,15 @@ sequenceDiagram
     participant A as CloudWatch audit log
 
     R->>G: Answer policy - the single grounding check, ApplyGuardrail with source, query and answer
-    G-->>R: grounded or intervened - an answer clamped at 5000 characters counts as not grounded - D-105
+    G-->>R: grounded or intervened - an answer clamped at 5000 characters counts as not grounded -
     opt answerability judge wired
-        R->>B: does the answer answer the question - fails open with a trace event - D-105
+        R->>B: does the answer answer the question - fails open with a trace event -
     end
     R->>R: uncited exact hits become related links
     R-->>L: one QueryOutcome - tier, result, index, related, retrievalTrace, lookupFault
     L->>A: toAuditRecord - outcome, status, citedUris, retrievalTrace, trace, lookupFault, latencyMs, sessionHash, retrievalMode, hybridFallback, sessionSaveFailed
     alt audit write fails
-        L->>L: log audit-delivery-failed - AuditDeliveryFailedAlarm - D-105
+        L->>L: log audit-delivery-failed - AuditDeliveryFailedAlarm -
         L-->>U: 502 - the routed path fails closed
     else audit written
         L-->>U: toResponse - answer or Refusal, citations, related, index, lane, traceId, sessionId
@@ -1032,7 +1143,7 @@ flowchart TD
     CMPR["GitLab compare - changed paths only"]
     SRC["Changed file - repo/docs/guide.md"]
     READ["fetch - UTF-8 and at most 1 MiB"]
-    QUAR["Quarantine - kept, alarm, not fetched until its blob changes - a stored older version is marked deprecated, D-101"]
+    QUAR["Quarantine - kept, alarm, not fetched until its blob changes - a stored older version is marked deprecated"]
     NORM["normalize text, parse front matter"]
     SHA["body SHA and metadata SHA"]
     GATE{"SHA differs from the sync state"}
@@ -1074,9 +1185,9 @@ flowchart TD
     JOB["StartIngestionJob on the prefix data source"]
     IDX["DynamoDB exact rows - one owner per identifier"]
     CHUNK["Bedrock chunking - SEMANTIC, 512 tokens, buffer 1, breakpoint 95, ADR-0021"]
-    EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions, D-104"]
+    EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions"]
     VEC["S3 Vectors record - embedding plus metadata"]
-    QRY["QueryVectors - hybrid, the default, D-180 - or Retrieve or RetrieveAndGenerate - top k 12, deprecated filtered"]
+    QRY["QueryVectors - hybrid, the default - or Retrieve or RetrieveAndGenerate - top k 12, deprecated filtered"]
     CITE["Citation - title, sourceUri, modifiedAt"]
     REL["related link - title and url, not a citation"]
 
@@ -1092,11 +1203,343 @@ when the index is created. A change replaces the index. Both are replacements, n
 
 ---
 
+## 7. Sync machines, state by state
+
+These are the Step Functions states for 1 source `n` in the 2 sync machines
+([D-133](../decision-log.md#d-133) explains why they have no time budget):
+
+- ExportAll: `infra/constructs/export-all-construct.ts`, with the states built by `exportBranch` in
+  `infra/constructs/sync-steps.ts`. It runs the sources in parallel.
+- IngestAll: `infra/constructs/ingest-all-construct.ts`. It runs the sources 1 after the other.
+
+Every Lambda state calls the same exporter Lambda. Only the engine writes the source record.
+
+ExportAll, with the states of 1 source `n` and the abort and not-started paths:
+
+**Part 1 of 3 - the hold on the source lock.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    ADD[AddLock-n<br/>acquire export hold, batch plan]
+    ACQ{Acquired?-n}
+    SKIP1[Skipped-n - no email]
+    MAP[ExportBatches-n<br/>inline Map, 1 batch at a time]
+    RLF1[ReleaseLockOnFailure-n]
+    NF1[NotifyFailure-n]
+    FAIL1[Failed-n]
+
+    ADD --> ACQ
+    ADD -.refused call,<br/>TooManyRequests.-> SKIP1
+    ADD -.other error.-> RLF1
+    ACQ -->|held| SKIP1
+    ACQ -->|mine| MAP
+    ACQ -->|otherwise| RLF1
+    RLF1 --> NF1 --> FAIL1
+```
+
+**Part 2 of 3 - the batches of 1 source `n`.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    MAP[ExportBatches-n<br/>inline Map, 1 batch at a time]
+    BTO[BatchTimedOut-n<br/>batch result complete false]
+    SUM[Summarise-n]
+    OUT{SourceOutcome?-n}
+    RM[RemoveLock-n - release]
+    DONE1[Done-n - ok or incomplete]
+    RLF1[ReleaseLockOnFailure-n]
+    NF1[NotifyFailure-n]
+    FAIL1[Failed-n]
+
+    MAP --> SUM --> OUT
+    OUT -->|ok or incomplete| RM --> DONE1
+    OUT -->|failed or otherwise| RLF1
+    MAP -.batch timeout.-> BTO -.next batch runs.-> MAP
+    MAP -.other batch error.-> RLF1
+    SUM -.error.-> RLF1
+    RLF1 --> NF1 --> FAIL1
+```
+
+**Part 3 of 3 - the abort path and what happens after the branches.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    DONE1[Done-n - ok or incomplete]
+    SKIP1[Skipped-n - no email]
+    FAIL1[Failed-n]
+    ROA[ReleaseOnAbort-n<br/>1 per source, in turn]
+    NEA[NotifyExportsAborted]
+    EAFAIL[ExportAllFailed]
+    USABLE{AnyExportUsable?<br/>any source ok<br/>or incomplete}
+    START([StartIngestAll<br/>same execution name])
+    NNS[NotifyIngestNotStarted]
+    INS[IngestAllNotStarted]
+    EAF{AnyExportFailed?<br/>ExportAll fails<br/>or succeeds}
+
+    DONE1 --> USABLE
+    SKIP1 --> USABLE
+    FAIL1 --> USABLE
+    EA["Exports - 1 Parallel branch per source<br/>(Parts 1 and 2)"] -.error no branch<br/>catch can take.-> ROA --> NEA --> EAFAIL
+    USABLE -->|yes| START
+    USABLE -->|no| EAF
+    START --> EAF
+    START -.ExecutionAlreadyExists.-> EAF
+    START -.other error<br/>after retries.-> NNS --> INS
+```
+
+IngestAll, with the states of 1 source `n`, run 1 source after the other:
+
+**Part 1 of 4 - input check, lock and start.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    VALID{InputValid?<br/>version 2, 1 entry<br/>per source}
+    NIR[NotifyInputRejected]
+    IREJ[InputRejected]
+    USE{Usable?-n}
+    NOTING[NotIngested-n<br/>otherwise: failed<br/>or skipped export]
+    ADD2[AddLock-n<br/>acquire ingest hold]
+    ACQ2{Acquired?-n}
+    SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
+    UNEXP[UnexpectedResult-n]
+    NF2[NotifyFailure-n]
+    SKIP2[Skipped-n - no email]
+
+    VALID -->|no| NIR --> IREJ
+    VALID -->|yes| USE
+    USE -->|ok or incomplete| ADD2
+    USE -->|otherwise| NOTING
+    ADD2 --> ACQ2
+    ADD2 -.refused call.-> SKIP2
+    ADD2 -.other error.-> NF2
+    ACQ2 -->|held| SKIP2
+    ACQ2 -->|mine| SJ
+    ACQ2 -->|default| UNEXP
+    UNEXP --> NF2
+```
+
+**Part 2 of 4 - the ingestion job and its polling.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
+    JS{JobStarted?-n<br/>JobId present}
+    WAIT[WaitIngestion-n - 60 s]
+    GET[GetIngestionJob-n]
+    DONE{IngestionDone?-n}
+    UNEXP[UnexpectedResult-n]
+
+    SJ --> JS
+    JS -->|yes| WAIT --> GET --> DONE
+    JS -->|no| UNEXP
+    DONE -->|in progress| WAIT
+```
+
+**Part 3 of 4 - faults while the job starts or runs.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
+    GET[GetIngestionJob-n]
+    RLKB[ReleaseLockKbBusy-n]
+    SKIP2[Skipped-n - no email]
+    HOLD[NotifyHold-n - 1 email,<br/>lock held until it expires]
+
+    SJ -.KB busy.-> RLKB --> SKIP2
+    SJ -.timeout or server error.-> HOLD
+    GET -.timeout or server error<br/>after 4 retries.-> HOLD
+```
+
+**Part 4 of 4 - the outcome of the job and the end of the run.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    DONE{IngestionDone?-n}
+    EC{ExportWasComplete?-n}
+    COMMIT[CommitSource-n<br/>watermark + lock delete]
+    PUB[PublishWatermark-n - heartbeat]
+    REL[ReleaseLock-n]
+    JF[JobFailed-n]
+    NF2[NotifyFailure-n]
+    RLF2[ReleaseLockOnFailure-n]
+    ANYF{AnyFailed?<br/>after the last source}
+
+    DONE -->|COMPLETE,<br/>zero failed documents| EC
+    DONE -->|FAILED, STOPPED, failed<br/>documents or no status| JF --> NF2 --> RLF2
+    EC -->|yes| COMMIT --> PUB
+    EC -->|no| REL
+    PUB --> ANYF
+    REL --> ANYF
+    ANYF -->|a source failed| IFAIL[IngestAllFailed]
+    ANYF -->|none| ISUCC[IngestAllSucceeded]
+```
+
+**Justification.**
+
+- The watermark heartbeat feeds `SourceFreshnessAlarm-n`, which fires when the heartbeat stops. That 1 alarm
+  covers a failed, timed-out, aborted, incomplete or often skipped run, and a schedule that never fired.
+- Separate alarms watch each machine's failed, timed-out and aborted executions, and the schedule DLQ.
+- A failed source never stops the other one.
+- StartIngestAll runs only when at least 1 export is usable. A held lock or a busy Knowledge Base is a skip,
+  not a failure. ExportAll does not wait for IngestAll.
+- A timeout or a server error on StartIngestionJob or GetIngestionJob does not prove that the job stopped. So
+  IngestAll sends 1 email and keeps the lock until it expires ([D-134](../decision-log.md#d-134)). GetIngestionJob has a 30 s timeout and
+  retries 4 times first.
+- A batch that times out goes to `BatchTimedOut-n`. The later batches run, and the source ends incomplete,
+  with no watermark.
+- In ExportAll, an error that no branch catch can take goes to `ReleaseOnAbort-n`, then
+  `NotifyExportsAborted`, then `ExportAllFailed`.
+- A failed start of IngestAll sends `NotifyIngestNotStarted` and ends in `IngestAllNotStarted`. An
+  `ExecutionAlreadyExists` error on that start goes straight to `AnyExportFailed?`.
+- In IngestAll, `InputValid?` rejects a bad input with `NotifyInputRejected` and `InputRejected`.
+
+---
+
+## 8. Answer generation seam
+
+What each adapter behind `AnswerGenerationPort` does. Each adapter returns the same Draft. So the Router
+and the Answer policy do not change when the adapter changes.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TB
+    Q[Query]
+    subgraph Now["ConverseGeneration - default"]
+        HYB[hybrid: embed the question,<br/>QueryVectors vector + keyword<br/>hybrid-retrieval.ts - default]
+        SEM[semantic: Retrieve via<br/>knowledge-base-retrieval.ts<br/>retrievalMode semantic]
+        RR[optional Rerank eu-central-1<br/>only with rerankerModelArn]
+        CNV[Converse<br/>citation markers 1 to k<br/>input-output guardrail in-call]
+        HYB --> RR
+        SEM --> RR
+        RR --> CNV
+    end
+    subgraph Back["S3VectorsRetrieval - rollback"]
+        RAG[RetrieveAndGenerate<br/>top k 12 · deprecated filtered<br/>temperature + max tokens from context<br/>input-output guardrail in-call]
+    end
+    D[Draft<br/>text · Evidence · retrieval trace]
+    POL[Answer policy]
+
+    Q -->|default| HYB
+    Q -.->|semantic| SEM
+    Q -.->|generationPath<br/>retrieve-and-generate| RAG --> D
+    CNV --> D
+    D --> POL
+```
+
+**Justification.** Converse with hybrid retrieval is the default (ADR-0017 amendment). Bedrock Knowledge Bases have no hybrid search on S3 Vectors, so the Lambda calls the index
+itself. While the full-text field builds, the query runs vector-only and the audit record says
+`hybridFallback`. RetrieveAndGenerate is the rollback. It returns cited references only, without scores. The Converse path
+traces every retrieved result with its score and a `cited` flag. Its prompt numbers the
+passages, and the answer cites them as markers. An unknown marker, or no marker, gives an empty Draft. Then
+the Answer policy refuses. Rerank runs in eu-central-1, the only EU Region that has it. Grounding is checked
+once, in the Answer policy, never in-call. The in-call guardrail on both paths does no grounding.
+
+---
+
+## 9. Cost control
+
+Every question that passes the freshness gate takes one unit of the
+org-wide daily cap. There is no cheap lane. The cap is context `dailyCap`: default 40
+(`DEFAULT_DAILY_CAP`, `infra/config.ts`), production 125 (`deployment/production.json`).
+
+**Part 1 of 2 - the daily cap.**
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TB
+    Q[Question] --> GATE[Cost guard: strong read of the kill switch<br/>then 1 conditional counter update]
+    KS[(Kill-switch item: engaged)] -.strongly consistent GetItem.-> GATE
+    GATE -->|over cap or kill switch| BLOCK[429 - no lookup, no model call]
+    GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
+    BLOCK -.CapReached alarm<br/>when over cap.-> OPS[OpsAlerts]
+```
+
+**Part 2 of 2 - the monthly budget and the kill switch.** The resources are in
+[section 3, part 10](#3-deployment).
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TB
+    KS[(Kill-switch item: engaged)]
+    PROF[application inference profile<br/>CDK copy of modelArn,<br/>tagged project=rag-system] -.model spend.-> BUD
+    BUD[Budgets monthly - user:project rag-system filter<br/>100 percent trips the breaker] --> SNS[SNS] --> CB[Circuit-breaker Lambda]
+    CB -.sets engaged=true.-> KS
+```
+
+**Justification.**
+
+- **Org-wide cap only, no per-team breakdown (ADR-0005).**
+- The kill switch is a DynamoDB item. The cost guard reads it with a strongly consistent `GetItem` before the
+  conditional counter update, with no transaction. The cap stays exact. The gap between the read and the
+  update is 1 round trip ([D-138](../decision-log.md#d-138)).
+- Model spend reaches the tag-scoped budget, because each model is called through an application inference
+  profile. CDK creates that profile with the tag `project=rag-system` (ADR-0018).
+- The monthly budget trips the kill switch. The daily budget and the anomaly monitor only alert.
+- `CapReachedAlarm` pages on the first over-cap question. `BreakerUnrecognisedAlarm` pages when the
+  breaker gets a message it cannot read. `CircuitBreakerErrorsAlarm` pages when the breaker Lambda
+  itself fails.
+- The monthly budget also notifies OpsAlerts at 50 % and 80 % of actual spend, and at 100 % of forecast spend
+  (`infra/constructs/cost-control-construct.ts`). Only the 100 % actual notice trips the kill switch.
+
+---
+
+## 10. Deploy-time checks
+
+What CDK builds natively, and where the EU residency rule is checked (AGENTS.md rules 1 and 2). The KB and
+the other resources are native. There are 2 exceptions:
+
+- `TextSearchConfig`, always on, is 1 `AwsCustomResource` that turns on full-text search on the vector
+  index (`UpdateMetadataConfiguration`). The native CloudFormation property fails in eu-west-1 with a 403
+  (`infra/constructs/s3-vectors-kb-construct.ts`).
+- Context `invocationLogging=on` adds 1 `AwsCustomResource` that sets Bedrock model invocation logging.
+  CloudFormation has no resource type for it (`infra/constructs/invocation-logging-construct.ts`).
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours, generationPath,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
+    ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var] --> SYN
+    SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
+    SYN -->|unknown apiProtection,<br/>generationPath, retrievalMode<br/>or guardrailTier, hybrid without<br/>converse, env var not in the contract| STOP[synth fails]
+    STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
+    PRE[deploy-dev.sh --preflight /<br/>pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
+    RES -->|all in<br/>ALLOWED_MODEL_REGIONS| DEP[deploy]
+    RES -->|any other Region| REF[refuse]
+    REV[pnpm run deploy:review -<br/>production] --> IDXM{indexModeVerdict<br/>vector index mode}
+    IDXM -->|ENHANCED, or no<br/>index yet - warn| DEP
+    IDXM -->|any other mode| REF
+```
+
+**Justification.**
+
+- CloudFormation now supports a Managed Knowledge Base natively (`Type: MANAGED`, ADR-0011 amendment). New
+  managed-KB work uses the native type, not a new custom resource.
+- An application inference profile has a random ID, so the `eu.` prefix rule cannot see where it routes. The
+  deploy tools resolve the profile and refuse a destination outside the EU set.
+- The query Lambda's environment comes only from the env contract file. Synth fails on a variable that the
+  file does not list. The Lambda fails at cold start when a required variable is missing.
+- The embedding model is context `embeddingModelArn` (default Titan Text Embeddings V2). A change replaces the
+  Knowledge Base and needs a full re-ingest (D-22).
+- Hybrid search runs only on an `ENHANCED` vector index. `pnpm run deploy:review` reads the index mode with
+  the S3 Vectors SDK and refuses any other mode. On a first deploy there is no index yet, so it only warns
+  (`indexModeVerdict`, `scripts/deploy-production.ts`).
+- The dev preflight (`scripts/deploy-dev.sh`, check 4d) reads the live query API. It fails on an `EDGE` API
+  without `--context queryApiMigration=regional-first`, because that API needs 2 deploys ([D-169](../decision-log.md#d-169)).
+
+---
+
 ## Notes for builders
 
-> **Generation model.** The model is configuration, not code (D-45). `modelArn` and the optional
+> **Generation model.** The model is configuration, not code (AGENTS.md rule 2). `modelArn` and the optional
 > `answerabilityModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each into an
-> application inference profile tagged `project=rag-system` (D-107). `assertEuModelArn` refuses a non-`eu.`
+> application inference profile tagged `project=rag-system`, so the budget sees model spend. `assertEuModelArn` refuses a non-`eu.`
 > profile at synth. The deploy tools resolve every profile and refuse a destination Region outside
 > `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). No diagram names a model ID.
 
