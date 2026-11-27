@@ -80,7 +80,7 @@ class FakeGitLab:
         return blobs
 
     def in_scope(self, path: str) -> bool:
-        return in_scope(path, ())
+        return in_scope(path)
 
     def head(self, project: str) -> ProjectHead:
         return ProjectHead("main", content_sha(repr(sorted(self._blobs(project).items()))))
@@ -119,9 +119,8 @@ class FakeGitLabProject:
     walks the tree). ``push`` moves HEAD. ``calls`` records "head", "tree", ("compare", from, to)
     and ("read", path)."""
 
-    def __init__(self, files, prefixes=()):
+    def __init__(self, files):
         self.projects = (PROJECT,)
-        self.prefixes = prefixes
         self.branch, self.sha = "main", "s1"
         self.files = dict(files)
         self.diffs = None
@@ -132,7 +131,7 @@ class FakeGitLabProject:
         self.sha, self.diffs, self.files = sha, diffs, dict(files)
 
     def in_scope(self, path):
-        return in_scope(path, self.prefixes)
+        return in_scope(path)
 
     def head(self, project):
         self.calls.append("head")
@@ -247,8 +246,8 @@ class GitLabApi:
         ]
 
 
-def gitlab_http_source(api: GitLabApi, prefixes=(), retry=None) -> GitLabHttpSource:
-    return GitLabHttpSource("https://gitlab.example.com", "tok", tuple(api.projects), prefixes,
+def gitlab_http_source(api: GitLabApi, retry=None) -> GitLabHttpSource:
+    return GitLabHttpSource("https://gitlab.example.com", "tok", tuple(api.projects),
                             retry=retry or no_wait_retry())
 
 

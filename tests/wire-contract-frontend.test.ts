@@ -1,25 +1,10 @@
-// The browser client parses the /query body by STRING KEY, across a workspace boundary.
-//
-// `rag-chat-core` is a separate TypeScript project: it reads `body.refused`, `body.citations` and
-// the rest as untyped keys off `unknown`. Nothing type-checks those names against the server that
-// produces them, so renaming a field in `handler.ts` compiles, passes the backend suite, and passes
-// the frontend suite (which builds its own fixtures) - while the client silently falls back to its
-// defaults for the field that vanished.
-//
-// `refused` is why this is worth a test rather than a comment. `toRagAnswer` defaults it to FALSE
-// when absent, which is the unsafe direction for a system whose whole claim is that it refuses
-// rather than guesses: a refusal would render as an ordinary answer. The default is defensible
-// (the server's type requires the field) - but only while the two names agree, and that agreement
-// is what nothing was checking.
-//
-// Derived from both sources, so it keeps working as fields are added. Subset, not equality: the
-// server may ship a field this client does not read yet, but every field the client reads must
-// exist on the server.
+// Every `body.<field>` the browser client (rag-chat-core) reads must exist on a /query response
+// interface in handler.ts. The two workspaces share no types, so this reads both sources as text:
+// there is no runtime seam. A missing field falls back silently, and `refused` falls back to false.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoPath } from './support/live-docs.js';
-
+import { repoPath } from './support/repo.js';
 
 /** Field names declared by the /query response interfaces in the serving module. */
 function serverResponseFields(): Set<string> {

@@ -1,26 +1,6 @@
-// No document may hand a reader a command that is harmful to run.
-//
-// Every check here started as a real defect found in this repository, each one a case where the
-// prose was right and the command beside it was wrong:
-//
-//   - docs/RUNBOOK.md deployed with `--require-approval never`, applying IAM and security-group
-//     changes without showing them, on the page people follow under incident pressure;
-//   - six places across four files passed a live token as `--secret-string '{"token":"..."}'`,
-//     which writes it to shell history permanently and exposes it in `ps`;
-//   - deployment/README.md showed `GITLAB_CI=true pnpm run deploy:production`, defeating the only
-//     approval gate, three paragraphs above its own sentence saying deploy is blocked outside CI;
-//   - the Backstage README told a host to install `"@internal/plugin-rag": "^0.1.0"` from a
-//     registry the package is not published to, which gives a registry E404.
-//
-// These are pattern checks, not constant checks, and that is why they are no longer in
-// `doc-drift.test.ts` — that file reads live values out of the source and asserts documents match
-// them, which is a different job with a different failure mode.
-//
-// Each one is deliberately narrow, and writing them is what found the boundaries: `never` is
-// correct in CI and for static-site stacks, prose that QUOTES a dangerous pattern in order to warn
-// about it is not an instruction, and a version range becomes legitimate the day the plugin is
-// published. Those exemptions are not leniency; they are the check being about the hazard rather
-// than the substring.
+// No live document hands a reader a harmful command: an approval skip, an inline secret, a forged
+// GITLAB_CI prefix, a registry install of an unpublished package, a destroy. Each check targets the
+// hazard, not the substring: prose that quotes a pattern to warn about it is exempt.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -31,19 +11,8 @@ import { LIVE_DOCS, readDoc } from './support/live-docs.js';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
-  // `--require-approval never` applies IAM and security-group changes without showing them or
-  // asking. docs/RUNBOOK.md had drifted to it for the two target stacks, in the one document people
-  // follow under incident pressure - where a silent security change is worst - while the deploy guide,
-  // scripts/deploy-dev.sh and package.json's `deploy` all use `any-change` (docs/12 did too; archived, D-110).
-  //
-  // The subject here is narrow on purpose, because `never` is CORRECT in two other places and
-  // writing this guard is what surfaced them:
-  //   - the static-site stack (RagDocsStack) has no IAM surface;
-  //   - a CI job has no TTY to answer a prompt at all. scripts/deploy-production.ts passes `never`
-  //     deliberately, because GitLab's protected manual job and the reviewed diff artifact ARE the
-  //     approval gate. A CI example that used `any-change` would simply hang.
-  //
-  // So this catches one thing: a person at a terminal, told by a document to skip the prompt.
+  // `never` applies IAM changes unseen. It is correct only for the static-site stack (no IAM) and in
+  // a CI job, where the protected manual job and the reviewed diff are the approval.
   it('pairs --require-approval never only with a static site or a CI job', () => {
     const offenders: string[] = [];
     for (const doc of LIVE_DOCS) {
@@ -64,15 +33,8 @@ describe('no document tells a HUMAN to skip the deploy approval prompt', () => {
 });
 
 describe('no document hands a live secret to the command line', () => {
-  // `--secret-string '{"token":"glpat-..."}'` writes the token into shell history permanently and
-  // exposes it in `ps` to every other user on the box while the call runs. docs/17 showed exactly
-  // that, on the line AFTER telling the reader never to echo a token - and while
-  // manual-cdk-deployment.md:53 states the rule it broke: never put a token in shell history.
-  //
-  // Narrow on purpose. It checks the flag's ARGUMENT, not the presence of a token-shaped string:
-  // the same page documents `{"token":"glpat-xxxx"}` in a table describing the JSON SHAPE, which
-  // is correct and must not trip this. Only `--secret-string` followed by something other than
-  // `file://` is a person being told to type a secret.
+  // An inline value lands in shell history and `ps`. Only the flag's argument is checked, so a table
+  // that shows the JSON shape is fine.
   it('passes --secret-string a file:// reference, never an inline value', () => {
     const offenders: string[] = [];
     for (const doc of LIVE_DOCS) {
@@ -95,18 +57,8 @@ describe('no document hands a live secret to the command line', () => {
 });
 
 describe('no document shows the production gate being defeated', () => {
-  // `scripts/deploy-production.ts` refuses to run unless process.env.GITLAB_CI === 'true'. That
-  // gate is what makes the rest of the path safe: the deploy runs `cdk deploy --require-approval
-  // never` *because* GitLab's protected manual job is the approval gate. Prefix the command with
-  // GITLAB_CI=true on a laptop and you get a production deploy with approval prompts disabled and
-  // nothing approving it.
-  //
-  // deployment/README.md - the production contract itself - showed exactly that as a copy-pasteable
-  // line, three paragraphs above its own sentence saying `deploy` is blocked outside GitLab CI.
-  //
-  // Prose ABOUT the variable is fine and deliberate: docs/deploy-dev-from-a-laptop.md explains
-  // that the gate is a guard against accident rather than a lock, which readers need to know. Only
-  // an assignment used as a command prefix is the problem.
+  // The production script runs only in CI (GITLAB_CI); a laptop prefix gives a production deploy
+  // with no approval. Prose about the variable is fine; only a command prefix fails.
   it('never prefixes a deploy command with GITLAB_CI=true', () => {
     const offenders: string[] = [];
     for (const doc of LIVE_DOCS) {
@@ -126,19 +78,8 @@ describe('no document shows the production gate being defeated', () => {
 });
 
 describe('no document tells a host to install the plugin from a registry', () => {
-  // @internal/plugin-rag is `"private": true` and published nowhere. Writing a version RANGE into
-  // packages/app/package.json and installing it gives, verbatim (npm, the package manager of the day):
-  //   npm error 404  The requested resource '@internal/plugin-rag@^0.1.0' could not be found
-  // The install path is the packed tarball, and installing the tarball writes the dependency itself as
-  // "file:internal-plugin-rag-0.1.0.tgz" — confirmed by running both, not by reading the docs.
-  //
-  // D-30's write-up records these instructions being corrected once already, because they
-  // "advertised a registry version that does not exist". The PROSE was corrected; the jsonc block
-  // showing `"^0.1.0"` was not, so the same defect survived inside the same file.
-  //
-  // A range becomes correct the day the package is published to an internal registry — so this
-  // reads `private` from package.json rather than banning the string outright, and goes quiet on
-  // its own when that day comes.
+  // @internal/plugin-rag is private and published nowhere, so a version range gives a registry 404;
+  // the install path is the packed tarball. The check reads `private`, so it stops once the package is published.
   it('shows a version range only if the package is publishable', () => {
     const pkg = JSON.parse(
       readFileSync(new URL('../frontend/packages/backstage-plugin-rag/package.json', import.meta.url), 'utf8'),
@@ -162,18 +103,8 @@ describe('no document tells a host to install the plugin from a registry', () =>
   });
 });
 
-// The same hazard, one file over: `package.json` is a document people read with `pnpm run`.
-//
-// It shipped `"destroy": "cdk destroy"` — no stack names — while every document that tells anyone
-// to tear down writes `pnpm exec cdk destroy RagIngestionStack RagRetrievalStack --context env=dev`.
-// A bare `cdk destroy` considers every stack the app synthesises. At the time that was five,
-// including the legacy `RagStack` (deleted since, D-109) and the production pair. `pnpm run destroy` is also the
-// shortest and most guessable spelling in the repo, which is precisely the wrong property for the
-// one irreversible command. `"bootstrap": "cdk bootstrap"` had the same shape: every document pins
-// `aws://<ACCOUNT_ID>/eu-west-1`, while the alias acts on whatever credentials happen to be active.
-//
-// Both were referenced by no document, no CI job and no other script, so removing them costs a
-// reader nothing and sends them to the documented form.
+// package.json is read too: a bare destroy or bootstrap acts on every stack or on whatever
+// credentials are active, so a script must name what it acts on.
 describe('no package script offers a destructive CDK command without an explicit target', () => {
   it('never runs cdk destroy or bootstrap without naming what it acts on', () => {
     const scripts: Record<string, string> = JSON.parse(readFileSync('package.json', 'utf8')).scripts;
@@ -193,22 +124,14 @@ describe('no package script offers a destructive CDK command without an explicit
   });
 });
 
-// A procedure that writes a live token to disk must not be able to leave it stageable.
-// `13_connecting_data_sources.md` is careful - umask 077, hidden input, `unset TOKEN`, and `rm -P`
-// afterwards - but the `rm` only runs if the `put-secret-value` above it succeeded. An expired SSO
-// session stops the shell with the token still sitting in the working directory, untracked. If it
-// is also un-ignored, `git add -A` stages it.
-//
-// Derived rather than listed: the filenames come out of the document itself, so adding a new
-// temp-credential file to that procedure fails here until .gitignore covers it too.
+// docs/13 writes a token to a temp file and removes it only after a successful call, so each such file
+// must be git-ignored. The file names are read from the document.
 describe('every file the secrets procedure writes a token into is git-ignored', () => {
   const doc = readDoc('docs/13_connecting_data_sources.md');
 
   /** Files the doc redirects a token-bearing printf into (`printf '{"token":…}' > gl.json`). */
   function tokenFilesWrittenByTheDoc(): string[] {
     const names = [...doc.matchAll(/printf\s+'[^']*token[^']*'[^>]*>\s*(\S+)/g)].map((m) => m[1]!);
-    // An empty result would make the assertion below vacuously true - the exact failure this
-    // guard exists to prevent, so it is asserted.
     expect(names.length, 'no token-bearing redirect found - 13_connecting_data_sources.md changed shape').toBeGreaterThan(0);
     return [...new Set(names)];
   }

@@ -12,10 +12,7 @@ describe('freshness operator control', () => {
       ExpressionAttributeNames: { '#operator': 'operator' },
       ExpressionAttributeValues: expect.objectContaining({ ':engaged': true, ':reason': 'withdraw document' }),
     });
-    // The SET clause is still pinned exactly - this used to be the whole assertion, as a single
-    // literal, which broke the moment a REMOVE clause was appended for a real reason. Split so the
-    // two halves are asserted for what each does, and a future addition does not read as a
-    // regression in the part that did not change.
+    // The SET clause and the REMOVE list are asserted separately, so an added clause does not break the other.
     expect(command.input.UpdateExpression).toContain(
       'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator',
     );

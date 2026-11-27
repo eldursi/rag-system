@@ -1,26 +1,12 @@
-// Fitness test file (author-owned, D-114): pins the alarm set, so a renamed or dropped alarm breaks
-// the build and the `docs/RUNBOOK.md` alarm table stays true.
-//
-// The other alarm tests (`observability`, `sync-alarms`, `cost-controls`) check alarm PROPERTIES:
-// the metric, the threshold, the SNS action. None of them checks the NAMES. An operator finds an alarm
-// in the console and in the runbook by its name. A renamed alarm also gets a new logical id, and
-// CloudFormation then deletes the old alarm and creates a new one.
-//
-// No alarm sets `AlarmName`, so CloudFormation generates the name from the logical id. The test pins
-// the logical id without its 8-character hash suffix: the readable construct path.
-// The synth has both sources configured, so every alarm the code can make is present.
-// A new alarm: add it to EXPECTED, and add a row with its id to the `docs/RUNBOOK.md` alarm table (D-115).
+// Fitness (D-114, D-115): pins the alarm logical ids (without the hash suffix), so a renamed or dropped
+// alarm fails here. Operators find alarms by name, and a renamed alarm is deleted and recreated. A new
+// alarm: add it to EXPECTED and add a row to the docs/RUNBOOK.md alarm table. Both sources are configured.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { synthStacks } from '../support/synth.js';
 
 const EXPECTED = [
-  // RagIngestionStack (18): design 69 v5.3 slice 69e (D-133) removed the 2 BudgetStop and the 6
-  // SyncWorkflow alarms and added 11 (each machine's failed, timed out and aborted; the schedule
-  // DLQ; 2 source freshness; 2 exporter Duration).
+  // RagIngestionStack
   'ConfluenceIngestionExportDurationAlarm',
   'ConfluenceIngestionExportErrorsAlarm',
   'ConfluenceIngestionQuarantineAlarm',
@@ -39,7 +25,7 @@ const EXPECTED = [
   'IngestionQuarantineAlarm',
   'IngestionStaleProjectAlarm',
   'S3VectorsKbKbIngestionFailureAlarm',
-  // RagRetrievalStack (13): ticket 71 (D-167) added FeedbackNotifyErrorsAlarm.
+  // RagRetrievalStack
   'CostControlBreakerUnrecognisedAlarm',
   'CostControlCircuitBreakerErrorsAlarm',
   'CostControlKillSwitchEngagedAlarm',
@@ -56,11 +42,9 @@ const EXPECTED = [
 ].sort();
 
 function alarmIds(): string[] {
-  const app = new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } });
-  const ingestion = buildIngestionStack(app, false);
-  const retrieval = buildRetrievalStack(app, ingestion, false);
-  return [ingestion, retrieval].flatMap((stack) => {
-    const alarms = Template.fromStack(stack).findResources('AWS::CloudWatch::Alarm');
+  const { ingestionTemplate, retrievalTemplate } = synthStacks({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
+  return [ingestionTemplate, retrievalTemplate].flatMap((template) => {
+    const alarms = template.findResources('AWS::CloudWatch::Alarm');
     return Object.entries(alarms).map(([logicalId, r]) => {
       // A hand-set name would bypass the logical-id pin; it must be pinned here instead.
       expect((r.Properties as { AlarmName?: unknown }).AlarmName, logicalId).toBeUndefined();

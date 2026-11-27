@@ -1,32 +1,18 @@
-// Fitness test file: protects ADR-0008's grounding-threshold calibration knob from becoming a
-// silent no-op again.
-//
-// `AWS::Bedrock::GuardrailVersion` has exactly two properties - `GuardrailIdentifier` and
-// `Description` - and every property on `AWS::Bedrock::Guardrail` is *Update requires: No
-// interruption*. So changing `groundingThreshold` updates the guardrail's WORKING DRAFT in place
-// while leaving the version resource byte-identical: CloudFormation performs no action on it, no
-// new snapshot is cut, and the query Lambda's `GUARDRAIL_VERSION` keeps pointing at the OLD
-// threshold. AWS states it plainly: "If you are using a guardrail version, you must create a new
-// version after making changes to the guardrail's working draft. Changes to the working draft are
-// not automatically reflected in existing versions."
-// (https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html)
-//
-// Verified before the fix by synthesizing the legacy RagStack (deleted, D-109) twice (`cdk synth --context
-// groundingThreshold=0.7` / `=0.95`) and diffing the templates: the Guardrail draft differed, the
-// GuardrailVersion resource was byte-identical.
+// Fitness (ADR-0008, D-99, D-118, D-125): a guardrail setting change must cut a new GuardrailVersion.
+// A version has only GuardrailIdentifier and Description, and a guardrail change updates only the
+// working draft, so each version Description carries the settings it was cut from (AWS: "Changes to
+// the working draft are not automatically reflected in existing versions").
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { type Template } from 'aws-cdk-lib/assertions';
 import { ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
 import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/generation-shared.js';
+import { queryLambdaEnv, synthRetrieval } from '../support/synth.js';
 
 type CfnProps = Record<string, unknown>;
 
 // The single GROUNDING GuardrailVersion resource synthesized at a given threshold, as CloudFormation
-// sees it. Ticket 15 (D-99) adds a second, non-grounding guardrail on the S3 Vectors stack, so the
-// grounding version is picked by its description; there must still be exactly one of it.
+// sees it. The stack also has an input-output guardrail, so the grounding version is picked by its
+// description; there must be exactly one.
 function guardrailVersionProps(template: Template): CfnProps {
   const found = template.findResources('AWS::Bedrock::GuardrailVersion');
   const grounding = Object.values(found)
@@ -37,13 +23,10 @@ function guardrailVersionProps(template: Template): CfnProps {
 }
 
 function retrievalStackVersion(threshold: string): CfnProps {
-  const app = new App({ context: { groundingThreshold: threshold } });
-  const ingestion = buildIngestionStack(app, false);
-  return guardrailVersionProps(Template.fromStack(buildRetrievalStack(app, ingestion, false)));
+  return guardrailVersionProps(synthRetrieval({ groundingThreshold: threshold }));
 }
 
-// FITNESS (ADR-0008, author-owned): the grounding threshold is a deploy-time knob the eval harness
-// is meant to calibrate. Asserted on RagRetrievalStack, the only stack with a guardrail (D-109). If tuning it does not cut a new guardrail VERSION, the knob is decorative.
+// The grounding threshold is a deploy-time knob; if tuning it does not cut a new version, it does nothing.
 describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)', () => {
   // The load-bearing assertion: two different thresholds must produce two DIFFERENT version
   // resources, so CloudFormation replaces the version and the Lambda's GUARDRAIL_VERSION moves.
@@ -74,26 +57,21 @@ describe('fitness: grounding threshold cuts a new guardrail version (ADR-0008)',
   // would look like a change when it is not - and, worse, the first calibration off the default
   // would have nothing to differ from.
   it('states the default threshold when none is configured', () => {
-    const app = new App();
-    const props = guardrailVersionProps(Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false)));
+    const props = guardrailVersionProps(synthRetrieval());
     expect(props.Description as string).toContain('0.7');
     expect(retrievalStackVersion('0.7')).toEqual(props);
   });
 });
 
-// Ticket 15 (D-99): the grounding guardrail can move to the Standard tier through the EU guardrail
+// D-99: the grounding guardrail can move to the Standard tier through the EU guardrail
 // profile, and a second guardrail screens the question (prompt attack, content filters) and masks
 // PII in the answer, in-call on RetrieveAndGenerate. Grounding stays the single check in the
 // Answer policy (D-49), so the second guardrail must carry no grounding filter.
-describe('fitness: guardrail tier, EU guardrail profile and input-output filters (ticket 15, D-99)', () => {
+describe('fitness: guardrail tier, EU guardrail profile and input-output filters (D-99)', () => {
   type Resource = { Properties: CfnProps };
   const EU_PROFILE = 'guardrail-profile/eu.guardrail.v1:0';
 
-  function retrievalTemplate(context: Record<string, string> = {}): Template {
-    const app = new App({ context });
-    const ingestion = buildIngestionStack(app, false);
-    return Template.fromStack(buildRetrievalStack(app, ingestion, false));
-  }
+  const retrievalTemplate = (context: Record<string, string> = {}): Template => synthRetrieval(context);
   function guardrails(template: Template): { grounding: CfnProps; io: CfnProps } {
     const all = Object.values(template.findResources('AWS::Bedrock::Guardrail')).map((r) => (r as Resource).Properties);
     expect(all, 'the grounding guardrail and the input-output guardrail').toHaveLength(2);
@@ -175,22 +153,17 @@ describe('fitness: guardrail tier, EU guardrail profile and input-output filters
   });
 
   it('hands the input-output guardrail id and version to the query Lambda', () => {
-    const fns = Object.values(retrievalTemplate().findResources('AWS::Lambda::Function'))
-      .map((fn) => (fn as Resource).Properties as { Environment?: { Variables?: Record<string, unknown> } })
-      .filter((p) => p.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined);
-    expect(fns[0].Environment!.Variables!.IO_GUARDRAIL_ID).toBeDefined();
-    expect(fns[0].Environment!.Variables!.IO_GUARDRAIL_VERSION).toBeDefined();
+    const env = queryLambdaEnv(retrievalTemplate());
+    expect(env.IO_GUARDRAIL_ID).toBeDefined();
+    expect(env.IO_GUARDRAIL_VERSION).toBeDefined();
   });
 });
 
-// D-118 (amends D-99): the output PII list drops NAME (team names double as first names and were
-// masked as {NAME}), and the input-output guardrail version description carries a fingerprint of
-// the list. Without it a changed list updates the guardrail draft only and CloudFormation keeps the
-// old version (same trap as the grounding threshold above).
+// The output PII list drops NAME (team names double as first names, D-118), and the input-output
+// version description carries a fingerprint of the list, so a changed list cuts a new version.
 describe('fitness: output PII list and its version fingerprint (D-118)', () => {
   const ioVersionDescription = (context: Record<string, string> = {}): string => {
-    const app = new App({ context });
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const template = synthRetrieval(context);
     const versions = Object.values(template.findResources('AWS::Bedrock::GuardrailVersion'))
       .map((r) => String((r as { Properties: CfnProps }).Properties.Description))
       .filter((d) => d.startsWith('Input filters'));
@@ -199,8 +172,7 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
   };
 
   it('does not mask NAME, EMAIL, PHONE or USERNAME, and still masks the other 6 entities (D-125)', () => {
-    const app = new App();
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const template = synthRetrieval();
     const io = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
       .map((r) => (r as { Properties: CfnProps }).Properties)
       .find((p) => p.ContextualGroundingPolicyConfig === undefined)!;
@@ -223,10 +195,8 @@ describe('fitness: output PII list and its version fingerprint (D-118)', () => {
 
   // D-125: a filter strength change alone must also cut a new version, so the fingerprint covers
   // the content filters as well as the PII list.
-  // D-155: the denied topics were removed after the live test (owner); the fingerprint is the PII list and the filters again.
   it('fingerprints the synthesized PII list and filter strengths together', () => {
-    const app = new App();
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+    const template = synthRetrieval();
     const io = Object.values(template.findResources('AWS::Bedrock::Guardrail'))
       .map((r) => (r as { Properties: CfnProps }).Properties)
       .find((p) => p.ContextualGroundingPolicyConfig === undefined)!;

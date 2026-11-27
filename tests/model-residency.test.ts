@@ -81,7 +81,7 @@ describe('model residency check at deploy', () => {
     expect(() => checkModelResidency([{ name: 'guardrailProfile', arn: us }], neverCalled)).toThrow(/guardrailProfile/);
   });
 
-  // Ticket 15 (D-99): the Standard tier routes guardrail calls through this profile, so the deploy
+  // The Standard tier (D-99) routes guardrail calls through this profile, so the deploy
   // check receives its ARN, built from the same constant the guardrail construct uses.
   it('builds the guardrail profile ARN the deploy check receives, and passes it', () => {
     const neverCalled: InferenceProfileResolver = () => { throw new Error('not resolvable'); };

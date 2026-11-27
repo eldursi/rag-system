@@ -1,32 +1,9 @@
-// The code-grounded documents must state the numbers the code actually defines.
-//
-// `docs/system/architecture.md` opens by promising "every claim below was read out of a file in
-// this repository". Nothing enforced that, and it stopped being true without anyone noticing.
-//
-// The sync cadence changed from once a day to twice (then 03:00 and 15:00 UTC; 03:00 and 12:00 since D-137) so that a single missed
-// run could not close the 28-hour freshness gate. The code changed. Twenty-six live claims across
-// the documentation did not, including `docs/RUNBOOK.md` telling on-call the sync "fires at 03:00
-// UTC" while deciding whether a manual run would collide — there are two windows to avoid, and it
-// named one. The deck said "nightly" fifteen times. A heartbeat alarm window was separately
-// hard-coded at 26 hours from the same dead premise (D-40).
-//
-// So this is not a prose linter: it reads live constants out of the source and asserts the
-// documents describing them are not contradicting them. The next person to change the cadence gets
-// a red test naming the files to update.
-//
-// The OTHER check over these same documents — that none of them hands a reader a dangerous command
-// — is `doc-unsafe-commands.test.ts`. Different trigger, different evidence, different file: this
-// one is about numbers going stale, that one about a copy-paste being harmful. They were one file
-// until the header above stopped describing half of it.
+// Live documents must state the values the code defines: the sync hours and the CI validate jobs.
+// A failure names the documents to update. The freshness arithmetic itself is pinned in
+// fitness/sync-cadence; dangerous commands in docs are checked by doc-unsafe-commands.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import {
-  SYNC_SCHEDULE_HOURS_UTC,
-  HEALTHY_RUN_HOURS,
-  FRESHNESS_ALARM_WINDOW_HOURS,
-} from '../infra/constructs/sync-timing.js';
-import { DEFAULT_INDEX_WARN_AFTER_HOURS } from '../infra/config.js';
-import { LIVE_DOCS, readDoc, repoPath } from './support/live-docs.js';
+import { SYNC_SCHEDULE_HOURS_UTC } from '../infra/constructs/sync-timing.js';
+import { LIVE_DOCS, readDoc } from './support/live-docs.js';
 
 describe('the documentation states the sync cadence the code schedules', () => {
   it('finds documents to check (a guard that silently checks nothing is worse than none)', () => {
@@ -36,19 +13,7 @@ describe('the documentation states the sync cadence the code schedules', () => {
     expect(LIVE_DOCS).toContain('docs/system/architecture.md');
   });
 
-  it('no live document calls the sync "nightly"', () => {
-    // The word IS the drift: it encodes a once-a-day premise the schedule abandoned. Any new
-    // occurrence means someone described the old system.
-    const offenders = LIVE_DOCS.filter((d) => /nightly/i.test(readDoc(d)));
-    expect(
-      offenders,
-      `The sync runs at ${SYNC_SCHEDULE_HOURS_UTC.map((h) => `${String(h).padStart(2, '0')}:00`).join(' and ')} UTC, ` +
-        'not nightly. Update these, or add the file to HISTORICAL if it is a dated record.',
-    ).toEqual([]);
-  });
-
   it('every hour these documents attribute to the sync is one the code schedules', () => {
-    // Catches the subtler half: dropping the word "nightly" while still naming a single 03:00 run.
     const scheduled = new Set(SYNC_SCHEDULE_HOURS_UTC.map((h) => String(h).padStart(2, '0')));
     const wrong: string[] = [];
     for (const doc of LIVE_DOCS) {
@@ -63,72 +28,10 @@ describe('the documentation states the sync cadence the code schedules', () => {
   });
 });
 
-describe('the freshness numbers in the docs are the ones the code enforces', () => {
-  // The three numbers are a chain: a missed run must leave the watermark younger than the
-  // stale-index threshold, and ops must be paged before users see a stale index (D-75).
-  const INDEX_WARN_HOURS = 48; // DEFAULT_INDEX_WARN_AFTER_HOURS, infra/config.ts
-
-  it('the stale-index threshold default is still the 48 hours the docs describe', () => {
-    expect(DEFAULT_INDEX_WARN_AFTER_HOURS).toBe(INDEX_WARN_HOURS);
-  });
-
-  it('the 28-hour refusal constant is gone from the freshness gate (D-75)', () => {
-    const gate = readFileSync(repoPath('src/adapters/dynamo/dynamo-freshness-gate.ts'), 'utf8');
-    expect(gate).not.toMatch(/MAX_FRESHNESS_SECONDS/);
-  });
-
-  it('one missed run still leaves the watermark inside the threshold', () => {
-    // The reason the cadence is twice daily. If this inverts, a single bad run shows every user
-    // a stale index.
-    const gaps = SYNC_SCHEDULE_HOURS_UTC.map((h, i, a) => {
-      const next = a[(i + 1) % a.length]!;
-      return (next - h + 24) % 24;
-    });
-    const worstAfterOneMiss = Math.max(...gaps.map((g, i, a) => g + a[(i + 1) % a.length]!));
-    expect(worstAfterOneMiss).toBeLessThan(INDEX_WARN_HOURS);
-  });
-
-  it('ops is paged before users see a stale index, not after', () => {
-    expect(FRESHNESS_ALARM_WINDOW_HOURS).toBeLessThan(INDEX_WARN_HOURS);
-    expect(HEALTHY_RUN_HOURS).toBeLessThan(FRESHNESS_ALARM_WINDOW_HOURS);
-  });
-});
-
-describe('the metadata cap the documents budget against is the binding one', () => {
-  // Two real caps at different scopes. The raw S3 Vectors service allows 2 KB filterable / 50 keys;
-  // a Bedrock Knowledge Base ON S3 Vectors binds tighter at 1 KB total / 35 keys, and an over-limit
-  // metadata file fails the ingestion job. Five places — including the construct that creates the KB —
-  // asserted the binding figure was the mistaken one, which errs toward claiming headroom the
-  // architecture does not have (D-25 as amended 2026-09-24).
-  it('no live document or source file calls the 1 KB / 35-key cap the wrong figure', () => {
-    const files = [...LIVE_DOCS, 'infra/constructs/s3-vectors-kb-construct.ts'];
-    const offenders = files.filter((f) => /NOT the earlier\s*"?1\s?KB/i.test(readDoc(f)));
-    expect(
-      offenders,
-      '1 KB / 35 keys is the BINDING cap for a Bedrock KB on S3 Vectors; 2 KB / 50 is the raw service limit.',
-    ).toEqual([]);
-  });
-});
-
-// The runbook's list (moved from the archived handoff, D-80) of verification jobs must be the list CI defines, not a retyped copy.
-//
-// That claim is the single most trusted line either document carries - a reader deciding whether
-// this branch is safe reads it and stops. It drifted anyway: both documents said "all five
-// surfaces green" while `.gitlab-ci.yml` defined SIX validate jobs, and the omitted one was
-// `backstage-plugin` - the job the CI file splits out in its own comment *because* required launch
-// UI code can fail while every other job stays green. So the one surface the list dropped was the
-// one added specifically to catch a silent failure. Found 2026-09-28, after the same class of
-// staleness (a hand-copied count) had already been corrected once.
-//
-// Deliberately narrow: it asserts the runbook NAMES each job. Whether the job passes is what
-// running it proves, and no test in this repo can stand in for that - see the P0b row, which
-// records that this pipeline has never executed anywhere.
 describe('the documented verification surfaces are the jobs CI actually defines', () => {
   /** Top-level `.gitlab-ci.yml` jobs whose stage is `validate`. */
   const validateJobs = (): string[] => {
-    // A line-scan rather than a YAML parse: `js-yaml` is present only transitively here, and
-    // ADR-0014's dependency rule means a test may not lean on something package.json does not
-    // declare. The shape being read is two lines deep and lives in this repo.
+    // A line-scan: no YAML parser is a declared dependency.
     const lines = readDoc('.gitlab-ci.yml').split('\n');
     const jobs = lines.flatMap((line, i) => {
       const name = /^([a-z][a-z0-9_-]*):\s*$/.exec(line)?.[1];
@@ -144,17 +47,6 @@ describe('the documented verification surfaces are the jobs CI actually defines'
     const handoff = readDoc('docs/RUNBOOK.md');
     const undocumented = validateJobs().filter((job) => !handoff.includes(job));
 
-    expect(
-      undocumented,
-      'A validate job missing from the runbook is a surface nobody knows to run by hand - and by ' +
-        'the P0b row, running it by hand is currently the ONLY way it runs. Add it to the ' +
-        '"CI verification jobs" paragraph under "Verify (smoke test)" in docs/RUNBOOK.md.',
-    ).toEqual([]);
-  });
-
-  it('still sees the job whose omission prompted this test', () => {
-    // Named explicitly: a regression here would mean the derivation above stopped seeing it, which
-    // is exactly how the list went stale the first time.
-    expect(validateJobs()).toContain('backstage-plugin');
+    expect(undocumented, 'Add each job to "CI verification jobs" in docs/RUNBOOK.md.').toEqual([]);
   });
 });

@@ -1,20 +1,10 @@
-// The golden set points at the seeded corpus. Nothing checked that it still hits.
-//
-// Each case in `eval/golden_set.json` names an `expectSource` (a path into `sample-corpus/`) and
-// the text the answer must contain. The eval harness compares a live answer against both. If a
-// corpus document is renamed, or the sentence carrying the expected phrase is reworded, the case
-// does not error - it simply starts failing, and it fails against a DEPLOYED system over real
-// Bedrock calls. That is the worst possible moment and the most misleading possible signal: it
-// reads as "the RAG system got the answer wrong" when the truth is "the question no longer matches
-// the corpus it was written for".
-//
-// Cheap to check offline, so it is checked offline. The eval harness itself is parked by ADR-0002;
-// this keeps its inputs honest in the meantime, so the day someone runs it to unblock that gate,
-// a failure means what it says.
+// Each golden set case (eval/golden_set.json) names an expectSource in sample-corpus/ and a phrase the
+// answer must contain. A renamed document or a reworded sentence would fail the live eval as if the
+// system answered wrongly, so the inputs are checked offline here.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoPath } from './support/live-docs.js';
+import { repoPath } from './support/repo.js';
 import { citesSource } from '../eval/live-runner.mjs';
 
 const CORPUS = repoPath(join('sample-corpus'));

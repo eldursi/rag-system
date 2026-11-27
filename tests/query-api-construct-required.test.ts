@@ -1,5 +1,5 @@
-// Ticket 24: the query construct has no fail-open defaults. The freshness table must be passed
-// explicitly; omitting it fails at synth. (The engine prop went with the managed-KB engine, D-127.)
+// The query construct has no fail-open defaults: omitting the freshness table, or giving an unknown
+// apiProtection mode, fails at synth. The modes as synthesized: api-protection.test.ts.
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
 import { Table, AttributeType } from 'aws-cdk-lib/aws-dynamodb';
@@ -27,7 +27,7 @@ function build(override: Record<string, unknown>): void {
   new QueryApiConstruct(stack, 'QueryApi', { ...base, ...override } as unknown as QueryApiConstructProps);
 }
 
-describe('QueryApiConstruct required props (ticket 24)', () => {
+describe('QueryApiConstruct required props', () => {
   it('constructs with an explicit freshness table', () => {
     expect(() => build({})).not.toThrow();
   });
@@ -36,12 +36,7 @@ describe('QueryApiConstruct required props (ticket 24)', () => {
   });
 });
 
-// Ticket 52 (D-63): API protection is a switch; modes `none` and `secret-header` (ADR-0020, D-95).
-describe('QueryApiConstruct apiProtection (ticket 52)', () => {
-  it('defaults to none and accepts none explicitly', () => {
-    expect(() => build({})).not.toThrow();
-    expect(() => build({ apiProtection: 'none' })).not.toThrow();
-  });
+describe('QueryApiConstruct apiProtection', () => {
   it('fails synth on an unknown mode and lists the allowed modes', () => {
     expect(() => build({ apiProtection: 'iam' })).toThrow(/apiProtection.*"iam".*allowed: none/);
   });

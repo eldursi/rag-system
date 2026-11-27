@@ -1,17 +1,8 @@
-// Ticket 52 (D-63): apiProtection is CDK context on the retrieval stack. `none` leaves the API as
-// ADR-0019 describes it (public: no resource policy, every method authorization NONE); an unknown
-// value fails synth with the allowed list. `secret-header` (ADR-0020, D-95) creates the proxy secret
-// and wires the query Lambda to read it; the API stays without a resource policy or authorizer.
+// Context apiProtection: `none` leaves the API public (ADR-0019: no resource policy, authorization
+// NONE); `secret-header` (ADR-0020) adds the proxy secret and wires the query Lambda to read it.
+// An unknown value fails synth with the allowed list.
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
-
-function synth(context: Record<string, unknown>): Template {
-  const app = new App({ context });
-  return Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-}
+import { queryLambda as queryFn, synthRetrieval as synth } from './support/synth.js';
 
 describe('apiProtection context on the retrieval stack', () => {
   it.each([{}, { apiProtection: 'none' }])('synthesizes the open API with %j', (context) => {
@@ -36,13 +27,7 @@ describe('apiProtection context on the retrieval stack', () => {
   });
 });
 
-function queryFn(t: Template): any {
-  return Object.values(t.findResources('AWS::Lambda::Function')).find(
-    (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
-  );
-}
-
-describe('apiProtection secret-header (ADR-0020, D-95)', () => {
+describe('apiProtection secret-header (ADR-0020)', () => {
   const t = synth({ apiProtection: 'secret-header' });
   const secrets = t.findResources('AWS::SecretsManager::Secret');
   const [secretId] = Object.keys(secrets);

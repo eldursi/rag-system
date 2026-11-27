@@ -1,27 +1,12 @@
-// The deploy smoke test, tested against a stub of the API it probes.
-//
-// `scripts/smoke.mjs` is the first thing anyone runs against a new deployment, and until now
-// nothing checked that it says the right thing. That mattered: its usage guard could never fire,
-// because it validated `base` AFTER normalising, and `''.replace(/\/?$/, '/')` is `'/'` - truthy.
-// Running it with no environment variable produced "TypeError: Failed to parse URL from /" and a
-// stack trace instead of the one line telling you what to set.
-//
-// These tests assert what an OPERATOR sees, since that is the script's entire product: a verdict,
-// and - when the verdict is a failure - whether it is their deployment or their daily budget.
-import { describe, it, expect, vi } from 'vitest';
+// The deploy smoke test against a stub API. It asserts what an operator sees: a verdict, usage when
+// RAG_BASE_URL is missing, and whether a failure is the deployment or the daily budget.
+import { describe, it, expect } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { useSpawnTimeout } from './support/spawn-timeout.js';
 
-// Vitest's default `testTimeout` is 5000 ms, and every test in this file spawns a real Node
-// subprocess. The first one also pays interpreter start-up, so it is the one that tips over: on
-// 2026-09-26 it failed at 5108 ms with `Test timed out in 5000ms` under CPU contention, while the
-// other spawn tests in the same file finished in 375-1512 ms and the whole file passed in isolation.
-// A required check that fails randomly teaches people to re-run instead of investigate, so the
-// budget is raised here rather than left to luck. Scoped to this file deliberately: a global raise
-// would hide slowness in the ~450 tests that legitimately run in milliseconds.
-vi.setConfig({ testTimeout: 30_000 });
-
+useSpawnTimeout();
 
 const SCRIPT = fileURLToPath(new URL('../scripts/smoke.mjs', import.meta.url));
 
@@ -29,7 +14,7 @@ interface Reply { status: number; body?: unknown }
 
 /** A stub /query API. `plan` maps a path to the reply, so each test states only what it changes. */
 async function withStub(
-  plan: { ui?: Reply; query?: Reply | ((n: number) => Reply); feedback?: Reply },
+  plan: { query?: Reply | ((n: number) => Reply); feedback?: Reply },
   run: (baseUrl: string) => Promise<void>,
 ): Promise<void> {
   let queryCount = 0;
@@ -42,7 +27,7 @@ async function withStub(
     } else if (path === '/feedback') {
       reply = plan.feedback ?? { status: 200, body: {} };
     } else {
-      reply = plan.ui ?? { status: 200, body: {} };
+      reply = { status: 404 };
     }
     // Drain the request body so the client is never left waiting on backpressure.
     req.resume();
@@ -74,7 +59,7 @@ function runSmoke(baseUrl: string | undefined, extraEnv: Record<string, string> 
 const GROUNDED = {
   status: 200,
   body: { answer: 'The on-call engineer owns it.', citations: [{ snippet: 'x' }], refused: false,
-          degraded: false, contextUsagePercent: 50, lane: 'exact', latencyMs: 120, traceId: 't-1' },
+          degraded: false, contextUsagePercent: 50, lane: 'answer', latencyMs: 120, traceId: 't-1' },
 };
 
 describe('smoke script: it tells you how to run it', () => {
@@ -186,7 +171,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
 
   it('asks the question the operator supplied, and names both in the output', async () => {
     const asked: string[] = [];
-    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'exact', latencyMs: 10, traceId: 't-2' } } },
+    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'answer', latencyMs: 10, traceId: 't-2' } } },
       async (baseUrl) => {
         const { out } = await runSmoke(baseUrl, {
           RAG_SMOKE_GROUNDED_Q: 'What is our VPN split-tunnel policy?',
@@ -203,7 +188,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
   });
 
   it('falls back to the dev-seed default when the override is blank, not to an empty question', async () => {
-    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'exact', latencyMs: 10, traceId: 't-3' } } },
+    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'answer', latencyMs: 10, traceId: 't-3' } } },
       async (baseUrl) => {
         const { out } = await runSmoke(baseUrl, { RAG_SMOKE_GROUNDED_Q: '   ' });
 

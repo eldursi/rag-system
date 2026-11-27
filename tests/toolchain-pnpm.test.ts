@@ -1,11 +1,9 @@
-// The repository uses pnpm, pinned, and every toolchain pin agrees with CI (ticket 00c, D-46).
-//
-// Each check encodes one line of the ticket's Done-when list, so a later change that drifts back
-// to npm, or lets a pin and CI disagree, fails here with the fix in the message.
+// The repository uses pnpm, pinned, and every toolchain pin agrees with CI (D-46, D-168). A drift back
+// to npm, or a pin that disagrees with CI, fails here with the fix in the message.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { repoPath } from './support/live-docs.js';
+import { repoPath } from './support/repo.js';
 
 const read = (path: string) => readFileSync(repoPath(path), 'utf8');
 // D-168: the pin carries the sha512 of the pnpm tarball (hex), which Corepack checks on download.

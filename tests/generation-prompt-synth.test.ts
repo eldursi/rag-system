@@ -1,12 +1,12 @@
-// D-129 (amended 2026-11-19): the custom generation prompt is the file infra/prompts/generation-prompt.txt,
-// bundled into the query Lambda package. No environment variable carries it and there is no on/off switch:
-// dev and production ship the same file (owner decision, 2026-11-19).
+// The custom generation prompt is infra/prompts/generation-prompt.txt, bundled into the query Lambda
+// package (D-129). No environment variable carries it; dev and production ship the same file.
 import { describe, it, expect, afterAll, afterEach, vi } from 'vitest';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildApp } from '../infra/app.js';
+import { queryLambda as findQueryLambda } from './support/synth.js';
 
 const outdirs: string[] = [];
 afterAll(() => {
@@ -19,11 +19,7 @@ function queryLambda(context: Record<string, unknown>) {
   const outdir = app.outdir;
   outdirs.push(outdir);
   const stack = app.node.children.find((c): c is Stack => Stack.isStack(c) && c.stackName === 'RagRetrievalStack');
-  const fns = Object.values(Template.fromStack(stack!).findResources('AWS::Lambda::Function')).filter(
-    (fn) => (fn as any).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
-  );
-  expect(fns, 'exactly one query Lambda').toHaveLength(1);
-  const props = (fns[0] as any).Properties;
+  const props = findQueryLambda(Template.fromStack(stack!)).Properties;
   const hash = String(props.Code.S3Key).replace(/\.zip$/, '');
   const path = join(outdir, `asset.${hash}`, 'generation-prompt.txt');
   return { env: props.Environment.Variables as Record<string, unknown>, bundledPrompt: existsSync(path) ? readFileSync(path, 'utf8') : undefined };

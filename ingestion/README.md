@@ -56,8 +56,7 @@ cd ingestion && python3 -m unittest discover -s tests -t .
 
 ## Required env (live)
 - GitLab: `S3_BUCKET`, `EXACT_TABLE_NAME`,
-  `GITLAB_TOKEN_SECRET_ARN`,
-  `ALLOWED_PATH_PREFIXES` (CSV, optional), `GITLAB_BASE_URL` (default gitlab.com).
+  `GITLAB_TOKEN_SECRET_ARN`, `GITLAB_BASE_URL` (default gitlab.com).
 - Confluence: `S3_BUCKET`, `CONFLUENCE_BASE_URL`,
   `CONFLUENCE_SECRET_ARN`.
 - The allowlists are **files, not env vars** (D-121; Lambda env vars are capped at 4 KB in total):

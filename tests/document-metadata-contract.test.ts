@@ -3,14 +3,12 @@
 // This drives the real readers with the contract's key names, so a rename on either side fails a test.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { toPassage, vectorSearchConfiguration } from '../src/adapters/bedrock/knowledge-base-retrieval.js';
 import { hybridRetriever } from '../src/adapters/s3vectors/hybrid-retrieval.js';
 import { IDENTIFIER_KINDS } from '../src/core/entities/entities.js';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { synthIngestion } from './support/synth.js';
 
 const CONTRACT = JSON.parse(
   readFileSync(new URL('../contracts/document-metadata.contract.json', import.meta.url), 'utf8'),
@@ -53,7 +51,7 @@ describe('metadata contract: the TypeScript readers', () => {
   });
 
   it('the vector index keeps url and title non-filterable, and the filter key and identifiers filterable', () => {
-    const index = Object.values(Template.fromStack(buildIngestionStack(new App(), false)).findResources('AWS::S3Vectors::Index'))[0]!;
+    const index = Object.values(synthIngestion().findResources('AWS::S3Vectors::Index'))[0]!;
     const keys = (index.Properties as { MetadataConfiguration: { NonFilterableMetadataKeys: string[] } }).MetadataConfiguration.NonFilterableMetadataKeys;
     for (const key of CONTRACT.nonFilterable) expect(keys).toContain(key);
     expect(keys).not.toContain(CONTRACT.filterKey);

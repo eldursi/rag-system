@@ -1,15 +1,9 @@
-// Fitness test file (author-owned, D-70 / ticket 49): the sync machines write no source record.
-// Changed on purpose in design 69 slice 69e (D-133): IngestAll commits, ExportAll only releases.
-//
-// The engine (ingestion/common/lease.py) is the only writer of `lock#<source>` and
-// `source#<source>`. IngestAll invokes it with `commit` after a COMPLETE job with zero document
-// failures and a complete export, and with `release` on every other path. ExportAll invokes it only to
-// add and remove its own hold. These assertions read the synthesized state graph, so a second, laxer
-// path to the commit fails here.
+// Fitness (D-70): the engine (ingestion/common/lease.py) is the only writer of `lock#<source>` and
+// `source#<source>`. IngestAll commits only after a COMPLETE job with zero failed documents and a
+// complete export, and releases on every other path; ExportAll only adds and removes its own hold.
+// The assertions read the synthesized state graph, so a second, laxer path to the commit fails here.
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
+import { synthIngestion } from '../support/synth.js';
 
 type State = Record<string, unknown> & {
   Type: string;
@@ -22,8 +16,7 @@ type State = Record<string, unknown> & {
   Branches?: { States: Record<string, State> }[];
 };
 
-const template = Template.fromStack(buildIngestionStack(
-  new App({ context: { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' } }), false));
+const template = synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
 
 // The states of 1 machine, Parallel branches flattened in. Each CloudFormation token becomes its own
 // JSON text (quotes swapped), so 2 states that name the same function compare equal.

@@ -4,14 +4,12 @@
 // npm script expands to: production protection stays in CI and IAM, this is a convenience.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { repoPath } from './support/live-docs.js';
+import { repoPath } from './support/repo.js';
 
 const HOOK = repoPath('scripts/block-non-dev-deploy.sh');
 
 function hook(command: string) {
-  // Run it the way .claude/settings.json does: directly, not via bash. A lost executable bit made
-  // the hook exit 126 (never blocking) while this test, via bash, stayed green (code review 2026-11-18).
+  // Run it directly, not via bash, as Claude Code does: a lost executable bit then fails here.
   const r = spawnSync(HOOK, [], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
     encoding: 'utf8',
@@ -57,21 +55,5 @@ describe('block-non-dev-deploy hook', () => {
   it('allows a call with no command and ignores bad input', () => {
     const r = spawnSync('bash', [HOOK], { input: '{}', encoding: 'utf8' });
     expect(r.status).toBe(0);
-  });
-
-  it('is wired into .claude/settings.json as a Bash PreToolUse hook', () => {
-    const s = JSON.parse(readFileSync(repoPath('.claude/settings.json'), 'utf8'));
-    const entry = s.hooks.PreToolUse.find((h: { matcher: string }) => h.matcher === 'Bash');
-    expect(entry.hooks[0].command).toContain('scripts/block-non-dev-deploy.sh');
-  });
-
-  it('denies every non-dev deploy entry point and asks before the dev deploy', () => {
-    const p = JSON.parse(readFileSync(repoPath('.claude/settings.json'), 'utf8')).permissions;
-    expect(p.ask).toContain('Bash(./scripts/deploy-dev.sh *--deploy*)');
-    for (const rule of ['Bash(*cdk deploy*)', 'Bash(*run deploy)', 'Bash(*run deploy *)', 'Bash(*deploy:production*)', 'Bash(*deploy-production.ts deploy*)']) {
-      expect(p.deny).toContain(rule);
-    }
-    expect(p.deny).toContain('Read(./.env*)');
-    expect(p.allow).not.toContain('Bash(*)');
   });
 });

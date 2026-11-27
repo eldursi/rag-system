@@ -1,8 +1,6 @@
-// D-121: the exporter allowlists (GitLab projects, Confluence spaces) ship as JSON files in the
-// Lambda deployment package, written at synth time from CDK context. Lambda env vars are capped at
-// 4 KB in total (https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html), and 960
-// GitLab project paths join to about 47 KB. These tests pin: a company-size list synthesises, the
-// list stays out of the environment, and the exact list lands in the bundle that the Lambda runs.
+// The exporter allowlists ship as JSON files in the Lambda package, written at synth time (D-121):
+// Lambda env vars are capped at 4 KB in total, and 960 GitLab project paths join to about 47 KB.
+// A company-size list synthesizes, stays out of the environment, and lands in the bundle.
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +15,7 @@ type Resource = { Type: string; Properties: Record<string, any> };
 const projects = Array.from({ length: 960 }, (_, i) => `company/division-${i % 12}/team-${i % 40}/project-${String(i).padStart(4, '0')}`);
 const spaces = Array.from({ length: 127 }, (_, i) => `~personal${String(i).padStart(3, '0')}0123456789abcdef`);
 
-// Each synth writes a cloud assembly into its own outdir. Remove them all when the file ends (M2).
+// Each synth writes a cloud assembly into its own outdir. Remove them all when the file ends.
 const outdirs: string[] = [];
 afterAll(() => {
   for (const dir of outdirs) rmSync(dir, { recursive: true, force: true });
@@ -76,7 +74,7 @@ describe('exporter allowlists are bundled files, not env vars (D-121)', () => {
     expect(bundleFile(gitlab, 'common/allowlist.py')).toContain('def load_allowlist');
   });
 
-  it('keeps tests and notes out of the bundle, as before', () => {
+  it('keeps tests and notes out of the bundle', () => {
     expect(bundleFile(gitlab, 'tests/test_allowlist.py')).toBeUndefined();
     expect(bundleFile(gitlab, 'README.md')).toBeUndefined();
   });

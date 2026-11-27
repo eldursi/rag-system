@@ -168,12 +168,11 @@ class TestCompareSizeCap(unittest.TestCase):
 
 
 class TestGitLabScope(unittest.TestCase):
-    """Only ``.md`` files under the allowed prefixes; a rename is judged on each path separately."""
+    """Only ``.md`` files; a rename is judged on each path separately."""
 
     def setUp(self):
         self.store = Store()
-        self.gitlab = FakeGitLabProject({"docs/a.md": "# a", "src/s.md": "# s", "docs/img.png": "png"},
-                                        prefixes=("docs",))
+        self.gitlab = FakeGitLabProject({"docs/a.md": "# a", "docs/s.txt": "s", "docs/img.png": "png"})
         sync(self.gitlab, self.store)
         self.gitlab.calls.clear()
 
@@ -181,29 +180,22 @@ class TestGitLabScope(unittest.TestCase):
         self.gitlab.push("s2", diffs, files)
         return sync(self.gitlab, self.store)
 
-    def test_non_md_changes_and_paths_outside_the_prefixes_fetch_nothing(self):
+    def test_non_md_changes_fetch_nothing(self):
         result = self.push(
-            (changed("docs/img.png"), changed("src/s.md"), changed("docs-private/x.md"), changed("docs/notes.txt")),
-            {"docs/a.md": "# a", "src/s.md": "# s v2", "docs/img.png": "png2", "docs-private/x.md": "# x",
-             "docs/notes.txt": "n"},
+            (changed("docs/img.png"), changed("docs/s.txt"), changed("docs/notes.markdown")),
+            {"docs/a.md": "# a", "docs/s.txt": "s2", "docs/img.png": "png2", "docs/notes.markdown": "# n"},
         )
         self.assertEqual(self.gitlab.reads, [])
         self.assertEqual(result.tombstoned, 0)
         self.assertEqual(cursor(self.store)["sha"], "s2")
 
-    def test_a_rename_into_a_prefix_fetches_the_new_path(self):
-        result = self.push((renamed("src/s.md", "docs/s.md"),), {"docs/a.md": "# a", "docs/s.md": "# s"})
+    def test_a_rename_to_an_md_name_fetches_the_new_path(self):
+        result = self.push((renamed("docs/s.txt", "docs/s.md"),), {"docs/a.md": "# a", "docs/s.md": "# s"})
         self.assertEqual(self.gitlab.reads, ["docs/s.md"])
         self.assertEqual(result.tombstoned, 0)
         self.assertIn(key("docs/s.md"), self.store.objects)
 
-    def test_a_rename_out_of_a_prefix_tombstones_the_old_path(self):
-        result = self.push((renamed("docs/a.md", "src/a.md"),), {"src/a.md": "# a", "src/s.md": "# s"})
-        self.assertEqual(self.gitlab.reads, [])
-        self.assertEqual(result.tombstoned, 1)
-        self.assertNotIn(key("docs/a.md"), self.store.objects)
-
-    def test_a_rename_inside_a_prefix_tombstones_the_old_path_and_fetches_the_new(self):
+    def test_a_rename_tombstones_the_old_path_and_fetches_the_new(self):
         result = self.push((renamed("docs/a.md", "docs/b.md"),), {"docs/b.md": "# a"})
         self.assertEqual(self.gitlab.reads, ["docs/b.md"])
         self.assertEqual(result.tombstoned, 1)

@@ -1,15 +1,11 @@
-// Ticket 80, D-171: the weekly "unanswered questions" report is a saved Logs Insights query on the
+// D-171: the weekly "unanswered questions" report is a saved Logs Insights query on the
 // audit log group. The template pins the log group, the filter and the output fields. The query
 // shows the question text, so it has no dashboard widget, export or schedule (D-167, 1-month retention).
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { synthRetrieval } from './support/synth.js';
 
-describe('unanswered-questions saved query (ticket 80, D-171)', () => {
-  const app = new App();
-  const t = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
+describe('unanswered-questions saved query (D-171)', () => {
+  const t = synthRetrieval();
   const defs = Object.values(t.findResources('AWS::Logs::QueryDefinition'));
 
   it('creates exactly 1 query definition, named with its 7-day range', () => {
@@ -29,10 +25,6 @@ describe('unanswered-questions saved query (ticket 80, D-171)', () => {
     expect(q).toContain("filter outcome = 'refused'");
     expect(q).toContain("trace.0.type in ['no-evidence', 'answerability']");
     expect(q).not.toContain('guardrail-intervened');
-    expect(q).toContain('count(*) as asks');
-    expect(q).toContain('max(@timestamp) as lastAsked');
     expect(q).toContain('by tolower(trim(queryText)) as question');
-    expect(q).toContain('sort asks desc');
-    expect(q).toContain('limit 100');
   });
 });

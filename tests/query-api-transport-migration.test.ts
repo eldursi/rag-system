@@ -1,19 +1,12 @@
-// D-169 migration of an existing EDGE API (dev 0qzntenr1c). API Gateway refused the endpoint type
-// and the enhanced security policy in 1 update ("Unable to update the endpoint type. Update security
-// policy with endpoint access mode first", dev deploy 2026-11-26). Context `queryApiMigration=regional-first`
-// is the first of 2 deploys: it changes only the endpoint type, with the legacy policy and no access
-// mode. The next deploy, without the flag, adds the enhanced policy and BASIC. A new API (production)
-// needs no flag: the default template is the D-169 end state, pinned in tests/fitness/query-api.fitness.test.ts.
+// Migrating an existing EDGE API (D-169): API Gateway refuses the endpoint type and the enhanced
+// security policy in 1 update. `queryApiMigration=regional-first` is the first of 2 deploys (endpoint
+// type only); the next deploy, without the flag, adds the policy and BASIC. The default end state is
+// pinned in fitness/query-api.
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { type Template } from 'aws-cdk-lib/assertions';
+import { synthRetrieval } from './support/synth.js';
 
-function synth(context: Record<string, unknown> = {}): Template {
-  const app = new App({ context });
-  return Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-}
+const synth = (context: Record<string, unknown> = {}): Template => synthRetrieval(context);
 
 function restApiProps(template: Template): Record<string, unknown> {
   const apis = Object.values(template.findResources('AWS::ApiGateway::RestApi'));
@@ -31,13 +24,6 @@ describe('query API transport migration (D-169)', () => {
     expect(props.EndpointConfiguration).toEqual({ Types: ['REGIONAL'] });
     expect(props).not.toHaveProperty('SecurityPolicy');
     expect(props).not.toHaveProperty('EndpointAccessMode');
-  });
-
-  it('the default is the end state, so a new API is created with it in 1 deploy', () => {
-    const props = restApiProps(synth());
-    expect(props.EndpointConfiguration).toEqual({ Types: ['REGIONAL'] });
-    expect(props.SecurityPolicy).toBe('SecurityPolicy_TLS13_1_2_2021_06');
-    expect(props.EndpointAccessMode).toBe('BASIC');
   });
 
   it('the second deploy gives the stage a new deployment (the logical id changes)', () => {

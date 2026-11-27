@@ -1,24 +1,16 @@
-// Pins AGENTS.md rule 6 (cost, ADR-0007 layer 3, ADR-0018): the four cost-control guarantees the
-// money backstop depends on. Each `it` here is written to FAIL if the specific guard it
-// names is removed - they were mutation-tested one by one, because a guard test that passes
-// both with and without the guard is worse than no test (this repo has shipped two of those).
-//
-//   1. The Budgets SNS topic policy is CONFINED to this account's budgets (confused-deputy).
-//   2. The circuit breaker VALIDATES the message before engaging, and fails safe when it cannot.
-//   3. Engaging the kill-switch ALERTS the ops topic (it used to go dark silently).
-//   4. The daily cap is the deliberately conservative day-one number, not the legacy 2000.
+// Fitness (AGENTS.md rule 6, ADR-0007, ADR-0018): the cost backstop. The Budgets topic accepts only
+// this account's budgets; the circuit breaker validates a message before engaging and fails safe;
+// engaging alerts the ops topic; the daily cap, the budgets and anomaly detection keep their values.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import type { Template } from 'aws-cdk-lib/assertions';
 import { BREAKER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
 import {
   handleBudgetEvent,
   identifyBudgetNotification,
   type DocClient,
 } from '../../infra/lambdas/circuit-breaker/index.js';
+import { synthRetrieval, synthStacks } from '../support/synth.js';
 
 const ACCOUNT = '123456789012';
 const TOPIC_ARN = 'arn:aws:sns:eu-west-1:123456789012:RagRetrievalStack-CostControlBudgetAlarmTopic';
@@ -57,10 +49,7 @@ function fakeDoc(): DocClient & { puts: unknown[] } {
 const killSwitch = { tableName: 't', partitionKeyName: 'pk', killSwitchKey: 'killswitch', nowIso: '2026-09-23T00:00:00.000Z' };
 
 // One synthesized pair reused across the CDK assertions (synth is the slow part).
-const app = new App();
-const ingestion = buildIngestionStack(app, false);
-const retrieval = buildRetrievalStack(app, ingestion, false);
-const retrievalT = Template.fromStack(retrieval);
+const retrievalT = synthRetrieval();
 
 // Pulls the `budgets.amazonaws.com` SNS:Publish statement out of whatever topic policies the
 // stack synthesized, so the assertions below are about that statement specifically.
@@ -267,7 +256,7 @@ describe('fitness: cost controls - the day-one daily cap (#14)', () => {
   });
 });
 
-// D-84 (ticket 04): the monthly tag-scoped budget owns the automatic stop; the daily budget only
+// D-84: the monthly tag-scoped budget owns the automatic stop; the daily budget only
 // alerts; Cost Anomaly Detection watches the project tag (management account) or AWS services.
 type Resource = { Properties?: Record<string, unknown> };
 type BudgetNotification = {
@@ -337,8 +326,7 @@ describe('fitness: cost controls - the monthly budget owns the automatic stop (D
   });
 
   it('both budget amounts are CDK context (dailyBudgetUsd, monthlyBudgetUsd)', () => {
-    const tuned = new App({ context: { dailyBudgetUsd: '15', monthlyBudgetUsd: '120' } });
-    const t = Template.fromStack(buildRetrievalStack(tuned, buildIngestionStack(tuned, false), false));
+    const t = synthRetrieval({ dailyBudgetUsd: '15', monthlyBudgetUsd: '120' });
     expect(budget('DAILY', t).Budget.BudgetLimit.Amount).toBe(15);
     expect(budget('MONTHLY', t).Budget.BudgetLimit.Amount).toBe(120);
   });
@@ -346,10 +334,8 @@ describe('fitness: cost controls - the monthly budget owns the automatic stop (D
 
 describe('fitness: cost controls - Cost Anomaly Detection (D-84)', () => {
   function synth(context: Record<string, string>): { retrieval: Template; ingestion: Template } {
-    const a = new App({ context });
-    const ing = buildIngestionStack(a, false);
-    const ret = buildRetrievalStack(a, ing, false);
-    return { retrieval: Template.fromStack(ret), ingestion: Template.fromStack(ing) };
+    const { retrievalTemplate, ingestionTemplate } = synthStacks(context);
+    return { retrieval: retrievalTemplate, ingestion: ingestionTemplate };
   }
 
   // AWS: tag monitors "can only be created in the management account"; a member account gets the

@@ -1,30 +1,11 @@
-// No credential may reach a commit.
-//
-// `docs/manual-cdk-deployment.md:53` states the rule — "Never put credentials, tokens, or
-// passwords in `deployment/production.json`, CDK context, shell history, Git, or a CI artifact" —
-// and nothing enforced the Git half of it. This session found six places across four documents
-// instructing an operator to pass a live token as `--secret-string '{"token":"..."}'`, so the
-// distance from "documented wrongly" to "pasted into a file and committed" was short.
-//
-// A committed credential is the failure this repository is least able to recover from: it is
-// silent, it survives deletion in the object store, and by the time anyone notices the token has
-// been valid for weeks. That makes it worth a standing check rather than a one-off scan — this
-// file is the scan, run every time.
-//
-// Scoped to TRACKED files, because that is exactly the set that reaches a push: `git ls-files`
-// honours .gitignore, so a developer's local `.env` or `deployment-review.json` is correctly out
-// of scope while anything staged for commit is in.
-//
-// The patterns are tuned against this repository's real content, not copied from a generic list.
-// The docs legitimately contain placeholders — `glpat-xxxx`, `glpat-xxxxxxxx` — and every pattern
-// below requires enough entropy that those cannot match. A scan of all 221 commits and 440 tracked
-// files returned zero when this was written; the tuning is what makes that a meaningful zero
-// rather than a disabled check.
+// No tracked file (`git ls-files`, so the set that reaches a push) holds a credential. The patterns
+// need enough entropy that documented placeholders such as `glpat-xxxx` cannot match. A dedicated
+// secrets scanner would do this better; this is the in-repo check.
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoPath } from './support/live-docs.js';
+import { repoPath } from './support/repo.js';
 
 /** Credential shapes, each requiring more length than any placeholder in this repo uses. */
 const CREDENTIALS: ReadonlyArray<readonly [string, RegExp]> = [

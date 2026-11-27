@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from common.allowlist import load_allowlist
-from common.config import csv, required
+from common.config import required
 
-# Written at synth time into the deployment package (infra/constructs/ingestion-construct.ts).
+# Written at synth time into the deployment package (infra/constructs/source-export-construct.ts).
 ALLOWED_PROJECTS_FILE = "allowed-projects.json"
 
 
@@ -22,8 +22,6 @@ class Config:
     # ADR-0010: ONLY these employee-readable, org-wide-approved projects are ingested. Empty is a
     # hard error - we never default to "all projects" (that would risk indexing restricted repos).
     allowed_projects: tuple[str, ...]
-    # Optional path-prefix allowlist within those projects (e.g. "docs/,runbooks/"); empty = all.
-    allowed_path_prefixes: tuple[str, ...]
 
     @staticmethod
     def from_env(env: dict[str, str] | None = None, bundle_dir: Path | None = None) -> "Config":
@@ -36,5 +34,4 @@ class Config:
             gitlab_base_url=env.get("GITLAB_BASE_URL", "https://gitlab.com"),
             gitlab_token_secret_arn=required("GITLAB_TOKEN_SECRET_ARN", env),
             allowed_projects=allowed,
-            allowed_path_prefixes=csv("ALLOWED_PATH_PREFIXES", env),
         )

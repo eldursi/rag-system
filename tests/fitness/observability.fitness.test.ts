@@ -3,18 +3,12 @@
 // (API 5xx, Query Lambda health, exporter errors, sync failures) alarm to the shared ops-alerts SNS
 // topic.
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template, Match } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { Match } from 'aws-cdk-lib/assertions';
 import { AUDIT_DELIVERY_FAILED } from '../../src/adapters/serving/lambda-handler.js';
+import { synthIngestion, synthStacks } from '../support/synth.js';
 
 describe('fitness: observability - alarms + log retention (D-76)', () => {
-  const app = new App();
-  const ingestion = buildIngestionStack(app, false);
-  const retrieval = buildRetrievalStack(app, ingestion, false);
-  const ingestionT = Template.fromStack(ingestion);
-  const retrievalT = Template.fromStack(retrieval);
+  const { ingestionTemplate: ingestionT, retrievalTemplate: retrievalT } = synthStacks();
 
   // Verifies the serving-side alarms exist AND that no alarm is silent - each must notify SNS, or
   // it is decoration. (The topic itself is the IngestionStack-owned shared ops topic.)
@@ -31,22 +25,16 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
     }
   });
 
-  // Verifies each exporter's errors are alarmed (a failed export stops indexing; the alarm watches
-  // the Lambda `Errors` metric, not DLQ depth, D-87), and that IngestionStack owns exactly ONE
-  // topic - the shared ops topic, no second cost topic.
-  it("alarms every exporter's errors and owns the single ops topic", () => {
+  // 1 shared ops topic, no second cost topic. The exporter alarms: fitness/alarm-names and fitness/sync-alarms.
+  it('owns the single ops topic', () => {
     ingestionT.resourceCountIs('AWS::SNS::Topic', 1);
-    const alarms = ingestionT.findResources('AWS::CloudWatch::Alarm');
-    expect(Object.keys(alarms).length).toBeGreaterThanOrEqual(3); // gitlab + confluence export errors + KB ingestion failures
   });
 
   it('subscribes the configured operator email to the shared ops topic', () => {
-    const configured = Template.fromStack(buildIngestionStack(
-      new App({ context: { opsAlertEmail: 'hiba@example.com' } }), false,
-    ));
+    const configured = synthIngestion({ opsAlertEmail: 'ops@example.test' });
     configured.hasResourceProperties('AWS::SNS::Subscription', {
       Protocol: 'email',
-      Endpoint: 'hiba@example.com',
+      Endpoint: 'ops@example.test',
     });
   });
 
@@ -76,23 +64,8 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
     }
   });
 
-  // Verifies each sync machine's failed-executions alarm appears once the sync is active
-  // (design 69 slice 69e, D-133: ExportAll and IngestAll replace the 1 sync machine).
-  it('IngestionStack adds a failed-executions alarm per sync machine when exporters are configured', () => {
-    const configured = Template.fromStack(
-      buildIngestionStack(new App({ context: { gitlabProjects: 'team/repo-a' } }), false),
-    );
-    for (const machine of ['ExportAll', 'IngestAll']) {
-      configured.hasResourceProperties('AWS::CloudWatch::Alarm', {
-        MetricName: 'ExecutionsFailed',
-        AlarmDescription: Match.stringLikeRegexp(`${machine} state machine`),
-      });
-    }
-  });
-
-  // Ticket 22 (D-76, GENOPS02-BP01/BP02, GENOPS03-BP02): metrics from the audit record, one
-  // dashboard, Bedrock throttle + Refusal-rate + audit-delivery alarms, X-Ray, access logs.
-  describe('ticket 22: dashboard, audit metrics, alarms, tracing, access logs', () => {
+  // D-76: metrics from the audit record, 1 dashboard, Bedrock throttle + Refusal-rate + audit-delivery alarms, X-Ray, access logs.
+  describe('dashboard, audit metrics, alarms, tracing, access logs', () => {
     const auditGroupId = (): string => {
       const groups = retrievalT.findResources('AWS::Logs::LogGroup', {
         Properties: { LogGroupName: '/rag/audit-retrieval' },

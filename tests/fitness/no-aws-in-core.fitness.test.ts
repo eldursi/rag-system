@@ -1,12 +1,10 @@
-// Pins AGENTS.md rule 3 (layering, ADR-0012): AWS SDK/CDK imports live only in adapters and infra,
-// so core and modules stay portable and AWS-free.
+// Fitness (AGENTS.md rule 3, ADR-0012): src/core and src/modules import no AWS SDK or CDK, and
+// their production code imports nothing from src/adapters. ESLint mirrors the first rule only.
+// Static `from '...'` clauses only: a dynamic import would slip through.
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { walkFiles } from '../support/repo.js';
 
-// FITNESS (AGENTS.md rule 3, author-owned - do not weaken): core and modules must contain NO
-// AWS SDK / CDK imports. AWS specifics belong only in src/adapters. This file-scan is the
-// authoritative guard (the ESLint rule is the fast-feedback mirror).
 const ROOTS = ['src/core', 'src/modules'];
 const FORBIDDEN: ReadonlyArray<RegExp> = [
   /from\s+['"]@aws-sdk\//,
@@ -16,34 +14,9 @@ const FORBIDDEN: ReadonlyArray<RegExp> = [
   /require\(\s*['"]@?aws-/,
 ];
 
-// Recursively lists TypeScript files under a root so the no-AWS rule applies to nested modules
-// without relying on developers to keep a file list current.
-function tsFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...tsFiles(path));
-    else if (entry.name.endsWith('.ts')) out.push(path);
-  }
-  return out;
-}
+const tsFiles = (dir: string): string[] => walkFiles(dir, (name) => name.endsWith('.ts'));
 
-// The hexagon's dependency DIRECTION, which the AWS scan above does not cover. `src/adapters` may
-// import `src/core` and `src/modules`; the reverse inverts the seam. This is not a subset of the
-// no-AWS rule: a module can import an adapter that itself imports no AWS type at all and still
-// make the domain unusable without the adapter package. That is exactly what happened -
-// `src/modules/serving/handler.ts` imported `../../adapters/request-deadline.js` for an
-// `AsyncLocalStorage` helper, and neither the ESLint rule nor the scan above could see it,
-// because both only look for `@aws-sdk/*`.
-//
-// Tests are exempt: a module test importing a fake from `src/adapters/fake` is the intended way
-// to exercise the domain without AWS.
-//
-// Known limit, stated rather than left to be discovered: this matches static `from '...'` clauses
-// only. A dynamic `await import('../../adapters/x.js')` would slip through. That is accepted - the
-// rule is a tripwire for the accident this repo actually had, not a sandbox. Mutation-checked
-// 2026-09-24 against three violations (the original `handler.ts` import, a type-only import in
-// `core`, and a fake imported from `modules` production code); all three go red.
+// Tests are exempt: a module test may import a fake from src/adapters/fake.
 const ADAPTER_IMPORT = /from\s+['"][^'"]*\/adapters\/[^'"]*['"]/;
 
 // Groups no-AWS checks by protected root so failures identify whether core or modules drifted.

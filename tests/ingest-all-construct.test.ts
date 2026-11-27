@@ -1,6 +1,5 @@
-// Design 69 v5.3, slice 69d: the IngestAll construct (infra/constructs/ingest-all-construct.ts),
-// run through the ASL simulator. It is built in a test stack only: nothing wires it into
-// RagIngestionStack yet (slice 69e).
+// The IngestAll construct (infra/constructs/ingest-all-construct.ts) run in the ASL simulator, in a
+// test stack. The 1 home for IngestAll's paths; its wiring into RagIngestionStack is in fitness/sync-machines.
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';
@@ -54,7 +53,7 @@ const forSource = (calls: TaskCall[], s: string) => calls.filter((c) => c.state.
 const results = (run: { output?: unknown }) => (run.output as { results: unknown[] }).results;
 const errorOf = (calls: TaskCall[], state: string) => (callsTo(calls, state)[0]!.input as { Message: { error: string } }).Message.error;
 
-describe('IngestAllConstruct (design 69 v5.3, section 4.3)', () => {
+describe('IngestAllConstruct', () => {
   it('commit path: ingest hold, job, 200 polls, commit with the ingest owner, metric; both sources ingested', () => {
     const run = simulate(DEF, ingester(undefined, 200), { input: INPUT });
     expect(run.status).toBe('SUCCEEDED');

@@ -1,34 +1,17 @@
-// Four guards whose failure does not point at its cause.
-//
-// Each was true when written and protected by nothing. They sit together because they share one
-// property, not because they are the same kind of thing: when one is removed or weakened, the
-// system keeps building, keeps deploying and keeps answering - and the symptom, if any, accuses
-// something else.
-//
-//   enforceSSL    a bucket policy denying s3:* over plaintext HTTP. Remove it and nothing errors;
-//                 the corpus is simply reachable unencrypted in transit.
-//   reserved      the query Lambda's concurrency cap. Remove it and a burst multiplies Bedrock
-//   concurrency   spend with no ceiling, while `QueryFnThrottlesAlarm` can never fire again -
-//                 there is no cap left to hit.
-//   grounding     contextual grounding blocks what scores BELOW the threshold, so 0 blocks
-//   threshold     nothing while the guardrail still reports `action: BLOCK` and `enabled: true`.
-//   retrieval     a top-k of 0 retrieves nothing, so every query refuses and the system reads as
-//   breadth       broken rather than misconfigured - which is how D-23 presented, live.
-//
-// Each knob is asserted through the STACK, not only through its parser: a parser with its own
-// suite still leaves the call site free to stop calling it.
+// Guards whose removal keeps the system building and answering while the symptom points elsewhere:
+// enforceSSL on the corpus, the query Lambda's concurrency cap, a grounding threshold or top-k of 0,
+// the decomposition switch, generation settings, source hosts and the corpus bucket protections.
+// Each knob is asserted through the stack, not only through its parser.
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template, Match } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { Match } from 'aws-cdk-lib/assertions';
 import { parseOptionalUnitInterval, parseOptionalPositiveInteger, parseGenerationTemperature, parseGenerationMaxTokens } from '../infra/config.js';
+import { queryLambdaEnv, synthIngestion, synthRetrieval, synthStacks } from './support/synth.js';
+
+const SOURCES = { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' };
 
 function templates() {
-  const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
-  const ingestion = buildIngestionStack(app, false);
-  const retrieval = buildRetrievalStack(app, ingestion, false);
-  return { ingestion: Template.fromStack(ingestion), retrieval: Template.fromStack(retrieval) };
+  const { ingestionTemplate, retrievalTemplate } = synthStacks(SOURCES);
+  return { ingestion: ingestionTemplate, retrieval: retrievalTemplate };
 }
 
 describe('deployed-shape limits', () => {
@@ -90,14 +73,8 @@ describe('deployed-shape limits', () => {
 });
 
 describe('a grounding threshold of zero is refused, not merely discouraged', () => {
-  // RagRetrievalStack is the only stack that reads the knob since the legacy RagStack was deleted (D-109).
   it('refuses a disabling threshold through RagRetrievalStack, not just through the parser', () => {
-    expect(() => {
-      const app = new App({
-        context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', groundingThreshold: '0' },
-      });
-      buildRetrievalStack(app, buildIngestionStack(app, false), false);
-    }).toThrow(/0, 1/);
+    expect(() => synthRetrieval({ ...SOURCES, groundingThreshold: '0' })).toThrow(/0, 1/);
   });
 
   it('still accepts the real range, including the provisional default and 1', () => {
@@ -123,12 +100,7 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
 
   // The parser existing does not help if `retrieval-stack.ts` goes back to its inline ternary.
   it('refuses a disabling breadth through the stack, not just through the parser', () => {
-    expect(() => {
-      const app = new App({
-        context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', numberOfResults: '0' },
-      });
-      buildRetrievalStack(app, buildIngestionStack(app, false), false);
-    }).toThrow(/positive integer/);
+    expect(() => synthRetrieval({ ...SOURCES, numberOfResults: '0' })).toThrow(/positive integer/);
   });
 
   it('accepts real breadths and leaves unset alone, so the adapter default still applies', () => {
@@ -139,32 +111,11 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
   });
 });
 
-// The one lever the roadmap promises is actually connected to its switch.
-//
-// `queryDecomposition` is wired and deliberately off (ADR-0002: the eval gate justifies turning it
-// on), and "turn on what is already built" is the first thing anyone would reach for once that gate
-// exists. Renaming its context read leaves the whole suite green - it was the only one of the nine
-// keys RagRetrievalStack reads that nothing checked.
-//
-// Failing SAFE is not the same as failing visibly: the read falls back to undefined, so the flag
-// stays off, a production config saying `queryDecomposition=on` is silently ignored, and the guard
-// that rejects a typo'd value never runs either. The switch would be flipped and nothing would
-// happen.
+// A renamed context read falls back to undefined: the flag stays off, `queryDecomposition=on` is
+// ignored, and the guard that rejects a typo never runs.
 describe('the query-decomposition switch is connected to the thing it switches', () => {
-  const retrievalWith = (context: Record<string, string>): App =>
-    new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
-
-  const queryFnEnv = (context: Record<string, string>): Record<string, unknown> => {
-    const app = retrievalWith(context);
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-    const fns = template.findResources('AWS::Lambda::Function', {
-      Properties: { Environment: { Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) } },
-    });
-    const found = Object.values(fns);
-    expect(found.length, 'no query Lambda found - the retrieval stack changed shape').toBe(1);
-    return (found[0] as { Properties: { Environment: { Variables: Record<string, unknown> } } })
-      .Properties.Environment.Variables;
-  };
+  const queryFnEnv = (context: Record<string, string>): Record<string, unknown> =>
+    queryLambdaEnv(synthRetrieval({ ...SOURCES, ...context }));
 
   it('turns the flag on in the deployed Lambda when the context says on', () => {
     expect(queryFnEnv({ queryDecomposition: 'on' }).QUERY_DECOMPOSITION).toBe('on');
@@ -176,22 +127,14 @@ describe('the query-decomposition switch is connected to the thing it switches',
 
   it('refuses a value that is neither on nor off rather than guessing', () => {
     // Without the context read this guard never runs, so a typo would deploy silently.
-    const app = retrievalWith({ queryDecomposition: 'true' });
-    expect(() => buildRetrievalStack(app, buildIngestionStack(app, false), false))
-      .toThrow(/queryDecomposition/);
+    expect(() => synthRetrieval({ ...SOURCES, queryDecomposition: 'true' })).toThrow(/queryDecomposition/);
   });
 });
 
 // D-57: generation settings are CDK context written to the query Lambda; bad values fail at synth.
 describe('generation settings context (D-57)', () => {
-  const env = (context: Record<string, string>): Record<string, unknown> => {
-    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
-    const template = Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, false), false));
-    const fns = Object.values(template.findResources('AWS::Lambda::Function', {
-      Properties: { Environment: { Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) } },
-    })) as { Properties: { Environment: { Variables: Record<string, unknown> } } }[];
-    return fns[0]!.Properties.Environment.Variables;
-  };
+  const env = (context: Record<string, string>): Record<string, unknown> =>
+    queryLambdaEnv(synthRetrieval({ ...SOURCES, ...context }));
 
   it('defaults to temperature 0.2 and 800 max tokens', () => {
     const v = env({});
@@ -209,28 +152,16 @@ describe('generation settings context (D-57)', () => {
     for (const bad of [63, 4097, 1.5, 'abc']) expect(() => parseGenerationMaxTokens(bad)).toThrow(/generationMaxTokens/);
     expect(parseGenerationTemperature(undefined)).toBe(0.2);
     expect(parseGenerationMaxTokens(undefined)).toBe(800);
-    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', generationTemperature: '1.5' } });
-    expect(() => buildRetrievalStack(app, buildIngestionStack(app, false), false)).toThrow(/generationTemperature/);
+    expect(() => synthRetrieval({ ...SOURCES, generationTemperature: '1.5' })).toThrow(/generationTemperature/);
   });
 });
 
-// The ingestion stack fetches from the host it was configured with.
-//
-// `gitlabBaseUrl` defaults to **https://gitlab.com** when the context read returns nothing, so a
-// deploy configured for a self-hosted instance would quietly point the export Lambda at the PUBLIC
-// GitLab while carrying the destination's token. `confluenceBaseUrl` defaults to a placeholder
-// atlassian.net host the same way. Renaming either read left
-// the whole suite green: two of the keys RagIngestionStack reads were unchecked.
-//
-// The reviewed config validates these values (`deployment-config.ts` rejects an `example.invalid`
-// GitLab URL), but validating a value is worthless if the validated value never reaches the Lambda.
-// That is the same split this file's other cases are about: the config asserts what it EMITS,
-// nothing asserted what the deployed stack RECEIVES.
+// `gitlabBaseUrl` defaults to https://gitlab.com, so a renamed context read would send the export
+// Lambda, with the destination's token, to public GitLab. The config validates the value; this
+// checks that the value reaches the deployed Lambda.
 describe('the ingestion stack fetches from the host it was told to', () => {
   const ingestionEnv = (context: Record<string, string>): Record<string, unknown>[] => {
-    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG', ...context } });
-    const template = Template.fromStack(buildIngestionStack(app, false));
-    const fns = template.findResources('AWS::Lambda::Function');
+    const fns = synthIngestion({ ...SOURCES, ...context }).findResources('AWS::Lambda::Function');
     const envs = Object.values(fns).map((r) =>
       (r as { Properties?: { Environment?: { Variables?: Record<string, unknown> } } })
         .Properties?.Environment?.Variables ?? {});
@@ -256,25 +187,11 @@ describe('the ingestion stack fetches from the host it was told to', () => {
   });
 });
 
-// The corpus bucket's declared protections are asserted on the stack that deploys it.
-//
-// `wiring.fitness.test.ts` checked "a private, encrypted corpus bucket" - against `RagStack`. But the
-// bucket was built TWICE, independently: `app.ts` for the legacy stack and `ingestion-stack.ts` for
-// the production one, each with its own props. So that test could not cover the production bucket, and
-// deleting both `encryption` and `blockPublicAccess` from it left all 44 tests across the four most
-// plausibly-relevant files green. Only `enforceSSL` was covered (above).
-// (D-109: the legacy stack is deleted and `wiring.fitness.test.ts` now builds the ingestion stack,
-// but this file keeps its own per-property assertions.)
-//
-// Proportionate about the risk: S3 has blocked public access and encrypted new objects by default
-// since 2023, so losing these props would not actually publish the corpus or store it in plaintext.
-// What it would lose is the DECLARATION - the repo would stop stating a protection that ADR-0010's
-// employee-readable corpus depends on, and would be relying silently on an account default it does
-// not control. That is worth one assertion per property on the stack that ships.
+// S3 blocks public access and encrypts by default, but the corpus (ADR-0010) must not rely silently
+// on an account default: 1 assertion per declared protection on the stack that ships.
 describe('the production corpus bucket keeps the protections it declares', () => {
   const corpusBucket = (): Record<string, unknown> => {
-    const app = new App({ context: { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' } });
-    const buckets = Template.fromStack(buildIngestionStack(app, false)).findResources('AWS::S3::Bucket');
+    const buckets = synthIngestion(SOURCES).findResources('AWS::S3::Bucket');
     const entries = Object.entries(buckets);
     expect(entries.length, 'no bucket in the ingestion stack - it changed shape').toBeGreaterThan(0);
     const corpus = entries.find(([id]) => id.startsWith('CorpusBucket'));

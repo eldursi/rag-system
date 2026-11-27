@@ -1,6 +1,5 @@
 """GitLabHttpSource (stdlib urllib client) against a fake GitLab REST API - zero network.
-Covers pagination, malformed replies, https base-url validation, the ``.md`` filter and the path
-prefix allowlist."""
+Covers pagination, malformed replies, https base-url validation and the ``.md`` filter."""
 import unittest
 
 from common.engine import SourceUnavailable
@@ -10,17 +9,17 @@ from tests.support.sources import GitLabApi, gitlab_http_source, read_listing, s
 PROJECT = "team/repo"
 
 
-def listing(files, prefixes=(), **api_options):
+def listing(files, **api_options):
     api = GitLabApi({PROJECT: files}, **api_options)
     with serving(api):
-        return read_listing(gitlab_http_source(api, prefixes))
+        return read_listing(gitlab_http_source(api))
 
 
 class TestGitLabHttpSource(unittest.TestCase):
     def test_requires_https_base_url(self):
         for base in ("http://gitlab.example.com", "https://user:pw@gitlab.example.com"):
             with self.subTest(base=base), self.assertRaises(ValueError):
-                GitLabHttpSource(base, "t", ("a/b",), ())
+                GitLabHttpSource(base, "t", ("a/b",))
 
     def test_paginates_with_lowercase_next_page_header(self):
         # The fake sends a lowercase x-next-page header: a case-sensitive lookup would stop after page 1.
@@ -49,28 +48,3 @@ class TestGitLabHttpSource(unittest.TestCase):
         self.assertEqual([d.path for d in got.docs], ["keep.md"])
         self.assertEqual(set(got.seen_keys), {"gitlab/team/repo/keep.md"})
 
-
-class TestAllowedPathPrefixes(unittest.TestCase):
-    """The path allowlist is an ADR-0010 control: a prefix matches on a SEGMENT boundary, not a raw
-    ``startswith``, so a repo approved for ``docs`` never indexes ``docs-private/``. Indexing content
-    nobody approved is silent: the documents simply become citable."""
-
-    def test_prefixes_admit_exactly_the_paths_under_them(self):
-        cases = [
-            ("a sibling sharing the prefix is not indexed", ("docs",),
-             ["docs/public.md", "docs-private/secret.md", "docsecret/other.md"], ["docs/public.md"]),
-            ("nested paths are indexed", ("docs",), ["docs/a/b/deep.md", "docs/top.md"],
-             ["docs/a/b/deep.md", "docs/top.md"]),
-            ("a trailing slash behaves the same", ("docs/",), ["docs/public.md", "docs-private/secret.md"],
-             ["docs/public.md"]),
-            ("several prefixes admit the union", ("docs", "runbooks"), ["docs/a.md", "runbooks/b.md", "internal/c.md"],
-             ["docs/a.md", "runbooks/b.md"]),
-            # An empty list means "the repo was approved whole", not "approve nothing".
-            ("no prefixes means the whole repo", (), ["anywhere/a.md", "b.md"], ["anywhere/a.md", "b.md"]),
-        ]
-        for name, prefixes, paths, admitted in cases:
-            with self.subTest(name):
-                got = listing({p: "# t\nbody" for p in paths}, prefixes)
-                self.assertEqual(sorted(d.path for d in got.docs), admitted)
-                # seen_keys drives Tombstones: a path outside the allowlist is not even seen.
-                self.assertEqual(set(got.seen_keys), {f"gitlab/{PROJECT}/{p}" for p in admitted})

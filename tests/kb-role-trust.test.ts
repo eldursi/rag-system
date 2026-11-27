@@ -2,13 +2,11 @@
 // and only for knowledge bases in this Region and account (aws:SourceArn), the confused-deputy guard AWS
 // recommends: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { synthIngestion } from './support/synth.js';
 
 describe('Knowledge Base service role trust policy', () => {
   it('requires aws:SourceAccount and an aws:SourceArn ArnLike on knowledge-base/*', () => {
-    const template = Template.fromStack(buildIngestionStack(new App(), false));
+    const template = synthIngestion();
     const kbRoles = Object.values(template.findResources('AWS::IAM::Role')).filter((r: any) =>
       JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes('bedrock.amazonaws.com'));
     expect(kbRoles).toHaveLength(1);

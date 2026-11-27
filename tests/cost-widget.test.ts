@@ -1,33 +1,24 @@
-// Ticket 75 (D-153): the dashboard shows the model cost per day and per answered question, from
-// Bedrock's own token metrics on our application inference profile, priced from
-// deployment/unit-prices.json (configuration, not code). Proven in dev on 2026-11-25: the profile's
-// InputTokenCount equals the CloudTrail sums, model calls inside RetrieveAndGenerate included.
+// The dashboard shows model cost per day and per answered question, from Bedrock token metrics on
+// our application inference profile, priced from deployment/unit-prices.json (D-153).
 import { describe, it, expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
-import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
-import { buildIngestionStack } from '../infra/ingestion-stack.js';
-import { buildRetrievalStack } from '../infra/retrieval-stack.js';
+import { Annotations, Match } from 'aws-cdk-lib/assertions';
 import { unitPrices } from '../infra/config.js';
+import { synthStacks } from './support/synth.js';
 
 const PRICED = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0';
 const UNPRICED = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.example-unpriced';
 
 function build(context: Record<string, unknown>) {
-  const app = new App({ context });
-  const retrieval = buildRetrievalStack(app, buildIngestionStack(app, false), false);
-  const template = Template.fromStack(retrieval);
+  const { retrieval, retrievalTemplate: template } = synthStacks(context);
   const dashboards = Object.values(template.findResources('AWS::CloudWatch::Dashboard'));
   expect(dashboards).toHaveLength(1);
   const body = JSON.stringify(dashboards[0].Properties.DashboardBody);
   return { retrieval, body };
 }
 
-describe('cost widget (ticket 75, D-153)', () => {
-  it('reads the price of the configured model from deployment/unit-prices.json', () => {
-    const price = unitPrices().models['eu.anthropic.claude-haiku-4-5-20251001-v1:0'];
-    expect(price).toEqual(expect.objectContaining({ inputUsdPerMillion: 1.1, outputUsdPerMillion: 5.5 }));
-  });
+const PRICE = unitPrices().models['eu.anthropic.claude-haiku-4-5-20251001-v1:0']!;
 
+describe('cost widget (D-153)', () => {
   it('shows model cost per day and per answered question for a priced model', () => {
     const { body } = build({ modelArn: PRICED });
     expect(body).toContain('Model cost per day (USD)');
@@ -36,9 +27,9 @@ describe('cost widget (ticket 75, D-153)', () => {
     expect(body).toContain('InputTokenCount');
     expect(body).toContain('OutputTokenCount');
     expect(body).toContain('InferenceProfileId');
-    // The prices come from the file: 1.1 and 5.5 USD per million tokens.
-    expect(body).toMatch(/1\.1\b/);
-    expect(body).toMatch(/5\.5\b/);
+    // The prices come from deployment/unit-prices.json.
+    expect(body).toContain(String(PRICE.inputUsdPerMillion));
+    expect(body).toContain(String(PRICE.outputUsdPerMillion));
   });
 
   it('leaves the cost widgets out, with a warning, when the model has no price', () => {
