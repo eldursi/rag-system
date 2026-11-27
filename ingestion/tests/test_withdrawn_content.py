@@ -145,6 +145,17 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
         self.assertEqual(self.store.objects[key("bad.md")], b"# fixed\n")
         self.assertFalse(deprecated_flag(self.store, key("bad.md")))
 
+    def test_a_tree_walk_refetches_a_file_reverted_to_its_stored_blob(self):
+        # Audit #18: stored blob B1, B2 quarantined, then the file reverts to B1. The tree walk
+        # must fetch it again, or its sidecar stays deprecated.
+        self.gitlab.push("s2", None, {"a.md": "# a", "bad.md": b"\xff"})
+        self._run()
+        self.gitlab.push("s3", None, {"a.md": "# a", "bad.md": "# old text"})
+        self._run()
+        self.assertFalse(deprecated_flag(self.store, key("bad.md")))
+        state = GitLabAdapter(None).decode_state(self.store.objects[GitLabAdapter.state_key])
+        self.assertNotIn(key("bad.md"), state.quarantined)
+
     def test_the_old_versions_exact_rows_are_removed(self):
         ident = Identifier("jira-key", "OPS-1")
         prior = GitLabAdapter(None).decode_state(self.store.objects[GitLabAdapter.state_key])

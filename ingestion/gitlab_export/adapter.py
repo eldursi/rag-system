@@ -9,6 +9,9 @@ Per allowlisted project, ``list_changes`` reads the default branch and its HEAD 
   exact-row rewrite window: the tree is walked and only files whose blob id differs from the
   stored one are fetched (a quarantined blob is skipped by the engine, D-61).
 
+In every case a stored file in ``reclaimable_keys`` (an identifier it lost in a conflict is free now)
+is read again at HEAD, so it can claim that identifier (audit #9).
+
 The new branch and SHA go into ``Changes.cursors``; the engine keeps the old ones while a file of
 the project is unread. A project that cannot be read is stale and keeps everything (ticket 07).
 
@@ -18,7 +21,9 @@ fetch the same paths again on every run; the tree walk skips each file already s
 """
 from __future__ import annotations
 
-from common.engine import Changes, Document, SyncState, fail_closed_when_every_scope_is_stale, stored_keys_under
+from common.engine import (
+    Changes, Document, SyncState, fail_closed_when_every_scope_is_stale, reclaimable_keys, stored_keys_under,
+)
 
 from . import content, manifest
 from .models import Diff, GitLabFile, ProjectHead, ProjectUnreadable
@@ -65,6 +70,7 @@ class GitLabAdapter:
         versions: dict[str, str] = {}
         stale: dict[str, str] = {}
         cursors: dict[str, dict[str, str]] = {}
+        reclaim = reclaimable_keys(state)  # unchanged files that may now own an identifier (audit #9)
         for project in self.scopes if scopes is None else scopes:
             prefix = content.s3_key_for(project, "")
             stored = stored_keys_under(state, [prefix])
@@ -74,7 +80,8 @@ class GitLabAdapter:
                 diffs = None
                 if prior and prior["defaultBranch"] == head.branch:
                     if prior["sha"] == head.sha:
-                        seen |= stored  # unchanged: 2 calls, nothing fetched
+                        seen |= stored  # unchanged: 2 calls, nothing fetched but a reclaim
+                        refs.update(self._reclaims(project, head, state, reclaim & stored))
                         cursors[prefix] = prior
                         continue
                     diffs = self._source.compare(project, prior["sha"], head.sha)
@@ -91,6 +98,7 @@ class GitLabAdapter:
                 if prior:
                     cursors[prefix] = prior
                 continue
+            refs.update(self._reclaims(project, head, state, (reclaim & project_seen) - set(project_refs)))
             refs.update(project_refs)
             seen |= project_seen
             versions.update(project_versions)
@@ -102,8 +110,9 @@ class GitLabAdapter:
         )
 
     def _walk(self, project: str, head: ProjectHead, state: SyncState):
-        """The full tree: fetch a file whose blob id differs from the stored one; every listed
-        file is seen."""
+        """The full tree: fetch a file whose blob id differs from the stored one, or that is
+        quarantined (a file reverted to its stored blob must lose its deprecated flag, D-101);
+        every listed file is seen."""
         refs: dict[str, GitLabFile] = {}
         versions: dict[str, str] = {}
         seen: set[str] = set()
@@ -112,9 +121,17 @@ class GitLabAdapter:
             seen.add(key)
             versions[key] = f.blob_id  # the quarantine token (D-61)
             entry = state.entries.get(key)
-            if entry is None or entry.version != f.blob_id:
+            if entry is None or entry.version != f.blob_id or key in state.quarantined:
                 refs[key] = f
         return refs, seen, versions
+
+    @staticmethod
+    def _reclaims(project: str, head: ProjectHead, state: SyncState, keys) -> dict[str, GitLabFile]:
+        """Refs for unchanged stored files to read again at HEAD (``reclaimable_keys``)."""
+        return {
+            key: GitLabFile(project, state.entries[key].label, "", head.branch, head.web_url, head.sha)
+            for key in keys
+        }
 
     def _diffed(self, project: str, head: ProjectHead, diffs: tuple[Diff, ...], stored: frozenset[str]):
         """Apply a compare: each side of a diff is judged against the scope on its own path."""

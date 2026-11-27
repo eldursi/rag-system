@@ -6,6 +6,7 @@ document read into ``None`` (unread).
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.parse
@@ -15,7 +16,9 @@ from .retry import RetryPolicy
 
 # A request that has not answered in 30 s is treated as a timeout, which the retry policy retries.
 TIMEOUT_SECONDS = 30
-READ_ERRORS = (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError)
+READ_ERRORS = (
+    urllib.error.URLError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError,
+)
 
 
 def validated_https_base(base_url: str, setting: str) -> urllib.parse.ParseResult:

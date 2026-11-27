@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import email.message
+import http.client
 import io
 import json
 import unittest
@@ -24,6 +25,7 @@ from confluence_export.models import ConfluencePage, PageSummary
 from gitlab_export import content, manifest
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource
+from gitlab_export.models import ProjectHead, ProjectUnreadable
 from tests.fakes import export_all
 from tests.test_engine import Exact, Store
 
@@ -250,6 +252,35 @@ class TestTransientRetries(unittest.TestCase):
         self.assertEqual(stored_manifest(store).entries[BAD_KEY].blob_id, "b1")  # not advanced
         self.assertEqual(stored_manifest(store).projects[PROJECT]["sha"], "c1")  # nor is the project SHA
 
+    def test_a_broken_response_is_retried_then_left_unread(self):
+        # http.client.IncompleteRead is an HTTPException, not an OSError (audit #2).
+        store = Store()
+        gitlab_run(FakeGitLabApi({GOOD: ("g1", b"# good"), BAD: ("b1", b"# bad v1")}), store)
+        api = FakeGitLabApi({GOOD: ("g1", b"# good"), BAD: ("b2", b"# bad v2")}, commit="c2")
+        answer = api.urlopen
+
+        def urlopen(req, timeout=None):
+            if f"/repository/files/{BAD}" in req.full_url:
+                api.file_reads.append(BAD)
+                raise http.client.IncompleteRead(b"# ba")
+            return answer(req, timeout)
+
+        api.urlopen = urlopen
+        result = gitlab_run(api, store)
+        self.assertEqual(api.file_reads.count(BAD), 4)  # 4 attempts
+        self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # old object stays
+        self.assertEqual((result.export_complete, result.incomplete), (False, 1))
+
+    def test_a_broken_tree_listing_makes_the_project_unreadable(self):
+        def urlopen(req, timeout=None):  # noqa: ARG001
+            raise http.client.BadStatusLine("")
+
+        source = GitLabHttpSource("https://gitlab.example.com", "tok", (PROJECT,), (),
+                                  retry=RetryPolicy(sleep=SleepRecorder(), jitter=lambda: 1.0))
+        with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", urlopen):
+            with self.assertRaises(ProjectUnreadable):
+                source.list_tree(PROJECT, ProjectHead("main", "c1"))
+
     def test_the_run_budget_stops_retrying_further_documents(self):
         api = FakeGitLabApi({"a.md": ("a", b"# a"), "b.md": ("b", b"# b"), "c.md": ("c", b"# c")})
         api.failures["a.md"] = [(429, 60), (429, 60), (429, 60)]  # 180 s: the whole run budget
@@ -293,6 +324,13 @@ class TestRetryPolicy(unittest.TestCase):
         errors = (TimeoutError(), urllib.error.URLError(ConnectionResetError()), ConnectionResetError())
         self.assertEqual(policy.call(self._fail(*errors)), "ok")
         self.assertEqual(len(sleep.waits), 3)
+
+    def test_broken_http_responses_are_transient(self):
+        sleep = SleepRecorder()
+        policy = RetryPolicy(sleep=sleep, jitter=lambda: 1.0)
+        errors = (http.client.IncompleteRead(b"x"), http.client.BadStatusLine(""))
+        self.assertEqual(policy.call(self._fail(*errors)), "ok")
+        self.assertEqual(len(sleep.waits), 2)
 
     def test_permanent_http_errors_are_not_retried(self):
         sleep = SleepRecorder()

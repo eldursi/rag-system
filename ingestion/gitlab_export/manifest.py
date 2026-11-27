@@ -43,6 +43,7 @@ class ManifestEntry:
     sidecar_sha: str  # sha256 of the .metadata.json bytes
     blob_id: str  # the file's blob id when it was last written
     identifiers: tuple[Identifier, ...] = ()
+    claimed: tuple[Identifier, ...] = ()  # identifiers lost in a conflict; absent from the JSON when empty
 
 
 @dataclass
@@ -66,7 +67,7 @@ def to_state(manifest: Manifest) -> engine.SyncState:
         entries={
             key: engine.StateEntry(
                 key=e.s3_key, body_sha=e.body_sha, sidecar_sha=e.sidecar_sha,
-                version=e.blob_id, identifiers=e.identifiers, label=e.path,
+                version=e.blob_id, identifiers=e.identifiers, label=e.path, claimed=e.claimed,
             )
             for key, e in manifest.entries.items()
         },
@@ -82,7 +83,7 @@ def from_state(state: engine.SyncState) -> Manifest:
         entries={
             key: ManifestEntry(
                 path=e.label, s3_key=e.key, body_sha=e.body_sha, sidecar_sha=e.sidecar_sha,
-                blob_id=e.version, identifiers=e.identifiers,
+                blob_id=e.version, identifiers=e.identifiers, claimed=e.claimed,
             )
             for key, e in state.entries.items()
         },
@@ -125,6 +126,7 @@ def serialize_manifest(manifest: Manifest) -> str:
                 "sidecar_sha": e.sidecar_sha,
                 "blob_id": e.blob_id,
                 "identifiers": [{"kind": i.kind, "value": i.value} for i in e.identifiers],
+                **({"claimed": [{"kind": i.kind, "value": i.value} for i in e.claimed]} if e.claimed else {}),
             }
             for e in sorted(manifest.entries.values(), key=lambda x: x.s3_key)
         ],
@@ -132,6 +134,25 @@ def serialize_manifest(manifest: Manifest) -> str:
         **engine.encode_side_records(engine.SyncState(quarantined=manifest.quarantined, stale=manifest.stale)),
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _identifiers(raw_identifiers) -> tuple[Identifier, ...]:
+    """Raises KeyError, TypeError or ValueError on a malformed list, so loading fails closed."""
+    if not isinstance(raw_identifiers, list):
+        raise TypeError("identifiers is not a list")
+    ids = tuple(
+        Identifier(kind=i["kind"], value=i["value"])
+        for i in raw_identifiers
+    )
+    if any(
+        not isinstance(i, dict)
+        or i["kind"] not in IDENTIFIER_KINDS
+        or not isinstance(i["value"], str)
+        or not i["value"]
+        for i in raw_identifiers
+    ):
+        raise ValueError("identifier is invalid")
+    return ids
 
 
 def deserialize_manifest(text: str | None) -> Manifest:
@@ -164,21 +185,8 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 raise TypeError("entry is missing a required non-empty string")
             if not raw["s3_key"].startswith(f"{content.S3_PREFIX}/"):
                 raise ValueError("entry is outside the GitLab S3 prefix")
-            raw_identifiers = raw.get("identifiers", [])
-            if not isinstance(raw_identifiers, list):
-                raise TypeError("identifiers is not a list")
-            ids = tuple(
-                Identifier(kind=i["kind"], value=i["value"])
-                for i in raw_identifiers
-            )
-            if any(
-                not isinstance(i, dict)
-                or i["kind"] not in IDENTIFIER_KINDS
-                or not isinstance(i["value"], str)
-                or not i["value"]
-                for i in raw_identifiers
-            ):
-                raise ValueError("identifier is invalid")
+            ids = _identifiers(raw.get("identifiers", []))
+            claimed = _identifiers(raw.get("claimed", []))  # optional: a version 4 file before audit #9 lacks it
             if raw["s3_key"] in entries:
                 raise ValueError("duplicate S3 key")
             entries[raw["s3_key"]] = ManifestEntry(
@@ -188,6 +196,7 @@ def deserialize_manifest(text: str | None) -> Manifest:
                 sidecar_sha=raw["sidecar_sha"],
                 blob_id=raw.get("blob_id", ""),
                 identifiers=ids,
+                claimed=claimed,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise corrupt("contains an invalid entry") from exc
