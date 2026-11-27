@@ -1,7 +1,6 @@
-// Serving handler module: transport-agnostic /query application logic. The API Gateway Lambda
-// adapter owns HTTP parsing; this module projects each request's one outcome into the response
-// and the audit record (D-69), and applies the ADR-0019 audit failure policy. The audit sink is
-// hidden behind AuditLogPort, so no AWS types appear here (AGENTS.md rule 3).
+// Serving handler: transport-agnostic /query logic. The Lambda adapter owns HTTP parsing; this
+// module projects each request's one outcome into the response and the audit record, and applies
+// the audit failure policy (ADR-0019).
 import { randomUUID } from 'node:crypto';
 import { err, match, ok, type Result } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
@@ -15,7 +14,7 @@ import { openSession, sealSession, sessionHash, type SessionBinding } from './se
 
 export interface QueryRequest {
   readonly text: string;
-  readonly sourceIp?: string; // carried for the ADR-0019 audit log (written by the adapter)
+  readonly sourceIp?: string; // for the audit record (ADR-0019)
   readonly idempotencyKey: string; // caller correlation carried into the required audit record
   // Correlation id echoed back in the response and written into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
@@ -24,16 +23,15 @@ export interface QueryRequest {
   // Set only by the Lambda edge. It leaves time for the required audit write before the hard
   // Lambda timeout; local callers intentionally run without a transport deadline.
   readonly deadlineMs?: number;
-  // The conversation to continue (ticket 70, D-120): the `x-rag-session-id` header as the caller
-  // sent it, trimmed. With a SessionBinding (mode `secret-header`, D-122) it must be a token sealed
-  // for this caller; otherwise the generation engine decides whether it can continue it.
+  // The conversation to continue: the `x-rag-session-id` header, trimmed. With a SessionBinding
+  // (mode `secret-header`) it must be a token sealed for this caller; otherwise the generation
+  // engine decides whether it can continue it.
   readonly sessionId?: string;
 }
 
-// Diagnostics carried on EVERY /query response (answer or error) so the UI can show the routed
-// lane, round-trip time, and a correlation id without a second call.
+// Diagnostics on every /query response, answer or error.
 export interface ResponseDiagnostics {
-  readonly lane: Tier; // always 'answer' since D-53 (renamed from 'agentic', D-155); the type is the declared union
+  readonly lane: Tier;
   readonly latencyMs: number; // server-measured routing time
   readonly traceId: string; // correlation id for support / log lookup
 }
@@ -42,19 +40,18 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly answer: string;
   readonly citations: Answer['citations'];
   readonly refused: boolean;
-  // Always false since D-53: the exact fail-soft path it reported was removed with the exact lane.
-  // Kept so the response shape and its clients do not change in the same step.
+  // Always false. The frontend client still reads it; remove it there first, then here.
   readonly degraded: boolean;
-  // Documents the exact lookup found that the answer does not cite: links, never citations (D-53).
+  // Documents the exact lookup found that the answer does not cite: links, never citations.
   readonly related: readonly RelatedLink[];
   // Share of retrieved passages the answer actually cited, 0–100. 0 on a refusal (nothing cited)
   // or when no context was retrieved.
   readonly contextUsagePercent: number;
-  // How old and how complete the index behind this answer or Refusal is (D-75).
+  // How old and how complete the index behind this answer or Refusal is.
   readonly index: IndexStatus;
-  // The conversation session this turn ended in (ticket 70, D-120). The caller sends it back as
-  // `x-rag-session-id` to ask a follow-up. In mode `secret-header` it is a token sealed for the
-  // caller, not Bedrock's raw id (D-122). Absent when the engine keeps no sessions (Converse).
+  // The session this turn ended in. The caller sends it back as `x-rag-session-id` to ask a
+  // follow-up. In mode `secret-header` it is a token sealed for the caller, not the raw id. Absent
+  // when the engine keeps no sessions.
   readonly sessionId?: string;
 }
 export interface ErrorBody extends ResponseDiagnostics {
@@ -66,7 +63,7 @@ export interface ErrorBody extends ResponseDiagnostics {
 }
 
 // An answer always passes the freshness gate, so `outcome.index` is set. If it were not, the index
-// age is unknown, and unknown reads as stale (D-75).
+// age is unknown, and unknown reads as stale.
 const UNKNOWN_INDEX: IndexStatus = { updatedAt: null, stale: true, partial: false };
 
 export interface QueryResponse {
@@ -80,7 +77,7 @@ function statusForError(error: AppError): number {
   switch (error.kind) {
     case 'cost/over-cap':
     case 'cost/kill-switch':
-      return 429; // budget/runaway guard tripped (ADR-0007)
+      return 429; // ADR-0007
     case 'freshness/paused':
     case 'freshness/backend-unavailable':
       return 503; // operator pause (or its state cannot be read): retry after the operator resumes
@@ -92,17 +89,15 @@ function statusForError(error: AppError): number {
     case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
-      return 502;
     case 'audit/backend-unavailable':
-      return 502;
-    case 'serving/unexpected': // our bug, surfaced as ours rather than leaking a bare 502
+    case 'serving/unexpected':
       return 502;
     default:
       return assertNever(error);
   }
 }
 
-// The CALLER-FACING sentence for a typed domain error (D-36). It never echoes `reason` or
+// The caller-facing sentence for a typed domain error. It never echoes `reason` or
 // `message`: those hold the operator's free-text pause reason and raw AWS messages (account id,
 // role ARN, KB id). The boundary that owes the caller a safe string is this one, not the frontend.
 // Exhaustive like `statusForError`; `operatorDetailForError` keeps the detail for the audit record.
@@ -150,7 +145,7 @@ function operatorDetailForError(error: AppError): string {
   return assertNever(error);
 }
 
-// One /query request as the serving module sees it: everything the two projections read (D-69).
+// One /query request as the serving module sees it: everything the two projections read.
 // `routed` reached the Query pipeline; `rejected` was refused at the edge before it.
 export type ServedQuery = RoutedQuery | RejectedQuery;
 
@@ -160,10 +155,10 @@ export interface RoutedQuery {
   readonly traceId: string;
   readonly latencyMs: number;
   readonly outcome: QueryOutcome;
-  // How this turn's session reaches the caller and the audit record (D-122). Absent when the
+  // How this turn's session reaches the caller and the audit record. Absent when the
   // turn ended in no session.
   readonly conversation?: ConversationTurn;
-  // D-122: the caller's session token was not sealed for it, so the turn started a new session.
+  // The caller's session token was not sealed for it, so the turn started a new session.
   readonly sessionOwnerMismatch: boolean;
 }
 
@@ -253,7 +248,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
     idempotencyKey: request.idempotencyKey,
     traceId, // correlate the user-facing response with the audit record
-    trace: answer?.trace, // a refusal's reason, or a fail-open judge outage on an answer (D-105)
+    trace: answer?.trace, // a refusal's reason, or a fail-open judge outage on an answer
     // What the answer rested on. URIs only - a snippet would copy document text into the audit
     // store. A citation without a sourceUri is dropped rather than recorded as a blank. Absent on
     // an error: "cited nothing" and "never got that far" are different statements.
@@ -262,7 +257,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     latencyMs,
     retrievalTrace: outcome.retrievalTrace,
     lookupFault: outcome.lookupFault,
-    // Ticket 70 (D-120), D-122: a hash of the session Bedrock returned, never a raw id or token.
+    // A hash of the engine's session id, never the raw id or token.
     sessionHash: conversation?.hash,
     sessionRestarted: conversation?.restarted,
     sessionOwnerMismatch: served.sessionOwnerMismatch ? true : undefined,
@@ -291,7 +286,7 @@ export async function auditRejected(auditLog: AuditLogPort, rejected: Omit<Rejec
 
 // Drives one query through the Query pipeline, writes its audit record and returns its response.
 // It never throws: the pipeline returns an outcome for every request, including a timeout.
-// `binding` is set only in mode `secret-header` (D-122): the session is then bound to the caller.
+// `binding` is set only in mode `secret-header`: the session is then bound to the caller.
 export async function handleQuery(
   router: Router,
   auditLog: AuditLogPort,

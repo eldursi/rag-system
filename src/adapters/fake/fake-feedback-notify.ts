@@ -1,4 +1,4 @@
-// Test doubles for the feedback notifier ports (ticket 71, ADR-0012). FakeNotifyCap keeps 1 counter
+// Test doubles for the feedback notifier ports (ADR-0012). FakeNotifyCap keeps 1 counter
 // per day with the same rule as the DynamoDB item: add 1 while the count is at most dailyMax.
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { FeedbackNotifyError } from '../../core/errors/errors.js';

@@ -1,21 +1,19 @@
-// CostGuardPort contract: hides the org-wide cost/circuit-breaker mechanism behind one
-// domain call so the Router never knows about DynamoDB, Budgets, or SSM.
+// CostGuardPort: hides the org-wide cap and kill switch behind one domain call, so the Router
+// knows nothing about DynamoDB.
 import type { Result } from '../../core/result/result.js';
 import type { CostGuardError } from '../../core/errors/errors.js';
 
 export type Authorization =
   | { readonly decision: 'allowed' }
-  // `cause` lets the Router pick the right error kind (cost/over-cap vs cost/kill-switch) instead
-  // of sniffing the reason string, so the audit log records WHY a call was blocked.
+  // `cause` lets the Router pick the error kind (cost/over-cap or cost/kill-switch) without
+  // reading the reason string.
   | { readonly decision: 'blocked'; readonly reason: string; readonly cause: 'cap' | 'kill-switch' };
 
-// External-boundary port (ADR-0012): DynamoDB adapter + fake. ONE domain method
-// (ADR-0007/0012): an atomic check-and-increment against the org-wide daily answer-lane query-count
-// cap (default 40 per UTC day, D-177). NOT reserve/reconcile: the cap is a query count, not a cost
-// estimate (AGENTS.md rule 6). Each call is a fresh paid-attempt admission;
-// client request keys remain correlation data, not a replay/deduplication mechanism.
+// One method (ADR-0007): an atomic check-and-increment against the org-wide daily question cap.
+// The cap is a query count, not a cost estimate (AGENTS.md rule 6). Client request keys are
+// correlation data only, never a replay or deduplication mechanism.
 export interface CostGuardPort {
-  // Atomically authorizes and records one fresh answer-lane execution. A retry may represent work
-  // already sent to the model, so it must obtain—and consume—another allowance (ADR-0007).
-  authorizeAgenticCall(): Promise<Result<Authorization, CostGuardError>>;
+  // Authorizes and counts one answer. A retry may stand for work already sent to the model, so it
+  // takes another allowance.
+  authorizeAnswer(): Promise<Result<Authorization, CostGuardError>>;
 }

@@ -20,7 +20,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
-import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/s3-vectors-retrieval.js';
+import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/adapters/bedrock/generation-shared.js';
 
 type CfnProps = Record<string, unknown>;
 

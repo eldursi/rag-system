@@ -1,17 +1,13 @@
-// DynamoConversationStore: the production ConversationStorePort adapter (D-180). 1 item per session,
-// read and written by key only (D-164: the query Lambda has no Query or Scan): pk `sessionId` (S), no
-// sort key. Attributes: `turns` (the window of the latest turns, oldest first, empty-answer turns
-// included), `lastTurn` (the last turn number) and the DynamoDB TTL `ttl`, set 24 hours after every
-// write, so a session expires 24 hours after its last turn. TTL deletion is asynchronous, so an
-// expired item can still be read for a while.
-//
-// AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no throwing
-// across the boundary - failures become a typed ConversationStoreError in a Result).
+// DynamoConversationStore: the production ConversationStorePort adapter. 1 item per session, read
+// and written by key only (the query Lambda has no Query or Scan): pk `sessionId` (S), no sort key.
+// Attributes: `turns` (the latest turns, oldest first, empty-answer turns included), `lastTurn` and
+// the TTL `ttl`, set 24 hours after every write, so a session expires 24 hours after its last turn.
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type ConversationStoreError } from '../../core/errors/errors.js';
 import type { ConversationStorePort, RecordedTurn } from '../../modules/ports/conversation-store-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
+import { epochSeconds } from './time.js';
 
 const TTL_SECONDS = 24 * 60 * 60;
 
@@ -26,7 +22,7 @@ export class DynamoConversationStore implements ConversationStorePort {
     private readonly client: AwsSendClient,
     private readonly config: DynamoConversationStoreConfig,
   ) {
-    this.nowSec = config.nowEpochSeconds ?? (() => Math.floor(Date.now() / 1_000));
+    this.nowSec = config.nowEpochSeconds ?? epochSeconds;
   }
 
   // A strong read: an eventually consistent read could miss the last turn, and the next save would
@@ -36,8 +32,8 @@ export class DynamoConversationStore implements ConversationStorePort {
       const out = (await this.client.send(
         new GetCommand({ TableName: this.config.tableName, Key: { sessionId }, ConsistentRead: true }),
       )) as { Item?: Record<string, unknown> };
-      // DynamoDB deletes an item after its TTL lazily, usually within a few days; until then the session
-      // continues. Accepted by the owner (D-180): no TTL check on read.
+      // TTL deletion is lazy (usually within a few days); until then the session continues. The
+      // owner accepted that, so a read does not check the TTL.
       if (!out.Item) return ok([]);
       const raw = out.Item.turns;
       const turns = Array.isArray(raw) ? raw.map(toTurn) : [undefined];

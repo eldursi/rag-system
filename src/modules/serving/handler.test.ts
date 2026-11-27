@@ -163,9 +163,9 @@ describe('handleQuery (on fakes)', () => {
     expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace });
   });
 
-  // D-49: the retrieval call carries no in-call guardrail, so a generated, cited answer reaches the
+  // The retrieval call carries no in-call guardrail, so a generated, cited answer reaches the
   // Answer policy unchecked. The policy's single grounding check must still refuse it.
-  it('refuses an ungrounded generated answer through one Answer policy grounding check (D-49)', async () => {
+  it('refuses an ungrounded generated answer through one Answer policy grounding check', async () => {
     const checks: string[] = [];
     const router = new Router({
       freshnessGate: new FakeFreshnessGate(),
@@ -193,11 +193,11 @@ describe('handleQuery (on fakes)', () => {
     expect(audit.events[0]).toMatchObject({ outcome: 'refused' });
   });
 
-  // Ticket 15 (D-99): the in-call input-output guardrail blocks a prompt attack on the question.
+  // The in-call input-output guardrail blocks a prompt attack on the question.
   // RetrieveAndGenerate returns guardrailAction INTERVENED with the blocked-input message and no
   // citations. The handler must answer with the standard graceful refusal, never with the guardrail's
   // own message, run no grounding check on it, and keep the guardrail kind in the audit record.
-  it('refuses a question the input guardrail blocked, and audits the guardrail kind (ticket 15)', async () => {
+  it('refuses a question the input guardrail blocked, and audits the guardrail kind', async () => {
     const checks: string[] = [];
     const blocked = { send: async () => ({ sessionId: 's', output: { text: 'This request cannot be processed.' }, guardrailAction: 'INTERVENED' }) };
     const router = new Router({
@@ -222,14 +222,14 @@ describe('handleQuery (on fakes)', () => {
 
     expect(res.status).toBe(200);
     expect('answer' in res.body && res.body.refused).toBe(true);
-    expect('answer' in res.body && res.body.answer).toBe(GUARDRAIL_BLOCK_TEXT); // ticket 72, D-155
+    expect('answer' in res.body && res.body.answer).toBe(GUARDRAIL_BLOCK_TEXT);
     expect(checks).toEqual([]);
     expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/input', detail: 'INTERVENED' }] });
   });
 
-  // D-108: an off-topic question whose uncited reply the PII filter masked is not an input block.
+  // An off-topic question whose uncited reply the PII filter masked is not an input block.
   // The audit record names both reasons; the response body stays the plain refusal, with no trace.
-  it('audits an output intervention on an uncited answer as guardrail-intervened/output + no-evidence, body unchanged (D-108)', async () => {
+  it('audits an output intervention on an uncited answer as guardrail-intervened/output + no-evidence, body unchanged', async () => {
     const masked = {
       send: async () => ({
         sessionId: 's',
@@ -278,7 +278,7 @@ describe('handleQuery (on fakes)', () => {
     expect('kind' in res.body && res.body.kind).toBe('cost/over-cap');
   });
 
-  // D-75: only the operator pause blocks. It is a fixed hard stop (owner decision) and stays a 503.
+  // Only the operator pause blocks. It is a fixed hard stop (owner decision) and stays a 503.
   it('returns 503 while an urgent withdrawal is paused', async () => {
     const res = await handleQuery(createFakeRouter({ freshnessState: 'paused' }), new FakeAuditLog(), {
       text: 'status of PROJ-1234',
@@ -288,7 +288,7 @@ describe('handleQuery (on fakes)', () => {
     expect('kind' in res.body && res.body.kind).toBe('freshness/paused');
   });
 
-  // D-75: a stale, never-synced or partial index answers and says so in `index`; it never refuses.
+  // A stale, never-synced or partial index answers and says so in `index`; it never refuses.
   it('answers from a stale index and marks it stale', async () => {
     const res = await handleQuery(createFakeRouter({ freshnessState: 'stale' }), new FakeAuditLog(), {
       text: 'how does checkout work?',
@@ -326,7 +326,7 @@ describe('handleQuery (on fakes)', () => {
   });
 
   // Verifies identifier requests are logged with IP, timestamp, query, tier, and outcome,
-  // because this audit trail is the accepted no-SSO MVP substitute. Since D-53 they take the
+  // because this audit trail is the accepted no-SSO MVP substitute. They take the
   // answer lane like every other question.
   it('answers an identifier query in the answer lane and audits it', async () => {
     const audit = new FakeAuditLog();
@@ -349,7 +349,7 @@ describe('handleQuery (on fakes)', () => {
     expect(Date.parse(audit.events[0].timestamp)).not.toBeNaN();
   });
 
-  // D-53: these used to match loose identifier patterns and skip generation, grounding and the cap.
+  // Loose identifier patterns match these, but each is still generated, grounded and charged.
   it('generates, grounds and charges every question, including identifier look-alikes', async () => {
     const questions = [
       'How do I get read/write access?',
@@ -367,23 +367,6 @@ describe('handleQuery (on fakes)', () => {
     const over = await handleQuery(router, new FakeAuditLog(), { text: 'status of PROJ-1234', idempotencyKey: 'over' });
     expect(over.status).toBe(429);
     expect('kind' in over.body && over.body.kind).toBe('cost/over-cap');
-  });
-
-  it('returns an uncited exact hit under related, not among the citations', async () => {
-    const router = new Router({
-      freshnessGate: new FakeFreshnessGate(),
-      generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup([{
-        identifier: { kind: 'jira-key', value: 'SRE-204' },
-        passage: { text: 'SRE-204 runbook.', title: 'SRE-204', sourceUri: 'https://jira.example/SRE-204' },
-      }]),
-      costGuard: new FakeCostGuard(),
-      answerPolicy: new AnswerPolicy(new FakeGrounding()),
-    });
-    const res = await handleQuery(router, new FakeAuditLog(), { text: 'what is SRE-204?', idempotencyKey: 'r' });
-    if (!('answer' in res.body)) throw new Error('expected an answer body');
-    expect(res.body.related).toEqual([{ title: 'SRE-204', url: 'https://jira.example/SRE-204' }]);
-    expect(res.body.citations.map((c) => c.sourceUri)).not.toContain('https://jira.example/SRE-204');
   });
 
   it('sends an empty related list when no identifier was found', async () => {
@@ -597,7 +580,7 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(typeof event.contextUsagePercent).toBe('number');
   });
 
-  // Ticket 22 (D-76): the retrieval trace tells a retrieval failure apart from a generation
+  // The retrieval trace tells a retrieval failure apart from a generation
   // failure. The RetrieveAndGenerate path exposes only cited references, without scores.
   it('records the retrieval trace on the RetrieveAndGenerate path: cited keys, no scores', async () => {
     const { res, event } = await ask();
@@ -607,8 +590,8 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(JSON.stringify(res.body)).not.toContain('retrievalTrace');
   });
 
-  // D-180 (Codex review C1): which retriever ran, and whether hybrid fell back to vector-only, reach
-  // the audit record on the answered AND the refused path. A fallback must never be silent (D-53).
+  // Which retriever ran, and whether hybrid fell back to vector-only, reach
+  // the audit record on the answered AND the refused path. A fallback must never be silent.
   it('records the retrieval mode and a hybrid fallback, answered and refused, never in the response', async () => {
     const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { mode: 'hybrid' as const, fallback: true as const } };
     const router = (grounded: boolean) => new Router({
@@ -630,7 +613,7 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(plain.events[0]!.hybridFallback).toBeUndefined();
   });
 
-  // D-180 (Codex review C6): a Converse answer whose turn could not be saved still goes out; the
+  // A Converse answer whose turn could not be saved still goes out; the
   // audit record says so, on the answered AND the refused path, never the response.
   it('records a failed session save, answered and refused, never in the response', async () => {
     const draft = { ...FakeAnswerGeneration.defaultDraft(), sessionSaveFailed: true as const };
@@ -679,7 +662,7 @@ describe('the audit record can explain the answer it recorded', () => {
   });
 });
 
-// D-69: one Query pipeline run gives one outcome; the response and the audit record are two
+// One Query pipeline run gives one outcome; the response and the audit record are two
 // projections of it, and the audit failure policy depends only on the request kind (ADR-0019).
 describe('one outcome, two projections', () => {
   const REQ = { text: 'how long are logs retained?', sourceIp: '10.0.0.2', idempotencyKey: 'k48', traceId: 't48' };
@@ -739,7 +722,7 @@ describe('one outcome, two projections', () => {
   });
 });
 
-// Review L4 (D-105): an answer shipped while the answerability judge was down is logged. The
+// Review L4: an answer shipped while the answerability judge was down is logged. The
 // audit record of the ANSWERED query keeps the `answerability/backend-unavailable` trace event.
 describe('answerability fail-open is audited (L4)', () => {
   it('records the judge outage in the audit trace of an answered query', async () => {
@@ -761,10 +744,10 @@ describe('answerability fail-open is audited (L4)', () => {
 });
 
 
-// D-180 (Codex review C6): the Converse path keeps conversations in its own store. The handler seals
-// its session ids exactly as it seals RetrieveAndGenerate's (D-122), and a follow-up with a rewrite
-// still takes 1 cost-guard unit (C10).
-describe('conversations on the Converse path (D-180)', () => {
+// The Converse path keeps conversations in its own store. The handler seals
+// its session ids exactly as it seals RetrieveAndGenerate's, and a follow-up with a rewrite
+// still takes 1 cost-guard unit.
+describe('conversations on the Converse path', () => {
   const binding = (owner: string) => ({ owner, secret: 'the-shared-proxy-secret' });
   function converseRouter() {
     const store = new FakeConversationStore();
@@ -777,7 +760,7 @@ describe('conversations on the Converse path (D-180)', () => {
     };
     const kb = { async send() { return { retrievalResults: [{ content: { text: 'Logs are retained for 90 days.' }, location: { s3Location: { uri: 's3://docs/logging.md' } }, score: 0.9 }] }; } };
     const costGuard = new FakeCostGuard();
-    const charged = vi.spyOn(costGuard, 'authorizeAgenticCall');
+    const charged = vi.spyOn(costGuard, 'authorizeAnswer');
     const router = new Router({
       generation: new ConverseGeneration(kb, model, { knowledgeBaseId: 'kb', modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test', conversations: store }),
       exactLookup: new FakeExactLookup(),

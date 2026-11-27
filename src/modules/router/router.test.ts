@@ -1,6 +1,6 @@
-// Query pipeline tests (D-69): drive the Router through the serving seam, `handleQuery`, on fake
-// adapters - a request in, a response and an audit record out. Cases that only restated a handler
-// test (over-cap 429, graceful refusal, a fresh allowance per retry) live in handler.test.ts.
+// Query pipeline tests: drive the Router through the serving seam, `handleQuery`, on fake adapters.
+// Identifier look-alikes, over-cap 429, graceful refusal and a fresh allowance per retry are in
+// handler.test.ts.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Router, type RouterDeps } from './router.js';
@@ -48,31 +48,6 @@ function kindOf(res: QueryResponse): string | undefined {
 }
 
 describe('Query pipeline (at handleQuery, on fakes)', () => {
-  // D-53: every question takes the answer lane - generated, Answer policy, daily cap. These four
-  // used to match loose identifier patterns ("read/write" and "ci/cd" as repos, "UTF-8" and
-  // "EU-WEST-1" as Jira keys) and were answered with the top exact chunk and no model call.
-  it('generates and grounds an answer for questions that look like identifiers', async () => {
-    let generations = 0;
-    const generation: AnswerGenerationPort = {
-      async generate() {
-        generations += 1;
-        return ok({ ...FakeAnswerGeneration.defaultDraft(), text: 'Generated answer.' });
-      },
-    };
-    const router = new Router(deps({ generation }));
-    for (const text of [
-      'How do I get read/write access?',
-      'How does our ci/cd deploy?',
-      'Why is the file not UTF-8?',
-      'Which services run in EU-WEST-1?',
-    ]) {
-      const res = await ask(router, text);
-      expect(res.status, text).toBe(200);
-      expect(res.body, text).toMatchObject({ lane: 'answer', answer: 'Generated answer.', refused: false });
-    }
-    expect(generations).toBe(4);
-  });
-
   // The exact lookup still runs, but its hit is a link, never Evidence: RetrieveAndGenerate
   // generates only from Knowledge Base retrieval and cannot take caller-supplied passages.
   it('returns an uncited exact hit under related, not as a citation', async () => {
@@ -159,14 +134,14 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // paused, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
   // own, because an outage is precisely when these run. Each must surface a typed error, never an
   // answer and never a throw.
-  // D-98: the exact lookup only feeds `related`, which is decorative (D-53); the answer never
+  // The exact lookup only feeds `related`, which is decorative; the answer never
   // depends on it. So a lookup fault - a malformed exact-index row or a table outage - fails soft:
   // the question is answered without `related`, and the fault goes on the audit record only.
   for (const [what, message] of [
     ['a malformed exact-index row', 'exact-index row route#/checkout is missing text'],
     ['an exact-lookup table outage', 'ddb down'],
   ] as const) {
-    it(`answers without related links on ${what}, and audits the fault (D-98)`, async () => {
+    it(`answers without related links on ${what}, and audits the fault`, async () => {
       let generations = 0;
       const generation: AnswerGenerationPort = {
         async generate() { generations += 1; return ok(FakeAnswerGeneration.defaultDraft()); },
@@ -196,7 +171,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   });
 
   // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an
-  // identifier question is surfaced like any other (D-53).
+  // identifier question is surfaced like any other.
   it('surfaces a typed error when the retrieval backend is down, rather than answering', async () => {
     const generation: AnswerGenerationPort = {
       async generate() { return err({ kind: 'retrieval/backend-unavailable', message: 'bedrock down' }); },
@@ -209,11 +184,11 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
 
   // A DynamoDB outage returns `freshness/backend-unavailable`, and the safe reading of "I cannot
   // tell you whether the corpus is current" is the same as "it is not" - an unreadable
-  // pause record or a failed control read still blocks (503), because neither proves the pause is off (D-75).
+  // pause record or a failed control read still blocks (503), because neither proves the pause is off.
   it('refuses when the freshness gate itself fails, and starts no paid work', async () => {
     let authorizations = 0;
     let lookupCalls = 0;
-    const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+    const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
     const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
     const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('unavailable'), costGuard, exactLookup }));
 
@@ -226,21 +201,21 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(lookupCalls).toBe(0);
   });
 
-  // D-75: a stale index no longer blocks. It answers through the whole pipeline, cost guard included.
+  // A stale index no longer blocks. It answers through the whole pipeline, cost guard included.
   it('answers from a stale index and still meters the cost guard', async () => {
     let authorizations = 0;
-    const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+    const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
     const res = await ask(new Router(deps({ freshnessGate: new FakeFreshnessGate('stale'), costGuard })), 'How does checkout work?');
     expect(res.status).toBe(200);
     expect(authorizations).toBe(1);
   });
 
-  // D-180 (Codex C10): 1 daily-cap unit per /query, whatever the retriever did inside. A hybrid
+  // 1 daily-cap unit per /query, whatever the retriever did inside. A hybrid
   // retrieval, and a hybrid retrieval that fell back to vector-only, each take exactly 1 counter call.
   it('meters a hybrid answer and a hybrid fallback with exactly 1 cost-guard call each', async () => {
     for (const retrieval of [{ mode: 'hybrid' as const }, { mode: 'hybrid' as const, fallback: true as const }]) {
       let authorizations = 0;
-      const costGuard: CostGuardPort = { async authorizeAgenticCall() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+      const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
       const generation = new FakeAnswerGeneration({ ...FakeAnswerGeneration.defaultDraft(), retrieval });
       const res = await ask(new Router(deps({ generation, costGuard })), 'What is IDN-412?');
       expect(res.status, JSON.stringify(retrieval)).toBe(200);
@@ -261,7 +236,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   it('does not start retrieval after an ambiguous cost-guard failure', async () => {
     let retrievalCalls = 0;
     const unavailable: CostGuardPort = {
-      async authorizeAgenticCall() {
+      async authorizeAnswer() {
         return err({ kind: 'cost/backend-unavailable', message: 'admission outcome unknown' });
       },
     };
@@ -277,11 +252,11 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   });
 });
 
-// Ticket 70 (D-120): continuing a conversation. The caller's session id reaches the generation
+// Continuing a conversation. The caller's session id reaches the generation
 // engine; the engine's session comes back in the answer and in the audit record; every turn still
 // ends in the Answer policy and takes one cost-guard unit.
-describe('Query pipeline - conversations (ticket 70, D-120)', () => {
-  // `shasum -a 256` of the 2 ids (D-122): the audit record keeps this, never the id itself.
+describe('Query pipeline - conversations', () => {
+  // `shasum -a 256` of the 2 ids: the audit record keeps this, never the id itself.
   const SESS_1_SHA256 = 'abe633f3a47a2758174eabe9160daf36c4b1a33e8642ebf96e8f91c3fcbd5f9c';
   const SESS_NEW_SHA256 = 'c111347658f47333fa9b28e2c22916796238909b8459d9e198179b4e1950d904';
 
@@ -369,11 +344,11 @@ describe('Query pipeline - conversations (ticket 70, D-120)', () => {
   });
 });
 
-// D-122 (Codex review H1): in mode `secret-header` the session is bound to the signed-in user. The
+// In mode `secret-header` the session is bound to the signed-in user. The
 // edge passes a SessionBinding: the caller (`x-rag-user`, set by the trusted Backstage plugin) and
 // the proxy secret. The caller then gets a sealed session token, not Bedrock's raw id, and a token
 // sealed for someone else starts a new session instead of continuing theirs.
-describe('Query pipeline - a session bound to its owner (D-122)', () => {
+describe('Query pipeline - a session bound to its owner', () => {
   const SECRET = 'proxy-secret-value';
   const alice: SessionBinding = { owner: 'hash-of-alice', secret: SECRET };
   const bob: SessionBinding = { owner: 'hash-of-bob', secret: SECRET };

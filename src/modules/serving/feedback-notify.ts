@@ -1,4 +1,4 @@
-// Feedback notifier (ticket 71, design B): the pure logic between a batch of FeedbackTable stream
+// Feedback notifier: the pure logic between a batch of FeedbackTable stream
 // changes and at most 1 email to the ops topic. AWS-free (AGENTS.md rule 3); the stream parsing,
 // the counter and the SNS call are adapters, wired in `adapters/notify/feedback-notify-entry.ts`.
 //
@@ -9,7 +9,7 @@ import { ok, type Result } from '../../core/result/result.js';
 import type { FeedbackNotifyError } from '../../core/errors/errors.js';
 import type { CapStep, NotifyCapPort, OpsMessage, OpsNotifierPort } from '../ports/feedback-notify-port.js';
 
-// Owner decision 2026-11-26: at most 25 emails per UTC day (env `FEEDBACK_NOTIFY_DAILY_MAX`).
+// At most 25 emails per UTC day, an owner decision (env `FEEDBACK_NOTIFY_DAILY_MAX`).
 export const DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX = 25;
 // The email lists at most this many reports; the count covers all of them.
 export const MAX_LISTED_REPORTS = 5;

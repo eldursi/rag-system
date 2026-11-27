@@ -1,7 +1,8 @@
 // CloudWatchAuditLog tests: exercise the PutLogEvents path + lazy stream creation against a MOCK
 // client so the audit write + fail-closed mapping are proven with ZERO live AWS calls (ADR-0013).
 import { describe, it, expect } from 'vitest';
-import { CloudWatchAuditLog, type LogsClient } from './cloudwatch-audit-log.js';
+import { CloudWatchAuditLog } from './cloudwatch-audit-log.js';
+import type { AwsSendClient as LogsClient } from '../aws-send-client.js';
 import type { QueryAuditEvent } from '../../modules/ports/audit-log-port.js';
 
 const CFG = { logGroupName: '/rag/audit', logStreamName: 'stream-1' };

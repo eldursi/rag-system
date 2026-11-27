@@ -1,4 +1,4 @@
-// The 2 ports of the feedback notifier (ticket 71): a daily counter and the ops topic. AWS-free.
+// The 2 ports of the feedback notifier: a daily counter and the ops topic.
 // The notifier is its own Lambda on the FeedbackTable stream; the query Lambda never calls these.
 import type { Result } from '../../core/result/result.js';
 import type { FeedbackNotifyError } from '../../core/errors/errors.js';

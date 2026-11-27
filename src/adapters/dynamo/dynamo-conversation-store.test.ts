@@ -1,17 +1,14 @@
-// DynamoConversationStore tests against a mock client (zero AWS calls), D-180: 1 item per session
-// read by key only (D-164: no Query), the window written whole with a refreshed 24-hour TTL, and the
-// typed errors.
+// DynamoConversationStore against a mock client: 1 item per session read by key only, the window
+// written whole with a refreshed 24-hour TTL, and the typed errors.
 import { describe, expect, it } from 'vitest';
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { DynamoConversationStore } from './dynamo-conversation-store.js';
-import type { AwsSendClient } from '../aws-send-client.js';
 import type { RecordedTurn } from '../../modules/ports/conversation-store-port.js';
+import { failingClient, recordingClient } from '../test-support/clients.js';
 
-function client(item?: Record<string, unknown>): AwsSendClient & { commands: unknown[] } {
-  const commands: unknown[] = [];
-  return { commands, async send(command: unknown) { commands.push(command); return command instanceof GetCommand ? (item ? { Item: item } : {}) : {}; } };
-}
-const failing: AwsSendClient = { async send() { throw new Error('DynamoDB unavailable'); } };
+const client = (item?: Record<string, unknown>) =>
+  recordingClient((_input, command) => (command instanceof GetCommand && item ? { Item: item } : {}));
+const failing = failingClient();
 const turn = (turnNumber: number, question: string, answer = `${question} answered`): RecordedTurn => ({ turnNumber, question, answer, createdAt: '2026-11-26T10:00:00Z' });
 const WINDOW = [turn(3, 'third'), turn(4, 'fourth', ''), turn(5, 'fifth')];
 

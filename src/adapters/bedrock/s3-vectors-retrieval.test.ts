@@ -1,33 +1,17 @@
-// Unit tests for S3VectorsRetrieval - injected mock client, ZERO live AWS calls. Covers the
-// RetrieveAndGenerate request and its mapping to a Draft: citations, the two refusal-eligible
-// empty Drafts (D-37) and the shared error mapping. The result-to-Passage mapping and plain Retrieve
-// are tested once, in knowledge-base-retrieval.test.ts; the behaviour every generation adapter
-// shares is in answer-generation-seam.test.ts (ticket 47).
+// S3VectorsRetrieval against a mock client: the RetrieveAndGenerate request and its mapping to a
+// Draft (citations, the 2 refusal-eligible empty Drafts, sessions). The result-to-Passage mapping
+// is tested in knowledge-base-retrieval.test.ts; the error mapping and the behaviour both
+// generation adapters share are in answer-generation-seam.test.ts.
 import { describe, it, expect } from 'vitest';
 import { RetrieveAndGenerateCommand } from '@aws-sdk/client-bedrock-agent-runtime';
-import { S3VectorsRetrieval, resolveGenerationPromptTemplate, IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from './s3-vectors-retrieval.js';
+import { S3VectorsRetrieval, resolveGenerationPromptTemplate } from './s3-vectors-retrieval.js';
+import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from './generation-shared.js';
+import { TEST_MODEL_ARN, clientReturning, namedError } from '../test-support/clients.js';
 
 const CONFIG = {
   knowledgeBaseId: 'kb-s3v',
-  modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-model',
+  modelArn: TEST_MODEL_ARN,
 } as const;
-
-function clientReturning(response: unknown, sent: unknown[] = []) {
-  return {
-    sent,
-    async send(command: unknown): Promise<unknown> {
-      sent.push(command);
-      if (response instanceof Error) throw response;
-      return response;
-    },
-  };
-}
-
-function namedError(name: string): Error {
-  const e = new Error(`${name} boom`);
-  e.name = name;
-  return e;
-}
 
 describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
   const happyResponse = {
@@ -65,12 +49,12 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(
       cfg?.knowledgeBaseConfiguration?.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults,
     ).toBe(12); // the default top-k
-    expect(cfg?.knowledgeBaseConfiguration?.generationConfiguration).toBeUndefined(); // no prompt, no guardrail (D-49)
+    expect(cfg?.knowledgeBaseConfiguration?.generationConfiguration).toBeUndefined(); // no prompt, no guardrail
     // R2 default OFF: no query-decomposition orchestration unless enabled.
     expect(cfg?.knowledgeBaseConfiguration?.orchestrationConfiguration).toBeUndefined();
   });
 
-  it('adds QUERY_DECOMPOSITION orchestration when queryDecomposition is enabled (R2)', async () => {
+  it('adds QUERY_DECOMPOSITION orchestration when queryDecomposition is enabled', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), { ...CONFIG, queryDecomposition: true });
     await adapter.generate({ text: 'compound question' });
@@ -86,7 +70,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     const result = await adapter.generate({ text: 'q' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Moved here from Evidence.generatedAnswer (ticket 47): the generated text is the Draft's text.
+    // Moved here from Evidence.generatedAnswer: the generated text is the Draft's text.
     expect(result.value.text).toBe('The deploy freeze starts Friday.');
     expect(result.value.evidence.passages).toEqual([
       { text: 'Deploy freeze policy…', sourceUri: 'https://gitlab/policy', key: 'policy.md', title: 'Deploy Policy' },
@@ -103,15 +87,15 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     ]);
   });
 
-  // D-49: contextual grounding runs once per answer, in the Answer policy (ApplyGuardrail). The
+  // Contextual grounding runs once per answer, in the Answer policy (ApplyGuardrail). The
   // RetrieveAndGenerate request carries no guardrail: the config type no longer accepts one, and a
-  // stray value is never forwarded. Ticket 15 adds a separate non-grounding guardrail later.
-  it('sends no guardrail configuration on RetrieveAndGenerate (D-49)', async () => {
+  // stray value is never forwarded.
+  it('sends no guardrail configuration on RetrieveAndGenerate', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), {
       ...CONFIG,
       generationPromptTemplate: 'Answer from $search_results$ for $query$',
-      // @ts-expect-error - the adapter no longer takes an in-call guardrail (D-49)
+      // @ts-expect-error - the adapter no longer takes an in-call guardrail
       guardrail: { guardrailId: 'gr-1', guardrailVersion: '2' },
     });
     await adapter.generate({ text: 'q' });
@@ -122,12 +106,12 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(JSON.stringify(cmd.input)).not.toContain('guardrail');
   });
 
-  // Ticket 15 (D-99): a separate NON-grounding guardrail rides in-call. RetrieveAndGenerate applies it
+  // A separate NON-grounding guardrail rides in-call. RetrieveAndGenerate applies it
   // to the question (prompt attack, content filters) and the generated answer (PII masking).
-  // Grounding stays the single check in the Answer policy (D-49).
+  // Grounding stays the single check in the Answer policy.
   const IO_GUARDRAIL = { guardrailId: 'gr-io', guardrailVersion: '3' } as const;
 
-  it('attaches the input-output guardrail in-call when configured (ticket 15)', async () => {
+  it('attaches the input-output guardrail in-call when configured', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL });
     await adapter.generate({ text: 'q' });
@@ -139,7 +123,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
   // The 1,000-character limit is a contextual-grounding limit (ApplyGuardrail clamps it in
   // guardrails-grounding.ts). The in-call guardrail has no grounding filter, so the rule here is the
   // opposite: the whole question goes in unclamped, so the input filters screen every character.
-  it('sends a question over 1,000 characters whole to the input filters (ticket 15)', async () => {
+  it('sends a question over 1,000 characters whole to the input filters', async () => {
     const sent: unknown[] = [];
     const long = 'x'.repeat(3_999);
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL });
@@ -150,7 +134,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
   });
 
   // An output-only intervention (PII masked) still returns cited text: it is the answer, masked.
-  it('passes a PII-masked answer through with its citations (ticket 15)', async () => {
+  it('passes a PII-masked answer through with its citations', async () => {
     const masked = { ...happyResponse, output: { text: 'Mail {EMAIL} about the freeze.' }, guardrailAction: 'INTERVENED' };
     const adapter = new S3VectorsRetrieval(clientReturning(masked), { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL });
     const result = await adapter.generate({ text: 'q' });
@@ -160,8 +144,8 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(result.value.evidence.passages.length).toBeGreaterThan(0);
   });
 
-  // D-57: temperature and max output tokens go through textInferenceConfig; top_p is never sent.
-  it('sends temperature and maxTokens in textInferenceConfig, without topP (D-57)', async () => {
+  // Temperature and max output tokens go through textInferenceConfig; top_p is never sent.
+  it('sends temperature and maxTokens in textInferenceConfig, without topP', async () => {
     const sent: unknown[] = [];
     const adapter = new S3VectorsRetrieval(clientReturning(happyResponse, sent), {
       ...CONFIG,
@@ -182,11 +166,11 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.generationConfiguration?.inferenceConfig).toBeUndefined();
   });
 
-  // D-108: the trace names WHY the Draft is empty, in 3 values. RetrieveAndGenerate returns no
+  // The trace names WHY the Draft is empty, in 3 values. RetrieveAndGenerate returns no
   // guardrail assessment, only `guardrailAction` and the text. When the guardrail blocks the
   // question, the text is the guardrail's blocked-input message; on the answer side it is the
   // masked text instead.
-  it('trace guardrail-intervened/input: the guardrail blocked the question (D-108)', async () => {
+  it('trace guardrail-intervened/input: the guardrail blocked the question', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE }, guardrailAction: 'INTERVENED' }),
       { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL },
@@ -199,9 +183,9 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(result.value.evidence.trace).toEqual([{ step: 0, type: 'guardrail-intervened/input', detail: 'INTERVENED' }]);
   });
 
-  // Ticket 72 (D-155): an input block marks the Evidence as a guardrail block, so the Answer policy
+  // An input block marks the Evidence as a guardrail block, so the Answer policy
   // shows the block text. Only an input block does: nothing blocks an answer (the denied topics were removed).
-  it('marks an input block as a guardrail block (ticket 72)', async () => {
+  it('marks an input block as a guardrail block', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE }, guardrailAction: 'INTERVENED' }),
       { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL },
@@ -210,7 +194,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(result.ok && result.value.evidence.guardrailBlocked).toBe(true);
   });
 
-  it('does not mark a masked answer or a plain no-evidence reply as a guardrail block (ticket 72)', async () => {
+  it('does not mark a masked answer or a plain no-evidence reply as a guardrail block', async () => {
     const masked = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: 'The capital of {ADDRESS} is not in the docs.' }, citations: [{ retrievedReferences: [] }], guardrailAction: 'INTERVENED' }),
       { ...CONFIG, inputOutputGuardrail: IO_GUARDRAIL },
@@ -219,9 +203,9 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     expect(result.ok && result.value.evidence.guardrailBlocked).toBeFalsy();
   });
 
-  // The live case of 2026-11-18 (D-108): "What is the capital of France?" retrieved nothing citable,
+  // The live case of 2026-11-18: "What is the capital of France?" retrieved nothing citable,
   // and the PII filter masked a word in the uncited reply. That is not an input block.
-  it('trace guardrail-intervened/output + no-evidence: the guardrail masked an uncited answer (D-108)', async () => {
+  it('trace guardrail-intervened/output + no-evidence: the guardrail masked an uncited answer', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({
         sessionId: 's',
@@ -242,7 +226,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
     ]);
   });
 
-  it('trace no-evidence: an answer with zero references, no guardrail action (C1/R1, D-108)', async () => {
+  it('trace no-evidence: an answer with zero references, no guardrail action', async () => {
     const adapter = new S3VectorsRetrieval(
       clientReturning({ sessionId: 's', output: { text: 'Sorry, I cannot help with that.' }, citations: [], guardrailAction: 'NONE' }),
       CONFIG,
@@ -262,25 +246,7 @@ describe('S3VectorsRetrieval - RetrieveAndGenerate', () => {
   });
 });
 
-describe('S3VectorsRetrieval - shared error mapping (AGENTS.md rule 4)', () => {
-  const cases = [
-    ['ValidationException', 'retrieval/invalid-query'],
-    ['AccessDeniedException', 'retrieval/permanent'],
-    ['ResourceNotFoundException', 'retrieval/permanent'],
-    ['ServiceQuotaExceededException', 'retrieval/permanent'],
-    ['TimeoutError', 'retrieval/timeout'],
-    ['ThrottlingException', 'retrieval/backend-unavailable'],
-  ] as const;
-  for (const [name, kind] of cases) {
-    it(`${name} → ${kind}`, async () => {
-      const adapter = new S3VectorsRetrieval(clientReturning(namedError(name)), CONFIG);
-      const res = await adapter.generate({ text: 'q' });
-      expect(!res.ok && res.error.kind).toBe(kind);
-    });
-  }
-});
-
-describe('S3VectorsRetrieval - deprecation suppression filter (slice 5)', () => {
+describe('S3VectorsRetrieval - deprecation suppression filter', () => {
   const GENERATED = { output: { text: 'a' }, citations: [{ retrievedReferences: [{ content: { text: 'p' } }] }] };
   const sentFilter = (cmd: RetrieveAndGenerateCommand) =>
     cmd.input.retrieveAndGenerateConfiguration?.knowledgeBaseConfiguration?.retrievalConfiguration?.vectorSearchConfiguration;
@@ -302,7 +268,7 @@ describe('S3VectorsRetrieval - deprecation suppression filter (slice 5)', () => 
   });
 });
 
-describe('S3VectorsRetrieval - chunk metadata + generation prompt (slice 6)', () => {
+describe('S3VectorsRetrieval - chunk metadata + generation prompt', () => {
   // modified_at surfaces through the RetrieveAndGenerate citation path.
   it('surfaces modifiedAt from citation references', async () => {
     const adapter = new S3VectorsRetrieval(
@@ -348,8 +314,8 @@ describe('S3VectorsRetrieval - chunk metadata + generation prompt (slice 6)', ()
   });
 });
 
-describe('resolveGenerationPromptTemplate (D-129: the bundled prompt is required)', () => {
-  it("throws on a blank prompt or 'off': there is no Bedrock-default path since D-129 (2026-11-19)", () => {
+describe('resolveGenerationPromptTemplate: the bundled prompt is required', () => {
+  it("throws on a blank prompt or 'off': there is no Bedrock-default path", () => {
     expect(() => resolveGenerationPromptTemplate('   ')).toThrow(/\$search_results\$/);
     expect(() => resolveGenerationPromptTemplate('off')).toThrow(/\$search_results\$/);
   });
@@ -365,10 +331,10 @@ describe('resolveGenerationPromptTemplate (D-129: the bundled prompt is required
   });
 });
 
-// Ticket 70 (D-120): a conversation continues through Bedrock's own session. Bedrock creates the
+// A conversation continues through Bedrock's own session. Bedrock creates the
 // id; the caller sends it back on the next turn. An id Bedrock cannot continue starts a new session
 // instead of failing the question.
-describe('S3VectorsRetrieval - conversation sessions (ticket 70, D-120)', () => {
+describe('S3VectorsRetrieval - conversation sessions', () => {
   const answered = (sessionId: string) => ({
     sessionId,
     output: { text: 'The freeze starts Friday.' },
@@ -423,7 +389,7 @@ describe('S3VectorsRetrieval - conversation sessions (ticket 70, D-120)', () => 
     expect(client.sent[0]?.input.sessionId).toBeUndefined();
   });
 
-  // D-122 (Codex M1): only an error whose message names the session is a refused session.
+  // Only an error whose message names the session is a refused session.
   // [VERIFY at deploy 11]: the exact text Bedrock gives for an expired or unknown session id.
   function sessionError(name: string): Error {
     const e = new Error('Session with Id sess-old is not valid. Please check and try again.');
@@ -459,21 +425,21 @@ describe('S3VectorsRetrieval - conversation sessions (ticket 70, D-120)', () => 
     expect(!result.ok && result.error.kind).toBe('retrieval/permanent');
   });
 
-  it('a generic ValidationException on a follow-up is not retried: one paid call, the error as before sessions (D-122)', async () => {
+  it('a generic ValidationException on a follow-up is not retried: one paid call, the error as before sessions', async () => {
     const client = clientAnswering(namedError('ValidationException'), answered('never'));
     const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
     expect(client.sent).toHaveLength(1);
     expect(!result.ok && result.error.kind).toBe('retrieval/invalid-query');
   });
 
-  it('a ResourceNotFoundException that does not name the session (a wrong KB id) is not retried (D-122)', async () => {
+  it('a ResourceNotFoundException that does not name the session (a wrong KB id) is not retried', async () => {
     const client = clientAnswering(namedError('ResourceNotFoundException'), answered('never'));
     const result = await new S3VectorsRetrieval(client, CONFIG).generate({ text: 'q', sessionId: 'sess-1' });
     expect(client.sent).toHaveLength(1);
     expect(!result.ok && result.error.kind).toBe('retrieval/permanent');
   });
 
-  it('an error message that quotes the sent id never carries it on to the audit record (D-122)', async () => {
+  it('an error message that quotes the sent id never carries it on to the audit record', async () => {
     const denied = new Error('User is not authorized to access session sess-1');
     denied.name = 'AccessDeniedException';
     const client = clientAnswering(denied);

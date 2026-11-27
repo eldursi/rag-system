@@ -63,9 +63,9 @@ describe('AnswerPolicy', () => {
     expect(seen).toBe('p0\np1');
   });
 
-  // C1: a citation whose passageRef does not resolve is DROPPED (never shipped); duplicate refs to
+  // A citation whose passageRef does not resolve is DROPPED (never shipped); duplicate refs to
   // the same passage collapse to one source.
-  it('drops dangling citation refs and dedupes by passage (C1)', async () => {
+  it('drops dangling citation refs and dedupes by passage', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true));
     const messy: Evidence = {
       passages: [{ text: 'p0', sourceUri: 's3://p0' }],
@@ -143,15 +143,15 @@ describe('AnswerPolicy', () => {
     if (res.ok) expect(res.value.refused).toBe(true);
   });
 
-  // C1: an answer whose citations all dangle has nothing verifiable to ship -> refuse.
-  it('refuses when no citation resolves to a passage (C1)', async () => {
+  // An answer whose citations all dangle has nothing verifiable to ship -> refuse.
+  it('refuses when no citation resolves to a passage', async () => {
     const dangling: Evidence = { passages: [{ text: 'p0' }], citations: [{ startIndex: 0, endIndex: 1, passageRef: 9 }] };
     const res = await new AnswerPolicy(new FakeGrounding(true)).finalise('the user question','answer', dangling);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(true);
   });
 
-  // Ticket 72 (D-155): a guardrail block is still a refusal (200, refused: true), with its own user
+  // A guardrail block is still a refusal (200, refused: true), with its own user
   // text. Only the Answer policy chooses the text; it never calls grounding on a block.
   it('refuses a guardrail block with the block text, runs no grounding check, and keeps the trace', async () => {
     const trace = [{ step: 0, type: 'guardrail-intervened/input', detail: 'INTERVENED' }];
@@ -184,7 +184,7 @@ describe('AnswerPolicy', () => {
   });
 
   // Answerability judge (roadmap R1 / ADR-0008 amendment). Every answer comes from answer
-  // generation since D-53, so the judge runs on every grounded answer when it is wired (D-68).
+  // generation, so the judge runs on every grounded answer when it is wired.
 
   it('refuses when grounded but the answerability judge says a model answer is a non-answer', async () => {
     const trace = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];

@@ -1,6 +1,6 @@
-// Lambda entry point of FeedbackNotifyFn (ticket 71): the FeedbackTable stream -> at most 1 email
-// to the ops topic per batch. Its own composition root, separate from the query Lambda: it does not
-// import compose.ts and does not read the query Lambda env contract (D-104).
+// Lambda entry point of FeedbackNotifyFn: the FeedbackTable stream -> at most 1 email to the ops
+// topic per batch. Its own composition root (AGENTS.md rule 3): it does not import compose.ts and
+// does not read the query Lambda env contract.
 //
 // A failed counter write or publish throws here, at the Lambda boundary: the event source mapping
 // then retries the batch (2 retries, then the failure destination) and FeedbackNotifyErrorsAlarm fires.

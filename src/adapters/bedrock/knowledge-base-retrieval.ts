@@ -1,11 +1,11 @@
-// Knowledge Base retrieval module (ticket 47, D-68): the in-process module both answer-generation
-// adapters on the S3 Vectors Knowledge Base build on. It owns three things, each in one place:
-//   - the vector search configuration (top-k and the `deprecated` filter, slice 5);
+// Knowledge Base retrieval: what both generation adapters and the hybrid retriever build on. It owns
+// 3 things, each in one place:
+//   - the vector search configuration (top-k and the `deprecated` filter);
 //   - the mapping from a Knowledge Base result to a Passage, with its object key and, where the API
 //     returns one, its score. A `Retrieve` result and a RetrieveAndGenerate cited reference have
 //     the same content/location/metadata shape, so one mapping serves both;
-//   - the plain `Retrieve` call, the first step of the Converse path (ticket 16).
-// It is not a port: nothing varies behind it, so it has no seam of its own. AWS types stay here.
+//   - the plain `Retrieve` call, the semantic retriever of the Converse path.
+// It is not a port: nothing varies behind it.
 import { RetrieveCommand, type KnowledgeBaseRetrievalResult } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { Passage, Query } from '../../core/entities/entities.js';
@@ -15,9 +15,9 @@ import type { AwsSendClient } from '../aws-send-client.js';
 
 export interface KnowledgeBaseSettings {
   readonly knowledgeBaseId: string;
-  // Retrieval breadth ("top-k"). Default 12; range [VERIFY expected 1–100].
+  // Retrieval breadth ("top-k"). Default 12.
   readonly numberOfResults?: number;
-  // Freshness (slice 5): drop documents whose metadata file says `deprecated: true`. Default ON.
+  // Drop documents whose metadata file says `deprecated: true`. Default on.
   // Ingestion writes `deprecated` on EVERY indexed document, so `notEquals` keeps live ones.
   readonly suppressDeprecated?: boolean;
 }
@@ -25,7 +25,7 @@ export interface KnowledgeBaseSettings {
 // A Retrieve result or a RetrieveAndGenerate retrieved reference: same fields, score only on the first.
 export type KnowledgeBaseResult = Partial<Pick<KnowledgeBaseRetrievalResult, 'content' | 'location' | 'metadata' | 'score'>>;
 
-// Top-k 12 (D-43). The hybrid retriever imports it, so both paths read the same number.
+// The hybrid retriever imports it, so both paths read the same number.
 export const DEFAULT_NUMBER_OF_RESULTS = 12;
 
 // One builder, so Retrieve and RetrieveAndGenerate filter identically.
@@ -43,10 +43,10 @@ export function objectKey(uri: string): string {
   return match ? match[1]! : uri;
 }
 
-// Two pointers per passage (live defect D2, 2026-11-26):
+// Two pointers per passage:
 //   - `sourceUri`, the reader's link: the page URL the exporter writes to the metadata `url`, else the
-//     S3 location. The chat links only http(s) (D-119), and the related-links dedupe compares it with
-//     the exact row's page URL (D-160).
+//     S3 location. The chat links only http(s), and the related-links dedupe compares it with the
+//     exact row's page URL.
 //   - `key`, the internal id (retrieval trace): the S3 object key from `location`, else the metadata file
 //     source URI, else the `url` itself.
 export function toPassage(result: KnowledgeBaseResult): Passage {
@@ -87,7 +87,7 @@ export async function retrieve(
   }
 }
 
-// The retrieval step of the Converse path (D-100, D-180). `semantic` is the KB `Retrieve` call below;
+// The retrieval step of the Converse path. `semantic` is the KB `Retrieve` call below;
 // `hybrid` is S3 Vectors `QueryVectors` with a keyword part (src/adapters/s3vectors/hybrid-retrieval.ts).
 // `fallback` marks a hybrid request that ran vector-only because the full-text field was not ready.
 export type RetrievalMode = 'semantic' | 'hybrid';

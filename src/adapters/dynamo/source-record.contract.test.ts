@@ -1,4 +1,4 @@
-// The TypeScript half of `contracts/source-record.contract.json` (ticket 49, D-70). The Python half
+// The TypeScript half of `contracts/source-record.contract.json`. The Python half
 // is `ingestion/tests/test_source_record.py`, which builds `watermark.example.item` from
 // `watermark.example.commit` through the engine's writer.
 //
@@ -6,7 +6,8 @@
 // side fails one of the two tests instead of silently closing (or opening) answering.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { DynamoFreshnessGate, type DocClient } from './dynamo-freshness-gate.js';
+import { DynamoFreshnessGate } from './dynamo-freshness-gate.js';
+import type { AwsSendClient } from '../aws-send-client.js';
 
 const CONTRACT = JSON.parse(
   readFileSync(new URL('../../../contracts/source-record.contract.json', import.meta.url), 'utf8'),
@@ -25,7 +26,7 @@ const SOURCE = example.commit.source;
 const NOW = Date.parse(example.commit.indexedAt) + 60 * 60 * 1_000;
 
 function gateOver(item: Record<string, unknown>): DynamoFreshnessGate {
-  const client: DocClient = {
+  const client: AwsSendClient = {
     async send() {
       return { Responses: { control: [item] } };
     },
@@ -33,7 +34,6 @@ function gateOver(item: Record<string, unknown>): DynamoFreshnessGate {
   return new DynamoFreshnessGate(client, {
     tableName: 'control',
     requiredSources: [SOURCE],
-    partitionKeyName: CONTRACT.partitionKey,
     indexWarnAfterHours: 48,
     now: () => NOW,
   });
@@ -45,7 +45,7 @@ describe('source-record contract: the TypeScript reader', () => {
     expect(Object.keys(example.item).sort()).toEqual([...CONTRACT.watermark.attributes].sort());
   });
 
-  // D-75: the reader dates the index from `snapshotCapturedAt` and reads `partial` as written.
+  // The reader dates the index from `snapshotCapturedAt` and reads `partial` as written.
   it('reads the watermark item the Python writer produces, partial included', async () => {
     expect(await gateOver(example.item).authorizeAnswering()).toEqual({
       ok: true,
@@ -57,7 +57,7 @@ describe('source-record contract: the TypeScript reader', () => {
   });
 
   // Every attribute the reader depends on is in the contract: dropping any one makes the index
-  // age unknown (D-75: it still answers, with no date and `stale` set).
+  // age unknown (it still answers, with no date and `stale` set).
   for (const attribute of ['snapshotCapturedAt', 'indexedAt', 'jobId']) {
     it(`reports an unknown index age when the contract attribute ${attribute} is missing`, async () => {
       expect(CONTRACT.watermark.attributes).toContain(attribute);

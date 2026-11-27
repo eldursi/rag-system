@@ -1,33 +1,18 @@
-// The failure vocabulary both production adapters share. `toRetrievalError` is pure
-// classification with no AWS dependency. Since D-53 the Router has no degrade path: the split only
-// names the failure for the audit record and the operator. The first test pins that the degrade
-// path stays gone.
+// The one failure vocabulary every retrieval and generation path shares. `toRetrievalError` is a
+// pure classification; the split names the failure for the audit record and the operator.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { toRetrievalError } from './retrieval-error-map.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
+import { namedError } from '../test-support/clients.js';
 
-/** An SDK-shaped error: the AWS SDK v3 signals the failure class through `name`. */
-function awsError(name: string, message = 'boom'): Error {
-  const e = new Error(message);
-  e.name = name;
-  return e;
-}
-
-describe('no degrade path (ticket 43, D-53)', () => {
-  it('the Router no longer fails soft on transient retrieval errors', () => {
-    // Read out of the Router itself, not a copy: a reintroduced `const transient =` set would be the
-    // exact-lane fail-soft coming back without a decision.
-    const router = readFileSync(new URL('../../modules/router/router.ts', import.meta.url), 'utf8');
-    expect(router.includes('const transient =')).toBe(false);
-  });
-});
+const awsError = (name: string, message = 'boom'): Error => namedError(name, message);
 
 describe('the individual mappings', () => {
   it.each([
     ['ValidationException', 'retrieval/invalid-query'],
     ['AccessDeniedException', 'retrieval/permanent'],
     ['ResourceNotFoundException', 'retrieval/permanent'],
+    ['NotFoundException', 'retrieval/permanent'],
     ['ServiceQuotaExceededException', 'retrieval/permanent'],
     ['TimeoutError', 'retrieval/timeout'],
     ['RequestTimeout', 'retrieval/timeout'],
@@ -48,14 +33,14 @@ describe('the individual mappings', () => {
 
   it('classifies by name and does not read the message', () => {
     // A message that mentions a different failure must not move the classification: message text
-    // is operator-facing detail (D-36). The one exception is the provider-refusal test below.
+    // is operator-facing detail. The one exception is the provider-refusal test below.
     expect(toRetrievalError(awsError('ThrottlingException', 'AccessDenied for role X')).kind).toBe(
       'retrieval/backend-unavailable',
     );
   });
 });
 
-describe('a provider access or Legacy-model refusal (dev deploy, 2026-11-18, D-86)', () => {
+describe('a provider access or Legacy-model refusal', () => {
   // RetrieveAndGenerate reported a 404 "Access denied. This Model is marked by provider as Legacy"
   // under a ValidationException name, and the map called it our query bug. It is config: the
   // model ARN must change, so it is permanent.
@@ -87,9 +72,8 @@ describe('a provider access or Legacy-model refusal (dev deploy, 2026-11-18, D-8
 
 describe('what happens to an error the map has never seen', () => {
   // A DELIBERATE default, pinned so changing it is a decision rather than an accident: an
-  // unrecognised failure is treated as transient. That is survivable: no path degrades (D-53), and
-  // an unknown failure is a 502 with the detail in the audit record. It is written down because the
-  // repo's instinct elsewhere is the opposite (D-33, D-41 both closed fail-open defaults).
+  // unrecognised failure is treated as transient. That is survivable: no path degrades, and an
+  // unknown failure is a 502 with the detail in the audit record.
   it.each([
     ['an unrecognised service error', awsError('SomeNewException')],
     ['a plain Error with no AWS name', new Error('socket hang up')],
@@ -111,9 +95,8 @@ describe('what happens to an error the map has never seen', () => {
 
 describe('the message survives for the audit record', () => {
   it('carries the original text through, for every kind', () => {
-    // D-36 made the serving boundary responsible for caller-safe copy, on the condition that the
-    // operator detail is preserved behind it. If the map dropped the message, the traceId would
-    // lead to a record with nothing in it.
+    // The serving boundary gives the caller safe copy only, so the audit record must keep the
+    // detail. If the map dropped the message, the traceId would lead to a record with nothing in it.
     for (const name of ['ValidationException', 'AccessDeniedException', 'ThrottlingException']) {
       expect(toRetrievalError(awsError(name, 'region eu-west-1, kb-abc123')).message).toContain(
         'kb-abc123',

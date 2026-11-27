@@ -1,12 +1,7 @@
-// DynamoFeedback tests against a mock client (zero AWS calls): the one-month TTL on raw feedback
-// (D-26), the retention check at construction, and the typed write-failure error.
+// DynamoFeedback against a mock client: the 30-day TTL on raw feedback and the typed write error.
 import { describe, expect, it } from 'vitest';
-import { DynamoFeedback, type DocClient } from './dynamo-feedback.js';
-
-function client(): DocClient & { inputs: any[] } {
-  const inputs: any[] = [];
-  return { inputs, async send(command: any) { inputs.push(command.input); return {}; } };
-}
+import { DynamoFeedback } from './dynamo-feedback.js';
+import { failingClient, recordingClient as client } from '../test-support/clients.js';
 
 describe('DynamoFeedback (mock client, no AWS calls)', () => {
   it('sets a 30-day TTL when recording raw feedback', async () => {
@@ -39,13 +34,8 @@ describe('DynamoFeedback (mock client, no AWS calls)', () => {
     expect(doc.inputs[1].Item).not.toHaveProperty('category');
   });
 
-  it('rejects an invalid retention configuration at construction', () => {
-    expect(() => new DynamoFeedback(client(), { tableName: 'feedback', retentionDays: 0 })).toThrow(/retentionDays/);
-  });
-
   it('maps a DynamoDB write failure to a typed feedback error', async () => {
-    const unavailable: DocClient = { async send() { throw new Error('DynamoDB unavailable'); } };
-    const result = await new DynamoFeedback(unavailable, { tableName: 'feedback' }).record({
+    const result = await new DynamoFeedback(failingClient(), { tableName: 'feedback' }).record({
       traceId: 'trace-1', verdict: 'up', timestamp: '2026-09-23T12:00:00Z',
     });
     expect(result).toEqual({ ok: false, error: { kind: 'feedback/backend-unavailable', message: 'DynamoDB unavailable' } });

@@ -1,17 +1,18 @@
-// HybridRetrieval (D-180): 1 embedding call, 1 QueryVectors call with a vector and a keyword part,
+// HybridRetrieval: 1 embedding call, 1 QueryVectors call with a vector and a keyword part,
 // results mapped to Passages exactly as the KB `Retrieve` results are. The 2 SDK calls are faked by
 // command type: no AWS. The vector fixture copies a real dev vector (list-vectors, 2026-11-26).
 import { describe, it, expect } from 'vitest';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
-import { hybridRetriever, type HybridSettings } from './hybrid-retrieval.js';
+import { hybridRetriever, EMBEDDING_DIMENSIONS, type HybridSettings } from './hybrid-retrieval.js';
+import { namedError as named } from '../test-support/clients.js';
 
 const SETTINGS: HybridSettings = {
   indexArn: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/vb/index/ix',
   embeddingModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
   numberOfResults: 12,
 };
-const EMBEDDING = Array.from({ length: 1024 }, (_, i) => i / 1024);
+const EMBEDDING = Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => i / EMBEDDING_DIMENSIONS);
 
 // A real Confluence vector from the dev index (text shortened; the parent text in the KB metadata
 // is cut, it is not read).
@@ -58,7 +59,6 @@ function fakeClients(opts: { vectors?: unknown[]; queryError?: (input: { queryTe
   return { client, of };
 }
 
-const named = (name: string, message: string) => Object.assign(new Error(message), { name });
 const QUESTION = { text: 'which port does ledger-service use for gRPC?' };
 
 describe('hybridRetriever', () => {

@@ -1,13 +1,8 @@
-// DynamoNotifyCap against a mock client (zero AWS calls): 1 conditional UpdateItem on the day's
-// counter in the cost table; a condition failure is "capped", not an exception (ticket 71).
+// DynamoNotifyCap against a mock client: 1 conditional UpdateItem on the day's counter in the cost
+// table; a condition failure is "capped", not an exception.
 import { describe, expect, it } from 'vitest';
 import { DynamoNotifyCap } from './dynamo-notify-cap.js';
-import type { AwsSendClient } from '../aws-send-client.js';
-
-function client(reply: () => unknown): AwsSendClient & { inputs: any[] } {
-  const inputs: any[] = [];
-  return { inputs, async send(command: any) { inputs.push(command.input); return reply(); } };
-}
+import { namedError, recordingClient as client } from '../test-support/clients.js';
 
 describe('DynamoNotifyCap (mock client, no AWS calls)', () => {
   it('sends 1 conditional ADD on pk = notify-cap#<day> with a 2-day ttl, and returns the new count', async () => {
@@ -27,13 +22,13 @@ describe('DynamoNotifyCap (mock client, no AWS calls)', () => {
   });
 
   it('maps a condition failure to capped, not an error', async () => {
-    const doc = client(() => { throw Object.assign(new Error('The conditional request failed'), { name: 'ConditionalCheckFailedException' }); });
+    const doc = client(() => { throw namedError('ConditionalCheckFailedException', 'The conditional request failed'); });
     expect(await new DynamoNotifyCap(doc, { tableName: 'cost' }).take('2026-11-26', 25))
       .toEqual({ ok: true, value: { capped: true } });
   });
 
   it('maps any other failure to a typed error', async () => {
-    const doc = client(() => { throw Object.assign(new Error('throttled'), { name: 'ThrottlingException' }); });
+    const doc = client(() => { throw namedError('ThrottlingException', 'throttled'); });
     expect(await new DynamoNotifyCap(doc, { tableName: 'cost' }).take('2026-11-26', 25))
       .toEqual({ ok: false, error: { kind: 'notify/backend-unavailable', message: 'throttled' } });
   });

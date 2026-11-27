@@ -1,14 +1,6 @@
-// BedrockAnswerability: the production AnswerabilityPort over a Bedrock Converse call (roadmap R1,
-// ADR-0008 amendment). A narrow yes/no judge - "does this reply actually answer the question, or is
-// it a grounded non-answer?" - so AnswerPolicy can turn a soft "I couldn't find it" into a
-// deterministic graceful refusal. This is the classification a top-1 retrieval-score gate can't do
-// on this corpus (in/out scores overlap - docs/14 R1).
-//
-// AGENTS.md rules: 1 (eu-west-1 client, client.ts), 3 (AWS types confined here), 4 (no throwing
-// across the boundary - failures become a typed AnswerabilityError in a Result). FAILS OPEN: a judge
-// error returns the typed error, and AnswerPolicy ships the (already grounded) answer rather than
-// refusing on a judge outage. Model: `ANSWERABILITY_MODEL_ARN`, default `MODEL_ARN` (D-45,
-// `answerabilityModelArn` in compose.ts).
+// BedrockAnswerability: the production AnswerabilityPort over 1 Bedrock Converse call. A narrow
+// yes/no judge: "does this reply answer the question, or is it a grounded non-answer?". A judge
+// error is returned as a typed error, and AnswerPolicy fails open on it.
 import { ConverseCommand, type ConverseCommandOutput } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { TraceEvent } from '../../core/entities/entities.js';
@@ -55,8 +47,6 @@ export class BedrockAnswerability implements AnswerabilityPort {
       const trace: TraceEvent[] = [{ step: 0, type: 'answerability', detail: verdict || 'empty' }];
       return ok({ answerable, trace });
     } catch (e) {
-      // Fail open: return the typed error; AnswerPolicy ignores it toward answering (the grounding
-      // gate is the primary honesty control, not this judge).
       return err({ kind: 'answerability/backend-unavailable', message: errorMessage(e) });
     }
   }

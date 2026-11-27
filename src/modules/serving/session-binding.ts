@@ -1,8 +1,8 @@
-// Session binding (D-122, Codex review H1): a conversation session belongs to the user who started it.
+// Session binding: a conversation session belongs to the user who started it.
 //
 // In API mode `secret-header` only the Backstage backend plugin holds the proxy secret, so only it
-// can call the API. The plugin sets `x-rag-user` from the signed-in Backstage user (D-93). So in that
-// mode the edge can trust `x-rag-user` and builds a SessionBinding from it and the proxy secret.
+// can call the API. The plugin sets `x-rag-user` from the signed-in Backstage user. So in that mode
+// the edge can trust `x-rag-user` and builds a SessionBinding from it and the proxy secret.
 //
 // The caller then never sees Bedrock's raw session id. It gets a sealed token: the id plus an HMAC
 // (a keyed hash only the holder of the key can compute) over the owner and the id. A token sealed for
@@ -10,7 +10,7 @@
 // The turn then starts a new session (fail soft); the audit record counts it.
 //
 // In mode `none` the API is public and anyone can send any `x-rag-user`, so there is no binding
-// and per-user session privacy is impossible there (ADR-0019 accepted risk, D-122).
+// and per-user session privacy is impossible there (an accepted risk, ADR-0019).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface SessionBinding {
@@ -47,7 +47,7 @@ export function openSession(token: string, binding: SessionBinding): string | un
 }
 
 // The audit value for a session: the lowercase hex SHA-256 of Bedrock's id. It groups the turns of
-// one conversation, and it cannot be sent back to continue it. Unkeyed on purpose (D-122): Bedrock
+// one conversation, and it cannot be sent back to continue it. Unkeyed on purpose: the engine
 // creates the id, so it is not a guessable value, and an operator can hash an id a user reports.
 export function sessionHash(sessionId: string): string {
   return createHash('sha256').update(sessionId, 'utf8').digest('hex');

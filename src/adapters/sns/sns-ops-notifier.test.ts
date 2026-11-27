@@ -1,5 +1,5 @@
 // SnsOpsNotifier against a stub client (zero AWS calls): 1 Publish with `source = feedback`; an SNS
-// failure is a typed error that does not throw across the boundary (rule 4, ticket 71).
+// failure is a typed error that does not throw across the boundary (rule 4).
 import { describe, expect, it } from 'vitest';
 import { SnsOpsNotifier } from './sns-ops-notifier.js';
 import type { AwsSendClient } from '../aws-send-client.js';

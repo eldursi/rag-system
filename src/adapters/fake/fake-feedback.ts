@@ -1,5 +1,4 @@
-// FakeFeedback: test double for FeedbackPort (ADR-0012). Records into an in-memory array so the
-// feedback handler's success path is testable; construct with `fail=true` to exercise the 502 path.
+// Test double (ADR-0012) for FeedbackPort. `fail=true` forces the typed error.
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { FeedbackError } from '../../core/errors/errors.js';
 import type { FeedbackEvent, FeedbackPort } from '../../modules/ports/feedback-port.js';

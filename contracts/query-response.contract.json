@@ -2,29 +2,19 @@
   "_comment": [
     "The /query response contract, shared by two packages that cannot import each other.",
     "",
-    "src/** (backend) and frontend/** (client) are separate pnpm workspaces with no build",
-    "dependency in either direction, so a TypeScript type cannot span them. This file is the",
-    "seam instead: each side derives its own union from a runtime constant, and a test on each",
-    "side asserts that constant against this file. Rename a tier on one side alone and the other",
-    "side's test goes red - which is exactly what the exact-index row already does across the",
-    "Python/TypeScript seam (ingestion/tests/fixtures/exact_index_contract.json).",
+    "src/** (backend) and frontend/** (client) are separate pnpm workspaces with no build dependency in",
+    "either direction, so a TypeScript type cannot span them. This file is the seam instead: each side",
+    "derives its own list from a runtime constant, and a test on each side asserts that constant against",
+    "this file, so neither side can change a value alone.",
     "",
-    "It is data, not code, precisely because neither side may own it.",
-    "",
-    "`errorKinds` is everything /query can put in `body.kind`: the AppError kinds the Router produces, PLUS the request/* kinds the edge emits before a request ever reaches it. The second group was easy to miss precisely because `kind` was a bare string - the client classified all three as unknown, including the 403 a browser gets from a disallowed origin. `request/rate-limited` (D-143) is \"busy, try again in a few seconds\": the API Gateway stage throttle (`THROTTLED` gateway response, infra/constructs/query-api-construct.ts `GATEWAY_ERROR_KINDS`) and the Backstage backend plugin limits emit it, and the client maps a 429, 502, 503 or 504 without an `error` field to it.",
-    "`lanes` is the DECLARED union (the backend's `Tier`, mirrored by the client's `RagLane`) - not what /query can actually emit. `reachableLanes` is what /query emits: since D-53 src/modules/router/classifier.ts returns only 'answer' (every question is generated, grounded and capped), and the Router passes that tier through unchanged, so 'simple', 'exact' and 'live' are declared-but-unreachable. A consumer switching on `lane` - `laneLabel()` in the frontend is exactly that - should treat those arms as forward compatibility, not as cases production traffic exercises. Wiring a lane must update `reachableLanes` in the same change; tests/lane-reachability.test.ts enforces it.",
-    "`relatedLinkFields` is the shape of each entry in an answer's `related` list (D-53): a document the exact lookup found that the answer does not cite, returned as a link (title + URL), never as a citation.",
-    "`feedbackCategories` is the wire keys of the optional `category` on POST /feedback (ticket 74, D-154). It is allowed only with verdict `down`; the API answers 400 for any other value, or for a category on verdict `up`. The UI maps each key to its label: \"Not factually correct\", \"Outdated\", \"Missing source\", \"Other\".",
-    "`guardrailBlockText` is the exact `answer` text of a refusal that a guardrail block produced (D-155; `GUARDRAIL_BLOCK_TEXT` in src/modules/answering/answer-policy.ts). The response has no \"blocked\" field, so the client shows the title \"Outside what I can answer\" when the answer equals this text, and the normal refusal title otherwise. Both sides pin it: tests/guardrail-block-text-contract.test.ts and frontend/packages/rag-chat-core/test/contract.test.ts.",
-    "`indexFields` is the shape of `index` (D-75), carried on every answer and Refusal, and on an error body whenever the freshness gate read the index: `updatedAt` is the oldest Source Watermark capture time (ISO 8601) or null when a source has never synced; `stale` is true when updatedAt is null or older than `indexWarnAfterHours` (default 48); `partial` is true when any source recorded content it could not update. A stale index answers; only the operator pause blocks (`freshness/paused`, 503)."
+    "`errorKinds` is everything /query can put in `body.kind`: the AppError kinds the Router produces, plus the request/* kinds the edge and API Gateway emit before a request reaches it. `request/rate-limited` means \"busy, try again in a few seconds\": the API Gateway stage throttle (`GATEWAY_ERROR_KINDS` in infra/constructs/query-api-construct.ts) and the Backstage backend plugin limits emit it, and the client maps a 429, 502, 503 or 504 without an `error` field to it.",
+    "`lanes` is the set of `lane` values /query emits (the backend's `Tier`). Every question takes the answer lane.",
+    "`relatedLinkFields` is the shape of each entry in an answer's `related` list: a document the exact lookup found that the answer does not cite, returned as a link (title + URL), never as a citation.",
+    "`feedbackCategories` is the wire keys of the optional `category` on POST /feedback. It is allowed only with verdict `down`; the API answers 400 for any other value, or for a category on verdict `up`. The UI maps each key to its label: \"Not factually correct\", \"Outdated\", \"Missing source\", \"Other\".",
+    "`guardrailBlockText` is the exact `answer` text of a refusal that a guardrail block produced (`GUARDRAIL_BLOCK_TEXT` in src/modules/answering/answer-policy.ts). The response has no \"blocked\" field, so the client shows the title \"Outside what I can answer\" when the answer equals this text, and the normal refusal title otherwise. Both sides pin it: tests/guardrail-block-text-contract.test.ts and frontend/packages/rag-chat-core/test/contract.test.ts.",
+    "`indexFields` is the shape of `index`, carried on every answer and Refusal, and on an error body whenever the freshness gate read the index: `updatedAt` is the oldest Source Watermark capture time (ISO 8601) or null when a source has never synced; `stale` is true when updatedAt is null or older than `indexWarnAfterHours` (default 48); `partial` is true when any source recorded content it could not update. A stale index answers; only the operator pause blocks (`freshness/paused`, 503)."
   ],
   "lanes": [
-    "simple",
-    "exact",
-    "answer",
-    "live"
-  ],
-  "reachableLanes": [
     "answer"
   ],
   "relatedLinkFields": [

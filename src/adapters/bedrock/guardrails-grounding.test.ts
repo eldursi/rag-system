@@ -2,7 +2,8 @@
 // so the ApplyGuardrail mapping + error handling are proven with ZERO live AWS calls (ADR-0013).
 // Live guardrail provisioning + threshold calibration are gate/eval-blocked and not tested here.
 import { describe, it, expect } from 'vitest';
-import { GuardrailsGrounding, type GuardrailClient } from './guardrails-grounding.js';
+import { GuardrailsGrounding } from './guardrails-grounding.js';
+import type { AwsSendClient as GuardrailClient } from '../aws-send-client.js';
 import { AnswerPolicy, REFUSAL_TEXT } from '../../modules/answering/answer-policy.js';
 
 function mockClient(handler: (input: any) => unknown): GuardrailClient & { inputs: any[] } {

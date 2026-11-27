@@ -1,39 +1,26 @@
-// SEAM SUITE for AnswerGenerationPort's production adapters (ticket 47, D-68).
-//
-// Answer generation is the project's real seam (ADR-0012): `S3VectorsRetrieval` (RetrieveAndGenerate,
-// ADR-0017) and the Converse adapter (ticket 16, D-100). The managed-KB adapter was removed (D-127).
-// It replaces the D-37 parity suite: until 2026-09-24 two engines disagreed on an error mode, and each
-// had its own unit test pinning its own behaviour, so both suites were green while the implementations
-// contradicted each other.
-//
-// Every test here drives EVERY adapter through the same situation and asserts the same Draft. A
-// future divergence fails here even when each per-adapter suite still passes. Per-adapter suites
-// test only their own API mapping.
+// Seam suite for AnswerGenerationPort's production adapters (ADR-0012): ConverseGeneration and
+// S3VectorsRetrieval. Every test drives every adapter through the same situation and asserts the
+// same Draft, so a divergence fails here even when each per-adapter suite still passes. Per-adapter
+// suites test only their own API mapping.
 import { describe, it, expect } from 'vitest';
 import { S3VectorsRetrieval } from './s3-vectors-retrieval.js';
 import { ConverseGeneration } from './converse-generation.js';
 import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
+import { TEST_MODEL_ARN as MODEL, failingClient } from '../test-support/clients.js';
 
 const KB = 'kb-seam';
-const MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-model';
 const ANSWER = 'The deploy freeze starts Friday.';
 const SOURCE = 's3://corpus-bucket/gitlab/policy.md';
 
-function throwing(name: string) {
-  return {
-    async send(): Promise<unknown> {
-      throw Object.assign(new Error(`${name} boom`), { name });
-    },
-  };
-}
+const throwing = (name: string) => failingClient(name, `${name} boom`);
 
 // Each entry builds the SAME upstream situation in whichever wire shape that engine speaks.
 // "A malformed response" is not the same BYTES on both sides: for S3 Vectors it is a
 // RetrieveAndGenerate body with no `output`. The suite asserts on the SITUATION, not on a literal
 // payload shape.
 //
-// For Converse (ticket 16) the 2 calls are faked by command: `Retrieve` and Converse (Rerank is off
+// For Converse the 2 calls are faked by command: `Retrieve` and Converse (Rerank is off
 // here; its own tests are in converse-generation.test.ts). "An answer with zero references" is a
 // Retrieve that finds nothing: the adapter then calls no model. The citation span is the one value
 // that differs per engine: RetrieveAndGenerate reports its own span; Converse spans the answer text
@@ -58,7 +45,7 @@ const ADAPTERS: ReadonlyArray<{
   failing: (sdkErrorName: string) => AnswerGenerationPort;
 }> = [
   {
-    name: 'S3VectorsRetrieval (RetrieveAndGenerate, ADR-0017 target)',
+    name: 'S3VectorsRetrieval (RetrieveAndGenerate, the rollback)',
     citedSpan: { startIndex: 4, endIndex: 16 },
     citedAnswer: () =>
       new S3VectorsRetrieval(
@@ -89,7 +76,7 @@ const ADAPTERS: ReadonlyArray<{
     failing: (name) => new S3VectorsRetrieval(throwing(name), { knowledgeBaseId: KB, modelArn: MODEL }),
   },
   {
-    name: 'ConverseGeneration (Retrieve + Converse, ticket 16 experiment)',
+    name: 'ConverseGeneration (Retrieve + Converse, the default)',
     citedSpan: { startIndex: 0, endIndex: ANSWER.length },
     citedAnswer: () =>
       converse(converseFake([FREEZE_RESULT], { output: { message: { role: 'assistant', content: [{ text: `${ANSWER} [1]` }] } } })),
@@ -116,7 +103,7 @@ describe('AnswerGenerationPort: every production adapter returns the same Draft'
       });
 
       // An answer with nothing to cite is not a backend failure: the service worked and found
-      // nothing citable. C1 forbids shipping it, so it becomes a graceful refusal downstream.
+      // nothing citable, and an uncited answer must not ship, so it becomes a graceful refusal downstream.
       it('an answer with ZERO references is a refusal-eligible Draft, not an error', async () => {
         const res = await adapter.answerWithoutReferences().generate({ text: 'q' });
         expect(res.ok, 'must not be an error').toBe(true);

@@ -1,24 +1,21 @@
-// ConverseGeneration: the default AnswerGenerationPort adapter since D-180 (ticket 16, D-100),
-// GENERATION_PATH=converse; `retrieve-and-generate` (S3VectorsRetrieval) is the rollback. Steps:
-//   1. retrieve top-k: the hybrid S3 Vectors retriever (the default, D-180) or the KB `Retrieve` (D-68);
+// ConverseGeneration: the default AnswerGenerationPort adapter (GENERATION_PATH=converse). Steps:
+//   1. retrieve top-k: the hybrid S3 Vectors retriever (the default) or the KB `Retrieve`;
 //   2. optional Rerank (Bedrock Rerank API, eu-central-1: eu-west-1 has none), a step, not a port;
-//   3. Converse on the configured `modelArn` with the D-57 settings, the Evidence numbered [1]..[k];
+//   3. Converse on the configured `modelArn`, with the passages numbered [1]..[k];
 //   4. the Citation contract: every marker must name a numbered passage. An unknown marker, or no
-//      valid marker at all, makes the Draft refusal-eligible (empty text, D-37). The Draft's Evidence
-//      is the cited subset only, so the Answer policy receives only resolved Evidence.
+//      valid marker at all, makes the Draft refusal-eligible (empty text). The Draft's Evidence is
+//      the cited subset only, so the Answer policy receives only resolved Evidence.
 // The retrieval trace lists EVERY retrieved result with its Retrieve score and `cited`, in Retrieve
 // order: the per-question trace the eval runner reads for retrieval recall@k.
 //
-// Conversations (D-180), only with `conversations` configured: a well-formed caller session id with
-// stored turns continues; any other id starts a new session (`restarted`). With history, 1 extra
-// Converse call rewrites the question into a standalone one for retrieval; the guardrail and the
-// answer prompt get the original question, after the earlier answered turns as messages. Every turn
-// is saved; an empty draft (a guardrail block, no evidence) with an empty answer that is never sent to the model
-// again. A draft that the answer gate refuses later keeps its text (D-180, accepted). A session fault (read, rewrite, save) fails soft: never an error. All
-// calls run inside the one cost-guard unit the Router took for this question.
-//
-// AGENTS.md rules: 2 (model ARNs are configuration), 3 (AWS types confined here), 4 (every failure
-// is a RetrievalError in a Result, via the shared retrieval-error-map).
+// Conversations, only with `conversations` configured: a well-formed caller session id with stored
+// turns continues; any other id starts a new session (`restarted`). With history, 1 extra Converse
+// call rewrites the question into a standalone one for retrieval; the guardrail and the answer
+// prompt get the original question, after the earlier answered turns as messages. Every turn is
+// saved. An empty Draft (a guardrail block, no evidence) is saved with an empty answer, which is
+// never sent to the model again. A Draft the Answer policy refuses later keeps its text (an
+// accepted gap). A session fault (read, rewrite, save) fails soft, never an error. All calls run
+// inside the one cost-guard unit the Router took for this question.
 import { RerankCommand, type RerankResult } from '@aws-sdk/client-bedrock-agent-runtime';
 import { randomUUID } from 'node:crypto';
 import { ConverseCommand, type ContentBlock, type ConverseCommandOutput, type Message } from '@aws-sdk/client-bedrock-runtime';
@@ -29,24 +26,24 @@ import type { AnswerGenerationPort } from '../../modules/ports/answer-generation
 import type { ConversationStorePort, RecordedTurn } from '../../modules/ports/conversation-store-port.js';
 import { toRetrievalError } from './retrieval-error-map.js';
 import { semanticRetriever, type KnowledgeBaseSettings, type Retriever } from './knowledge-base-retrieval.js';
-import { BEDROCK_SESSION_ID, IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from './s3-vectors-retrieval.js';
+import { BEDROCK_SESSION_ID, IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE, emptyDraft } from './generation-shared.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
 export interface ConverseGenerationConfig extends KnowledgeBaseSettings {
-  // The generation model: an `eu.` inference profile from configuration (D-45), never a model ID in code.
+  // An `eu.` inference profile from configuration (AGENTS.md rule 2).
   readonly modelArn: string;
-  // D-57: sent as inferenceConfig (temperature without topP). Unset -> Bedrock defaults.
+  // Sent as inferenceConfig (temperature without topP). Unset = Bedrock defaults.
   readonly generationTemperature?: number;
   readonly generationMaxTokens?: number;
-  // D-180: the retrieval step. Absent = the KB `Retrieve` (semantic); compose passes the hybrid
+  // The retrieval step. Absent = the KB `Retrieve` (semantic); compose passes the hybrid
   // S3 Vectors retriever when RETRIEVAL_MODE=hybrid.
   readonly retriever?: Retriever;
-  // D-180 (D-99 on this path): the NON-grounding input-output guardrail, applied in the Converse call
-  // to the question only (guardContent) and to the answer. Grounding stays in the Answer policy (D-49).
+  // The non-grounding input-output guardrail, applied in the Converse call to the question only
+  // (guardContent) and to the answer. Grounding stays in the Answer policy.
   readonly inputOutputGuardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
-  // D-180: the conversation turns. Absent = no session: each turn stands alone (the behaviour before D-180).
+  // The conversation turns. Absent = no session: each turn stands alone.
   readonly conversations?: ConversationStorePort;
-  // D-180: the model that rewrites a follow-up into a standalone question. Absent = `modelArn`.
+  // The model that rewrites a follow-up into a standalone question. Absent = `modelArn`.
   readonly rewriteModelArn?: string;
 }
 
@@ -62,7 +59,7 @@ const SYSTEM_PROMPT =
   'brackets, one number per bracket, for example [1] or [2][3]. Do not cite a number that is not ' +
   'in the list. If the passages do not answer the question, say so and cite nothing.';
 
-// D-180: the follow-up rewrite. Its output only drives retrieval, never the answer.
+// The follow-up rewrite. Its output only drives retrieval, never the answer.
 const REWRITE_SYSTEM_PROMPT =
   'You rewrite the last question of a conversation as one standalone question that a reader ' +
   'understands without the conversation. Keep its meaning and every name or identifier. ' +
@@ -181,7 +178,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
     const retrieval: RetrievalInfo = { mode: retrieved.value.mode, ...(retrieved.value.fallback ? { fallback: true as const } : {}) };
     const withRetrieval = (draft: Result<Draft, RetrievalError>): Result<Draft, RetrievalError> =>
       draft.ok ? ok({ ...draft.value, retrieval }) : draft;
-    // Nothing retrieved: nothing to cite, so no model call (D-37 refusal-eligible).
+    // Nothing retrieved: nothing to cite, so no model call.
     if (passages.length === 0) return withRetrieval(ok(emptyDraft([{ step: 0, type: 'no-evidence' }], [])));
 
     try {
@@ -216,7 +213,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
   }
 
   // Bedrock Rerank over the retrieved texts; returns Retrieve indexes, most relevant first. A failed
-  // or empty Rerank fails the query: no path degrades silently (D-53).
+  // or empty Rerank fails the query rather than answering on an unranked list.
   private async rerank(text: string, passages: readonly Passage[]): Promise<number[]> {
     const reranker = this.reranker!;
     const out = (await reranker.client.send(
@@ -234,8 +231,8 @@ export class ConverseGeneration implements AnswerGenerationPort {
 
   private toDraft(out: ConverseCommandOutput, passages: readonly Passage[], order: readonly number[]): Result<Draft, RetrievalError> {
     const raw = replyText(out);
-    // The input-output guardrail (D-180): an input block becomes the empty Draft with
-    // `guardrailBlocked`, as on RetrieveAndGenerate (ticket 72, D-155). The trace's input assessment
+    // An input block becomes the empty Draft with `guardrailBlocked`, as on RetrieveAndGenerate.
+    // The trace's input assessment
     // tells it apart from an output intervention; the blocked-input message is the fallback signal.
     // An output intervention (PII masked, or the blocked-output message) goes on, with a trace event:
     // a masked answer passes to grounding, a blocked one carries no marker and refuses.
@@ -245,7 +242,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
     }
     const guard: TraceEvent[] = intervened ? [{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }] : [];
     if (raw.trim() === '') {
-      // Evidence but no answer at all: a malformed response, a backend failure (D-37).
+      // Evidence but no answer at all: a malformed response, a backend failure.
       return err({ kind: 'retrieval/backend-unavailable', message: 'Converse returned no answer text' });
     }
     const parsed = parseCitationMarkers(raw, order.length);
@@ -280,7 +277,7 @@ function transcript(history: readonly RecordedTurn[], question: string): string 
 }
 
 // The earlier turns as alternating user and assistant messages, oldest first. Plain text, not
-// guard content: with a guardrail, only the new question is assessed (D-180).
+// guard content: with a guardrail, only the new question is assessed.
 function historyMessages(history: readonly RecordedTurn[]): Message[] {
   return history.flatMap((t): Message[] => [
     { role: 'user', content: [{ text: t.question }] },
@@ -295,10 +292,6 @@ function withEvents(draft: Draft, events: readonly TraceEvent[]): Draft {
   return { ...draft, evidence: { ...draft.evidence, trace } };
 }
 
-function userPrompt(query: Query, numbered: readonly Passage[]): string {
-  return `${passagesPrompt(numbered)}${query.text}`;
-}
-
 function passagesPrompt(numbered: readonly Passage[]): string {
   const list = numbered
     .map((p, i) => `[${i + 1}]${p.title ? ` ${p.title}` : ''}\n${p.text}`)
@@ -307,9 +300,9 @@ function passagesPrompt(numbered: readonly Passage[]): string {
 }
 
 // With a guardrail, only the question is guard content: the passages are trusted corpus text, and an
-// input filter on them (PII in a runbook) would block a fair question (D-180).
+// input filter on them (PII in a runbook) would block a fair question.
 function userContent(query: Query, numbered: readonly Passage[], guarded: boolean): ContentBlock[] {
-  if (!guarded) return [{ text: userPrompt(query, numbered) }];
+  if (!guarded) return [{ text: `${passagesPrompt(numbered)}${query.text}` }];
   return [{ text: passagesPrompt(numbered) }, { guardContent: { text: { text: query.text } } }];
 }
 
@@ -323,6 +316,3 @@ function trace(passages: readonly Passage[], cited: ReadonlySet<number>): Draft[
   return passages.map((p, i) => ({ key: p.key ?? '', ...(p.score !== undefined ? { score: p.score } : {}), cited: cited.has(i) }));
 }
 
-function emptyDraft(events: TraceEvent[], retrievalTrace: Draft['retrievalTrace'], guardrailBlocked = false): Draft {
-  return { text: '', evidence: { passages: [], citations: [], trace: events, ...(guardrailBlocked ? { guardrailBlocked } : {}) }, retrievalTrace };
-}

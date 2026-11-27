@@ -1,19 +1,14 @@
-// Result is the project-wide error channel (AGENTS.md rule 4): failures are
-// discriminated unions carried in a Result, never thrown across a module boundary.
-// Keeping this tiny and dependency-free is deliberate - no Either library is warranted
-// (don't reinvent, but also don't pull a lib in for ~15 lines).
+// The project-wide error channel (AGENTS.md rule 4): failures are discriminated unions carried in
+// a Result, never thrown across a module boundary.
 
 export type Ok<T> = { readonly ok: true; readonly value: T };
 export type Err<E> = { readonly ok: false; readonly error: E };
 export type Result<T, E> = Ok<T> | Err<E>;
 
-// Constructs a successful Result arm so callers return values without throwing.
 export const ok = <T>(value: T): Ok<T> => ({ ok: true, value });
 
-// Constructs a failed Result arm so typed errors stay explicit at module boundaries.
 export const err = <E>(error: E): Err<E> => ({ ok: false, error });
 
-// match: exhaustively handle both arms, so call sites stay branch-explicit.
 export const match = <T, E, A>(
   r: Result<T, E>,
   on: { ok: (v: T) => A; err: (e: E) => A },

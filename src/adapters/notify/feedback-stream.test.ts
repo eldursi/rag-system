@@ -1,4 +1,4 @@
-// The stream reader (ticket 71): raw AttributeValue images become FeedbackChange values.
+// The stream reader: raw AttributeValue images become FeedbackChange values.
 import { describe, expect, it } from 'vitest';
 import { toFeedbackChanges } from './feedback-stream.js';
 
