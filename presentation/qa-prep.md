@@ -42,7 +42,7 @@ Read the page before the talk; quote its numbers, not these.
    budget trips a breaker that turns answering off, and Cost Anomaly Detection emails on a spike.
    The Backstage backend also limits each user to 1 question in flight and 10 a minute, and the
    whole service to 18 in flight (D-139). The cap check is 1 strongly consistent read plus 1 conditional write (D-138).
-   Backing: deck slide 18; `deployment/production.json`; D-147; ADR-0007; `docs/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/requirements.md` NFR rows.
+   Backing: deck slide 18; `deployment/production.json`; D-147; ADR-0007; `docs/archive/aws-best-practices-2026-11-18.md` (Cost), D-84, `docs/system/non-functional-requirements.md`.
 
 5. **What happens when GitLab or Confluence is down?**
    The sync runs twice a day; a failed source releases its lock, keeps the last good watermark, and
@@ -59,7 +59,7 @@ Read the page before the talk; quote its numbers, not these.
    The index refreshes twice a day (D-137), so a fine-tuned model is stale the day it ships, and it cannot
    cite. We have not measured the size or cost of all pages in 1 prompt. It would be much larger than
    retrieved context, and it still cannot say which page an answer came from. Retrieval with citations is a design that can cite and refuse.
-   Backing: `docs/requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
+   Backing: `docs/system/functional-requirements.md` FR rows on citations and refusal; the deck's trade-off slide.
 
 7. **Why S3 Vectors, and not a Managed KB, OpenSearch or pgvector?**
    The owner wants the vector store to be our own S3 vector bucket. A Managed Knowledge Base keeps its
@@ -101,7 +101,7 @@ Read the page before the talk; quote its numbers, not these.
     account in the company setup. Deploy 11 (2026-11-19, dev, mode `none`) showed follow-ups and the stale-session restart work on the old Bedrock session. Since D-180 the turns live in our own DynamoDB table for 24 hours; a live follow-up on it is not recorded `[VERIFY]`. Answer quality is judged only on sample pages (D-180), not on approved company answers.
     Tagged spend is not proven either: the `project` cost tag became active in dev only on 2026-11-25
     (before that both budgets read 0), and spend under it is not yet checked. The company account still needs the tag activated.
-    Backing: `docs/archive/verification-2026-11-18.md` "Not proven and why"; `docs/live-proof-2026-11-26.md`; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
+    Backing: `docs/archive/verification-2026-11-18.md` "Not proven and why"; `docs/archive/live-proof-2026-11-26.md`; tickets 63 and 02; deck slides 22 and 23 ("Proven live in dev", "8 gaps, and what unblocks each").
 
 11. **What comes next?**
     Soon: run the new sync on real data (design 69 Shape C, deployed to dev on 2026-11-25), an owner decision on the secret-header mode for production (built, D-95 and ADR-0020; per-user
@@ -158,8 +158,7 @@ Read the page before the talk; quote its numbers, not these.
     training run for each change, and a trained fact has no page to cite. Pasting every page into
     the prompt does not fit 960 projects and 127 spaces in 1 call (my estimate), and every question
     would pay for all of it.
-    Backing: deck slides 3 to 6 and the backup slide "Why not fine-tune?"; `docs/research/rag-intro-explainers-2026-11-19.md`, sections 3 and 4;
-    `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`, section 1.
+    Backing: deck slides 3 to 6 and the backup slide "Why not fine-tune?".
 
 16. **What exactly does a guardrail block, and what does the user see?**
     Guardrail 1 blocks prompt attacks (HIGH) and 5 harmful-content types in the question. Sexual

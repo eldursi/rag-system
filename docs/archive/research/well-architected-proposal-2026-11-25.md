@@ -277,7 +277,7 @@ All read 2026-11-25.
   invocation logs and privacy https://aws.amazon.com/blogs/security/implementing-least-privilege-access-for-amazon-bedrock/.
 - OpenTelemetry: https://opentelemetry.io/docs/concepts/signals/traces/;
   https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/retrieval.md.
-- Dev account (read-only, eu-west-1): CloudWatch `GetMetricStatistics` (`AWS/Bedrock`, `ModelId=ka01og0398q6`,
+- Dev account (read-only, eu-west-1): CloudWatch `GetMetricStatistics` (`AWS/Bedrock`, `ModelId=<profile-id>`,
   2026-11-19 06:45 to 06:51 UTC) and CloudTrail `LookupEvents` for the same minutes.
 - Repo: `infra/constructs/observability-construct.ts` (dashboard), `infra/deployment-config.ts` (`anomalyMonitorArn`),
   `src/core/entities/entities.ts` (`ResponseCitation.snippet`), `eval/scoring.py`.

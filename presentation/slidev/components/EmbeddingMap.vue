@@ -3,12 +3,11 @@
 // Left: 1 seed page (sample-corpus/runbooks/incident-response.md) cut into chunks.
 // Right: every chunk is a point; similar meaning sits close together. The question becomes a
 // point too, and the nearest points are the passages the model gets.
-// The map idea comes from the Google Machine Learning Crash Course (food on axes), see
-// docs/research/rag-intro-explainers-2026-11-19.md, section 1.8. The positions are drawn by
+// The map idea comes from the Google Machine Learning Crash Course (food on axes), see.
+// The positions are drawn by
 // hand to teach the idea; they are not computed. A real vector has 1024 numbers, not 2 (D-106).
-// Steps (4 clicks): 0 = 1 real chunk and its numbers (Willison, Tsou: a real page next to its
-// numbers, docs/research/rag-talk-visuals-2026-11-25.md, sections 1.3 and 1.6); 1 = the map;
-// 2 = the question point; 3 = lines to the nearest; 4 = the keyword miss (Fox, section 1.1):
+// Steps (4 clicks): 0 = 1 real chunk and its numbers (a real page and its numbers); 1 = the map;
+// 2 = the question point; 3 = lines to the nearest; 4 = the keyword miss:
 // "communications" is not in the page, which says "comms", so keyword search misses it.
 // The chunk text is quoted from sample-corpus/runbooks/incident-response.md, "Escalation path".
 // The 4 numbers are the first 4 of the real Titan V2 output for this chunk (normalize true, 1024; read 2026-11-26).

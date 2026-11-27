@@ -8,9 +8,9 @@ It has 8 requests.
 
 1. Install [Bruno](https://www.usebruno.com/).
 2. In Bruno, choose Open Collection and select the `bruno/rag-system` folder.
-3. Pick the environment in the top right: `dev` (the live dev endpoint) or `template`.
-   For another AWS account, copy `environments/template.bru` and set `baseUrl` to that account's
-   `QueryApiEndpoint` stack output. Keep the trailing slash.
+3. Pick the environment in the top right: `dev` or `template`. `baseUrl` is empty in `dev.bru` on purpose: each
+   person sets it on their machine to the `QueryApiEndpoint` stack output of their account (do not commit it).
+   For another account, copy `environments/template.bru` and set `baseUrl` the same way. Keep the trailing slash.
 4. Run requests one by one, or run the whole folder. Run `Query - grounded question` before
    `Feedback - thumbs up` and `Feedback - thumbs down`: it captures the `traceId` that the feedback
    requests send.

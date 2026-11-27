@@ -7,7 +7,7 @@ export type FeedbackVerdict = 'up' | 'down';
 
 // The wire keys of the optional thumbs-down category. The UI maps each key to its label.
 // Pinned to `contracts/query-response.contract.json` `feedbackCategories` by
-// `tests/feedback-category-contract.test.ts`.
+// `tests/fitness/query-response-contract.fitness.test.ts`.
 export const FEEDBACK_CATEGORIES = ['not-factually-correct', 'outdated', 'missing-source', 'other'] as const;
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 

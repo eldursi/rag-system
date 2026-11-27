@@ -101,7 +101,7 @@ Notes on the rows:
 - **Row 4.** Invocation logging covers "calls made through the `bedrock-runtime` endpoint". No page says whether it
   records the model calls inside `RetrieveAndGenerate` `[VERIFY]`. It is off in dev (`GetModelInvocationLoggingConfiguration`
   returned `{}`). It is 1 setting per account and Region.
-- **Row 5 (checked).** `ListMetrics` in eu-west-1 shows `InputTokenCount` series with `ModelId=ka01og0398q6`, our
+- **Row 5 (checked).** `ListMetrics` in eu-west-1 shows `InputTokenCount` series with `ModelId=<profile-id>`, our
   application inference profile, apart from `ModelId=eu.anthropic.claude-haiku-4-5-20251001-v1:0`. The docs list the
   `ModelId` dimension but do not say that an application profile id is a value. Both the generation and the judge use
   this profile, so its totals are the model cost of the query path.

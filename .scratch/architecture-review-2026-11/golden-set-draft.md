@@ -167,6 +167,8 @@ Current fact: raw `/feedback` records have a 30-day DynamoDB TTL (decision D-26,
 
 `eval/draft_golden_set.py` made 20 drafts on 2026-11-26 from `sample-corpus/` (9 pages, 5 page pairs, seed 0, model profile `eu.anthropic.claude-haiku-4-5-20251001-v1:0`). A second model call gave each draft a verdict. Drafts are seeds, not cases. Synthetic cases never replace harvested real questions (`eval/AGENTS.md`).
 
+A new run writes `golden-set-candidates.md` in this folder (the script default). It never overwrites this file or `eval/golden_set.json`. The owner reviews the candidates and merges the accepted ones into this file by hand.
+
 What happened to the 20 drafts:
 
 - 6 are new. They are in the table below, with new ids, because the draft ids `ce1` to `ce5` are taken in `golden_set.json`.

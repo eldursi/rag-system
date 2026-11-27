@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// The "model has never read our docs" slide: the same question asked to 3 assistants (the
-// 3-persona opener of Ray Tsou, docs/research/rag-talk-visuals-2026-11-25.md, section 1.3).
+// The "model has never read our docs" slide: the same question asked to 3 assistants.
 // Left: a chat model on its own guesses. Middle: a search box returns links and no answer.
 // Right: with RAG, the system searches our docs first, then the model answers and links to the page.
 // It separates RAG from plain search as well as from a bare model. No analogy (owner, 2026-11-19).

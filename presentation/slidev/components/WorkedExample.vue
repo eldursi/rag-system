@@ -4,8 +4,7 @@
 // (docs/archive/verification-2026-11-18.md, check 2.2). The chunk text is quoted from
 // sample-corpus/runbooks/incident-response.md and incident-response-legacy.md; the legacy page has
 // deprecated: true in its metadata, so the retrieval filter drops it (D-25, ADR-0010).
-// The order follows LangChain's running question and MongoDB's worked example
-// (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 5).
+// The order follows LangChain's running question and MongoDB's worked example.
 // 7 steps in 2 rows. Row 1, search: question, 1024 numbers (Titan Text Embeddings V2, D-106),
 // the 12 closest chunks (D-106). Row 2, answer: what the model gets, the draft, the grounding
 // check (0.7, D-49), the answer with its link. On 2026-11-18 steps 2 to 5 were 1 Bedrock call

@@ -58,7 +58,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   the alarm list and requires a `docs/RUNBOOK.md` row per alarm id (D-114, D-115); a new or renamed alarm updates both.
 - **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.
 - **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-dev-from-a-laptop.md` (laptop, dev account only).
-  What the first dev deploy proved (dated record): `docs/live-proof-2026-11-18.md`. Backstage install (both plugins):
+  What the first dev deploy proved (dated record): `docs/archive/live-proof-2026-11-18.md`. Backstage install (both plugins):
   `frontend/packages/backstage-plugin-rag/README.md`.
 - **CI pipeline** → `docs/ci-pipeline.md` (jobs, gates, variables, local checks; D-103).
 - **Personal data and retention** → `docs/system/data-flow-inventory.md`.

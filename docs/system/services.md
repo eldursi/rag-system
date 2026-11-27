@@ -43,8 +43,8 @@ prefix. Both use `dataDeletionPolicy: DELETE` and `SEMANTIC` chunking (`maxToken
 after data-source creation; a change must also change the `-sem` name suffix.
 
 > There is **no OpenSearch Serverless collection, no Aurora/pgvector, no Pinecone**. The vector store
-> is S3 Vectors, and `docs/17_secrets_and_tokens.md` states it explicitly: "No OpenSearch / reranker
-> credentials". Hybrid search (keyword plus vector) runs on the S3 Vectors index itself (`QueryVectors`).
+> is S3 Vectors, and `docs/13_connecting_data_sources.md` states it: the deploy needs no OpenSearch and no reranker
+> credential. Hybrid search (keyword plus vector) runs on the S3 Vectors index itself (`QueryVectors`).
 > The optional Rerank step on the Converse path is a Bedrock API call under the query
 > role, not a separate store or credential.
 
@@ -235,7 +235,7 @@ when at least one exporter is configured.
 ### 15. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in `RagIngestionStack`
 (`infra/ingestion-stack.ts`) - created **empty** by CDK, populated after deploy with
-`put-secret-value`. Rotation is manual (`docs/17_secrets_and_tokens.md`).
+`put-secret-value`. Rotation is manual (`docs/13_connecting_data_sources.md`).
 `ProxySecret` in `RagRetrievalStack`, only in `apiProtection` mode `secret-header`: CDK
 generates a value. The query Lambda reads it once per cold start through the Parameters and Secrets
 Lambda Extension (`src/adapters/secrets/extension-secret.ts`). After a rotation, warm Lambdas keep
@@ -352,7 +352,7 @@ anything for it. Not a runtime dependency.
 ## Secrets & configuration
 
 Names only. No values, tokens, ARNs or account identifiers are reproduced here, and none belong in
-this repo - `docs/17_secrets_and_tokens.md`: tokens go **only** into Secrets Manager; deploy-time
+this repo - `docs/13_connecting_data_sources.md`: tokens go **only** into Secrets Manager; deploy-time
 context is for non-secret config.
 
 **Secrets Manager (logical IDs; created empty, populated post-deploy)**
@@ -386,8 +386,8 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 **GitLab export Lambda** (`ingestion/gitlab_export/config.py`)
 `S3_BUCKET`, `EXACT_TABLE_NAME`, `GITLAB_BASE_URL`,
 `GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `CONTROL_TABLE_NAME`,
-`SOURCE_LEASE_SECONDS`, `AWS_REGION`. The exporter code still reads an optional `ALLOWED_PATH_PREFIXES`;
-the stack never sets it, so every path in an approved project is exported.
+`SOURCE_LEASE_SECONDS`, `AWS_REGION`. The exporter has no path-prefix setting;
+every `.md` path in an approved project is exported.
 The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (Lambda env vars hold 4 KB in total).
 
 **Confluence export Lambda** (`ingestion/confluence_export/config.py`)

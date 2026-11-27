@@ -80,8 +80,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   minute, sentences of 20 words or fewer) and "Sources:" names the page each number comes from.
 - The diagrams follow the AWS architecture-blog style: white background, thin lines, flat official
   icons with the name under each icon, open arrowheads, black numbered circles on the arrows,
-  left-to-right flow. The rules and their sources are in
-  `docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md`.
+  left-to-right flow.
 - `components/ArchDiagram.vue` is the architecture diagram, used by slides 8, 9, 10, 14 and 15. Each slide
   passes a scene name and its click count. Slide 8 (scene `full`) shows the question path first and adds the
   sync path on its 1 click; its 2 definition lines go into the component's slot. The table `scenes` in that file says, per click, which
@@ -110,7 +109,7 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
 - The opening and the RAG introduction have 5 components in the same style (white background, thin navy boxes,
   open arrowheads, black numbered circles, the blue focus outline, 40% dimming):
   `DocsToday.vue` (slide 2, our docs in Backstage TechDocs, GitLab and Confluence, each with its own
-  search, and links added by hand; why: `docs/research/rag-internal-docs-talks-2026-11-19.md`),
+  search, and links added by hand),
   `RagCompare.vue` (slide 3, a chat model on its own and with RAG), `RagPhases.vue` (slide 4, index then answer;
   the green and blue of the architecture diagram, with no step labels, because its letters count other steps),
   `EmbeddingMap.vue` (slide 5, chunks as points on a map) and `WorkedExample.vue` (slide 6, the
@@ -118,12 +117,10 @@ locally, run `python3 -m http.server 8848` inside `dist/` and open `http://127.0
   draft, grounding check, answer). With `variant="refusal"` the same component draws slide 12, its mirror image:
   the live-demo question that the docs cannot answer, as 1 dev audit record of 2026-11-26 shows it (question,
   12 closest chunks, a draft that cites 0 passages, grounding not run, the fixed sentence, the audit record with
-  `no-evidence`, the `RefusalRate` alarm; the record is quoted in the slide note). Why each one: `docs/research/rag-intro-explainers-2026-11-19.md`,
-  section 3.
+  `no-evidence`, the `RefusalRate` alarm; the record is quoted in the slide note).
 - 1 icon per concept. `public/icons/model.svg` is a plain glyph for the language model (not an AWS
   icon), on a purple tile, not grey; `kb.svg` stands only for the Bedrock Knowledge Base.
-- The AWS icons in `public/icons/` were cut from `docs/diagrams/aws-architecture-2026-11-19.svg`
-  (AWS Architecture Icons, package 07312026).
+- The AWS icons in `public/icons/` come from the AWS Architecture Icons set (package 07312026).
 - Type sizes live in `style.css` and in the SVG components. Do not go below 17 px for any text on
   the 980 px canvas, and below 24 pt for diagram labels projected at 1920 px. The rule: pt at 1920 =
   SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1800 wide shown at 900 px needs
@@ -187,13 +184,12 @@ refusal); export with `--with-clicks` to get all 3. To retake them:
 
 ## Design rules this deck follows
 
-From `docs/archive/research/architecture-presentation-practices-2026-11-18.md` and the owner:
+From the owner:
 
 - At most 25 words of body text per slide; the rest is in the notes.
 - Titles (owner, 2026-11-25): option (a) of the slide phrasing review of 2026-11-25 (not in the repo),
   option (b) where a number in (a) did not hold. A mix of short labels and claims, 1 line each; no
-  repeated "What X is" or "Consideration N:" frames. Style rules for new on-screen text:
-  `docs/archive/research/slide-phrasing-2026-11-25.md`. A term gets 1 on-screen line where it first appears
+  repeated "What X is" or "Consideration N:" frames. A term gets 1 on-screen line where it first appears
   (`<p class="def">`): RAG (slide 3), vector (slide 4), Amazon Bedrock and grounding (slide 6), Knowledge Base and guardrail (slide 8), golden set (slide 11), watermark (slide 15), AgentCore (slide 22), MCP (slide 24).
   No glossary slide.
 - 1 architecture diagram for the whole talk. Each click outlines the next step in the order the

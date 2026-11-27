@@ -66,7 +66,6 @@ Sources:
 The problem: the owner, 2026-11-19. 960 projects and 127 spaces: the company lists (D-121). The company Backstage has TechDocs and the GitLab integration installed (.scratch/architecture-review-2026-11/backstage-host-brief.md).
 TechDocs is "docs like code": Markdown next to the code, built with MkDocs (backstage.io/docs/features/techdocs).
 What we index: .md files of listed GitLab projects (D-11, ingestion/gitlab_export/gitlab_client.py) and pages of listed Confluence spaces. Backstage itself is not a source. TechDocs Markdown is indexed only as GitLab files of a listed project; the citation opens the file in GitLab, not the TechDocs page.
-The opening shape: docs/research/rag-internal-docs-talks-2026-11-19.md.
 -->
 
 ---
@@ -91,9 +90,9 @@ Click 3: with RAG, the system searches our docs first. Then the model answers an
 Click 4: RAG is the search box and the model together. The model learns nothing.
 
 Sources:
-The left answer is an illustration, not a real output. AWS names the risk "Presenting false information when it does not have the answer" (AWS, "What is RAG?"; docs/research/rag-talks-and-aws-diagram-style-2026-11-18.md, section 1.1).
+The left answer is an illustration, not a real output. AWS names the risk "Presenting false information when it does not have the answer" (AWS, "What is RAG?").
 The right answer is the real one from the seed pages: the SRE team (sample-corpus/runbooks/incident-response.md).
-The middle panel is an illustration of plain keyword search over the seed pages, with no deprecated filter: both runbook titles are real (incident-response.md, incident-response-legacy.md). The 3-assistant frame: Ray Tsou, "An Introduction to RAG" (docs/research/rag-talk-visuals-2026-11-25.md, section 1.3).
+The middle panel is an illustration of plain keyword search over the seed pages, with no deprecated filter: both runbook titles are real (incident-response.md, incident-response-legacy.md). The 3-assistant frame: Ray Tsou, "An Introduction to RAG".
 -->
 
 ---
@@ -123,7 +122,7 @@ Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue i
 Sources:
 Chunks: SEMANTIC chunking, at most 512 tokens, buffer 1, breakpoint at the 95th percentile, no overlap (infra/constructs/s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev since deploy 12 (data sources gitlab-sem and confluence-sem); live, 2026-11-26: it ran on the 11 sample pages (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed); it has not run on real company pages. It replaces fixed 512-token chunks with 20% overlap (D-22). Embeddings: Titan Text Embeddings V2, 1024 numbers (D-106). Store: S3 Vectors, 1 Knowledge Base with 1 data source per tool. Top 12 (D-106).
 The letters and numbers on the architecture slide count other steps; only the colours carry over (Claude review 2026-11-19, finding 2).
-The Bedrock User Guide and LangChain also draw the 2 phases apart (docs/research/rag-intro-explainers-2026-11-19.md, section 3, point 3).
+The Bedrock User Guide and LangChain also draw the 2 phases apart.
 -->
 
 ---
@@ -151,8 +150,8 @@ Sources:
 The positions are drawn by hand to teach the idea. A real vector has 1024 numbers, not 2 (D-106). Distance: cosine (D-106).
 The chunk text on the left is quoted from sample-corpus/runbooks/incident-response.md, section "Escalation path" (line 16-17; "The IC owns comms"). Where Bedrock puts the chunk boundary is not measured. The real runbook has 217 words, about 300 tokens by my estimate, under the 512-token cap. Semantic chunking cuts where the meaning changes (D-128, ADR-0021). Semantic chunking ran on the 11 sample pages (live, 2026-11-26); the exact chunk boundaries of this page were not read out.
 The 4 numbers are the first 4 of the real Titan V2 output for this chunk (InvokeModel amazon.titan-embed-text-v2:0, dimensions 1024, normalize true, eu-west-1, 2026-11-26). The input was the Escalation path section of sample-corpus/runbooks/incident-response.md; the KB's semantic chunker may cut it differently.
-Keyword miss: the word "communications" appears in no file of sample-corpus/ (grep -w, 2026-11-25); the runbook says "comms". Checked live, 2026-11-26: "Who owns the communications during an incident?" found the incident runbook first (score 0.670). Idea: Pamela Fox's "vocabulary gap" slide (rag-talk-visuals note, section 1.1). The real chunk next to its numbers: Willison and Tsou (sections 1.6, 1.3).
-The map idea: Google Machine Learning Crash Course (docs/research/rag-intro-explainers-2026-11-19.md, section 1.8).
+Keyword miss: the word "communications" appears in no file of sample-corpus/ (grep -w, 2026-11-25); the runbook says "comms". Checked live, 2026-11-26: "Who owns the communications during an incident?" found the incident runbook first (score 0.670).
+The map idea: Google Machine Learning Crash Course.
 "We come back to that": the slide "We gave up keyword search, then S3 Vectors added it". Since D-180 (2026-11-26) the live search is hybrid: it also matches keywords and fuses both rankings. The map shows the vector half.
 -->
 
@@ -219,7 +218,7 @@ You can trust a linked answer only because the service is also willing to say no
 And you can ask a follow-up. We keep a conversation for 24 hours. "New conversation" starts again.
 
 Sources:
-Citations are per answer, not per statement (answer-policy.ts). A GitLab citation opens the file in GitLab (ingestion/gitlab_export/gitlab_client.py, the /-/blob/ URL). A refusal is HTTP 200 with refused set to true (FR-2, docs/requirements.md). The card shows only its number and the title as a link (D-119); the index age is on the answer, as the stale-index banner.
+Citations are per answer, not per statement (answer-policy.ts). A GitLab citation opens the file in GitLab (ingestion/gitlab_export/gitlab_client.py, the /-/blob/ URL). A refusal is HTTP 200 with refused set to true (FR-2, docs/system/functional-requirements.md). The card shows only its number and the title as a link (D-119); the index age is on the answer, as the stale-index banner.
 Follow-ups (D-180, amends D-120): our own DynamoDB table, ConversationTable, keeps the last 3 turns of a session; a TTL deletes them 24 hours after the last turn (src/adapters/dynamo/dynamo-conversation-store.ts). A follow-up is first rewritten into a standalone question for the search; the guardrail and the answer get the original text. The browser sends the session id back in x-rag-session-id. The thread lives in the browser tab, so a reload ends it.
 Deploy 11 (2026-11-19, dev, mode none) showed follow-ups and the stale-session restart work on the old Bedrock session (docs/owner-checklist.md rows 8.2, 8.3). A live follow-up on the new table is not recorded in D-180 [VERIFY]. Not run live: the secret-header session binding (row 8.5, D-122, unchanged). The grounding check still sees a follow-up as typed, so a short follow-up may be refused more often.
 The screenshot is the real chat component against a stub API, made on 2026-11-19. It is not a live answer.
@@ -491,7 +490,7 @@ Click 4: the 2 paths meet in DynamoDB and in S3 Vectors. The sync writes the vec
 
 Sources:
 If asked: In 1 line: they run in batches with checkpoints, and a first import of 960 projects takes about 6 hours, an assumption.
-Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev; ran on the 11 sample pages (live, 2026-11-26: job of 2026-11-25 17:35 UTC, 11 scanned, 11 new, 0 failed); not run on real company pages. Titan V2, 1024 numbers (D-106). 11 of 11: docs/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22). The dev watermark is still 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401; live, 2026-11-26). An upload test (live, 2026-11-26): a new page in S3 was indexed (1 new, 0 failed), found at score 0.835 and answered with its citation; after delete and reindex it was gone (1 deleted).
+Chunking: SEMANTIC, at most 512 tokens, buffer 1, breakpoint 95 (s3-vectors-kb-construct.ts; D-128, ADR-0021). Deployed in dev; ran on the 11 sample pages (live, 2026-11-26: job of 2026-11-25 17:35 UTC, 11 scanned, 11 new, 0 failed); not run on real company pages. Titan V2, 1024 numbers (D-106). 11 of 11: docs/archive/live-proof-2026-11-18.md, with the old fixed-size chunks (D-22). The dev watermark is still 2026-11-18 (stale: true), because the real sync has never run (GitLab token 401; live, 2026-11-26). An upload test (live, 2026-11-26): a new page in S3 was indexed (1 new, 0 failed), found at score 0.835 and answered with its citation; after delete and reindex it was gone (1 deleted).
 Confluence samples (D-179): 10 hand-written pages in export_view HTML, loaded into dev by hand; ingestion job 2026-11-26: 10 scanned, 10 indexed, 0 failed (live, 2026-11-26). The KB also writes each chunk's text into AMAZON_BEDROCK_TEXT, which the keyword half of the hybrid search reads (D-180).
 Only a complete export with a finished KB job records the watermark; a source can still be recorded as partial (ingestion/common/lease.py). Stale after 48 hours: D-75.
 -->
@@ -581,7 +580,7 @@ If asked, cost: still 1 unit of the daily cap per question; 1 embedding and 1 Qu
 If asked, the golden cases ce1 and ce4 were weak (the page did not hold the answer) and were replaced after the A/B (D-180, "Open").
 S3 Vectors: ADR-0017; index: Titan V2, 1024 dimensions, cosine, top 12, mode ENHANCED (live, D-106). OpenSearch: architecture.md section 6, decision 1. Aurora: ADR-0015. Atlas: about 60 USD a month and up, not yet confirmed.
 Hybrid search through a Bedrock Knowledge Base: the API reference names OpenSearch Serverless for HYBRID (docs/research/why-not-x-and-aws-samples-2026-11-25.md, checked 2026-11-25); whether a KB on RDS or Atlas also offers it is [VERIFY]. A Managed KB also has hybrid search (D-148), but it keeps its own store (D-149). The exact-lookup table in DynamoDB is filled from GitLab front matter and still adds related links (router.ts; D-160); it changes neither the search nor the answer.
-What the code does with SRE-204: the classifier detects it as a jira-key (src/modules/router/classifier.ts, /\b[A-Z][A-Z0-9]+-\d+\b/); the router looks it up in the exact table and lists every matching page that the answer does not already cite as a related link (src/modules/router/router.ts, relatedLinks). It changes neither the search nor the answer (D-53, D-98). In the seed corpus SRE-204 tags incident-response.md. The 3-line contrast: Pamela Fox (rag-talk-visuals note, section 1.1).
+What the code does with SRE-204: the classifier detects it as a jira-key (src/modules/router/classifier.ts, /\b[A-Z][A-Z0-9]+-\d+\b/); the router looks it up in the exact table and lists every matching page that the answer does not already cite as a related link (src/modules/router/router.ts, relatedLinks). It changes neither the search nor the answer (D-53, D-98). In the seed corpus SRE-204 tags incident-response.md.
 -->
 
 ---
@@ -699,7 +698,7 @@ Question 2: in the screenshot, "Related pages" lists "Feature Flag Register". Th
 If asked: "Who owns the communications during an incident?" found the incident runbook first (score 0.670), although "communications" is in no sample page (live, 2026-11-26). 3 questions were answered with citations in 3 to 5 s, and the legacy runbook was filtered (live, 2026-11-26).
 Grounding varies: the same rollback question once scored 0.58 under the 0.7 threshold right after a pass (live, 2026-11-26). If question 1 refuses, say so; that is the check working.
 The chat page is the local dev harness (frontend/apps/standalone, D-51), not Backstage: no Backstage host exists yet.
-Demo practice: a live part under 60 s, the fallback 1 click away (docs/archive/research/presentation-practices-2026-11-25.md).
+Demo practice: a live part under 60 s, the fallback 1 click away.
 -->
 
 ---
@@ -774,13 +773,13 @@ We use AgentCore only for that: its built-in judges grade answers offline, on a 
 
 Sources:
 If asked: the 6 findings led to 1 code fix: citations now link to the page. The other 5 are doc fixes, known limits and 1 open check.
-Seam tests, live, 2026-11-26 (docs/live-proof-2026-11-26.md, D-163): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the metadata file, and an oversize metadata file is skipped silently; D4 a metadata file restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
+Seam tests, live, 2026-11-26 (docs/archive/live-proof-2026-11-26.md, D-163): 63 checks, 57 pass, 6 defects or doc mismatches. D1 the Bruno dev environment has no live URL; D2 citations carried s3:// URIs, so the UI showed no link and a cited page also showed as related: fixed by D-163 (deployed 00:38 UTC); D3 the 1 KB metadata limit applies to the metadata file, and an oversize metadata file is skipped silently; D4 a metadata file restored by deleting an S3 version is not reindexed; D5 an answer from the PII page was refused by grounding (score 0.47), cause unverified; D6 the standalone harness gets 403 from dev (no trustedOrigins, no OPTIONS route). So: 1 code fix (D2), 1 setup fix (D1), 1 doc correction (D3), 2 known limits (D4, D6) and 1 open check (D5, [VERIFY]) (D-163). "Failed sync cleans up": the ExportAll failure path on the 401 token took and released the lock, sent the email, raised the alarm and left the source stale (D-163, live, 2026-11-26). Earlier: 10 of 14 live checks passed on 2026-11-18, 0 failed, 4 not run.
 Live, 2026-11-26: 11 sample pages indexed with semantic chunking (ingestion job 2026-11-25 17:35 UTC: 11 scanned, 11 new, 0 failed). Upload test: a new page in S3 indexed (1 new, 0 failed), found at score 0.835, answered with its citation; after delete and reindex it was gone (1 deleted). 3 questions answered with citations in 3 to 5 s; the legacy runbook filtered. "Who owns the communications during an incident?" found the runbook first (score 0.670).
 If asked: also not proven: how long the sync takes at company size, and the budget stop.
 21 of 21 (live, 2026-11-26): the 11 GitLab sample pages (ingestion job 2026-11-25 17:35 UTC, 11 new, 0 failed) and the 10 Confluence sample pages (D-179: ingestion job 2026-11-26, 10 scanned, 10 indexed, 0 failed; each of the 13 answerable cases has its page at rank 1 with Retrieve). What the Bedrock parser does with Confluence export_view HTML (D-179): tables become Markdown tables with the cells kept; code keeps its line breaks but loses its indentation, so YAML and Python lose their meaning; panel labels are dropped, their text kept; images keep the alt text, not the link. The pages are hand-written, not captured from a live site. Accepting the code loss is an open owner decision.
 Hybrid search (D-180, live in dev since 2026-11-26 17:55 UTC): on 8 exact-code questions the right page came first in 5, not 4; IDN-388 rank 10 to 2; recall@12 equal. The AgentCore judges, 2 runs each: relevance 1.0 both; factual correctness 0.929 and 0.933; factual faithfulness 1.0 and 0.983 (1 case, c4, that semantic search refuses every time). "Judged on sample pages only": those runs, on the golden cases over the sample pages; no approved company answers exist yet.
 Also proven live on 2026-11-26: the API is REGIONAL with TLS 1.2 or 1.3; TLS 1.1 is refused (D-169 amendment, D-180).
-1,427: the green checkpoint on 26 Nov: vitest (pnpm run check) 1052 tests, 1051 passed; ingestion unittest 304 passed; eval unittest 72 passed. 1051 + 304 + 72 = 1,427. If asked about the 1 vitest failure: it is the doctor test, which flags iCloud conflict copies (such as "file 2.ts") on my laptop; it is not a code fault. Before that: 1008 vitest tests earlier. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11 GitLab pages: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/live-proof-2026-11-18.md). The stat was 11/11 until the Confluence samples (D-179).
+1,427: the green checkpoint on 26 Nov: vitest (pnpm run check) 1052 tests, 1051 passed; ingestion unittest 304 passed; eval unittest 72 passed. 1051 + 304 + 72 = 1,427. If asked about the 1 vitest failure: it is the doctor test, which flags iCloud conflict copies (such as "file 2.ts") on my laptop; it is not a code fault. Before that: 1008 vitest tests earlier. 125: the unique ID rows of docs/system/failure-modes.md, counted 2026-11-26 (40 D, 49 Q, 11 P, 11 S, 8 C, 6 O; D6.2a included); not every row has a probe (for example D1.1, D6.4). Earlier counts: 946 tests on 25 Nov, 111 failure modes on 2026-11-18. 10 of 14: deploy 8 verification; the deploy 9 addendum then passed 5 of 5. 11 of 11 GitLab pages: now semantic chunks (live, 2026-11-26); on 2026-11-18 the same 11 pages indexed with fixed-size chunks (docs/archive/live-proof-2026-11-18.md). The stat was 11/11 until the Confluence samples (D-179).
 AgentCore: eval/score.py --judge agentcore calls the 4 AgentCore built-in judges per answered case; Faithfulness gates, the others are reported (D-154, D-155). It runs offline, never in the query Lambda.
 Title: was "Proven in dev, and not yet" (option b); the gaps moved to their own slide on 2026-11-26.
 Setup: deployed from a laptop with scripts/deploy-dev.sh; the GitLab source is a placeholder with no real token; no Confluence space. Public API: ADR-0019.
@@ -917,9 +916,9 @@ Pasting every page into the prompt does not fit 1 call, and every question would
 Retrieval reads only 12 chunks and can cite each page.
 
 Sources:
-Fine-tuning: Pinecone, IBM and MongoDB (docs/research/rag-intro-explainers-2026-11-19.md, sections 1.3, 1.6, 1.7); "No fine-tuning" (docs/aws-best-practices-2026-11-18.md, GENOPS05).
+Fine-tuning: Pinecone, IBM and MongoDB; "No fine-tuning" (docs/archive/aws-best-practices-2026-11-18.md, GENOPS05).
 Size: 960 GitLab projects and 127 Confluence spaces (D-121); "does not fit" is my estimate. The cost model assumes about 6,000 input tokens per question (docs/system/alternatives-and-cost.md).
-Long inputs: Liu et al., "Lost in the Middle", 2023 (research note, section 1.9).
+Long inputs: Liu et al., "Lost in the Middle", 2023.
 -->
 
 ---
@@ -958,7 +957,7 @@ Engine: D-50. GitLab: REST API v4, read_api scope (read_repository cannot list f
 Confluence: REST API v2, read:space:confluence and read:page:confluence; the exact auth form is not yet confirmed at a live run. ingestion/confluence_export/confluence_client.py.
 Rendered HTML: design 69 v5, decision D12, slice 69g; D-126, deployed to dev, never run on real Confluence (body-format=export_view, .html files; confluence_client.py read_page, content.py). It supersedes the storage-to-Markdown converter of D-62, now deleted.
 Labels are read on every run, because a label does not change the page version (D-101). Lists as bundled JSON files, because Lambda environment variables allow 4 KB (D-121).
-Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b). The GitLab exporter ran once in dev, on 2026-11-26 (ExportAll execution seam-test-2026-11-26): the token got HTTP 401, so it stopped with SourceUnavailable and wrote nothing (docs/live-proof-2026-11-26.md, section 6; D-163). The Confluence exporter has never run.
+Today the GitLab token belongs to a person, and no Confluence space or token is configured in dev (verification 6b). The GitLab exporter ran once in dev, on 2026-11-26 (ExportAll execution seam-test-2026-11-26): the token got HTTP 401, so it stopped with SourceUnavailable and wrote nothing (docs/archive/live-proof-2026-11-26.md, section 6; D-163). The Confluence exporter has never run.
 -->
 
 ---
@@ -1018,7 +1017,7 @@ Click 3: a usable source starts IngestAll. ExportAll does not wait.
 Click 4: size. A first import of 960 projects takes about 6 hours. That is an assumption, not a measurement.
 
 Sources:
-.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 08:16 UTC (D-133 heading). The D-136 and D-137 code is in dev since the 12:46Z deploy of 2026-11-25 (docs/decision-log.md, the live check after that deploy). 1 run: execution seam-test-2026-11-26 on 2026-11-26. AddLock acquired the lock; ExportBatch failed with SourceUnavailable (HTTP 401 on meridian/handbook); ReleaseLockOnFailure released it; NotifyFailure sent "RAG sync: export failed (gitlab)"; the run ended in ExportAllFailed without starting IngestAll; ExportAllFailedExecutionsAlarm and IngestionExportErrorsAlarm went to ALARM; source#gitlab stayed stale (docs/live-proof-2026-11-26.md, section 6; D-163). The success path and the batch timeout path have not run.
+.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md, sections 3 to 7.3; D-133, D-136; infra/constructs/export-all-construct.ts, infra/constructs/sync-timing.ts. Deployed to dev on 2026-11-25 08:16 UTC (D-133 heading). The D-136 and D-137 code is in dev since the 12:46Z deploy of 2026-11-25 (docs/decision-log.md, the live check after that deploy). 1 run: execution seam-test-2026-11-26 on 2026-11-26. AddLock acquired the lock; ExportBatch failed with SourceUnavailable (HTTP 401 on meridian/handbook); ReleaseLockOnFailure released it; NotifyFailure sent "RAG sync: export failed (gitlab)"; the run ended in ExportAllFailed without starting IngestAll; ExportAllFailedExecutionsAlarm and IngestionExportErrorsAlarm went to ALARM; source#gitlab stayed stale (docs/archive/live-proof-2026-11-26.md, section 6; D-163). The success path and the batch timeout path have not run.
 D-136: a timed-out batch (Sandbox.Timedout, Lambda.Unknown, States.Timeout) returns complete false; summarise gives incomplete; IngestAll indexes the source without a watermark (D-27). Every other batch error, for example LockLost, still stops the source.
 ExportAll timeout 24 h. Lock 24 h 30 min (SOURCE_LOCK): a source that times out is skipped by the next scheduled run. Checkpoint every 200 documents. No clock checks (D5): every limit is a timeout or a count.
 Pacer: GitLab 80 calls a minute, Confluence 300. First import: 960 projects = 48 batches, 1 run, about 6 h; 127 Confluence spaces about 3 h. The weights (30 and 3 calls per project) are ASSUMED; the owner has no corpus numbers. The 24 h bound holds about 1,820 GitLab projects (design 69 section 7.3; failure-modes D3.10, D1.2).

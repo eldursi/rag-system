@@ -108,7 +108,7 @@ decision goes against the lens text. The owner decides; this page only states th
 - **Evidence.**
   - `RetrieveAndGenerate` returns no rewritten query (verdict, check (b)).
   - The grounding check sees the follow-up as typed, not as Bedrock rewrote it (D-120 "Rule 5 holds").
-  - Model invocation logging is off (live read in `docs/aws-best-practices-2026-11-18.md`, row GENSEC03).
+  - Model invocation logging is off (live read in `docs/archive/aws-best-practices-2026-11-18.md`, row GENSEC03).
   - The audit record has `sessionHash` and `sessionRestarted`. It has no turn number.
 - **Status.** Partly. Single-turn tracing is good: `trace` events, `citedUris`, `contextUsagePercent`.
 - **Smallest fix.**
@@ -178,7 +178,7 @@ decision goes against the lens text. The owner decides; this page only states th
 - **Lens.** GENPERF02-BP01: "Load tests should evaluate foundation model performance under average workload
   throughput, as well as extremes."
 - **Evidence.**
-  - No load test of `/query` is recorded (`docs/aws-best-practices-2026-11-18.md`, row GENPERF01-02).
+  - No load test of `/query` is recorded (`docs/archive/aws-best-practices-2026-11-18.md`, row GENPERF01-02).
   - v5 D4: "No load test." R3 accepts that "A live AWS behaviour first shows in production".
 - **Conflict.** v5 D4 goes against this BP. The impact is low today, because the daily cap is 10 questions.
 - **Status.** Gap.
@@ -316,5 +316,5 @@ Each BP page is `<id in lower case>.html`, for example `genops01-bp01.html`.
   - https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/genperf04-bp01.html
   - https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/gencost03-bp02.html
 - Repo: `docs/decision-log.md` (D-118 to D-125), design 69 v5, the conversation-context verdict,
-  `docs/aws-best-practices-2026-11-18.md`, `infra/constructs/query-api-construct.ts`,
+  `docs/archive/aws-best-practices-2026-11-18.md`, `infra/constructs/query-api-construct.ts`,
   `infra/model-residency.ts`, `eval/golden_set.json`, `eval/bars.json`, `deployment/production.json`.
