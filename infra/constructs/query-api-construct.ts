@@ -489,6 +489,7 @@ export class QueryApiConstruct extends Construct {
       : api.root.addResource('feedback');
     feedbackResource.addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE,
+      methodResponses: [{ statusCode: '200', responseModels: { 'application/json': Model.EMPTY_MODEL } }], // see /query
     });
 
     const topic = props.opsTopic;

@@ -21,12 +21,14 @@ describe('POST /query request model', () => {
     expect(post[0].Properties.RequestModels['application/json']).toBeDefined();
     expect(post[0].Properties.RequestValidatorId).toBeUndefined();
   });
-  // AgentCore refuses an export without responses (dev deploy 2026-11-27:
-  // "attribute paths.'/query'(post).responses is missing").
-  it('declares a 200 method response so the stage export has responses', () => {
-    const methods = Object.values(t.findResources('AWS::ApiGateway::Method')) as any[];
-    const [post] = methods.filter((m) => m.Properties.RequestModels);
-    expect(post.Properties.MethodResponses?.map((r: any) => r.StatusCode)).toContain('200');
+  // AgentCore parses the whole stage export and refuses any operation without responses (dev deploys
+  // 2026-11-27: "attribute paths.'/query'(post).responses is missing", then the same for '/feedback').
+  it('every API method declares a method response so the stage export has responses', () => {
+    for (const ctx of [{}, { allowedOrigins: 'https://backstage.example.com' }]) {
+      const methods = Object.values(synthRetrieval(ctx).findResources('AWS::ApiGateway::Method')) as any[];
+      expect(methods.length).toBeGreaterThan(0);
+      for (const m of methods) expect(m.Properties.MethodResponses?.length ?? 0).toBeGreaterThan(0);
+    }
   });
 });
 
