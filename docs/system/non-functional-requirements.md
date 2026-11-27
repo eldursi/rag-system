@@ -6,8 +6,8 @@ history of `docs/requirements.md`.
 
 How well the RAG system is required to behave. The ID scheme, the status vocabulary and the
 **How we know** notes in the last column match [`functional-requirements.md`](functional-requirements.md):
-`Test:` names a test, `Live 11-18:` a row of the [live proof of 2026-11-18](../live-proof-2026-11-18.md),
-`Live 11-26:` a row of the [live seam tests of 2026-11-26](../live-proof-2026-11-26.md), and
+`Test:` names a test, `Live 11-18:` a row of the [live proof of 2026-11-18](../archive/live-proof-2026-11-18.md),
+`Live 11-26:` a row of the [live seam tests of 2026-11-26](../archive/live-proof-2026-11-26.md), and
 `Not yet proven:` what is still needed.
 
 **Every concrete number below comes from a file in this repository, and the row cites that file.**

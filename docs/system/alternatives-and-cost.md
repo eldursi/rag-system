@@ -30,9 +30,9 @@ Some words used below:
 
 | Topic | Decision | Source |
 |---|---|---|
-| Engine | KB plus S3 Vectors, chosen for cost. | Owner 2026-11-18; [managed-services review](../research/managed-services-review-2026-11-18.md) |
+| Engine | KB plus S3 Vectors, chosen for cost. | Owner 2026-11-18; [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
 | Managed KB | Closed. The store must be our own S3 vector bucket. The reason is owning the store, not cost. | [D-149](../decision-log.md#d-149), ADR-0017 amendment |
-| Confluence connector | Since 2026-09-30, no new Confluence connector can feed a customer-managed KB. | [managed-services review](../research/managed-services-review-2026-11-18.md) |
+| Confluence connector | Since 2026-09-30, no new Confluence connector can feed a customer-managed KB. | [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
 | Amazon Q Business | Closed. | [D-149](../decision-log.md#d-149) |
 | MCP | Only our own MCP server, later, not MVP. | [D-152](../decision-log.md#d-152) |
 | Frameworks | None is banned by name. The code test of AGENTS.md rule 11 decides. | AGENTS.md rule 11 |
@@ -44,7 +44,7 @@ Reviews of 2026-11-25:
 
 - [Why not native AWS](../research/why-not-native-aws-2026-11-25.md).
 - [Why not X](../research/why-not-x-and-aws-samples-2026-11-25.md).
-- The measured cost of 1 question: [cost of 1 request](../research/cost-per-request-2026-11-25.md).
+- The measured cost of 1 question: [cost of 1 request](../archive/research/cost-per-request-2026-11-25.md).
 
 How we compare (INFERRED):
 
@@ -132,7 +132,7 @@ Other estimates:
 - The 2026-11-25 review puts a Managed KB with `Retrieve` + Converse at 0.0124 USD a question.
   That is 46.61 USD a month at the cap ([why not native AWS](../research/why-not-native-aws-2026-11-25.md)).
 - At the expected 2,750 questions a month, ours costs about 31 USD.
-- On the sample corpus, 1 question measured about 0.007 USD ([cost of 1 request](../research/cost-per-request-2026-11-25.md)).
+- On the sample corpus, 1 question measured about 0.007 USD ([cost of 1 request](../archive/research/cost-per-request-2026-11-25.md)).
 - The default path is Converse with hybrid search. It adds 1 embedding and 1 `QueryVectors` per
   question, and 1 rewrite call per follow-up: about 0 USD a month at the dev cap. The lines above were built for `RetrieveAndGenerate` and are not re-measured for this path `[VERIFY]`.
 
@@ -224,6 +224,6 @@ No webhook is used:
 - Anthropic: Contextual Retrieval (2024-09-19); Anthropic API prices; Bedrock Legacy models.
 - GitHub READMEs: `bedrock-chat`, `generative-ai-application-builder-on-aws`, `aws-genai-llm-chatbot`,
   `generative-ai-cdk-constructs`.
-- In this repo: [managed-services review](../research/managed-services-review-2026-11-18.md),
-  [ADR-0015](../adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md),
+- In this repo: [managed-services review](../archive/research/managed-services-review-2026-11-18.md),
+  [ADR-0015](../archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md),
   [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md).

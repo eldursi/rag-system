@@ -36,7 +36,7 @@ Inputs (cited, not copied):
 - Owner decisions: `.claude/wiki/owner-decisions.md`, entries of 2026-11-19.
 - Codex critique: `.claude/reports/codex-architecture-critique-2026-11-19-raw.txt` (findings 2, 5, 6, 7).
 - Serverless review: `docs/research/serverless-best-practices-review-2026-11-19.md` ("SR", rows such as L6, SF12).
-- AWS patterns: `docs/research/long-export-patterns-aws-2026-11-19.md` ("research").
+- AWS patterns: `docs/archive/research/long-export-patterns-aws-2026-11-19.md` ("research").
 - Code read at HEAD `4e39556`: `ingestion/common/lease.py`, `infra/constructs/sync-workflow-construct.ts`,
   `infra/constructs/python-export-lambda.ts`, `tests/fitness/alarm-names.fitness.test.ts`.
 
@@ -69,7 +69,7 @@ Words used here:
 | D8 | v5.3: lock expiry 24 h 30 min (section 6.2). Drop `lastRun`. | Recomputed for 24 h backstops. |
 | D9 | v5.3: 1 **EventBridge Scheduler** schedule, `cron(0 3,12 * * ? *)`, UTC, flexible window off, 2 retries, 1 h event age, the DLQ. It replaces the 2 rules. | AWS: "Scheduled rules are a legacy feature of EventBridge." "We recommend that you use Scheduler to invoke targets on a schedule." (SR E1). |
 | D10 | 4 fitness tests change on purpose (slice 69e). The exporter gets no `dynamodb:UpdateItem`. | Section 11. |
-| D12 | Confluence stores rendered HTML (`export_view`, `.html`). Slice 69g, independent. | `docs/research/confluence-rendered-html-vs-markdown-2026-11-19.md`. |
+| D12 | Confluence stores rendered HTML (`export_view`, `.html`). Slice 69g, independent. | `docs/archive/research/confluence-rendered-html-vs-markdown-2026-11-19.md`. |
 | D13 | Keep the content-SHA write gate beside the version check. | A new version with the same text is fetched but not written, so not embedded again. |
 | D14 | The watermark time is `$$.Execution.StartTime` of ExportAll. | Fixed for the execution, earlier than every listing. |
 | D15 | The batch plan carries scope **names**. `exportBatch` refuses a name outside its bundled allowlist. | Rejected: 1 plan object in S3 (1 more PUT, GET, grant, cleanup). |

@@ -130,7 +130,7 @@ Its question 2 asks the owner whether a WAF (about 5 USD a month, `[VERIFY]` the
 | COST02-BP03 Monitor cost proactively (anomaly alert) | Live: subscription `rag-system-anomalies`, threshold 10 USD, `IMMEDIATE`, to the ops topic. | Partly | Live: it watches `Default-Services-Monitor` (all services in the account), not this project's tag. A tag monitor needs the management account (`cost-control-construct.ts`). Accept in a dedicated production account, where the 2 are the same. |
 | COST03 Manage resource lifecycle | Live: 30-day retention on every stack log group; old object versions expire after 30 days; TTL on `CostTable` and `FeedbackTable`. | Partly | Live: 30 log groups left behind by deleted stacks (`RagStack`, `RagDocsStack`, `RagWebStack` and old custom-resource Lambdas) have no retention, about 200 KB in total. Fix: ticket 67, delete them in dev (operator step) and add a runbook note. |
 | COST04 Plan for data transfer | Traffic is small text; everything is in one Region. | N/A | None. |
-| COST05 Select services by cost | S3 Vectors instead of OpenSearch Serverless, which has a minimum hourly charge ([ADR-0015](../adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md)). Haiku 4.5 for generation. | Met | None. |
+| COST05 Select services by cost | S3 Vectors instead of OpenSearch Serverless, which has a minimum hourly charge ([ADR-0015](adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md)). Haiku 4.5 for generation. | Met | None. |
 | COST06 Lambda sizing | See PERF02: 512 MB, not measured. | Partly | Fix (not filed): see PERF02. |
 | COST07 Pricing model | On-demand everywhere fits a small, uneven load. | Met | None. |
 | COST08 Manage demand | Stage throttle, reserved concurrency, daily cap. | Met | None. |

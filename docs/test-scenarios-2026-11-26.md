@@ -70,7 +70,7 @@ flowchart LR
 2. Deploy to dev (`docs/deploy-dev-from-a-laptop.md`).
 3. Wait about 15 min for the TLS policy. Run every scenario above.
 4. Record the commands and the full output in a new file, `docs/live-proof-<date>.md`, in the style of
-   [live-proof-2026-11-26.md](live-proof-2026-11-26.md). Add it to `nav` in `mkdocs.yml`.
+   [live-proof-2026-11-26.md](archive/live-proof-2026-11-26.md). Add it to `nav` in `mkdocs.yml`.
 5. Deploy to production through GitLab CI (`DEPLOYER.md` section 4). Run the scenarios again, except S56-1 to S56-3 run in the pipeline itself.
 
 Sources: the decision-log entries D-164 to D-170 in [decision-log.md](decision-log.md), read 2026-11-26.

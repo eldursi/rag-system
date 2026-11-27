@@ -25,8 +25,8 @@ The status comes from the code and tests, not from the docs' aspirations.
   history of `docs/requirements.md`.
 - **How we know:** the last column ends with the evidence, where a row has it.
     - `Test:` a test file and the test name.
-    - `Live 11-18:` a row of the [live proof of 2026-11-18](../live-proof-2026-11-18.md).
-    - `Live 11-26:` a row of the [live seam tests of 2026-11-26](../live-proof-2026-11-26.md).
+    - `Live 11-18:` a row of the [live proof of 2026-11-18](../archive/live-proof-2026-11-18.md).
+    - `Live 11-26:` a row of the [live seam tests of 2026-11-26](../archive/live-proof-2026-11-26.md).
     - `Not yet proven:` what is still needed.
 
 ---
@@ -363,5 +363,5 @@ model write the answer from them. The retrieval is close to "naive RAG"; the ans
 | Visibility and brakes | Every answer shows the index age. An audit record keeps the retrieval trace. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY]`. | none |
 | Evaluation | Not yet measured against a golden set. | A measured golden set (ADR-0002). | Tickets 13 and 42 |
 
-The AWS best-practices check ([aws-best-practices-2026-11-18.md](../aws-best-practices-2026-11-18.md))
+The AWS best-practices check ([aws-best-practices-2026-11-18.md](../archive/aws-best-practices-2026-11-18.md))
 covers the deployed system.

@@ -304,7 +304,7 @@ Notes:
 - **D3.3, Failure.** If it returns 404, the project is stale (D3.2) until the allowlist changes; then the new path is fetched in full and the old keys are Tombstoned (inferred).
 - **D3.5, Failure.** A batch call that still times out becomes an incomplete batch (`BatchTimedOut-<s>`): the later batches run, the source ends `incomplete`, IngestAll ingests it without a watermark, and the next run goes on from the last save. Other batch errors (for example `LockLost`) still fail the source. The retry budget allows 180 s of waits per call (`ingestion/common/retry.py` `RUN_BUDGET_SECONDS`).
 - **D3.7, Failure.** Each space listing therefore also reads the space's labels (1 call, plus 1 when the `deprecated` label is in use) and fetches every page whose label was added or removed (`ConfluenceHttpSource._deprecated_ids`).
-- **D3.9, Failure.** The space listing reads the labelled pages separately and still sees it (`confluence_client.py` `read_page`, `ConfluenceHttpSource._deprecated_ids`). Source: `docs/research/confluence-labels-and-cost-tag-2026-11-18.md`.
+- **D3.9, Failure.** The space listing reads the labelled pages separately and still sees it (`confluence_client.py` `read_page`, `ConfluenceHttpSource._deprecated_ids`). Source: `docs/archive/research/confluence-labels-and-cost-tag-2026-11-18.md`.
 
 ### D4. Fetch
 

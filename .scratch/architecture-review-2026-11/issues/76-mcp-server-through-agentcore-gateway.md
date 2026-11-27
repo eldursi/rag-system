@@ -33,7 +33,7 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
 - 2026-11-25 (late evening, D-154): owner: not MVP ("the MCP isn't MVP right now"); first clients Cursor and Kiro; AgentCore Gateway or our own code with the MCP TypeScript SDK: undecided. The identity provider for MCP clients is part of the shelved Entra work (ticket 77), a to-do. Plan and diagrams: the handoff of 2026-11-25 18:14, sections 3.3, 7 and 8 (Phase B).
 - 2026-11-25 (night, D-155): the plan for when this ticket starts (moved here from the session handoff of 2026-11-25
   18:14, so it lives in the repo). Facts with links: `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
-  (Gateway case), `docs/research/well-architected-proposal-2026-11-25.md` (diagrams, SEC02-BP02, SEC09-BP03),
+  (Gateway case), `docs/archive/research/well-architected-proposal-2026-11-25.md` (diagrams, SEC02-BP02, SEC09-BP03),
   `docs/research/backstage-entra-m2m-auth-2026-11-25.md` (Entra token claims).
   - B0, owner gate (1 batch): the first client (Cursor or Kiro, D-154); the identity provider (Entra ID, which needs
     2 app registrations and an Entra admin; Cognito; or IAM); "one way in": production API mode `secret-header`, with

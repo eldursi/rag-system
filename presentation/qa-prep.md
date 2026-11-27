@@ -80,7 +80,7 @@ Read the page before the talk; quote its numbers, not these.
    2026-09-30, and GitLab has no connector at all. The exporters are one engine with one adapter
    per source: change-only sync with a SHA check, tombstones for deleted pages, and the
    `deprecated` label rule, none of which a connector offers.
-   Backing: `docs/research/managed-services-review-2026-11-18.md`, D-50, D-77, D-101.
+   Backing: `docs/archive/research/managed-services-review-2026-11-18.md`, D-50, D-77, D-101.
 
 9. **How does a withdrawn page disappear from answers?**
    A deleted page is tombstoned at the next sync (at most 15 hours: the longest gap between the 03:00 and 12:00 UTC runs, D-137); a page labelled `deprecated`

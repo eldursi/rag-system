@@ -2,7 +2,7 @@
 
 - **Status:** accepted; deployed to dev 2026-11-25 ([D-128](../decision-log.md#d-128)).
 - **Supersedes:** fixed-size chunking (`FIXED_SIZE`, 512 tokens, 20 % overlap) from the S3 Vectors build (D-22).
-- **Evidence:** `docs/research/kb-chunking-hierarchical-semantic-2026-11-19.md`.
+- **Evidence:** `docs/archive/research/kb-chunking-hierarchical-semantic-2026-11-19.md`.
 
 ## Rule today
 
