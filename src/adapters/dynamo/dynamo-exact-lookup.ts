@@ -3,9 +3,10 @@
 // is a link, never Evidence.
 //
 // Miss and failure differ: an identifier not in the index is omitted from the result (a miss only
-// means no link). A backend failure (table missing, IAM, throttle, timeout, unprocessed keys) or a
-// malformed row returns lookup/backend-unavailable; a fault is never reported as a miss. The
-// Router fails soft on it and records the message on the audit record.
+// means no link). A backend failure (table missing, IAM, throttle, timeout, unprocessed keys)
+// returns lookup/backend-unavailable; a fault is never reported as a miss. The Router fails soft
+// on it and records the message on the audit record. The reader uses only `title` and `sourceUri`;
+// rows written before D-209 also carry `text` and `exactEvidenceVersion`, which it ignores.
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
@@ -25,9 +26,6 @@ function identifierKey(id: Identifier): string {
 
 interface ExactIndexItem {
   pk?: unknown;
-  text?: string;
-  // Unversioned rows are the title-only format and cannot be used as evidence.
-  exactEvidenceVersion?: unknown;
   sourceUri?: string;
   title?: string;
 }
@@ -72,17 +70,7 @@ export class DynamoExactLookup implements ExactLookupPort {
       for (const [key, id] of byKey) {
         const item = itemByKey.get(key);
         if (!item) continue; // miss: no `related` link
-        if (item.exactEvidenceVersion !== 1) {
-          return err({ kind: 'lookup/backend-unavailable', message: `exact-index row ${key} has unsupported evidence version` });
-        }
-        if (!item.text) {
-          // A row that exists without text is a corrupt entry, not a miss.
-          return err({ kind: 'lookup/backend-unavailable', message: `exact-index row ${key} is missing text` });
-        }
-        matches.push({
-          identifier: id,
-          passage: { text: item.text, sourceUri: item.sourceUri, title: item.title },
-        });
+        matches.push({ identifier: id, title: item.title, sourceUri: item.sourceUri });
       }
       return ok(matches);
     } catch (e) {

@@ -4,6 +4,6 @@
 # Under the default `strictDepBuilds`, an install fails for any dependency build script that has
 # no decision. Each entry below is a decision.
 allowBuilds:
-  # The install script of this package downloads a headless Chromium. Nothing in the deck uses it
-  # since the PDF export was removed; it goes with the next lock file change.
-  playwright-chromium: true
+  # @slidev/cli pulls this in as an optional dependency (for its PDF export). Its install script
+  # downloads a headless Chromium. The deck exports no PDF, so the script does not run.
+  playwright-chromium: false

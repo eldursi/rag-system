@@ -13,8 +13,6 @@
   },
   "exact_row": {
     "pk": "route#/checkout",
-    "exactEvidenceVersion": 1,
-    "text": "# Checkout API\n\nThe checkout endpoint validates the cart, reserves inventory, and creates the payment intent.\n",
     "title": "Checkout API",
     "sourceUri": "https://gitlab.example.invalid/platform/payments/-/blob/abc123/runbooks/checkout.md",
     "repo": "platform/payments",

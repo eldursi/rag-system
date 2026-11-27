@@ -17,8 +17,6 @@ S3_PREFIX = "gitlab"
 STATE_KEY = "ingestion-state/gitlab/state.json"
 # DynamoDB has a 400 KiB item ceiling. Exact evidence is an excerpt, not a second unbounded
 # document store; 64 KiB leaves ample room for identifiers and provenance.
-MAX_EXACT_EVIDENCE_BYTES = 64 * 1024
-_EXACT_EVIDENCE_TRUNCATION_MARKER = "\n\n[Exact evidence excerpt truncated]\n"
 # A metadata `stringListValue` holds 1 to 10 items (Bedrock MetadataAttributeValue).
 MAX_METADATA_IDENTIFIERS = 10
 
@@ -103,23 +101,6 @@ def clean_markdown(markdown: str) -> str:
     return normalize(body)
 
 
-def exact_evidence_text(doc: SourceDoc) -> str:
-    """Return deterministic exact-match evidence from the indexed Markdown body.
-
-    An Exact Match never answers; it is a ``related`` link (D-53). The row still carries the body
-    as ``text``, because the reader (``src/adapters/dynamo/dynamo-exact-lookup.ts``) rejects a row
-    without it. The row stays bounded and truncation is explicit (``MAX_EXACT_EVIDENCE_BYTES``).
-    """
-    body = clean_markdown(doc.content)
-    encoded = body.encode("utf-8")
-    if len(encoded) <= MAX_EXACT_EVIDENCE_BYTES:
-        return body
-    marker = _EXACT_EVIDENCE_TRUNCATION_MARKER.encode("utf-8")
-    prefix = encoded[: MAX_EXACT_EVIDENCE_BYTES - len(marker)]
-    # Dropping an incomplete final UTF-8 sequence is deterministic and keeps the size cap exact.
-    return prefix.decode("utf-8", errors="ignore").rstrip() + _EXACT_EVIDENCE_TRUNCATION_MARKER
-
-
 def s3_key_for(repo: str, path: str) -> str:
     """Deterministic, collision-free object key: ``gitlab/<repo>/<path>``. Repo is included so
     the same relative path in two repos does not overwrite (and so tombstoning is per-repo-doc)."""
@@ -147,7 +128,7 @@ def _front_matter_deprecated(meta: dict[str, str]) -> bool:
 def is_exact_eligible(doc: SourceDoc) -> bool:
     """Whether a document may own an Exact Match row under the same deprecation policy as search."""
     meta, _body = parse_front_matter(doc.content)
-    return not _front_matter_deprecated(meta) and bool(exact_evidence_text(doc).strip())
+    return not _front_matter_deprecated(meta) and bool(clean_markdown(doc.content).strip())
 
 
 def _front_matter_modified_epoch(meta: dict[str, str]) -> int | None:

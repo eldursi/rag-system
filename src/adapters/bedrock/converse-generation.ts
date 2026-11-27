@@ -88,8 +88,11 @@ export type ParsedMarkers =
   | { readonly kind: 'unknown-marker'; readonly markers: readonly number[] }
   | { readonly kind: 'no-marker' };
 
-// Whitespace before a marker goes with it, so "Friday. [1]" becomes "Friday.".
-const MARKER = /\s*\[(\d+)\]/g;
+// Whitespace before a marker goes with it, so "Friday. [1]" becomes "Friday.". Group 1 is code (a
+// fenced block or an inline span): it stays text, so `rows[1]` in code is never a marker.
+const MARKER = /(```[\s\S]*?```|`[^`\n]*`)|(\s*)\[(\d+)\]/g;
+// A character that makes a glued bracketed number code-like, as in rows[0] or f()[9].
+const GLUED = /[\w)`]/;
 
 // The Citation contract. Markers are 1-based numbers of the k passages in the prompt. A marker's
 // span is the answer text since the previous marker (adjacent markers share a span).
@@ -100,14 +103,18 @@ export function parseCitationMarkers(raw: string, k: number): ParsedMarkers {
   const citations: { startIndex: number; endIndex: number; marker: number }[] = [];
   const unknown: number[] = [];
   for (const m of raw.matchAll(MARKER)) {
+    if (m[1] !== undefined) continue;
+    const marker = Number(m[3]);
+    const outOfRange = marker < 1 || marker > k;
+    // A glued number that names no passage is answer text (rows[0]), not an unknown marker.
+    if (outOfRange && m[2] === '' && GLUED.test(raw[m.index - 1] ?? '')) continue;
     const before = raw.slice(last, m.index);
     if (before.length > 0) {
       segmentStart = text.length;
       text += before;
     }
     last = m.index + m[0].length;
-    const marker = Number(m[1]);
-    if (marker < 1 || marker > k) unknown.push(marker);
+    if (outOfRange) unknown.push(marker);
     else citations.push({ startIndex: segmentStart, endIndex: text.length, marker });
   }
   text += raw.slice(last);

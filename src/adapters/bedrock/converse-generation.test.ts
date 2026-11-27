@@ -188,6 +188,27 @@ describe('parseCitationMarkers', () => {
     expect(parseCitationMarkers('See [docs] and [1a].', 3)).toEqual({ kind: 'no-marker' });
     expect(parseCitationMarkers('', 3)).toEqual({ kind: 'no-marker' });
   });
+
+  it('reads no marker inside inline code or a fenced code block', () => {
+    expect(parseCitationMarkers('Set `retries[2]` to 5 [1].', 2)).toEqual({
+      kind: 'cited',
+      text: 'Set `retries[2]` to 5.',
+      citations: [{ startIndex: 0, endIndex: 21, marker: 1 }],
+    });
+    expect(parseCitationMarkers('Run:\n```\nx = rows[1] [2]\n```\nDone [1].', 1)).toMatchObject({
+      kind: 'cited',
+      text: 'Run:\n```\nx = rows[1] [2]\n```\nDone.',
+    });
+  });
+
+  it('keeps a glued bracketed number that names no passage as text, and a glued valid one as a marker', () => {
+    expect(parseCitationMarkers('Read the first row with rows[0] [1].', 1)).toMatchObject({
+      kind: 'cited',
+      text: 'Read the first row with rows[0].',
+    });
+    expect(parseCitationMarkers('Due Friday[1].', 1)).toMatchObject({ kind: 'cited', text: 'Due Friday.' });
+    expect(parseCitationMarkers('A spaced [7] still names no passage [1].', 1)).toEqual({ kind: 'unknown-marker', markers: [7] });
+  });
 });
 
 // The retriever switch and the input-output guardrail on the Converse path.

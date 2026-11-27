@@ -12,8 +12,5 @@
   "dependencies": {
     "@slidev/cli": "53.1.0",
     "@slidev/theme-seriph": "0.25.0"
-  },
-  "devDependencies": {
-    "playwright-chromium": "1.65.1"
   }
 }

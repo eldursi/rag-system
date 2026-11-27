@@ -22,7 +22,7 @@ const EXACT_CONTRACT_FIXTURE = JSON.parse(
   readFileSync(new URL('../../../ingestion/tests/fixtures/exact_index_contract.json', import.meta.url), 'utf8'),
 ) as {
   identifier: { kind: 'route'; value: '/checkout' };
-  exact_row: { text: string; title: string; sourceUri: string };
+  exact_row: { title: string; sourceUri: string };
 };
 
 // Builds default Router dependencies with override hooks so each test can isolate one branch
@@ -55,11 +55,8 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
       async lookup() {
         return ok([{
           identifier: EXACT_CONTRACT_FIXTURE.identifier,
-          passage: {
-            text: EXACT_CONTRACT_FIXTURE.exact_row.text,
-            title: EXACT_CONTRACT_FIXTURE.exact_row.title,
-            sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
-          },
+          title: EXACT_CONTRACT_FIXTURE.exact_row.title,
+          sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
         }]);
       },
     };
@@ -70,14 +67,13 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
       { title: EXACT_CONTRACT_FIXTURE.exact_row.title, url: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri },
     ]);
     expect(res.body.citations.map((c) => c.sourceUri)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.sourceUri);
-    expect(res.body.citations.map((c) => c.snippet)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.text);
   });
 
   it('does not repeat an exact hit under related when the answer already cites it', async () => {
     const cited = FakeAnswerGeneration.defaultDraft().evidence.passages[0];
     const exactLookup: ExactLookupPort = {
       async lookup(identifiers) {
-        return ok([{ identifier: identifiers[0], passage: cited }]);
+        return ok([{ identifier: identifiers[0], title: cited.title, sourceUri: cited.sourceUri }]);
       },
     };
     const res = await ask(new Router(deps({ exactLookup })), 'status of PROJ-1234');
@@ -104,7 +100,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     };
     const exactLookup: ExactLookupPort = {
       async lookup(identifiers) {
-        return ok([{ identifier: identifiers[0], passage: { text: 'Exact row text', sourceUri: pageUrl, title: 'Incident Response Runbook' } }]);
+        return ok([{ identifier: identifiers[0], sourceUri: pageUrl, title: 'Incident Response Runbook' }]);
       },
     };
     const res = await ask(new Router(deps({ generation, exactLookup })), 'status of PROJ-1234');

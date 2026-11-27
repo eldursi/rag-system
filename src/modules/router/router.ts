@@ -59,11 +59,10 @@ export interface QueryOutcome {
 function relatedLinks(matches: readonly ExactMatch[], answer: Answer): RelatedLink[] {
   const seen = new Set(answer.citations.map((c) => c.sourceUri));
   const links: RelatedLink[] = [];
-  for (const { passage } of matches) {
-    const url = passage.sourceUri;
+  for (const { title, sourceUri: url } of matches) {
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    links.push({ title: passage.title ?? url, url });
+    links.push({ title: title ?? url, url });
   }
   return links;
 }
@@ -98,7 +97,7 @@ export class Router {
       return { tier, index, result: err({ kind: 'freshness/paused', reason: freshness.value.reason }) };
     }
     // The cost guard runs before any lookup or model call (ADR-0007). Every run takes a new
-    // allowance, even when the caller repeats its request key.
+    // allowance.
     const auth = await this.deps.costGuard.authorizeAnswer();
     if (!auth.ok) return { tier, index, result: auth };
     if (auth.value.decision === 'blocked') {

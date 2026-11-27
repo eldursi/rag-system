@@ -445,6 +445,12 @@ describe('failures of the plugin itself use contract kinds', () => {
       kind: 'retrieval/timeout',
     });
   });
+
+  it('a timeout below 1 ms fails at init and names the setting', async () => {
+    await expect(
+      startHost({ 'rag.apiBaseUrl': 'http://127.0.0.1:9/prod', 'rag.timeoutMs': -1 }),
+    ).rejects.toThrow(/rag\.timeoutMs.*-1/);
+  });
 });
 
 describe('rag.apiProtection.mode', () => {

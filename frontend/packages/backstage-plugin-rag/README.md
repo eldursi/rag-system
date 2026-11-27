@@ -141,6 +141,7 @@ rag:
   # The QueryApiEndpoint output of RagRetrievalStack, with the /prod stage.
   apiBaseUrl: https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod
   # Optional. Milliseconds to wait for the RAG API. Default 35000 (`DEFAULT_TIMEOUT_MS` in src/router.ts).
+  # A value below 1 stops the backend at start.
   # timeoutMs: 35000
   # Optional. rag.apiProtection is the plugin's own setting and has only `none`. Any other
   # value stops the backend at start. For the API's secret-header mode, set rag.proxySecret only.

@@ -46,7 +46,7 @@ The port has 1 method: `generate(query)` returns a Draft (text, Evidence, retrie
 It has 2 adapters:
 
 - `ConverseGeneration` (`src/adapters/bedrock/converse-generation.ts`): the 1 production adapter (D-203). It retrieves, runs an optional Rerank in eu-central-1, then
-  calls `Converse`. `parseCitationMarkers` turns `[n]` markers into citations. An unknown marker gives
+  calls `Converse`. `parseCitationMarkers` turns `[n]` markers outside code into citations. An unknown marker gives
   an empty Draft, so the answer policy refuses. The retrieval step is a `Retriever` function:
   `hybridRetriever` (`src/adapters/s3vectors/hybrid-retrieval.ts`, the default) or `semanticRetriever`
   (the KB `Retrieve`, `src/adapters/bedrock/knowledge-base-retrieval.ts`). `RETRIEVAL_MODE` picks it.

@@ -172,10 +172,6 @@ importers:
       '@slidev/theme-seriph':
         specifier: 0.25.0
         version: 0.25.0
-    devDependencies:
-      playwright-chromium:
-        specifier: 1.65.1
-        version: 1.65.1
 
 packages:
 
@@ -5962,8 +5958,10 @@ snapshots:
   playwright-chromium@1.65.1:
     dependencies:
       playwright-core: 1.65.1
+    optional: true
 
-  playwright-core@1.65.1: {}
+  playwright-core@1.65.1:
+    optional: true
 
   points-on-curve@0.2.0: {}
 

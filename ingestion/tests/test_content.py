@@ -21,12 +21,12 @@ class TestNormalizeAndSha(unittest.TestCase):
     def test_empty_body_normalizes_to_empty(self):
         self.assertEqual(content.normalize("\n\n  \n"), "")
 
-    def test_exact_evidence_is_bounded_without_splitting_utf8(self):
-        # The exact index is an answerable excerpt, bounded well below DynamoDB's item ceiling.
-        doc = SourceDoc("p.md", "r", "sha", "é" * 40_000, "http://u", "Title")
-        evidence = content.exact_evidence_text(doc)
-        self.assertLessEqual(len(evidence.encode("utf-8")), content.MAX_EXACT_EVIDENCE_BYTES)
-        self.assertTrue(evidence.endswith("[Exact evidence excerpt truncated]\n"))
+    def test_exact_eligible_needs_a_live_document_with_a_body(self):
+        def doc(md):
+            return SourceDoc("p.md", "r", "sha", md, "http://u", "Title")
+        self.assertTrue(content.is_exact_eligible(doc("# Body")))
+        self.assertFalse(content.is_exact_eligible(doc("---\ntitle: T\n---\n  \n")))
+        self.assertFalse(content.is_exact_eligible(doc("---\ndeprecated: true\n---\n# Body")))
 
 
 class TestFrontMatter(unittest.TestCase):

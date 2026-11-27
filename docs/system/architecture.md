@@ -342,7 +342,8 @@ fixed separators so identical metadata always produces identical bytes and never
 I1 hash (`ingestion/common/metadata.py`).
 
 GitLab ingestion additionally writes **exact-lookup rows** to DynamoDB, keyed `kind#value`, from
-front-matter `identifiers:` declarations (the GitLab adapter supplies them, the engine plans the rows:
+front-matter `identifiers:` declarations. A row holds `title`, `sourceUri`, `repo` and `path`, not the page text (D-209)
+(the GitLab adapter supplies them, the engine plans the rows:
 `ingestion/common/engine.py`,
 `infra/ingestion-stack.ts`).
 
@@ -461,7 +462,8 @@ written only when hybrid runs, with or without a reranker (`infra/constructs/que
 ### Stage 7 — Generation
 
 `ConverseGeneration` calls Converse on the configured model. Its system prompt numbers the passages `[1]..[k]`. An unknown marker,
-or no marker, gives an empty Draft, so the Answer policy refuses.
+or no marker, gives an empty Draft, so the Answer policy refuses. `parseCitationMarkers` reads no marker inside
+inline or fenced code, and keeps a glued bracketed number that names no passage (`rows[0]`) as text (D-209).
 
 **Follow-ups.** `ConversationTable`
 (RetrievalStack) holds 1 item per session (pk `sessionId`) with the last 3 turns. Its TTL deletes the

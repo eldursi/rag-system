@@ -21,7 +21,7 @@ class RecordingTable:
 
 
 class TestExactIndexContract(unittest.TestCase):
-    def test_python_writer_produces_the_shared_answerable_evidence_row(self):
+    def test_python_writer_produces_the_shared_link_row(self):
         fixture = json.loads(FIXTURE.read_text())
         raw = fixture["document"]
         doc = SourceDoc(

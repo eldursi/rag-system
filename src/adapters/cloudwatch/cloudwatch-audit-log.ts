@@ -10,7 +10,7 @@ import type { AwsSendClient } from '../aws-send-client.js';
 
 export interface CloudWatchAuditLogConfig {
   readonly logGroupName: string;
-  // One stream per writer instance avoids contention between instances.
+  // Every Lambda instance writes to this 1 stream (`AUDIT_LOG_STREAM`, set to `query` in infra).
   readonly logStreamName: string;
 }
 

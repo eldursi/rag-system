@@ -14,16 +14,16 @@ const CONTRACT_FIXTURE = JSON.parse(
   readFileSync(new URL('../../../ingestion/tests/fixtures/exact_index_contract.json', import.meta.url), 'utf8'),
 ) as {
   identifier: Identifier;
-  exact_row: { pk: string; exactEvidenceVersion: 1; text: string; title: string; sourceUri: string };
+  exact_row: { pk: string; title: string; sourceUri: string };
 };
 
 describe('DynamoExactLookup (mock client, no AWS calls)', () => {
-  // Maps returned items back to their identifier via the composite pk, into ExactMatch evidence.
+  // Maps returned items back to their identifier via the composite pk, into a title and a link.
   it('resolves found identifiers to exact matches', async () => {
     const client = mockClient(() => ({
       Responses: {
         [TABLE]: [
-          { pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'PROJ-1234 is closed.', sourceUri: 's3://docs/jira.md', title: 'Jira' },
+          { pk: 'jira-key#PROJ-1234', sourceUri: 's3://docs/jira.md', title: 'Jira' },
         ],
       },
     }));
@@ -32,8 +32,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     if (res.ok) {
       expect(res.value).toHaveLength(1);
       expect(res.value[0].identifier).toEqual(JIRA);
-      expect(res.value[0].passage.text).toBe('PROJ-1234 is closed.');
-      expect(res.value[0].passage.sourceUri).toBe('s3://docs/jira.md');
+      expect(res.value[0].title).toBe('Jira');
+      expect(res.value[0].sourceUri).toBe('s3://docs/jira.md');
     }
     // composite key wiring
     expect(client.inputs[0].RequestItems[TABLE].Keys).toEqual([{ pk: 'jira-key#PROJ-1234' }]);
@@ -41,24 +41,21 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     expect(client.inputs[0].RequestItems[TABLE].ConsistentRead).toBe(true);
   });
 
-  it('consumes the answerable row emitted by the Python exact-index writer', async () => {
+  it('consumes the row emitted by the Python exact-index writer', async () => {
     const client = mockClient(() => ({ Responses: { [TABLE]: [CONTRACT_FIXTURE.exact_row] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([CONTRACT_FIXTURE.identifier]);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value).toEqual([{
         identifier: CONTRACT_FIXTURE.identifier,
-        passage: {
-          text: CONTRACT_FIXTURE.exact_row.text,
-          title: CONTRACT_FIXTURE.exact_row.title,
-          sourceUri: CONTRACT_FIXTURE.exact_row.sourceUri,
-        },
+        title: CONTRACT_FIXTURE.exact_row.title,
+        sourceUri: CONTRACT_FIXTURE.exact_row.sourceUri,
       }]);
     }
   });
 
   it('omits identifiers that are not in the index (miss is not an error)', async () => {
-    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'hit' }] } }));
+    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', title: 'hit' }] } }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA, FLAG]);
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -88,8 +85,8 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
       Responses: {
         // deliberately reversed vs the request order [JIRA, FLAG]
         [TABLE]: [
-          { pk: 'feature-flag#new_checkout_flag', exactEvidenceVersion: 1, text: 'flag' },
-          { pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'jira' },
+          { pk: 'feature-flag#new_checkout_flag', title: 'flag' },
+          { pk: 'jira-key#PROJ-1234', title: 'jira' },
         ],
       },
     }));
@@ -98,27 +95,13 @@ describe('DynamoExactLookup (mock client, no AWS calls)', () => {
     if (res.ok) expect(res.value.map((m) => m.identifier)).toEqual([JIRA, FLAG]);
   });
 
-  // The Router audits the message as `lookupFault`, so it must name the row.
-  it('fails when a matched row is missing text, naming the row', async () => {
-    const client = mockClient(() => ({ Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, sourceUri: 's3://x' }] } }));
-    const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.error.kind).toBe('lookup/backend-unavailable');
-      expect(res.error.message).toContain('jira-key#PROJ-1234');
-    }
-  });
-
-  it('rejects an unversioned legacy title-only row instead of treating it as evidence', async () => {
+  // Rows written before D-209 still carry `text` and `exactEvidenceVersion`; the reader ignores both.
+  it('reads an older row that still carries text and a version', async () => {
     const client = mockClient(() => ({
-      Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', text: 'Legacy title' }] },
+      Responses: { [TABLE]: [{ pk: 'jira-key#PROJ-1234', exactEvidenceVersion: 1, text: 'old body', sourceUri: 's3://x', title: 'Old' }] },
     }));
     const res = await new DynamoExactLookup(client, CFG).lookup([JIRA]);
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.error.kind).toBe('lookup/backend-unavailable');
-      expect(res.error.message).toContain('jira-key#PROJ-1234');
-    }
+    expect(res).toEqual({ ok: true, value: [{ identifier: JIRA, title: 'Old', sourceUri: 's3://x' }] });
   });
 
   it('maps an SDK failure to lookup/backend-unavailable without throwing', async () => {

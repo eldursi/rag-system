@@ -12,7 +12,7 @@ export class FakeExactLookup implements ExactLookupPort {
     return ok(
       identifiers.map((id) => ({
         identifier: id,
-        passage: { text: `Match for ${id.value}`, title: 'Exact index' },
+        title: `Exact index: ${id.value}`,
       })),
     );
   }

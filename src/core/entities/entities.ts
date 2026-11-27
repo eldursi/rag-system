@@ -121,7 +121,9 @@ export interface Answer {
   readonly trace?: readonly TraceEvent[];
 }
 
+// An exact-index hit: a `related` link, never Evidence (D-98).
 export interface ExactMatch {
   readonly identifier: Identifier;
-  readonly passage: Passage;
+  readonly title?: string;
+  readonly sourceUri?: string;
 }
