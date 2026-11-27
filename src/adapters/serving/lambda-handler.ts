@@ -182,10 +182,13 @@ export function makeApiGatewayHandler(
     }
 
     // The request key is correlation only: it does not deduplicate or authorize paid work, and
-    // each request takes a new allowance (ADR-0007).
+    // each request takes a new allowance (ADR-0007). A caller that sends none (an MCP client) gets the
+    // API Gateway request id (D-207).
     const idempotencyKey = (
       header(event, IDEMPOTENCY_HEADER) ??
-      (typeof fields.idempotencyKey === 'string' ? fields.idempotencyKey : '')
+      (typeof fields.idempotencyKey === 'string' && fields.idempotencyKey.trim() !== '' ? fields.idempotencyKey : undefined) ??
+      event.requestContext?.requestId ??
+      ''
     ).trim();
     if (idempotencyKey === '') {
       return reject(malformed('missing idempotency key'), text);

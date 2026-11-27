@@ -7,7 +7,7 @@ import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Runtime, Tracing, ParamsAndSecretsLayerVersion, ParamsAndSecretsVersions } from 'aws-cdk-lib/aws-lambda';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
-import { RestApi, CfnRestApi, EndpointType, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
+import { RestApi, CfnRestApi, JsonSchemaType, EndpointType, LambdaIntegration, AuthorizationType, Cors, AccessLogFormat, LogGroupLogDestination, ResponseType } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement, Effect } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
@@ -463,8 +463,22 @@ export class QueryApiConstruct extends Construct {
     const queryResource = cors
       ? api.root.addResource('query', { defaultCorsPreflightOptions: cors })
       : api.root.addResource('query');
+    // The request model only describes the body (an MCP gateway builds its tool input from it). There is
+    // no request validator: the Lambda owns validation and the error contract.
+    const queryRequestModel = api.addModel('QueryRequestModel', {
+      contentType: 'application/json',
+      schema: {
+        type: JsonSchemaType.OBJECT,
+        required: ['text'],
+        properties: {
+          text: { type: JsonSchemaType.STRING, description: 'The question, in plain language.' },
+          idempotencyKey: { type: JsonSchemaType.STRING, description: 'Optional. Any unique id for this call, for example a UUID. The API request id is used when it is missing.' },
+        },
+      },
+    });
     queryResource.addMethod('POST', new LambdaIntegration(queryFn), {
       authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
+      requestModels: { 'application/json': queryRequestModel },
     });
     // POST /feedback: same Lambda (entry.ts dispatches by resource path). Records an up or down
     // verdict on an answer (by traceId). A feedback failure cannot affect a query.

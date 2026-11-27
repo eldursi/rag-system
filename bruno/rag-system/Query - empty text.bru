@@ -1,5 +1,5 @@
 meta {
-  name: Query - missing idempotency key
+  name: Query - empty text
   type: http
   seq: 4
 }
@@ -16,14 +16,14 @@ headers {
 
 body:json {
   {
-    "text": "What is the incident response process and who owns it?"
+    "text": " "
   }
 }
 
 assert {
   res.status: eq 400
   res.body.kind: eq request/malformed
-  res.body.error: eq missing idempotency key
+  res.body.error: eq missing required field: text
 }
 
 docs {

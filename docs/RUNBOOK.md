@@ -63,8 +63,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 A smoke test is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run smoke`.
 It runs 7 checks (`scripts/smoke.mjs`). A grounded question returns HTTP 200, is not refused and has at least 1 citation.
 The response carries `lane`, `latencyMs` and `traceId`. An unanswerable question gets an honest
-refusal. A request without an idempotency key gets 400. `POST /feedback` accepts a verdict. (An
-idempotency key is a unique value that lets the system spot a repeated request.) The command exits with a non-zero code when a check fails.
+refusal. A request with empty text gets 400. `POST /feedback` accepts a verdict. The command exits with a non-zero code when a check fails.
 
 A Bruno collection holds ready-made manual calls to `/query` and `/feedback`. Find it in `bruno/rag-system/` (see `bruno/README.md`).
 

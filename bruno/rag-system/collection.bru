@@ -4,7 +4,7 @@ headers {
 
 docs {
   rag-system query API. Base URL is {{baseUrl}} and ends with a slash.
-  1. POST {{baseUrl}}query takes { "text": string, "idempotencyKey": string }.
+  1. POST {{baseUrl}}query takes { "text": string, "idempotencyKey"?: string }.
   2. POST {{baseUrl}}feedback takes { "traceId": string, "verdict": "up" | "down" } and, optionally, "comment" (at most 2000
      characters) and "category": one of not-factually-correct, outdated, missing-source, other. A category with verdict
      "up", or any other value, is a 400.
@@ -12,7 +12,7 @@ docs {
      request must send x-rag-proxy-secret. The collection sends it from the environment variable proxySecret
      (empty by default, so mode none ignores it). Never commit the real value; set it in the Bruno
      environment as a secret variable.
-  4. idempotencyKey goes in the JSON body (or the x-idempotency-key header). It is correlation only.
+  4. idempotencyKey goes in the JSON body (or the x-idempotency-key header). It is correlation only and optional: the API request id is used when it is missing (D-207).
   5. Each answered query spends 1 question of the org-wide daily cap (see DEPLOYER.md for its value).
   6. Status codes: 200 answer or refusal, 400 request/malformed, 403 disallowed browser origin or
      (mode secret-header) a missing or wrong secret (request/forbidden),

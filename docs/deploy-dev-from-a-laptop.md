@@ -363,7 +363,7 @@ PASS  grounded answer is NOT refused - refused=false
 PASS  grounded answer has >=1 citation - citations=1
 PASS  response v2 envelope present (lane/latencyMs/traceId) - lane=answer latencyMs=4547
 PASS  out-of-corpus /query is honestly refused - refused=true status=200
-PASS  missing idempotency key -> 400 - status=400
+PASS  empty text -> 400 - status=400
 PASS  POST /feedback accepts a verdict (200) - status=200
 Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
 SMOKE OK
@@ -490,6 +490,15 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 
 The sections below are for the builder and for a reader who wants the reasons. The deployer needs
 none of them to finish Steps 1 to 15.
+
+## Test MCP gateway (optional)
+A test MCP gateway lets an AI agent (Cursor, Kiro) ask the docs through the tool `ask_the_docs` (D-207).
+1. Add it: `./scripts/deploy-dev.sh --deploy --context mcpGateway=true`.
+2. Read the MCP URL from the stack output `GatewayUrl` of `RagRetrievalStack`.
+3. Add the URL to Cursor (`.cursor/mcp.json`) or Kiro (`.kiro/settings/mcp.json`) as a remote MCP server.
+4. Remove it: deploy again without the flag.
+
+Anyone with the URL can ask (no sign-in), the same as the API URL today (ADR-0019). A production build refuses the flag.
 
 ## Why `deploy-dev.sh` is the only laptop path
 

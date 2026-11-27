@@ -63,7 +63,8 @@ and removal is a normal deploy without the flag.
 1. Without `mcpGateway=true`, synth has no AgentCore resources.
 2. With `mcpGateway=true`, synth has 1 gateway (authorizer `NONE`) and 1 target exposing only `POST /query`.
 3. Synth refuses `mcpGateway=true` in a production build.
-4. The MCP `tools/list` call returns 1 tool for `ask_the_docs` with `text` and `idempotencyKey` string inputs.
+4. The MCP `tools/list` call returns 1 tool for `ask_the_docs` with 1 required input, `text`.
+   (Owner, 2026-11-27: the idempotency key becomes optional; the Lambda falls back to the API Gateway request id.)
 5. 3 live calls in dev behave like REST: 1 answered with source links, 1 refused, 1 empty `text` rejected (400).
    The audit log and the daily cap count show the calls.
 6. A dev deploy without the flag removes the gateway.

@@ -14,6 +14,7 @@ import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
 import { InvocationLoggingConstruct } from './constructs/invocation-logging-construct.js';
+import { McpGatewayConstruct } from './constructs/mcp-gateway-construct.js';
 import { FeedbackNotifyConstruct } from './constructs/feedback-notify-construct.js';
 import {
   DEFAULT_DAILY_CAP, ENV, COST_TAG_KEY, COST_TAG_VALUE, assertEuModelArn, priceKeyOf, unitPrices,
@@ -26,6 +27,7 @@ import type { IngestionStack } from './ingestion-stack.js';
 export interface RetrievalStackProps extends StackProps {
   // Cross-stack inputs from IngestionStack.
   readonly knowledgeBaseId: string;
+  readonly isProd?: boolean; // production builds refuse the test MCP gateway (D-207)
   readonly exactTable: ITable;
   readonly freshnessTable: ITable;
   readonly freshnessSources: readonly string[];
@@ -174,6 +176,12 @@ export class RetrievalStack extends Stack {
       new InvocationLoggingConstruct(this, 'InvocationLogging', { removalPolicy });
     }
 
+    // Test MCP gateway in front of POST /query, opt-in and dev only (D-207).
+    if (parseBoolean(this.node.tryGetContext('mcpGateway'), false)) {
+      if (props.isProd) throw new Error('context mcpGateway=true is for dev only: a production build must not create the test MCP gateway');
+      new McpGatewayConstruct(this, 'McpGateway', { api: queryApi.api });
+    }
+
     // Scheduled golden-set run through /query, opt-in: each run spends daily-cap questions.
     const evalSchedule = this.node.tryGetContext('evalSchedule') as string | undefined;
     if (evalSchedule !== undefined) {
@@ -232,6 +240,7 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
   return new RetrievalStack(app, 'RagRetrievalStack', {
     env: ENV,
     terminationProtection: isProd,
+    isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
     knowledgeBaseId: ingestion.knowledgeBaseId,
     exactTable: ingestion.exactTable,

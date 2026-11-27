@@ -4,7 +4,7 @@ import type { RetrievalTraceEntry, Tier, TraceEvent } from '../../core/entities/
 import type { AppError, AuditLogError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
-// 'rejected' = the request failed edge validation (bad JSON/body/missing idempotency key) before
+// 'rejected' = the request failed edge validation (bad JSON/body/missing key and request id) before
 // it reached the Router, so it has no Tier. Every request is logged.
 export type QueryAuditOutcome = 'answered' | 'refused' | 'error' | 'rejected';
 

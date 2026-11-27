@@ -44,7 +44,7 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Index and chunking | One-way doors: semantic chunking (512 tokens), the index settings and the non-filterable keys. | [D-22](#d-22), [D-128](#d-128) |
 | Corpus | Only employee-readable, owner-approved sources. Production needs at least 1 text source. No Jira, no attachments. | [ADR-0010](adr/0010-index-only-employee-readable-corpus.md), [D-158](#d-158), [D-47](#d-47), [D-71](#d-71) |
 | Knowledge Base | Every KB is a native CloudFormation resource. The legacy `RagStack` and the managed-KB engine are deleted. | [D-109](#d-109), [D-127](#d-127) |
-| Closed options | Managed KB and Amazon Q Business are closed. Only our own MCP server, on AgentCore Gateway. | [D-149](#d-149), [D-152](#d-152), [D-162](#d-162) |
+| Closed options | Managed KB and Amazon Q Business are closed. Only our own MCP server, on AgentCore Gateway; dev has an opt-in test gateway (`mcpGateway=true`). | [D-149](#d-149), [D-152](#d-152), [D-162](#d-162), [D-207](#d-207) |
 | Libraries | A library must remove more code than it adds; the owner approves it. No framework is banned by name. | [D-151](#d-151) |
 | Env contract | 1 contract file lists every query Lambda variable and its presence. | [D-104](#d-104), [D-190](#d-190) |
 | Alarms | Alarms page on the first event. A fitness test pins the alarm names; each has a runbook row. | [D-94](#d-94), [D-114](#d-114) |
@@ -2346,3 +2346,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Guide.** `docs/deploy-dev-from-a-laptop.md` Step 13 now starts 1 KB ingestion job for the sample corpus by hand, because with no source no sync machine exists. The expected smoke result is 7 `PASS` and `SMOKE OK`.
 - **Tests.** `src/compose.test.ts` builds with an empty, separator-only and unset list. `tests/deploy-guide.test.ts` composes the app from a no-source dev synth (it fails on the old code with "missing required env var: FRESHNESS_REQUIRED_SOURCES") and checks the guide's smoke block against a stub of a working API.
 - **Next.** Dev can drop `gitlabProjects=meridian/handbook` at the next deploy. That deploy uploads the sample corpus again through CDK and removes the sync machines and their failure emails.
+
+<a id="d-207"></a>
+### D-207 🟢 A test MCP gateway in dev; the idempotency key becomes optional *(2026-11-27, owner decisions; amends D-162)*
+- **Change.** Context `mcpGateway=true` adds `McpGatewayConstruct` (`infra/constructs/mcp-gateway-construct.ts`) to `RagRetrievalStack`: an AgentCore Gateway with no sign-in (authorizer `NONE`) and 1 API Gateway stage target (`prod`, `POST /query` only, tool `ask_the_docs`). A production build throws when the flag is true. Deploying without the flag removes it. The target depends on the API stage, so the stage with the request model deploys first.
+- **Owner decisions** (`.scratch/mcp-gateway/spec.md`): AgentCore Gateway, not Runtime; the API stage as target; no sign-in for now; Cursor and Kiro first; opt-in and 1-command removal; a pilot of 3 calls; temporary until the company gateway (ticket 03).
+- **Request model.** `POST /query` has a request model: required `text`, optional `idempotencyKey`. There is no request validator; the Lambda keeps the error contract. The gateway builds the tool input from this model (the export had no body schema before).
+- **Key optional.** When a request has no `x-idempotency-key` header and no body `idempotencyKey`, the edge uses the API Gateway request id (`event.requestContext.requestId`). It returns 400 only when both are absent. Reason: the key is correlation only, the cost guard does not de-duplicate (D-163), and an MCP client sends no key. The smoke check and the Bruno request for a rejection now send empty text instead of no key.
+- **Tests.** `tests/mcp-gateway-synth.test.ts`; `src/adapters/serving/lambda-handler.test.ts` (request id as key; neither key nor id gives 400).

@@ -13,6 +13,8 @@ Rules: see the root AGENTS.md.
   pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream,
   `FeedbackNotifyFn` and its alarm (`constructs/feedback-notify-construct.ts`, always created; the ops topic is a
   required prop).
+- `constructs/mcp-gateway-construct.ts` - the dev-only test MCP gateway (AgentCore Gateway in front of `POST /query`),
+  created only with context `mcpGateway=true`; a production build throws (D-207).
 - `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
   (`eval-runner`, context `evalSchedule`). Every KB is native CloudFormation (rule 12). The 1 custom
   resource for Bedrock is `InvocationLoggingConstruct` (context `invocationLogging=on`): CloudFormation has no type for

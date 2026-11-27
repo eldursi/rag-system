@@ -1,5 +1,5 @@
 // Smoke test for a DEPLOYED rag-system /query endpoint: a grounded question returns a cited answer,
-// an out-of-corpus question is refused, and a request without an idempotency key is rejected. The
+// an out-of-corpus question is refused, and a request with empty text is rejected. The
 // dev-only GET / console is not probed (D-51). Node stdlib only.
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/smoke.mjs
 // This script works against API mode `none` only (ADR-0019); in `secret-header` mode it gets 403 (ADR-0020).
@@ -44,8 +44,8 @@ function check(name, ok, detail = '') {
 }
 
 async function post(text, idempotencyKey) {
-  // A request WITH a key reaches the router and is charged; the query Lambda rejects one without
-  // a key before the cost guard, so it costs nothing.
+  // A request WITH a key reaches the router and is charged; the key is optional (D-207), so the
+  // rejection check sends empty text and no key: the Lambda rejects it before the cost guard.
   if (idempotencyKey !== undefined) guardedAttempts += 1;
   let res;
   try {
@@ -105,10 +105,9 @@ const refused = await post(OUT_OF_CORPUS_Q, `${runId}-refusal`);
 check('out-of-corpus /query is honestly refused', refused.body.refused === true,
   `refused=${refused.body.refused} status=${refused.status}${diagnose(refused) ? ` - ${diagnose(refused)}` : ''}`);
 
-// 3. Missing idempotency key -> 400. The query Lambda requires the key as caller correlation for the
-//    audit record, and rejects a request without it before the cost guard (ADR-0007).
-const noKey = await post(GROUNDED_Q, undefined);
-check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey) ? ` - ${diagnose(noKey)}` : ''}`);
+// 3. Empty text -> 400. The query Lambda rejects it at the edge, before the cost guard (ADR-0007).
+const noKey = await post(' ', undefined);
+check('empty text -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey) ? ` - ${diagnose(noKey)}` : ''}`);
 
 // 4. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).
 if (typeof grounded.body.traceId === 'string') {

@@ -1,6 +1,6 @@
 # 01 — Request model on `POST /query` and `McpGatewayConstruct` behind `mcpGateway=true`
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Spec: ../spec.md
 
@@ -13,10 +13,12 @@ no `text` input. Hence part A.
 ## Part A: describe the `POST /query` body (changes `RagRetrievalStack` in every environment)
 In `QueryApiConstruct` (`infra/constructs/query-api-construct.ts`), on the `POST /query` method only:
 - Add a request model for `application/json`: JSON schema object, required `text` (string, with a one-line
-  description: the question in plain language) and required `idempotencyKey` (string, description: any new
-  unique id for this call, for example a UUID). Match the fields the Lambda reads
+  description: the question in plain language) and OPTIONAL `idempotencyKey` (string; owner decision 2026-11-27:
+  not required). Match the fields the Lambda reads
   (`src/adapters/serving/lambda-handler.ts`, `fields.text`, `fields.idempotencyKey`).
-- Why `idempotencyKey` is required (Codex review, verified 2026-11-27): the Lambda returns 400
+- Owner decision 2026-11-27 (supersedes the next bullet): the key is optional. The Lambda uses the API Gateway
+  request id when no header and no body key exist (`lambda-handler.ts`), and returns 400 only when both are absent.
+- (Superseded) Why `idempotencyKey` was required (Codex review, verified 2026-11-27): the Lambda returns 400
   `missing idempotency key` without it (`lambda-handler.ts:190`), and an MCP client sends no
   `x-idempotency-key` header. The key is correlation only; the cost guard does not de-duplicate (D-163 notes:
   "a reused idempotency key charges the cap again (by design)"), so any agent-made value is safe. No Lambda
@@ -53,15 +55,16 @@ In `QueryApiConstruct` (`infra/constructs/query-api-construct.ts`), on the `POST
   from `../spec.md`; it amends D-162. Update the "Closed options" row of the "Current decisions" table to point at it.
 
 ## Done when
-- [ ] Tests written first and seen failing for the intended reason, then passing:
-  - [ ] Default synth: `RagRetrievalStack` has 0 `AWS::BedrockAgentCore::*` resources.
-  - [ ] `mcpGateway=true`: 1 `AWS::BedrockAgentCore::Gateway` with authorizer type `NONE`, 1
+- [x] Tests written first and seen failing for the intended reason, then passing:
+  - [x] Default synth: `RagRetrievalStack` has 0 `AWS::BedrockAgentCore::*` resources.
+  - [x] `mcpGateway=true`: 1 `AWS::BedrockAgentCore::Gateway` with authorizer type `NONE`, 1
         `AWS::BedrockAgentCore::GatewayTarget` whose filter is `/query` `POST` only and whose override name is `ask_the_docs`.
-  - [ ] `mcpGateway=true` in a production build throws.
-  - [ ] The `POST /query` method has a request model with required `text` and `idempotencyKey`, and no request validator.
-  - [ ] The `GatewayTarget` depends on the API stage (`DependsOn` in the template).
-- [ ] Existing fitness tests still pass unchanged (rule 9: do not edit `*.fitness.test.ts`; if one blocks, stop and report).
-- [ ] Green checkpoint, all 4, one at a time (AGENTS.md "Commands"); test counts recorded in `## Comments`.
+  - [x] `mcpGateway=true` in a production build throws.
+  - [x] The `POST /query` method has a request model with required `text` (optional `idempotencyKey`), and no request validator.
+  - [x] The `GatewayTarget` depends on the API stage (`DependsOn` in the template).
+- [x] Existing fitness tests still pass unchanged (rule 9: do not edit `*.fitness.test.ts`; if one blocks, stop and report).
+- [x] Green checkpoint, all 4, one at a time (AGENTS.md "Commands"); test counts recorded in `## Comments`.
 
 ## Comments
 - 2026-11-27: builders must not commit (subagents cannot run git here); the main session commits.
+- 2026-11-27 (builder): tests first in `tests/mcp-gateway-synth.test.ts` (4 of 5 failed for the intended reason), then green. Owner change: key optional (D-207); `lambda-handler.ts` uses `requestContext.requestId`. Smoke check 3 and the Bruno request 4 now test empty text (the old no-key 400 no longer exists); `tests/deploy-guide.test.ts` stub follows. Counts: `pnpm run check` exit 0, 98 files / 1091 tests; ingestion 277 OK; eval 72 OK; `mkdocs build --strict` exit 0.

@@ -737,7 +737,7 @@ q '{"text":"hi"}' -H 'Origin: https://evil.example'             # 403 request/di
 curl -sS -X POST "${API}query" -H 'content-type: text/plain' -d 'hi'   # 415
 q '{bad'                                                           # 400 invalid JSON body
 q "{\"text\":\"$(head -c 5000 /dev/zero | tr '\0' a)\"}"           # 400 text exceeds 4000 characters
-curl -sS -X POST "${API}query" -H 'content-type: application/json' -d '{"text":"hi"}'   # 400 missing idempotency key
+curl -sS -X POST "${API}query" -H 'content-type: application/json' -d '{"text":" "}'    # 400 missing required field: text
 KEY=replay-1 q '{"text":"How do I request annual leave?"}'         # idempotency replay: run twice
 KEY=replay-1 q '{"text":"How do I request annual leave?"}'         # 2 audit records, 2 allowances
 audit

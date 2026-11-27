@@ -48,7 +48,22 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('rejects a missing idempotency key with 400', async () => {
+  // Owner decision 2026-11-27 (D-207): the key is correlation only, so a caller that sends none (an MCP
+  // client) gets the API Gateway request id as its key.
+  it('uses the API Gateway request id as the key when the caller sends none', async () => {
+    const audit = new FakeAuditLog();
+    const handler = makeApiGatewayHandler(createFakeRouter({ grounded: true }), audit, { trustedOrigins: [] });
+    const res = await handler({
+      body: JSON.stringify({ text: 'how do services depend on each other?' }),
+      headers: { 'content-type': 'application/json' },
+      requestContext: { identity: { sourceIp: '10.0.0.1' }, requestId: 'apigw-req-7' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(audit.events).toHaveLength(1);
+    expect(audit.events[0].idempotencyKey).toBe('apigw-req-7');
+  });
+
+  it('rejects a request with neither a key nor a request id with 400', async () => {
     const res = await handlerWith()(event(JSON.stringify({ text: 'a real question' })));
     expect(res.statusCode).toBe(400);
   });

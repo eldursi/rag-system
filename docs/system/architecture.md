@@ -606,7 +606,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 3. `entry.ts` dispatches on `event.resource` - `/feedback` to the feedback handler, everything else
    to the query handler (`src/adapters/serving/entry.ts`).
 4. The edge adapter decodes the body (possibly base64) and parses it defensively. It rejects empty text,
-   text over **4000 characters**, and a missing idempotency key. Each rejection is a `400`. The adapter writes each one
+   text over **4000 characters**, and an idempotency key over 256 characters (a missing key takes the API request id, D-207). Each rejection is a `400`. The adapter writes each one
    best-effort to the audit log as `outcome: 'rejected'` through the serving module's one audit
    projection (`auditRejected`). So audit pressure cannot turn a 400 into a 500 (ADR-0019)
    (`src/adapters/serving/lambda-handler.ts`).

@@ -11,8 +11,6 @@ Spec: ../spec.md
    AgentCore calls `GetExport` with the creating caller's credentials: the identity that creates the target
    needs `apigateway:GET` on the API export. In dev the CDK deploy role has `AdministratorAccess` (checked
    2026-11-27); confirm it in the company account.
-   Consider replacing the agent-made `idempotencyKey` with a server-side fallback (API Gateway `requestId`)
-   so the tool input is only `text` (ticket 01, part A).
 2. The platform team adds the target. Repeat the ticket 02 calls against their gateway.
 3. Write the ADR for the second way in (AgentCore Gateway beside Backstage), and add the gateway to
    `docs/system/architecture.md`.
