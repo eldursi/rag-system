@@ -1,5 +1,4 @@
 // The thumbs-up / report-a-problem control under an answer, on `useRagFeedback`.
-// The only copy: the Backstage plugin renders this one too (ticket 19).
 import { useState, type FormEvent } from 'react';
 import { FEEDBACK_CATEGORIES, feedbackCategoryLabel, type FeedbackCategory, type RagClient } from '@rag/chat-core';
 import { useRagFeedback } from '@rag/chat-core/react';

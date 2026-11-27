@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// D-30 regression: the advertised Backstage deliverable must install into a Backstage checkout that
+// The advertised Backstage deliverable must install into a Backstage checkout that
 // has no access to this repository.
 //
-// The plugin depends on the shared packages `@rag/chat-core` and `@rag/chat-ui` (D-90) through
+// The plugin depends on the shared packages `@rag/chat-core` and `@rag/chat-ui` through
 // `file:` paths. In THIS repo those siblings always exist, so typecheck, build and `pnpm pack --dry-run` all pass -
 // and prove nothing about portability. A host installing the tarball alone gets a package whose
 // emitted JavaScript imports a package npm cannot resolve.

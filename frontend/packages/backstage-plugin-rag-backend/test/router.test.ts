@@ -228,7 +228,7 @@ describe('POST /query', () => {
     expect(api.seen[0]!.headers['x-idempotency-key']).toBeUndefined();
   });
 
-  // Ticket 70 (D-120): a follow-up carries the conversation's session id. The plugin forwards it on
+  // A follow-up carries the conversation's session id. The plugin forwards it on
   // /query only, and never logs it: whoever holds the id can continue that conversation.
   it('forwards x-rag-session-id on /query and keeps it out of the log', async () => {
     const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }));
@@ -341,10 +341,10 @@ describe('API errors pass through unchanged', () => {
   }
 });
 
-// API Gateway's own 500 body: the Lambda was throttled and never ran, so nothing was counted (D-141).
+// API Gateway's own 500 body: the Lambda was throttled and never ran, so nothing was counted.
 const GATEWAY_500 = '{"message": "Internal server error"}';
 
-describe('a throttled Lambda behind API Gateway (D-141)', () => {
+describe('a throttled Lambda behind API Gateway', () => {
   it('retries a gateway 500 once with the same idempotency key and returns the answer', async () => {
     let calls = 0;
     const { api, host } = await withApi(() => (++calls === 1 ? { status: 500, body: GATEWAY_500 } : { status: 200, body: ANSWER }));
@@ -486,7 +486,7 @@ describe('rag.apiProtection.mode', () => {
   });
 });
 
-// The API's secret-header mode (ADR-0020, D-95): the plugin is the trusted proxy, so it sends the
+// The API's secret-header mode (ADR-0020): the plugin is the trusted proxy, so it sends the
 // secret from `rag.proxySecret` (a Backstage secret) on every call, and never logs it.
 describe('rag.proxySecret', () => {
   const SECRET = 'proxy-secret-from-app-config';
@@ -552,7 +552,7 @@ describe('logging', () => {
   });
 });
 
-// --- UI-2 (D-139): per-user and global limits on /query, and abort on client close. ---------------
+// --- Per-user and global limits on /query, and abort on client close. ---------------
 // 1 question in flight per user, a token bucket of 10/min with burst 5 per user, 18 in flight in
 // total. Over a limit: 429 with Retry-After: 5, and the RAG API is not called.
 
@@ -585,14 +585,14 @@ async function expectLimited(res: Response): Promise<void> {
   expect(res.headers.get('content-type')).toMatch(/^application\/json/);
   const body = (await res.json()) as { error?: unknown; kind?: unknown };
   expect(typeof body.error).toBe('string');
-  // D-143: "busy, try again", not "Something went wrong".
+  // "Busy, try again", not "Something went wrong".
   expect(body.kind).toBe('request/rate-limited');
 }
 
 const ask = (host: Host, userRef: string) =>
   post(host, '/query', { text: QUESTION }, { 'x-test-principal': `user:${userRef}` });
 
-describe('limits on /query (UI-2, D-139)', () => {
+describe('limits on /query', () => {
   it('allows 1 question in flight per user: a 2nd gets 429 with Retry-After: 5; another user still passes', async () => {
     const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 10_000 });
     const first = startHanging(host, USER_REF);
@@ -655,7 +655,7 @@ describe('limits on /query (UI-2, D-139)', () => {
     expect((await ask(host, USER_REF)).status).toBe(200);
   });
 
-  // D-141 (code review): API Gateway does not stop a running Lambda when its caller goes away, so a
+  // API Gateway does not stop a running Lambda when its caller goes away, so a
   // closed question still holds 1 of the 20 Lambda slots. The user may ask again at once, but the
   // total count keeps the slot for 30 s (the query Lambda times out after 25 s).
   it('keeps a closed question in the total of 18 for 30 s, but frees its user at once', async () => {
@@ -675,7 +675,7 @@ describe('limits on /query (UI-2, D-139)', () => {
     for (const h of [again, ...others]) h.abort();
   });
 
-  // Codex review: the plugin deadline can end before the Lambda (25 s timeout) does, so a timed-out
+  // The plugin deadline can end before the Lambda (25 s timeout) does, so a timed-out
   // question also keeps its place in the total.
   it('keeps a timed-out question in the total of 18: the Lambda may still run', async () => {
     const { api, host } = await withApi(replyOrHang, { 'rag.timeoutMs': 100 });

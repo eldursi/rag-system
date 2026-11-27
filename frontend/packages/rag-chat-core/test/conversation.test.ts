@@ -1,4 +1,4 @@
-// The conversation model (ticket 70, D-120): which session the next question continues, and the
+// The conversation model: which session the next question continues, and the
 // turns the thread shows.
 import { describe, expect, it } from 'vitest';
 import { NEW_CONVERSATION, addTurn } from '../src/conversation.js';
@@ -10,10 +10,6 @@ const answer = (over: Partial<RagAnswer> = {}): RagResult => ({
     answer: 'Deploys freeze on Friday.',
     citations: [],
     refused: false,
-    degraded: false,
-    contextUsagePercent: 0,
-    lane: 'answer',
-    latencyMs: 10,
     traceId: 't-1',
     ...over,
   },

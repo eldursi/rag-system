@@ -6,7 +6,20 @@ import type {
   RootConfigService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
-import { IDEMPOTENCY_HEADER, SESSION_HEADER, USER_HEADER, parseApiProtectionMode, protectRequest, withSessionHeader } from './apiProtection';
+
+// The outgoing headers. Every change to what the plugin sends the API happens in this file.
+/** Sent with the value of `rag.proxySecret` when it is set: the API's `secret-header` mode checks it. */
+const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
+/**
+ * The session id the last answer returned, copied from the browser request on `/query` only and
+ * never logged. In API mode `secret-header` the API binds the session to `x-rag-user`, so another
+ * user's id starts a new session; in mode `none` whoever holds the id can continue it.
+ */
+const SESSION_HEADER = 'x-rag-session-id';
+/** A SHA-256 of the signed-in Backstage user entity ref: correlation only, never trust. */
+const USER_HEADER = 'x-rag-user';
+/** The caller's correlation key, copied from the browser request on `/query` only. */
+const IDEMPOTENCY_HEADER = 'x-idempotency-key';
 
 /** The config reads the router needs; `RootConfigService` satisfies it. */
 export type RagRouterConfig = Pick<RootConfigService, 'getString' | 'getOptionalString' | 'getOptionalNumber'>;
@@ -23,6 +36,7 @@ export interface RagRouterOptions {
 
 type Route = '/query' | '/feedback';
 
+/** The default of `rag.timeoutMs`: the only home of this number in the backend plugin. */
 const DEFAULT_TIMEOUT_MS = 35_000;
 
 interface Outcome {
@@ -46,8 +60,8 @@ const TIMED_OUT: Outcome = {
   body: JSON.stringify({ error: 'Ask the docs did not answer in time. Try again.', kind: 'retrieval/timeout' }),
 };
 
-// Limits on /query (UI-2, D-139). The API's Lambda holds 20 answers at once; without these, 1 user
-// with many tabs could take every slot. The numbers are the owner's decision of 2026-11-25.
+// Limits on /query (owner decision, D-139). The API's Lambda holds 20 answers at once; without
+// these, 1 user with many tabs could take every slot.
 const MAX_IN_FLIGHT_PER_USER = 1;
 const MAX_IN_FLIGHT_TOTAL = 18; // leaves 2 of the 20 Lambda slots for other callers
 const BUCKET_BURST = 5;
@@ -55,29 +69,27 @@ const BUCKET_REFILL_PER_MS = 10 / 60_000; // 10 questions per minute
 const RETRY_AFTER_SECONDS = '5';
 // A question that ended without its answer (tab closed, or this plugin's deadline) may still run in
 // the Lambda: API Gateway does not stop it. The query Lambda times out after 25 s, so its place in
-// the total comes back after 30 s (D-141).
+// the total comes back after 30 s.
 const LAMBDA_MAY_RUN_MS = 30_000;
 
-// "Busy, try again in a few seconds": the client titles it "Ask the docs is busy" (D-143).
+// "Busy, try again in a few seconds": the client titles it "Ask the docs is busy".
 const BUSY_KIND = 'request/rate-limited';
-function limited(error: string): Outcome {
-  return { status: 429, body: JSON.stringify({ error, kind: BUSY_KIND }) };
+function busy(status: number, error: string): Outcome {
+  return { status, body: JSON.stringify({ error, kind: BUSY_KIND }) };
 }
-const USER_BUSY = limited('You already have a question in progress. Wait for its answer, then ask again.');
-const USER_RATE = limited('You asked many questions in a short time. Wait a few seconds, then ask again.');
-const ALL_BUSY = limited('Ask the docs is busy. Try again in a few seconds.');
+const BUSY_TEXT = 'Ask the docs is busy. Try again in a few seconds.';
+const USER_BUSY = busy(429, 'You already have a question in progress. Wait for its answer, then ask again.');
+const USER_RATE = busy(429, 'You asked many questions in a short time. Wait a few seconds, then ask again.');
+const ALL_BUSY = busy(429, BUSY_TEXT);
 
-// D-141. When the Lambda's reserved concurrency is full, API Gateway answers for it with HTTP 500 and
-// its own body `{"message": "Internal server error"}` (AWS Knowledge Center, api-gateway-internal-server-error).
+// When the Lambda's reserved concurrency is full, API Gateway answers for it with HTTP 500 and its
+// own body `{"message": "Internal server error"}` (AWS Knowledge Center, api-gateway-internal-server-error).
 // The Lambda never ran, so the cost guard counted nothing and 1 retry is safe. The Lambda's own errors
 // carry a contract `kind`, and a crashed Lambda gives 502, so neither matches.
 const GATEWAY_THROTTLE_BODY = 'Internal server error';
 const THROTTLE_RETRY_MIN_MS = 1_000;
 const THROTTLE_RETRY_JITTER_MS = 1_000;
-const STILL_BUSY: Outcome = {
-  status: 503,
-  body: JSON.stringify({ error: 'Ask the docs is busy. Try again in a few seconds.', kind: BUSY_KIND }),
-};
+const STILL_BUSY = busy(503, BUSY_TEXT);
 
 function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -136,15 +148,20 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
   const { httpAuth, userInfo, logger, config } = options;
   const apiBaseUrl = config.getString('rag.apiBaseUrl').replace(/\/+$/, '');
   const timeoutMs = config.getOptionalNumber('rag.timeoutMs') ?? DEFAULT_TIMEOUT_MS;
-  const protection = parseApiProtectionMode(config.getOptionalString('rag.apiProtection.mode'));
-  // The API's secret-header mode (ADR-0020, D-95). A Backstage secret: never logged.
+  // `rag.apiProtection.mode` stays readable so existing app-config files keep working; only `none`
+  // exists, and any other value fails at plugin start.
+  const mode = config.getOptionalString('rag.apiProtection.mode') ?? 'none';
+  if (mode !== 'none') {
+    throw new Error(`rag.apiProtection.mode "${mode}" is not supported (allowed: none)`);
+  }
+  // For the API's secret-header mode (ADR-0020). A Backstage secret: never logged.
   const proxySecret = config.getOptionalString('rag.proxySecret');
   const doFetch = options.fetch ?? fetch;
   const limiter = createQueryLimiter();
 
   async function forward(route: Route, req: express.Request, res: express.Response): Promise<void> {
-    // A closed tab aborts the upstream fetch (UI-2). API Gateway does not stop a Lambda that is
-    // already running, so that Lambda still holds a slot and still spends Bedrock cost (D-141).
+    // A closed tab aborts the upstream fetch. API Gateway does not stop a Lambda that is already
+    // running, so that Lambda still holds a slot and still spends Bedrock cost.
     // `res` closes after every response; only a close before the end is the client's.
     const clientGone = new AbortController();
     let user = '';
@@ -160,12 +177,16 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     const { userEntityRef } = await userInfo.getUserInfo(credentials);
 
     // A fresh header set: the caller's Origin, Cookie and Authorization are never forwarded.
-    // x-rag-user is correlation only, never trust (D-93); the hash keeps names out of API logs.
+    // The hash keeps names out of API logs.
     user = createHash('sha256').update(userEntityRef).digest('hex');
-    let headers: Record<string, string> = { 'content-type': 'application/json', [USER_HEADER]: user };
-    const idempotencyKey = req.header(IDEMPOTENCY_HEADER);
-    if (route === '/query' && idempotencyKey !== undefined) headers[IDEMPOTENCY_HEADER] = idempotencyKey;
-    if (route === '/query') headers = withSessionHeader(headers, req.header(SESSION_HEADER));
+    const headers: Record<string, string> = { 'content-type': 'application/json', [USER_HEADER]: user };
+    if (route === '/query') {
+      const idempotencyKey = req.header(IDEMPOTENCY_HEADER);
+      if (idempotencyKey !== undefined) headers[IDEMPOTENCY_HEADER] = idempotencyKey;
+      const sessionId = req.header(SESSION_HEADER);
+      if (sessionId) headers[SESSION_HEADER] = sessionId;
+    }
+    if (proxySecret) headers[PROXY_SECRET_HEADER] = proxySecret;
 
     // Closed during the sign-in check: nothing was sent, so take no slot.
     if (clientGone.signal.aborted) return;
@@ -179,19 +200,18 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
       userHeld = true;
     }
 
-    const sent = protectRequest(protection, headers, proxySecret);
     let outcome: Outcome | undefined;
     try {
-      outcome = await callApi(route, sent, req.body, clientGone.signal);
+      outcome = await callApi(route, headers, req.body, clientGone.signal);
       if (outcome.gatewayThrottle) {
         await waitOrAbort(THROTTLE_RETRY_MIN_MS + Math.random() * THROTTLE_RETRY_JITTER_MS, clientGone.signal);
-        if (!clientGone.signal.aborted) outcome = await callApi(route, sent, req.body, clientGone.signal);
+        if (!clientGone.signal.aborted) outcome = await callApi(route, headers, req.body, clientGone.signal);
         if (outcome.gatewayThrottle) outcome = STILL_BUSY;
       }
     } finally {
       if (route === '/query') {
         if (userHeld) { limiter.releaseUser(user); userHeld = false; }
-        // Closed or timed out: the Lambda may still run, so keep its place in the total (D-141).
+        // Closed or timed out: the Lambda may still run, so keep its place in the total.
         if (clientGone.signal.aborted || outcome === TIMED_OUT) setTimeout(() => limiter.releaseTotal(), LAMBDA_MAY_RUN_MS).unref();
         else limiter.releaseTotal();
       }
@@ -230,7 +250,7 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
       // A non-JSON body (for example an HTML gateway page) is not the contract: JSON.parse throws.
       const parsed: unknown = JSON.parse(text);
       const traceId = (parsed as { traceId?: unknown } | null)?.traceId;
-      // Only API Gateway's exact body: an object whose single field is that message (D-141).
+      // Only API Gateway's exact body: an object whose single field is that message.
       const gatewayThrottle =
         response.status === 500 &&
         typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) &&

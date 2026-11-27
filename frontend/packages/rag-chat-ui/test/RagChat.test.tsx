@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GUARDRAIL_BLOCK_TEXT, RagClient, RAG_QUERY_TIMEOUT_MS } from '@rag/chat-core';
 import type { RagAnswer } from '@rag/chat-core';
@@ -36,15 +36,9 @@ const groundedAnswer: RagAnswer = {
     {
       title: 'Sky FAQ',
       sourceUri: 'https://docs.example.com/sky',
-      snippet: 'Blue light scatters more than red light.',
-      modifiedAt: Date.parse('2026-01-01T00:00:00Z') / 1000, // epoch SECONDS, matching the backend contract
     },
   ],
   refused: false,
-  degraded: false,
-  contextUsagePercent: 42,
-  lane: 'answer',
-  latencyMs: 250,
   traceId: 'trace-grounded-1',
 };
 
@@ -52,10 +46,6 @@ const refusalAnswer: RagAnswer = {
   answer: '',
   citations: [],
   refused: true,
-  degraded: false,
-  contextUsagePercent: 0,
-  lane: 'answer',
-  latencyMs: 120,
   traceId: 'trace-refused-1',
 };
 
@@ -66,7 +56,7 @@ async function askQuestion(question: string): Promise<void> {
 }
 
 describe('<RagChat>', () => {
-  // D-90: a host (the Backstage theme bridge) themes the component by setting the documented
+  // A host (the Backstage theme bridge) themes the component by setting the documented
   // `--rag-chat-*` custom properties on the `.rag-chat` root itself.
   it('puts a host style, such as --rag-chat-* theme variables, on the .rag-chat root', () => {
     const { client } = makeClient(() => jsonResponse(404, {}));
@@ -88,12 +78,6 @@ describe('<RagChat>', () => {
     await askQuestion('why is the sky blue?');
 
     expect(await screen.findByText(/Rayleigh scattering/)).toBeInTheDocument();
-    expect(screen.getByText('Sky FAQ')).toBeInTheDocument();
-    // D-119: a card shows only its link; there is no snippet, no date and no footer chips.
-    expect(screen.queryByText(/Blue light scatters more/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Updated/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/trace:|% context|\d+ms/)).not.toBeInTheDocument();
-    expect(document.querySelector('.rag-chat__meta')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sky FAQ' })).toHaveAttribute(
       'href',
       'https://docs.example.com/sky'
@@ -251,9 +235,8 @@ describe('<RagChat>', () => {
 });
 
 /**
- * A hung `/query` used to leave the form disabled on "Asking…" with no way out, and an abort was
- * reported to the user as an indistinguishable "network error". These pin the user-visible half
- * of the fix: an escape hatch while loading, and copy that says which of the two happened.
+ * The user-visible half of the abort rules: a Stop control while loading, and copy that says
+ * whether the request timed out or was cancelled.
  */
 describe('<RagChat> when a request does not come back', () => {
   /** A fetch that hangs until its signal fires, like a real request to a wedged backend. */
@@ -340,8 +323,7 @@ describe('<RagChat> when a request does not come back', () => {
   });
 });
 
-// Three defects a linter would have caught, if the frontend had one. Each test fails against the
-// code as it was, and each pins a property a user can feel rather than an implementation detail.
+// Input properties a keyboard or screen-reader user can feel.
 describe('RagChat: input handling a keyboard or screen-reader user depends on', () => {
   it('does not submit when Enter confirms an IME candidate', async () => {
     const { client, calls } = makeClient(() => jsonResponse(200, groundedAnswer));
@@ -349,13 +331,11 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     const input = screen.getByLabelText('Ask a question');
 
     await userEvent.type(input, 'ログイン');
-    // The IME's own Enter. Indistinguishable from a submit without `isComposing`, so a CJK user
-    // choosing the first candidate of their question used to fire the query half-typed - and pay
-    // a daily-cap unit for it.
+    // The IME's own Enter. Without `isComposing` it would submit a half-typed question and spend
+    // a daily-cap unit.
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     // Flush microtasks first. `ask()` reaches fetch asynchronously, so asserting the absence of a
-    // call synchronously here passes whether or not the guard exists - which is exactly what the
-    // first version of this test did, and the mutation run caught it.
+    // call synchronously here passes whether or not the guard exists.
     await act(async () => { await Promise.resolve(); });
     expect(calls, 'an IME confirmation is not a question').toHaveLength(0);
 
@@ -375,7 +355,7 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     await userEvent.type(input, 'how do I roll back a deploy?');
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    // `disabled` would have dropped focus to <body> for up to 35 seconds: no way to re-read or
+    // `disabled` would drop focus to <body> while the request runs: no way to re-read or
     // copy your own question, and nothing for a screen reader to return to.
     await waitFor(() => expect(input.readOnly).toBe(true));
     expect(input.disabled, 'a disabled field cannot hold focus').toBe(false);
@@ -393,8 +373,7 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     fireEvent.keyDown(input, { key: 'Enter' });
     await screen.findByText(/Rayleigh scattering/);
 
-    // The marker used to be a <button> with no onClick, so every answer added N focusable stops
-    // that did nothing when activated. The only buttons here are the ones that act.
+    // A marker button would add a focusable stop that does nothing when activated.
     for (const button of screen.getAllByRole('button')) {
       expect(button.className, 'the citation marker must not be a button').not.toContain('citation-marker');
     }
@@ -407,7 +386,7 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
   });
 });
 
-describe('<RagChat> index age (D-78)', () => {
+describe('<RagChat> index age', () => {
   const index = (over = {}) => ({ updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), stale: false, partial: false, ...over });
   const askWith = async (body: unknown, status = 200) => {
     const { client } = makeClient(() => jsonResponse(status, body));
@@ -444,9 +423,9 @@ describe('<RagChat> index age (D-78)', () => {
   });
 });
 
-// Ticket 70 (D-120): continuing a conversation. The thread keeps every turn; a follow-up sends
+// Continuing a conversation. The thread keeps every turn; a follow-up sends
 // back the session; "New conversation" starts again.
-describe('<RagChat> conversation thread (ticket 70)', () => {
+describe('<RagChat> conversation thread', () => {
   const sessionHeader = (call: RecordedCall | undefined) =>
     (call?.init?.headers as Record<string, string> | undefined)?.['x-rag-session-id'];
 
@@ -459,10 +438,10 @@ describe('<RagChat> conversation thread (ticket 70)', () => {
     render(<RagChat client={client} />);
 
     await askQuestion('why is the sky blue?');
-    // The trace badge is gone (D-119): wait for answer 1 to be in the thread instead.
+    // Wait for answer 1 to be in the thread.
     await waitFor(() => expect(screen.getAllByText(/Rayleigh scattering/)).toHaveLength(1));
     await askQuestion('and at sunset?');
-    // The trace badge is gone (D-119): wait for answer 2 to be in the thread instead.
+    // Wait for answer 2 to be in the thread.
     await waitFor(() => expect(screen.getAllByText(/Rayleigh scattering/)).toHaveLength(2));
 
     // Both questions and both answers stay in the thread, in order.

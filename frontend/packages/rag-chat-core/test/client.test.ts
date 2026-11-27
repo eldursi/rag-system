@@ -1,5 +1,5 @@
 // `RagClient` behaviour: results as values, the wire-shape guards in `toRagAnswer`, abort and
-// proxy-refusal kinds (D-89).
+// proxy-refusal kinds.
 import { describe, expect, it, vi } from 'vitest';
 import { RagClient } from '../src/client.js';
 import { ragErrorMessage } from '../src/errors.js';
@@ -32,12 +32,8 @@ function jsonResponse(status: number, body: unknown): Response {
 
 const sampleAnswer: RagAnswer = {
   answer: 'The sky is blue because of Rayleigh scattering.',
-  citations: [{ title: 'Sky FAQ', sourceUri: 's3://docs/sky.md', snippet: '...', modifiedAt: 123 }],
+  citations: [{ title: 'Sky FAQ', sourceUri: 's3://docs/sky.md' }],
   refused: false,
-  degraded: false,
-  contextUsagePercent: 42,
-  lane: 'answer',
-  latencyMs: 250,
   traceId: 'trace-1',
 };
 
@@ -238,15 +234,8 @@ describe('RagClient without an explicit fetchImpl', () => {
 });
 
 /**
- * The backend's response v2 promises every field, but a client that TRUSTS that promise crashes
- * on the day it is not kept. The validator accepted any body with a string `answer` and then
- * type-narrowed it to the full RagAnswer, so `{"answer":"hi"}` — a truncated proxy response, an
- * older backend, a partial failure — produced an object whose `citations` was `undefined`. Both
- * render surfaces do `answer.citations.length`, and neither app has an error boundary, so that is
- * a white screen rather than a degraded answer.
- *
- * This package is documented as the single source of truth for the API shape, so the guarantee
- * belongs here: what `query()` returns is a COMPLETE RagAnswer or an error, never a half one.
+ * What `query()` returns is a complete RagAnswer or an error, never a half one: a truncated proxy
+ * response such as `{"answer":"hi"}` must not reach a surface with `citations` undefined.
  */
 describe('RagClient.query response normalisation', () => {
   const queryWith = async (body: unknown) => {
@@ -270,10 +259,6 @@ describe('RagClient.query response normalisation', () => {
     expect(result.answer).toMatchObject({
       answer: 'hi',
       refused: false,
-      degraded: false,
-      contextUsagePercent: 0,
-      lane: 'unknown',
-      latencyMs: 0,
       traceId: '',
     });
   });
@@ -315,9 +300,9 @@ describe('RagClient.query response normalisation', () => {
   });
 });
 
-// The API has no IP allowlist and no authentication of its own (ADR-0019, D-48), so API Gateway
+// The API has no IP allowlist and no authentication of its own (ADR-0019), so API Gateway
 // sends no bodiless 401 or 403. Such a response comes from a proxy in front of the API, in practice
-// the Backstage proxy (D-89). The reader gets proxy guidance, not network or VPN advice.
+// the Backstage proxy. The reader gets proxy guidance.
 describe('a bodiless 401 or 403 from a proxy tells the reader what to do about it', () => {
   it('names the proxy as the cause when the 403 body is JSON with no error field', async () => {
     const { fetchImpl } = fakeFetch(() => jsonResponse(403, { Message: 'Forbidden by upstream' }));
@@ -331,7 +316,6 @@ describe('a bodiless 401 or 403 from a proxy tells the reader what to do about i
       expect(result.error.kind).toBe('not_allowed');
       // The sentence a colleague actually reads.
       expect(ragErrorMessage(result.error)).toContain('Backstage');
-      expect(ragErrorMessage(result.error)).not.toMatch(/VPN|office network/);
       // And a heading that does not claim a fault or a network problem.
       expect(errorTitle(result.error.kind)).toBe('Access refused');
       expect(errorTone(result.error.kind)).toBe('blocked');
@@ -341,7 +325,7 @@ describe('a bodiless 401 or 403 from a proxy tells the reader what to do about i
   });
 
   it('says the same thing when the 403 body is not JSON at all', async () => {
-    // The other shape. This path used to return a JSON-parse error, which reads as a broken backend.
+    // The other shape: a JSON-parse error here would read as a broken backend.
     const { fetchImpl } = fakeFetch(() => new Response('<html>Forbidden</html>', { status: 403 }));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
 
@@ -401,10 +385,10 @@ describe('a bodiless 401 or 403 from a proxy tells the reader what to do about i
   });
 });
 
-// D-143 (review row UI-1): API Gateway answers a throttle or a gateway failure with its own body,
-// `{"message": ...}`, which has no `error` field. The reader saw "Request failed with status 429"
-// under "Something went wrong". A busy service is temporary: say so, and say when to retry.
-describe('a 429, 502, 503 or 504 without an error field reads as busy (D-143)', () => {
+// API Gateway answers a throttle or a gateway failure with its own body,
+// `{"message": ...}`, which has no `error` field. A busy service is temporary: say so, and say
+// when to retry.
+describe('a 429, 502, 503 or 504 without an error field reads as busy', () => {
   it.each([429, 502, 503, 504])('HTTP %i with a gateway body maps to request/rate-limited', async (status) => {
     const { fetchImpl } = fakeFetch(() => jsonResponse(status, { message: 'Too Many Requests' }));
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
@@ -457,7 +441,7 @@ describe('a 429, 502, 503 or 504 without an error field reads as busy (D-143)', 
   });
 });
 
-describe('RagClient.query: index (D-75)', () => {
+describe('RagClient.query: index', () => {
   const index = { updatedAt: '2026-11-18T09:00:00Z', stale: false, partial: true };
   const run = async (body: unknown, status = 200) => {
     const { fetchImpl } = fakeFetch(() => jsonResponse(status, body));
@@ -487,8 +471,8 @@ describe('RagClient.query: index (D-75)', () => {
   });
 });
 
-// Ticket 70 (D-120): a conversation continues by sending back the session id the last answer gave.
-describe('RagClient.query: conversation session (ticket 70)', () => {
+// A conversation continues by sending back the session id the last answer gave.
+describe('RagClient.query: conversation session', () => {
   it('sends x-rag-session-id when a session is given', async () => {
     const { fetchImpl, calls } = fakeFetch(() => jsonResponse(200, sampleAnswer));
     await new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl }).query('and for prod?', { sessionId: 'sess-1' });

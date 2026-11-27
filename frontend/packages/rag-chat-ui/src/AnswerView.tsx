@@ -1,4 +1,4 @@
-// Draws one answer from `toAnswerView` (D-60) for both surfaces.
+// Draws one answer from `toAnswerView` for both surfaces.
 // Must not decide wording; that is `rag-chat-core`.
 import ReactMarkdown from 'react-markdown';
 import { toAnswerView } from '@rag/chat-core';
@@ -28,8 +28,8 @@ export function IndexNotice({ index }: { index?: IndexView }): React.JSX.Element
 
 /**
  * Draws a single `/query` answer from the `@rag/chat-core` view-model. A refused answer gets a
- * visually and structurally distinct surface (ADR-0008 honesty) - never the normal answer bubble
- * with citations. What to show is decided in `toAnswerView`, not here.
+ * visually and structurally distinct surface - never the normal answer bubble with citations.
+ * What to show is decided in `toAnswerView`, not here.
  */
 export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Element {
   const view = toAnswerView(answer);

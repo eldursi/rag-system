@@ -2,7 +2,7 @@
   "name": "@rag/chat-core",
   "version": "0.1.0",
   "private": true,
-  "description": "Framework-agnostic client + types + React hooks for the RAG /query and /feedback API (response v2). The single source of truth for the API contract shared by @rag/chat-ui, the Backstage plugin, and the standalone app.",
+  "description": "The client, wire types, answer view-model and React hooks for the RAG /query and /feedback API.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -22,9 +22,8 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run"
   },
   "peerDependencies": {
     "react": "^18.2.0 || ^19.0.0"

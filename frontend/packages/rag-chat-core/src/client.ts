@@ -6,11 +6,10 @@ import {
   RAG_TIMEOUT_ABORT_REASON,
   type RagClientErrorKind,
 } from './errors.js';
-import { RAG_BACKEND_ERROR_KINDS, RAG_LANES } from './types.js';
+import { BUSY_TITLE, RAG_BACKEND_ERROR_KINDS } from './types.js';
 import type {
   RagAnswer,
   RagErrorKind,
-  RagLane,
   RagCitation,
   RagIndexStatus,
   RagRelatedLink,
@@ -52,8 +51,8 @@ export interface RagQueryOptions extends RagRequestOptions {
   /** Idempotency key sent as `x-idempotency-key`. A fresh UUID is generated if omitted. */
   idempotencyKey?: string;
   /**
-   * The conversation to continue (ticket 70, D-120): the `sessionId` of the previous answer, sent
-   * as `x-rag-session-id`. Omit it for the first question of a conversation.
+   * The conversation to continue: the `sessionId` of the previous answer, sent as
+   * `x-rag-session-id`. Omit it for the first question of a conversation.
    */
   sessionId?: string;
 }
@@ -89,7 +88,7 @@ export class RagClient {
 
     // Short-circuit an already-aborted signal. `fetch` would do this itself, but a host-supplied
     // `fetchImpl` (Backstage's wrapper, a proxy, a polyfill) need not, and an abort that still
-    // sent the request would bill a query nobody is waiting for.
+    // sends the request bills a query nobody is waiting for.
     if (signal?.aborted) {
       return { ok: false, status: 0, error: toRequestError(signal.reason, signal) };
     }
@@ -103,10 +102,9 @@ export class RagClient {
       return { ok: false, status: 0, error: toRequestError(err, signal, 'Could not resolve the RAG API URL') };
     }
 
-    // Re-checked, because resolving the base URL is an async round-trip in the host that matters
-    // most: Backstage's `discoveryApi.getBaseUrl()`. An abort landing inside that window used to
-    // still send the request - and, with a `fetchImpl` that ignores an already-aborted signal,
-    // wait on it forever.
+    // Re-checked, because resolving the base URL is an async round-trip in Backstage
+    // (`discoveryApi.getBaseUrl()`). An abort inside that window must not send the request: a
+    // `fetchImpl` that ignores an already-aborted signal would wait on it forever.
     if (signal?.aborted) {
       return { ok: false, status: 0, error: toRequestError(signal.reason, signal) };
     }
@@ -212,17 +210,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Turn a `/query` body into a COMPLETE `RagAnswer`, or null if it is not an answer at all.
+ * Turn a `/query` body into a complete `RagAnswer`, or null if it is not an answer at all.
  *
- * The old check accepted any body with a string `answer` and then type-narrowed it to the whole
- * interface, so a truncated proxy response or an older backend produced an object whose
- * `citations` was `undefined`. Every render surface does `answer.citations.length`, and neither
- * app mounts an error boundary, so that was a white screen rather than a degraded answer.
- *
- * This package is the single source of truth for the API shape, so the guarantee belongs here
- * rather than as defensive `?? []` at each render site: a caller that receives `{ok: true}` holds
- * a value it can render field-by-field without guarding. Unknown fields are dropped rather than
- * passed through, so a backend change cannot leak an unvalidated value into the UI.
+ * The guarantee lives here, not as `?? []` at each render site: a caller that receives
+ * `{ok: true}` can render every field without a guard (a missing `citations` would crash the
+ * render, and neither app mounts an error boundary). Fields no surface uses are dropped, so a
+ * backend change cannot leak an unvalidated value into the UI.
  */
 function toRagAnswer(body: unknown): RagAnswer | null {
   if (!isRecord(body) || typeof body.answer !== 'string') return null;
@@ -232,31 +225,15 @@ function toRagAnswer(body: unknown): RagAnswer | null {
     index: toRagIndex(body.index),
     ...toRagRelated(body.related),
     refused: typeof body.refused === 'boolean' ? body.refused : false,
-    degraded: typeof body.degraded === 'boolean' ? body.degraded : false,
-    contextUsagePercent:
-      typeof body.contextUsagePercent === 'number' && Number.isFinite(body.contextUsagePercent)
-        ? body.contextUsagePercent
-        : 0,
-    lane: toRagLane(body.lane),
-    latencyMs:
-      typeof body.latencyMs === 'number' && Number.isFinite(body.latencyMs) ? body.latencyMs : 0,
     traceId: typeof body.traceId === 'string' ? body.traceId : '',
     ...(typeof body.sessionId === 'string' && body.sessionId !== '' ? { sessionId: body.sessionId } : {}),
   };
 }
 
-// A tier this build does not recognise is data, not a crash: the backend may ship a new one before
-// the client is redeployed. It narrows to 'unknown', which `laneLabel` renders as no badge at all.
-function toRagLane(value: unknown): RagLane {
-  return typeof value === 'string' && (RAG_LANES as readonly string[]).includes(value)
-    ? (value as RagLane)
-    : 'unknown';
-}
-
 /**
- * `index` (D-75) is all-or-nothing: an object missing any of its three fields, or with a wrong
- * type, is dropped, so the UI never shows an age or a warning built from a half-read value. A
- * backend from before D-75 sends none; that reads as "no index line", not as an error.
+ * `index` is all-or-nothing: an object missing any of its three fields, or with a wrong type, is
+ * dropped, so the UI never shows an age or a warning built from a half-read value. No `index`
+ * reads as "no index line", not as an error.
  */
 function toRagIndex(value: unknown): RagIndexStatus | undefined {
   if (!isRecord(value)) return undefined;
@@ -267,7 +244,7 @@ function toRagIndex(value: unknown): RagIndexStatus | undefined {
   return { updatedAt, stale, partial };
 }
 
-/** Related links (D-53): an entry without a string title and url is dropped. The key is absent when none remain. */
+/** Related links: an entry without a string title and url is dropped. The key is absent when none remain. */
 function toRagRelated(value: unknown): { related?: RagRelatedLink[] } {
   if (!Array.isArray(value)) return {};
   const related: RagRelatedLink[] = [];
@@ -288,10 +265,6 @@ function toRagCitations(value: unknown): RagCitation[] {
     const citation: RagCitation = {};
     if (typeof entry.title === 'string') citation.title = entry.title;
     if (typeof entry.sourceUri === 'string') citation.sourceUri = entry.sourceUri;
-    if (typeof entry.snippet === 'string') citation.snippet = entry.snippet;
-    if (typeof entry.modifiedAt === 'number' && Number.isFinite(entry.modifiedAt)) {
-      citation.modifiedAt = entry.modifiedAt;
-    }
     citations.push(citation);
   }
   return citations;
@@ -312,8 +285,6 @@ function toRagError(body: unknown, status: number, retryAfter: string | null): R
     return {
       error: body.error,
       kind: toRagErrorKind(body.kind),
-      lane: typeof body.lane === 'string' ? toRagLane(body.lane) : undefined,
-      latencyMs: typeof body.latencyMs === 'number' ? body.latencyMs : undefined,
       traceId: typeof body.traceId === 'string' ? body.traceId : undefined,
       index: toRagIndex(body.index),
     };
@@ -325,10 +296,10 @@ function toRagError(body: unknown, status: number, retryAfter: string | null): R
 }
 
 /**
- * True for the statuses of a busy or failing gateway (D-143, review row UI-1). API Gateway answers a
- * throttle, a gateway error or a gateway timeout with its own `{"message": ...}` body, which has no
- * `error` to relay. A 500 is not here: the Backstage backend turns the gateway 500 of a throttled
- * Lambda into a 503 with a contract body (D-141), and any other 500 is a fault, not a busy service.
+ * True for the statuses of a busy or failing gateway. API Gateway answers a throttle, a gateway
+ * error or a gateway timeout with its own `{"message": ...}` body, which has no `error` to relay.
+ * A 500 is not here: the Backstage backend turns the gateway 500 of a throttled Lambda into a 503
+ * with a contract body, and any other 500 is a fault, not a busy service.
  * A non-JSON body does not reach this function (it stays `network_error`).
  */
 function isBusy(status: number): boolean {
@@ -342,19 +313,19 @@ function isBusy(status: number): boolean {
 function busyMessage(retryAfter: string | null): string {
   const seconds = retryAfter !== null && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : 0;
   const wait = seconds > 0 ? `${seconds} second${seconds === 1 ? '' : 's'}` : 'a few seconds';
-  return `Ask the docs is busy. Try again in ${wait}.`;
+  return `${BUSY_TITLE}. Try again in ${wait}.`;
 }
 
 /**
- * True for the statuses a proxy uses to refuse a request (D-89). The API itself has no
- * authentication (ADR-0019), so only a proxy in front of it, such as Backstage, sends these.
+ * True for the statuses a proxy uses to refuse a request. In its default mode the API has no
+ * authentication, so only a proxy in front of it, such as Backstage, sends these.
  */
 function isProxyRefusal(status: number): boolean {
   return status === 401 || status === 403;
 }
 
 /**
- * A 401 or 403 with no `{error}` to relay: a proxy refused the request (D-89).
+ * A 401 or 403 with no `{error}` to relay: a proxy refused the request.
  *
  * Needed in two places because the proxy may answer with its own JSON (which parses but carries no
  * `error`) or with a non-JSON body (which fails `response.json()`). Both are the same fact for the
@@ -371,12 +342,8 @@ function toNetworkError(err: unknown, fallbackMessage = 'Network error'): RagErr
 }
 
 /**
- * Map a failed request to an error, telling an abort apart from a genuine network failure.
- *
- * Everything used to collapse into `kind: 'network_error'`, which meant a UI could not tell the
- * user whether the connection died, whether their own Stop press worked, or whether the client
- * gave up waiting - three situations needing three different sentences, and only one of them a
- * reason to suspect the network.
+ * Map a failed request to an error, telling an abort apart from a genuine network failure: a dead
+ * connection, a Stop press and the client's own deadline need 3 different sentences.
  */
 function toRequestError(err: unknown, signal?: AbortSignal, fallbackMessage?: string): RagError {
   const abortKind = abortKindOf(err, signal);

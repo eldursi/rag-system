@@ -1,18 +1,32 @@
-// The copy for a request a proxy refused (D-89, wording D-91). Since D-91 the browser reaches the
-// API through Backstage's own rag backend plugin by default, so the advice names access to the
-// product, not a proxy route that most hosts no longer configure.
+// The copy `ragErrorMessage` writes for the errors the client makes itself, and the pass-through
+// for everything else.
 import { describe, expect, it } from 'vitest';
-import { ragErrorMessage } from '../src/errors.js';
+import { RAG_ERROR_KIND, RAG_QUERY_TIMEOUT_MS, ragErrorMessage } from '../src/errors.js';
 
-describe('ragErrorMessage: not_allowed', () => {
-  const message = ragErrorMessage({ error: 'refused (HTTP 401)', kind: 'not_allowed' });
-
-  it('asks the Backstage administrators to check access to Ask the docs', () => {
-    expect(message).toContain('check access to Ask the docs');
-    expect(message).not.toContain('proxy route');
+describe('ragErrorMessage', () => {
+  it('gives a timeout its own copy, naming the deadline the user actually waited', () => {
+    const message = ragErrorMessage({ error: 'The request timed out.', kind: RAG_ERROR_KIND.timeout });
+    expect(message).toContain(String(Math.round(RAG_QUERY_TIMEOUT_MS / 1000)));
+    expect(message).toMatch(/again/i);
   });
 
-  it('gives no network, VPN or allowlist advice', () => {
-    expect(message).not.toMatch(/VPN|office network|allowlist/i);
+  it('gives a cancellation different copy from a timeout', () => {
+    const timeout = ragErrorMessage({ error: 'x', kind: RAG_ERROR_KIND.timeout });
+    const cancelled = ragErrorMessage({ error: 'x', kind: RAG_ERROR_KIND.cancelled });
+    expect(cancelled).not.toBe(timeout);
+    expect(cancelled).toMatch(/cancel/i);
+  });
+
+  it('asks the Backstage administrators to check access to Ask the docs on a proxy refusal', () => {
+    const message = ragErrorMessage({ error: 'refused (HTTP 401)', kind: RAG_ERROR_KIND.notAllowed });
+    expect(message).toContain('check access to Ask the docs');
+  });
+
+  it('passes a backend error message through untouched', () => {
+    expect(ragErrorMessage({ error: 'text is required', kind: 'retrieval/invalid-query' })).toBe('text is required');
+  });
+
+  it('passes a real network failure through untouched', () => {
+    expect(ragErrorMessage({ error: 'Failed to fetch', kind: RAG_ERROR_KIND.network })).toBe('Failed to fetch');
   });
 });

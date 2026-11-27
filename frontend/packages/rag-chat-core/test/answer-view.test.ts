@@ -9,10 +9,6 @@ const answer = (over: Partial<RagAnswer> = {}): RagAnswer => ({
   answer: 'Rotate the key monthly.',
   citations: [],
   refused: false,
-  degraded: false,
-  contextUsagePercent: 12,
-  lane: 'answer',
-  latencyMs: 840,
   traceId: 'trace-1',
   ...over,
 });
@@ -22,7 +18,7 @@ describe('toAnswerView: answer', () => {
     const view = toAnswerView(
       answer({
         citations: [
-          { title: ' Runbook ', sourceUri: 'https://docs.example.com/r', snippet: 'Step one.', modifiedAt: 1_700_000_000 },
+          { title: ' Runbook ', sourceUri: 'https://docs.example.com/r' },
           { sourceUri: 's3://corpus/x.md' },
           {},
         ],
@@ -31,21 +27,13 @@ describe('toAnswerView: answer', () => {
     if (view.kind !== 'answer') throw new Error('expected an answer view');
     expect(view.body).toBe('Rotate the key monthly.');
     expect(view.traceId).toBe('trace-1');
-    // A card carries only its number, label and link: no snippet, no freshness (D-119).
+    // A card carries only its number, label and link.
     // An s3:// URI is shown as text, never as a link.
     expect(view.citations).toEqual([
       { index: 1, label: 'Runbook', href: 'https://docs.example.com/r' },
       { index: 2, label: 's3://corpus/x.md', href: null },
       { index: 3, label: 'Source 3', href: null },
     ]);
-  });
-
-  it('has no footer badges, whatever the lane, context use, latency or degraded flag (D-119)', () => {
-    for (const over of [{}, { lane: 'unknown' as const }, { degraded: true }]) {
-      const view = toAnswerView(answer(over));
-      if (view.kind !== 'answer') throw new Error('expected an answer view');
-      expect(view).not.toHaveProperty('badges');
-    }
   });
 });
 
@@ -69,7 +57,7 @@ describe('toAnswerView: Refusal', () => {
   });
 });
 
-describe('toAnswerView: guardrail block (D-155)', () => {
+describe('toAnswerView: guardrail block', () => {
   it('gives a blocked question its own title and keeps the body and the tone of a refusal', () => {
     const view = toAnswerView(answer({ refused: true, answer: GUARDRAIL_BLOCK_TEXT }));
     expect(view).toEqual({
@@ -142,7 +130,7 @@ describe('toErrorView', () => {
     expect(toErrorView(err('timeout')).message).toMatch(/No response after 35 seconds/);
   });
 
-  it('a busy service reads as temporary and keeps the backend sentence (D-143)', () => {
+  it('a busy service reads as temporary and keeps the backend sentence', () => {
     expect(toErrorView(err('request/rate-limited', 'Ask the docs is busy. Try again in a few seconds.'))).toEqual({
       tone: 'paused',
       title: 'Ask the docs is busy',
@@ -150,7 +138,7 @@ describe('toErrorView', () => {
     });
   });
 
-  it('a request refused by a proxy reads as refused access, not as a fault (D-89)', () => {
+  it('a request refused by a proxy reads as refused access, not as a fault', () => {
     expect(toErrorView(err('not_allowed'))).toMatchObject({ tone: 'blocked', title: 'Access refused' });
   });
 
@@ -159,8 +147,8 @@ describe('toErrorView', () => {
   });
 });
 
-// D-78: the index age and the stale / partial warnings are decided here, once, for both surfaces.
-describe('index view (D-75, D-78)', () => {
+// The index age and the stale / partial warnings are decided here, once, for both surfaces.
+describe('index view', () => {
   const NOW = Date.parse('2026-11-18T12:00:00Z');
   const index = (over: Partial<NonNullable<RagAnswer['index']>> = {}) => ({
     updatedAt: '2026-11-18T09:00:00Z',

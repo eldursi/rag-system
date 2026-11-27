@@ -16,7 +16,7 @@ The guide covers 2 private packages. Neither package is on a package registry. T
 
 The browser never calls the RAG API itself.
 The backend plugin forwards the question. It also sends a hashed user id (a scrambled id that hides the real name) in the `x-rag-user` header.
-On `/query` it also forwards the `x-rag-session-id` header. That header keeps a follow-up question in the same conversation (D-120). The plugin never logs it.
+On `/query` it also forwards the `x-rag-session-id` header. That header keeps a follow-up question in the same conversation. The plugin never logs it.
 It never forwards `Origin`, `Cookie` or `Authorization`.
 ADR-0019 says Backstage is the intended route to the API. It is not a barrier that the API enforces.
 
@@ -24,7 +24,7 @@ ADR-0019 says Backstage is the intended route to the API. It is not a barrier th
 >
 > - Backstage packages: `@backstage/core-components` `^0.18.10` and `@backstage/core-plugin-api` `^1.12.6`.
 > - Legacy frontend system only. The plugin has no `createFrontendPlugin` entry, so a host on the new frontend system cannot use the install steps below.
-> - React: the code is tested with React 18.3 (`^18.3.1` in `devDependencies`). The peer range also allows React 17.
+> - React: 18 (the peer range is `^18.0.0`; the code uses `useId`, which React 17 lacks). The tests run on React 18.3.
 
 ## 1. Build the 2 tarballs
 
@@ -76,7 +76,7 @@ Sections 3 to 6 then apply unchanged.
    Worked when: `grep -rn "@rag/" plugins/rag plugins/rag-backend plugins/rag-chat-core plugins/rag-chat-ui` prints nothing.
 3. Match the Backstage versions. The plugins declare the Backstage 1.51.0 release versions as the lowest allowed
    version: `@backstage/core-components` `^0.18.10`, `@backstage/core-plugin-api` `^1.12.6` and
-   `@backstage/backend-plugin-api` `^1.9.1` (D-140). A host on 1.51.0 or later reuses its own copy. Do not raise them past the host.
+   `@backstage/backend-plugin-api` `^1.9.1`. A host on 1.51.0 or later reuses its own copy. Do not raise them past the host.
 4. Fix the dependencies. In `plugins/rag/package.json`, move the 2 shared packages from `devDependencies` to
    `dependencies`, under their new names. Use the version form that the host uses for its own packages (in
    Yarn 3 or later, `workspace:^`). Do the same for the chat-core dependency in `plugins/rag-chat-ui/package.json`.
@@ -140,7 +140,7 @@ backend.add(import('@internal/plugin-rag-backend'));
 rag:
   # The QueryApiEndpoint output of RagRetrievalStack, with the /prod stage.
   apiBaseUrl: https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod
-  # Optional. Milliseconds to wait for the RAG API. Default 35000.
+  # Optional. Milliseconds to wait for the RAG API. Default 35000 (`DEFAULT_TIMEOUT_MS` in src/router.ts).
   # timeoutMs: 35000
   # Optional. rag.apiProtection is the plugin's own setting and has only `none`. Any other
   # value stops the backend at start. For the API's secret-header mode, set rag.proxySecret only.
@@ -154,7 +154,7 @@ The backend reads `rag.apiBaseUrl`. The browser never sees it.
 
 ### The API's secret-header mode (optional)
 
-You can deploy the RAG API with `apiProtection: secret-header` (ADR-0020, D-95). In this mode the API refuses
+You can deploy the RAG API with `apiProtection: secret-header` (ADR-0020). In this mode the API refuses
 a request that lacks the header `x-rag-proxy-secret`. It answers 403 `request/forbidden`. Do these 2 steps:
 
 1. In AWS, set the secret. `RagRetrievalStack` creates it, and its logical ID contains `ProxySecret`.
@@ -213,10 +213,10 @@ Connect a source before this test.
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
 | 429, "Daily limit reached" | The daily cost cap is reached. | Wait for the next UTC day, or ask the RAG owner. |
-| 429, "Service paused" | The RAG owner, or the budget breaker at 100 % of the monthly budget, engaged the cost kill switch (D-159). It stays on until an operator resets it. | Ask the RAG owner. |
-| 429 with `Retry-After: 5`, title "Ask the docs is busy", then "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy. Try again in a few seconds." (kind `request/rate-limited`, D-143) | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total (D-139). The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
-| 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`, D-143) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s (D-141). | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
+| 429, "Service paused" | The RAG owner, or the budget breaker at 100 % of the monthly budget, engaged the cost kill switch. It stays on until an operator resets it. | Ask the RAG owner. |
+| 429 with `Retry-After: 5`, title "Ask the docs is busy", then "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy. Try again in a few seconds." (kind `request/rate-limited`) | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total. The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
+| 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s. | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
 | 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
-| An error on a follow-up after a long pause | Bedrock no longer knows the conversation, and its error did not name the session (D-122, `docs/RUNBOOK.md` "Known limits"). | Select "New conversation" and ask again. Report it to the RAG owner. |
+| An error on a follow-up after a long pause | On the RetrieveAndGenerate rollback path, Bedrock no longer knows the conversation and its error did not name the session (`docs/RUNBOOK.md` "Known limits"). | Select "New conversation" and ask again. Report it to the RAG owner. |
 | 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.proxySecret` to the current `ProxySecret` value. |

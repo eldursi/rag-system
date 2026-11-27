@@ -1,10 +1,10 @@
-// Where the browser sends its requests (D-90, D-91). Default: the rag backend plugin, found through
+// Where the browser sends its requests. Default: the rag backend plugin, found through
 // `discoveryApi.getBaseUrl('rag')`, so `/api/rag/query` and `/api/rag/feedback` carry the Backstage
 // sign-in through `fetchApi`. Fallback: `rag.transport: proxy` uses the Backstage proxy at
 // `/api/proxy/rag`. The frontend never reads `rag.apiBaseUrl` (backend-only config now).
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import fixture from './fixtures/query-response.json';
+import fixture from './fixtures/query-response.json' with { type: 'json' };
 import { DISCOVERY_ORIGIN, json, setUpBackstage } from './backstage-fakes.js';
 import { useRagClient } from '../src/hooks/useRagClient.js';
 

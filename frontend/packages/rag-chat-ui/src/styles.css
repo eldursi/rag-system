@@ -1,10 +1,8 @@
 /*
- * Self-contained, theme-neutral styles for <RagChat>. Scoped entirely under
- * .rag-chat so the component can be dropped onto any host page without
- * fighting its theme. Colors are CSS custom properties with light defaults;
- * dark mode follows the OS preference (`prefers-color-scheme`) and can be
- * forced either way with `data-theme="dark"` / `data-theme="light"` on the
- * `.rag-chat` root or any ancestor.
+ * Styles for <RagChat>, scoped under .rag-chat so they do not fight the host page.
+ * Colours are custom properties: light defaults, then 1 dark block that follows the OS
+ * preference. A host themes the chat by setting the properties inline on the root
+ * (the Backstage plugin does, from its Material UI theme); inline values win.
  */
 
 .rag-chat {
@@ -30,9 +28,8 @@
   max-width: 100%;
   font-family: var(--rag-chat-font);
   color: var(--rag-chat-fg);
-  /* Adopt the host page's background instead of painting our own opaque panel - an opaque
-   * --rag-chat-bg here rendered as a mismatched box (e.g. #14161b component on a #0f1115 page).
-   * The inner surfaces (input, answer, citations) still provide the visual structure. */
+  /* The host page's background shows through, so the chat is never a mismatched box; the inner
+   * surfaces (input, answer, citations) give the structure. */
   background: transparent;
 }
 
@@ -53,40 +50,6 @@
     --rag-chat-error-fg: #f5b5b5;
     --rag-chat-focus-ring: #5b9cff;
   }
-}
-
-.rag-chat[data-theme='dark'] {
-  --rag-chat-bg: #14161b;
-  --rag-chat-fg: #eef0f3;
-  --rag-chat-muted: #9aa2af;
-  --rag-chat-border: #2c303a;
-  --rag-chat-surface: #1c1f26;
-  --rag-chat-accent: #5b9cff;
-  --rag-chat-accent-fg: #0b1020;
-  --rag-chat-refusal-bg: #2b230e;
-  --rag-chat-refusal-border: #a8791f;
-  --rag-chat-refusal-fg: #f2cf8a;
-  --rag-chat-error-bg: #2c1616;
-  --rag-chat-error-border: #b04848;
-  --rag-chat-error-fg: #f5b5b5;
-  --rag-chat-focus-ring: #5b9cff;
-}
-
-.rag-chat[data-theme='light'] {
-  --rag-chat-bg: #ffffff;
-  --rag-chat-fg: #16181d;
-  --rag-chat-muted: #6b7280;
-  --rag-chat-border: #d9dce1;
-  --rag-chat-surface: #f6f7f9;
-  --rag-chat-accent: #2f6feb;
-  --rag-chat-accent-fg: #ffffff;
-  --rag-chat-refusal-bg: #fff7e6;
-  --rag-chat-refusal-border: #d99a1b;
-  --rag-chat-refusal-fg: #7a5200;
-  --rag-chat-error-bg: #fdecec;
-  --rag-chat-error-border: #d64545;
-  --rag-chat-error-fg: #7a1f1f;
-  --rag-chat-focus-ring: #2f6feb;
 }
 
 .rag-chat *,
@@ -166,7 +129,7 @@
   margin-top: 1rem;
 }
 
-/* The conversation thread (ticket 70): each question above its answer, turns spaced apart. */
+/* The conversation thread: each question above its answer, turns spaced apart. */
 .rag-chat__turn + .rag-chat__turn {
   margin-top: 1.25rem;
   padding-top: 1rem;
@@ -232,7 +195,7 @@
   margin-bottom: 0;
 }
 
-/* Visually and structurally distinct from a normal answer bubble (ADR-0008 honesty). */
+/* Visually and structurally distinct from a normal answer bubble: a refusal is never an answer. */
 .rag-chat__refusal {
   display: flex;
   flex-direction: column;

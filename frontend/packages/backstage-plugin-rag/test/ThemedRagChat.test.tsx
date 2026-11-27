@@ -1,4 +1,4 @@
-// The MUI v4 theme bridge (D-90): the host theme becomes the `--rag-chat-*` custom properties on
+// The MUI v4 theme bridge: the host theme becomes the `--rag-chat-*` custom properties on
 // the `.rag-chat` root, so `@rag/chat-ui` looks like the Backstage app around it.
 import { createTheme } from '@material-ui/core';
 import { getContrastRatio } from '@material-ui/core/styles';
@@ -46,8 +46,8 @@ describe('ragChatThemeVars', () => {
   it.each(['light', 'dark'] as const)('keeps refusal and error text readable in the %s theme', (type) => {
     const vars = ragChatThemeVars(createTheme({ palette: { type } }));
 
-    expect(getContrastRatio(vars['--rag-chat-refusal-fg'], vars['--rag-chat-refusal-bg'])).toBeGreaterThanOrEqual(4.5);
-    expect(getContrastRatio(vars['--rag-chat-error-fg'], vars['--rag-chat-error-bg'])).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(vars['--rag-chat-refusal-fg']!, vars['--rag-chat-refusal-bg']!)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(vars['--rag-chat-error-fg']!, vars['--rag-chat-error-bg']!)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

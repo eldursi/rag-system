@@ -1,11 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { RagClient } from '@rag/chat-core';
-import type { RagAnswer } from '@rag/chat-core';
+import type { RagAnswer, RagResult } from '@rag/chat-core';
 import { useRagConversation } from '@rag/chat-core/react';
 
 /**
- * `useRagConversation` (ticket 70, D-120): the thread both surfaces show. Each question sends back
+ * `useRagConversation`: the thread both surfaces show. Each question sends back
  * the session the last answer ended in; "New conversation" forgets the turns and the session.
  * Timeout, cancel and unmount come from `useRagQuery`, pinned in `useRagQuery.test.tsx`.
  */
@@ -20,10 +20,6 @@ function answer(traceId: string, sessionId?: string): RagAnswer {
     answer: `answer ${traceId}`,
     citations: [],
     refused: false,
-    degraded: false,
-    contextUsagePercent: 0,
-    lane: 'answer',
-    latencyMs: 1,
     traceId,
     ...(sessionId ? { sessionId } : {}),
   };
@@ -80,7 +76,7 @@ describe('useRagConversation', () => {
     const client = new RagClient({ apiBaseUrl: 'https://api.example.com', fetchImpl });
     const { result } = renderHook(() => useRagConversation(client));
 
-    let asked: Promise<void> = Promise.resolve();
+    let asked: Promise<RagResult | null> = Promise.resolve(null);
     act(() => { asked = result.current.ask('slow question'); });
     act(() => { result.current.reset(); });
     await act(async () => {

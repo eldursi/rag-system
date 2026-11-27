@@ -2,7 +2,7 @@
   "name": "@rag/chat-ui",
   "version": "0.1.0",
   "private": true,
-  "description": "Standalone-leg React component library for the RAG chat UI, built on @rag/chat-core. Exports <RagChat>: query box, Markdown answer, numbered link-only citation cards, a visually distinct refusal surface, a conversation thread with a New conversation control, and the feedback/report control. Self-contained CSS, theme-neutral, keyboard + screen-reader accessible.",
+  "description": "The <RagChat> React component and its scoped CSS, built on @rag/chat-core.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,9 +21,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && cp src/styles.css dist/styles.css",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "typecheck": "tsc -p tsconfig.test.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@rag/chat-core": "workspace:*",

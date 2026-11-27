@@ -1,13 +1,13 @@
-// The Material-UI v4 theme bridge (D-90): `@rag/chat-ui`'s `<RagChat>`, themed by the host app.
+// The Material-UI v4 theme bridge: `@rag/chat-ui`'s `<RagChat>`, themed by the host app.
 // Both the widget and the page render this one component. It decides no wording: that is
-// `@rag/chat-core` (D-60).
+// `@rag/chat-core`.
 import { useMemo, type CSSProperties } from 'react';
 import { darken, lighten, useTheme, type Theme } from '@material-ui/core';
 import { RagChat } from '@rag/chat-ui';
 import { useRagClient } from '../../hooks/useRagClient.js';
 
-// The refusal and error boxes use the formula of MUI v4's own Alert ("standard" variant).
-// `light` text on `dark` was 1.6:1 in the default theme; this is above 8:1 in both themes.
+// The refusal and error boxes use the formula of MUI v4's own Alert ("standard" variant), which
+// keeps their text above 8:1 in the default light and dark themes.
 const alertBackground = (type: Theme['palette']['type'], color: string) =>
   type === 'light' ? lighten(color, 0.9) : darken(color, 0.9);
 const alertText = (type: Theme['palette']['type'], color: string) =>
