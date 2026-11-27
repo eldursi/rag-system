@@ -9,9 +9,9 @@ numbers, not these.
 1. **Where does our data go? Is it really in the EU?**
    Every stack is in eu-west-1, and the vectors sit in an S3 Vectors bucket there. Model calls use an
    `eu.` inference profile, which routes only to 6 EU Regions; the query role may call models only
-   there. The deploy check refuses a model ARN outside Europe. Bedrock logs no prompts unless we turn
+   there. The deploy check refuses a model that routes outside those 6 Regions. Bedrock logs no prompts unless we turn
    on invocation logging, and it is off in dev.
-   Backing: `docs/system/data-flow-inventory.md`; `infra/model-residency.ts`; `assertEuModelArn` in `infra/config.ts`.
+   Backing: `docs/system/data-flow-inventory.md`; `infra/model-residency.ts`; `EU_INFERENCE_REGIONS` and `assertEuModelArn` in `infra/config.ts` (D-204).
 
 2. **Why is there no per-user authorisation?**
    The corpus rule replaces it: we index only sources whose owner confirms that every employee may
@@ -79,10 +79,10 @@ numbers, not these.
     A sync of real company pages: the dev GitLab token gets 401, and no Confluence space is set. So
     the ticket-code lookup table is empty, and the index shows as stale. Dev has indexed 21 sample
     pages (11 GitLab, 10 Confluence) and an upload test (indexed, found, deleted). Also not proven: a
-    GitLab CI run, the `secret-header` mode in a deployed account, a Backstage host, spend under the
-    cost tag, and a live follow-up on the conversation table. Answer quality is judged only on
-    sample pages, not on approved company answers.
-    Backing: deck slides 22 and 23; `docs/archive/live-proof-2026-11-26.md`; `docs/system/system-map.md`.
+    GitLab CI run, the `secret-header` mode in a deployed account, a Backstage host and spend under the
+    cost tag. Answer quality is judged only on sample pages, not on approved company answers. A live
+    follow-up is proven (27 Nov).
+    Backing: deck slides 22 and 23; `docs/archive/live-proof-2026-11-26.md`; `docs/system/system-map.md`; D-205.
 
 11. **What comes next?**
     Soon: the first real sync of GitLab and Confluence, an owner decision on the `secret-header`
@@ -150,8 +150,9 @@ numbers, not these.
     last turn. The browser sends the session id back in `x-rag-session-id`. A follow-up is first
     rewritten into a standalone question for the search. "New conversation" forgets the thread, and
     a page reload ends it. Each turn costs 1 question of the daily cap, plus 1 small rewrite call. In
-    mode `none`, whoever holds a session id can continue that conversation.
-    Backing: `src/adapters/dynamo/dynamo-conversation-store.ts`; `src/modules/serving/session-binding.ts`.
+    mode `none`, whoever holds a session id can continue that conversation. Proven live in dev on
+    27 Nov: "What is its escalation path?" answered in context, with a citation.
+    Backing: `src/adapters/dynamo/dynamo-conversation-store.ts`; `src/modules/serving/session-binding.ts`; D-205.
 
 20. **Are our Backstage TechDocs in the index?**
     Only through GitLab. Backstage is where you ask, not a source. TechDocs pages are built from

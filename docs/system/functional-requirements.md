@@ -107,8 +107,8 @@ The status comes from the code and tests, not from the docs' aspirations.
   record"; `frontend/packages/rag-chat-ui/test/useRagConversation.test.tsx`.
 - **Live, deploy 11 (2026-11-19):** a made-up id in `x-rag-session-id` answered 200 with a new session and
   `sessionRestarted: true` ([owner checklist](../owner-checklist.md) row 8.3, D-122).
-- **Live Converse follow-up `[VERIFY]`:** system-map notes one on 2026-11-26 (`ConversationTable` held
-  2 turns), but no dated record holds the evidence. Re-run it at the next dev deploy.
+- **Live, 2026-11-27:** "What is its escalation path?" after a question on the incident process answered in
+  context with 1 citation; `ConversationTable` held 2 turns, audit `sessionRestarted: false` (D-205).
 - **Open:**
     - An expired session id.
     - The user binding in mode `secret-header` (owner checklist row 8.5; dev runs mode `none`).

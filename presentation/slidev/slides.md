@@ -599,7 +599,7 @@ Sources: public/ui-dev-*.png, dev answers of 26 Nov, before hybrid search went l
 </div>
 
 <div class="now compact single">
-  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, pause, audit log</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p><p>Hybrid search ranks exact codes higher</p></div>
+  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, pause, audit log</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p><p>Hybrid search ranks exact codes higher</p><p>A follow-up keeps the context</p></div>
 </div>
 
 <p class="quality">Answer quality: judged on sample pages only. The golden set needs approved answers.</p>
@@ -612,11 +612,12 @@ Say:
 About 1,600 automated tests pass, across the TypeScript, Python and frontend suites. We list 130 ways the system can fail.
 On 26 November we ran 63 live checks against dev. 57 passed. The 6 findings led to 1 code fix, 1 setup fix, 1 doc fix, 2 known limits and 1 open check.
 All 21 sample pages were indexed: 11 from GitLab and 10 from Confluence.
+On 27 November a follow-up kept the context: "What is its escalation path?" got the right answer, with a citation.
 On the Confluence pages, Bedrock kept the tables but lost the indentation of code.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
 And 1 honest line: we have judged answer quality only on sample pages. The golden set needs approved answers first.
 We use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
-Sources: AGENTS.md, green checkpoint (on 27 Nov: vitest 1,134, ingestion 277, eval 72, frontend 135); docs/system/failure-modes.md; docs/archive/live-proof-2026-11-26.md; eval/score.py.
+Sources: AGENTS.md, green checkpoint (on 27 Nov: vitest 1,085, ingestion 277, eval 72, frontend 135); docs/system/failure-modes.md; docs/archive/live-proof-2026-11-26.md; docs/decision-log.md D-205; eval/score.py.
 -->
 
 ---
