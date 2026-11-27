@@ -104,8 +104,8 @@ numbers, not these.
     16 November. A Bedrock Knowledge Base cannot use it on S3 Vectors yet, so our Lambda embeds the
     question and queries the index itself; then 1 Converse call writes the answer. On 8 exact-code
     questions, the right page came first in 5, not 4, and recall at 12 was equal. The judges scored
-    relevance the same and correctness slightly higher. `RetrieveAndGenerate` is the rollback, 1
-    setting away.
+    relevance the same and correctness slightly higher. There is 1 answer path:
+    we deleted the `RetrieveAndGenerate` rollback on 27 November (D-203).
     Backing: D-180; `src/adapters/s3vectors/hybrid-retrieval.ts`; `scripts/retrieval-ab.ts`.
 
 14. **Is this agentic RAG?**
@@ -135,11 +135,10 @@ numbers, not these.
     Backing: `INPUT_CONTENT_FILTERS` and `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `src/modules/answering/answer-policy.ts`; ADR-0008.
 
 17. **What is the system prompt?**
-    On the default Converse path, it is `SYSTEM_PROMPT`: use only the numbered passages and cite them
-    as [1], [2]. Our parser refuses a draft with an unknown citation or none. The
-    `RetrieveAndGenerate` rollback uses 1 prompt file. That file must contain `$search_results$` and
-    `$output_format_instructions$`, or Bedrock returns no citations.
-    Backing: `src/adapters/bedrock/converse-generation.ts`; `infra/prompts/generation-prompt.txt`.
+    It is `SYSTEM_PROMPT`: use only the numbered passages and cite them
+    as [1], [2]. Our parser refuses a draft with an unknown citation or none.
+    There is no other prompt: the `RetrieveAndGenerate` prompt file was deleted (D-203).
+    Backing: `src/adapters/bedrock/converse-generation.ts`.
 
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence, so no token belongs to

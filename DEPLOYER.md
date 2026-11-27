@@ -530,6 +530,9 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 Optional, mode `none` only: the Bruno collection, by `bruno/README.md`, "Against
 production".
 
+Then run the release checks in [docs/release-checks.md][release-checks]. It lists the must-pass check ids
+(IAM-1, API-2 to API-4, FB-3 and META-1).
+
 Report every command and its output.
 
 ---
@@ -586,3 +589,4 @@ work around a refusal.
 [agents]: AGENTS.md
 [manual-cdk]: docs/manual-cdk-deployment.md
 [sources]: docs/13_connecting_data_sources.md
+[release-checks]: docs/release-checks.md

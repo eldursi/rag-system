@@ -6,3 +6,4 @@
 [agents]: agent-rules.md
 [manual-cdk]: manual-cdk-deployment.md
 [sources]: 13_connecting_data_sources.md
+[release-checks]: release-checks.md

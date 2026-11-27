@@ -6,13 +6,11 @@ Plan row: R14
 Spec: ../spec.md
 
 ## What to build
-Hybrid search is the default since D-180. It won the dev A/B over 25 golden cases. 2 levers are left:
+Hybrid search is the default since D-180. It won the dev A/B over 25 golden cases. 1 lever is left:
 
 - **Reranking.** It is built and off. It runs only on the Converse path when context `rerankerModelArn`
   is set (Bedrock Rerank in eu-central-1; eu-west-1 has none). Measure it on the owner's golden set:
   Converse plus hybrid, with and without the reranker.
-- **Query decomposition.** It exists only on the `RetrieveAndGenerate` rollback path (`queryDecomposition`,
-  off). The default path cannot use it. Decide to keep it on the rollback path or remove it.
 
 Record the cost per question and the p95 latency for each run. Record the decision in an ADR amendment
 to ADR-0017.
@@ -28,4 +26,5 @@ to ADR-0017.
 Query behaviour (generation adapter tests) and quality (`eval/score.py`, `scripts/retrieval-ab.ts`).
 
 ## Comments
+- 2026-11-27: query decomposition left the ticket: D-203 removed it with the rollback path.
 - 2026-11-27: rewritten after D-180. The old text treated the Converse path and hybrid search as future work.
