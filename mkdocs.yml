@@ -97,20 +97,18 @@ nav:
       - Owner checklist: owner-checklist.md
       - Decision log: decision-log.md
       - ADRs:
-          - 0001 Early evaluation is the risk control: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
-          - 0002 Defer the Eval Harness, keep a smoke test: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
+          - 0001 No self-managed search fallback: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
+          - 0002 Trial first, general use after bars: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
           - 0005 Org-wide cost cap only: adr/0005-org-wide-cost-cap-only-no-per-team-breakdown.md
-          - 0007 Cost control is a query-count cap: adr/0007-cost-control-mechanism-query-count-cap.md
+          - 0007 Cost control, cap and budgets: adr/0007-cost-control-mechanism-query-count-cap.md
           - 0008 Grounding with a graceful refusal: adr/0008-grounding-graceful-refusal-provisional-threshold.md
           - 0010 Index only employee-readable content: adr/0010-index-only-employee-readable-corpus.md
           - 0011 AWS claims need a check: adr/0011-aws-claims-require-implementation-verification.md
           - 0012 Boundary ports and real seams: adr/0012-split-adapter-rule-boundary-vs-real-seam.md
-          - 0013 AWS-free skeleton first: adr/0013-allow-aws-free-skeleton-before-bakeoff-gate.md
           - 0014 Libraries, hand-write only Result: adr/0014-library-strategy-handroll-only-the-tiny-result-core.md
-          - 0015 S3 Vectors design measured (superseded): adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
           - 0016 Split into 2 stacks: adr/0016-split-ragstack-into-ingestion-and-retrieval-stacks.md
           - 0017 S3 Vectors, 2-stack target: adr/0017-owner-selects-s3-vectors-two-stack-target.md
-          - 0018 Budget scoped to the cost tag: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
+          - 0018 Budgets scoped to the cost tag: adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md
           - 0019 Public API, no IP allowlist: adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md
           - 0020 API protection modes: adr/0020-api-protection-modes-none-and-secret-header.md
           - 0021 Semantic chunking: adr/0021-semantic-chunking-on-both-kb-data-sources.md
@@ -118,13 +116,11 @@ nav:
       - Open scalability suggestions: research/scalability-review-2026-11-25.md
       - Architecture review 2026-11, open rows: plans/architecture-review-2026-11-plan.md
       - RAG quality roadmap: 14_rag_quality_roadmap.md
-      - How to write a feature plan: plans/README.md
   - Dated records:
       - Test scenarios 2026-11-26 (not yet run): test-scenarios-2026-11-26.md
       - Live seam tests 2026-11-26: archive/live-proof-2026-11-26.md
       - Live proof 2026-11-18: archive/live-proof-2026-11-18.md
       - AWS best practices check 2026-11-18: archive/aws-best-practices-2026-11-18.md
-      - Codex readability review 2026-11-26: reviews/codex-readability-review-2026-11-26.md
       - AWS diagram files for slides: diagrams/README.md
       - Research for open decisions:
           - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
@@ -134,6 +130,9 @@ nav:
           - Backstage to API, Entra ID: research/backstage-entra-m2m-auth-2026-11-25.md
           - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
       - Archive:
+          - Decision log archive: archive/decision-log-archive.md
+          - ADR-0013 AWS-free skeleton first: archive/adr/0013-allow-aws-free-skeleton-before-bakeoff-gate.md
+          - ADR-0015 S3 Vectors bake-off: archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
           - Deploy 8 verification 2026-11-18: archive/verification-2026-11-18.md
           - Final Improvements: archive/plans/final-improvements-plan.md
           - Metadata cap plan: archive/plans/metadata-cap-plan.md

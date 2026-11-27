@@ -1,6 +1,9 @@
 # Challenger architecture: classic vector KB + S3 Vectors measured against the Managed Knowledge Base path
 
-> **STATUS: the DECIDER below is SUPERSEDED by [ADR-0017](0017-owner-selects-s3-vectors-two-stack-target.md). The technical shape of the S3 Vectors arm is KEPT.** ADR-0017 records that the
+> **Archived 2026-11-27:** the measured bake-off this ADR set up never ran; the owner chose S3 Vectors instead.
+> Superseded by [ADR-0017](../../adr/0017-owner-selects-s3-vectors-two-stack-target.md), which keeps the technical shape below.
+
+> **STATUS: the DECIDER below is SUPERSEDED by [ADR-0017](../../adr/0017-owner-selects-s3-vectors-two-stack-target.md). The technical shape of the S3 Vectors arm is KEPT.** ADR-0017 records that the
 > owner *chose* S3 Vectors. A measured comparison of two arms did not decide it. ADR-0017 lists "no
 > measured comparison happened" as accepted risk 6. So the decision below, *"do not bet - measure"*,
 > is no longer how we settle the architecture. The remaining gate is a spot check of about 30 questions
@@ -74,4 +77,4 @@ Two statements in the amendment of 2026-07-13 are out of date. The text above st
 
 ## Amendment - 2026-11-26 - S3 Vectors is no longer semantic-only (D-180)
 
-The known risk "S3 Vectors is semantic-only" no longer holds for the index: full-text and hybrid search shipped on 16 Nov 2026, and the query path uses them ([D-180](../decision-log.md#d-180)). It still holds for the Knowledge Base APIs (`Retrieve`, `RetrieveAndGenerate`), which offer no hybrid search on S3 Vectors.
+The known risk "S3 Vectors is semantic-only" no longer holds for the index: full-text and hybrid search shipped on 16 Nov 2026, and the query path uses them ([D-180](../../decision-log.md#d-180)). It still holds for the Knowledge Base APIs (`Retrieve`, `RetrieveAndGenerate`), which offer no hybrid search on S3 Vectors.

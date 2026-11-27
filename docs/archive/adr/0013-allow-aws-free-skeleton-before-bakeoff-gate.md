@@ -1,5 +1,8 @@
 # Allow the AWS-free skeleton (Ticket #3) to be built before the measured-comparison gate is green
 
+> **Archived 2026-11-27:** the bake-off gate this exception worked around was cancelled, and the skeleton is long built.
+> Superseded by [ADR-0017](../../adr/0017-owner-selects-s3-vectors-two-stack-target.md).
+
 ADR-0001 and the order of the tickets (`#3 Blocked by #2`) put all build work behind the measured comparison in week one. The idea is to prove the new managed core cheaply *before we build around it*, and to stop cheaply if it fails. Ticket #1 (the console gate) and Ticket #2 (the measured comparison, which is the hinge) are tasks for a human and for AWS. They need console access, a real corpus, live credentials and a human judgement of accuracy. An autonomous agent cannot run them. A strict reading means that **no** code can be written autonomously until a human sits at the AWS console. That blocks our stated goal of delivering functionality autonomously.
 
 But the work in Ticket #3 is very different from the slices that ADR-0001 protects against. The skeleton consists of these parts:
