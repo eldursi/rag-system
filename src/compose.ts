@@ -123,7 +123,9 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
   // The ARN of the tagged application inference profile that the stack creates (D-107).
   const modelArn = required('MODEL_ARN');
-  const requiredFreshnessSources = required('FRESHNESS_REQUIRED_SOURCES')
+  // The sources whose index age each response reports. None (the dev default, D-206) leaves the age
+  // unknown: every response says `updatedAt: null` and `stale: true`.
+  const requiredFreshnessSources = (config.optional('FRESHNESS_REQUIRED_SOURCES') ?? '')
     .split(',')
     .map((source) => source.trim())
     .filter(Boolean);
@@ -138,16 +140,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // input-output guardrail (IO_GUARDRAIL_*) in-call.
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
-
-  // The index age is read per configured source. With none, every response would carry
-  // `updatedAt: null` on a deployment that looks healthy. A value such as ' , ' passes the
-  // required check, so the parsed list is checked too.
-  if (requiredFreshnessSources.length === 0) {
-    throw new Error(
-      'FRESHNESS_REQUIRED_SOURCES must name at least one source: with nothing to check, the index ' +
-        'age on every response is unknown',
-    );
-  }
 
   // The 1 answer path (D-180, D-203): retrieve, optional Rerank (RERANKER_MODEL_ARN set), Converse.
   // The retriever: `hybrid` (the default) = S3 Vectors QueryVectors, with the query embedded by the

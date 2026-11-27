@@ -33,7 +33,7 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Cost guard | 1 strongly consistent kill-switch read, then 1 conditional counter update. Retry budgets live in `aws-client-config.ts`. | [D-138](#d-138), [D-192](#d-192) |
 | Budget | A monthly budget filtered on the project tag owns the automatic stop. Default 84 USD; production 263 USD. | [D-84](#d-84), [D-178](#d-178), [D-147](#d-147) |
 | Errors users see | The kill switch shows "Service paused". A busy service is `request/rate-limited`. | [D-159](#d-159), [D-143](#d-143) |
-| Freshness | A stale index answers and warns; only the operator pause blocks. Every answer shows the index age. | [D-75](#d-75), [D-78](#d-78) |
+| Freshness | A stale index answers and warns; only the operator pause blocks. Every answer shows the index age, unknown with no source. | [D-75](#d-75), [D-78](#d-78), [D-206](#d-206) |
 | Sync machines | ExportAll then IngestAll (Shape C, no time budget), at 03:00 and 12:00 UTC. The freshness alarm fires after 22 h. | [D-133](#d-133), [D-137](#d-137) |
 | Sync failures | A failed sync branch hands on to the next source. A batch timeout makes only that batch incomplete. | [D-98](#d-98), [D-136](#d-136) |
 | Sync state | 1 engine-owned format at `ingestion-state/<source>/state.json`. Each exporter can read and write only its own state. | [D-194](#d-194), [D-175](#d-175) |
@@ -2337,3 +2337,12 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Follow-up proof.** Question "What is the incident response process?", then "What is its escalation path?" with the first `sessionId` in `x-rag-session-id`. The second answer quoted the escalation path with 1 citation (`runbooks/incident-response.md`). Audit record `6a399e34-6de4-4648-a044-1198db18bd2c`: `outcome` `answered`, `sessionRestarted` `false`, `retrievalMode` `hybrid`. `ConversationTable` held 2 turns, `lastTurn` 2.
 - **Seen, not a defect yet.** An earlier pair asked "Who should I contact first in that process?". It was refused (`trace` answerability `NO_ANSWER`, audit `29566a26-3a1c-4b5f-9a0b-f1fb44d1d781`), although `incident-response.md` was retrieved. 1 sample only; the RUNBOOK known limits record it.
 - **Residency.** The deploy preflight passed the 6-Region check of D-204.
+
+<a id="d-206"></a>
+### D-206 🟢 A deployment with no source starts and answers from what is indexed *(2026-11-27, owner decision; supersedes the cold-start rule of D-35)*
+- **Change.** `FRESHNESS_REQUIRED_SOURCES` is `optional` in `contracts/query-lambda-env.contract.json`. Empty or unset means no source: `createProductionApp` (`src/compose.ts`) starts, and `DynamoFreshnessGate` reports the index age as unknown (`updatedAt: null`, `stale: true`), as it already did for an empty list. Before, compose refused to start, and every `POST` returned 502.
+- **Why.** The laptop guide deploys with no source, so its correct end state was 6 failed smoke checks. Dev worked around it with a fake `gitlabProjects=meridian/handbook`, which fails twice a day with `401` and emails the ops topic (D-205). On 2026-11-27 a dev deploy without that value took the dev API down for about 10 minutes.
+- **Production is unchanged.** `parseDeploymentConfig` (`infra/deployment-config.ts`) still requires at least 1 text source (D-158). The rule removed here never guarded production.
+- **Guide.** `docs/deploy-dev-from-a-laptop.md` Step 13 now starts 1 KB ingestion job for the sample corpus by hand, because with no source no sync machine exists. The expected smoke result is 7 `PASS` and `SMOKE OK`.
+- **Tests.** `src/compose.test.ts` builds with an empty, separator-only and unset list. `tests/deploy-guide.test.ts` composes the app from a no-source dev synth (it fails on the old code with "missing required env var: FRESHNESS_REQUIRED_SOURCES") and checks the guide's smoke block against a stub of a working API.
+- **Next.** Dev can drop `gitlabProjects=meridian/handbook` at the next deploy. That deploy uploads the sample corpus again through CDK and removes the sync machines and their failure emails.

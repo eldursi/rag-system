@@ -93,13 +93,13 @@ company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 
 ## What a no-source deploy gives you
 
-This guide deploys with no document source. The deploy works. `/query` does **not** answer questions.
-The query Lambda needs at least one source for its freshness check (`compose.ts`), so with none
-it fails at cold start and API Gateway returns **502** on every `POST`.
+This guide deploys with no document source. The deploy uploads a small sample corpus (`sample-corpus/`)
+to the corpus bucket. With no source, nothing indexes it, so Step 13 starts 1 Knowledge Base ingestion job
+by hand. After that job, `/query` answers questions about the sample pages.
 
-So the correct end of this guide is the exact smoke result in Step 13, which reports 6 failed checks.
-The 502s prove that the stacks exist and that API Gateway reaches the query Lambda. It is not a defect. Answers need an
-approved source and one completed sync: see `docs/13_connecting_data_sources.md`.
+With no source, every answer reports the index age as unknown (`updatedAt: null`, `stale: true`), because
+no sync has run (D-206). Real answers need an approved source and 1 completed sync: see
+"Deploy with real sources" below.
 
 ---
 
@@ -322,7 +322,28 @@ aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint==
 
 ## Part 4: Prove it
 
-### Step 13: Run the smoke test
+### Step 13: Index the sample corpus, then run the smoke test
+
+First, start 1 ingestion job for the sample corpus and wait until it completes (1 to 3 minutes):
+
+```bash
+KB=$(aws bedrock-agent list-knowledge-bases --region eu-west-1 \
+  --query "knowledgeBaseSummaries[0].knowledgeBaseId" --output text)
+DS=$(aws bedrock-agent list-data-sources --region eu-west-1 --knowledge-base-id "$KB" \
+  --query "dataSourceSummaries[?contains(name,'gitlab')].dataSourceId | [0]" --output text)
+JOB=$(aws bedrock-agent start-ingestion-job --region eu-west-1 --knowledge-base-id "$KB" \
+  --data-source-id "$DS" --query ingestionJob.ingestionJobId --output text)
+aws bedrock-agent get-ingestion-job --region eu-west-1 --knowledge-base-id "$KB" --data-source-id "$DS" \
+  --ingestion-job-id "$JOB" --query 'ingestionJob.[status,statistics]'
+```
+
+Run the last command again until the status is `COMPLETE`.
+
+**Worked when:** the status is `COMPLETE`, `numberOfNewDocumentsIndexed` is 11 and
+`numberOfDocumentsFailed` is 0. The account must hold only this project's Knowledge Base; if
+`list-knowledge-bases` shows more than 1, report it.
+
+Then run the smoke test.
 
 Each run asks 2 questions that count against the daily cap, which defaults to 40. Run it once.
 
@@ -331,29 +352,26 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)" pnpm run smoke
 ```
 
-**Worked when:** the output ends with the lines below. This is the only correct result for a deploy
-with no sources, and a test in this repository (`tests/deploy-guide.test.ts`) checks it against the
-smoke script.
+**Worked when:** the output ends with the lines below. The numbers after `citations=` and `latencyMs=`
+can differ. A test in this repository (`tests/deploy-guide.test.ts`) checks these lines against the smoke
+script.
 
 <!-- EXPECTED-SMOKE-RESULT -->
 ```text
-FAIL  grounded /query returns 200 - status=502 - a backend failure - check the query Lambda logs and the traceId
-FAIL  grounded answer is NOT refused - refused=undefined
-FAIL  grounded answer has >=1 citation - citations=undefined
-FAIL  response v2 envelope present (lane/latencyMs/traceId) - lane=undefined latencyMs=undefined
-FAIL  out-of-corpus /query is honestly refused - refused=undefined status=502 - a backend failure - check the query Lambda logs and the traceId
-FAIL  missing idempotency key -> 400 - status=502 - a backend failure - check the query Lambda logs and the traceId
-SKIP  POST /feedback accepts a verdict - no traceId, because the grounded query did not succeed
+PASS  grounded /query returns 200 - status=200
+PASS  grounded answer is NOT refused - refused=false
+PASS  grounded answer has >=1 citation - citations=1
+PASS  response v2 envelope present (lane/latencyMs/traceId) - lane=answer latencyMs=4547
+PASS  out-of-corpus /query is honestly refused - refused=true status=200
+PASS  missing idempotency key -> 400 - status=400
+PASS  POST /feedback accepts a verdict (200) - status=200
 Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
-Checks skipped: 1
-SMOKE FAILED (6 check(s))
+SMOKE OK
 ```
 
-With one source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
-approval), an account that already holds the indexed seed corpus ends with 7 `PASS` lines and
-`SMOKE OK`. In a new account a configured source switches the seed corpus off, so the grounded checks
-pass only after the first completed sync of that source `[VERIFY]`. The 6-failure result above is
-for no source only.
+With a source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
+approval), the deploy does not upload the sample corpus, and it deletes a sample corpus it uploaded
+before. The grounded checks then pass only after the first completed sync of that source `[VERIFY]`.
 
 Any other result means a real fault. Common ones:
 
@@ -361,19 +379,20 @@ Any other result means a real fault. Common ones:
 - A `status=429`: the daily cap is spent. Wait for the next UTC day.
 - A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
   has no IP allowlist (ADR-0019), so a 403 with no body comes from a proxy in front of it.
+- `grounded answer is NOT refused` fails with "the endpoint ANSWERED and chose to refuse": the ingestion
+  job above did not complete, or indexed 0 documents.
+- A `status=502`: the query Lambda did not start. Read its log (below) and report the first error line.
 - Different `FAIL` lines: report the full output.
 
-Confirm the cause of the 502 once, from the logs:
+To read the query Lambda log after a 502:
 
 ```bash
 QUERY_FN=$(aws lambda list-functions --region eu-west-1 \
   --query "Functions[?contains(FunctionName,'QueryFn')].FunctionName | [0]" --output text)
 LOG_GROUP=$(aws lambda get-function-configuration --region eu-west-1 --function-name "$QUERY_FN" \
   --query LoggingConfig.LogGroup --output text)
-aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep FRESHNESS_REQUIRED_SOURCES
+aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep -i error
 ```
-
-**Worked when:** the grep prints a line that holds `FRESHNESS_REQUIRED_SOURCES must name at least one source`.
 
 ### Step 14: HUMAN ONLY: activate the cost-allocation tag
 

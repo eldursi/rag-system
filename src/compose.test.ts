@@ -42,18 +42,16 @@ describe('composition root', () => {
     expect(app.auditLog).toBeDefined();
   });
 
-  // With no sources configured, every response would say `updatedAt: null` on a deployment that
-  // looks healthy, so the serving application refuses the configuration itself.
-  it('refuses to serve with no freshness sources to enforce', () => {
-    expect(() =>
-      createProductionApp({ ...FULL_ENV, FRESHNESS_REQUIRED_SOURCES: '' }),
-    ).toThrow(/FRESHNESS_REQUIRED_SOURCES/);
-  });
-
-  it('also refuses when the list is present but contains only separators', () => {
-    expect(() =>
-      createProductionApp({ ...FULL_ENV, FRESHNESS_REQUIRED_SOURCES: ' , , ' }),
-    ).toThrow(/FRESHNESS_REQUIRED_SOURCES/);
+  // D-206: a deployment with no source (the dev default) serves the sample corpus. The index age is
+  // then unknown, and every response says so (`updatedAt: null`, `stale: true`).
+  it.each([
+    ['empty', ''],
+    ['only separators', ' , , '],
+    ['unset', undefined],
+  ])('builds with no freshness source (%s)', (_label, value) => {
+    const { FRESHNESS_REQUIRED_SOURCES: _omit, ...rest } = FULL_ENV;
+    const env = value === undefined ? rest : { ...rest, FRESHNESS_REQUIRED_SOURCES: value };
+    expect(createProductionApp(env).router).toBeDefined();
   });
 
   it('still builds when sources are configured', () => {
@@ -72,7 +70,7 @@ describe('composition root', () => {
 describe('readConfig (the env contract reader)', () => {
   it('names each missing required variable at cold start', () => {
     // MODEL_ARN is `required-at-cold-start`: synth may omit it, the Lambda may not.
-    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION', 'FRESHNESS_REQUIRED_SOURCES']) {
+    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = FULL_ENV;
       expect(() => readConfig(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
     }

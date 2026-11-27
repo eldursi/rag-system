@@ -7,6 +7,8 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { useSpawnTimeout } from './support/spawn-timeout.js';
+import { PRODUCTION_CONTEXT, asDeployedEnv, queryLambdaEnv, synthRetrieval } from './support/synth.js';
+import { createProductionApp } from '../src/compose.js';
 
 useSpawnTimeout();
 
@@ -74,15 +76,22 @@ describe('current docs carry no real account id or endpoint', () => {
 });
 
 describe('deploy guide: the expected smoke result is the real one', () => {
-  // A deploy with no sources: the query Lambda fails at cold start (src/compose.ts), so API Gateway
-  // answers 502 on every POST.
+  // A deploy with no source, after the guide's ingestion job: the API answers from the sample corpus
+  // (D-206). The stub answers each smoke request the way that API does.
   it('matches what scripts/smoke.mjs prints against that API', async () => {
     const server = createServer((req, res) => {
-      req.resume();
+      let raw = '';
+      req.on('data', (chunk: Buffer) => { raw += chunk.toString(); });
       req.on('end', () => {
-        const post = req.method === 'POST';
-        res.writeHead(post ? 502 : 200, { 'content-type': 'application/json' });
-        res.end(post ? '{"message":"Internal server error"}' : '{}');
+        const send = (status: number, body: object) => {
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(body));
+        };
+        if (req.url?.endsWith('/feedback')) return send(200, { ok: true });
+        const body = JSON.parse(raw || '{}') as { text?: string; idempotencyKey?: string };
+        if (!body.idempotencyKey) return send(400, { kind: 'request/invalid' });
+        const refused = String(body.text).includes('France');
+        return send(200, { refused, citations: refused ? [] : [{}], lane: 'answer', latencyMs: 4547, traceId: 't-1' });
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -94,11 +103,24 @@ describe('deploy guide: the expected smoke result is the real one', () => {
     });
     await new Promise<void>((resolve) => server.close(() => resolve()));
 
-    const significant = (text: string) => text.split('\n').filter((l) => /^(PASS|FAIL|SKIP|Guarded|Checks skipped|SMOKE)/.test(l)).join('\n');
+    // Each check's result and name; the run-dependent numbers after ' - ' are not compared.
+    const significant = (text: string) => text.split('\n')
+      .filter((l) => /^(PASS|FAIL|SKIP|Guarded|Checks skipped|SMOKE)/.test(l))
+      .map((l) => (/^(PASS|FAIL|SKIP)/.test(l) ? l.split(' - ')[0] : l)).join('\n');
     const marker = GUIDE.indexOf('EXPECTED-SMOKE-RESULT');
     expect(marker, 'the guide needs an EXPECTED-SMOKE-RESULT marker before the output block').toBeGreaterThan(-1);
     const block = GUIDE.slice(marker).match(/```text\n([\s\S]*?)```/);
     expect(block, 'a ```text block must follow the marker').not.toBeNull();
     expect(significant(block![1]!)).toBe(significant(out));
+  });
+});
+
+describe('deploy guide: a no-source dev deploy starts the query Lambda', () => {
+  // The guide deploys with only modelArn (deploy-dev.sh adds it). On 2026-11-27 that deploy gave 502 on
+  // every POST, because compose refused an empty FRESHNESS_REQUIRED_SOURCES (D-205, D-206).
+  it('composes the production app from the dev synth with no source', () => {
+    const env = asDeployedEnv(queryLambdaEnv(synthRetrieval({ modelArn: PRODUCTION_CONTEXT.modelArn })));
+    expect(env.FRESHNESS_REQUIRED_SOURCES ?? '').toBe('');
+    expect(() => createProductionApp(env)).not.toThrow();
   });
 });

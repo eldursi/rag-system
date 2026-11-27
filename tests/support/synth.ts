@@ -16,7 +16,7 @@ export const PRODUCTION_CONTEXT: Context = {
   modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test',
   dailyCap: '10',
   allowedOrigins: 'https://backstage.example.test',
-  // Non-empty: FRESHNESS_REQUIRED_SOURCES derives from these, and compose rejects an empty list.
+  // Both sources set: FRESHNESS_REQUIRED_SOURCES derives from these (production names its sources).
   gitlabProjects: 'group/repo',
   gitlabBaseUrl: 'https://gitlab.example.test',
   confluenceSpaces: 'ENG',
