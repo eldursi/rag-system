@@ -2,17 +2,10 @@
 // only reads the geography prefix of a system-defined profile id. That rule cannot see where a
 // profile actually routes, and a tagged application inference profile has a random id with no
 // prefix at all. So the deploy tooling resolves every model ARN and refuses any destination region
-// outside ALLOWED_MODEL_REGIONS. CDK synth never calls this: it stays AWS-free.
+// outside EU_INFERENCE_REGIONS (infra/config.ts). CDK synth never calls this: it stays AWS-free.
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { ENV } from './config.js';
-
-// The AWS European regions that `eu.` inference profiles may route to. London (eu-west-2) and
-// Zurich (eu-central-2) are in Europe but outside the EU; they are here because the owner accepted
-// `eu.` profiles. Tighten the set to EU member states if the owner decides so.
-export const ALLOWED_MODEL_REGIONS: readonly string[] = [
-  'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-central-1', 'eu-central-2', 'eu-north-1', 'eu-south-1', 'eu-south-2',
-];
+import { ENV, EU_INFERENCE_REGIONS } from './config.js';
 
 // The EU cross-Region guardrail profile. The Standard tier needs one (D-99). The guardrail
 // construct and the deploy check both build its ARN from this constant, so they cannot drift.
@@ -89,7 +82,7 @@ function destinationsOf(model: ModelUnderCheck, resolve: InferenceProfileResolve
 export function checkModelResidency(
   models: readonly ModelUnderCheck[],
   resolve: InferenceProfileResolver,
-  allowed: readonly string[] = ALLOWED_MODEL_REGIONS,
+  allowed: readonly string[] = EU_INFERENCE_REGIONS,
 ): ResidencyResult[] {
   const results: ResidencyResult[] = [];
   const problems: string[] = [];

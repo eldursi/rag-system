@@ -3,8 +3,8 @@
 // region. Synth stays AWS-free: the deploy tooling resolves profiles through a resolver port, and
 // these tests drive the check with a fake one.
 import { describe, expect, it } from 'vitest';
+import { EU_INFERENCE_REGIONS } from '../infra/config.js';
 import {
-  ALLOWED_MODEL_REGIONS,
   checkModelResidency,
   EU_GUARDRAIL_PROFILE_ID,
   guardrailProfileArn,
@@ -26,10 +26,15 @@ function fakeResolver(profiles: Record<string, { type: string; regions: string[]
 }
 
 describe('model residency check at deploy', () => {
-  it('defaults the allowed set to the European regions eu. profiles may route to', () => {
-    expect([...ALLOWED_MODEL_REGIONS].sort()).toEqual(
-      ['eu-central-1', 'eu-central-2', 'eu-north-1', 'eu-south-1', 'eu-south-2', 'eu-west-1', 'eu-west-2', 'eu-west-3'],
+  it('defaults the allowed set to the 6 EU Regions the eu. profiles route to (D-204)', () => {
+    expect([...EU_INFERENCE_REGIONS].sort()).toEqual(
+      ['eu-central-1', 'eu-north-1', 'eu-south-1', 'eu-south-2', 'eu-west-1', 'eu-west-3'],
     );
+  });
+
+  it.each(['eu-west-2', 'eu-central-2'])('refuses %s by default: London and Zurich are not EU (D-204)', (region) => {
+    const resolver = fakeResolver({ [APP_PROFILE]: { type: 'APPLICATION', regions: ['eu-west-1', region] } });
+    expect(() => checkModelResidency([{ name: 'modelArn', arn: APP_PROFILE }], resolver)).toThrow(new RegExp(region));
   });
 
   it('passes a profile whose destinations are all allowed, and reports them', () => {

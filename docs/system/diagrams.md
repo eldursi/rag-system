@@ -1483,7 +1483,7 @@ flowchart TD
     SYN -->|unknown apiProtection,<br/>retrievalMode or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
     PRE[deploy-dev.sh --preflight /<br/>pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
-    RES -->|all in<br/>ALLOWED_MODEL_REGIONS| DEP[deploy]
+    RES -->|all in<br/>EU_INFERENCE_REGIONS| DEP[deploy]
     RES -->|any other Region| REF[refuse]
     REV[pnpm run deploy:review -<br/>production] --> IDXM{indexModeVerdict<br/>vector index mode}
     IDXM -->|ENHANCED, or no<br/>index yet - warn| DEP
@@ -1514,7 +1514,7 @@ flowchart TD
 > `answerabilityModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each into an
 > application inference profile tagged `project=rag-system`, so the budget sees model spend. `assertEuModelArn` refuses a non-`eu.`
 > profile at synth. The deploy tools resolve every profile and refuse a destination Region outside
-> `ALLOWED_MODEL_REGIONS` (`infra/model-residency.ts`). No diagram names a model ID.
+> `EU_INFERENCE_REGIONS` (`infra/config.ts`). No diagram names a model ID.
 
 > **Mermaid lint.** `pnpm run lint:mermaid` (`scripts/lint-mermaid.mjs`) checks these diagrams. It fails the
 > build on a semicolon inside a fenced mermaid block. Mermaid reads `;` as a statement separator, and 1 stray

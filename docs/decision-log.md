@@ -16,7 +16,7 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 
 | Topic | Rule today | Entry |
 |---|---|---|
-| Region | All stacks deploy to eu-west-1. Model calls use `eu.` inference profiles; the query role can call foundation models in 6 EU Regions. | [D-45](#d-45), [D-164](#d-164) |
+| Region | All stacks deploy to eu-west-1. Model calls use `eu.` inference profiles; the query role can call foundation models in 6 EU Regions, and the deploy check refuses any other model destination. | [D-45](#d-45), [D-164](#d-164), [D-204](#d-204) |
 | Models | Model ARNs are CDK context, never code. CDK creates the tagged application inference profile copy. | [D-45](#d-45), [D-107](#d-107) |
 | Answer path | 1 path: Converse generation with hybrid search on S3 Vectors (`retrievalMode=semantic` uses the KB `Retrieve`). No `RetrieveAndGenerate` rollback, no `degraded` field. | [D-180](#d-180), [D-203](#d-203) |
 | Follow-up questions | The `ConversationTable` keeps the turns for 24 h. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-180](#d-180), [D-122](#d-122), [D-203](#d-203) |
@@ -2321,3 +2321,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** 2 paths cost about 700 lines, an extra IAM action and a second store of personal data at Bedrock, with retention not verified. The rollback had no hybrid search anyway. The owner chose 1 path.
 - **`degraded` removed.** It was always `false`, and nothing read it.
 - **Proven.** Converse single-turn answers ran live in dev on 2026-11-26 (D-180). Not proven: a live follow-up on Converse. To undo a bad change, redeploy an earlier commit.
+
+<a id="d-204"></a>
+### D-204 🟢 Model calls stay in 6 EU Regions: London and Zurich are removed *(2026-11-27, owner decision; AGENTS.md rule 1)*
+- **Change.** The deploy-time residency check (`checkModelResidency`, `infra/model-residency.ts`) now allows only `EU_INFERENCE_REGIONS` (`infra/config.ts`), the 6 Regions the query role grants. `ALLOWED_MODEL_REGIONS` is deleted. It allowed 8 European Regions, including eu-west-2 (London) and eu-central-2 (Zurich), which are not EU members ([D-56](#d-56)). 1 list now serves the IAM grant and the deploy check.
+- **Why.** Rule 1 says "EU only". The 2 extra Regions gave no benefit: on 2026-11-27, `GetInferenceProfile` on the dev profile `ka01og0398q6` (Claude Haiku 4.5) listed 6 destinations (eu-central-1, eu-north-1, eu-south-1, eu-south-2, eu-west-1, eu-west-3), and `ListInferenceProfiles` (`SYSTEM_DEFINED`, eu-west-1) listed no profile that routes to eu-west-2 or eu-central-2.
+- **Effect.** A future profile that routes to London or Zurich fails the deploy check. Accepting one needs a new owner decision.
+- **Test.** `tests/model-residency.test.ts` refuses eu-west-2 and eu-central-2 by default.

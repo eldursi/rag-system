@@ -77,7 +77,8 @@ export const INDEXED_PREFIXES = [CORPUS_PREFIX, CONFLUENCE_PREFIX] as const;
 // inference profile (`global.`, `us.`, `apac.` ...) routes outside the EU; only `eu.` stays inside it.
 // Un-prefixed ids (in-region profiles, foundation models) are left to the region checks.
 // The 6 EU Regions the `eu.` inference profile routes to (D-164). The query
-// role grants foundation-model invocation only in these Regions, not in `*`.
+// role grants foundation-model invocation only in these Regions, not in `*`, and the deploy-time
+// residency check (infra/model-residency.ts) refuses any other model destination (D-204).
 export const EU_INFERENCE_REGIONS = [
   'eu-north-1',
   'eu-west-3',
