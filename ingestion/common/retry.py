@@ -1,6 +1,7 @@
 """Transient-error retries for every source HTTP call (ticket 06, D-61).
 
-Transient = HTTP 5xx or 429, a timeout, or a connection reset. A call is tried at most 4 times.
+Transient = HTTP 5xx or 429, a timeout, a connection reset, or a broken HTTP response
+(``http.client.HTTPException``, for example ``IncompleteRead`` or ``BadStatusLine``). A call is tried at most 4 times.
 Between attempts it waits ``Retry-After`` (seconds, capped at 60 s) when the server sends one,
 otherwise full-jitter exponential backoff from 1 s, capped at 20 s per wait. One policy object
 serves one run, and its waits never add up to more than 180 s: a call whose next wait would pass
@@ -15,6 +16,7 @@ also counts requests and HTTP 429 answers for the ``RAG_INGEST_SCOPE_DONE`` line
 """
 from __future__ import annotations
 
+import http.client
 import random
 import time
 import urllib.error
@@ -35,7 +37,8 @@ def is_transient(exc: BaseException) -> bool:
     if isinstance(exc, urllib.error.URLError):
         exc = exc.reason if isinstance(exc.reason, BaseException) else exc
     # socket.timeout is TimeoutError; http.client.RemoteDisconnected is a ConnectionResetError.
-    return isinstance(exc, (TimeoutError, ConnectionResetError))
+    # IncompleteRead and BadStatusLine are HTTPException, not OSError.
+    return isinstance(exc, (TimeoutError, ConnectionResetError, http.client.HTTPException))
 
 
 def _retry_after(exc: BaseException) -> float | None:
@@ -52,7 +55,7 @@ class RetryPolicy:
         self,
         sleep: Callable[[float], None] = time.sleep,
         jitter: Callable[[], float] = random.random,
-        calls_per_minute: float | None = None,  # None: unpaced (the legacy export path)
+        calls_per_minute: float | None = None,  # None: unpaced (``acquire`` sends no source request)
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sleep = sleep

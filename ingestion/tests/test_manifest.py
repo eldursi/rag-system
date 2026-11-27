@@ -207,6 +207,20 @@ class TestManifestSerialization(unittest.TestCase):
         a_key = content.s3_key_for("r", "a.md")
         self.assertEqual(restored.entries[a_key].identifiers, (Identifier("jira-key", "X-1"),))
 
+    def test_a_version_4_file_without_claimed_loads_and_writes_back_byte_for_byte(self):
+        # Audit #9 adds the optional ``claimed`` list without a version bump: absent means empty.
+        text = manifest.serialize_manifest(manifest.from_state(state_after([doc("a.md")])))
+        self.assertNotIn("claimed", text)
+        restored = manifest.deserialize_manifest(text)
+        self.assertEqual(manifest.serialize_manifest(restored), text)
+
+    def test_a_malformed_claimed_list_aborts(self):
+        text = manifest.serialize_manifest(manifest.from_state(state_after([doc("a.md")])))
+        broken = text.replace('"identifiers":[]', '"claimed":[{"kind":"nope","value":"x"}],"identifiers":[]')
+        self.assertNotEqual(broken, text)
+        with self.assertRaises(StateCorruptError):
+            manifest.deserialize_manifest(broken)
+
     def test_corrupt_manifest_aborts_instead_of_forgetting_prior_state(self):
         with self.assertRaises(StateCorruptError):
             manifest.deserialize_manifest("{not json")

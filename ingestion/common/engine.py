@@ -43,7 +43,9 @@ scope, which could not be listed, keeps its keys.
 Change-only (D-77). An adapter lists only what changed since the stored sync state. A key in
 ``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so nothing is
 fetched for it. ``StateEntry.version`` holds the source's change token (GitLab blob id, Confluence
-page version) and ``StateEntry.parent`` the Confluence parent page. Per scope (a key prefix ending
+page version) and ``StateEntry.parent`` the Confluence parent page. ``StateEntry.claimed`` keeps
+the identifiers a document lost in a conflict; ``reclaimable_keys`` names the documents to fetch
+again once such an identifier is free (audit #9). Per scope (a key prefix ending
 in "/") the adapter reports a cursor in ``Changes.cursors``; the engine stores it only when no
 document under that prefix was left unread. The state is written only when its encoded bytes
 change (I1). Each adapter encodes its own persisted format and reads only that format (an older one
@@ -185,6 +187,7 @@ class StateEntry:
     identifiers: tuple[Identifier, ...] = ()  # only the identifiers actually indexed
     label: str = ""
     parent: str = ""
+    claimed: tuple[Identifier, ...] = ()  # identifiers it claimed but lost in a conflict (audit #9)
 
 
 @dataclass(frozen=True)
@@ -226,6 +229,21 @@ class StaleScope:
         if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in ("reason", "lastGoodSync")):
             raise ValueError(f"invalid stale record for {scope}")
         return cls(scope, raw["reason"], raw["lastGoodSync"])
+
+
+def reclaimable_keys(state: "SyncState") -> frozenset[str]:
+    """Documents an adapter fetches again although unchanged: each is the only stored claimant of
+    an identifier it lost in a conflict and that no document indexes now (the winner was deleted
+    or dropped it). Its next fetch claims the identifier like any fetched document (audit #9)."""
+    indexed = {i.key for e in state.entries.values() for i in e.identifiers}
+    claimants: dict[str, set[str]] = {}
+    for entry in state.entries.values():
+        for ident in entry.claimed:
+            claimants.setdefault(ident.key, set()).add(entry.key)
+    return frozenset(
+        key for ident, keys in claimants.items() if len(keys) == 1 and ident not in indexed
+        for key in keys if key not in state.quarantined
+    )
 
 
 def stored_keys_under(state: "SyncState", prefixes) -> frozenset[str]:
@@ -450,8 +468,9 @@ def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str]) -> S
     entries: dict[str, StateEntry] = {}
     for d in plan.docs:
         doc = d.document
+        lost = tuple(i for i in doc.identifiers if i not in d.indexed_identifiers) if doc.exact_eligible else ()
         entries[doc.key] = StateEntry(
-            doc.key, d.body_sha, d.sidecar_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent
+            doc.key, d.body_sha, d.sidecar_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent, lost
         )
     for key in seen_keys:
         if key not in entries and key in prior.entries:
@@ -644,7 +663,7 @@ class _Run:
                 self.exact.delete_identifier(ident)
             t["deletes"] += len(entry.identifiers)
             sha = self._mark_deprecated(key)
-            withdrawn[key] = replace(entry, identifiers=(), sidecar_sha=sha or entry.sidecar_sha)
+            withdrawn[key] = replace(entry, identifiers=(), claimed=(), sidecar_sha=sha or entry.sidecar_sha)
         self.superseded = set()
 
         state = next_state(plan, self.state, seen)

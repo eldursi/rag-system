@@ -134,5 +134,57 @@ class TestExportBatch(unittest.TestCase):
         self.assertNotIn("route#/x", exact.rows)
 
 
+
+class TestLostIdentifierClaim(unittest.TestCase):
+    """Audit #9: a document that lost an identifier conflict claims it again once it is free."""
+
+    IDENT = Identifier("route", "/x")
+
+    def setUp(self):
+        # a.md (repo r1) owns route#/x; b.md (repo r2) arrives later with the same claim and loses.
+        self.store, self.exact = FakeStore(), FakeExactIndex()
+        self.keep = doc("keep.md", repo="r1")
+        self.winner = doc("a.md", repo="r1", ids=(self.IDENT,))
+        self.loser = doc("b.md", repo="r2", ids=(self.IDENT,))
+        sync([self.keep, self.winner], self.store, self.exact)
+        sync([self.keep, self.winner, self.loser], self.store, self.exact)
+        self.assertEqual(self.exact.rows[self.IDENT.key].path, "a.md")
+
+    def test_the_loser_gets_the_identifier_after_the_winner_is_deleted(self):
+        sync([self.keep, self.loser], self.store, self.exact)  # a.md deleted; r2 unchanged
+        sync([self.keep, self.loser], self.store, self.exact)  # nothing changed at the source
+        self.assertEqual(self.exact.rows[self.IDENT.key].path, "b.md")
+
+    def test_the_loser_gets_the_identifier_after_the_winner_drops_it(self):
+        dropped = doc("a.md", repo="r1", body="no identifier now")
+        sync([self.keep, dropped, self.loser], self.store, self.exact)
+        sync([self.keep, dropped, self.loser], self.store, self.exact)
+        self.assertEqual(self.exact.rows[self.IDENT.key].path, "b.md")
+
+    def test_a_steady_conflict_fetches_nothing(self):
+        # Both claim route#/x in 1 step (same project): neither is indexed, and neither is read
+        # again while both claim it.
+        reads = []
+
+        class Counting(FakeGitLab):
+            def read_file(self, file):
+                reads.append(file.path)
+                return super().read_file(file)
+
+        store, exact = FakeStore(), FakeExactIndex()
+        docs = [doc("a.md", ids=(self.IDENT,)), doc("b.md", ids=(self.IDENT,))]
+        sync_gitlab(Counting(docs), store, exact)
+        reads.clear()
+        store.put_calls.clear()
+        sync_gitlab(Counting(docs), store, exact)
+        self.assertEqual((reads, store.put_calls), ([], []))
+        self.assertNotIn(self.IDENT.key, exact.rows)
+
+    def test_the_lost_claim_is_kept_in_the_sync_state(self):
+        stored = manifest.deserialize_manifest(self.store.objects[manifest.MANIFEST_KEY])
+        b = stored.entries[content.s3_key_for("r2", "b.md")]
+        self.assertEqual((b.identifiers, b.claimed), ((), (self.IDENT,)))
+
+
 if __name__ == "__main__":
     unittest.main()
