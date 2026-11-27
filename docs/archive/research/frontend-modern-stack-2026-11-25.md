@@ -1,5 +1,7 @@
 # A modern frontend stack for the RAG chat UI (2026-11-25)
 
+> **Closed: the recommendation does not apply. The host is Backstage 1.51.0 and the plugin keeps MUI v4.** This page is an archived record.
+
 !!! warning "Owner decision, later on 2026-11-25: this page's recommendation does not apply"
     The owner's Backstage app is **1.51.0** on the **legacy** frontend system (`@backstage/app-defaults`),
     not 1.57.0 on the new system. The owner's goal is simplicity. Decision: keep the legacy plugin entry

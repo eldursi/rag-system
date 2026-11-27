@@ -1,5 +1,7 @@
 # Confluence rendered HTML or our Markdown
 
+> **Closed: D-179. The exporter uses `body-format=export_view`.** This page is an archived record.
+
 We read every source below on 2026-11-19, at repo HEAD `8ae8952`.
 
 **Verdict: switch to `body-format=export_view`, behind 1 gate.** We found no proven blocker.

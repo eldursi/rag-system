@@ -1,5 +1,7 @@
 # Proposal: sign-in, cost and answer grading, checked against AWS Well-Architected (2026-11-25)
 
+> **Closed: D-149, D-153 and D-155. Entra ID sign-in is shelved; the other proposals are built or declined.** This page is an archived record.
+
 The owner asked (2026-11-25): check the proposals for tickets 73, 75 and 77 against AWS best practices and the
 AWS Well-Architected Framework, then propose an architecture, with diagrams. This page is a dated record and a
 proposal. Nothing is built, and no AWS resource changed. The owner decides.
@@ -9,7 +11,7 @@ proposal. Nothing is built, and no AWS resource changed. The owner decides.
 **Method.** 3 research agents read the Well-Architected pillars and lenses (security, cost, operations), each with
 the system facts and none of our proposals. The chief of staff checked the decisive quotes in the AWS docs and ran
 read-only checks in dev. Background: [Evaluations input](agentcore-evaluations-input-2026-11-25.md),
-[cost of 1 request](cost-per-request-2026-11-25.md), [Backstage auth](backstage-entra-m2m-auth-2026-11-25.md).
+[cost of 1 request](cost-per-request-2026-11-25.md), [Backstage auth](../../research/backstage-entra-m2m-auth-2026-11-25.md).
 
 ## The proposal on 1 page
 

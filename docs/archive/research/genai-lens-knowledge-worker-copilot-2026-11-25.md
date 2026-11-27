@@ -1,10 +1,12 @@
 # Generative AI Lens, "knowledge worker co-pilot" scenario: what applies to us (2026-11-25)
 
+> **Closed: no decision rests on this page. The outcomes are in the decision log.** This page is an archived record.
+
 Owner question (2026-11-25): "Anything useful to take from here?"
 Source: AWS Well-Architected Generative AI Lens, scenario "SMB/DB knowledge worker co-pilot"
 (https://docs.aws.amazon.com/wellarchitected/latest/generative-ai-lens/smbdb-knowledge-worker-co-pilot.html),
 read in full on 2026-11-25. This page is a dated record. The earlier lens-wide review is
-[genai-lens-review-2026-11-19.md](genai-lens-review-2026-11-19.md).
+`genai-lens-review-2026-11-19.md` (internal, not published).
 
 ## Verdict
 

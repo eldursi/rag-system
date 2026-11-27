@@ -1,10 +1,12 @@
 # Denied topics trial: why the 3 topics were removed (2026-11-25)
 
+> **Closed: D-155. Denied topics are removed.** This page is an archived record.
+
 **Question.** Can Bedrock Guardrails denied topics block legal advice, financial forecasts and personnel decisions
 (ticket 72) without blocking the normal HR, legal and finance process questions that the handbook must answer?
 
 **Answer.** Not in this test. On both safeguard tiers and with every wording tried, the topics blocked about 1 in 4
-fair process questions. The owner removed all 3 topics ([D-155](../decision-log.md#d-155)).
+fair process questions. The owner removed all 3 topics ([D-155](../../decision-log.md#d-155)).
 
 A denied topic is a guardrail policy that blocks a whole subject. AWS rules for a topic: a crisp definition of the
 theme, no instructions or examples inside it, no negative definitions or exceptions, and no topics for single words

@@ -1,7 +1,3 @@
-/* Fonts are vendored locally (stylesheets/fonts.css, loaded first via mkdocs extra_css)
-   so the docs render offline / behind a firewall - no fonts.googleapis.com dependency.
-   Regenerate with scripts/vendor-fonts.mjs. */
-
 :root {
   --rag-paper: #f4f7fb;
   --rag-surface: #ffffff;
@@ -417,14 +413,6 @@ body {
   border-color: rgb(17 109 110 / 0.28);
 }
 
-.md-typeset .tabbed-set {
-  border: 1px solid var(--rag-line);
-  border-radius: var(--rag-radius);
-  padding: 1rem;
-  background: var(--rag-panel);
-  box-shadow: var(--rag-shadow);
-}
-
 .md-typeset .mermaid {
   border: 1px solid var(--rag-line);
   border-radius: var(--rag-radius);
@@ -443,9 +431,8 @@ body {
   --md-mermaid-label-bg-color: var(--rag-surface);
   /* Sequence diagrams: Material draws the alt/else/loop label box and its text in the accent colour,
      and the condition text in the edge colour; in dark mode the label read dark on dark. The text
-     takes the page ink in both themes, on a pale teal box (Q7, reader review 2026-11-25). Coloured
-     flowchart nodes need no rule here: their classDefs use pale, translucent fills, and the label
-     keeps Material's theme colour (Q1). */
+     takes the page ink in both themes, on a pale teal box. Coloured flowchart nodes need no rule
+     here: their classDefs use pale, translucent fills, and the label keeps Material's theme colour. */
   --md-mermaid-sequence-label-fg-color: var(--rag-ink);
   --md-mermaid-sequence-label-bg-color: var(--rag-teal-soft);
   --md-mermaid-sequence-loop-fg-color: var(--rag-ink);

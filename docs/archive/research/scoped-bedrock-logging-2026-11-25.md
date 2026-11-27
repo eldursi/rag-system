@@ -1,5 +1,7 @@
 # Logging only our app's Bedrock prompts and answers: what is possible (2026-11-25)
 
+> **Closed: D-153. Invocation logging is opt-in and off in dev.** This page is an archived record.
+
 Owner question (2026-11-25): "I want the logging to only be for a specific bedrock or a specific knowledge base. Is
 that possible or no?" and, after the first answer: "Are you sure? ... Search the internet." This page is the dated
 record. 2 research subagents (AWS docs; then the web, with neutral briefs) and the chief of staff's own check.

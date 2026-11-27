@@ -1,7 +1,9 @@
 # The cost of 1 request: where to get the model tokens (2026-11-25)
 
+> **Closed: D-153. The cost widget is built.** This page is an archived record.
+
 Ticket 75, research part. The owner adopted the idea of a cost per request in the audit record
-([D-150](../decision-log.md#d-150)). `RetrieveAndGenerate` returns no token counts, so the first question is where
+([D-150](../../decision-log.md#d-150)). `RetrieveAndGenerate` returns no token counts, so the first question is where
 the model tokens of 1 request can come from, and what personal data each way stores. This page is a dated record.
 No AWS resource was created or changed.
 
@@ -131,7 +133,7 @@ Not proposed:
 
 ## Where this page disagrees with earlier records (agent-written)
 
-1. [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md), "Cost at 25 users", assumed 12 chunks of
+1. [why-not-native-aws-2026-11-25.md](../../research/why-not-native-aws-2026-11-25.md), "Cost at 25 users", assumed 12 chunks of
    about 450 tokens plus a 300-token prompt (5,700 input tokens) and 0.0114 USD a question. The sample corpus measured
    3,706 to 3,716 input tokens. That page's estimate stays a fair upper bound for real chunks; it is not measured.
 2. The same page counted 1 model call per question. A follow-up question can add a second call (686 in, 24 out in the

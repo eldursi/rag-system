@@ -1,5 +1,7 @@
 # Should we have used Amazon Bedrock AgentCore? (2026-11-25)
 
+> **Closed: D-149 and D-154. AgentCore Evaluations is kept; no other AgentCore runtime is adopted.** This page is an archived record.
+
 Owner question (2026-11-25): "Should I have used AgentCore at any point?"
 Sources were read on 2026-11-25 with the AWS documentation tools, after loading the `amazon-bedrock`
 skill. No AWS resource was changed. This page is a dated record.
@@ -13,7 +15,7 @@ Observability and Evaluations (judges answer quality).
 > agent-written ADR-0017 and D-127. The owner asked for an independent assessment that questions those records and answers
 > "why not native AWS?". Read the verdict below as provisional.
 >
-> **Review written (2026-11-25):** [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md). It corrects 2 statements on this page (Gateway and REST APIs; Harness guardrails).
+> **Review written (2026-11-25):** [why-not-native-aws-2026-11-25.md](../../research/why-not-native-aws-2026-11-25.md). It corrects 2 statements on this page (Gateway and REST APIs; Harness guardrails).
 
 ## Verdict: no, not so far
 

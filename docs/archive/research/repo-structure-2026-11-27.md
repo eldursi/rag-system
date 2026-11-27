@@ -1,5 +1,7 @@
 # Repo structure: what the sources say and what to change (2026-11-27)
 
+> **Closed: D-181. The repo layout rule is 1 top-level folder per deployable unit or shared input.** This page is an archived record.
+
 Owner question (2026-11-27): the repo has `src/`, but also many other top-level folders. Is that
 structure right? This page is a dated record. It changes no code, config or other page.
 
@@ -15,7 +17,7 @@ The structure is sound. The sources support it. The gap is that nobody wrote dow
 so the folders look random. Do these 3 things, in this order. Each is small.
 
 1. **Record the layout rule as 1 decision-log entry** (proposed D-181). It replaces the stale wording of
-   [D-05](../decision-log.md#d-05). The rule: "1 top-level folder per deployable unit or per shared input.
+   [D-05](../../decision-log.md#d-05). The rule: "1 top-level folder per deployable unit or per shared input.
    Runtime code and its CDK construct stay in 1 package. Cross-folder tests stay in `tests/`. Unit tests
    sit next to their code." 2 files: `docs/decision-log.md` and the why-index line in `AGENTS.md`.
 2. **Complete the README "Repository layout" table.** It lists 12 of the 15 top-level folders. It

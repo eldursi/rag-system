@@ -1,5 +1,7 @@
 # Bedrock `RetrieveAndGenerate` sessions, for follow-up questions
 
+> **Superseded: D-180. The default follow-up path keeps the conversation in the `ConversationTable`; the Bedrock session is the rollback path (D-120).** This page is an archived record.
+
 We read every source below on 2026-11-18, for ticket 70. On 2026-11-19 we checked each claim again
 against the AWS pages (ticket 70 build, D-120) and corrected 3 rows; the "Checked 2026-11-19" column
 says what changed. No AWS call was made.

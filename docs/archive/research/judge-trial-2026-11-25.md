@@ -1,5 +1,7 @@
 # Judge trial: Bedrock RAG evaluation next to AgentCore Evaluations (2026-11-25)
 
+> **Closed: D-155. The custom judge is removed; only built-in judges run.** This page is an archived record.
+
 Ticket 73, D-153. Owner, 2026-11-25: "Do both sides and then I can decide which one to remove and which one to
 keep." This page is the dated record of the first run in dev. The owner decides; nothing is removed yet.
 Update 2026-11-26: D-155 settled this. The custom judge and `eval/judge.py` are removed.

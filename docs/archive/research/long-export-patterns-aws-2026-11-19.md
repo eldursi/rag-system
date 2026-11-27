@@ -1,5 +1,7 @@
 # Long exports in serverless workflows: what AWS recommends
 
+> **Closed: D-133. The sync machines ExportAll and IngestAll replaced the design this page tested.** This page is an archived record.
+
 Date read: 2026-11-19. Sources are AWS first-party pages unless marked "blog" (AWS blogs) or "secondary".
 We read pages through the AWS documentation MCP server. Each quote is the verbatim chunk it returned.
 Bedrock quota rows come from the Service Quotas API (`ListAWSDefaultServiceQuotas`, `eu-west-1`, all pages read).

@@ -1,6 +1,8 @@
 # AgentCore Evaluations: what input it needs from our pipeline (2026-11-25)
 
-Ticket 73, step 1, research part. The owner adopted AgentCore Evaluations ([D-149](../decision-log.md#d-149)).
+> **Closed: D-155. AgentCore Evaluations is built with its built-in judges and an exact `refused` gate.** This page is an archived record.
+
+Ticket 73, step 1, research part. The owner adopted AgentCore Evaluations ([D-149](../../decision-log.md#d-149)).
 This page answers the 5 questions the handoff asked before the spike. It is a dated record. No AWS resource was
 created or changed.
 
@@ -168,7 +170,7 @@ owner wants path B first, the spike first needs the owner's yes to turn on Trans
 
 ## Where this page disagrees with earlier records (agent-written)
 
-1. [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md), Evaluations row, says "a custom judge can
+1. [why-not-native-aws-2026-11-25.md](../../research/why-not-native-aws-2026-11-25.md), Evaluations row, says "a custom judge can
    use an `eu.` profile [6]". Its source [6] shows that custom evaluators avoid AWS-chosen cross-Region inference,
    and examples with `global.` and `us.` profile ids. No AWS page shows an `eu.` id. The claim should read `[VERIFY]`
    until the spike proves it.
@@ -181,4 +183,4 @@ All read 2026-11-25. AWS docs and blogs are linked in the sections above. AWS AP
 `bedrock-agentcore-control ListEvaluators`, `xray GetTraceSegmentDestination`, `lambda GetLayerVersionByArn`, the
 AWS Price List API (`AmazonBedrockAgentCore`) and the AWS regional availability API. ADOT for Lambda:
 https://aws-otel.github.io/docs/getting-started/lambda. Repo: `infra/constructs/query-api-construct.ts` (`QueryFn`
-bundling), ticket 73, [D-149](../decision-log.md#d-149), [D-150](../decision-log.md#d-150).
+bundling), ticket 73, [D-149](../../decision-log.md#d-149), [D-150](../../decision-log.md#d-150).

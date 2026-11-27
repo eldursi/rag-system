@@ -5,10 +5,9 @@ Owner request (2026-11-25): answer the architecture questions a reviewer will as
 take ideas from https://github.com/orgs/aws-samples/repositories, and support every claim with a source.
 This page is a dated record. It follows [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md).
 
-**Method.** 4 research agents worked in parallel, each with the system facts and none of our verdicts:
-(1) the aws-samples AgentCore platforms, (2) the aws-samples chatbot and RAG samples, (3) frameworks and
-non-AWS products, (4) the strongest case for AgentCore Gateway and recent AWS launches. The chief of staff
-then re-checked the claims that change a decision (marked **checked** below) in the AWS docs, the AWS
+**Method.** The questions were: (1) the aws-samples AgentCore platforms, (2) the aws-samples chatbot and RAG samples,
+(3) frameworks and non-AWS products, (4) the strongest case for AgentCore Gateway and recent AWS launches.
+We re-checked the claims that change a decision (marked **checked** below) in the AWS docs, the AWS
 regional availability API, the Backstage release notes and the dev account. `[VERIFY]` marks a claim no one proved.
 
 ## Owner decisions on 2026-11-25
@@ -157,7 +156,7 @@ OpenSearch Serverless and Aurora (always-on cost).
 | Harness tool and system prompt of 1,000 tokens | **Corrected** | AWS says the recommended built-in tool set adds about 3,000 input tokens per model request (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-tools.html). With 3,000 tokens a Harness costs 1.6 to 3.5 times today (51 to 109 USD a month at 2,750 questions); with 1,000, 1.2 to 2.7 times. Prompt caching would lower both |
 | 5 questions per user a day; 22 working days | Assumption | DEPLOYER.md rule of thumb (owner, grill Q5); a calendar assumption. The cap bounds the worst case at 30 days |
 | Corpus of 0.2 to 1 GB of text | Estimate | From the owner's working corpus assumption (grill Q3); not measured |
-| Effort in days or weeks | Estimate | The chief's estimate; no source |
+| Effort in days or weeks | Estimate | Our estimate; no source |
 | "No AWS page states where the Managed KB's models run" | Reworded | 3 searches found none; the page now says "I found no AWS page that states it" |
 | The Lambda runs about 6 s | Estimate | Code comment in `infra/constructs/query-api-construct.ts` (KB-3), marked `[VERIFY]` there; under 0.0001 USD a question either way |
 
