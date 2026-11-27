@@ -1,12 +1,14 @@
 # Agentic RAG: where it could help this system, and where it does not (2026-11-26)
 
+> **Closed: D-142. No answer path runs an agentic loop.** This page is an archived record.
+
 Owner question (2026-11-26): "There are other uses for agentic RAG in our system. We have not done it, but is
 there any benefit in doing it?" This page is a dated record. It changes no code, configuration, ADR or decision.
 No AWS resource was changed. The only AWS calls were 3 read-only CloudWatch Logs Insights queries on the dev
 audit log group `/rag/audit-retrieval` (last 30 days, read 2026-11-26).
 
 **Follow-up (2026-11-26, later the same day).** B1 and B2 are built: ticket 79 as `eval/draft_golden_set.py`
-([D-172](../decision-log.md#d-172)), ticket 80 as a saved Logs Insights query ([D-171](../decision-log.md#d-171)).
+([D-172](../../decision-log.md#d-172)), ticket 80 as a saved Logs Insights query ([D-171](../../decision-log.md#d-171)).
 The reason `rag-no-references` on this page is the old name of `no-evidence` (D-108); the query filters
 `no-evidence` and `answerability` only. The D-142 notes on query decomposition and on libraries were corrected
 the same day.
@@ -284,7 +286,7 @@ Research:
 
 Repo: AGENTS.md rules 1, 5, 11; D-53, D-120, D-125, D-142, D-147, D-148, D-149, D-154, D-155, D-162, D-163, D-166,
 D-167; tickets 13, 21, 42, 71, 73, 76; `src/compose.ts`; `src/adapters/bedrock/s3-vectors-retrieval.ts`;
-`eval/golden_set.json`; [why-not-native-aws-2026-11-25.md](why-not-native-aws-2026-11-25.md);
+`eval/golden_set.json`; [why-not-native-aws-2026-11-25.md](../../research/why-not-native-aws-2026-11-25.md);
 [agentcore-fit-2026-11-25.md](agentcore-fit-2026-11-25.md);
-[why-not-x-and-aws-samples-2026-11-25.md](why-not-x-and-aws-samples-2026-11-25.md);
+[why-not-x-and-aws-samples-2026-11-25.md](../../research/why-not-x-and-aws-samples-2026-11-25.md);
 [cost-per-request-2026-11-25.md](cost-per-request-2026-11-25.md).

@@ -1,5 +1,7 @@
 # GitLab discovery API and Backstage annotation facts for design 57
 
+> **Closed: no D-id. This page supports design 57, an unbuilt future proposal (ticket 57).** This page is an archived record.
+
 We read these sources on 2026-11-18. They are primary sources only (docs.gitlab.com, backstage.io).
 We read the pages through a fetch tool that summarises each page. So each quote is as the tool returned it.
 Check a quote against the page before you cite it in an ADR (an architecture decision record).

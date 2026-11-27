@@ -5,9 +5,8 @@ The question: how should the Backstage backend plugin prove itself to our query 
 beat the shared secret of mode `secret-header` (ADR-0020)? This page is a dated record. No AWS resource was created or
 changed.
 
-**Method.** 1 research agent (with 2 helpers for the Microsoft and Backstage facts) read the AWS docs, the AWS Price
-List API, Microsoft Learn, backstage.io and the Backstage source. It had the system facts and none of our verdicts. The
-chief of staff re-checked the claims that decide the recommendation (marked **checked**). `[VERIFY]` marks a claim no
+**Method.** Sources: the AWS docs, the AWS Price List API, Microsoft Learn, backstage.io and the Backstage source.
+We re-checked the claims that decide the recommendation (marked **checked**). `[VERIFY]` marks a claim no
 one proved. All sources were read on 2026-11-25.
 
 **Owner details still open** (asked 2026-11-25): the Azure auth module's package name; the Entra app registration
@@ -33,11 +32,11 @@ answer, except the credential type in step 3, which depends on the host.
   (https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow).
 - **Scope.** The client asks for `<application ID URI of our API>/.default` (same page).
 - **A trap.** "App-only tokens can be issued without a `roles` claim"; the fix is to "ensure that assignment
-  requirements are enabled for your app" (research agent, Microsoft Learn; the exact page is `[VERIFY]`). With assignment required,
+  requirements are enabled for your app" (Microsoft Learn; the exact page is `[VERIFY]`). With assignment required,
   Entra issues tokens only to clients that were granted the role.
 - **Token version.** The API's registration sets it (`requestedAccessTokenVersion`); "If the value is null, this
-  defaults to 1" (https://learn.microsoft.com/en-us/entra/identity-platform/reference-microsoft-graph-app-manifest,
-  research agent). We need 2.
+  defaults to 1" (https://learn.microsoft.com/en-us/entra/identity-platform/reference-microsoft-graph-app-manifest).
+  We need 2.
 - **v2 claims (checked).** `iss` is `https://login.microsoftonline.com/<tenant id>/v2.0`. `aud` is "the client ID of
   the web API. It's a GUID" (https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation). `azp` holds
   the client's application id and is "Only present in v2.0 tokens, a replacement for `appid`"
@@ -68,7 +67,7 @@ answer, except the credential type in step 3, which depends on the host.
   API Gateway API key, but it is the same kind of control: 1 static shared value.
 - Today the query Lambda checks the header (`infra/api-protection.ts`), so a rejected request still runs the Lambda and
   uses its reserved concurrency.
-- Rotation needs both sides to accept 2 values for a while (research agent's reading of the Secrets Manager rotation
+- Rotation needs both sides to accept 2 values for a while (our reading of the Secrets Manager rotation
   strategies, https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotation-strategy.html).
 
 ### (b2) The REST API JWT authorizer (checked)
@@ -93,7 +92,7 @@ answer, except the credential type in step 3, which depends on the host.
   on npm, and whether it adds the property is `[VERIFY]`.
 - The AWS blog on this feature names the Entra limit: Entra client-credentials tokens carry permissions in `roles`, "so
   use a dedicated audience per caller or a Lambda authorizer for role checks"
-  (https://aws.amazon.com/blogs/compute/securing-rest-apis-with-jwt-authorizers-in-amazon-api-gateway/, research agent).
+  (https://aws.amazon.com/blogs/compute/securing-rest-apis-with-jwt-authorizers-in-amazon-api-gateway/).
   With assignment required in Entra and an `azp` rule, we do not need `roles`.
 
 ### (c) AgentCore Gateway with an HTTP passthrough target
@@ -102,9 +101,9 @@ answer, except the credential type in step 3, which depends on the host.
   (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-http-passthrough.html).
 - AWS documents Entra ID as an inbound identity provider, with a caveat: "We support Microsoft Entra ID for v1.0 and
   v2.0 Access and ID tokens that do not have any custom claims"
-  (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/identity-idp-microsoft.html, research agent).
+  (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/identity-idp-microsoft.html).
 - `allowedClients` checks the `client_id` claim, which Entra tokens do not carry; `customClaims` can check `azp` and
-  `roles` (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/inbound-jwt-authorizer.html, research agent).
+  `roles` (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/inbound-jwt-authorizer.html).
 - Earlier records: its limits are approximate and fail open, and it adds a hop
   ([D-151](../decision-log.md#d-151)). It fits when 1 Gateway fronts Backstage and our own MCP server (ticket 76).
 
@@ -133,9 +132,9 @@ HTTP APIs gains nothing for authentication.
   `externalAccess` is for "external callers who want to make requests to Backstage backend plugins"
   (https://backstage.io/docs/auth/service-to-service-auth). So our plugin gets its own Entra token.
 - **How.** The client credentials request is 1 HTTP POST to the Entra token endpoint, and a token lasts 60 to 90
-  minutes (research agent, Microsoft Learn). With a client secret, plain `fetch` plus an in-memory cache is enough.
+  minutes (Microsoft Learn). With a client secret, plain `fetch` plus an in-memory cache is enough.
   With a certificate, the request needs a signed client assertion, which `@azure/identity` or `@azure/msal-node`
-  build. Backstage's own packages use `@azure/identity` (research agent, Backstage repo). A new dependency needs the
+  build. Backstage's own packages use `@azure/identity` (Backstage repo). A new dependency needs the
   owner's yes (AGENTS.md rule 11).
 - **The guest provider.** "This provider should only ever be enabled for `development`." The flag
   `dangerouslyAllowOutsideDevelopment` "is used to allow users to sign in with the guest provider outside of their

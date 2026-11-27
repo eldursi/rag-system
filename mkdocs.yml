@@ -51,14 +51,7 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
 
-# Mermaid diagrams are rendered by Material for MkDocs' built-in integration (triggered
-# by the superfences custom fence above). Material's loader is guarded by
-# `typeof mermaid == "undefined"`: by loading our own vendored, pinned copy first we make
-# Material use it instead of fetching mermaid@11 from unpkg at view-time - so the docs
-# render offline / behind a firewall. mermaid-init.js only disables the UMD startOnLoad
-# auto-run so it can't race Material. Keep these two in this order, and keep the version
-# pinned (see docs/javascripts/mermaid.min.js - mermaid 11.16.0). Never add a *second*
-# (e.g. CDN) mermaid copy: two copies race the same blocks and leave them unrendered.
+# Mermaid: load the vendored, pinned copy first, then the init file, in this order. Why: docs/javascripts/mermaid-init.js.
 extra_javascript:
   - javascripts/mermaid.min.js
   - javascripts/mermaid-init.js
@@ -123,7 +116,7 @@ nav:
           - 0020 API protection modes: adr/0020-api-protection-modes-none-and-secret-header.md
           - 0021 Semantic chunking: adr/0021-semantic-chunking-on-both-kb-data-sources.md
   - Plans:
-      - Open suggestions 2026-11-25: research/scalability-review-2026-11-25.md
+      - Open scalability suggestions: research/scalability-review-2026-11-25.md
       - Architecture review 2026-11, open rows: plans/architecture-review-2026-11-plan.md
       - RAG quality roadmap: 14_rag_quality_roadmap.md
       - How to write a feature plan: plans/README.md
@@ -134,52 +127,15 @@ nav:
       - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
       - Codex readability review 2026-11-26: reviews/codex-readability-review-2026-11-26.md
       - AWS diagram files for slides: diagrams/README.md
-      - Research 2026-11-27:
-          - Repo structure: research/repo-structure-2026-11-27.md
-      - Research 2026-11-26:
-          - Agentic RAG uses: research/agentic-rag-uses-2026-11-26.md
-      - Research 2026-11-25:
-          - AWS blogs sweep: research/aws-blogs-sweep-2026-11-25.md
-          - AgentCore fit: research/agentcore-fit-2026-11-25.md
-          - Why not native AWS?: research/why-not-native-aws-2026-11-25.md
+      - Research for open decisions:
           - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
-          - GenAI Lens, co-pilot: research/genai-lens-knowledge-worker-copilot-2026-11-25.md
-          - Sync failure isolation, throttling: research/sync-failure-isolation-and-per-user-throttling-2026-11-25.md
-          - Cost guard concurrency: research/cost-guard-concurrency-and-retries-2026-11-25.md
-          - AgentCore Evaluations input: research/agentcore-evaluations-input-2026-11-25.md
-          - Cost of 1 request: research/cost-per-request-2026-11-25.md
-          - Backstage to API, Entra ID: research/backstage-entra-m2m-auth-2026-11-25.md
-          - Proposal vs Well-Architected: research/well-architected-proposal-2026-11-25.md
-          - Judge trial: research/judge-trial-2026-11-25.md
-          - Scoped Bedrock logging: research/scoped-bedrock-logging-2026-11-25.md
-          - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
-          - Denied topics trial: research/denied-topics-trial-2026-11-25.md
-          - RAG talk visuals: research/rag-talk-visuals-2026-11-25.md
-      - Research 2026-11-19:
-          - Conversation context verdict: research/bedrock-conversation-context-verdict-2026-11-19.md
-          - RAG intro explainers: research/rag-intro-explainers-2026-11-19.md
-          - Internal-docs RAG talks: research/rag-internal-docs-talks-2026-11-19.md
-          - Long exports in serverless: research/long-export-patterns-aws-2026-11-19.md
-          - Confluence HTML or Markdown: research/confluence-rendered-html-vs-markdown-2026-11-19.md
-          - GenAI Lens review: research/genai-lens-review-2026-11-19.md
-          - KB chunking: research/kb-chunking-hierarchical-semantic-2026-11-19.md
-          - Serverless best-practices review: research/serverless-best-practices-review-2026-11-19.md
-      - Research 2026-11-18:
-          - GitLab discovery API: research/gitlab-discovery-api-2026-11-18.md
-          - Guardrail tiers, Rerank, S3 Vectors: research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
-          - Confluence labels and cost tag: research/confluence-labels-and-cost-tag-2026-11-18.md
-          - Managed-services review: research/managed-services-review-2026-11-18.md
-          - How AWS explains RAG: research/rag-talks-and-aws-diagram-style-2026-11-18.md
+          - Why not native AWS?: research/why-not-native-aws-2026-11-25.md
           - KB ingestion orchestration: research/kb-ingestion-orchestration-2026-11-18.md
-          - RAG best practices check: research/rag-best-practices-check-2026-11-18.md
-          - Bedrock sessions: research/bedrock-rag-sessions-2026-11-18.md
+          - Guardrail tiers, Rerank, S3 Vectors: research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
+          - Backstage to API, Entra ID: research/backstage-entra-m2m-auth-2026-11-25.md
+          - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
       - Archive:
           - Deploy 8 verification 2026-11-18: archive/verification-2026-11-18.md
-          - Modern frontend stack: archive/research/frontend-modern-stack-2026-11-25.md
-          - AWS RAG talk structures: archive/research/aws-rag-talk-structures-2026-11-25.md
-          - Presentation practices: archive/research/presentation-practices-2026-11-25.md
-          - Slide phrasing: archive/research/slide-phrasing-2026-11-25.md
-          - Presenting an architecture: archive/research/architecture-presentation-practices-2026-11-18.md
           - Final Improvements: archive/plans/final-improvements-plan.md
           - Metadata cap plan: archive/plans/metadata-cap-plan.md
 
@@ -193,6 +149,8 @@ exclude_docs: |
   * 2.md
   * 3.md
   * [0-9].md
+  # Notes marked CONFIDENTIAL: kept in the repo, not published on the site.
+  research/internal/
 
 validation:
   nav:
@@ -200,3 +158,7 @@ validation:
   links:
     not_found: warn
     anchors: warn
+
+# Closed-decision notes stay built (links to them work) but are not in the nav.
+not_in_nav: |
+  archive/research/*

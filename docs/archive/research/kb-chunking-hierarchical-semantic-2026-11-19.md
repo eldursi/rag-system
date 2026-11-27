@@ -1,5 +1,7 @@
 # Knowledge Base chunking: hierarchical, semantic or both
 
+> **Closed: D-128 and ADR-0021. Chunking is `SEMANTIC`.** This page is an archived record.
+
 We read every source below on 2026-11-19. Repo files: `AGENTS.md` ("One-way doors"),
 `infra/constructs/s3-vectors-kb-construct.ts`, D-22, D-25, D-44 and D-126 in `docs/decision-log.md`,
 and `docs/research/confluence-rendered-html-vs-markdown-2026-11-19.md`. AWS skill: `amazon-bedrock`

@@ -1,7 +1,7 @@
 # Bedrock guardrail tiers, Rerank IAM scope and S3 Vectors index mode
 
 We read all sources below on 2026-11-18. This is read-only research, and no code changed.
-Each URL is an AWS docs page. "Live" means a read-only call on this account (284455008985, eu-west-1).
+Each URL is an AWS docs page. "Live" means a read-only call on this account (the dev account, eu-west-1).
 A guardrail is a Bedrock safety filter on model input and output. A tier is a quality level of a filter. Rerank is a Bedrock call that puts found passages in a better order.
 S3 Vectors is the AWS store for vector search data.
 

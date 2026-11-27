@@ -1,5 +1,7 @@
 # AWS blogs sweep, 2026-11-25
 
+> **Closed: no single decision. This is a dated sweep; its findings fed D-109, D-121, D-133 and D-149.** This page is an archived record.
+
 Research only. No code, no AWS write, no commit. Commit base: HEAD fc1f4bf.
 
 ## Method and limits
@@ -12,7 +14,7 @@ Research only. No code, no AWS write, no commit. Commit base: HEAD fc1f4bf.
 - No post from 2025 or 2026 in the feed has Backstage, Harmonix or "developer portal" in its title or excerpt. This is a title and excerpt search only.
 - Items marked `[VERIFY]` need a check in the AWS documentation before use.
 
-Row IDs come from [scalability-review-2026-11-25.md](scalability-review-2026-11-25.md).
+Row IDs come from [scalability-review-2026-11-25.md](../../research/scalability-review-2026-11-25.md).
 
 ## 1. Knowledge Base, S3 Vectors, data sources
 

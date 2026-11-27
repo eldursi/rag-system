@@ -1,10 +1,12 @@
 # Cost guard: concurrency, the kill-switch read and SDK retries (2026-11-25)
 
+> **Closed: D-138. The cost guard does 1 strong kill-switch read, then 1 conditional counter update.** This page is an archived record.
+
 **Can I do a strong read?** Yes. A strongly consistent `GetItem` on the kill-switch item, then 1 conditional
 `UpdateItem` on the day counter, is safe and follows AWS guidance. It removes every transaction conflict. It costs
 1 extra round trip (single-digit ms inside DynamoDB) and 1 read request unit per question.
 
-Scope: review rows KB-5 and KB-6 in [the scalability review](scalability-review-2026-11-25.md). Code read:
+Scope: review rows KB-5 and KB-6 in [the scalability review](../../research/scalability-review-2026-11-25.md). Code read:
 `src/adapters/dynamo/dynamo-cost-guard.ts`, `src/adapters/aws-client-config.ts`, `src/compose.ts`,
 `src/adapters/{dynamo,bedrock,cloudwatch}/client.ts`, ADR-0007.
 

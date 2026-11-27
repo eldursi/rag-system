@@ -1,5 +1,7 @@
 # Managed services review
 
+> **Closed: D-149, D-109 and D-107. Managed KB is closed; the tagged profile copy is created in CDK.** This page is an archived record.
+
 Read-only review, 2026-11-18. No code changed. No AWS resource changed.
 
 **The owner's question (2026-11-18):** "The most important thing to me is using the vector S3, and as long as that can live in EU West 1, then everything else is fine after that. I do prefer using AWS managed services, so review that."

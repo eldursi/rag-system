@@ -65,7 +65,7 @@ session is bound to that user (D-122).
 ## Guest provider source check (2026-11-25)
 
 Release 1.51.0 ships `@backstage/plugin-auth-backend-module-guest-provider` 0.2.19 (release manifest
-https://versions.backstage.io/v1/releases/1.51.0/manifest.json, read 2026-11-25 by a research subagent). The provider
+https://versions.backstage.io/v1/releases/1.51.0/manifest.json, read 2026-11-25). The provider
 switches itself off unless `NODE_ENV` is `development` or the flag is `true`
 (https://raw.githubusercontent.com/backstage/backstage/v1.51.0/plugins/auth-backend-module-guest-provider/src/authenticator.ts,
 line 28, read and checked 2026-11-25):

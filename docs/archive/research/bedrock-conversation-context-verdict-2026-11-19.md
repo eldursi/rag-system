@@ -1,5 +1,7 @@
 # Conversation context handling: verdict against the AWS guides
 
+> **Superseded: D-180. The default follow-up path keeps the conversation in the `ConversationTable`; the Bedrock session is the rollback path (D-120).** This page is an archived record.
+
 Owner question (2026-11-19): "Is our conversation context handling best practice and per the AWS guides?"
 
 We read every source below on 2026-11-19 with the AWS docs MCP tools. We loaded the `amazon-bedrock`

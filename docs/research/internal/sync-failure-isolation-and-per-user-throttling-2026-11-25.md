@@ -6,8 +6,8 @@
 - **Date:** 2026-11-25. **Commit:** `fc1f4bf` on `feat/scale-and-context`.
 - **Type:** research and recommendation only. This page changes no code.
 - **Rows:** ING-1, ING-2, ING-3, ING-5, ING-7, KB-3 and UI-2 of
-  [the scalability review](scalability-review-2026-11-25.md).
-- **Builds on:** [long export patterns](long-export-patterns-aws-2026-11-19.md) (continue-as-new, Distributed Map
+  [the scalability review](../scalability-review-2026-11-25.md).
+- **Builds on:** [long export patterns](../../archive/research/long-export-patterns-aws-2026-11-19.md) (continue-as-new, Distributed Map
   sizing, redrive, the semaphore lock pattern) and
   [the serverless review](serverless-best-practices-review-2026-11-19.md) (Task timeouts, Lambda service retries).
   This page does not repeat them.
