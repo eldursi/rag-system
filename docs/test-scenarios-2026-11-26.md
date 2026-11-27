@@ -1,10 +1,11 @@
-# Test scenarios for the 2026-11-26 changes
+# Release checks for the 2026-11-26 changes
 
-> **Plan, not a record.** These scenarios have not run yet. Record the results in a new dated proof file (see "Order").
+> **A procedure, not a record.** `DEPLOYER.md` (section 5, check 6) runs the 4 must-pass checks below on a
+> deploy. Which checks already passed in dev is on the [system map](system/system-map.md#where-it-runs).
+> Record the results of a new run in a new dated proof file (see "Order").
 
-7 changes were built and committed on 2026-11-26. They are **not deployed**. The deploying agent runs these
-scenarios. Run them in the dev account first, then in production. Each row says what to run, what you expect
-and what to do if it fails.
+7 changes were built on 2026-11-26. Run these scenarios in the dev account first, then in production. Each
+row says what to run, what you expect and what to do if it fails.
 
 | Change | Ticket | Decision | What it does |
 |---|---|---|---|

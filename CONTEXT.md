@@ -27,19 +27,19 @@ _Avoid_: bucket dump, vector store, sidecar
 ### Retrieval core
 
 **Knowledge Base**:
-The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors the Knowledge Base itself has no hybrid search and no reranker (which re-sorts the results) (ADR-0017, D-52). So the default path queries the vector index directly with Hybrid search ([D-180][d-180]). An option, off by default, re-sorts the results with Bedrock Rerank in eu-central-1 (D-100). We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
+The retrieval core that Bedrock manages. It reads the documents, cuts them into chunks and turns the chunks into embeddings. (An embedding is a list of numbers that stands for the meaning of a text.) On S3 Vectors the Knowledge Base itself has no hybrid search and no reranker (which re-sorts the results) (ADR-0017). So the default path queries the vector index directly with Hybrid search. An option, off by default, re-sorts the results with Bedrock Rerank in eu-central-1, because eu-west-1 has no Rerank. We treat it as one managed unit behind a port. (A port is the interface through which our code calls it.)
 _Avoid_: vector store, index, KB (in prose)
 
 **Answer lane**:
-The one retrieval path that every Query takes. The code names it `answer` (renamed from `agentic`, D-155), because no answer path runs a multi-step loop (D-142). By default the Converse path makes a fixed sequence: 1 retrieval (Hybrid search, or the Knowledge Base `Retrieve` with `retrievalMode=semantic`), an optional Rerank, then `Converse` ([D-180][d-180], D-100). The rollback, `generationPath=retrieve-and-generate`, makes a single `RetrieveAndGenerate` pass instead. Neither repeats.
+The one retrieval path that every Query takes. The code names it `answer`, because no answer path runs a multi-step loop (an owner decision on cost and control, AGENTS.md rule 5). By default the Converse path makes a fixed sequence: 1 retrieval (Hybrid search, or the Knowledge Base `Retrieve` with `retrievalMode=semantic`), an optional Rerank, then `Converse`. The rollback, `generationPath=retrieve-and-generate`, makes a single `RetrieveAndGenerate` pass instead. Neither repeats.
 _Avoid_: agentic retrieval, multi-hop search, agent loop
 
 **Hybrid search**:
-A search that combines a keyword search (BM25) and a meaning search (vectors) in 1 S3 Vectors `QueryVectors` call. S3 Vectors merges the 2 rankings with reciprocal rank fusion (RRF). The keyword part searches the chunk text field `AMAZON_BEDROCK_TEXT`. While that field is still building, the query runs on vectors only and the audit record says `hybridFallback` ([D-180][d-180]).
+A search that combines a keyword search (BM25) and a meaning search (vectors) in 1 S3 Vectors `QueryVectors` call. S3 Vectors merges the 2 rankings with reciprocal rank fusion (RRF). The keyword part searches the chunk text field `AMAZON_BEDROCK_TEXT`. While that field is still building, the query runs on vectors only and the audit record says `hybridFallback`.
 _Avoid_: keyword mode, BM25 mode
 
 **Evidence**:
-The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text (D-68).
+The retrieved passages that support an answer, together with the Citations that point into them. Evidence holds no generated text.
 _Avoid_: context, chunks, results, sources
 
 **Draft**:
@@ -59,11 +59,11 @@ The decision about which Tier a Query takes, plus any Identifiers that the syste
 _Avoid_: routing decision, intent
 
 **Tier**:
-A retrieval path that the system sends a Query to. Every Query takes the one Answer lane, the value `answer` (D-53, D-155). The `Tier` type still names Simple, Exact and Live, but nothing reaches them.
+The retrieval path that a Query takes. The `Tier` type has 1 value, `answer`: every Query takes the one Answer lane.
 _Avoid_: route, mode. Use "lane" only in the term Answer lane.
 
 **Exact Match**:
-A hit that links an Identifier directly to a document, found in the exact index. The same Identifier always gives the same hit. An Exact Match never answers a Query. If the answer does not cite an Exact Match, the system returns it as a `related` link (D-53).
+A hit that links an Identifier directly to a document, found in the exact index. The same Identifier always gives the same hit. An Exact Match never answers a Query. If the answer does not cite an Exact Match, the system returns it as a `related` link.
 _Avoid_: keyword hit, lookup result
 
 **Identifier**:
@@ -90,11 +90,11 @@ An honest reply of the form "I couldn't find a grounded answer in the docs". The
 _Avoid_: fallback, error, no-answer
 
 **Conversation**:
-The questions and answers in one chat thread. On the Converse path (the default) the `ConversationTable` keeps the last 3 turns of a session for 24 hours; a follow-up is rewritten into a standalone question for retrieval ([D-180][d-180]). On the rollback path, Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question ([D-120][d-120]). In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is the raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
+The questions and answers in one chat thread. On the Converse path (the default) the `ConversationTable` keeps the last 3 turns of a session for 24 hours; a follow-up is rewritten into a standalone question for retrieval. On the rollback path, Bedrock keeps the earlier turns in a session. The API returns the session as `sessionId`, and the client sends it back in the header `x-rag-session-id` with the next question. In mode `secret-header` the `sessionId` is a sealed token that only the same signed-in user can use; in mode `none` it is the raw id ([D-122][d-122]). The audit record keeps only a SHA-256 of the id (`sessionHash`). "New conversation" in the chat forgets the session.
 _Avoid_: chat history, memory, thread store
 
 **Surface**:
-A frontend that shows the answer. It builds the screen from the answer view-model (the data shaped for display) in `rag-chat-core` (D-60). The Backstage plugin and the standalone page are Surfaces. A Surface only draws. It decides no wording.
+A frontend that shows the answer. It builds the screen from the answer view-model (the data shaped for display) in `rag-chat-core`. The Backstage plugin and the standalone page are Surfaces. A Surface only draws. It decides no wording.
 _Avoid_: leg
 
 ### Ingestion & freshness
@@ -111,11 +111,11 @@ _Avoid_: soft delete, deletion flag
 A sync that reprocesses only the documents that really changed, are new or were deleted. It never embeds an unchanged document again.
 
 **Sync State**:
-The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then ([D-77][d-77]). The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus. The GitLab file keeps its old name, `manifest.json`.
-_Avoid_: manifest (except as the GitLab file name), index, catalogue, database
+The record that ingestion keeps of what each source looked like at its last sync. For each GitLab project, it holds the default branch and the HEAD SHA (the id of the newest commit). For each Confluence page, it holds the version, space, parent and title. For each document, it holds the change token, the content fingerprints and the indexed identifiers. The next run asks the source only for what changed since then. The fingerprints stop unchanged documents from being rewritten. The system Tombstones stored documents that the source no longer lists. The Sync State is kept apart from the indexed corpus, in 1 file per source: `ingestion-state/<source>/state.json` (`STATE_KEY` in `ingestion/<source>_export/content.py`). Each exporter can read and write only its own file.
+_Avoid_: manifest, index, catalogue, database
 
 **Allowlist**:
-The approved GitLab project paths and Confluence space keys, set in CDK context `gitlabProjects` and `confluenceSpaces`. They ship as the files `allowed-projects.json` and `allowed-spaces.json` inside the exporter's deployment package, not as environment variables ([D-121][d-121]). A change needs a redeploy. A missing, empty or malformed file stops the exporter at start.
+The approved GitLab project paths and Confluence space keys, set in CDK context `gitlabProjects` and `confluenceSpaces`. They ship as the files `allowed-projects.json` and `allowed-spaces.json` inside the exporter's deployment package, not as environment variables. A change needs a redeploy. A missing, empty or malformed file stops the exporter at start.
 _Avoid_: whitelist, scope list
 
 **Source Eligibility**:
@@ -126,11 +126,11 @@ The record that the system captured one source's snapshot and indexed it fully. 
 _Avoid_: last sync time, last run timestamp
 
 **Export Completeness**:
-Whether a run really read every document that the source listing proved to exist. If a file was listed but could not be fetched, the system keeps it and does not Tombstone it. That file makes the run incomplete. An incomplete run may index what it did read. But it must not advance the Source Watermark. If it did, old content that we kept would keep looking freshly verified ([D-27][d-27]).
+Whether a run really read every document that the source listing proved to exist. If a file was listed but could not be fetched, the system keeps it and does not Tombstone it. That file makes the run incomplete. An incomplete run may index what it did read. But it must not advance the Source Watermark. If it did, old content that we kept would keep looking freshly verified.
 _Avoid_: partial sync, successful export
 
 **Source Lock**:
-The 1 item per source (`lock#<source>`) that keeps 2 runs from working on one source at the same time. Each sync machine takes its own Hold on it: ExportAll while it exports the source, IngestAll while the Knowledge Base job reads it (design 69 v5.3, [D-133][d-133]). Expiry of the lock is safe by design. The lock (24 h 30 min) lasts longer than each machine's 24 h timeout plus 1 exporter call. So a lapsed lock means that the holder has stopped, not only slowed down ([D-28][d-28]).
+The 1 item per source (`lock#<source>`) that keeps 2 runs from working on one source at the same time. Each sync machine takes its own Hold on it: ExportAll while it exports the source, IngestAll while the Knowledge Base job reads it ([D-133][d-133]). Expiry of the lock is safe by design. The lock (24 h 30 min) lasts longer than each machine's 24 h timeout plus 1 exporter call. So a lapsed lock means that the holder has stopped, not only slowed down ([D-28][d-28]).
 The code uses the name "lease": `DynamoSourceLease`, `ingestion/common/lease.py`, the `leaseOwner` field and the `LeaseLost` error. Use those names only when you cite the code.
 _Avoid_: lease (except in code names), mutex, single-flight
 
@@ -143,7 +143,7 @@ A run leaves 1 source alone because another run holds its Source Lock (or the Kn
 _Avoid_: conflict, locked failure
 
 **Batch plan**:
-The list of batches that 1 run exports for 1 source, 1 after the other. A batch is a list of scopes (GitLab projects or Confluence spaces) whose estimated calls fit half of 1 exporter call. New scopes come first. The plan has no cap: the first import of a large list ends in 1 run (design 69 v5.3, section 7).
+The list of batches that 1 run exports for 1 source, 1 after the other. A batch is a list of scopes (GitLab projects or Confluence spaces) whose estimated calls fit half of 1 exporter call. New scopes come first. The plan has no cap: the first import of a large list ends in 1 run.
 _Avoid_: page, chunk (a chunk is a piece of a document in the Knowledge Base)
 
 ### Cost & evaluation
@@ -161,7 +161,7 @@ The cheap, manual check of accuracy and cost with real questions. It is useful e
 _Avoid_: eval (bare), sanity check
 
 **Eval Harness**:
-The formal system that measures accuracy. It has 4 parts: a curated golden set (questions with known good answers), scoring by a judge, a minimum score for each category, and a CI regression gate (an automatic check that fails when quality drops). The code exists and calls only `/query` (D-83). The owner golden set and calibrated bars do not exist yet (ticket 13), so the harness gates nothing today.
+The formal system that measures accuracy. It has 4 parts: a curated golden set (questions with known good answers), scoring by a judge, a minimum score for each category, and a CI regression gate (an automatic check that fails when quality drops). The code exists and calls only `/query`. The golden set holds 28 starter cases over the sample corpus (`eval/golden_set.json`). The owner golden set over the real corpus and calibrated bars do not exist yet, so the harness gates nothing today.
 _Avoid_: eval (bare), test suite
 
 **Launch Gate**:
@@ -170,13 +170,8 @@ _Avoid_: go-live check, acceptance
 
 [adr-folder]: docs/adr/
 [decision-log]: docs/decision-log.md
-[d-27]: docs/decision-log.md#d-27
 [d-28]: docs/decision-log.md#d-28
 [d-75]: docs/decision-log.md#d-75
-[d-77]: docs/decision-log.md#d-77
-[d-120]: docs/decision-log.md#d-120
-[d-121]: docs/decision-log.md#d-121
 [d-122]: docs/decision-log.md#d-122
 [d-133]: docs/decision-log.md#d-133
-[d-180]: docs/decision-log.md#d-180
 [domain-model]: docs/04_domain_model.md

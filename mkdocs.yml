@@ -63,15 +63,11 @@ nav:
       - "Journey 1: an employee asks": system/journey-employee.md
       - "Journey 2: a content owner edits": system/journey-content-owner.md
       - "Journey 3: the deployer and the owner": system/journey-deployer-owner.md
-      - The system on AWS, 1 picture: aws-architecture.html
-      - Parts and where their code is: system/system-map.md
+      - System map, what runs now: system/system-map.md
       - Glossary: CONTEXT.md
       - Rules for builders, AGENTS.md: agent-rules.md
-      - Requirements index (old IDs): requirements.md
   - How it works:
-      - Architecture overview, the 4 planes: 01_architecture.md
-      - Diagrams, 6 views from the code: system/diagrams.md
-      - Diagrams of sync, cost and deploy: 02_architecture_diagrams.md
+      - Diagrams, from the code: system/diagrams.md
       - Architecture reference, file by file: system/architecture.md
       - Code tour, 1 question through the code: system/code-tour.md
       - Domain model and invariants: 04_domain_model.md
@@ -80,10 +76,8 @@ nav:
       - Non-functional requirements: system/non-functional-requirements.md
       - AWS services used: system/services.md
       - Packages and why: system/dependencies.md
-      - Languages: system/languages-and-dependencies.md
       - Alternatives and cost: system/alternatives-and-cost.md
       - Personal data and retention: system/data-flow-inventory.md
-      - Documentation map: documentation-map.md
   - Deploy:
       - Deployer guide, company account: deployer-guide.md
       - Dev account from a laptop: deploy-dev-from-a-laptop.md
@@ -117,11 +111,11 @@ nav:
       - Architecture review 2026-11, open rows: plans/architecture-review-2026-11-plan.md
       - RAG quality roadmap: 14_rag_quality_roadmap.md
   - Dated records:
-      - Test scenarios 2026-11-26 (not yet run): test-scenarios-2026-11-26.md
+      - Release checks 2026-11-26: test-scenarios-2026-11-26.md
       - Live seam tests 2026-11-26: archive/live-proof-2026-11-26.md
       - Live proof 2026-11-18: archive/live-proof-2026-11-18.md
       - AWS best practices check 2026-11-18: archive/aws-best-practices-2026-11-18.md
-      - AWS diagram files for slides: diagrams/README.md
+      - Sync diagram files for slides: diagrams/README.md
       - Research for open decisions:
           - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
           - Why not native AWS?: research/why-not-native-aws-2026-11-25.md
