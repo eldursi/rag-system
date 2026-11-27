@@ -29,7 +29,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
 | `contracts/` | The wire contract, the source-record contract and the query Lambda env contract, shared by code and tests |
 | `deployment/` | The reviewed production configuration (`production.json`, no secrets) |
-| `presentation/` | The conference talk (Slidev deck, PDF copies) and the Q&A preparation |
+| `presentation/` | The conference talk (Slidev deck, presented from its HTML) and the Q&A preparation |
 | `sample-corpus/`, `sample-confluence/` | Seed documents for dev deploys and the eval cases |
 | `docs/` | Documentation (start at [`docs/index.md`](docs/index.md)) |
 | `scripts/` | Toolchain check, dev deploy and preflight, production deploy, smoke test, operator pause, dev wizard, generators (`infra/AGENTS.md` lists each) |

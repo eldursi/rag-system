@@ -777,7 +777,7 @@ clicks: 3
 
 <div class="opts tight">
   <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Converse</b><span>After our hybrid search; default since 26 Nov</span><em>Chosen</em></div>
-  <div v-click class="opt risk" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 managed call; no hybrid search on S3 Vectors</span><em>Rollback</em></div>
+  <div v-click class="opt risk" :class="{ decided: $clicks >= 3 }"><b>RetrieveAndGenerate</b><span>1 managed call; no hybrid search on S3 Vectors</span><em>Removed 27 Nov</em></div>
   <div v-click class="opt win" :class="{ decided: $clicks >= 3 }"><b>Claude Haiku 4.5</b><span>Fast, low cost; Sonnet 4.5 was marked Legacy</span><em>Chosen</em></div>
 </div>
 
@@ -787,7 +787,7 @@ Say:
 Click 1: our Lambda runs the hybrid search, then 1 Converse call writes the answer.
 Our own parser checks that each citation names a passage we sent.
 Click 2: RetrieveAndGenerate searches and writes in 1 managed call. It was the default until 26 November.
-Through a Knowledge Base it cannot run hybrid search on S3 Vectors. So it is now the rollback, 1 setting away.
+Through a Knowledge Base it cannot run hybrid search on S3 Vectors. So we deleted it on 27 November.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
 We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
 Sources: `SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts; `assertEuModelArn` in infra/config.ts; infra/model-residency.ts.

@@ -134,7 +134,7 @@ Other estimates:
 - At the expected 2,750 questions a month, ours costs about 31 USD.
 - On the sample corpus, 1 question measured about 0.007 USD ([cost of 1 request](../archive/research/cost-per-request-2026-11-25.md)).
 - The answer path is Converse with hybrid search. It adds 1 embedding and 1 `QueryVectors` per
-  question, and 1 rewrite call per follow-up: about 0 USD a month at the dev cap. The lines above were built for `RetrieveAndGenerate` and are not re-measured for this path `[VERIFY]`.
+  question, and 1 rewrite call per follow-up: about 0 USD a month at the dev cap. The lines above were measured on the removed `RetrieveAndGenerate` path and are not re-measured for this path `[VERIFY]`.
 
 ### Cost by model
 

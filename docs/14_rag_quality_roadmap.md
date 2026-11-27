@@ -70,7 +70,7 @@ generation metrics.
   Optionally test Bedrock *implicit* metadata filtering (adds an inference hop).
 - **R8. Multi-turn query rewriting (S, built):** a follow-up is
   rewritten into a standalone question for retrieval (1 `Converse` call, the last 3 turns from
-  `ConversationTable`). Open: test a follow-up live, and measure follow-up answers on the golden set.
+  `ConversationTable`). Open: re-run a live Converse follow-up at the next dev deploy `[VERIFY]` (no dated record), and measure follow-up answers on the golden set.
 - **R9. Cost/latency:** each added stage multiplies model calls (decomposition + wide-retrieve + judge can
   be 3-5 calls). Use **Haiku** for judge/decomposition hops; cap chunks passed after wide retrieve.
 

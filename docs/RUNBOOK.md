@@ -845,8 +845,9 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   import that hits the 24-hour ExportAll timeout resumes from its last save on the next run, and
   Confluence keeps syncing. Failure mode: `docs/system/failure-modes.md` D3.10.
 - **A follow-up on the Converse path has no live proof in the decision log.** Single-turn Converse answers
-  were tested in dev on 2026-11-26 (D-180); `docs/system/system-map.md` reports a follow-up there too, with no
-  decision-log source `[VERIFY]`. Before production, ask a question, then a follow-up with the first answer's
+  were tested in dev on 2026-11-26 (D-180). `docs/system/system-map.md` notes a live Converse follow-up on
+  2026-11-26 (`ConversationTable` held 2 turns), but no dated record holds the evidence; re-run it at the next
+  dev deploy `[VERIFY]`. Before production, ask a question, then a follow-up with the first answer's
   `sessionId` in the header `x-rag-session-id`. Pass: the second answer is in context and has at least 1
   citation (D-203).
 - **The query role still grants `bedrock:InvokeModelWithResponseStream`.** Nothing streams. Remove the grant
