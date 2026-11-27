@@ -1,6 +1,7 @@
 ---
 title: auth-service Service
 identifiers: service-repo:identity/auth-service, route:/api/auth
+date: 2025-05-03
 ---
 
 # auth-service

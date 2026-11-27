@@ -8,6 +8,10 @@ describe('retrieval A/B scoring', () => {
     expect(rankOf(['https://x/a'], 'b')).toBeUndefined();
   });
 
+  it('matches on a path boundary: xa/b.md is not a/b.md', () => {
+    expect(rankOf(['https://x/xa/b.md', 'https://x/a/b.md'], 'a/b.md')).toBe(2);
+  });
+
   it('counts recall@1, @5 and @12 per category and overall', () => {
     const lines = summarise([
       { category: 'factual', semantic: 1, hybrid: 1 },

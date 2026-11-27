@@ -1,6 +1,7 @@
 ---
 title: ledger-service Service
 identifiers: service-repo:finance/ledger-service, route:/api/ledger, feature-flag:ledger_async_post
+date: 2025-03-31
 ---
 
 # ledger-service

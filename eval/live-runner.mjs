@@ -1,5 +1,5 @@
 // The live evaluation runner (D-83): the ONLY evaluation path. It sends each golden case to the
-// deployed /query API (router + RetrieveAndGenerate + Answer policy - what a user gets), then reads
+// deployed /query API (router + the configured answer path + Answer policy - what a user gets), then reads
 // that request's audit record by traceId from CloudWatch Logs with IAM credentials. The retrieval
 // trace lives only in the audit record (D-76); the public API never returns it.
 //
@@ -9,6 +9,23 @@
 //
 // No file system, no process exit and no AWS SDK here: the CLI (`run_live_eval.mjs`) and the
 // scheduled runner Lambda (`infra/lambdas/eval-runner`) supply those.
+//
+// It also holds the 1 copy of the helpers that `scripts/smoke.mjs` and `scripts/retrieval-ab.ts`
+// import: `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and `citesSource`.
+
+// Validate the RAW value, then parse: `''.replace(/\/?$/, '/')` is '/', which is truthy, so a guard
+// on the normalised value could never fire. Returns `{ baseUrl }` (ends with 1 slash) or `{ error }`.
+export function parseBaseUrl(raw) {
+  const value = (raw ?? '').trim();
+  if (!value) {
+    return { error: 'RAG_BASE_URL is required (the /query REST API base, e.g. https://xxxx.execute-api.eu-west-1.amazonaws.com/prod/)' };
+  }
+  try {
+    return { baseUrl: new URL(value).toString().replace(/\/?$/, '/') };
+  } catch {
+    return { error: `RAG_BASE_URL is not a valid URL: ${value}` };
+  }
+}
 
 // An evaluation run that can hang is not a regression signal. The server's own budget is 25s
 // (Lambda) behind a 29s API Gateway cap, so 35s means "the server has definitively stopped".
@@ -16,38 +33,60 @@ export const REQUEST_TIMEOUT_MS = 35_000;
 
 // A transport/authorisation/budget failure is NOT an answer-quality result. Scoring a 403 or a 429
 // as "expected source not cited" would record an outage as a retrieval regression - a number that
-// then gets believed. These cases are counted separately and make the run inconclusive.
-export function diagnose(status) {
+// then gets believed. `kind` is the error body's `kind`, when the API sent one. Returns '' for a
+// status that needs no explanation (a 2xx, or a 4xx the caller checks itself).
+export function diagnose(status, kind) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
-  // Mode `none` only: in `secret-header` this runner gets 403 (ADR-0020).
-  if (status === 403) return 'the API refused the request (access denied; API mode `secret-header` refuses this runner, ADR-0020)';
-  if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged';
-  if (status === 503) return 'answering is PAUSED: an operator pause is set (503 freshness/paused; a stale index still answers, D-75)';
+  // Mode `none` only: in `secret-header` a client without the header gets 403 (ADR-0020).
+  if (status === 403) return 'the API refused the request (access denied; API mode `secret-header` refuses a client without the header, ADR-0020)';
+  if (status === 429) {
+    if (kind === 'cost/over-cap') return 'the org-wide DAILY CAP is exhausted (cost/over-cap)';
+    if (kind === 'cost/kill-switch') return 'the kill switch is engaged (cost/kill-switch)';
+    // The API Gateway stage throttle answers 429 before the Lambda runs (D-139, D-143).
+    if (kind === 'request/rate-limited') return 'the API stage throttle limited the request (request/rate-limited) - slow down and retry';
+    return 'the org-wide DAILY CAP is exhausted, the kill switch is engaged, or the API stage throttle limited the request';
+  }
+  if (status === 503) return 'answering is PAUSED: an operator pause is set, or its state could not be read (freshness/paused or freshness/backend-unavailable; a stale index still answers, D-75)';
   if (status >= 500) return 'a backend failure - check the query Lambda logs and the traceId';
-  return `unexpected HTTP ${status}`;
+  return '';
 }
 
-// Citation recall: the expected source (a path suffix) appears among the cited URIs.
+// Citation match: the cited URI ends with the expected source (a path suffix) on a path boundary,
+// so `a/b.md` matches `.../a/b.md` but not `.../xa/b.md`. A trailing slash on the URI is ignored.
+// `eval/scoring.py` `citation_hit` follows the same rule.
+export function citesSource(uri, expectSource) {
+  if (!uri || !expectSource) return false;
+  const u = uri.replace(/\/$/, '');
+  return u === expectSource || u.endsWith(`/${expectSource}`);
+}
+
+// Citation recall: the expected source appears among the cited URIs.
 function cites(body, expectSource) {
-  return (body.citations || []).some((x) => (x.sourceUri || '').replace(/\/$/, '').endsWith(expectSource));
+  return (body.citations || []).some((x) => citesSource(x.sourceUri, expectSource));
 }
 
 /**
  * Reads one audit record by traceId through a CloudWatch Logs `FilterLogEvents` call supplied by
- * the caller (`filterLogEvents(params) -> { events }`). Records land a few seconds after the
- * response, so a miss is retried before it is reported as missing.
+ * the caller (`filterLogEvents(params) -> { events, nextToken }`). Records land a few seconds after
+ * the response, so a miss is retried before it is reported as missing. Within 1 attempt it follows
+ * `nextToken`: CloudWatch Logs can return an empty page with a token while a later page holds the event.
  */
 export function cloudWatchAuditReader(filterLogEvents, logGroupName, { startTime, attempts = 4, delayMs = 2_000 } = {}) {
   return async (traceId) => {
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      const out = await filterLogEvents({
-        logGroupName,
-        startTime,
-        filterPattern: `{ $.traceId = "${traceId}" }`,
-        limit: 1,
-      });
-      const message = out?.events?.[0]?.message;
-      if (message) return JSON.parse(message);
+      let nextToken;
+      do {
+        const out = await filterLogEvents({
+          logGroupName,
+          startTime,
+          filterPattern: `{ $.traceId = "${traceId}" }`,
+          limit: 1,
+          ...(nextToken ? { nextToken } : {}),
+        });
+        const message = out?.events?.[0]?.message;
+        if (message) return JSON.parse(message);
+        nextToken = out?.nextToken;
+      } while (nextToken);
       if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
     return null;
@@ -91,7 +130,8 @@ export async function runLiveEval({
       // failing ANSWER - the run reports it separately and refuses to publish a rate.
       inconclusive += 1;
       observations.push({ id: c.id, httpStatus: res.status });
-      log(`SKIP  [${c.category}] ${c.id}: HTTP ${res.status} - ${diagnose(res.status)}`);
+      const { kind } = await res.json().catch(() => ({}));
+      log(`SKIP  [${c.category}] ${c.id}: HTTP ${res.status} - ${diagnose(res.status, kind) || 'unexpected status'}`);
       continue;
     }
     const b = await res.json().catch(() => ({}));

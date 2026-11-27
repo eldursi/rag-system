@@ -20,7 +20,7 @@ import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { cloudWatchAuditReader, runLiveEval } from '../eval/live-runner.mjs';
+import { citesSource, cloudWatchAuditReader, diagnose, parseBaseUrl, runLiveEval } from '../eval/live-runner.mjs';
 
 // Vitest's default `testTimeout` is 5000 ms, and every test in this file spawns a real Node
 // subprocess. The first one also pays interpreter start-up, so it is the one that tips over: its
@@ -136,6 +136,18 @@ describe('live eval: an outage is not an answer-quality result', () => {
         const { out } = await runEval(baseUrl);
         expect(out).toContain('refused the request');
         expect(out).not.toContain('not cited');
+      },
+    );
+  });
+
+  it('names a 429 from the stage throttle by its body kind, not as the daily cap (D-143)', async () => {
+    await withStub(
+      () => ({ status: 429, body: { kind: 'request/rate-limited' } }),
+      async (baseUrl) => {
+        const { code, out } = await runEval(baseUrl);
+        expect(out).toContain('stage throttle');
+        expect(out).not.toContain('DAILY CAP');
+        expect(code).toBe(2);
       },
     );
   });
@@ -265,8 +277,61 @@ describe('live eval: the audit record is read by traceId', () => {
     expect(calls[0]).toMatchObject({ logGroupName: '/rag/audit-retrieval', filterPattern: '{ $.traceId = "trace-9" }' });
   });
 
+  it('follows nextToken within 1 attempt: an empty page with a token is not a miss', async () => {
+    const tokens: (string | undefined)[] = [];
+    const read = cloudWatchAuditReader(
+      async (params) => {
+        tokens.push(params.nextToken);
+        if (params.nextToken === undefined) return { events: [], nextToken: 'page-2' };
+        if (params.nextToken === 'page-2') return { events: [], nextToken: 'page-3' };
+        return { events: [{ message: JSON.stringify({ traceId: 'trace-p' }) }] };
+      },
+      '/g',
+      { attempts: 1, delayMs: 0 },
+    );
+    expect(await read('trace-p')).toEqual({ traceId: 'trace-p' });
+    expect(tokens).toEqual([undefined, 'page-2', 'page-3']);
+  });
+
   it('reports a record that never lands as missing instead of failing the run', async () => {
     const read = cloudWatchAuditReader(async () => ({ events: [] }), '/g', { attempts: 2, delayMs: 0 });
     expect(await read('trace-x')).toBeNull();
+  });
+});
+
+// The 1 copy of the helpers that scripts/smoke.mjs, eval/run_live_eval.mjs and scripts/retrieval-ab.ts
+// import (audit #8).
+describe('shared helpers', () => {
+  it('diagnose names each 429 kind: cost cap, kill switch, stage throttle, or unknown', () => {
+    expect(diagnose(429, 'cost/over-cap')).toContain('DAILY CAP');
+    expect(diagnose(429, 'cost/kill-switch')).toContain('kill switch');
+    expect(diagnose(429, 'request/rate-limited')).toContain('stage throttle');
+    expect(diagnose(429, 'request/rate-limited')).not.toContain('DAILY CAP');
+    const unknown = diagnose(429);
+    for (const cause of ['DAILY CAP', 'kill switch', 'stage throttle']) expect(unknown).toContain(cause);
+  });
+
+  it('diagnose treats every 5xx other than 503 as a backend failure, and says nothing for a 2xx or 400', () => {
+    for (const status of [500, 502, 504]) expect(diagnose(status)).toContain('backend failure');
+    expect(diagnose(503)).toContain('PAUSED');
+    expect(diagnose(200)).toBe('');
+    expect(diagnose(400)).toBe('');
+  });
+
+  it('citesSource matches a path suffix on a path boundary, with or without a trailing slash', () => {
+    expect(citesSource('https://gitlab.example.com/g/r/-/blob/main/a/b.md', 'a/b.md')).toBe(true);
+    expect(citesSource('https://x/spaces/ENG/pages/1/T/', 'spaces/ENG/pages/1/T')).toBe(true);
+    expect(citesSource('a/b.md', 'a/b.md')).toBe(true);
+    expect(citesSource('https://x/xa/b.md', 'a/b.md')).toBe(false);
+    expect(citesSource(undefined, 'a/b.md')).toBe(false);
+    expect(citesSource('https://x/a/b.md', '')).toBe(false);
+  });
+
+  it('parseBaseUrl validates the raw value and ends the URL with 1 slash', () => {
+    expect(parseBaseUrl(undefined)).toEqual({ error: expect.stringContaining('RAG_BASE_URL is required') });
+    expect(parseBaseUrl('  ')).toEqual({ error: expect.stringContaining('RAG_BASE_URL is required') });
+    expect(parseBaseUrl('not-a-url')).toEqual({ error: 'RAG_BASE_URL is not a valid URL: not-a-url' });
+    expect(parseBaseUrl(' https://api.test/prod ')).toEqual({ baseUrl: 'https://api.test/prod/' });
+    expect(parseBaseUrl('https://api.test/prod/')).toEqual({ baseUrl: 'https://api.test/prod/' });
   });
 });

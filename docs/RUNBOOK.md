@@ -790,17 +790,15 @@ KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
 aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $DS
 # poll: aws bedrock-agent get-ingestion-job --knowledge-base-id $KB --data-source-id $DS --ingestion-job-id <id> --query 'ingestionJob.statistics'
 ```
-- The command `node scripts/gen-seed-sidecars.mjs` generates the metadata sidecars of the development
-  seed corpus. Run it before you deploy if you change `sample-corpus/`. In the job statistics,
+- The command `python3 scripts/gen_seed_sidecars.py` generates the metadata sidecars of the development
+  seed corpus. It runs each page of `sample-corpus/` through the real GitLab exporter, so there is no
+  second copy of the sidecar format. Run it before you deploy if you change `sample-corpus/`. Each page
+  must declare a `date:` in front matter, or its sidecar has no `modified_at`. In the job statistics,
   `numberOfMetadataDocumentsScanned` should equal the number of documents. A value of `0` means that
   the sidecars are missing, and then freshness and citations get worse.
-  **After you regenerate sidecars, run the ingestion tests. `pnpm run check` does not catch a
-  drifted sidecar.** That generator is a *second* copy of a format that
-  `ingestion/gitlab_export/content.py::build_sidecar` also defines. The 2 copies have drifted apart
-  before. When [D-44](decision-log.md#d-44) dropped `repo` and `path` from the Python builder,
-  regenerating here silently produced the **old** format. `ingestion/tests/test_sidecar_size_budget.py`
-  now compares them. But it is a Python test, and `pnpm run check` runs no Python. Only
-  `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`) will tell you.
+  `python3 scripts/gen_seed_sidecars.py --check` exits 1 when a committed sidecar is stale. The
+  ingestion tests (`ingestion/tests/test_seed_sidecars.py`) make the same check. `pnpm run check`
+  runs no Python, so run `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`).
 
 ## Rollback
 

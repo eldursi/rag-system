@@ -1,6 +1,7 @@
 ---
 title: checkout-api Service
 identifiers: service-repo:payments/checkout-api, route:/api/payments, feature-flag:new_checkout_v2
+date: 2024-01-06
 ---
 
 # checkout-api

@@ -5,32 +5,19 @@
 // This script works against API mode `none` only (ADR-0019); in `secret-header` mode it gets 403 (ADR-0020).
 // The API is public in that mode. Exits non-zero when ANY check fails, and runs every check before it
 // exits: the faults after a deploy arrive together, so the summary counts all of them.
+// The base-URL check, the request timeout and the status diagnosis are shared with the live eval
+// runner: 1 copy, in eval/live-runner.mjs.
+import { diagnose as diagnoseStatus, parseBaseUrl, REQUEST_TIMEOUT_MS } from '../eval/live-runner.mjs';
 
-// Validate the RAW value, not the normalised one. This guard used to test `base` after
-// `.replace(/\/?$/, '/')` - and that expression turns '' into '/', which is TRUTHY, so the guard
-// could never fire. Running the script with no environment variable printed no usage at all: it
-// reached `fetch('/query')` and died with "TypeError: Failed to parse URL from /" and a stack
-// trace. On the first thing anyone runs against a new deployment.
-const rawBase = (process.env.RAG_BASE_URL ?? '').trim();
-if (!rawBase) {
-  console.error('RAG_BASE_URL is required (the /query REST API base, e.g. https://xxxx.execute-api.eu-west-1.amazonaws.com/prod/)');
-  process.exit(2);
-}
-let base;
-try {
-  base = new URL(rawBase).toString().replace(/\/?$/, '/');
-} catch {
-  console.error(`RAG_BASE_URL is not a valid URL: ${rawBase}`);
+const { baseUrl: base, error } = parseBaseUrl(process.env.RAG_BASE_URL);
+if (error) {
+  console.error(error);
   process.exit(2);
 }
 const queryUrl = base + 'query';
 
-// A deploy gate that can hang is not a gate. Every request is bounded; the server's own budget is
-// 25s (Lambda) behind a 29s API Gateway cap, so 35s is "the server has definitively stopped".
-const REQUEST_TIMEOUT_MS = 35_000;
-
 // GUARDED ATTEMPTS THIS RUN. Each one consumes a unit of the org-wide daily cap, which defaults to
-// TEN - so a single smoke run costs ~20% of the day's allowance, and a few debug runs exhaust it.
+// 40 (D-177) - so a single smoke run costs 5% of the day's allowance, and debug runs add up.
 // When that happens /query starts returning 429 and the smoke test fails in a way that looks like
 // a broken deployment. Counting and printing it is the difference between "the deploy is fine,
 // you spent the budget" and an hour of misdirected debugging.
@@ -57,8 +44,8 @@ function check(name, ok, detail = '') {
 }
 
 async function post(text, idempotencyKey) {
-  // A request WITH a key reaches the router and is charged; one without is rejected at the edge
-  // before the cost guard, so it costs nothing.
+  // A request WITH a key reaches the router and is charged; the query Lambda rejects one without
+  // a key before the cost guard, so it costs nothing.
   if (idempotencyKey !== undefined) guardedAttempts += 1;
   let res;
   try {
@@ -82,13 +69,9 @@ async function post(text, idempotencyKey) {
 
 // Some non-200s mean "the system is working and telling you something", not "the deploy is
 // broken". Saying which is the whole value of a smoke test you run while tired.
-function diagnose(status) {
-  if (status === 0) return 'no response - network, DNS, or the request timed out';
-  if (status === 403) return 'the API refused the request (access denied) - check what sits in front of it (API mode `secret-header` refuses this script, ADR-0020) - not a deploy failure';
-  if (status === 429) return 'the org-wide DAILY CAP is exhausted, or the kill switch is engaged - not a deploy failure';
-  if (status === 503) return 'answering is paused by the operator (D-75), or the pause state could not be read (freshness/backend-unavailable) - not a deploy failure';
-  if (status === 502) return 'a backend failure - check the query Lambda logs and the traceId';
-  return '';
+function diagnose({ status, body }) {
+  const text = diagnoseStatus(status, body?.kind);
+  return [403, 429, 503].includes(status) ? `${text} - not a deploy failure` : text;
 }
 
 const runId = `smoke-${Date.now()}`;
@@ -101,7 +84,7 @@ console.log(`Out-of-corpus question: ${OUT_OF_CORPUS_Q}\n`);
 // 1. Grounded question -> cited answer, not refused, with the response v2 envelope.
 const grounded = await post(GROUNDED_Q, `${runId}-grounded`);
 check('grounded /query returns 200', grounded.status === 200,
-  `status=${grounded.status}${grounded.transportError ? ` - ${grounded.transportError}` : ''}${diagnose(grounded.status) ? ` - ${diagnose(grounded.status)}` : ''}`);
+  `status=${grounded.status}${grounded.transportError ? ` - ${grounded.transportError}` : ''}${diagnose(grounded) ? ` - ${diagnose(grounded)}` : ''}`);
 // A refusal here is the system WORKING: it reached the model, applied the grounding gate and
 // declined. That is a corpus mismatch, not a broken deployment, and saying so is the difference
 // between changing one environment variable and redeploying in search of a fault that isn't there.
@@ -120,11 +103,12 @@ check('response v2 envelope present (lane/latencyMs/traceId)',
 // 2. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
 const refused = await post(OUT_OF_CORPUS_Q, `${runId}-refusal`);
 check('out-of-corpus /query is honestly refused', refused.body.refused === true,
-  `refused=${refused.body.refused} status=${refused.status}${diagnose(refused.status) ? ` - ${diagnose(refused.status)}` : ''}`);
+  `refused=${refused.body.refused} status=${refused.status}${diagnose(refused) ? ` - ${diagnose(refused)}` : ''}`);
 
-// 3. Missing idempotency key -> 400 (the cost-cap guard requires it; invariant B1/ADR-0007).
+// 3. Missing idempotency key -> 400. The query Lambda requires the key as caller correlation for the
+//    audit record, and rejects a request without it before the cost guard (ADR-0007).
 const noKey = await post(GROUNDED_Q, undefined);
-check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey.status) ? ` - ${diagnose(noKey.status)}` : ''}`);
+check('missing idempotency key -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey) ? ` - ${diagnose(noKey)}` : ''}`);
 
 // 4. Feedback capture: a verdict on the grounded answer's traceId is accepted (eval harvesting).
 if (typeof grounded.body.traceId === 'string') {
@@ -140,7 +124,7 @@ if (typeof grounded.body.traceId === 'string') {
     fb = { status: 0, err: error instanceof Error ? error.message : String(error) };
   }
   check('POST /feedback accepts a verdict (200)', fb.status === 200,
-    `status=${fb.status}${fb.err ? ` - ${fb.err}` : ''}${diagnose(fb.status) ? ` - ${diagnose(fb.status)}` : ''}`);
+    `status=${fb.status}${fb.err ? ` - ${fb.err}` : ''}${diagnose(fb) ? ` - ${diagnose(fb)}` : ''}`);
 } else {
   // Announced rather than silently omitted: a run that quietly prints one fewer line reads as a
   // pass with less detail, when it is actually an untested contract.
@@ -148,9 +132,9 @@ if (typeof grounded.body.traceId === 'string') {
   skipped += 1;
 }
 
-// Always print what this run COST, pass or fail. The daily cap defaults to ten, so a couple of
-// debug runs can exhaust it - and the next failure then looks like a broken deployment rather
-// than a spent budget.
+// Always print what this run COST, pass or fail. The daily cap defaults to 40 (D-177), so debug
+// runs can exhaust it - and the next failure then looks like a broken deployment rather than a
+// spent budget.
 console.log(`\nGuarded attempts consumed by this run: ${guardedAttempts} (org-wide daily cap defaults to 40)`);
 if (skipped > 0) console.log(`Checks skipped: ${skipped}`);
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures} check(s))`);
