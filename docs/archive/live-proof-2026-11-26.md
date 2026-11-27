@@ -1,11 +1,10 @@
 # Live seam tests, dev account, 2026-11-26
 
-> **Dated record.** What the live checks of 2026-11-26 showed in the dev account. After these tests, defect D2 (citations without a link) was fixed and deployed to dev at 00:38 UTC ([D-163](decision-log.md#d-163)): citations now carry the page URL, and the UI shows them as links. The cap counter, alarms and screenshots below are as of the test run.
+> **Dated record.** What the live checks of 2026-11-26 showed in the dev account. After these tests, defect D2 (citations without a link) was fixed and deployed to dev at 00:38 UTC ([D-163](../decision-log.md#d-163)): citations now carry the page URL, and the UI shows them as links. The cap counter, alarms and screenshots below are as of the test run.
 
-Account 284455008985, eu-west-1, API mode `none`. API `https://0qzntenr1c.execute-api.eu-west-1.amazonaws.com/prod/`.
+The shared dev account, eu-west-1, API mode `none`.
 Run window: 2026-11-26 00:18 to 00:31 UTC. No deploys, no stack changes, no secret reads.
-Raw evidence (response bodies, histories, alarm snapshots): the session scratchpad `ev/` folder
-(`/private/tmp/claude-501/-Users-hibaeldursi-Library-Mobile-Documents-com-apple-CloudDocs-Desktop-Work-AI-Projects-rag-system/dc14923c-9bff-468c-9c3d-0bdf66c985a7/scratchpad/ev/`). It is temporary.
+Raw evidence (response bodies, histories, alarm snapshots) was kept in a temporary folder and is not in the repository.
 
 ## Summary
 
@@ -129,10 +128,10 @@ Row written in the exporter shape (`ingestion/gitlab_export/aws_adapters.py:29-4
 
 ## 9. UI screenshots (standalone harness, 1280x800, headless Chromium)
 
-- `/private/tmp/claude-501/ui-shots/a-grounded-answer.png`: "How do I roll back a bad deployment?", 1 citation.
-- `/private/tmp/claude-501/ui-shots/b-related-pages.png`: PAY-5009 answer, 2 citations, "Related pages: Feature Flag Register".
-- `/private/tmp/claude-501/ui-shots/c-refusal.png`: "Couldn't find a grounded answer".
-- `/private/tmp/claude-501/ui-shots/d-service-paused.png`: "Service paused" while the kill switch was on.
+- `a-grounded-answer.png` (temporary, not kept): "How do I roll back a bad deployment?", 1 citation.
+- `b-related-pages.png` (temporary, not kept): PAY-5009 answer, 2 citations, "Related pages: Feature Flag Register".
+- `c-refusal.png` (temporary, not kept): "Couldn't find a grounded answer".
+- `d-service-paused.png` (temporary, not kept): "Service paused" while the kill switch was on.
 
 How: the API rejects the harness Origin (D6), so a scratchpad proxy on `localhost:8787` forwarded requests without
 `Origin`. `.env.local` pointed `VITE_RAG_API_BASE_URL` at it. Both are removed. The citation cards show the

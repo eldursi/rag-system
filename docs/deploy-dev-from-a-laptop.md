@@ -11,11 +11,8 @@ command can check. If a check fails, stop at that step. Do not go on.
 The page has 2 parts:
 
 1. **The procedure** (Steps 1 to 15). Follow it in order.
-2. **Reference** (after Step 15): the stacks, the account steps that CDK cannot do and why, the
-   deploy lessons, every context flag, deploys with real sources, the docs site, and the smoke test
+2. **Reference** (after Step 15): deploys with real sources, the docs site, and the smoke test
    against a real corpus.
-
-`DEPLOYER.md` covers production.
 
 ---
 
@@ -42,8 +39,8 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | `expectedAccountId` | `EXPECTED_ACCOUNT_ID`, or `--context expectedAccountId=...` | The 12-digit id of the new account. | The human. |
 | `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The human. |
 | Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Haiku 4.5. | Do not change it unless the builder says so. |
-| Model ARN | `MODEL_ARN` | Leave unset. The script reads the `eu.` profile ARN from Bedrock; CDK makes the tagged copy ([D-107](decision-log.md#d-107)). | Nothing to do (Step 7). |
-| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts (D-53). Default 40 (D-177). | Leave unset unless the human gives a number. |
+| Model ARN | `MODEL_ARN` | Leave unset. The script reads the `eu.` profile ARN from Bedrock; CDK makes the tagged copy. | Nothing to do (Step 7). |
+| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts. Default 40. | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
 | `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 preflight FAILs on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
@@ -52,21 +49,21 @@ Optional settings for after this guide, each set only when the human asks:
 - `apiProtection=secret-header`: the API refuses requests without the shared secret header.
   Steps under "After this guide".
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
-  evaluation run through `/query` (D-83). Each run asks every golden case, so it can spend the
+  evaluation run through `/query`. Each run asks every golden case, so it can spend the
   whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
-- `generationPath=retrieve-and-generate`: the rollback (D-100, D-180). The answer then comes from 1
+- `generationPath=retrieve-and-generate`: the rollback. The answer then comes from 1
   `RetrieveAndGenerate` call with a Bedrock session. Unset means `converse`, the default: retrieval,
   then `Converse` with the input-output guardrail and the `ConversationTable` for follow-ups.
 - `retrievalMode=semantic`: the Converse path uses the Knowledge Base `Retrieve` instead of hybrid
-  search (D-180). Unset means `hybrid`. `hybrid` with `generationPath=retrieve-and-generate` fails synth.
+  search. Unset means `hybrid`. `hybrid` with `generationPath=retrieve-and-generate` fails synth.
 - `rerankerModelArn=<foundation-model ARN in eu-central-1>`: used only on the Converse path. It adds
   a Rerank step, which sends the question and the retrieved passages to eu-central-1, the only EU
-  Region with Rerank (D-100). The deploy residency check does not resolve this ARN yet (D-104). A production config refuses any other Region (D-111).
+  Region with Rerank. The deploy residency check does not resolve this ARN yet. A production config refuses any other Region.
 - `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so
-  a guardrail check can run in another EU Region (D-99). The grounding filter stays Classic,
+  a guardrail check can run in another EU Region. The grounding filter stays Classic,
   because CloudFormation has no tier setting for it. Unset means `classic`.
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
-  (D-104). Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
+  Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
   Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
@@ -88,7 +85,7 @@ company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 
 ## Rules that protect the account
 
-- The dev deploy script is the only deploy path. Do not run `cdk deploy`, `pnpm run deploy` or
+- The dev deploy script is the only deploy path. Do not run `cdk deploy` or
   `pnpm run deploy:production` yourself.
 - Production deploys run only in GitLab CI. Do not set `GITLAB_CI`.
 - Deploy only `RagIngestionStack` and `RagRetrievalStack`. The script names them. Never use `--all`.
@@ -100,7 +97,7 @@ company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 ## What a no-source deploy gives you
 
 This guide deploys with no document source. The deploy works. `/query` does **not** answer questions.
-The query Lambda needs at least one source for its freshness check (`compose.ts`, D-35), so with none
+The query Lambda needs at least one source for its freshness check (`compose.ts`), so with none
 it fails at cold start and API Gateway returns **502** on every `POST`.
 
 So the correct end of this guide is the exact smoke result in Step 13, which reports 6 failed checks.
@@ -213,8 +210,7 @@ The preflight in Step 9 checks the use case too.
 Model calls through the plain `eu.` profile carry no `project` tag, so the budget cannot see their
 spend. `RagRetrievalStack` fixes this itself: it copies the `eu.` profile into an application
 inference profile (a copy of a model profile that carries your own tags) with the tag
-`project=rag-system` ([D-107](decision-log.md#d-107), details in
-[17_secrets_and_tokens.md](17_secrets_and_tokens.md)). Nothing to do here. Do not create a profile by hand.
+`project=rag-system`. Nothing to do here. Do not create a profile by hand.
 
 After the first deploy (Step 10), check the copy. Its name is `RagRetrievalStack-generation-<hash>`:
 
@@ -265,7 +261,7 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
   Explorer, the line is a `WARN`.
 - The alert check finds the `OpsAlerts` topic. Before the first deploy it is a `PASS` ("first
   deploy"). After it, the line is a `WARN` until the human confirms the email (Step 12).
-- The query API check (check 4d, D-169) reads the live API with `aws apigateway get-rest-api`. Before the
+- The query API check (check 4d) reads the live API with `aws apigateway get-rest-api`. Before the
   first deploy it is a `PASS` ("no query API yet"). It is a `FAIL` on an `EDGE` API without
   `--context queryApiMigration=regional-first`, and on that flag when the API already has the new TLS policy.
   See "Redeploy of an existing dev API" below.
@@ -273,7 +269,7 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
 **Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
 tag is expected before the first deploy. After the first deploy the same line is a `FAIL` until
-Step 14 is done (D-145). The anomaly line is a `PASS` (or a `WARN` when Cost Explorer is denied),
+Step 14 is done. The anomaly line is a `PASS` (or a `WARN` when Cost Explorer is denied),
 and a `FAIL` only when the account already holds a monitor and none is configured.
 
 ### Step 10: Preview
@@ -357,9 +353,8 @@ SMOKE FAILED (6 check(s))
 ```
 
 With one source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
-approval), the dev account's run on 2026-11-18 ended with 7 `PASS` lines and `SMOKE OK`: see
-[live-proof-2026-11-18.md](live-proof-2026-11-18.md). That account had already indexed the seed
-corpus. In a new account a configured source switches the seed corpus off, so the grounded checks
+approval), an account that already holds the indexed seed corpus ends with 7 `PASS` lines and
+`SMOKE OK`. In a new account a configured source switches the seed corpus off, so the grounded checks
 pass only after the first completed sync of that source `[VERIFY]`. The 6-failure result above is
 for no source only.
 
@@ -368,7 +363,7 @@ Any other result means a real fault. Common ones:
 - A transport error or a `status=404`: the URL is wrong or the stack is not ready.
 - A `status=429`: the daily cap is spent. Wait for the next UTC day.
 - A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
-  has no IP allowlist (ADR-0019, D-48), so a 403 with no body comes from a proxy in front of it.
+  has no IP allowlist (ADR-0019), so a 403 with no body comes from a proxy in front of it.
 - Different `FAIL` lines: report the full output.
 
 Confirm the cause of the 502 once, from the logs:
@@ -386,7 +381,7 @@ aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep FRESHNESS_REQUI
 ### Step 14: HUMAN ONLY: activate the cost-allocation tag
 
 The budget filters on the `project` tag. Until the tag is active, the budget matches no spend and
-protects nothing (D-84). Only the AWS Organizations management account, or a standalone account,
+protects nothing. Only the AWS Organizations management account, or a standalone account,
 can activate it. "Why this matters" in the Reference part explains the risk.
 
 1. Open **Billing and Cost Management**, then **Cost allocation tags**, then **User-defined**.
@@ -449,8 +444,8 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   `QueryApiEndpoint` output. To check the plugins first, run `pnpm run backstage:install` once in
   `frontend/`, then `pnpm run backstage:check`. The 2 plugins have their own lock files, so the
   check fails with "Cannot find module '@backstage/backend-plugin-api'" until the install has run.
-- **Redeploy of an existing dev API: the endpoint change (ticket 64, D-169).** This applies only to a dev
-  API that a deploy from before D-169 created. A first deploy has no `EDGE` API, so the company account
+- **Redeploy of an existing dev API that is still `EDGE`.** This applies only to a dev
+  API created before the API became `REGIONAL`. A first deploy has no `EDGE` API, so the company account
   (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
   1 update, so the change takes 2 deploys. The preflight reads the live API and fails on an `EDGE` API
   with this fix:
@@ -458,22 +453,20 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
      `REGIONAL` and keeps the old policy `TLS_1_0`.
   2. Deploy again without that context. This sets TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`,
      access mode `BASIC`).
-  The dev account did these 2 deploys on 2026-11-26. After deploy 2 the API was `REGIONAL` with that
-  policy and `BASIC`; TLS 1.2 connected and TLS 1.1 was refused (D-180).
   The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
   stays, so the URL is expected to stay the same `[VERIFY]`. After that deploy, read the API URL again from the
   stack output `QueryApiEndpoint...` (the command in Step 13). If it differs from the URL that Backstage
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
-- **Optional: the secret header (ADR-0020, D-95).** Do this only when the human asks for it. The
+- **Optional: the secret header (ADR-0020).** Do this only when the human asks for it. The
   steps, the 403 effect on the smoke test and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
-  see [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4. "Deploy with real sources"
-  below has the deploy command.
+  see [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
+  "Deploy with real sources" below has the deploy command.
 - **Production.** Follow `DEPLOYER.md`.
 - **Launch.** A green deploy is not a launch decision. The launch checks are in
-  [manual-cdk-deployment.md](manual-cdk-deployment.md) under "Required post-deployment proof".
+  [manual-cdk-deployment.md](manual-cdk-deployment.md), "Launch gate".
 
 ---
 
@@ -482,37 +475,16 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 The sections below are for the builder and for a reader who wants the reasons. The deployer needs
 none of them to finish Steps 1 to 15.
 
-## The stacks
+## Why `deploy-dev.sh` is the only laptop path
 
-The stacks and what each holds are in [services.md](system/services.md). Two rules are unique to dev:
 `RagRetrievalStack` needs `modelArn` on every deploy, or the query Lambda fails at cold start
-(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it, so it is the only
-deploy path in this guide.
+(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it. It passes extra
+`--context key=value` arguments on to CDK. Every query Lambda setting, with the context key that sets
+it, is in `contracts/query-lambda-env.contract.json`. The stacks and what each holds are in
+[services.md](system/services.md).
 
-## Account steps that CDK cannot do, and why
-
-| Step | Why it matters |
-|---|---|
-| Credentials for eu-west-1 (Step 4) | Every stack lands in eu-west-1 (AGENTS.md rule 1). |
-| Bootstrap (Step 8) | CDK needs its own bucket and roles in each account and Region. |
-| Model access (Step 6) | An account switch: no API and no CDK resource can set it. |
-| Cost tag (Step 14) | See "Why this matters" below. |
-| Source tokens | Put into the secrets CDK creates, after the deploy. A dev deploy works without them, but it answers questions only after 1 configured source has a real token and 1 completed sync (D-72). |
-
-**Why this matters (the cost tag).** See [ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md). Until the tag is active, the budget filter
-matches no spend and the circuit breaker never runs.
-
-## Deploy lessons from 2026-11-18
-
-The first dev deploy needed 6 attempts. The 4 lessons and the full record are in
-[live-proof-2026-11-18.md](live-proof-2026-11-18.md), "Deploy lessons".
-
-## Context flags
-
-Each flag is a `--context key=value` argument. `./scripts/deploy-dev.sh` passes extra arguments on to CDK.
-The key list is in [services.md](system/services.md), "Secrets & configuration". Every query Lambda
-setting, with the context key that sets it, is in `contracts/query-lambda-env.contract.json`
-(column `contextKey`, D-104).
+The cost tag (Step 14) matters because until it is active the budget filter matches no spend and the
+circuit breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
 
 ## Deploy with real sources (builder, after owner approval)
 
@@ -526,7 +498,7 @@ setting, with the context key that sets it, is in `contracts/query-lambda-env.co
    ```
 
 2. Put each token into its secret through a file, never as a command argument. The safe commands are
-   in [17_secrets_and_tokens.md](17_secrets_and_tokens.md) section 4.
+   in [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
 3. Start 1 sync and check it, as [13_connecting_data_sources.md](13_connecting_data_sources.md) describes.
 
 The manual equivalent of the script, for the builder only, is a diff and a deploy with the same
@@ -539,7 +511,7 @@ pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-
 
 ## Publish the docs site (S3 and CloudFront)
 
-The optional stack `RagDocsStack` is added only by an explicit flag (`docsStack=true`, D-51), never
+The optional stack `RagDocsStack` is added only by an explicit flag (`docsStack=true`), never
 because a build folder exists, so a plain `cdk synth` is unaffected. Build the site first:
 
 ```bash

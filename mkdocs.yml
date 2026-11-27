@@ -87,9 +87,8 @@ nav:
   - Deploy:
       - Deployer guide, company account: deployer-guide.md
       - Dev account from a laptop: deploy-dev-from-a-laptop.md
-      - Secrets and tokens: 17_secrets_and_tokens.md
-      - Connect GitLab and Confluence: 13_connecting_data_sources.md
-      - Production path and launch gate: manual-cdk-deployment.md
+      - Sources and tokens: 13_connecting_data_sources.md
+      - Launch gate and rollback: manual-cdk-deployment.md
       - GitLab CI pipeline: ci-pipeline.md
   - Operate:
       - Runbook, each alarm and first action: RUNBOOK.md
@@ -122,9 +121,9 @@ nav:
       - How to write a feature plan: plans/README.md
   - Dated records:
       - Test scenarios 2026-11-26 (not yet run): test-scenarios-2026-11-26.md
-      - Live seam tests 2026-11-26: live-proof-2026-11-26.md
-      - Live proof 2026-11-18: live-proof-2026-11-18.md
-      - AWS best practices check 2026-11-18: aws-best-practices-2026-11-18.md
+      - Live seam tests 2026-11-26: archive/live-proof-2026-11-26.md
+      - Live proof 2026-11-18: archive/live-proof-2026-11-18.md
+      - AWS best practices check 2026-11-18: archive/aws-best-practices-2026-11-18.md
       - Codex readability review 2026-11-26: reviews/codex-readability-review-2026-11-26.md
       - AWS diagram files for slides: diagrams/README.md
       - Research for open decisions:

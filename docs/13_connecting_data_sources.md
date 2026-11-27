@@ -1,18 +1,18 @@
-# Connecting data sources
+# Sources and tokens
 
-> **Start page for the company account: [`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md) (repo root, not on this site).** This page gives the detail for each source (GitLab and Confluence). It is not a deploy procedure.
+> **Company account deploy: `DEPLOYER.md` (repo root).** This page is the reference for each source
+> (GitLab and Confluence), its token and its settings. It is not a deploy procedure.
 
-How to point the RAG system at real content:
+- **Sources:** GitLab repositories (Markdown files) and Confluence spaces (pages). There is no Jira source.
+- **Settings:** CDK context values (non-secret) plus 1 Secrets Manager secret per source (the token).
+- **To add or remove a source scope:** change the setting and redeploy. No code changes.
 
-- **Sources:** **GitLab** repos and **Confluence** spaces (pages). There is no Jira source (D-47).
-- **Config:** CDK **context** flags plus **Secrets Manager** values.
-- **To add a source:** change the config and redeploy. You do not change code.
+> **Index only employee-readable, owner-approved content (ADR-0010).** Every source is closed by
+> default: an unset list means that source does not run. Get the source owner's OK before you add a
+> project or space.
 
-> **ADR-0010 gate (all sources):** index only **employee-readable, source-owner-approved** content.
-> Every source is closed by default. An unset allowlist means that source does not run. Get the
-> owner's OK before you add a repo or space to the allowlist.
+## Production needs at least 1 source
 
-**A PRODUCTION deploy needs at least 1 text source: GitLab, Confluence or both (D-158).**
 `assertDeployableProductionConfig` (`infra/deployment-config.ts`) checks each source:
 
 | Source state | List | Base URL | Review result |
@@ -23,16 +23,17 @@ How to point the RAG system at real content:
 | Half-configured | Empty | A real URL | Refused |
 | No source at all | Both empty | Both placeholders | Refused |
 
-Check with `pnpm run deploy:review --config deployment/production.json`. It lists every unconfigured field
-at once. `deploy:validate` exits 0 here and does not tell you.
+Check with `pnpm run deploy:review --config deployment/production.json`. It lists every unconfigured
+field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 
-## How ingestion flows (so the config makes sense)
+## How ingestion flows
 
-- Each source has an **exporter Lambda**. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
-- The content is GitLab Markdown or Confluence rendered HTML (D-126). Each file has a typed `.metadata.json` metadata file.
-- 2 **Standard Step Functions machines** drive the exporters (design 69, D-133).
-- Writes are **SHA-gated**: the system never re-embeds unchanged docs. Removals are **tombstoned**.
-- Each run is **change-only**: GitLab compares HEAD SHAs, Confluence page versions (D-77).
+- Each source has an exporter Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
+- The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
+- 2 Standard Step Functions machines drive the exporters: ExportAll, then IngestAll.
+- Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents are tombstoned
+  (marked as removed, so they are never cited again).
+- Each run reads changes only: GitLab compares commit SHAs, Confluence compares page versions.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
@@ -55,9 +56,11 @@ flowchart TD
 ```
 
 Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
-`infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts` (`IngestionDone?-<source>`, `ExportWasComplete?-<source>`). Both machines alert `OpsAlerts` on failure. An incomplete export sends no email: `IngestAllSourceFreshnessAlarm<source>` fires after about 22 h without a new watermark (`FRESHNESS_ALARM_WINDOW_HOURS`, D-137).
+`infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts`. An incomplete export sends
+no email: `IngestAllSourceFreshnessAlarm<source>` fires after about 22 h without a new watermark
+(`FRESHNESS_ALARM_WINDOW_HOURS`).
 
-### Sizing: what 1 run covers (design 69 v5.3, section 7)
+### Sizing: what 1 run covers
 
 - ExportAll splits each source's list into batches. A batch holds the scopes (projects or spaces)
   whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the pacer rate.
@@ -74,11 +77,10 @@ Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval
 - Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
 - The 24-hour ExportAll timeout bounds the list: about 1,820 GitLab projects
   (`exportBoundSeconds`, `tests/sync-timing.test.ts`).
-- To resume sooner than the next scheduled run, start ExportAll by hand. A failed run removed its
-  locks.
+- To resume sooner than the next scheduled run, start ExportAll by hand. A failed run removed its locks.
 
-**When a batch times out** (D-136). A batch saves the sync state every 200 documents. There is no in-Lambda
-time budget (design 69 D5). The alarm `IngestionExportDurationAlarm` (GitLab) or
+**When a batch times out.** A batch saves the sync state every 200 documents. There is no time
+budget inside the Lambda. The alarm `IngestionExportDurationAlarm` (GitLab) or
 `ConfluenceIngestionExportDurationAlarm` warns at 80 % of the timeout.
 
 ```mermaid
@@ -93,16 +95,45 @@ flowchart TD
   class T2 warn
 ```
 
+### Long project and space lists
+
+- **Where the lists live.** Only in `deployment/production.json` (`gitlabProjects`, `confluenceSpaces`).
+  The checked-in file keeps placeholder lists; the real lists stay in the copy that the company pipeline deploys.
+- **How they reach the Lambda.** A list is not an environment variable: a Lambda allows 4 KB of
+  environment variables in total, and 960 project paths are about 47 KB. `deploy:production` passes each
+  list as 1 `--context` value (`contextArguments` in `infra/deployment-config.ts`, no shell). CDK writes it
+  into the exporter package as `allowed-projects.json` or `allowed-spaces.json`. The exporter reads the
+  file when it starts.
+- **A change needs a redeploy.** The list is part of the deployed code. The next sync uses the new list
+  and tombstones a removed project or space.
+- **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the exporter fail
+  when it starts, and `IngestionExportErrorsAlarm` or `ConfluenceIngestionExportErrorsAlarm` fires. The
+  exporter never falls back to "index everything".
+
+| List size | Fits? | Source |
+|---|---|---|
+| 960 GitLab paths | Yes. About 47 KB in the file and on the CDK command line. 48 batches, about 6 hours. | the batch plan in `contracts/sync-protocol.contract.json` |
+| 840 projects | The bound of the 24-hour run when every batch waits the most for a busy exporter | the sync design estimate [VERIFY] |
+| 1,820 projects | The bound of the 24-hour run when no batch waits. A test fails above it. | `exportBoundSeconds`, `tests/sync-timing.test.ts` |
+| About 2,500 project paths | The limit of 1 command-line argument, about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. Past that, stop and report. | - |
+
+To count and size a list before a deploy (no AWS call):
+
+```bash
+jq '.context.gitlabProjects | length' deployment/production.json
+jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
+```
+
 ---
 
 ## GitLab
 
 ### Add repositories
 
-- **Production:** set `gitlabProjects` (a JSON list) and `gitlabBaseUrl` in `deployment/production.json`, then
-  deploy through GitLab CI ([`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md), sections 3 and 4).
-- **Dev account only**, from a laptop ([deploy from a laptop](deploy-dev-from-a-laptop.md)). This previews;
-  add `--deploy` to deploy:
+- **Production:** set `gitlabProjects` (a JSON list) and `gitlabBaseUrl` in `deployment/production.json`,
+  then deploy through GitLab CI (`DEPLOYER.md`, sections 3 and 4).
+- **Dev account only**, from a laptop ([deploy from a laptop](deploy-dev-from-a-laptop.md)). This
+  previews; add `--deploy` to deploy:
 
 ```bash
 ./scripts/deploy-dev.sh \
@@ -110,84 +141,126 @@ flowchart TD
   --context gitlabBaseUrl=https://gitlab.your-company.com   # omit for gitlab.com
 ```
 
-- `gitlabProjects` is a CSV of project paths (`group/subgroup/repo`). Empty = GitLab ingestion OFF.
-  The list ships inside the exporter's deployment package as `allowed-projects.json`. It is not an env var,
-  because Lambda env vars hold 4 KB in total. A change needs a redeploy (D-121).
-- **Only Markdown (`.md`) file changes are ingested** (owner constraint - do not broaden). Each `.md`
-  becomes one citable document; front-matter `title`/`date`/`status: deprecated`/`identifiers` feed the
-  metadata file (title + `modified_at` freshness + `deprecated` suppression + exact-identifier lookup).
+- `gitlabProjects` is a comma-separated list of full project paths (`group/subgroup/repo`). Empty means
+  GitLab ingestion is off. Setting it also turns the sample-corpus seed off.
+- `gitlabBaseUrl` is the root address of the GitLab host. Do not add `/api/v4`: the code adds it.
+- **Only Markdown (`.md`) files are ingested** (owner constraint: do not broaden). Each `.md` file becomes
+  1 citable document. Front matter `title`, `date`, `status: deprecated` and `identifiers` feed the metadata file.
 
-### The token (Secrets Manager)
-CDK creates an empty `GitlabToken` secret; put a **read-only** PAT into it (a **service account's**,
-not a person's):
-```bash
-GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
-  --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
-# Read it silently into a umask-077 file: a token passed as an argument lands in shell
-# history and shows in `ps`. See docs/17_secrets_and_tokens.md.
-umask 077
-read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
-printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
-aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
-rm -P gl.json
-```
-Scope: **`read_api`** only (`read_repository` cannot call `/projects` or `/repository/tree`). Rotating the token = another `put-secret-value` (no redeploy).
+### The GitLab token
 
-### Sync trigger
-There is no webhook (D-77). Ingestion runs on the **twice-daily schedule** - a code push is picked
-up at the next 03:00 or 12:00 UTC run.
+- Secret `GitlabToken`, JSON shape `{"token":"glpat-xxxx"}`.
+- Use a group or project access token of a service account (a bot user), role Reporter, not a person's token.
+  For several projects, use a group access token on a group that holds all of them.
+- Scope **`read_api`** only. `read_repository` is not enough: GitLab limits it to Git-over-HTTP and the
+  repository files API, and the exporter also calls `/projects/:id` and `/repository/tree`
+  ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/), checked 2026-11-18).
+- gitlab.com tokens expire after at most 365 days. The sync then fails with HTTP 401 until the token is replaced.
 
-To change the **cadence**, edit `SYNC_SCHEDULE_HOURS_UTC` (currently `[3, 12]`, 1
-EventBridge Scheduler schedule) in `infra/constructs/sync-timing.ts`. A fitness test checks that a missed
-run and the freshness alarm stay within the stale-index threshold (`tests/fitness/sync-cadence.fitness.test.ts`).
+### When GitLab content syncs
+
+There is no webhook. A push is picked up at the next 03:00 or 12:00 UTC run. To change the cadence,
+edit `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`.
+`tests/fitness/sync-cadence.fitness.test.ts` checks that a missed run and the freshness alarm stay within
+the stale-index threshold.
 
 ---
 
 ## Confluence
 
-### Add / connect spaces
+### Add or remove spaces
 
-- **Production:** set `confluenceSpaces` (a JSON list) and `confluenceBaseUrl` in `deployment/production.json`, then
-  deploy through GitLab CI ([`DEPLOYER.md`](https://github.com/eldursi/rag-system/blob/main/DEPLOYER.md), sections 3 and 4).
-- **Dev account only**, from a laptop ([deploy from a laptop](deploy-dev-from-a-laptop.md)). This previews;
-  add `--deploy` to deploy:
+- **Production:** set `confluenceSpaces` (a JSON list) and `confluenceBaseUrl` in `deployment/production.json`,
+  then deploy through GitLab CI (`DEPLOYER.md`, sections 3 and 4).
+- **Dev account only**, from a laptop. This previews; add `--deploy` to deploy:
 
 ```bash
 ./scripts/deploy-dev.sh \
-  --context confluenceBaseUrl=https://your-company.atlassian.net \
-  --context confluenceSpaces=ENG,OPS,SEC        # CSV of SPACE KEYS (not names)
+  --context confluenceBaseUrl=https://api.atlassian.com/ex/confluence/<cloudId> \
+  --context confluenceSpaces=ENG,OPS,SEC        # space KEYS, not names
 ```
 
-- `confluenceSpaces` is a CSV of **space keys** (the short key in a space URL, e.g. `ENG`). Empty =
-  Confluence ingestion OFF. The exporter fails closed with zero spaces (ADR-0010).
-- The list ships inside the exporter's deployment package as `allowed-spaces.json`, not as an env var (D-121).
-- **To connect an additional space later:** append its key to `confluenceSpaces` and redeploy. The
-  exporter picks it up on the next sync. To disconnect one, remove it and redeploy. The system tombstones its docs,
-  so it never cites them again.
-- Pages export as the HTML that Confluence renders (`body-format=export_view`): macros are
-  expanded and links are absolute. The Bedrock default parser reads the `.html` file
-  ([D-126](decision-log.md#d-126)). Page
-  attachments are not exported ([D-71](decision-log.md#d-71)).
+- `confluenceSpaces` is a comma-separated list of space keys (the short key in a space URL, for example `ENG`).
+  Empty means Confluence ingestion is off. It does not change the sample-corpus seed.
+- To remove a space, take it out of the list and redeploy. The next sync tombstones its pages.
+- `confluenceBaseUrl` depends on the token type. The wrong form gives HTTP 401 on every sync:
+  - Scoped API token (the default): `https://api.atlassian.com/ex/confluence/<cloudId>`. Read the cloud id
+    with `curl -s https://<site>.atlassian.net/_edge/tenant_info` (it prints `{"cloudId":"<uuid>"}`).
+  - Classic API token: `https://<site>.atlassian.net`.
+- Pages export as the HTML that Confluence renders (`body-format=export_view`): macros are expanded and
+  links are absolute. Page attachments are not exported.
 
-### The credentials (Secrets Manager)
-```bash
-CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
-  --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
-# Read it silently into a umask-077 file: a token passed as an argument lands in shell
-# history and shows in `ps`. See docs/17_secrets_and_tokens.md.
-umask 077
-read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
-printf '{"email":"svc@your.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
-aws secretsmanager put-secret-value --secret-id "$CONF_SECRET" --secret-string file://cf.json
-rm -P cf.json
-```
-Create the API token at `id.atlassian.com/manage-profile/security/api-tokens`. Use a **service
-account** with read access to exactly the approved spaces.
+### The Confluence token
+
+- Secret `ConfluenceToken`, JSON shape `{"email":"svc@you.co","token":"xxxx"}`.
+- A service account with read access to exactly the approved spaces. A scoped token needs
+  `read:space:confluence` and `read:page:confluence`.
+- Create the token at `id.atlassian.com/manage-profile/security/api-tokens`.
 
 ---
 
-## Quick reference
-| Source | Turn on with | Secret | Cadence |
-|---|---|---|---|
-| GitLab | `gitlabProjects` (+ `gitlabBaseUrl`) | `GitlabToken` `{token}` (`read_api`) | 03:00 + 12:00 UTC (no webhook, D-77) |
-| Confluence | `confluenceSpaces` (+ `confluenceBaseUrl`) | `ConfluenceToken` `{email,token}` | 03:00 + 12:00 UTC |
+## Put a token into its secret
+
+Tokens go only into Secrets Manager. Never put a token in `deployment/production.json`, `cdk.json`, a
+context value, Git, a CI artifact or shell history. CDK creates both secrets with a random placeholder
+value; replace the value of each source you use after the deploy. The secret of an unused source can
+stay a placeholder.
+
+> Do not pass the token as a command-line argument: `--secret-string '{"token":"glpat-..."}'` writes it
+> into shell history and shows it in `ps` while the call runs. Read it with `read -rs` (no echo) into a
+> file that `umask 077` makes private, and pass `file://`.
+
+```bash
+GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
+  --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
+
+umask 077                                  # the file below is readable only by you
+read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
+printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
+aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+rm -P gl.json                              # macOS; use `shred -u` on Linux and in CloudShell
+
+CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
+  --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
+
+read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
+printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
+aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json
+rm -P cf.json
+```
+
+Replace `svc@you.co` with the email of the Confluence service account. Each `put-secret-value` prints
+a `VersionId`. To rotate a token, run the same commands again: no redeploy.
+
+---
+
+## Settings that are not tokens
+
+| Context key | Value | Notes |
+|---|---|---|
+| `modelArn` | the `eu.` inference-profile ARN | Required on every deploy. CDK copies it into an application inference profile with the tag `project=rag-system`, so the budget sees model spend. Do not create that copy by hand. |
+| `gitlabProjects`, `gitlabBaseUrl` | see GitLab above | |
+| `confluenceSpaces`, `confluenceBaseUrl` | see Confluence above | |
+| `dailyCap` | the org-wide question cap per UTC day | Default 40 (`DEFAULT_DAILY_CAP`, `infra/config.ts`); production 125. Every question counts. |
+| `apiProtection` | `none` (default) or `secret-header` | See below. |
+| `env` | `prod` for production | Turns on `RETAIN` and termination protection. Set by the GitLab deploy job. |
+
+Every query Lambda setting, with the context key that sets it, is in
+`contracts/query-lambda-env.contract.json`.
+
+### Frontend settings
+
+| Where | Value |
+|---|---|
+| Backstage plugins | `app-config.yaml`: `rag.apiBaseUrl` (required) is the `QueryApiEndpoint` output. The backend plugin `@internal/plugin-rag-backend` checks the Backstage sign-in and forwards `/query` and `/feedback`. `rag.proxySecret` (a Backstage secret) is sent as `x-rag-proxy-secret` in API mode `secret-header`. Install guide: `frontend/packages/backstage-plugin-rag/README.md`. |
+| Standalone app (local dev harness) | Build-time env `VITE_RAG_API_BASE_URL` = the `QueryApiEndpoint` output. The API must be in mode `none` and list the page's origin in context `allowedOrigins`; otherwise the browser gets 403. |
+
+## Security posture
+
+- Tokens live only in Secrets Manager.
+- API mode `none` is the owner-accepted default (ADR-0019): `/query` and `/feedback` have no
+  authentication, so anyone with the URL can read the corpus. Mode `secret-header` (ADR-0020) accepts only
+  requests that carry the shared secret the Backstage backend plugin sends. There is no IP allowlist and no per-user SSO.
+- The org-wide daily cap and the kill switch bound cost (`docs/RUNBOOK.md`).
+- The deploy needs no OpenSearch and no reranker credential: hybrid search and the optional Rerank step
+  run under the query role's IAM grant.
