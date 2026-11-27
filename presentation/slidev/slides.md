@@ -64,7 +64,9 @@ Sources: ingestion/gitlab_export/gitlab_client.py (.md files of listed projects)
 clicks: 4
 ---
 
-# The model has never read our docs
+<div class="kicker">RAG</div>
+
+# The model has never read <span class="acc">our docs</span>
 
 <RagCompare :step="$clicks" />
 
@@ -87,11 +89,18 @@ Sources: sample-corpus/runbooks/incident-response.md and incident-response-legac
 clicks: 3
 ---
 
-# 2 phases: index ahead of time, answer in seconds
+<div class="kicker">RAG</div>
+
+# 2 phases: <span class="acc-index">index</span> ahead of time, <span class="acc-answer">answer</span> in seconds
 
 <RagPhases :step="$clicks" />
 
-<p class="def tight">A vector is the list of numbers for 1 chunk. Close vectors mean similar text.</p>
+<div class="terms">
+  <div><b>Chunk</b><span>A passage of 1 page</span></div>
+  <div><b>Vector</b><span>Close means similar</span></div>
+  <div><b>Vector store</b><span>Finds the closest fast</span></div>
+  <div><b>12 nearest</b><span>What the model reads</span></div>
+</div>
 
 <!--
 [min 4] 3 clicks.
@@ -113,7 +122,9 @@ Sources: infra/constructs/s3-vectors-kb-construct.ts (semantic chunking); `DEFAU
 clicks: 4
 ---
 
-# Embeddings put similar passages close together
+<div class="kicker">RAG</div>
+
+# Embeddings put similar passages <span class="acc">close together</span>
 
 <EmbeddingMap :step="$clicks" />
 
@@ -136,12 +147,16 @@ Sources: sample-corpus/runbooks/incident-response.md, "Escalation path" (the map
 clicks: 8
 ---
 
-# An example question, from start to finish
+<div class="kicker">RAG</div>
+
+# An example question, <span class="acc">from start to finish</span>
 
 <WorkedExample :step="$clicks" />
 
-<p class="def tight">Amazon Bedrock is the AWS service that runs the models and the checks.</p>
-<p class="def tight">Grounding checks that the retrieved passages support the answer.</p>
+<div class="terms two oneline">
+  <div><b>Amazon Bedrock</b><span>runs the models and the checks</span></div>
+  <div><b>Grounding</b><span>the passages support the answer</span></div>
+</div>
 
 <!--
 [min 7.5] 8 clicks.
