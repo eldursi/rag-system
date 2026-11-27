@@ -58,4 +58,8 @@ Spec: ../spec.md
   - **For the owner, Cursor** (`.cursor/mcp.json`):
     `{ "mcpServers": { "rag-docs": { "url": "https://rag-ask-the-docs-test-suzrfvdfj9.gateway.bedrock-agentcore.eu-west-1.amazonaws.com/mcp" } } }`
   - **For the owner, Kiro** (`.kiro/settings/mcp.json`): the same JSON shape, `mcpServers` → `rag-docs` → `url`.
+  - **Gotcha (D-208 deploy, 2026-11-27):** the gateway caches the tool list. A change to the `POST /query` request
+    model does not reach `tools/list` until the target re-reads the export:
+    `aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier <gatewayId> --target-id-list <targetId>`
+    (done once after D-208; the tool input is now only `text`, plus the gateway's own `basePath`).
   - **Remove the gateway:** `./scripts/deploy-dev.sh --deploy` with the same 2 dev values and without `mcpGateway=true`.
