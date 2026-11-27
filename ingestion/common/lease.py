@@ -1,8 +1,7 @@
-"""Exclusive source ownership for the ingestion sync (F4, D-28).
+"""Exclusive source ownership for the ingestion sync (F4).
 
 Two overlapping executions must never both write, or an older snapshot can overwrite newer
-evidence. Design 69 v5.3 (section 3): 1 lock item per source, and each workflow adds and removes
-its own hold on it:
+evidence. There is 1 lock item per source, and each workflow adds and removes its own hold on it:
 
 * ExportAll adds an ``export#<run>`` hold (the ``acquire`` action) before its first write and
   removes it at the end of that source's branch. ``exportBatch`` re-reads the lock before its first
@@ -13,7 +12,7 @@ its own hold on it:
   min) outlives each machine's 24 h timeout plus 1 exporter call, so a lapsed lock proves the
   holder has stopped, not merely slowed down.
 
-One writer (ticket 49, D-70): this module is the only writer of the source record - the lease
+One writer: this module is the only writer of the source record - the lease
 (`lock#<source>`) and the Source Watermark (`source#<source>`). The sync machines write no
 DynamoDB item; they invoke the exporter Lambda with `action` set (see common.protocol):
 
@@ -44,11 +43,10 @@ OWNER_ATTR = "leaseOwner"
 EXPIRES_ATTR = "leaseExpiresAt"
 
 _RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
-# Free when nobody holds it, the holder's lock has lapsed, or this owner already holds it (design
-# 69 v5.3 section 3.5). The "or own" clause makes a retried `acquire` succeed. It is safe because
-# each exporter runs with reserved concurrency 1 (D20): a retry can never run beside the first
-# call, and `acquire` writes no S3 object. Slice 69e removed the old whole-source export, the only
-# caller that took the lock without this clause (D-133).
+# Free when nobody holds it, the holder's lock has lapsed, or this owner already holds it. The
+# "or own" clause makes a retried `acquire` succeed. It is safe because each exporter runs with
+# reserved concurrency 1: a retry can never run beside the first call, and `acquire` writes no S3
+# object.
 _ACQUIRE_CONDITION = f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now OR {_RELEASE_CONDITION}"
 
 
@@ -63,7 +61,7 @@ class SourceLocked(Exception):
 
 
 class LockLost(Exception):
-    """``exportBatch`` (design 69): the source lock is not, or no longer, this run's. Raised before
+    """``exportBatch``: the source lock is not, or no longer, this run's. Raised before
     the first read or at a checkpoint, so nothing more is written."""
 
 
@@ -94,7 +92,7 @@ def watermark_item(source: str, export: dict, job_id: str, indexed_at: str) -> d
 
     ``export`` is the summary the ``summarise`` action returned (``common.protocol``). Only a complete
     export may be recorded (F3). ``partial`` is true while documents could not be updated
-    (quarantined, or in a stale project or space - ticket 07); the next commit with neither
+    (quarantined, or in a stale project or space); the next commit with neither
     clears it, because the Put replaces the item."""
     if export.get("exportComplete") is not True:
         raise ValueError(f"refusing to record a watermark for {source}: the export was not complete")
@@ -122,7 +120,7 @@ class DynamoSourceLease:
         Returns the lease expiry, which the caller may log. Any error that is NOT a conditional
         check failure propagates unchanged: an unavailable control table is an outage, not a
         licence to export without ownership. A lock that ``owner`` already holds is taken again
-        (a retried ``acquire``, design 69 section 3.5).
+        (a retried ``acquire``).
         """
         moment = now or datetime.now(timezone.utc)
         expires_at = utc_iso(moment + timedelta(seconds=self._lease_seconds))
@@ -194,7 +192,7 @@ class DynamoSourceLease:
 
     def last_snapshot(self, source: str) -> str:
         """The Source Watermark's ``snapshotCapturedAt``, or "" before the first commit. The
-        engine records it as the last good sync of a project that goes stale (ticket 07)."""
+        engine records it as the last good sync of a project that goes stale."""
         item = self._table.get_item(Key={"pk": f"{WATERMARK_PK_PREFIX}{source}"}, ConsistentRead=True).get("Item")
         return (item or {}).get("snapshotCapturedAt", "")
 
@@ -215,7 +213,7 @@ class DynamoSourceLease:
 
 
 def settle_source(table_factory, env, event) -> dict:
-    """The workflow's two entry points after the export (ticket 49): ``commit`` or ``release``.
+    """The workflow's two entry points after the export: ``commit`` or ``release``.
 
     The source comes from this Lambda's own ``SOURCE_NAME``, never from the event, so a branch can
     only settle its own source. ``owner`` is the execution name the lease was taken for.

@@ -11,7 +11,7 @@ One shared engine runs every source; each source is an adapter (D-50).
 - The architecture map is `docs/system/architecture.md` §3.2.
 
 ## What a run does
-The 2 sync machines (design 69 v5.3, D-133) invoke the exporter Lambda with 1 action at a time
+The 2 sync machines (D-133) invoke the exporter Lambda with 1 action at a time
 (`common/protocol.py`; shapes in `contracts/sync-protocol.contract.json`). Each action checks the
 event `source` against `SOURCE_NAME`.
 
@@ -30,7 +30,7 @@ event `source` against `SOURCE_NAME`.
 4. IngestAll sends `acquire` (`ingest#<run>`), starts the Knowledge Base job itself, and then
    `commit` (watermark plus lock removal in 1 transaction) or `release`.
 
-No clock decides anything (design 69 D5): there is no in-Lambda time budget. A batch is planned to
+No clock decides anything: there is no in-Lambda time budget. A batch is planned to
 use half of the 15-minute Lambda timeout. A call that times out marks only that batch incomplete (D-136):
 the later batches run, the source gets no watermark, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 

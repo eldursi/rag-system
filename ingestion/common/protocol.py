@@ -1,7 +1,6 @@
-"""The exporter side of the design 69 sync protocol (v5.3 section 5, slice 69b).
+"""The exporter side of the sync protocol.
 
-The ExportAll and IngestAll machines (slices 69c to 69e) invoke the exporter Lambda with an
-``action``. The shapes are pinned by ``contracts/sync-protocol.contract.json``, which ships in the
+The ExportAll and IngestAll machines invoke the exporter Lambda with an ``action``. The shapes are pinned by ``contracts/sync-protocol.contract.json``, which ships in the
 package root as ``sync-protocol.contract.json`` (``PROTOCOL_FILE``); the TypeScript ExportAll bound
 reads the same file. Every action first checks the event ``source`` against ``SOURCE_NAME``.
 
@@ -13,9 +12,9 @@ reads the same file. Every action first checks the event ``source`` against ``SO
   request pacer at the contract rate. Raises ``ScopeNotAllowed`` for a name outside the bundled
   allowlist and ``LockLost`` when the lock is not this run's. Returns ``batch_result``.
 - ``summarise {startedAt, batches}``: pure; turns the batch results into 1 outcome.
-- ``release`` and ``commit``: ``common.lease.settle_source``, as today.
+- ``release`` and ``commit``: ``common.lease.settle_source``.
 
-Nothing here reads a clock to decide anything (design 69 D5).
+Nothing here reads a clock to decide anything.
 """
 from __future__ import annotations
 
@@ -37,7 +36,7 @@ SKIPPED_LOG_EVENT = "RAG_SYNC_SOURCE_SKIPPED"
 
 
 class ScopeNotAllowed(Exception):
-    """``exportBatch`` got a scope name outside this exporter's bundled allowlist (D15, ADR-0010)."""
+    """``exportBatch`` got a scope name outside this exporter's bundled allowlist (ADR-0010)."""
 
 
 def load_protocol(base_dir: Path | None = None) -> dict:
@@ -46,7 +45,7 @@ def load_protocol(base_dir: Path | None = None) -> dict:
 
 
 def plan_batches(scopes, known, plan: dict, source: str) -> list[dict]:
-    """The batch plan of 1 run and 1 source (design section 7.1). New scopes first, then ``known``
+    """The batch plan of 1 run and 1 source. New scopes first, then ``known``
     ones (the Sync State holds their cursor), each in sorted order. A batch closes when the next
     scope would pass the budget; a scope heavier than the budget is a batch of its own. No cap."""
     numbers = plan["sources"][source]
@@ -75,10 +74,10 @@ def _count(value) -> bool:
 
 
 def summarise(started_at, batches) -> dict:
-    """1 outcome for 1 source from its batch results (design section 5.2). Every batch complete:
+    """1 outcome for 1 source from its batch results. Every batch complete:
     ``ok``; any incomplete: ``incomplete``; no batch, a malformed batch or a malformed
     ``startedAt``: ``failed``. ``snapshotCapturedAt`` is ``startedAt`` (the ExportAll execution
-    start, D14) through ``utc_iso``; the counts are summed (each batch counts only its scopes)."""
+    start) through ``utc_iso``; the counts are summed (each batch counts only its scopes)."""
     try:
         started = datetime.fromisoformat(started_at)
     except (TypeError, ValueError):
@@ -136,7 +135,7 @@ def _acquire(lease: DynamoSourceLease, source, owner, plan, protocol, build, ses
         return {"acquired": True}
     wiring = build(session)
     adapter = wiring.adapter
-    state = adapter.decode_state(wiring.store.get(adapter.state_key))
+    state = engine.decode_state(adapter, wiring.store.get(adapter.state_key))
     known = {s for s in adapter.scopes if adapter.scope_prefix(s) in state.cursors}
     return {"acquired": True, "batches": plan_batches(adapter.scopes, known, protocol["plan"], source)}
 

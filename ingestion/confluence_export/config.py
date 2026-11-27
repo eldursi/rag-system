@@ -1,13 +1,10 @@
 """Environment-driven config for the Confluence export Lambda. Fails at cold start on a missing
 required variable rather than mid-run. ``AWS_REGION`` is read by ``common.handler``, not here.
 
-The space list is the bundled ``allowed-spaces.json`` (D-121), not an env var: the env vars are
-capped at 4 KB in total, and personal-space keys are long. ``load_allowlist`` raises at cold start
-when the file is missing, empty or malformed (ADR-0010). ``ConfluenceHttpSource.__init__`` still
-refuses zero spaces as a second guard.
+The space list is the bundled ``allowed-spaces.json``, read by ``common.allowlist.load_allowlist``.
 
 ``CONFLUENCE_BASE_URL`` is the site (``https://<site>.atlassian.net``, email + API token) or the
-API gateway (``https://api.atlassian.com/ex/confluence/<cloudId>``, scoped token); see D-77.
+API gateway (``https://api.atlassian.com/ex/confluence/<cloudId>``, scoped token).
 """
 from __future__ import annotations
 

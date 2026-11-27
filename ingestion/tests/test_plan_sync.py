@@ -1,19 +1,14 @@
-"""The engine plan for GitLab docs (``engine.plan_sync``, D-50): new/changed/unchanged
-classification (I1), Tombstones (F1), cross-repo key isolation, preservation of unfetched docs,
-and global identifier planning with conflict-drop. Also the GitLab manifest round trip."""
+"""The engine plan for GitLab docs (``engine.plan_sync``): new/changed/unchanged classification
+(I1), Tombstones, cross-repo key isolation, preservation of unfetched docs, and global identifier
+planning with conflict-drop."""
 import unittest
 
 from common import engine
-from common.engine import StateCorruptError, SyncState
-from gitlab_export import content, manifest
-from gitlab_export.models import Identifier, SourceDoc
-
-
-def doc(path="a.md", repo="r", body="hello", title="A", ids=()):
-    return SourceDoc(
-        path=path, repo=repo, commit_sha="c1", content=body, url=f"http://u/{path}", title=title,
-        identifiers=ids,
-    )
+from common.engine import SyncState
+from gitlab_export import content
+from gitlab_export.adapter import document_for
+from gitlab_export.models import Identifier
+from tests.support.sources import gitlab_doc as doc
 
 
 def seen_keys(docs, extra_seen=()):
@@ -27,7 +22,7 @@ def state_after(docs):
 
 
 def plan_of(docs, prior, extra_seen=()):
-    return engine.plan_sync([manifest.document_for(d) for d in docs], prior, seen_keys(docs, extra_seen))
+    return engine.plan_sync([document_for(d) for d in docs], prior, seen_keys(docs, extra_seen))
 
 
 def changes_anything(plan) -> bool:
@@ -169,7 +164,7 @@ class TestIdentifierPlanning(unittest.TestCase):
         self.assertEqual(plan.identifier_puts, ())  # b.md does not overwrite the live row
         self.assertEqual(plan.identifier_deletes, ())  # a.md's row preserved
         self.assertEqual(plan.conflicts, 1)
-        # b.md's manifest entry must not claim the ambiguous identifier.
+        # b.md's state entry must not claim the ambiguous identifier.
         b_plan = next(d for d in plan.docs if d.document.origin.path == "b.md")
         self.assertEqual(b_plan.indexed_identifiers, ())
 
@@ -182,7 +177,7 @@ class TestIdentifierPlanning(unittest.TestCase):
         a_key = content.s3_key_for("r", "a.md")
         p2 = plan_of([doc("b.md", ids=(ident,))], m1, extra_seen=(a_key,))
         m2 = engine.next_state(p2, m1, seen_keys([doc("b.md", ids=(ident,))], (a_key,)))
-        # route#/x is owned only by a.md in the manifest (b.md never indexed it).
+        # route#/x is owned only by a.md in the state (b.md never indexed it).
         owners = [k for k, e in m2.entries.items() if ident in e.identifiers]
         self.assertEqual(owners, [a_key])
         p3 = plan_of([], m2, extra_seen=(a_key,))  # b.md deleted, a.md still unfetched
@@ -191,53 +186,9 @@ class TestIdentifierPlanning(unittest.TestCase):
 
     def test_unchanged_run_with_identifier_emits_no_put(self):
         # A steady identical run must not re-upsert the identifier or look
-        # changed (no needless manifest rewrite).
+        # changed (no needless state rewrite).
         ident = Identifier("feature-flag", "new-cart")
         prior = state_after([doc("a.md", ids=(ident,))])
         plan = plan_of([doc("a.md", ids=(ident,))], prior)
         self.assertEqual(plan.identifier_puts, ())
         self.assertFalse(changes_anything(plan))
-
-
-class TestManifestSerialization(unittest.TestCase):
-    def test_entries_and_identifiers_survive_a_round_trip(self):
-        m = manifest.from_state(state_after([doc("a.md", ids=(Identifier("jira-key", "X-1"),)), doc("b.md")]))
-        restored = manifest.deserialize_manifest(manifest.serialize_manifest(m))
-        self.assertEqual(restored.entries.keys(), m.entries.keys())
-        a_key = content.s3_key_for("r", "a.md")
-        self.assertEqual(restored.entries[a_key].identifiers, (Identifier("jira-key", "X-1"),))
-
-    def test_a_version_4_file_without_claimed_loads_and_writes_back_byte_for_byte(self):
-        # Audit #9 adds the optional ``claimed`` list without a version bump: absent means empty.
-        text = manifest.serialize_manifest(manifest.from_state(state_after([doc("a.md")])))
-        self.assertNotIn("claimed", text)
-        restored = manifest.deserialize_manifest(text)
-        self.assertEqual(manifest.serialize_manifest(restored), text)
-
-    def test_a_malformed_claimed_list_aborts(self):
-        text = manifest.serialize_manifest(manifest.from_state(state_after([doc("a.md")])))
-        broken = text.replace('"identifiers":[]', '"claimed":[{"kind":"nope","value":"x"}],"identifiers":[]')
-        self.assertNotEqual(broken, text)
-        with self.assertRaises(StateCorruptError):
-            manifest.deserialize_manifest(broken)
-
-    def test_corrupt_manifest_aborts_instead_of_forgetting_prior_state(self):
-        with self.assertRaises(StateCorruptError):
-            manifest.deserialize_manifest("{not json")
-        self.assertEqual(manifest.deserialize_manifest(None).entries, {})
-
-    def test_malformed_manifest_entry_aborts(self):
-        with self.assertRaises(StateCorruptError):
-            manifest.deserialize_manifest('{"version":2,"entries":[{"s3_key":"gitlab/x/a.md"}]}')
-
-    def test_serialization_is_stable(self):
-        m = manifest.from_state(state_after([doc("b.md"), doc("a.md")]))
-        self.assertEqual(manifest.serialize_manifest(m), manifest.serialize_manifest(m))
-
-    def test_manifest_key_is_outside_the_crawled_prefix(self):
-        # The connector crawls 'gitlab/'; the manifest must not live there.
-        self.assertFalse(manifest.MANIFEST_KEY.startswith(content.S3_PREFIX + "/"))
-
-
-if __name__ == "__main__":
-    unittest.main()

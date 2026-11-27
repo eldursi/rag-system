@@ -1,4 +1,4 @@
-"""The Python half of ``contracts/document-metadata.contract.json`` (review #7).
+"""The Python half of ``contracts/document-metadata.contract.json``.
 
 Both exporters must write the metadata keys the TypeScript readers use, with the contract's typed
 attribute type. The TypeScript half is ``tests/document-metadata-contract.test.ts``.
@@ -52,7 +52,3 @@ class DocumentMetadataContractTest(unittest.TestCase):
 
     def test_identifier_kinds_match(self) -> None:
         self.assertEqual(IDENTIFIER_KINDS, frozenset(CONTRACT["identifierKinds"]))
-
-
-if __name__ == "__main__":
-    unittest.main()

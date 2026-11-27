@@ -1,4 +1,4 @@
-"""The allowlist loader (D-121): the GitLab project list and the Confluence space list live in a
+"""The allowlist loader: the GitLab project list and the Confluence space list live in a
 JSON file bundled in the deployment package, not in a Lambda env var (the env vars are capped at
 4 KB in total). The loader is the trust boundary: a missing, empty or malformed file stops the
 Lambda at cold start, so a bad file can never turn into "index everything" (ADR-0010)."""
@@ -73,7 +73,3 @@ class TestLoadAllowlist(unittest.TestCase):
     def test_default_directory_is_the_package_root(self):
         # In the Lambda package the file sits next to the `common` package (/var/task).
         self.assertEqual(PACKAGE_ROOT, Path(__file__).resolve().parents[1])
-
-
-if __name__ == "__main__":
-    unittest.main()

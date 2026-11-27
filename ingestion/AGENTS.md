@@ -5,20 +5,22 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `common/engine.py` - the one sync loop for every source (D-50). Read its top docstring first.
   `engine.export_batch` exports 1 batch of scopes and saves the state every 200 documents; no clock decides
-  anything and there is no time budget (design 69 D5, D-133).
+  anything and there is no time budget (D-133). It also encodes the sync state of every source in 1 format
+  (`encode_state`, `decode_state`).
 - `common/handler.py` - `run_export`, the one Lambda body: it runs 1 protocol action and refuses an event without one.
-- `common/protocol.py` - design 69 actions (`acquire`, `exportBatch`, `summarise`, `release`, `commit`), the batch
+- `common/protocol.py` - the sync protocol actions (`acquire`, `exportBatch`, `summarise`, `release`, `commit`), the batch
   plan, and the reader of `sync-protocol.contract.json` (bundled in the package root; in tests, `../contracts/`).
-  Every action checks the event `source` against `SOURCE_NAME` (D-131, D-133).
+  Every action checks the event `source` against `SOURCE_NAME`.
 - `common/lease.py` - the only writer of the source record: lease and Source Watermark (D-70).
-- `common/retry.py` - transient-error retries for every source request (D-61).
-- `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS` (D-88).
-- `common/config.py` - `required` and `csv`, the shared environment readers (D-88).
+- `common/retry.py` - transient-error retries and the request pacer for every source request (D-61).
+- `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS`.
+- `common/config.py` - `required` and `csv`, the shared environment readers.
 - `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
   root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
 - `common/aws_adapters.py` - the S3 store.
 - `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
+- `<source>_export/content.py` - object keys, the sync state key and the metadata file of that source.
 - `confluence_export/content.py` - stores each page's rendered HTML (`body-format=export_view`) as
   `confluence/<SPACE>/<page id>.html`; the Bedrock default parser reads it. No converter of our own (D-126).
 
@@ -41,26 +43,34 @@ Rules: see the root AGENTS.md.
 - No source package imports another; `common/` names no source.
 - No third-party package at runtime: the asset ships without a bundling step (`requirements.txt`).
 
-## Tests that pin the rules
-- `tests/test_engine.py` (seam, package isolation), `tests/test_error_policy.py` (D-61),
-  `tests/test_project_isolation.py` (D-74), `tests/test_change_only_sync.py` (D-77),
-  `tests/test_source_record.py` (D-70), `tests/test_metadata_size_budget.py` (D-44).
-  `tests/test_withdrawn_content.py` (D-101), `tests/test_allowlist.py` (D-121),
-  `tests/test_metadata_identifiers.py` (ticket 39: the `identifiers` list attribute and its budget).
-  `tests/test_document_metadata_contract.py` (both exporters write the keys in `../contracts/document-metadata.contract.json`),
-  `tests/test_seed_metadata.py` (the committed `sample-corpus/` metadata files equal the exporter output; regenerate with
-  `python3 scripts/gen_seed_metadata.py`, check with `--check`).
-  Design 69 (D-131): `tests/test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
+## Tests
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
+- Test doubles live only in `tests/support/` (stores, source fakes, the fake GitLab API, HTTP replies,
+  control tables, run helpers). A test module never imports another test module (`test_engine.py` checks it).
+- Engine and state: `test_engine.py` (seam, package isolation), `test_plan_sync.py` (write gate, Tombstones,
+  exact-row ownership), `test_sync_state.py` (the 1 state format, fail closed), `test_sync.py` (GitLab end to end),
+  `test_common.py` (SHA, metadata bytes, timestamps).
+- Behaviour by rule: `test_error_policy.py` and `test_retry.py` (D-61), `test_project_isolation.py` (D-74),
+  `test_change_only_sync.py` (D-77), `test_withdrawn_content.py` (D-101), `test_export_completeness.py` (F3),
+  `test_source_record.py` and `test_source_lease.py` (D-70, F4).
+- Sync protocol: `test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
+- Sources: `test_gitlab_client.py`, `test_content.py`, `test_confluence_content.py`; config:
+  `test_allowlist.py` (D-121), `test_gitlab_config.py`, `test_confluence_config.py`.
+- Metadata: `test_metadata_size_budget.py` (every metadata file fits the engine budget), `test_metadata_identifiers.py`
+  (the `identifiers` list attribute), `test_document_metadata_contract.py` (`../contracts/document-metadata.contract.json`),
+  `test_exact_index_contract.py` (the exact-index row, `tests/fixtures/`).
+- Samples: `test_seed_metadata.py` and `test_confluence_samples.py` (the committed samples equal the exporter output;
+  regenerate with `python3 scripts/gen_seed_metadata.py` and `python3 scripts/gen_confluence_samples.py`).
 
 ## Gotchas
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the watermark;
-  F4 = lease before the first write. An older sync-state format fails closed (D-127).
-- The GitLab state file keeps the name `manifest.json`; in prose call it the Sync State.
+  F4 = lease before the first write.
+- The sync state of a source is `ingestion-state/<source>/state.json`, outside every indexed prefix. Any other
+  format version fails closed: delete the object once and the next run rebuilds it.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.
 - The exporters start no KB ingestion job: IngestAll does (D-133).
 - `RAG_INGEST_SCOPE_DONE` gives the real calls, HTTP 429s and time per scope of a batch; `RAG_SYNC_SOURCE_SKIPPED`
-  means another run holds the source's lock (design 69 D27: normal, no email).
+  means another run holds the source's lock (normal, no email).
 - `acquire` takes a lock that is free, expired, or already held by the same owner (a retried call). This is safe
-  only because each exporter runs with reserved concurrency 1 (design 69 D20).
+  only because each exporter runs with reserved concurrency 1.

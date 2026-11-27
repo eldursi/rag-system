@@ -27,7 +27,7 @@ def _credentials(secrets_client, secret_arn: str) -> tuple[str, str]:
 
 
 def _build(session, retry=None) -> Wiring:
-    """``retry``: the paced policy of an ``exportBatch`` call (design 69); None for ``acquire``,
+    """``retry``: the paced policy of an ``exportBatch`` call; None for ``acquire``,
     which reads only the sync state."""
     cfg = Config.from_env()
     email, token = _credentials(session.client("secretsmanager"), cfg.confluence_secret_arn)

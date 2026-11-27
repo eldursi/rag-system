@@ -5,20 +5,12 @@ and the engine. These tests fail when ``sample-confluence/corpus/`` drifts from 
 page loses the Confluence feature it exists to test."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.support.runs import ROOT, load_script
+
 CORPUS = ROOT / "sample-confluence" / "corpus"
-
-
-def _generator():
-    spec = importlib.util.spec_from_file_location("gen_confluence_samples", ROOT / "scripts" / "gen_confluence_samples.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def _on_disk() -> dict[str, bytes]:
@@ -27,7 +19,7 @@ def _on_disk() -> dict[str, bytes]:
 
 class ConfluenceSamplesTest(unittest.TestCase):
     def test_the_checked_in_corpus_equals_the_exporter_output(self):
-        self.assertEqual(_on_disk(), _generator().generate())
+        self.assertEqual(_on_disk(), load_script("gen_confluence_samples").generate())
 
     def test_each_page_keeps_the_confluence_feature_it_tests(self):
         markers = {
@@ -55,7 +47,3 @@ class ConfluenceSamplesTest(unittest.TestCase):
             if json.loads(p.read_text())["metadataAttributes"]["deprecated"]["value"]["booleanValue"]
         }
         self.assertEqual(flagged, {"98006.html.metadata.json"})
-
-
-if __name__ == "__main__":
-    unittest.main()

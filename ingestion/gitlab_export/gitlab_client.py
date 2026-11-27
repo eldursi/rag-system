@@ -7,17 +7,16 @@ runtime, everything here is stdlib, and the few REST calls are hand-rolled.
 Scope discipline (ADR-0010): only the explicitly-allowlisted projects are read, and only their
 Markdown files (optionally under allowed path prefixes). No "discover all projects".
 
-Requests (ticket 18, D-77; gitlab.com REST v4, ``read_api``): ``head`` reads the project (its
-``default_branch``) and that branch (its HEAD commit) - 2 calls, all an unchanged project costs.
-``compare`` asks ``repository/compare?from&to&straight=true`` for the changed paths. ``list_tree``
-walks the whole tree with blob ids (the fallback). ``read_file`` reads one file at the HEAD SHA.
+Requests (gitlab.com REST v4, ``read_api``): ``head`` reads the project (its ``default_branch``)
+and that branch (its HEAD commit) - 2 calls, all an unchanged project costs. ``compare`` asks
+``repository/compare?from&to&straight=true`` for the changed paths. ``list_tree`` walks the whole
+tree with blob ids (the fallback). ``read_file`` reads one file at the HEAD SHA.
 
-Failure stance (D-50 fail-closed listing, D-74): ``head`` or ``list_tree`` failing after retries raises
-``ProjectUnreadable``, never a partial tree, so the adapter keeps the project's documents. A failed
-or truncated compare returns ``None`` and the adapter walks the tree instead. A single file whose
-content fetch fails reads as ``None`` (unread, preserved). Every request goes through
-``common.retry`` first (D-61); a file that is not UTF-8 or over 1 MB raises
-``PermanentDocumentError`` with its blob id so the engine quarantines it.
+Failure stance: ``head`` or ``list_tree`` failing after retries raises ``ScopeUnreadable``, never a
+partial tree, so the adapter keeps the project's documents. A failed or truncated compare returns
+``None`` and the adapter walks the tree instead. A single file whose content fetch fails reads as
+``None`` (unread, preserved). Every request goes through ``common.retry`` first; a file that is not
+UTF-8 or over 1 MB raises ``PermanentDocumentError`` with its blob id so the engine quarantines it.
 """
 from __future__ import annotations
 
@@ -25,12 +24,12 @@ import base64
 import logging
 import urllib.parse
 
-from common.engine import readable_text
+from common.engine import ScopeUnreadable, readable_text
 from common.http import READ_ERRORS, get_json, validated_https_base
 from common.retry import RetryPolicy
 
 from .content import parse_front_matter, parse_identifiers
-from .models import Diff, GitLabFile, ProjectHead, ProjectUnreadable, SourceDoc
+from .models import Diff, GitLabFile, ProjectHead, SourceDoc
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +110,7 @@ class GitLabHttpSource:
                 raise ValueError(f"branch {branch} has no commit id")
         except READ_ERRORS as exc:
             log.error("cannot read the head of %s after retries: %s", project, exc)
-            raise ProjectUnreadable(str(exc)) from exc
+            raise ScopeUnreadable(str(exc)) from exc
         return ProjectHead(branch, sha, str(info.get("web_url", "")))
 
     def compare(self, project: str, from_sha: str, to_sha: str) -> tuple[Diff, ...] | None:
@@ -159,9 +158,9 @@ class GitLabHttpSource:
                         files.append(GitLabFile(project, p, str(item.get("id", "")), head.branch, head.web_url, head.sha))
                 page = headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
         except READ_ERRORS as exc:
-            # This project only: none of its files are listed, so none are tombstoned (ticket 07).
+            # This project only: none of its files are listed, so none are tombstoned.
             log.error("cannot enumerate %s after retries: %s", project, exc)
-            raise ProjectUnreadable(str(exc)) from exc
+            raise ScopeUnreadable(str(exc)) from exc
         return tuple(files)
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:
@@ -173,7 +172,7 @@ class GitLabHttpSource:
                 {"ref": file.commit or ref},
             )
             # Require real base64 string content: a missing or malformed `content` must PRESERVE
-            # the prior doc (fall to the except -> None), not overwrite it with empty text (D-61).
+            # the prior doc (fall to the except -> None), not overwrite it with empty text.
             encoded = payload.get("content")
             if not isinstance(encoded, str):
                 raise ValueError(f"file {path} response has no string content")

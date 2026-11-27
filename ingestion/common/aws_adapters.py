@@ -1,4 +1,4 @@
-"""The engine's S3 store, shared by every source (D-50).
+"""The engine's S3 store, shared by every source.
 
 The boto3 client comes in from the handler, so this module imports no boto3 and tests can pass
 a fake.

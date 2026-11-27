@@ -1,9 +1,9 @@
-"""Design 69 v5.3 section 7: the batch plan, a pure function of the allowlist and the Sync State.
+"""The batch plan, a pure function of the allowlist and the Sync State.
 
 The numbers come from ``contracts/sync-protocol.contract.json`` (``plan``), the 1 file that the
 TypeScript ExportAll bound reads too. New scopes (no cursor in the Sync State) go first, then known
 scopes, each in sorted allowlist order. A batch closes when the next scope would pass the budget;
-there is no cap on the number of batches (D6). The plan holds scope names only (D15).
+there is no cap on the number of batches. The plan holds scope names only.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def names(prefix: str, count: int) -> list[str]:
 
 
 class TestPlanSizes(unittest.TestCase):
-    """Section 7.3: the first import and the steady state of each source end in 1 run."""
+    """The first import and the steady state of each source end in 1 run."""
 
     def test_960_new_gitlab_projects_make_48_batches_of_20(self):
         plan = plan_batches(names("group/project", 960), set(), PLAN, "gitlab")
@@ -71,7 +71,3 @@ class TestPlanShape(unittest.TestCase):
         projects = [f"engineering/platform-team/service-{i:04d}-documentation" for i in range(960)]
         encoded = json.dumps(plan_batches(projects, set(), PLAN, "gitlab")).encode("utf-8")
         self.assertLess(len(encoded), 64 * 1024)
-
-
-if __name__ == "__main__":
-    unittest.main()

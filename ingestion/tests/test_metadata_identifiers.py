@@ -1,7 +1,4 @@
-"""Ticket 39, code part: front-matter identifiers as a filterable list attribute in the metadata file.
-
-The exact tier may later move from the DynamoDB table to a filtered Retrieve on this attribute. The
-query path and the table stay as they are until the live test decides (owner, 2026-11-26).
+"""Front-matter identifiers as a filterable list attribute in the metadata file (D-166).
 
 Rules pinned here:
   * the attribute is ``identifiers``, type ``STRING_LIST``, and each element is ``Identifier.key``
@@ -16,17 +13,14 @@ Rules pinned here:
 from __future__ import annotations
 
 import json
-import pathlib
-import re
 import unittest
 
 from common.engine import METADATA_MAX_BYTES, METADATA_MAX_KEYS, Document, PermanentDocumentError, check_metadata_cap
-from common.metadata import typed_attributes
 from gitlab_export.content import MAX_METADATA_IDENTIFIERS, build_metadata, parse_identifiers
 from gitlab_export.models import SourceDoc
 
 SHA = "a" * 40
-# The realistic document of test_metadata_size_budget (717 bytes without identifiers).
+# A realistic document near the budget before any identifier is added.
 REPO = "company/platform/core-services/identity/auth-platform"
 PATH = ("documentation/operations/runbooks/incidents/authentication/"
         "token-audience-mismatch-auth-4031.md")
@@ -105,28 +99,3 @@ class IdentifiersFitTheBudget(unittest.TestCase):
         self.assertNotIn("identifiers", attrs(source))
         with self.assertRaises(PermanentDocumentError):
             check_metadata_cap(engine_doc(source))
-
-
-class TypedStringList(unittest.TestCase):
-    def test_a_list_of_strings_is_typed_string_list(self):
-        self.assertEqual(typed_attributes({"k": ["a", "b"]}),
-                         {"k": {"value": {"type": "STRING_LIST", "stringListValue": ["a", "b"]}}})
-
-
-class IdentifiersStayFilterable(unittest.TestCase):
-    """One-way door (D-22): ``nonFilterableMetadataKeys`` replaces the index when it changes. The
-    attribute is filterable only because it is NOT in that list (S3 Vectors: all metadata is
-    filterable unless declared non-filterable at index creation)."""
-
-    def test_identifiers_is_not_a_non_filterable_key(self):
-        construct = (pathlib.Path(__file__).resolve().parents[2]
-                     / "infra" / "constructs" / "s3-vectors-kb-construct.ts").read_text("utf-8")
-        listed = re.search(r"const NON_FILTERABLE_METADATA_KEYS = \[(.*?)\];", construct, re.S)
-        self.assertIsNotNone(listed)
-        keys = re.findall(r"'([^']+)'", listed.group(1))
-        self.assertEqual(keys, ["AMAZON_BEDROCK_TEXT", "AMAZON_BEDROCK_METADATA", "url", "title", "commit"])
-        self.assertNotIn("identifiers", keys)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,4 +1,4 @@
-"""The one export handler body, shared by every source (D-50): the sync protocol actions.
+"""The one export handler body, shared by every source: the sync protocol actions.
 
 Each source's ``handler.lambda_handler`` is only a composition root: it builds its adapter and
 ports and calls :func:`run_export`. The deployed handler strings stay per source because the
@@ -30,8 +30,8 @@ class Wiring:
 
 
 def run_export(event, context, build: Callable[..., Wiring]) -> dict:  # noqa: ANN001 - Lambda shapes
-    """Run 1 sync protocol action (design 69, ``common.protocol``). ExportAll and IngestAll always
-    send ``action``; slice 69e removed the old whole-source export that ran without one (D-133)."""
+    """Run 1 sync protocol action (``common.protocol``). ExportAll and IngestAll always send
+    ``action``; an event without one is refused."""
     import boto3  # lazy import keeps unit tests boto3-free
 
     session = boto3.session.Session(region_name=os.environ.get("AWS_REGION", "eu-west-1"))  # AGENTS.md rule 1
