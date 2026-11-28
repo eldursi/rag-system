@@ -311,7 +311,8 @@ The requirements whose failure would most directly break the product charter
     - The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set.
 2. **The golden set does not cover the real corpus.** 28 starter cases over `sample-corpus/` and the Confluence samples in `sample-confluence/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 13). Every quality claim in the docs rests on those 28 cases.
 3. **Capabilities that are switched off by default.** Confluence export and the 2 Step Functions sync machines are built. They stay inert until `confluenceSpaces` / `gitlabProjects` are set (`infra/ingestion-stack.ts`).
-4. **The corpus is text only.** No requirement covers images or attachments (ticket 62).
+4. **The corpus is text only.** No requirement covers images or attachments. Attachments are future
+   work. Images are excluded for now (section 11, "Future work, not MVP").
 5. **No requirement covers per-user identity, per-document authorization, or PII handling of stored data.**
     - ADR-0019 and ADR-0010 defer identity and ACLs on purpose.
     - The input-output guardrail masks 6 types of personal data in answers.
@@ -338,9 +339,22 @@ These are left out on purpose. Adding one starts with a new decision.
 
 The owner wants these after the MVP (owner, 2026-11-26). Each one starts with a new decision.
 
-- **Attachments and images.** Index Confluence attachments and the images in pages. Today the exporter
-  writes page text only, and the Bedrock default parser drops images and keeps only their alt text.
-  This reverses the decision to export no attachments and needs a parser choice (a parsing configuration is a one-way door, D-22).
+- **Attachments.** Index the text attachments of a page (PDF, Word, Excel) and diagram source files
+  (draw.io), not only the page text. The Bedrock default parser already reads PDF, Word and Excel
+  text. The engine accepts only UTF-8 text up to 1 MB (`readable_text`, `ingestion/common/engine.py`),
+  so attachments need their own path for binary files. Each attachment needs a metadata file
+  that points to its parent page. This reverses D-71 (no attachments are exported).
+- **Images, to be considered later.** The owner excluded images and video for now (owner, 2026-11-27).
+  Today the default parser keeps only the alt text of an image (D-179). Open questions before images
+  come back:
+    - The answer has no field for an image, and there is no authenticated route to serve one. Public
+      image links are not acceptable while `apiProtection` is `none`.
+    - Each vision-model call adds cost and run time, with no per-run limit.
+    - The page SHA misses an image that changes while the page text stays the same.
+    - A generated image description raises grounding and prompt-injection questions.
+    - EU options are limited. Nova Multimodal Embeddings is US East only. BDA as a KB parser in the EU
+      is unconfirmed. Titan Multimodal Embeddings accepts only 256 text tokens. A KB parser change is a
+      one-way door (D-22).
 - **An MCP server.** Let coding tools ask the corpus through the Model Context Protocol. The owner decided:
   only our own server, Cursor and Kiro first, hosted on AgentCore Gateway.
 

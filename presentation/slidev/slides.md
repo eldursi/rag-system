@@ -676,7 +676,7 @@ Sources: AGENTS.md, green checkpoint (on 27 Nov: vitest 1,085, ingestion 277, ev
   <div class="ritem"><span class="n">5</span><span>A real Backstage host</span><span class="tag">needs a host</span></div>
   <div class="ritem"><span class="n">6</span><span>A golden set of approved answers</span><span class="tag">needs answers</span></div>
   <div class="ritem"><span class="n">7</span><span>A production account</span><span class="tag">platform team</span></div>
-  <div class="ritem"><span class="n">8</span><span>Attachments, images and diagrams</span><span class="tag">not built</span></div>
+  <div class="ritem"><span class="n">8</span><span>Attachments and draw.io files</span><span class="tag">future work</span></div>
 </div>
 
 <!--
@@ -689,7 +689,7 @@ So the lookup table for ticket codes is empty, and the index shows as stale.
 5: no Backstage host runs our plugins yet.
 6: the golden set. We have 28 starter cases on sample pages and a script that drafts more. The approved answers from page owners do not exist yet.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
-8: the index holds page text only, no attachments and no images.
+8: the index holds page text only. Attachments such as PDF, Word, Excel and draw.io files are future work. Images are out for now.
 Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval/golden_set.json; eval/draft_golden_set.py.
 -->
 
@@ -699,7 +699,7 @@ Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval
 
 <div class="areas">
   <div class="area"><h3>MCP for coding agents</h3><p>Coding agents ask the docs as a tool, through AgentCore Gateway.</p><p class="need">A dev test works today. Production waits for the company gateway.</p></div>
-  <div class="area"><h3>Attachments and images</h3><p>Index the files and pictures on a page, not only its text.</p><p class="need">A test on 10 real diagrams first. A new embedding model means a new index.</p></div>
+  <div class="area"><h3>Attachments</h3><p>Index the PDF, Word, Excel and draw.io files on a page, not only its text.</p><p class="need">Needs a path for binary files. Images are out for now.</p></div>
   <div class="area"><h3>Rewrite and judge</h3><p>Follow-ups are rewritten today. Next: split compound questions, judge offline.</p><p class="need">Needs the golden set. An agent loop stays closed.</p></div>
 </div>
 
@@ -710,7 +710,8 @@ Say:
 1: MCP, so coding agents such as Claude Code, Cursor and Kiro can ask the docs as a tool.
 AgentCore Gateway calls our same API. So every agent answer keeps the grounding check, the masking, the cap and the audit record.
 A dev test gateway works today (slide 14). Production waits for the platform team's company gateway; it is not part of the first release.
-2: attachments and images. Today we index page text only. A spike comes first: quality and cost on 10 real diagrams.
+2: attachments. Today we index page text only. Bedrock already reads PDF, Word and Excel text; our exporter needs a path for binary files.
+Images are out for now. We looked: serving an image safely, the cost of describing it, and EU model choices are still open.
 3: rewrite and judge the question. A follow-up is already rewritten into a standalone question. Splitting a compound question is next.
 A full agent loop stays closed. A backup slide gives the 4 reasons.
 The golden set decides all 3.

@@ -88,8 +88,9 @@ numbers, not these.
     Soon: the first real sync of GitLab and Confluence, an owner decision on the `secret-header`
     mode for production, and the first month of real cost under the cost tag. The MCP server is
     decided: AgentCore Gateway in front of `POST /query`, first clients Cursor and Kiro; it is not
-    built and not in the first release. Later: images and diagrams (a test on 10 real diagrams
-    first), attachments, more sources, and team opt-in with 1 line in `catalog-info.yaml` (a proposal).
+    built and not in the first release. Later: attachments (PDF, Word, Excel and draw.io files),
+    more sources, and team opt-in with 1 line in `catalog-info.yaml` (a proposal). Images are out
+    for now (owner, 27 Nov): serving them safely, cost and EU model choices are still open.
     Backing: deck slides 23 and 24; `docs/decision-log.md` ("Current decisions").
 
 12. **How does my team get its docs in?**
