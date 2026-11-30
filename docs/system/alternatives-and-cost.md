@@ -165,9 +165,9 @@ stays out because it cannot use S3 Vectors (owner rule). The owner checks this t
 
 | Brake | Values | How it works | Where |
 |---|---|---|---|
-| **Daily question cap** | Production: 125 a UTC day. Dev: 40 by default (`DEFAULT_DAILY_CAP`), or context `dailyCap`. | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
+| **Daily question cap** | Context `dailyCap`, per UTC day. Values: `DEPLOYER.md`, "The file, filled". | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
 | **Spend stop** | 1 DynamoDB item | It closes `/query`. Setting it by hand always works (`docs/RUNBOOK.md`, "Spend stop"). | `DynamoCostGuard.authorizeAnswer` |
-| **Monthly budget that sets the Spend stop** | Production: 263 USD a month (125 × 30 × 0.07). Code default: 84 USD (`DEFAULT_MONTHLY_BUDGET_USD`). Daily budget: 20 USD (`DEFAULT_DAILY_BUDGET_USD`), email only. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual starts the Budget watcher, which sets the Spend stop. The daily budget and a Cost Anomaly alert at 10 USD only email. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
+| **Monthly budget that sets the Spend stop** | Context `monthlyBudgetUsd`, at least `dailyCap` × 30 × 0.07. Values: `DEPLOYER.md`, "The file, filled". The daily budget only emails. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual starts the Budget watcher, which sets the Spend stop. The daily budget and a Cost Anomaly alert at 10 USD only email. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
 
 Other guards:
 
@@ -182,7 +182,7 @@ What is still missing:
 
 | Gap | Detail | Next step |
 |---|---|---|
-| **Anonymous Users can spend the cap** | In mode `none` (the owner-accepted default, ADR-0019), anyone with the URL can use the org-wide cap. Mode `secret-header` is the control (ADR-0020). | Ticket 55 (caller fairness) |
+| **Anonymous Users can spend the cap** | In mode `none` ([access](system-map.md#read-this-first-access-and-status)), any caller can use the org-wide cap. Mode `secret-header` is the control (ADR-0020). | Ticket 55 (caller fairness) |
 | **Rejected requests still cost a little** | They read the freshness record and write an audit event. | Ticket 55 (caller fairness) |
 | **Tagged spend not yet proven** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. | Ticket 02; `[VERIFY]` that it shows |
 | **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The Daily question cap is the real-time brake. | INFERRED |
@@ -190,7 +190,7 @@ What is still missing:
 
 ## Sync resilience
 
-The sync runs twice a day, at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
+The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). 2 Step Functions state
 machines own it: ExportAll, then IngestAll. Each takes the Source lock in turn (1 item per
 source). The limits at company size are in the picture
 [sync path at company size](non-functional-requirements.md#sync-path-at-company-size).

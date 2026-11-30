@@ -86,8 +86,7 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
   (NFR-FRESH-07).
-- **B1 - Budget:** the org-wide daily question cap (default 40 per UTC day, `DEFAULT_DAILY_CAP` in
-  `infra/config.ts`; production sets 125) cannot be exceeded. It is an atomic counter, not a cost estimate per call
+- **B1 - Budget:** the org-wide daily question cap (context `dailyCap`; values: `DEPLOYER.md`, "The file, filled") cannot be exceeded. It is an atomic counter, not a cost estimate per call
   (ADR-0005/0007).
 
 ## How the glossary terms are built
@@ -116,10 +115,10 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Knowledge Base** | Amazon Bedrock Knowledge Base on S3 Vectors (ADR-0017), declared as native CloudFormation (AGENTS.md rule 12). Semantic chunking (ADR-0021). It has no hybrid search or reranker of its own on S3 Vectors, so Answering calls the index directly. An option, off by default, reranks with Bedrock Rerank in eu-central-1, because eu-west-1 has no Rerank. |
 | **Hybrid search** | 1 S3 Vectors `QueryVectors` call: BM25 keyword search on the field `AMAZON_BEDROCK_TEXT` plus vector search, merged with reciprocal rank fusion. While that field is still building, the search runs on vectors only and the audit record says `hybridFallback`. |
 | **Exact index** | A DynamoDB table that the ingestion engine fills. The classifier (`src/modules/router/classifier.ts`) matches Identifiers loosely, so a false match costs 1 lookup that finds nothing. |
-| **Conversation** | `ConversationTable` keeps the last 3 turns for 24 hours. A follow-up is rewritten into a standalone Question for retrieval. |
+| **Conversation** | `ConversationTable` keeps the last 3 turns (retention: [data-flow inventory](system/data-flow-inventory.md)). A follow-up is rewritten into a standalone Question for retrieval. |
 | **Session id** | The API returns it as `sessionId`; the chat UI sends it back in the header `x-rag-session-id`. In mode `secret-header` it is a signed session id (the id plus an HMAC) that only the same signed-in user can use; in mode `none` it is the raw id (D-122). The audit record keeps only its SHA-256 (`sessionHash`). "New conversation" in the chat UI drops it. |
 | **Guardrail** | The input-output Bedrock guardrail, sent in the `Converse` call by `ConverseGeneration`: 3 content filters at MEDIUM and an output PII mask (not NAME, EMAIL, PHONE, USERNAME) (D-118, D-125). A block becomes an empty Draft with `Evidence.guardrailBlocked`, refused with `GUARDRAIL_BLOCK_TEXT`. Grounding runs on a second Bedrock guardrail through `ApplyGuardrail`; it is not part of this term. |
-| **Audit record** | 1 JSON line per request in the log group `/rag/audit-retrieval`, kept 1 month (`docs/system/data-flow-inventory.md`). It holds the `steps` list (code type `Step`) and `retrievedSources`, the retrieved keys with scores and a `cited` flag (code type `RetrievedSource`). |
+| **Audit record** | 1 JSON line per request in the log group `/rag/audit-retrieval` (retention: [data-flow inventory](system/data-flow-inventory.md)). It holds the `steps` list (code type `Step`) and `retrievedSources`, the retrieved keys with scores and a `cited` flag (code type `RetrievedSource`). |
 | **Trace id** | `traceId` in the `/query` response and in `POST /feedback`. |
 | **Feedback** | `POST /feedback` (`src/modules/serving/feedback-handler.ts`). A thumbs-down sends an email through `FeedbackNotifyFn` (D-167). |
 | **Backstage backend** | `frontend/packages/backstage-plugin-rag-backend`. In mode `secret-header` it sends the header `x-rag-shared-secret` (ADR-0020). |

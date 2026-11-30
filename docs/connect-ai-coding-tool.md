@@ -36,7 +36,7 @@ cold, then deleted" with 1 citation.
 - Dev only. A production build refuses the gateway.
 - There is no sign-in. Anyone with the URL can ask. This is the same accepted risk as API mode `none`
   ([ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md)).
-- Each answered question counts toward the daily cap (40 in dev) and costs Bedrock money.
+- Each answered question counts toward the daily cap ([dev value](system/system-map.md#where-it-runs)) and costs Bedrock money.
 - An API 4xx error comes back as a generic `isError` result: "An internal error occurred".
 - The dev index is stale. The dev GitLab source is fake ([D-205](decision-log.md#d-205), [D-206](decision-log.md#d-206)).
   Answers show `stale: true`.

@@ -34,8 +34,7 @@ No clock decides anything: there is no in-Lambda time budget. A batch is planned
 use half of the 15-minute Lambda timeout. A call that times out marks only that batch incomplete (D-136):
 the later batches run, the source gets no last complete sync, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 
-ExportAll runs at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
-`infra/constructs/sync-timing.ts`). There is no webhook (D-77).
+ExportAll runs twice a day ([times](../docs/system/architecture.md#the-ingestion-path-end-to-end)). There is no webhook (D-77).
 
 ## Front-matter contract (GitLab; a constrained subset, not general YAML)
 ```

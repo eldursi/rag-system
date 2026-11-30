@@ -7,7 +7,7 @@
 **Entry.** A page in an allowlisted GitLab project (a `.md` file) or in an allowlisted Confluence space.
 
 - **No webhook.** The sync reads the source on a schedule. The page becomes answerable only after the next run.
-- **Schedule.** 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`, step 2).
+- **Schedule.** Twice a day ([times](architecture.md#the-ingestion-path-end-to-end), step 2).
 - **Emails.** The content owner gets no message from the system. The Owner gets the alert emails.
 
 [![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
@@ -25,7 +25,7 @@
 flowchart TD
   A["Content owner saves a page<br/>GitLab Markdown or Confluence page"] --> B{"Project or space<br/>on the Allowlist?"}
   B -->|"no"| NOP["Nothing happens<br/>the page is never read"]
-  B -->|"yes"| C["Waits for the next sync<br/>03:00 or 12:00 UTC"]
+  B -->|"yes"| C["Waits for the next sync<br/>twice a day"]
   C --> D["EventBridge Scheduler starts ExportAll"]
   D --> E{"Another run has<br/>the Source lock?"}
   E -->|"yes"| SKIP["Skip: this source waits<br/>for the next sync, no email"]
@@ -140,7 +140,7 @@ flowchart TD
 | Step | The content owner does or sees | The system does (component) | How long | Source |
 |---|---|---|---|---|
 | 1. Approve | Nothing. A project or space is read only if it is on the Allowlist. | Two bundled files, `allowed-projects.json` and `allowed-spaces.json`, hold the Allowlist. A missing, empty or bad file stops the exporter at start. GitLab reads only files that end in `.md`. | A change needs a redeploy ([Journey 3](journey-deployer-owner.md)). | `ingestion/common/allowlist.py` (`load_allowlist`); `infra/constructs/source-export-construct.ts` (`SOURCE_EXPORTS`, `bundledFiles` in `SourceExportConstruct`); `ingestion/gitlab_export/gitlab_client.py` (`MARKDOWN_EXTENSIONS`, `_is_markdown`) |
-| 2. Wait for the schedule | Nothing. | EventBridge Scheduler starts ExportAll at 03:00 and 12:00 UTC. 2 retries inside 1 h, then a dead-letter queue. | Gaps of 9 h and 15 h. | `infra/constructs/sync-timing.ts` (`SYNC_SCHEDULE_HOURS_UTC`); `infra/constructs/export-all-construct.ts` (`ExportAll`: the schedule and `ScheduleDlq`) |
+| 2. Wait for the schedule | Nothing. | EventBridge Scheduler starts ExportAll twice a day. 2 retries inside 1 h, then a dead-letter queue. | Gaps of 9 h and 15 h. | `infra/constructs/sync-timing.ts` (`SYNC_SCHEDULE_HOURS_UTC`); `infra/constructs/export-all-construct.ts` (`ExportAll`: the schedule and `ScheduleDlq`) |
 | 3. Take the lock | Nothing. | For each source, ExportAll takes the Source lock (`acquire`). If another run has it, the source is skipped. A skip writes nothing and sends no email. | Seconds (estimate). A skipped source waits for the next sync, up to 15 h more. | `infra/constructs/sync-steps.ts` (`exportBranch`: `AddLock-n`, `Acquired?-n`); `infra/constructs/sync-timing.ts` (`HEALTHY_RUN_HOURS`) |
 | 4. List the changes | Nothing. | GitLab: compare the stored HEAD SHA with the new one (a tree walk if there is none or the compare is over 500 paths). Confluence: list the pages whose version, parent, title or `deprecated` label changed. Only changed documents are fetched. | A batch holds at most half of 1 exporter call (the Lambda timeout is 15 min). A first import of about 960 projects takes about 6 hours (DEPLOYER estimate). | `ingestion/gitlab_export/adapter.py` (module docstring, `COMPARE_MAX_PATHS`, `GitLabAdapter.list_changes`); `ingestion/confluence_export/adapter.py` (`ConfluenceAdapter.list_changes`); `ingestion/common/engine.py` (`export_batch`); `DEPLOYER.md`, "Long project and space lists" |
 | 5. New page | The page becomes answerable after step 9. | The engine writes the body and the metadata file to S3 under `gitlab/` or `confluence/`. It adds the exact-index rows for the identifiers. | Seconds per page (estimate). The state is saved every 200 documents. | `ingestion/common/engine.py` (`CHECKPOINT_EVERY_DOCUMENTS`, `plan_sync`) |

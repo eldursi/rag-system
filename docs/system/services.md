@@ -114,8 +114,8 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 | `CostTable` | `RagRetrievalStack` | Org-wide question counter + the Spend stop item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each Question increments the counter atomically through `src/implementations/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/implementations/dynamo/dynamo-notify-cap.ts`) |
 | `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/implementations/dynamo/dynamo-exact-lookup.ts`) |
 | `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source last complete sync, the Content pause item and the Source lock (`lock#<source>`). The query Lambda batch-reads it strongly consistently and blocks answering only when the Content pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial last complete sync still answers and shows in `index`. |
-| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it after 30 days (`src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
-| `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path: 1 item per session (`sessionId`), the last 3 turns, `ttl` 24 h after the last turn (`src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
+| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
+| `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path: 1 item per session (`sessionId`), the last 3 turns, with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
@@ -148,7 +148,7 @@ Gateway. A request without the right `x-rag-shared-secret` header gets 403 `requ
 
 ### 9. Amazon CloudWatch Logs
 - Audit sink: `/rag/audit-retrieval` belongs to
-  `RagRetrievalStack`. Audit and operational logs retain for **one month**. Written by
+  `RagRetrievalStack`. Retention of audit and operational logs: [data-flow inventory](data-flow-inventory.md). Written by
   `src/implementations/cloudwatch/cloudwatch-audit-log.ts`.
 - Operational groups: every Lambda and both sync machines get an explicit `ONE_MONTH` group via
   `opsLogGroup()` (`infra/constructs/log-retention.ts`) rather than the deprecated `logRetention` prop.
@@ -159,7 +159,7 @@ Gateway. A request without the right `x-rag-shared-secret` header gets 403 `requ
   `$.event.resource_statistics.number_of_resources_failed`, namespace **`RagIngestion`**, metric
   **`KbDocumentIngestionFailures`**.
 - Opt-in Bedrock model invocation logging (context `invocationLogging=on`): log group
-  `/rag/bedrock-invocations`, 30 days, encrypted with its own KMS key, with a data-protection policy that
+  `/rag/bedrock-invocations` ([retention](data-flow-inventory.md)), encrypted with its own KMS key, with a data-protection policy that
   masks personal data on read. A Bedrock delivery role writes to it. `infra/constructs/invocation-logging-construct.ts`.
 
 ### 10. Amazon CloudWatch (alarms)
@@ -203,8 +203,7 @@ The feedback email has a failure destination, `FeedbackNotify/FailureQueue` (`Fe
 that failed 3 times, no item data (`infra/constructs/feedback-notify-construct.ts`).
 
 ### 13. Amazon EventBridge Scheduler
-1 schedule, `ExportAll/Schedule` (`CfnSchedule`), `cron(0 3,12 * * ? *)` in UTC - **03:00 and 12:00 UTC**
-(`SYNC_SCHEDULE_HOURS_UTC`, `infra/constructs/sync-timing.ts`) - flexible window off, 2 retries within
+1 schedule, `ExportAll/Schedule` (`CfnSchedule`), twice a day in UTC ([times](architecture.md#the-ingestion-path-end-to-end)) - flexible window off, 2 retries within
 1 h, then the DLQ. Its role (`ExportAll/ScheduleRole`, trusted only for this account) may start ExportAll
 and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is
 configured. The sync uses no EventBridge rule, because AWS calls scheduled rules a legacy feature.
@@ -237,7 +236,7 @@ the old value until they recycle.
 
 ### 16. AWS Budgets
 `CostControl/MonthlyBudget` (`CfnBudget`) - `budgetType: COST`, `timeUnit: MONTHLY`, default limit
-**84 USD** (context `monthlyBudgetUsd`, `DEFAULT_MONTHLY_BUDGET_USD`; production sets 263), notification `ACTUAL > 100 %` → the budget SNS topic → the
+**84 USD** (context `monthlyBudgetUsd`, `DEFAULT_MONTHLY_BUDGET_USD`; production value: `DEPLOYER.md`, "The file, filled"), notification `ACTUAL > 100 %` → the budget SNS topic → the
 Budget watcher Lambda → Spend stop item in DynamoDB. ACTUAL above 50 % and 80 % and FORECASTED above
 100 % go to OpsAlerts. `CostControl/DailyBudget` - `timeUnit: DAILY`, default limit **20 USD** (context
 `dailyBudgetUsd`), `ACTUAL > 100 %` → OpsAlerts only: it alerts and never sets the Spend stop.

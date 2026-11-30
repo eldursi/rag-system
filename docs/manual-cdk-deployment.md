@@ -12,8 +12,8 @@ Before Users get access, prove each of these points and keep the proof (date, pe
 
 - A browser origin that is not trusted causes no Question work and no feedback write.
 - A Backstage session that is logged out is denied. A logged-in session reaches the Backstage backend.
-- Backstage reaches the API. In mode `none` (the default, ADR-0019) direct access is also possible: anyone
-  with the URL can read the corpus. In mode `secret-header` (ADR-0020) a direct call gets 403.
+- Backstage reaches the API. In mode `none` (the default, ADR-0019) direct access is also possible
+  ([what that means](system/system-map.md#read-this-first-access-and-status)). In mode `secret-header` (ADR-0020) a direct call gets 403.
 - A grounded answer has usable citations. A question that the documents cannot support gets an
   honest refusal. Feedback is recorded.
 - A Content pause blocks every answer with a 503 (`content/paused`). A stale or

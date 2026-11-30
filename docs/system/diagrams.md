@@ -10,24 +10,22 @@ the dev account now is on the [system map](system-map.md#where-it-runs).
 2. [The system on AWS](#the-system-on-aws), on this page.
 3. [System map](system-map.md), the flow.
 4. [Journey 1](journey-employee.md) and [Journey 2](journey-content-owner.md).
-5. This page, section 5, then section 4.
-6. The developer views: sections 1, 2, 3 and 6 to 10 of this page.
+5. This page, section 4, then section 3.
+6. The developer views: sections 1, 2 and 5 to 8 of this page.
 
 **Which view answers which question:**
 
 | Section | The question it answers |
 |---|---|
 | [The system on AWS](#the-system-on-aws) | Which AWS services run, and what calls what? |
-| [1. Context](#1-context) | Who and what does the system talk to? |
-| [2. Components and dependency edges](#2-components-and-dependency-edges) | Which code depends on which, and where does AWS code live? |
-| [3. Deployment](#3-deployment) | Which AWS resources are in which stack, with their limits and alarms? |
-| [4. Sequence: document ingestion](#4-sequence-document-ingestion) | What happens, step by step, in 1 scheduled sync? |
-| [5. Sequence: question to answer](#5-sequence-question-to-answer) | What happens, step by step, to 1 question? |
-| [6. Data flow: a document becomes a retrievable chunk](#6-data-flow-a-document-becomes-a-retrievable-chunk) | How does 1 GitLab file become a passage that an answer can cite? |
-| [7. Sync machines, state by state](#7-sync-machines-state-by-state) | Which Step Functions states does 1 source pass through? |
-| [8. Answer generation implementations](#8-answer-generation-implementations) | What does each implementation behind `AnswerGeneration` do? |
-| [9. Cost control](#9-cost-control) | How do the Daily question cap, the monthly budget and the Spend stop work? |
-| [10. Deploy-time checks](#10-deploy-time-checks) | What do `cdk synth` and the deploy tools check? |
+| [1. Components and dependency edges](#1-components-and-dependency-edges) | Which code depends on which, and where does AWS code live? |
+| [2. Deployment](#2-deployment) | Which AWS resources are in which stack, with their limits and alarms? |
+| [3. Sequence: document ingestion](#3-sequence-document-ingestion) | What happens, step by step, in 1 scheduled sync? |
+| [4. Sequence: question to answer](#4-sequence-question-to-answer) | What happens, step by step, to 1 question? |
+| [5. Data flow: a document becomes a retrievable chunk](#5-data-flow-a-document-becomes-a-retrievable-chunk) | How does 1 GitLab file become a passage that an answer can cite? |
+| [6. Sync machines, state by state](#6-sync-machines-state-by-state) | Which Step Functions states does 1 source pass through? |
+| [7. Cost control](#7-cost-control) | How do the Daily question cap, the monthly budget and the Spend stop work? |
+| [8. Deploy-time checks](#8-deploy-time-checks) | What do `cdk synth` and the deploy tools check? |
 
 These diagrams are the current CDK and runtime design, not proof of deployed resources.
 
@@ -36,8 +34,8 @@ These diagrams are the current CDK and runtime design, not proof of deployed res
 ## The system on AWS
 
 1 picture in 3 parts, drawn from `infra/app.ts`, `infra/ingestion-stack.ts` and `infra/retrieval-stack.ts`.
-All resources are in eu-west-1, except the optional Rerank call in eu-central-1. Sections 1 to 3 below
-show the same resources in more detail.
+All resources are in eu-west-1, except the optional Rerank call in eu-central-1. Section 2 below
+shows the same resources in more detail.
 
 **Part 1 of 3 - a question (`RagRetrievalStack`).** The 1 answer path is Converse with hybrid
 search.
@@ -52,10 +50,10 @@ flowchart TD
         APIGW["API Gateway REST, REGIONAL<br/>POST /query, POST /feedback<br/>no authorizer, apiProtection none by default"]
         QFN["Lambda QueryFn<br/>Node 24, 25 s, reserved concurrency 20"]
         BR["Bedrock - Converse with the tagged eu. model profile,<br/>input-output guardrail in the call,<br/>grounding guardrail ApplyGuardrail, Non-answer check"]
-        CONV[("DynamoDB ConversationTable<br/>last 3 turns, TTL 24 h")]
+        CONV[("DynamoDB ConversationTable<br/>last 3 turns")]
         COST[("DynamoDB CostTable<br/>day counter, Spend stop")]
         FB[("DynamoDB FeedbackTable")]
-        AUD["CloudWatch Logs<br/>/rag/audit-retrieval, 1 month"]
+        AUD["CloudWatch Logs<br/>/rag/audit-retrieval"]
     end
     subgraph ing["RagIngestionStack"]
         VI["S3 Vectors index<br/>vector plus full-text search"]
@@ -87,7 +85,7 @@ flowchart TD
     GL["GitLab Markdown<br/>outside AWS"]
     CF["Confluence Cloud pages<br/>outside AWS"]
     subgraph ing["RagIngestionStack"]
-        SCH["EventBridge Scheduler<br/>03:00 and 12:00 UTC"]
+        SCH["EventBridge Scheduler<br/>twice a day"]
         EA["Step Functions ExportAll<br/>1 parallel branch per source"]
         EX["2 exporter Lambdas, Python<br/>SourceExportConstruct gitlab and confluence"]
         SEC["Secrets Manager<br/>GitlabToken, ConfluenceToken"]
@@ -144,126 +142,7 @@ flowchart TD
 
 ---
 
-## 1. Context
-
-Who and what the system talks to. The only inbound path is the public `/query` and `/feedback` API. It has
-no IP allowlist, no resource policy and no authentication: `apiProtection` mode `none` is the
-owner-accepted default (ADR-0019). The optional mode `secret-header` (ADR-0020) admits only callers that
-send the `x-rag-shared-secret` header. In practice that is the Backstage backend plugin. Backstage is the
-intended route. Only mode `secret-header` enforces it.
-
-[![Animation of the architecture diagram from the talk: the question path 1 to 7, then the sync path A to F added](../assets/animations/architecture-full.gif)](../assets/animations/architecture-full.gif)
-
-*Animation, 2 steps (talk slide 8): first the question path 1 to 7, then the sync path A to F joins it.*
-
-**Part 1 of 4 - the employee asks through Backstage.** Part 1b below adds the dev-only MCP route.
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    subgraph people["People"]
-        EMP["Employee - Backstage, or the local standalone app in dev"]
-    end
-
-    subgraph bs["Backstage host"]
-        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional shared secret, forwards x-rag-session-id. Limits: 1 in flight per user, 10 per minute with burst 5, 18 in flight in total, 1 retry of a gateway 500"]
-    end
-
-    subgraph rag["RAG System - this repository"]
-        API["/query and /feedback REST API - public, apiProtection none or secret-header"]
-    end
-
-    EMP -->|"question, gets a cited<br/>answer or a Refusal,<br/>plus index age"| BSB
-    EMP -->|"up or down verdict"| BSB
-    BSB -->|"POST /query and /feedback"| API
-    EMP -.->|"dev only - local<br/>standalone app, mode none"| API
-```
-
-**Part 1b - dev only, temporary: an AI coding tool asks through the test MCP gateway.** The gateway has no
-sign-in. It goes when the company gateway exists. [How to connect](../connect-ai-coding-tool.md).
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    TOOL["AI coding tool - Claude Code, Cursor or Kiro"]
-    GW["Test MCP gateway - AgentCore Gateway, no sign-in, dev only, temporary. Tool: ask_the_docs"]
-    API["API Gateway - POST /query only"]
-
-    TOOL -->|"MCP over HTTPS"| GW
-    GW -->|"POST /query"| API
-```
-
-**Part 2 of 4 - the API calls the managed AWS services.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    subgraph rag["RAG System - this repository"]
-        API["/query and /feedback REST API - public, apiProtection none or secret-header"]
-    end
-
-    subgraph aws["Managed AWS services - eu-west-1"]
-        BR["Amazon Bedrock - Knowledge Base, embedding model from embeddingModelArn, 2 guardrails, eu. model profile"]
-        S3V["Amazon S3 Vectors - the vector index"]
-        RRK["Amazon Bedrock Rerank - eu-central-1, converse path only"]
-        CW["CloudWatch - audit log, metrics, dashboard, alarms"]
-    end
-
-    API -->|"embed the question, Converse<br/>with the guardrail, then<br/>ApplyGuardrail"| BR
-    API -->|"QueryVectors - vector<br/>plus keyword, hybrid"| S3V
-    API -.->|"optional Rerank -<br/>rerankerModelArn"| RRK
-    API -->|"one audit record per<br/>request, with its<br/>steps"| CW
-```
-
-**Part 3 of 4 - the sources are synced.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    subgraph sources["Content sources - read only, configured by context"]
-        GL["GitLab - Markdown in configured projects"]
-        CF["Confluence - rendered page HTML in configured spaces"]
-    end
-
-    subgraph rag["RAG System - this repository"]
-        ING["Scheduled sync - one engine, 2 implementations"]
-    end
-
-    subgraph aws["Managed AWS services - eu-west-1"]
-        BR["Amazon Bedrock - Knowledge Base, embedding model from embeddingModelArn, 2 guardrails, eu. model profile"]
-    end
-
-    GL -->|"changed files only -<br/>HEAD SHA and compare"| ING
-    CF -->|"changed pages only -<br/>page versions"| ING
-    ING -->|"writes the Corpus, starts<br/>ingestion job"| BR
-```
-
-**Part 4 of 4 - the budget, the alarms and the Owner.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    subgraph aws["Managed AWS services - eu-west-1"]
-        CW["CloudWatch - audit log, metrics, dashboard, alarms"]
-        BUD["AWS Budgets - monthly budget trips, daily alerts, tag-scoped"]
-    end
-
-    subgraph rag["RAG System - this repository"]
-        API["/query and /feedback REST API - public, apiProtection none or secret-header"]
-    end
-
-    subgraph people["People"]
-        OPS["Owner"]
-    end
-
-    BUD -->|"budget breached -<br/>Spend stop"| API
-    OPS -->|"deploys and tunes"| rag
-    CW -->|"alarms via SNS OpsAlerts"| OPS
-```
-
----
-
-## 2. Components and dependency edges
+## 1. Components and dependency edges
 
 The hexagonal shape of `src/`. Read the arrows as "depends on".
 **`modules/` points only at `interfaces/`, and only `implementations/` touch AWS**. 2 wiring files name
@@ -498,7 +377,7 @@ graph TD
 
 ---
 
-## 3. Deployment
+## 2. Deployment
 
 AWS resources and the one-way stack dependency. `RagRetrievalStack`
 imports 7 values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
@@ -523,7 +402,7 @@ graph TD
         direction TB
         LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
         LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
-        SCH["EventBridge Scheduler - 03:00 and 12:00 UTC"]
+        SCH["EventBridge Scheduler - twice a day"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
@@ -665,7 +544,7 @@ graph LR
         QFN["Lambda QueryFn - answer path, Node 24, reserved concurrency 20"]
         COST["DynamoDB CostTable - daily counter, Spend stop"]
         FB["DynamoDB FeedbackTable"]
-        CONV["DynamoDB ConversationTable - last 3 turns per session, TTL 24 h"]
+        CONV["DynamoDB ConversationTable - last 3 turns per session"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
     end
 
@@ -781,7 +660,7 @@ graph TD
 
 ---
 
-## 4. Sequence: document ingestion
+## 3. Sequence: document ingestion
 
 The sync machines follow design 69 Shape C ([D-133](../decision-log.md#d-133): no time budget). One scheduled run for one
 source `n` (`gitlab` or `confluence`). ExportAll runs the sources at the same time (1 Parallel
@@ -959,7 +838,7 @@ sequenceDiagram
 
 ---
 
-## 5. Sequence: question to answer
+## 4. Sequence: question to answer
 
 The answer path, the same for every Question:
 Content pause check, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
@@ -1083,7 +962,7 @@ sequenceDiagram
     end
     R->>B: Converse - Evidence numbered, input-output guardrail in-call, answer cites markers
     B-->>R: Draft - cited subset, or an empty Draft on an input block or unknown marker
-    R->>CT: PutItem - save the turn, TTL 24 h, a fault sets sessionSaveFailed
+    R->>CT: PutItem - save the turn with a TTL, a fault sets sessionSaveFailed
 ```
 
 **Part 4 of 4 - the Answer policy, the audit record and the response.**
@@ -1116,7 +995,7 @@ sequenceDiagram
 
 ---
 
-## 6. Data flow: a document becomes a retrievable chunk
+## 5. Data flow: a document becomes a retrievable chunk
 
 One GitLab Markdown file from its project to the moment it can be
 cited. Everything left of `StartIngestionJob` is code in this repository; everything right of it
@@ -1191,7 +1070,7 @@ when the index is created. A change replaces the index. Both are replacements, n
 
 ---
 
-## 7. Sync machines, state by state
+## 6. Sync machines, state by state
 
 These are the Step Functions states for 1 source `n` in the 2 sync machines
 ([D-133](../decision-log.md#d-133) explains why they have no time budget):
@@ -1390,45 +1269,10 @@ flowchart TD
 
 ---
 
-## 8. Answer generation implementations
-
-What the 1 implementation behind `AnswerGeneration` does. It returns a Draft, as the test fake does. So the
-Router and the Answer policy do not change if a second engine is added.
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TB
-    Q[Question]
-    subgraph Now["ConverseGeneration"]
-        HYB[hybrid: embed the question,<br/>QueryVectors vector + keyword<br/>hybrid-retrieval.ts]
-        RR[optional Rerank eu-central-1<br/>only with rerankerModelArn]
-        CNV[Converse<br/>citation markers 1 to k<br/>input-output guardrail in-call]
-        HYB --> RR
-        RR --> CNV
-    end
-    D[Draft<br/>text · Evidence · steps]
-    POL[Answer policy]
-
-    Q --> HYB
-    CNV --> D
-    D --> POL
-```
-
-**Justification.** Converse with hybrid retrieval is the 1 answer path (ADR-0017, D-203). Bedrock Knowledge Bases have no hybrid search on S3 Vectors, so the Lambda calls the index
-itself. While the full-text field builds, the search runs vector-only and the audit record says
-`hybridFallback`. The implementation
-records every retrieved result with its score and a `cited` flag. Its prompt numbers the
-passages, and the answer cites them as markers. An unknown marker, or no marker, gives an empty Draft. Then
-the Answer policy refuses. Rerank runs in eu-central-1, the only EU Region that has it. Grounding is checked
-once, in the Answer policy, never in-call. The in-call guardrail does no grounding.
-
----
-
-## 9. Cost control
+## 7. Cost control
 
 Every Question that passes the Content pause check takes one unit of the
-org-wide Daily question cap. Every Question counts the same. The cap is context `dailyCap`: default 40
-(`DEFAULT_DAILY_CAP`, `infra/config.ts`), production 125 (`deployment/production.json`).
+org-wide Daily question cap. Every Question counts the same. The cap is context `dailyCap` (values: `DEPLOYER.md`, "The file, filled").
 
 **Part 1 of 2 - the Daily question cap.**
 
@@ -1443,7 +1287,7 @@ flowchart TB
 ```
 
 **Part 2 of 2 - the monthly budget and the Spend stop.** The resources are in
-[section 3, part 10](#3-deployment).
+[section 2, part 10](#2-deployment).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -1471,7 +1315,7 @@ flowchart TB
 
 ---
 
-## 10. Deploy-time checks
+## 8. Deploy-time checks
 
 What CDK builds natively, and where the EU-only rule is checked (AGENTS.md rules 1 and 2). The KB and
 the other resources are native. There are 2 exceptions:

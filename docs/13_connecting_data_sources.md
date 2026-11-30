@@ -38,7 +38,7 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
-  S["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EA["ExportAll<br/>runs every exporter at the same time, in batches"]
+  S["EventBridge Scheduler<br/>twice a day"] --> EA["ExportAll<br/>runs every exporter at the same time, in batches"]
   EA --> X["Exporters write changed files only<br/>(SHA gate) and mark removals"]
   X --> B["S3 corpus bucket<br/>gitlab/ and confluence/"]
   B --> IA["IngestAll<br/>StartIngestionJob, 1 source at a time"]
@@ -159,7 +159,7 @@ jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
 
 ### When GitLab content syncs
 
-There is no webhook. A push is picked up at the next 03:00 or 12:00 UTC run. To change the cadence,
+There is no webhook. A push is picked up at the next scheduled run ([sync times](system/architecture.md#the-ingestion-path-end-to-end)). To change the cadence,
 edit `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`.
 `tests/architecture/sync-cadence.architecture.test.ts` checks that a missed run and the freshness alarm stay within
 the stale-index threshold.
@@ -241,7 +241,7 @@ a `VersionId`. To rotate a token, run the same commands again: no redeploy.
 | `modelArn` | the `eu.` inference-profile ARN | Required on every deploy. CDK copies it into an application inference profile with the tag `project=rag-system`, so the budget sees model spend. Do not create that copy by hand. |
 | `gitlabProjects`, `gitlabBaseUrl` | see GitLab above | |
 | `confluenceSpaces`, `confluenceBaseUrl` | see Confluence above | |
-| `dailyCap` | the org-wide question cap per UTC day | Default 40 (`DEFAULT_DAILY_CAP`, `infra/config.ts`); production 125. Every question counts. |
+| `dailyCap` | the org-wide question cap per UTC day | Values: `DEPLOYER.md`, "The file, filled". Every question counts. |
 | `apiProtection` | `none` (default) or `secret-header` | See below. |
 | `env` | `prod` for production | Turns on `RETAIN` and termination protection. Set by the GitLab deploy job. |
 
@@ -259,7 +259,7 @@ Every query Lambda setting, with the context key that sets it, is in
 
 - Tokens live only in Secrets Manager.
 - API mode `none` is the owner-accepted default (ADR-0019): `/query` and `/feedback` have no
-  authentication, so anyone with the URL can read the corpus. Mode `secret-header` (ADR-0020) accepts only
+  authentication ([what that means](system/system-map.md#read-this-first-access-and-status)). Mode `secret-header` (ADR-0020) accepts only
   requests that carry the shared secret the Backstage backend plugin sends. There is no IP allowlist and no per-user SSO.
 - The org-wide daily question cap and the Spend stop bound cost (`docs/RUNBOOK.md`).
 - The deploy needs no OpenSearch and no reranker credential: hybrid search and the optional Rerank step

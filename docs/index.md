@@ -22,10 +22,10 @@ Need a page that is not in a path? Use the site navigation. It lists every docum
 ## What the system does
 
 - **Answers:** a grounded answer with citations back to the source document, or a graceful refusal when the corpus cannot support an answer.
-- **Follow-ups:** a follow-up in the same chat keeps the earlier turns in mind (the last 3 turns, for 24 hours).
+- **Follow-ups:** a follow-up in the same chat keeps the earlier turns in mind (the last 3 turns; retention: [data-flow inventory](system/data-flow-inventory.md)).
 - **Search:** hybrid search finds a passage by its words and by its meaning.
 - **Route:** Backstage is the intended route: a chat widget plus a backend plugin that checks sign-in and forwards to the API.
-- **Protection modes:** the API has no authentication by default (`apiProtection: none`, an owner-accepted risk, ADR-0019). Anyone with the URL can read the approved corpus through it. The optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). What this means: [system map](system/system-map.md#read-this-first-access-and-status).
+- **Protection modes:** the API has no authentication by default (`apiProtection: none`, an owner-accepted risk, ADR-0019). The optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). What this means: [system map](system/system-map.md#read-this-first-access-and-status).
 - **Cost and sync:** 1 org-wide cost cap; a twice-daily sync of changed GitLab Markdown and Confluence pages.
 
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">

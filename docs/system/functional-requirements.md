@@ -99,7 +99,7 @@ A status has no qualifier. A limit or a missing proof goes in the last column.
 **FR-ANS-09 evidence**:
 
 - **How it works:** a follow-up sends `x-rag-session-id`. `ConverseGeneration` reads the
-  last 3 turns from `ConversationTable` (TTL 24 h) and rewrites the question into a standalone one for retrieval.
+  last 3 turns from `ConversationTable` and rewrites the question into a standalone one for retrieval.
 - **Mode `secret-header`:** the session id is signed for 1 signed-in User.
 - **Code:** `src/implementations/serving/lambda-handler.ts` (`SESSION_HEADER`), `src/modules/serving/session-binding.ts`,
   `src/implementations/bedrock/converse-generation.ts`,
@@ -172,7 +172,7 @@ A status has no qualifier. A limit or a missing proof goes in the last column.
 | FR-OPS-02 | Provide a **Spend stop** that blocks every Question that costs money as soon as it is set, returning `429`. | Implemented | `src/implementations/dynamo/dynamo-cost-guard.ts`, `docs/RUNBOOK.md` §"Spend stop"; live-proven in dev |
 | FR-OPS-03 | Count every fresh guarded retrieval and generation attempt, also when the caller repeats a request key; keep that key only to link audit records. | Implemented | `src/modules/serving/handler.test.ts`, `src/modules/router/router.test.ts`, ADR-0007 amendment; no transaction (D-138) |
 | FR-OPS-04 | Set the Spend stop automatically when the **monthly AWS Budgets** threshold is breached (Budgets → SNS → Budget watcher Lambda). The daily budget only alerts OpsAlerts. | Implemented | `infra/constructs/cost-control-construct.ts`, `tests/budget-watcher.test.ts`, `tests/architecture/cost-controls.architecture.test.ts` (D-84 monthly budget and alert-only daily budget) |
-| FR-OPS-05 | **Audit every `/query` request** - including ones rejected at the API entry - with timestamp, source IP, Question text, outcome, status, error kind, `traceId`, `latencyMs`, `retrievedSources` and cited URIs, to a CloudWatch log group with 1 month of retention. An answered request is refused when its audit write fails; rejected requests log best effort (ADR-0019). | Implemented | `src/modules/serving/handler.ts`, `src/implementations/serving/lambda-handler.ts`, `src/implementations/cloudwatch/cloudwatch-audit-log.ts`; ADR-0019<br>**How we know:** `handler.test.ts`, `lambda-handler.test.ts`; [live 11-18](../archive/live-proof-2026-11-18.md). |
+| FR-OPS-05 | **Audit every `/query` request** - including ones rejected at the API entry - with timestamp, source IP, Question text, outcome, status, error kind, `traceId`, `latencyMs`, `retrievedSources` and cited URIs, to a CloudWatch log group with fixed retention ([data-flow inventory](data-flow-inventory.md)). An answered request is refused when its audit write fails; rejected requests log best effort (ADR-0019). | Implemented | `src/modules/serving/handler.ts`, `src/implementations/serving/lambda-handler.ts`, `src/implementations/cloudwatch/cloudwatch-audit-log.ts`; ADR-0019<br>**How we know:** `handler.test.ts`, `lambda-handler.test.ts`; [live 11-18](../archive/live-proof-2026-11-18.md). |
 | FR-OPS-06 | Keep `/query` and `/feedback` on a **public REST API with no resource policy** and no IP allowlist (ADR-0019), with throttling, reserved concurrency and the daily cap as the only bounds. | Implemented | `infra/constructs/query-api-construct.ts`, `tests/architecture/query-api.architecture.test.ts` |
 | FR-OPS-07 | Raise **operational alarms** to a shared SNS topic for API 5xx, query-Lambda errors/throttles/p95 duration, the sync schedule DLQ, sync failures, KB per-document ingestion failures, and Budget watcher errors. | Implemented | `infra/constructs/ops-alarm.ts`, `infra/constructs/query-api-construct.ts`, `infra/constructs/python-export-lambda.ts`, `infra/constructs/s3-vectors-kb-construct.ts`, `tests/architecture/observability.architecture.test.ts`. The topic gets an email subscription only when context `opsAlertEmail` is set, and AWS must confirm it (`infra/ingestion-stack.ts`) |
 | FR-OPS-08 | Let an Owner **force a corpus re-ingest** and **roll back** a deployment via documented procedures. | Implemented | `docs/RUNBOOK.md` §"Re-ingest / refresh the corpus", §"Rollback" |
@@ -283,7 +283,7 @@ The requirements whose failure would most directly break the product charter
 
 ### FR-OPS-06 — Public API, no IP allowlist
 - The REST API has no resource policy. Backstage is the intended route, not an enforced boundary.
-- Anyone with the URL can read the approved corpus (a confidentiality risk, ADR-0019).
+- The confidentiality risk: [system map](system-map.md#read-this-first-access-and-status) (ADR-0019).
 - An answered request is refused when its audit write fails; rejected requests are logged best effort.
 - *Verified by:* `tests/architecture/query-api.architecture.test.ts`.
 
@@ -315,7 +315,7 @@ These are left out on purpose. Adding one starts with a new decision.
 - **Jira.** There is no Jira source. Source: D-47; `tests/removed-features.test.ts` keeps it out.
 - **Document-level access control.** Only employee-readable pages are indexed instead. Source: ADR-0010, AGENTS.md rule 7.
 - **Webhooks or real-time sync.** The owner decided that 1 batch update a day is enough (plan decision OD8).
-  The code syncs more often: twice a day, at 03:00 and 12:00 UTC.
+  The code syncs more often: twice a day ([times](architecture.md#the-ingestion-path-end-to-end)).
   A webhook adds a public route and a GitLab Premium dependency. Source: Owner 2026-11-18, spec "Out of Scope".
 - **Per-team cost.** The cost cap is org-wide only. Source: ADR-0005, AGENTS.md rule 6.
 - **IP allowlist.** There is none. Source: D-48, ADR-0019; `query-api.architecture.test.ts` "keeps no allowedCidrs or aws:SourceIp gate in code, scripts or deployment config".
@@ -356,7 +356,7 @@ model write the answer from them. The retrieval is close to "naive RAG"; the ans
 |---|---|---|---|
 | Retrieval | Hybrid search: the question is embedded once, and 1 S3 Vectors query merges a keyword (BM25) and a vector ranking with RRF. The top 12 passages go on. Chunking is `SEMANTIC` (ADR-0021). | Hybrid (keyword plus vector) search; see [alternatives and cost](alternatives-and-cost.md#accuracy-evidence). | Ticket 21: measure reranking and query decomposition against today's path |
 | Reranker | None by default. The Converse path reranks only when `rerankerModelArn` is set. | A reranker re-orders passages by relevance (Anthropic, Contextual Retrieval, 2024). | Ticket 21 |
-| Follow-up questions | The last 3 turns are kept for 24 h, and a follow-up is rewritten into a standalone question for retrieval. | n/a | none |
+| Follow-up questions | The last 3 turns are kept ([retention](data-flow-inventory.md)), and a follow-up is rewritten into a standalone question for retrieval. | n/a | none |
 | Answering | An exact-ID lookup adds related links. Deprecated documents are filtered out. A cite-or-refuse gate runs 1 grounding check and the Non-answer check. | "Naive RAG" answers from whatever it retrieved. | none |
 | Visibility and brakes | Every answer shows the index age. An audit record keeps the steps. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY]`. | none |
 | Evaluation | Not yet measured against an Evaluation set. | A measured Evaluation set (ADR-0002). | The real-corpus Evaluation set (D-226); ticket 42 |

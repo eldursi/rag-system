@@ -26,7 +26,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 3.1 | Deletion SLA for a withdrawn document | Today: gone by the next scheduled sync (03:00 or 12:00 UTC), so up to 15 hours; the runbook has the urgent pause for faster | | |
+| 3.1 | Deletion SLA for a withdrawn document | Today: gone by the next scheduled sync ([sync times](system/architecture.md#the-ingestion-path-end-to-end)), so up to 15 hours; the runbook has the urgent pause for faster | | |
 | 3.2 | Human access role for the audit log and the corpus bucket | The data-flow inventory marks it `OWNER:` | 2026-11-30 | Audit log: only the Owner's AWS role (D-236). Corpus bucket and feedback table: open |
 | 3.3 | Model calls route within the EU geography (6 Regions through the `eu.` profile), not only eu-west-1, in the company account | Accepted for the dev account; the company account needs the same acceptance in writing | | |
 
@@ -34,7 +34,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 4.1 | `dailyCap` and `monthlyBudgetUsd` for the company account | The budget must be at least `dailyCap` x 30 x 0.07 USD, or the monthly stop trips in normal use. `deployment/production.json` holds 125 and 263 | | |
+| 4.1 | `dailyCap` and `monthlyBudgetUsd` for the company account | The budget must be at least `dailyCap` x 30 x 0.07 USD, or the monthly stop trips in normal use. Current values: `DEPLOYER.md`, "The file, filled" | | |
 | 4.2 | Who activates the `project` cost-allocation tag in the company account | Only the Organizations management account can; 24 to 48 hours of lead time after the first deploy | | |
 | 4.3 | Does the dev account stay deployed after the handover? | The dev stacks cost a little every month; the monthly budget stops answering at its limit | | |
 | 4.4 | Delete the log groups left behind by deleted dev stacks (`RagStack`, `RagDocsStack`, `RagWebStack`, old custom-resource Lambdas) | They have no retention, so they never expire; about 200 KB in total. The owner runs the delete commands | | |
@@ -46,7 +46,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 | 5.1 | Alert address for the company account (a team address or channel, not a person) and a named Owner for the 31 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
 | 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, nobody sees when answers get worse. A new thumbs-down emails the alarm inbox, at most 25 a day | | |
 | 5.3 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
-| 5.4 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 12:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms | | |
+| 5.4 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync fails with HTTP 401 and emails the failure and freshness alarms | | |
 
 ## 6. Sync at company scale
 

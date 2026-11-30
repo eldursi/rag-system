@@ -11,9 +11,8 @@ Internal, org-wide question answering over approved GitLab Markdown and Confluen
 - **Code:** interfaces and their AWS implementations in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in Python.
 
 > **API access.** The default API mode is `none` (ADR-0019, accepted by the owner): the API has no
-> authentication, so anyone with the URL can read the indexed corpus. Backstage is the intended route,
-> not an enforced boundary. The option is `secret-header` (ADR-0020): the API then accepts only requests
-> with the shared secret that the Backstage backend plugin sends. There is no IP allowlist and no per-user SSO.
+> authentication. What that means, and the `secret-header` option (ADR-0020):
+> [system map, "Read this first"](docs/system/system-map.md#read-this-first-access-and-status).
 
 > **Dev-only MCP route.** Until the company MCP gateway exists, a dev test gateway lets Claude Code, Cursor or Kiro ask the docs.
 > It has no sign-in. See [`docs/connect-ai-coding-tool.md`](docs/connect-ai-coding-tool.md).

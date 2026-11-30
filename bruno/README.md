@@ -41,7 +41,7 @@ It has 8 requests.
 
 The API has 2 protection modes (`apiProtection`, ADR-0020):
 
-- `none` (default): anyone with the URL can call the API.
+- `none` (default): no authentication ([what that means](../docs/system/system-map.md#read-this-first-access-and-status)).
 - `secret-header`: the API accepts a request only when it carries the header `x-rag-shared-secret`
   with the right value. Otherwise it answers 403 with `kind: request/forbidden`.
 
@@ -52,7 +52,7 @@ variable, so Bruno keeps it out of the file. Do not write the value into any fil
 
 ## What each request proves
 
-Each request with real text spends 1 question of the org-wide Daily question cap (dev 40, the default; production 125).
+Each request with real text spends 1 question of the org-wide Daily question cap (values: `DEPLOYER.md`, "The file, filled").
 
 | seq | Request | What it proves | Spends a question |
 | --- | --- | --- | --- |
