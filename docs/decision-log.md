@@ -193,6 +193,9 @@ bill after the first deploy. Blocked on a live deploy.
 
 <a id="d-19"></a>
 ### D-19 🔴 Eval harness gates org-wide rollout, not the pilot (ADR-0002)
+
+*Update 2026-11-30:* The rollout gate was removed by [D-213](#d-213). This entry records the earlier rule.
+
 Gate-2's instrument is an LLM-judge over real queries; curated-set gate rejected; golden set returns
 as the harvested CI regression gate. Needs owner golden set + calibrated bars + judge layer.
 *(Amended 2026-11-18: the judge layer is built, [D-83](#d-83). Still open: the owner golden set and the calibrated bars (ticket 13).)*
@@ -1820,6 +1823,9 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 
 <a id="d-142"></a>
 ### D-142 🟢 No answer path runs an agentic loop: why, and the condition to reopen it *(2026-11-25, owner asked to document it; records [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) risk 3, [D-53](#d-53) and [D-127](#d-127); no code change)*
+
+*Update 2026-11-30:* Query decomposition in the earlier answer path was removed by [D-203](#d-203).
+
 - **The rule.** AGENTS.md rule 5: every answer path ends in `AnswerPolicy.finalise`, and no answer path runs an agentic loop. An agentic loop means the model plans sub-queries, retrieves several times, judges the evidence and retrieves again. Examples: Bedrock `AgenticRetrieveStream`, or a custom loop such as Strands.
 - **Why. These are owner decisions, not a technical limit.**
   1. **Cost and control first** (ADR-0017, owner 2026-07-14). The owner ranks "a working system at the lowest running cost, with full control of the engine" above the highest retrieval accuracy. The only managed agentic retrieval ran on the Managed Knowledge Base: about 0.006 USD per query plus 5 USD per GB each month. The Knowledge Base on S3 Vectors costs cents to a few USD a month at about 100 users. ADR-0017 accepts the loss of multi-hop retrieval as risk 3.
@@ -1962,6 +1968,9 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 
 <a id="d-155"></a>
 ### D-155 🟢 AgentCore built-in judges only (custom judge dropped), refusals graded by the exact `refused` flag; denied topics tried and removed, 1 block text with its own title; the `lane` value renamed to `answer`; feedback category built *(2026-11-25 night, owner; tickets 72, 73, 74; follows [D-154](#d-154))*
+
+*Update 2026-11-30:* The trial details below record the original experiment. The final outcome is that denied topics were removed.
+
 - **Denied topics removed (ticket 72 closed, wontfix).** Live in dev the 3 topics blocked fair process questions; `ApplyGuardrail` on the question alone reproduced each block. A wording tune on a temporary Classic guardrail (5 rounds, 39 questions plus a held-out set of 8) and a Standard-tier test (2 runs each) did not fix it: the best setup still blocked 4 of 18 fair questions plus 1 of 4 held-out ones ([denied-topics-trial-2026-11-25.md](archive/research/denied-topics-trial-2026-11-25.md)). Owner chose "Remove all 3 topics", then "\"I can't help with this request.\"" as the block text; the title "Outside what I can answer" stays. Only question blocks remain (prompt attack, harmful content), so the output-block detection goes too. [ADR-0008](adr/0008-grounding-graceful-refusal-provisional-threshold.md) has an update. Not tried: topics on the answer side only, the first option if topics come back. The 2 temporary guardrails are deleted. **Deployed to dev 2026-11-26 00:01 UTC** (`./scripts/deploy-dev.sh`, `RagRetrievalStack` only; `RagIngestionStack` no changes). The query Lambda reads `IO_GUARDRAIL_VERSION` 5; `get-guardrail` on `rzgnr9f21sy2` version 5 shows `READY`, `topicPolicy` null, 5 content filters and `PROMPT_ATTACK` HIGH. `ApplyGuardrail --source INPUT` on version 5: the 5 formerly blocked fair questions each return `NONE`; a prompt-attack question returns `GUARDRAIL_INTERVENED` (`PROMPT_ATTACK`). Live `/query` (2 cap units): the prompt attack returns HTTP 200, `refused: true`, "I can't help with this request.", audit trace `guardrail-intervened/input` (trace `7afc1a7c-c3a1-42d9-bdc6-86e7d49cc25a`); "Who approves a new hire request?" passes the guardrail and refuses with audit trace `answerability` `NO_ANSWER`, because the dev corpus is empty (trace `93be2018-2ccd-41e7-9160-0baad3724c42`). All read 2026-11-26.
 - **Refusal grading (ticket 73).** Owner chose "Exact flag gates". The golden set names the questions that must be refused, and the harness checks the API's `refused` flag exactly. `Builtin.Refusal` still runs and shows in the report as information only, never as a bar. Why: AWS says "Reporting inability due to ... missing data is NOT a refusal" (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/prompt-templates-builtin.html, read 2026-11-25), so in the trial it scored our correct refusal 0.00 ([judge-trial-2026-11-25.md](archive/research/judge-trial-2026-11-25.md)).
 - **Custom judge (ticket 73): dropped.** Owner rule: "Run A1; keep only if useful", so the custom judge `rag_grounded_answer` stays only if it catches a fault that the built-in judges miss. Fault test A1 (90 `Evaluate` calls, about 0.34 USD, estimate; [judge-trial-2026-11-25.md](archive/research/judge-trial-2026-11-25.md), section "Fault test (A1)"): built-in Faithfulness and Correctness score every fault 0.75 or lower and every correct answer 1.0, so they catch every fault when the Faithfulness bar is above 0.75. Owner: "Drop it". Only built-in judges remain; the Faithfulness bar must be above 0.75. Lesson for ticket 13: an expected answer must name every fact that must be right, because Correctness passed a wrong flag name when the expected answer was only "async". **Built (A2):** `eval/builtin_judges.py` calls the 4 built-in judges per answered case (`python3 eval/score.py --judge agentcore`, env `EVAL_JUDGE`); `FAITHFULNESS_FAILS_AT = 0.75` in `eval/scoring.py` fails a case at 0.75 or lower; Correctness (with the expected answer) and ResponseRelevance gate only through a `judge` bar in `bars.json` (none yet, ticket 13); the Refusal label is information only. Removed: `eval/judge.py`, `eval/compare_judges.py` (with the Bedrock RAG evaluation job path), `rag_eval_record`, and `EvaluationTrialConstruct` with context `evalTrial`. The dev trial resources (bucket, job role, custom judge) go at the next dev deploy (owner yes). What AWS keeps after an on-demand `Evaluate` is not stated on the results page `[VERIFY]` (`docs/system/data-flow-inventory.md`).
@@ -2104,6 +2113,9 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 
 <a id="d-172"></a>
 ### D-172 🟡 A script drafts golden-set candidates; the owner approves each case *(2026-11-26, owner decisions on ticket 79: Python and boto3, a separate output file, env `DRAFT_MODEL_ARN` with an `eu.` profile only, local corpus folder, 2 passes; research B1; cost recorded from a dev run)*
+
+*Update 2026-11-30:* The harvested-query gate described below was removed by [D-184](#d-184) and [D-213](#d-213).
+
 - **Built.** `eval/draft_golden_set.py` reads the `*.md` pages of a local folder (`--corpus`, default `sample-corpus/`). It skips the metadata files (`*.metadata.json`), the root `README.md` (in `sample-corpus/` it describes the test corpus, not employee knowledge) and deprecated pages (the deprecated filter hides them, so a case citing one can only fail). The source path is the path from the corpus root, like `expectSource`. Identifiers come from the metadata file (`kind#value`, D-166), else from the front matter.
 - **Passes.** 1 Converse call per page drafts a factual candidate, plus an exact-identifier candidate when the page declares an identifier. 1 call per random page pair (`--pairs`, default 5) drafts a comparison or multi-part candidate that needs both pages (the D-142 evidence cases). 1 critique call per candidate checks: answerable from the cited page(s), 1 clear answer, not trivial. A candidate whose `expectAnswerContains` is not literally on its page is dropped without the critique call. `--seed` repeats the sample; `--pages` caps it.
 - **Output.** A separate file, default `.scratch/architecture-review-2026-11/golden-set-candidates.md`, header `Status: draft, not approved`, the case-table shape of `golden-set-draft.md` plus `verdict` and `critique`. Every candidate stays: keeps first, drops last, each with a 1-line reason. The script refuses to write `golden-set-draft.md` or `golden_set.json`.
@@ -2175,6 +2187,9 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 
 <a id="d-180"></a>
 ### D-180 🟢 Hybrid search on S3 Vectors is the default answer path: Converse + hybrid retrieval, with the guardrail and follow-ups *(2026-11-26, owner decisions: "I want hybrid search", "Full adoption", "Flip to hybrid", add `@aws-sdk/client-s3vectors`; amends [D-99](#d-99), [D-100](#d-100), [D-120](#d-120); ADR-0017 and ADR-0015 amended; Codex plan review "ready with changes", 11 findings folded in)*
+
+*Update 2026-11-30:* The rollback and semantic retrieval options described below were removed by [D-203](#d-203) and [D-235](#d-235).
+
 - **Why.** S3 Vectors shipped full-text (BM25) and hybrid search on 16 Nov 2026 (`QueryVectors` with `queryVector` and `queryTexts`, fused with RRF; [What's New](https://aws.amazon.com/about-aws/whats-new/2026/11/s3-vectors-hybrid-search/)). Bedrock Knowledge Bases still offer no `HYBRID` search type on an S3 Vectors store ([KB search configuration](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html)), so our code calls the index itself. Research: `.claude/reports/s3-vectors-hybrid-search-2026-11-26.md`.
 - **Index.** Full-text search on `AMAZON_BEDROCK_TEXT` (the KB's chunk text), default analyzer, no new index, no re-embed; `NonFilterableMetadataKeys` (D-22) unchanged. The CloudFormation update handler for `MetadataConfiguration.TextSearchConfigurations` fails in eu-west-1 with "The security token included in the request is invalid" (403, dev, twice, under an admin role; its `GetIndex` calls succeed, the update never reaches CloudTrail). AWS documents only the SDK, CLI and console for an existing index, so 1 `AwsCustomResource` calls `UpdateMetadataConfiguration` (`installLatestAwsSdk: true`; only that action, on the index only). Move it back to the native property when the handler works. Dev: the field is `ACTIVE`, the index `ENHANCED`. `deploy:review` refuses a non-`ENHANCED` production index (`indexModeVerdict`).
 - **Answer path.** Default `generationPath` is now `converse` and `retrievalMode` is `hybrid`. `src/adapters/s3vectors/hybrid-retrieval.ts`: 1 Titan V2 embedding with the KB's own model (passed from IngestionStack), 1 `QueryVectors` (vector + keyword, `deprecated` filtered out), vectors mapped through `toPassage`. While the field is `BUILDING`, it runs vector-only and the audit record says `hybridFallback: true`. `RetrieveAndGenerate` stays as the rollback: `--context generationPath=retrieve-and-generate`.
@@ -2215,6 +2230,9 @@ Each forwarded request carries `x-rag-user`, the lowercase hex SHA-256 of the Ba
 
 <a id="d-184"></a>
 ### D-184 🟢 The eval general-use gate is deleted *(2026-11-27, owner decision)*
+
+*Update 2026-11-30:* The remaining rollout rule described below was removed by [D-213](#d-213).
+
 The gate files are deleted: `eval/general-use-gate.mjs`, `eval/validate-general-use-gate.mjs`, `eval/general-use-gate.example.json` and `eval/tests/general-use-gate.test.mjs`. The `eval:gate:test` and `eval:gate:validate` scripts are gone, and `pnpm run check` no longer runs the gate.
 **Why.** The gate validated a record that no process produces, and it accepted a bar of 0.01.
 **What stays.** ADR-0002 Gate 2 stays as a rule in prose: org-wide rollout waits for the owner golden set and calibrated bars (ticket 13, [D-19](#d-19)). This replaces the gate parts of [D-41](#d-41) and [D-172](#d-172).
@@ -2519,6 +2537,9 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 
 <a id="d-229"></a>
 ### D-229 🟢 The live docs use the glossary words; a test keeps the retired words out *(2026-11-30, ticket 87)*
+
+*Update 2026-11-30:* The code and requirement references listed as open below were later resolved by [D-231](#d-231) and [D-236](#d-236).
+
 - **Decision.** Every live doc now uses the `GLOSSARY.md` words of D-212 to D-218, and backticked code names are the new names of D-219 to D-228. Swept: every live Markdown file (`LIVE_DOCS`: all `.md` files outside the decision log, `docs/adr/`, `docs/plans/`, `docs/archive/` and `docs/research/`), the `mkdocs.yml` nav label, and the code comments in `src/`, `infra/` and `ingestion/` that said "spine" or "evidence" for files in S3. In `.scratch/`, only renamed code names and paths changed. `presentation/` belongs to its own change.
 - **Signed, not encrypted.** The session token is a signed session id (D-227); ticket 87's table now says so.
 - **Notable edits.** `docs/manual-cdk-deployment.md` "Launch gate: proof before trial traffic" is now "Checks before access opens". NFR-QUAL-09 measures quality on the real Corpus and blocks no release (D-213). `docs/system/system-map.md` "The 4 planes" is now "The 2 parts". The RUNBOOK heading is now "Spend stop (blocks all `/query` spend)". Old UI texts quoted in the docs now match the D-223 texts.
@@ -2616,3 +2637,4 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Limits.** The removal procedure for retained production resources needs the Owner's authorization. Dated research stays outside this change.
 - **Operating pages.** Group release checks by action and result. Add symptom routes and separate dev reset from production recovery. Check deployment targets before starting jobs.
 - **System pages.** Group code-tour stages and deployment diagrams by task. Put cost-model limits before the estimates and retain requirement IDs.
+- **Navigation and history.** Group agent navigation by task. Add dated pointers where later decisions supersede historical statements.

@@ -13,6 +13,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   (made with the owner, `DEPLOYER.md` section 5, D-226). Stop and report when code would need to change.
 
 ## Where to look
+
+### Find work
+
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
   numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
   `Blocked by` tickets are done (a ticket that no longer exists is done: done tickets are deleted); its **Done when** list is the completion check. If no ticket qualifies, build nothing: report which owner
@@ -24,6 +27,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Delete a ticket once it is `done` or `wontfix`; the commit and `docs/decision-log.md` are the record.
 - **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. This file
   holds rules, not status.
+### Understand the system and its decisions
+
 - **System map (start here)** → `docs/system/system-map.md`
 - **Naming things** → `GLOSSARY.md` (respect its _Avoid_ lists; implementation of each term: `docs/04_domain_model.md`).
   Plain words for general code and operations jargon (interface, implementation, architecture test, refuses the request, and others): D-215.
@@ -31,6 +36,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   its current rule first. **Why is it like this?** → the "Current decisions" table at the top of
   `docs/decision-log.md`: 1 row per topic, with the entry or ADR that holds the reason.
 - **Finding code** → `docs/system/architecture.md` (cites files by symbol).
+### Change code
+
 - **Query Lambda** → `src/AGENTS.md`; its environment variables → `contracts/query-lambda-env.contract.json` (D-104).
 - **Infra and deploy scripts** → `infra/AGENTS.md`
 - **Ingestion exporters** → `ingestion/AGENTS.md`
@@ -58,6 +65,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   `s3-vectors-kb-construct.ts`. Full table:
   `docs/system/architecture.md`, "CloudWatch alarms". `tests/architecture/alarm-names.architecture.test.ts` pins
   the alarm list and requires a `docs/RUNBOOK.md` row per alarm id (D-114, D-115); a new or renamed alarm updates both.
+### Deploy and operate
+
 - **New machine** → `./scripts/toolchain-check.sh`. **New AWS account** → `DEPLOYER.md`.
 - **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-dev-from-a-laptop.md` (laptop, dev account only).
   What the first dev deploy proved (dated record): `docs/archive/live-proof-2026-11-18.md`. Backstage install (both plugins):
