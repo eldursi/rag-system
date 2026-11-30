@@ -63,11 +63,13 @@ Scroll horizontally or open the image to read the diagram.
 | "Something went wrong" | The request failed, for example because the network or a backend service failed. | Try again shortly. Contact the service owner if it continues. |
 
 A freshness warning does not block an answer. "These docs may be out of date" means the answer could miss recent edits.
-"Some docs could not be refreshed" means the last sync could not update some documents. This warning has 2 causes:
+"Some docs could not be refreshed" means some documents are missing from answers or out of date. It has 2 causes:
 
-- A document is over 1 MB, is not readable text, or has too much metadata to index.
-- The sync could not read a whole GitLab project or Confluence space.
+- The sync could not index the newest version of a document, for example because the file is too large.
+  Answers leave that document out.
+- The sync could not read a whole GitLab project or Confluence space. Answers use its older text.
 
+The warning stays until someone fixes the cause at the source. Tell the service owner if it stays.
 Both warnings can appear together.
 
 ## How a question uses the daily cap

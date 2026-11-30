@@ -192,7 +192,7 @@ stateDiagram-v2
   [*] --> RunEnds
   RunEnds --> Verified: job COMPLETE with 0 document failures, and a complete export
   RunEnds --> NoLastCompleteSync: a listed file could not be read
-  RunEnds --> Partial: a project or space could not be listed
+  RunEnds --> Partial: a project or space could not be listed, or a document was held back
   NoLastCompleteSync --> Stale: after indexWarnAfterHours, default 48
   Verified --> [*]
   Partial --> [*]
@@ -210,6 +210,9 @@ stateDiagram-v2
   It goes stale and keeps every document. The run completes, and the last complete sync advances with
   `partial: true`. Its old text keeps answering with `stale: false`. Only
   `index.partial` and `StaleProjects-<source>` show the problem.
+- **A document is held back** (over 1 MB, not UTF-8 text, or a metadata file over the size cap). The run completes,
+  and the last complete sync advances with `partial: true`. Retrieval drops that document (see the table above).
+  `partial` stays true until the document is fixed at the source. `HeldBackDocuments-<source>` shows which source.
 
 ### Withdrawn content
 
