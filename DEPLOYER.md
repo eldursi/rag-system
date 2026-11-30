@@ -26,8 +26,7 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 - You deploy exactly 2 stacks: `RagIngestionStack` and `RagRetrievalStack`. A stack is a group of AWS
   resources that is created and updated together. The deploy job refuses any other list.
 - The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only. A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
-- The answer path is Converse with hybrid search: it searches the vector index with keywords and vectors together. Do not set
-  `retrievalMode`. The index must
+- The answer path is Converse with hybrid search: it searches the vector index with keywords and vectors together. The index must
   be in mode `ENHANCED`; a new vector bucket starts in that mode `[VERIFY]`. 1 custom resource, `TextSearchConfig`, turns on
   the keyword search on the index. CloudFormation cannot set it yet, so the diff shows it and its Lambda function as additions.
 
@@ -271,7 +270,7 @@ Replace each `<…>` by the rule below the block.
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
 - Keep the other values as shown. Leave every other optional key out. Never set
-  `retrievalMode`, `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
+  `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
 Check the file on your machine. This command makes no AWS call:
 

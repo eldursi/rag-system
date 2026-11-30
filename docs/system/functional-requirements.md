@@ -215,12 +215,12 @@ The requirements whose failure would most directly break the product charter
 - *Verified by:* `src/modules/router/router.test.ts`.
 
 ### FR-RET-05 — Answer generation sits behind 1 interface
-- `ConverseGeneration` and `FakeAnswerGeneration` implement `AnswerGeneration` and pass 1 shared test suite. Since D-203 the interface has 1 production implementation, so it marks a boundary only; no second implementation swaps in (ADR-0012). `RETRIEVAL_MODE` selects the hybrid or the semantic retriever.
+- `ConverseGeneration` and `FakeAnswerGeneration` implement `AnswerGeneration` and pass 1 shared test suite. Since D-203 the interface has 1 production implementation, so it marks a boundary only; no second implementation swaps in (ADR-0012).
 - No module outside `src/implementations/**` imports an AWS SDK package.
 - *Verified by:* `tests/architecture/interface-fake-coverage.architecture.test.ts`, `tests/architecture/no-aws-in-core.architecture.test.ts`, `src/compose.test.ts`.
 
 ### FR-RET-07 — Deprecation suppression
-- Both `Retrieve` (`notEquals`) and the hybrid `QueryVectors` (`$ne`) drop `deprecated: true` unless `SUPPRESS_DEPRECATED=false`.
+- The hybrid `QueryVectors` (`$ne`) drops `deprecated: true` unless `SUPPRESS_DEPRECATED=false`.
 - Every indexed document carries a `deprecated` attribute, so the `notEquals` filter cannot drop live documents for a missing key.
 - *Verified by:* `src/implementations/bedrock/knowledge-base-retrieval.test.ts`, `ingestion/common/metadata.py` + `ingestion/tests/test_common.py`.
 

@@ -27,9 +27,10 @@ turns it off. Ticket 42 decides on the Evaluation set whether the check earns it
 ### Hybrid search (built, default ON)
 S3 Vectors fuses a BM25 keyword ranking with the vector ranking (RRF) in 1 `QueryVectors` call. The
 Knowledge Base still has no `HYBRID` search type on S3 Vectors, so `src/implementations/s3vectors/hybrid-retrieval.ts`
-calls the index itself. Measured in dev over 25 Evaluation set cases (`scripts/retrieval-ab.ts`):
-recall@12 equal in every category; exact-identifier recall@1 4 to 5, recall@5 7 to 8. The fallback is
-context `retrievalMode=semantic` (the KB `Retrieve`). The `RetrieveAndGenerate` rollback was deleted (D-203).
+calls the index itself. Measured in dev over 25 Evaluation set cases (the A/B script):
+recall@12 equal in every category; exact-identifier recall@1 4 to 5, recall@5 7 to 8. Hybrid is the only
+retriever: the `semantic` mode and the A/B script were removed (D-235), and the `RetrieveAndGenerate` rollback
+was deleted (D-203).
 
 ## Open levers - small effort, S3-Vectors-compatible
 

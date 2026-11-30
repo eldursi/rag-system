@@ -4,8 +4,8 @@
 //      vector matches the stored vectors;
 //   2. 1 `QueryVectors` call with the vector AND a full-text (BM25) query on `AMAZON_BEDROCK_TEXT`,
 //      the chunk text the KB writes. S3 Vectors fuses the 2 rankings with RRF;
-//   3. map each vector to the shape of a KB `Retrieve` result and reuse `toPassage`, so citations and
-//      links are built exactly as on the semantic path.
+//   3. map each vector to the shape of a Knowledge Base result and reuse `toPassage`, so citations and
+//      links come from one mapping.
 // While the full-text field is still BUILDING (after it is added or rebuilt), S3 Vectors rejects a
 // full-text query; the module then runs the same query vector-only and marks the result `fallback`,
 // which reaches the audit record, so the fallback is never silent.
@@ -23,7 +23,7 @@ export interface HybridSettings {
   // The KB's embedding model, passed from IngestionStack so the 2 cannot differ.
   readonly embeddingModelArn: string;
   readonly numberOfResults?: number;
-  // Same meaning as on the semantic path: drop pages whose metadata file says deprecated. Default on.
+  // Drop pages whose metadata file says deprecated. Default on.
   readonly suppressDeprecated?: boolean;
 }
 
@@ -89,7 +89,7 @@ async function search(client: AwsSendClient, input: QueryVectorsCommandInput): P
 }
 
 function retrieved(vectors: readonly QueryOutputVector[]): Retrieved {
-  return { mode: 'hybrid', passages: vectors.map(toHybridPassage) };
+  return { passages: vectors.map(toHybridPassage) };
 }
 
 // A vector -> the content/location/metadata/score shape of a KB result -> toPassage. The KB metadata

@@ -13,7 +13,7 @@ import type { AuditLog } from './modules/interfaces/audit-log.js';
 import { GuardrailsGrounding } from './implementations/bedrock/guardrails-grounding.js';
 import { BedrockNonAnswerCheck } from './implementations/bedrock/bedrock-non-answer-check.js';
 import { ConverseGeneration } from './implementations/bedrock/converse-generation.js';
-import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRuntimeClient } from './implementations/bedrock/client.js';
+import { makeBedrockRerankClient, makeBedrockRuntimeClient } from './implementations/bedrock/client.js';
 import { hybridRetriever } from './implementations/s3vectors/hybrid-retrieval.js';
 import { makeS3VectorsClient } from './implementations/s3vectors/client.js';
 import { DynamoExactLookup } from './implementations/dynamo/dynamo-exact-lookup.js';
@@ -120,7 +120,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const config = readConfig(env);
   const { required, requiredPositiveInt, optionalPositiveInt, optionalTemperature } = config;
 
-  const knowledgeBaseId = required('KNOWLEDGE_BASE_ID');
   // The ARN of the tagged application inference profile that the stack creates (D-107).
   const modelArn = required('MODEL_ARN');
   // The sources whose index age each response reports. None (the dev default, D-206) leaves the age
@@ -130,7 +129,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     .map((source) => source.trim())
     .filter(Boolean);
 
-  const agentRuntime = deadlineAwareClient(makeBedrockAgentRuntimeClient());
   const docClient = deadlineAwareClient(makeDynamoDocumentClient());
   // Reads that spend no model tokens get their own client with 3 SDK attempts: the Spend stop
   // GetItem and the freshness BatchGetItem.
@@ -141,13 +139,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
 
-  // The 1 answer path (D-180, D-203): retrieve, optional Rerank (RERANKER_MODEL_ARN set), Converse.
-  // The retriever: `hybrid` (the default) = S3 Vectors QueryVectors, with the query embedded by the
-  // KB's own model; `semantic` = the KB Retrieve.
-  const retrievalMode = config.optional('RETRIEVAL_MODE') ?? 'hybrid';
-  if (retrievalMode !== 'semantic' && retrievalMode !== 'hybrid') {
-    throw new Error(`RETRIEVAL_MODE must be 'semantic' or 'hybrid' (got ${JSON.stringify(retrievalMode)})`);
-  }
+  // The 1 answer path (D-180, D-203): hybrid retrieve (S3 Vectors QueryVectors, with the query embedded
+  // by the KB's own model), optional Rerank (RERANKER_MODEL_ARN set), Converse.
   const rerankerModelArn = config.optional('RERANKER_MODEL_ARN');
   const numberOfResults = optionalPositiveInt('NUMBER_OF_RESULTS');
   const suppressDeprecated = config.optional('SUPPRESS_DEPRECATED') !== 'false';
@@ -155,25 +148,17 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // `deadlineAwareClient` keeps no state (it reads the current request's signal per call), so 1 wrapper serves all.
   const bedrockRuntime = deadlineAwareClient(makeBedrockRuntimeClient());
   const generation = new ConverseGeneration(
-    agentRuntime,
     bedrockRuntime,
     {
-      knowledgeBaseId,
       modelArn,
-      numberOfResults,
-      suppressDeprecated,
       generationTemperature: optionalTemperature('GENERATION_TEMPERATURE'),
       generationMaxTokens: optionalPositiveInt('GENERATION_MAX_TOKENS'),
-      ...(retrievalMode === 'hybrid'
-        ? {
-            retriever: hybridRetriever(bedrockRuntime, deadlineAwareClient(makeS3VectorsClient()), {
-              indexArn: required('VECTOR_INDEX_ARN'),
-              embeddingModelArn: required('EMBEDDING_MODEL_ARN'),
-              numberOfResults,
-              suppressDeprecated,
-            }),
-          }
-        : {}),
+      retriever: hybridRetriever(bedrockRuntime, deadlineAwareClient(makeS3VectorsClient()), {
+        indexArn: required('VECTOR_INDEX_ARN'),
+        embeddingModelArn: required('EMBEDDING_MODEL_ARN'),
+        numberOfResults,
+        suppressDeprecated,
+      }),
       // Follow-up conversations. The standalone-question rewrite runs on the non-answer check
       // model when one is set (usually cheaper), else on MODEL_ARN.
       conversations: new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') }),

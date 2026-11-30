@@ -253,7 +253,6 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     sessionHash: conversation?.hash,
     sessionRestarted: conversation?.restarted,
     sessionOwnerMismatch: served.sessionOwnerMismatch ? true : undefined,
-    retrievalMode: outcome.retrieval?.mode,
     hybridFallback: outcome.retrieval?.fallback,
     sessionSaveFailed: outcome.sessionSaveFailed,
   };

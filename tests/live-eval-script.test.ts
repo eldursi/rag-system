@@ -285,7 +285,7 @@ describe('live eval: the audit record is read by traceId', () => {
   });
 });
 
-// The 1 copy of the helpers that scripts/quick-check.mjs, eval/run_live_eval.mjs and scripts/retrieval-ab.ts
+// The 1 copy of the helpers that scripts/quick-check.mjs and eval/run_live_eval.mjs
 // import (audit #8).
 describe('shared helpers', () => {
   it('diagnose names each 429 kind: cost cap, Spend stop, stage throttle, or unknown', () => {

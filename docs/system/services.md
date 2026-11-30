@@ -74,10 +74,10 @@ Each version description names the tier, so a tier change cuts new versions.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
 - `RetrieveAndGenerate` is not used: the rollback path was deleted ([D-203](../decision-log.md#d-203)).
-  The `Retrieve` search settings are in `src/implementations/bedrock/knowledge-base-retrieval.ts` (top-k and a
-  `notEquals` metadata filter on `deprecated` for freshness).
+  The KB `Retrieve` call is not used either (D-235): retrieval is the hybrid `QueryVectors` call, which keeps a
+  `$ne` filter on `deprecated` for freshness.
 - `ApplyGuardrail`, `Converse` - `src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check}.ts`.
-- `Converse`, `Rerank`, and `Retrieve` with `retrievalMode=semantic` - `src/implementations/bedrock/converse-generation.ts`,
+- `Converse` and `Rerank` - `src/implementations/bedrock/converse-generation.ts`,
   the 1 answer path. `Converse`
   carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
   (`NON_ANSWER_CHECK_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
@@ -306,7 +306,7 @@ anything for it. Not a runtime dependency.
 | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `nonAnswerCheckModelArn` is set, **and** the Non-answer check (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
 **No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
-(`retrievalMode=hybrid`, the default), the
+(the only retriever, D-235), the
 `deprecated` metadata filter and `numberOfResults`. A reranker runs only when
 `rerankerModelArn` is set.
 
@@ -362,7 +362,7 @@ version parameter, which is infrastructure, not app config.
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
 `generationMaxTokens`, `generationTemperature`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
-`nonAnswerCheck`, `retrievalMode`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
+`nonAnswerCheck`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
 `queryApiMigration` (`regional-first`, [D-169](../decision-log.md#d-169)),
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`. The list is `grep tryGetContext infra`.
@@ -373,7 +373,7 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required at cold start | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Budget watcher Lambda**: `COST_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
 
@@ -427,7 +427,7 @@ no tag can partition them:
 
 | Shared thing | Why it stays shared | Effect if the co-tenant is busy |
 |---|---|---|
-| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse`, `Retrieve` and the question embedding can be **throttled** by project-agent's Bedrock traffic - seen as retrieval errors / raised latency, not as a budget breach |
+| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse` and the question embedding can be **throttled** by project-agent's Bedrock traffic - seen as retrieval errors / raised latency, not as a budget breach |
 | **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the Budget watcher itself; each exporter reserves 1 instance |
 | **Service quotas generally** (CloudFormation stacks, S3 buckets, Secrets Manager secrets, SNS topics…) | Per account | Quota exhaustion by either project fails the other's deploy |
 | **IAM** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |

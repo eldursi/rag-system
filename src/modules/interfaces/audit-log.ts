@@ -49,10 +49,8 @@ export interface QueryAuditEvent {
   // for it (another user's token, a tampered token, a raw id, or one signed under a replaced proxy
   // secret). The turn started a new session. Absent otherwise.
   readonly sessionOwnerMismatch?: boolean;
-  // The retriever the Converse path ran (`semantic` or `hybrid`), and true when a hybrid
-  // request fell back to vector-only because the full-text field was not ready. Absent when
-  // generation never ran.
-  readonly retrievalMode?: 'semantic' | 'hybrid';
+  // True when the hybrid request fell back to vector-only because the full-text field was not
+  // ready. Absent when generation never ran.
   readonly hybridFallback?: boolean;
   // True when the Converse path answered but could not save the turn, so the next follow-up
   // in this session lacks it. Absent otherwise.

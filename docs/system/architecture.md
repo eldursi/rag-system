@@ -416,14 +416,12 @@ never a custom resource.
 
 ### Stage 5 — Retrieval
 
-`RETRIEVAL_MODE` (context `retrievalMode`, set by the CDK construct
-`infra/constructs/query-api-construct.ts`) picks the retriever when `src/compose.ts` wires the app.
-Unset means `hybrid`. `AnswerGeneration` has one operation, `generate(question)`.
+Hybrid is the only retriever (D-235): `src/compose.ts` wires `hybridRetriever` into `ConverseGeneration`.
+`AnswerGeneration` has one operation, `generate(question)`.
 
 | Path | Concrete call | File |
 |---|---|---|
-| Default (`retrievalMode=hybrid`) | `InvokeModel` (embed the question with the KB's own model, `EMBEDDING_MODEL_ARN`), 1 S3 Vectors `QueryVectors` with `queryVector` and `queryTexts` on `AMAZON_BEDROCK_TEXT` (fused with RRF), optional `Rerank` (eu-central-1), `Converse` with the input-output guardrail | `src/implementations/s3vectors/hybrid-retrieval.ts` (`hybridRetriever`), `src/implementations/bedrock/converse-generation.ts` |
-| Converse, semantic (`retrievalMode=semantic`) | KB `Retrieve`, optional `Rerank`, `Converse` | `src/implementations/bedrock/knowledge-base-retrieval.ts` (`semanticRetriever`), `converse-generation.ts` |
+| Converse with hybrid retrieval | `InvokeModel` (embed the question with the KB's own model, `EMBEDDING_MODEL_ARN`), 1 S3 Vectors `QueryVectors` with `queryVector` and `queryTexts` on `AMAZON_BEDROCK_TEXT` (fused with RRF), optional `Rerank` (eu-central-1), `Converse` with the input-output guardrail | `src/implementations/s3vectors/hybrid-retrieval.ts` (`hybridRetriever`), `src/implementations/bedrock/converse-generation.ts` |
 | Exact identifiers (for `related` links) | DynamoDB `BatchGetItem` on `kind#value` | `src/implementations/dynamo/dynamo-exact-lookup.ts` |
 
 Every retriever uses the same settings. Top-k defaults to **12** (`DEFAULT_NUMBER_OF_RESULTS`).
@@ -647,7 +645,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
     `contextUsagePercent`. When the turn ran in a conversation
     session, it also adds `sessionHash` (a SHA-256 of the session id, never the id itself),
     `sessionRestarted` and `sessionOwnerMismatch`. On the Converse path it adds
-    `retrievalMode` (`semantic` or `hybrid`), `hybridFallback` when hybrid ran vector-only, and
+    `hybridFallback` when hybrid ran vector-only, and
     `sessionSaveFailed` when the turn was not saved. **An answer
     needs its audit record:** if the audit write fails or throws, the caller gets
     the audit error, not the answer. The API entry logs `audit-delivery-failed`, which
@@ -787,9 +785,9 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
 ## 7. Extension points
 
 **The answer interface (1 production implementation since D-203).**
-`AnswerGeneration` has `ConverseGeneration` (hybrid or semantic retrieval → optional Rerank → Converse),
+`AnswerGeneration` has `ConverseGeneration` (hybrid retrieval → optional Rerank → Converse),
 wired at `src/compose.ts`, and the fake `FakeAnswerGeneration`. Inside `ConverseGeneration`, the retriever is a function
-(`Retriever`), not an interface: `semanticRetriever` or `hybridRetriever`, chosen by `RETRIEVAL_MODE`. A second engine means one new class
+(`Retriever`), not an interface: `hybridRetriever`. A second engine means one new class
 in `src/implementations/bedrock/` and a switch in `compose.ts`. Nothing in `modules/` or `core/` changes.
 
 **Boundary interfaces (one production implementation + one fake each).** Substituting any of these is a
@@ -823,7 +821,7 @@ writes from that list, and `readConfig` reads through it. 19 variables have a co
 
 | Kind | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`/`confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN` (`nonAnswerCheckModelArn`), `NON_ANSWER_CHECK` (context `nonAnswerCheck`), `GENERATION_TEMPERATURE` (`generationTemperature`), `GENERATION_MAX_TOKENS` (`generationMaxTokens`) (`infra/retrieval-stack.ts`); `RERANKER_MODEL_ARN` (context `rerankerModelArn`); `RETRIEVAL_MODE` (context `retrievalMode`); `GUARDRAIL_VERSION` (contexts `groundingThreshold`, `guardrailTier`) and `IO_GUARDRAIL_VERSION` (context `guardrailTier`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and cannot change in place | A deploy with a context value - no code change |
+| `cdk deploy --context` toggles | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`/`confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN` (`nonAnswerCheckModelArn`), `NON_ANSWER_CHECK` (context `nonAnswerCheck`), `GENERATION_TEMPERATURE` (`generationTemperature`), `GENERATION_MAX_TOKENS` (`generationMaxTokens`) (`infra/retrieval-stack.ts`); `RERANKER_MODEL_ARN` (context `rerankerModelArn`); `GUARDRAIL_VERSION` (contexts `groundingThreshold`, `guardrailTier`) and `IO_GUARDRAIL_VERSION` (context `guardrailTier`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and cannot change in place | A deploy with a context value - no code change |
 | Fixed by the stack | `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `FRESHNESS_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` (`contextKey: null`): derived from the resources the stack makes, not tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/architecture/env-contract.architecture.test.ts` pins it.

@@ -140,27 +140,14 @@ export interface QueryApiConstructProps {
   readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS
   // The reranker ARN (eu-central-1) -> RERANKER_MODEL_ARN; set, it turns the Rerank step on.
   readonly rerankerModelArn?: string;
-  // The retriever -> RETRIEVAL_MODE (unset = 'hybrid'), with the index ARN and the KB's embedding
-  // model from IngestionStack -> VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN. The index grant exists only in
-  // mode hybrid. The 2 ARNs are written in every mode: the index ARN is a strong cross-stack export,
-  // and dropping its import on a switch to semantic would fail the RagIngestionStack deploy (export
-  // still in use).
-  readonly retrievalMode?: RetrievalMode;
+  // The hybrid retriever's index ARN and the KB's embedding model from IngestionStack ->
+  // VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN. Both are required: synth fails without them.
   readonly vectorIndexArn?: string;
   readonly embeddingModelArn?: string;
   // Alarms on API 5xx and the query Lambda's errors, throttles and p95 duration publish here.
   readonly opsTopic: ITopic;
   // API protection mode. Unset = 'none'; an unknown value fails synth.
   readonly apiProtection?: string;
-}
-
-export type RetrievalMode = 'semantic' | 'hybrid';
-
-// Context `retrievalMode`: unset = undefined, which reads as 'hybrid'. Anything else fails synth.
-export function parseRetrievalMode(value: unknown): RetrievalMode | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (value === 'semantic' || value === 'hybrid') return value;
-  throw new Error(`retrievalMode must be 'semantic' or 'hybrid' (got ${JSON.stringify(value)})`);
 }
 
 export class QueryApiConstruct extends Construct {
@@ -177,12 +164,11 @@ export class QueryApiConstruct extends Construct {
     if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
     const freshnessTable = props.freshnessTable;
     const freshnessSources = props.freshnessSources ?? [];
-    // The retriever that runs: unset means hybrid, which needs the index and the KB's embedding model.
-    const retrievalMode = props.retrievalMode ?? 'hybrid';
-    const hybrid = retrievalMode === 'hybrid';
-    if (hybrid && (!props.vectorIndexArn || !props.embeddingModelArn)) {
-      throw new Error("retrievalMode 'hybrid' needs vectorIndexArn and embeddingModelArn from IngestionStack");
+    // The hybrid retriever needs the index and the KB's embedding model.
+    if (!props.vectorIndexArn || !props.embeddingModelArn) {
+      throw new Error('QueryApiConstruct: vectorIndexArn and embeddingModelArn from IngestionStack are required');
     }
+    const { vectorIndexArn, embeddingModelArn } = props;
 
     // Guardrail: contextual grounding, BLOCK-only (rule 5, ADR-0008). The threshold is a placeholder
     // until the eval harness calibrates it. Bound once and used by both the guardrail and the version
@@ -316,9 +302,8 @@ export class QueryApiConstruct extends Construct {
         ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
         ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
         ...(props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
-        RETRIEVAL_MODE: retrievalMode,
-        ...(props.vectorIndexArn ? { VECTOR_INDEX_ARN: props.vectorIndexArn } : {}),
-        ...(props.embeddingModelArn ? { EMBEDDING_MODEL_ARN: props.embeddingModelArn } : {}),
+        VECTOR_INDEX_ARN: vectorIndexArn,
+        EMBEDDING_MODEL_ARN: embeddingModelArn,
       }),
     });
 
@@ -350,7 +335,7 @@ export class QueryApiConstruct extends Construct {
     }));
     sharedSecret?.grantRead(queryFn); // GetSecretValue on the shared secret only (secret-header mode)
 
-    // Bedrock grants: Retrieve on the KB (mode semantic), ApplyGuardrail (grounding, and the in-call
+    // Bedrock grants: ApplyGuardrail (grounding, and the in-call
     // guardrail on Converse), and model invocation (Converse, the query embedding, the judge). The eu.
     // inference profile routes across EU Regions, so the foundation-model grant names the 6 EU Regions
     // (EU_INFERENCE_REGIONS). `bedrock:GetInferenceProfile` was added for the removed
@@ -360,14 +345,12 @@ export class QueryApiConstruct extends Construct {
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: [
-          'bedrock:Retrieve',
           'bedrock:ApplyGuardrail',
           'bedrock:InvokeModel',
           'bedrock:InvokeModelWithResponseStream',
           'bedrock:GetInferenceProfile',
         ],
         resources: [
-          stack.formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: props.knowledgeBaseId }),
           guardrail.attrGuardrailArn,
           ioGuardrail.attrGuardrailArn,
           ...guardrailProfileResources,
@@ -385,13 +368,11 @@ export class QueryApiConstruct extends Construct {
       queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
     }
     // The hybrid retriever's QueryVectors (with a filter and returnMetadata, which also need
-    // GetVectors) on the 1 index, never a wildcard, and only when hybrid runs. The query embedding is
+    // GetVectors) on the 1 index, never a wildcard. The query embedding is
     // InvokeModel on the KB's model in eu-west-1, covered by the EU foundation-model grant above.
-    if (hybrid && props.vectorIndexArn) {
-      queryFn.addToRolePolicy(
-        new PolicyStatement({ effect: Effect.ALLOW, actions: ['s3vectors:QueryVectors', 's3vectors:GetVectors'], resources: [props.vectorIndexArn] }),
-      );
-    }
+    queryFn.addToRolePolicy(
+      new PolicyStatement({ effect: Effect.ALLOW, actions: ['s3vectors:QueryVectors', 's3vectors:GetVectors'], resources: [vectorIndexArn] }),
+    );
 
     // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
     // below, the Lambda reserved concurrency and the daily cost cap. In mode `none` confidentiality is

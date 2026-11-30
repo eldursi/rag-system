@@ -52,7 +52,7 @@ Live, read 2026-11-27. This is the only dev status block. Other pages link here 
   already empty, so no state reset was needed ([D-205](../decision-log.md#d-205)).
 - Dev runs with context `gitlabProjects=meridian/handbook`, because the query Lambda does not start with no
   source (D-35). That project is not real: the GitLab export fails twice a day with `401` and emails the ops topic.
-- Dev answer path: Converse, the only path (D-203). The query Lambda reads `RETRIEVAL_MODE` = `hybrid`,
+- Dev answer path: Converse, the only path (D-203). Retrieval is hybrid (D-235),
   with no reranker.
 - Proven in dev (2026-11-26): a question, a guardrail block and an unknown session answer as designed.
   Proven in dev (2026-11-27): a Converse follow-up answers in context with a citation ([D-205](../decision-log.md#d-205)).
@@ -136,7 +136,6 @@ flowchart TD
     AG --> QL["Query Lambda<br/>freshness, cost guard, exact lookup,<br/>generate, answer policy, audit"]
   end
   QL -->|"QueryVectors, hybrid<br/>(default)"| VI["S3 Vectors index"]
-  QL -.->|"Retrieve<br/>(retrievalMode=semantic)"| KB["Knowledge Base<br/>S3 Vectors"]
   QL -->|"reads and writes<br/>the last 3 turns"| CT["Conversation table"]
   QL -->|"reads"| RD["Exact table,<br/>freshness and control table"]
   QL -->|"writes"| WR["Cost table, feedback table,<br/>audit log group"]
@@ -183,7 +182,7 @@ every answer through the single answer gate.
 | Freshness check | Reads the last complete sync of each source. One older than 48 h adds a stale warning to the answer; it does not refuse. Only the Content pause blocks every answer. | `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck` |
 | Cost guard | 1 strongly consistent read of the Spend stop, then 1 conditional update of the day counter, no transaction ([D-138](../decision-log.md#d-138)). Over the cap or Spend stop set: 429. Cap: context `dailyCap`, default 40, production 125. | `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` (`authorizeAnswer`) |
 | Exact lookup | Finds exact identifiers. A hit becomes a `related` link. When the lookup fails, the answer continues without links ([D-98](../decision-log.md#d-98)). | `src/implementations/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
-| Generation | Default: hybrid search on the S3 Vectors index (1 embedding, 1 `QueryVectors` with a vector and a keyword part), optional rerank in eu-central-1, then `Converse` with the tagged `eu.` model profile and the input-output guardrail. Follow-ups: the last 3 turns in `ConversationTable`, 24 h. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve`. No second answer path (D-203). | `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` |
+| Generation | Hybrid search on the S3 Vectors index (1 embedding, 1 `QueryVectors` with a vector and a keyword part), optional rerank in eu-central-1, then `Converse` with the tagged `eu.` model profile and the input-output guardrail. Follow-ups: the last 3 turns in `ConversationTable`, 24 h. No second answer path (D-203), and no semantic retrieval mode (D-235). | `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` |
 | Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Non-answer check, on unless context `nonAnswerCheck=off`; when it fails, the answer continues unchecked. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/implementations/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/implementations/bedrock/bedrock-non-answer-check.ts` `BedrockNonAnswerCheck` |
 | Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). It holds the question text and the source IP. When the audit write fails, the answer is refused. | `src/modules/serving/handler.ts` `writeAudit`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
 | Feedback | `POST /feedback` stores 1 verdict per answer in the feedback table. | `src/modules/serving/feedback-handler.ts` `handleFeedback`; `src/implementations/dynamo/dynamo-feedback.ts` `DynamoFeedback` |

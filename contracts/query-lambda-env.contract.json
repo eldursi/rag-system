@@ -20,7 +20,7 @@
   ],
 
   "variables": [
-    { "name": "KNOWLEDGE_BASE_ID", "presence": "required", "default": null, "readBy": "ConverseGeneration", "contextKey": null },
+    { "name": "KNOWLEDGE_BASE_ID", "presence": "required", "default": null, "readBy": "none: the answer path no longer reads it (D-235); it marks the query Lambda for the infra tests", "contextKey": null },
     { "name": "EXACT_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoExactLookup", "contextKey": null },
     { "name": "COST_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoCostGuard", "contextKey": null },
     { "name": "DAILY_CAP", "presence": "required", "default": null, "readBy": "DynamoCostGuard", "contextKey": "dailyCap" },
@@ -44,9 +44,8 @@
     { "name": "GENERATION_TEMPERATURE", "presence": "optional", "default": null, "readBy": "ConverseGeneration", "contextKey": "generationTemperature" },
     { "name": "GENERATION_MAX_TOKENS", "presence": "optional", "default": null, "readBy": "ConverseGeneration", "contextKey": "generationMaxTokens" },
     { "name": "RERANKER_MODEL_ARN", "presence": "optional", "default": null, "readBy": "ConverseGeneration (absent = no Rerank step)", "contextKey": "rerankerModelArn" },
-    { "name": "RETRIEVAL_MODE", "presence": "optional", "default": null, "readBy": "compose (ConverseGeneration: `semantic` = the KB Retrieve, `hybrid` = S3 Vectors QueryVectors, unset = `hybrid`)", "contextKey": "retrievalMode" },
-    { "name": "VECTOR_INDEX_ARN", "presence": "optional", "default": null, "readBy": "hybridRetriever (required by compose in mode hybrid; the IngestionStack index, written in every mode so the cross-stack export stays stable)", "contextKey": null },
-    { "name": "EMBEDDING_MODEL_ARN", "presence": "optional", "default": null, "readBy": "hybridRetriever (required by compose in mode hybrid; the embedding model the KB uses, from IngestionStack)", "contextKey": null },
+    { "name": "VECTOR_INDEX_ARN", "presence": "required", "default": null, "readBy": "hybridRetriever (the IngestionStack index)", "contextKey": null },
+    { "name": "EMBEDDING_MODEL_ARN", "presence": "required", "default": null, "readBy": "hybridRetriever (the embedding model the KB uses, from IngestionStack)", "contextKey": null },
     { "name": "API_PROTECTION", "presence": "optional", "default": "none", "readBy": "compose (`none` or `secret-header`, ADR-0020)", "contextKey": "apiProtection" },
     { "name": "API_PROTECTION_SECRET_ARN", "presence": "optional", "default": null, "readBy": "extensionSecret (required in secret-header mode)", "contextKey": "apiProtection" }
   ],

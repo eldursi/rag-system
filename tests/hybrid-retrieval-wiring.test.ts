@@ -1,6 +1,5 @@
-// Hybrid retrieval wiring (D-180): context `retrievalMode` reaches the query Lambda with the index ARN
-// and the Knowledge Base's own embedding model; the query role may read only that index, and only in
-// mode hybrid.
+// Hybrid retrieval wiring (D-180, D-235): the query Lambda gets the index ARN and the Knowledge Base's
+// own embedding model; the query role may read only that index.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { createProductionApp } from '../src/compose.js';
@@ -13,8 +12,6 @@ const CONTEXT: Record<string, unknown> = {
   confluenceSpaces: 'ENG',
   confluenceBaseUrl: 'https://example.atlassian.net',
 };
-const HYBRID = { retrievalMode: 'hybrid' };
-const SEMANTIC = { retrievalMode: 'semantic' };
 
 function synth(overrides: Record<string, unknown> = {}) {
   const { ingestion, retrieval, ingestionTemplate, retrievalTemplate: template } = synthStacks({ ...CONTEXT, ...overrides });
@@ -25,10 +22,9 @@ const s3VectorsStatements = (statements: readonly Statement[]) =>
   statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3vectors:')));
 
 describe('hybrid retrieval wiring (D-180)', () => {
-  const hybrid = synth(HYBRID);
+  const hybrid = synth();
 
-  it('writes RETRIEVAL_MODE, VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN, and composes in mode hybrid', () => {
-    expect(hybrid.env.RETRIEVAL_MODE).toBe('hybrid');
+  it('writes VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN, and composes', () => {
     expect(JSON.stringify(hybrid.env.VECTOR_INDEX_ARN)).toContain('IndexArn');
     expect(() => createProductionApp(asDeployedEnv(hybrid.env))).not.toThrow();
   });
@@ -41,26 +37,8 @@ describe('hybrid retrieval wiring (D-180)', () => {
     expect(hybrid.env.EMBEDDING_MODEL_ARN).toEqual(kbEmbedding);
   });
 
-  // The index ARN is a strong cross-stack export. If only mode hybrid imported it, a switch to
-  // semantic would deploy RagIngestionStack first and fail to delete an export still in use.
-  // So both ARNs are written in every mode; only RETRIEVAL_MODE and the grant depend on it.
-  it('defaults to hybrid; semantic keeps the ARNs', () => {
-    const plain = synth().env;
-    expect(plain.RETRIEVAL_MODE).toBe('hybrid');
-    const semantic = synth(SEMANTIC).env;
-    expect(semantic.RETRIEVAL_MODE).toBe('semantic');
-    for (const env of [plain, semantic]) {
-      expect(JSON.stringify(env.VECTOR_INDEX_ARN)).toContain('IndexArn');
-      expect(env.EMBEDDING_MODEL_ARN).toBeDefined();
-    }
-  });
-
-  it('refuses an unknown retrievalMode at synth', () => {
-    expect(() => synth({ retrievalMode: 'keyword' })).toThrow(/retrievalMode/);
-  });
-
-  // QueryVectors and GetVectors on the one index ARN, never a wildcard; mode hybrid only.
-  it('grants s3vectors:QueryVectors and s3vectors:GetVectors on the index ARN only, only in mode hybrid', () => {
+  // QueryVectors and GetVectors on the one index ARN, never a wildcard.
+  it('grants s3vectors:QueryVectors and s3vectors:GetVectors on the index ARN only', () => {
     const granted = s3VectorsStatements(hybrid.statements);
     expect(granted).toHaveLength(1);
     expect([granted[0]!.Action].flat().sort()).toEqual(['s3vectors:GetVectors', 's3vectors:QueryVectors']);
@@ -68,7 +46,6 @@ describe('hybrid retrieval wiring (D-180)', () => {
     expect(resources).toHaveLength(1);
     expect(JSON.stringify(resources[0])).toContain('IndexArn');
     expect(JSON.stringify(resources[0])).not.toContain('*');
-    expect(s3VectorsStatements(synth(SEMANTIC).statements)).toEqual([]);
   });
 
   // The query embedding is 1 InvokeModel on the KB's model (Titan Text Embeddings V2 in eu-west-1).
@@ -112,11 +89,10 @@ describe('the conversation table (D-180)', () => {
   });
 });
 
-// With no retrievalMode or reranker set, the query role must still be able to run hybrid.
+// With no reranker set, the query role must still be able to run hybrid.
 describe('the default deploy can run hybrid search', () => {
   it('grants s3vectors:QueryVectors and GetVectors on the index with no context at all', () => {
-    const { env, statements } = synth();
-    expect(env.RETRIEVAL_MODE).toBe('hybrid');
+    const { statements } = synth();
     const grant = statements.filter((s) => [s.Action].flat().includes('s3vectors:QueryVectors'));
     expect(grant).toHaveLength(1);
     expect([grant[0]!.Action].flat().sort()).toEqual(['s3vectors:GetVectors', 's3vectors:QueryVectors']);

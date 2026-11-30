@@ -208,7 +208,7 @@ describe('Answer path (at handleQuery, on fakes)', () => {
   // 1 daily-cap unit per /query, whatever the retriever did inside. A hybrid
   // retrieval, and a hybrid retrieval that fell back to vector-only, each take exactly 1 counter call.
   it('meters a hybrid answer and a hybrid fallback with exactly 1 cost-guard call each', async () => {
-    for (const retrieval of [{ mode: 'hybrid' as const }, { mode: 'hybrid' as const, fallback: true as const }]) {
+    for (const retrieval of [{}, { fallback: true as const }]) {
       let authorizations = 0;
       const costGuard: CostGuard = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
       const generation = new FakeAnswerGeneration({ ...FakeAnswerGeneration.defaultDraft(), retrieval });

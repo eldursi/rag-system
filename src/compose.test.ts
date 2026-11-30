@@ -21,7 +21,7 @@ const FULL_ENV = {
   AUDIT_LOG_GROUP: '/rag/audit',
   AUDIT_LOG_STREAM: 'stream-1',
   MODEL_ARN: 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.x',
-  // The stacks always write these; the default Converse path in mode hybrid needs them.
+  // The stacks always write these; the hybrid retriever needs them.
   VECTOR_INDEX_ARN: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
   EMBEDDING_MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
 } as NodeJS.ProcessEnv;
@@ -153,41 +153,24 @@ describe('the generation implementation', () => {
   });
 });
 
-// RETRIEVAL_MODE picks the retriever on the Converse path. `semantic` leaves the KB
-// Retrieve inside ConverseGeneration; `hybrid` (unset, the default) is the S3 Vectors QueryVectors retriever and needs the
-// index ARN and the KB's embedding model. The input-output guardrail is applied on this path too (C3).
-describe('retrieval mode switch', () => {
-  const HYBRID_ENV = {
-    ...FULL_ENV,
-    RETRIEVAL_MODE: 'hybrid',
-    VECTOR_INDEX_ARN: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
-    EMBEDDING_MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
-  } as NodeJS.ProcessEnv;
+// The retriever is the S3 Vectors hybrid retriever (D-235): it needs the index ARN and the KB's embedding
+// model. The input-output guardrail is applied on this path too (C3).
+describe('retrieval wiring', () => {
   const configOf = (env: NodeJS.ProcessEnv): ConverseGenerationConfig =>
     (createProductionApp(env).router as unknown as { deps: { generation: { config: ConverseGenerationConfig } } }).deps.generation.config;
 
-  it('leaves the KB Retrieve in place when the mode is semantic', () => {
-    expect(configOf({ ...FULL_ENV, RETRIEVAL_MODE: 'semantic' }).retriever).toBeUndefined();
-  });
-
-  it('wires the hybrid retriever in mode hybrid, and when the mode is unset', () => {
-    expect(configOf(HYBRID_ENV).retriever).toBeTypeOf('function');
+  it('wires the hybrid retriever', () => {
     expect(configOf(FULL_ENV).retriever).toBeTypeOf('function');
   });
 
-  it('needs VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN in mode hybrid', () => {
-    const { VECTOR_INDEX_ARN: _index, ...noIndex } = HYBRID_ENV;
+  it('needs VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN', () => {
+    const { VECTOR_INDEX_ARN: _index, ...noIndex } = FULL_ENV;
     expect(() => createProductionApp(noIndex)).toThrow(/VECTOR_INDEX_ARN/);
-    const { EMBEDDING_MODEL_ARN: _model, ...noModel } = HYBRID_ENV;
+    const { EMBEDDING_MODEL_ARN: _model, ...noModel } = FULL_ENV;
     expect(() => createProductionApp(noModel)).toThrow(/EMBEDDING_MODEL_ARN/);
   });
 
-  it('fails fast on an unknown mode', () => {
-    expect(() => createProductionApp({ ...HYBRID_ENV, RETRIEVAL_MODE: 'keyword' })).toThrow(/RETRIEVAL_MODE/);
-  });
-
   it('passes the input-output guardrail to ConverseGeneration', () => {
-    expect(configOf(HYBRID_ENV).inputOutputGuardrail).toEqual({ guardrailId: 'gr-io', guardrailVersion: '1' });
     expect(configOf(FULL_ENV).inputOutputGuardrail).toEqual({ guardrailId: 'gr-io', guardrailVersion: '1' });
   });
 });

@@ -41,7 +41,7 @@ Region for a call. A reranker is a model that puts the found passages in a bette
 |---|---|---|---|
 | Both stacks (groups of AWS resources) | eu-west-1 | Always | `assertEuWest1`, rule 1 of `AGENTS.md` |
 | Model calls | Any EU Region of the `eu.` profile; not strictly eu-west-1 | Always: `eu.` inference profiles, or application profiles whose destination Regions the deploy check accepts | `assertEuModelArn`, `infra/model-region-check.ts`; ADR-0017 accepted risk 5 |
-| Question embedding and `QueryVectors` (question text) | eu-west-1: the Knowledge Base's own embedding model and the S3 Vectors index | Default: `retrievalMode=hybrid` | `infra/retrieval-stack.ts` |
+| Question embedding and `QueryVectors` (question text) | eu-west-1: the Knowledge Base's own embedding model and the S3 Vectors index | Always (the only retriever, D-235) | `infra/retrieval-stack.ts` |
 | Rerank (Question text and retrieved passages) | eu-central-1: the only EU Region with Rerank | Only with context `rerankerModelArn` set (no default) | Rerank is not in eu-west-1 (note 1) |
 | Both guardrails | Another EU Region is possible | Context `guardrailTier=standard`: the EU guardrail profile `eu.guardrail.v1:0` | The default `classic` keeps it in eu-west-1 |
 | Bedrock model invocation logging | eu-west-1, log group `/rag/bedrock-invocations` | Only with context `invocationLogging=on` (opt-in; off by default) | Opt-in (note 2) |
@@ -64,7 +64,7 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 | Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Owner through the console, or when collecting new Evaluation set cases. `OWNER:` access role for humans. `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
 | Citation snippets | Returned in the response only; the text lives in the corpus bucket and the vector index (note 4) | Not stored outside the corpus | Query Lambda | The User |
 | Source exports in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`; SSE-S3, public access blocked, SSL enforced (note 5) | Versioned; old versions 30 days (note 6) | GitLab and Confluence export Lambdas (`Ingestion`, `ConfluenceIngestion`, both `SourceExportConstruct`) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
-| Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1) | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `QueryVectors` (default, `retrievalMode=hybrid`), or `Retrieve` (`retrievalMode=semantic`) |
+| Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1) | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `QueryVectors` |
 | Metadata files | Metadata objects beside each document under `gitlab/` and `confluence/` in `CorpusBucket` (`ingestion/common/metadata.py`) | Same as source exports; deleted with their document | Export Lambdas | Knowledge Base role |
 | Exact-lookup rows | DynamoDB `ExactIndexTable` (`IngestionStack`) | No TTL; the engine rewrites rows and deletes the rows of removed documents | Export Lambdas | Query Lambda (`exactTable.grantReadData`) |
 | Sync state | Objects under `ingestion-state/` in `CorpusBucket`, outside every indexed prefix: `ingestion-state/<source>/state.json` (`STATE_KEY` in `ingestion/<source>_export/content.py`); each exporter can read and write only its own state; locks and freshness records in DynamoDB `FreshnessTable` | No TTL on the state objects; the 30-day rule for old versions applies; Source locks carry `lockExpiresAt` | Export Lambdas, through the protocol actions of the 2 sync machines (`acquire`, `commit`, `release`) | Export Lambdas; the query Lambda reads `FreshnessTable` before each answer |
@@ -115,11 +115,10 @@ Notes on the table:
 7. **Audit fields.** Timestamp, source IP, Question text, outcome, status, Trace id, cited URIs, `retrievedSources`,
    `steps`, `lookupFault`. For a conversation turn also `sessionHash`, `sessionRestarted` and
    `sessionOwnerMismatch`. `sessionHash` is a SHA-256 of the session id. The raw id is never stored.
-   Also `retrievalMode`, `hybridFallback` and `sessionSaveFailed`. They hold no text.
+   Also `hybridFallback` and `sessionSaveFailed`. They hold no text.
 8. **Bedrock calls.** The Converse path: 1 `InvokeModel` to embed the question, then `Converse`
    with the input-output guardrail in the same call, and optionally `Rerank` in eu-central-1. A follow-up adds
-   1 `Converse` call that rewrites the question, with the earlier turns. With `retrievalMode=semantic`,
-   `Retrieve` replaces the embedding. Every answer sends `ApplyGuardrail` (the grounding check). The Non-answer check sends the
+   1 `Converse` call that rewrites the question, with the earlier turns. Every answer sends `ApplyGuardrail` (the grounding check). The Non-answer check sends the
    question and the answer to `Converse` (`BedrockNonAnswerCheck`).
 9. **Invocation log content.** Off in dev because the owner found it cannot be limited to this app. Each
    record holds the full prompt (question and retrieved passages) and the answer, **before** the guardrail

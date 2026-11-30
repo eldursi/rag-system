@@ -2,23 +2,30 @@
 // the Citation-marker contract and the retrieved-sources list. Shared Draft behaviour is in
 // answer-generation-fake-contract.test.ts. The 3 SDK calls are faked by command type: no AWS.
 import { describe, it, expect } from 'vitest';
-import { RetrieveCommand, RerankCommand } from '@aws-sdk/client-bedrock-agent-runtime';
+import { RerankCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { ConverseGeneration, parseCitationMarkers, type ConverseGenerationConfig } from './converse-generation.js';
-import type { Retriever } from './knowledge-base-retrieval.js';
+import { toPassage, type Retriever } from './knowledge-base-retrieval.js';
 import { FakeConversationStore } from '../fake/fake-conversation-store.js';
 import type { RecordedTurn } from '../../modules/interfaces/conversation-store.js';
 
 const MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-model';
 const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
-const CONFIG: ConverseGenerationConfig = { knowledgeBaseId: 'kb-1', modelArn: MODEL, numberOfResults: 3, generationTemperature: 0.2, generationMaxTokens: 800 };
 
 const result = (key: string, text: string, score: number) => ({
   content: { text },
-  location: { s3Location: { uri: `s3://corpus/${key}` } },
+  location: { type: 'S3' as const, s3Location: { uri: `s3://corpus/${key}` } },
   score,
 });
 const RETRIEVED = [result('a.md', 'Alpha text', 0.9), result('b.md', 'Beta text', 0.7), result('c.md', 'Gamma text', 0.5)];
+
+// The retriever: a fake that returns RETRIEVED and records the text it was asked to search.
+const searched: string[] = [];
+const retrieveRetrieved: Retriever = async (q) => {
+  searched.push(q.text);
+  return { ok: true, value: { passages: RETRIEVED.map(toPassage) } };
+};
+const CONFIG: ConverseGenerationConfig = { modelArn: MODEL, retriever: retrieveRetrieved, generationTemperature: 0.2, generationMaxTokens: 800 };
 
 // Records every command and answers per command type.
 function fakeClient(answer: string, rerankOrder?: number[]) {
@@ -26,7 +33,6 @@ function fakeClient(answer: string, rerankOrder?: number[]) {
   const client = {
     async send(command: unknown): Promise<unknown> {
       sent.push(command);
-      if (command instanceof RetrieveCommand) return { retrievalResults: RETRIEVED };
       if (command instanceof RerankCommand) return { results: (rerankOrder ?? []).map((index, i) => ({ index, relevanceScore: 1 - i / 10 })) };
       return { output: { message: { role: 'assistant', content: [{ text: answer }] } } };
     },
@@ -39,7 +45,6 @@ function implementation(answer: string, opts: { rerankOrder?: number[] } = {}) {
   const fake = fakeClient(answer, opts.rerankOrder);
   const generation = new ConverseGeneration(
     fake.client,
-    fake.client,
     CONFIG,
     opts.rerankOrder ? { client: fake.client, modelArn: RERANKER } : undefined,
   );
@@ -47,10 +52,10 @@ function implementation(answer: string, opts: { rerankOrder?: number[] } = {}) {
 }
 
 describe('ConverseGeneration: the request', () => {
-  it('retrieves top-k, then calls Converse on the configured model and settings with numbered Evidence', async () => {
+  it('retrieves with the question text, then calls Converse on the configured model and settings with numbered Evidence', async () => {
     const { generation, of } = implementation('Alpha. [1]');
     await generation.generate({ text: 'what is alpha?' });
-    expect(of(RetrieveCommand)[0]!.input.retrievalConfiguration?.vectorSearchConfiguration?.numberOfResults).toBe(3);
+    expect(searched.at(-1)).toBe('what is alpha?');
     const converse = of(ConverseCommand);
     expect(converse).toHaveLength(1);
     expect(converse[0]!.input.modelId).toBe(MODEL);
@@ -88,14 +93,13 @@ describe('ConverseGeneration: the request', () => {
     expect(of(ConverseCommand)).toHaveLength(0);
   });
 
-  it('maps a Converse failure after a good Retrieve to a typed error', async () => {
+  it('maps a Converse failure after a good retrieval to a typed error', async () => {
     const client = {
-      async send(command: unknown): Promise<unknown> {
-        if (command instanceof RetrieveCommand) return { retrievalResults: RETRIEVED };
+      async send(): Promise<unknown> {
         throw Object.assign(new Error('slow down'), { name: 'ThrottlingException' });
       },
     };
-    const res = await new ConverseGeneration(client, client, CONFIG).generate({ text: 'q' });
+    const res = await new ConverseGeneration(client, CONFIG).generate({ text: 'q' });
     expect(!res.ok && res.error.kind).toBe('retrieval/backend-unavailable');
   });
 });
@@ -219,24 +223,17 @@ describe('ConverseGeneration: retriever and guardrail', () => {
   function withModel(reply: Record<string, unknown>, config: Partial<ConverseGenerationConfig> = {}) {
     const sent: unknown[] = [];
     const model = { async send(command: unknown) { sent.push(command); return reply; } };
-    const unused = { async send(): Promise<unknown> { throw new Error('the KB client must not be called'); } };
-    const generation = new ConverseGeneration(unused, model, { ...CONFIG, ...config });
+    const generation = new ConverseGeneration(model, { ...CONFIG, ...config });
     return { generation, converse: () => sent.filter((c): c is ConverseCommand => c instanceof ConverseCommand) };
   }
   const answer = (text: string, extra: Record<string, unknown> = {}) => ({ output: { message: { role: 'assistant', content: [{ text }] } }, ...extra });
-  const hybrid = async () => ({ ok: true as const, value: { passages: [passage], mode: 'hybrid' as const, fallback: true as const } });
+  const hybrid = async () => ({ ok: true as const, value: { passages: [passage], fallback: true as const } });
 
-  it('uses the configured retriever instead of the KB Retrieve, and reports its mode and fallback', async () => {
+  it('uses the configured retriever and reports its fallback', async () => {
     const { generation } = withModel(answer('Alpha. [1]'), { retriever: hybrid });
     const out = await generation.generate({ text: 'q' });
-    expect(out.ok && out.value.retrieval).toEqual({ mode: 'hybrid', fallback: true });
+    expect(out.ok && out.value.retrieval).toEqual({ fallback: true });
     expect(out.ok && out.value.evidence.passages[0]!.sourceUri).toBe('https://wiki/alpha');
-  });
-
-  it('reports the semantic mode when no retriever is configured', async () => {
-    const { generation } = implementation('Alpha. [1]');
-    const out = await generation.generate({ text: 'q' });
-    expect(out.ok && out.value.retrieval).toEqual({ mode: 'semantic' });
   });
 
   it('sends no guardrail and 1 text block when none is configured', async () => {
@@ -267,7 +264,7 @@ describe('ConverseGeneration: retriever and guardrail', () => {
     expect(out.value.text).toBe('');
     expect(out.value.evidence.guardrailBlocked).toBe(true);
     expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'guardrail-intervened/input', detail: 'BLOCKED' }]);
-    expect(out.value.retrieval).toEqual({ mode: 'hybrid', fallback: true });
+    expect(out.value.retrieval).toEqual({ fallback: true });
   });
 
   it('treats the blocked-input message as an input block when the trace is missing', async () => {
@@ -332,7 +329,7 @@ describe('ConverseGeneration: follow-up conversations', () => {
     const calls: ConverseCommand[] = [];
     const retriever: Retriever = async (q) => {
       searched.push(q.text);
-      return { ok: true, value: { passages: [passage], mode: 'semantic' } };
+      return { ok: true, value: { passages: [passage] } };
     };
     const model = {
       async send(command: unknown) {
@@ -343,8 +340,7 @@ describe('ConverseGeneration: follow-up conversations', () => {
         return { output: { message: { role: 'assistant', content: [{ text }] } } };
       },
     };
-    const unused = { async send(): Promise<unknown> { throw new Error('the KB client must not be called'); } };
-    const generation = new ConverseGeneration(unused, model, { ...CONFIG, retriever, conversations: store, ...opts.config });
+    const generation = new ConverseGeneration(model, { ...CONFIG, retriever, conversations: store, ...opts.config });
     return { generation, store, searched, rewrites: () => calls.filter(isRewrite), answers: () => calls.filter((c) => !isRewrite(c)) };
   }
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

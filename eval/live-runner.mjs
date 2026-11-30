@@ -10,8 +10,8 @@
 // No file system, no process exit and no AWS SDK here: the CLI (`run_live_eval.mjs`) and the
 // scheduled runner Lambda (`infra/lambdas/eval-runner`) supply those.
 //
-// It also holds the 1 copy of the helpers that `scripts/quick-check.mjs` and `scripts/retrieval-ab.ts`
-// import: `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and `citesSource`.
+// It also holds the 1 copy of the helpers that `scripts/quick-check.mjs`
+// imports: `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and `citesSource`.
 
 import { join } from 'node:path';
 

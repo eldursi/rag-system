@@ -36,7 +36,6 @@ Rules: see the root AGENTS.md.
   - `quick-check.mjs` - 7-check quick check of a deployed API (`pnpm run quick-check`).
   - `try-it.sh` - 9-stage manual wizard for the dev stack; needs `EXPECTED_ACCOUNT_ID` (`README-try-it.md`).
   - `content-pause.ts` - Content pause and resume (`pnpm run content-pause`).
-  - `retrieval-ab.ts` - semantic versus hybrid recall report.
   - `gen_seed_metadata.py`, `gen_confluence_samples.py` - build the sample metadata files through the real exporters.
   - `lint-mermaid.mjs` - Mermaid lint in `pnpm run check`. `vendor-fonts.mjs` - downloads the docs fonts.
   - `block-non-dev-deploy.sh` - Claude Code hook that blocks deploy commands other than `deploy-dev.sh`.
@@ -75,8 +74,8 @@ Rules: see the root AGENTS.md.
 - The reranker (context `rerankerModelArn`) lives in eu-central-1;
   `model-region-check.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`, and only when
   `rerankerModelArn` is set.
-- Context `retrievalMode`: unset = `hybrid`; `semantic` = the KB `Retrieve`. There is 1 answer path, Converse; the
-  removed context `generationPath` is not read (D-203).
+- There is 1 answer path, Converse, with hybrid retrieval (D-235). It has no retriever switch; the
+  the removed retriever switch (D-235) and context `generationPath` (D-203) are not read. The query role holds no `bedrock:Retrieve`.
 - `scripts/deploy-production.ts` review refuses a production vector index that is not `ENHANCED` (`indexModeVerdict`);
   a first deploy only warns, because a new vector bucket defaults to `ENHANCED`.
 - Context `queryApiMigration=regional-first` is deploy 1 of 2 for a query API that is still `EDGE`: API Gateway

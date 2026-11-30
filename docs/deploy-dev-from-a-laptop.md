@@ -51,8 +51,6 @@ Optional settings for after this guide, each set only when the person with AWS a
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query`. Each run asks every evaluation case, so it can spend the
   whole Daily question cap. Unset means no schedule. In `secret-header` mode its requests get 403.
-- `retrievalMode=semantic`: the answer path uses the Knowledge Base `Retrieve` instead of hybrid
-  search. Unset means `hybrid`.
 - `rerankerModelArn=<foundation-model ARN in eu-central-1>`: it adds
   a Rerank step, which sends the question and the retrieved passages to eu-central-1, the only EU
   Region with Rerank. The deploy-time model Region check does not resolve this ARN yet. A production config refuses any other Region.

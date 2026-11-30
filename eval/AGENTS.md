@@ -26,7 +26,7 @@ holds the steps and the retrieved sources (`steps`, `retrievedSources`), which t
   (`evalSetFiles` in `live-runner.mjs`, `eval_file` in `score.py`). `../tests/company-eval-set.test.ts` checks its shape.
 - `live-runner.mjs`: `/query` per case, then the audit record by `traceId`. Each case uses 1 unit of the daily cap.
   `run_live_eval.mjs` is its CLI. It holds the 1 copy of `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and
-  `citesSource` (a path-boundary suffix match); `../scripts/quick-check.mjs` and `../scripts/retrieval-ab.ts` import them,
+  `citesSource` (a path-boundary suffix match); `../scripts/quick-check.mjs` imports them,
   and `scoring.py` `citation_hit` follows the same rule.
 - `score.py` and `scoring.py`: the offline scorer over an observations document. Exit 0 at the pass marks, 1 below
   a pass mark, 2 inconclusive. `--set` and `--pass-marks` name other files.
@@ -38,9 +38,6 @@ holds the steps and the retrieved sources (`steps`, `retrievedSources`), which t
 - `../infra/lambdas/eval-runner`: the opt-in scheduled run (context `evalSchedule`, off by default, D-83). Cases run
   one after another, each up to 35 seconds, and the Lambda limit is 15 minutes: about 25 cases fit in the worst
   case. Run a larger set from a laptop with `run_live_eval.mjs`.
-- `../scripts/retrieval-ab.ts`: the offline retrieval A/B, semantic against hybrid (D-180). For each evaluation case with
-  an `expectSource`, it reports recall@1, @5 and @12 per category. It calls `Retrieve`, `InvokeModel` and
-  `QueryVectors` only, not `/query`, so it uses no daily-cap units. It does not judge answers.
 
 ## Entry points
 - `pnpm run eval:live` (needs `RAG_BASE_URL`; `RAG_AUDIT_LOG_GROUP` adds the audit record). Example:
@@ -49,7 +46,6 @@ holds the steps and the retrieved sources (`steps`, `retrievedSources`), which t
 - `python3 eval/score.py --observations run.json [--judge agentcore]` (or env `EVAL_JUDGE=agentcore`; needs boto3 and
   `bedrock-agentcore:Evaluate`). Each answered case makes 4 `Evaluate` calls, and the question, answer and passages
   go to AgentCore in eu-west-1.
-- Retrieval A/B (dev, by hand): `KNOWLEDGE_BASE_ID=... VECTOR_INDEX_ARN=... EMBEDDING_MODEL_ARN=... pnpm exec tsx scripts/retrieval-ab.ts [report.md]`.
 - `python3 eval/draft_evaluation_set.py` (needs boto3, env `DRAFT_MODEL_ARN`, and `bedrock:InvokeModel` on that profile
   and its models). See the next section.
 
@@ -84,7 +80,6 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_
 - `../tests/live-eval-script.test.ts`: the live runner against a stub API.
 - `../tests/evaluation-set-corpus.test.ts`: every evaluation set case still hits the seeded corpus, and its seeded metadata
   `url` matches with `citesSource` (D-179).
-- `../tests/retrieval-ab.test.ts`: the A/B script's rank and recall summary (D-180).
 
 ## Gotchas
 - A live run spends real model calls and the org-wide daily cap. A 429 is the cap, the Spend stop or the stage

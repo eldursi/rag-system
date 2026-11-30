@@ -9,7 +9,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
-import { QueryApiConstruct, parseRetrievalMode } from './constructs/query-api-construct.js';
+import { QueryApiConstruct } from './constructs/query-api-construct.js';
 import { CostControlConstruct } from './constructs/cost-control-construct.js';
 import { ObservabilityConstruct, type ModelCost } from './constructs/observability-construct.js';
 import { EvaluationScheduleConstruct } from './constructs/evaluation-schedule-construct.js';
@@ -137,7 +137,6 @@ export class RetrievalStack extends Stack {
       generationTemperature,
       generationMaxTokens,
       rerankerModelArn: (this.node.tryGetContext('rerankerModelArn') as string | undefined) || undefined,
-      retrievalMode: parseRetrievalMode(this.node.tryGetContext('retrievalMode')),
       vectorIndexArn: props.vectorIndexArn,
       embeddingModelArn: props.embeddingModelArn,
     });

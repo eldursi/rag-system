@@ -82,7 +82,7 @@ describe('architecture: the one answer path (D-180, D-203)', () => {
   // D-180 (owner, 2026-11-26): the answer path is Converse with hybrid S3 Vectors retrieval.
   it('defaults to Converse + hybrid retrieval: no reranker variable and no Rerank grant', () => {
     const vars = queryLambdaEnv();
-    expect(vars.RETRIEVAL_MODE).toBe('hybrid');
+    expect(vars.VECTOR_INDEX_ARN).toBeDefined();
     expect(vars.RERANKER_MODEL_ARN).toBeUndefined();
     expect(queryPolicyActions()).not.toContain('bedrock:Rerank');
   });
@@ -92,14 +92,15 @@ describe('architecture: the one answer path (D-180, D-203)', () => {
     expect(queryLambdaEnv().GENERATION_PATH).toBeUndefined();
     expect(queryLambdaEnv({ generationPath: 'retrieve-and-generate' })).toEqual(queryLambdaEnv());
     expect(queryPolicyActions()).not.toContain('bedrock:RetrieveAndGenerate');
-    expect(queryPolicyActions()).toEqual(expect.arrayContaining(['bedrock:Retrieve', 'bedrock:InvokeModel', 'bedrock:ApplyGuardrail']));
+    expect(queryPolicyActions()).toEqual(expect.arrayContaining(['bedrock:InvokeModel', 'bedrock:ApplyGuardrail']));
+    expect(queryPolicyActions(), 'D-235: no KB Retrieve').not.toContain('bedrock:Retrieve');
   });
 
   it('turns the Rerank step on with its reranker, grants, and composes', () => {
     const on = { rerankerModelArn: RERANKER };
     const vars = queryLambdaEnv(on);
     expect(vars).toMatchObject({ RERANKER_MODEL_ARN: RERANKER });
-    expect(queryPolicyActions(on)).toEqual(expect.arrayContaining(['bedrock:Retrieve', 'bedrock:InvokeModel', 'bedrock:Rerank']));
+    expect(queryPolicyActions(on)).toEqual(expect.arrayContaining(['bedrock:InvokeModel', 'bedrock:Rerank']));
     expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
   });
 

@@ -40,7 +40,7 @@ All resources are in eu-west-1, except the optional Rerank call in eu-central-1.
 show the same resources in more detail.
 
 **Part 1 of 3 - a question (`RagRetrievalStack`).** The 1 answer path is Converse with hybrid
-search. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve` instead.
+search.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -61,7 +61,6 @@ flowchart TD
         VI["S3 Vectors index<br/>vector plus full-text search"]
         EXT[("DynamoDB ExactIndexTable")]
         FRESH[("DynamoDB FreshnessTable<br/>last complete syncs, Content pause")]
-        KB["Bedrock Knowledge Base<br/>Retrieve, retrievalMode=semantic only"]
     end
     RRK["Bedrock Rerank, eu-central-1<br/>optional, rerankerModelArn"]
 
@@ -76,7 +75,6 @@ flowchart TD
     QFN -->|"read"| FRESH
     QFN -->|"verdicts"| FB
     QFN -->|"1 audit record"| AUD
-    QFN -.->|"semantic:<br/>Retrieve"| KB
 ```
 
 **Part 2 of 3 - the sync (`RagIngestionStack`).** The 2 sync machines exist only when at least 1 source
@@ -214,7 +212,6 @@ graph TD
     API -->|"embed the question, Converse<br/>with the guardrail, then<br/>ApplyGuardrail"| BR
     API -->|"QueryVectors - vector<br/>plus keyword, hybrid"| S3V
     API -.->|"optional Rerank -<br/>rerankerModelArn"| RRK
-    BR -.->|"retrievalMode=semantic only -<br/>KB Retrieve<br/>vector search"| S3V
     API -->|"one audit record per<br/>request, with its<br/>steps"| CW
 ```
 
@@ -379,7 +376,7 @@ graph LR
     subgraph implementations["Implementations - src/implementations, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
         AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors"]
-        AK["bedrock/knowledge-base-retrieval.ts - semanticRetriever, KB Retrieve"]
+        AK["bedrock/knowledge-base-retrieval.ts - toPassage, the Retriever type"]
         ACS["dynamo/dynamo-conversation-store.ts - GetItem and PutItem"]
         AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
@@ -426,7 +423,7 @@ graph LR
         A6["bedrock/bedrock-non-answer-check.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
         A9["dynamo/dynamo-feedback.ts"]
-        AH["s3vectors/hybrid-retrieval.ts - retrievalMode hybrid"]
+        AH["s3vectors/hybrid-retrieval.ts - hybridRetriever"]
         ACS["dynamo/dynamo-conversation-store.ts - ConversationTable"]
         ASEC["secrets/extension-secret.ts - secret-header mode only"]
     end
@@ -629,14 +626,13 @@ graph TD
     ENVC -->|"queryLambdaEnvironment<br/>writes env at synth"| QFN
 ```
 
-**Part 6 of 11 - the query Lambda reads the vector index, the Knowledge Base, Rerank and the secret.**
+**Part 6 of 11 - the query Lambda reads the vector index, the embedding model, Rerank and the secret.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         VB["S3 vector index - hybrid search"]
-        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
         EMB["Bedrock embedding model - the KB's own, EMBEDDING_MODEL_ARN"]
     end
 
@@ -650,8 +646,7 @@ graph LR
     end
 
     QFN -->|"embed the<br/>question"| EMB
-    QFN -->|"QueryVectors -<br/>default, hybrid"| VB
-    QFN -.->|"Retrieve -<br/>semantic only"| KB
+    QFN -->|"QueryVectors -<br/>hybrid"| VB
     QFN -.->|"Rerank,<br/>optional"| RRK
     QFN -.->|"read once per<br/>cold start"| SEC
 ```
@@ -982,7 +977,7 @@ Key behaviours:
   `AnswerPolicy`, so every answer path passes the same gate.
 - **Converse with hybrid search, the 1 answer path.** The implementation embeds the question
   and calls S3 Vectors `QueryVectors` with a vector and a keyword part. Then it runs an optional Rerank
-  in eu-central-1, then Converse. Context `retrievalMode=semantic` uses the KB `Retrieve` instead.
+  in eu-central-1, then Converse.
 - **A failed exact lookup does not stop the answer (D-98).** A lookup fault does not stop the Question. The answer
   ships without `related` links, and the audit record keeps the fault in `lookupFault`.
 - **Follow-up questions.** A follow-up sends the last answer's `sessionId` in the
@@ -1110,7 +1105,7 @@ sequenceDiagram
     end
     R->>R: uncited exact hits become related links
     R-->>L: one QueryOutcome - result, index, related, retrievedSources, lookupFault
-    L->>A: toAuditRecord - outcome, status, citedUris, retrievedSources, steps, lookupFault, latencyMs, sessionHash, retrievalMode, hybridFallback, sessionSaveFailed
+    L->>A: toAuditRecord - outcome, status, citedUris, retrievedSources, steps, lookupFault, latencyMs, sessionHash, hybridFallback, sessionSaveFailed
     alt audit write fails
         L->>L: log audit-delivery-failed - AuditDeliveryFailedAlarm -
         L-->>U: 502 - the request is refused
@@ -1180,7 +1175,7 @@ flowchart TD
     CHUNK["Bedrock chunking - SEMANTIC, 512 tokens, buffer 1, breakpoint 95, ADR-0021"]
     EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions"]
     VEC["S3 Vectors record - embedding plus metadata"]
-    QRY["QueryVectors - hybrid, the default - or Retrieve - top k 12, deprecated filtered"]
+    QRY["QueryVectors - hybrid - top k 12, deprecated filtered"]
     CITE["Citation - title, sourceUri, modifiedAt"]
     REL["related link - title and url, not a citation"]
 
@@ -1405,19 +1400,16 @@ Router and the Answer policy do not change if a second engine is added.
 flowchart TB
     Q[Question]
     subgraph Now["ConverseGeneration"]
-        HYB[hybrid: embed the question,<br/>QueryVectors vector + keyword<br/>hybrid-retrieval.ts - default]
-        SEM[semantic: Retrieve via<br/>knowledge-base-retrieval.ts<br/>retrievalMode semantic]
+        HYB[hybrid: embed the question,<br/>QueryVectors vector + keyword<br/>hybrid-retrieval.ts]
         RR[optional Rerank eu-central-1<br/>only with rerankerModelArn]
         CNV[Converse<br/>citation markers 1 to k<br/>input-output guardrail in-call]
         HYB --> RR
-        SEM --> RR
         RR --> CNV
     end
     D[Draft<br/>text · Evidence · steps]
     POL[Answer policy]
 
-    Q -->|default| HYB
-    Q -.->|semantic| SEM
+    Q --> HYB
     CNV --> D
     D --> POL
 ```
@@ -1493,10 +1485,10 @@ the other resources are native. There are 2 exceptions:
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    CTX[CDK context: modelArn, nonAnswerCheckModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
+    CTX[CDK context: modelArn, nonAnswerCheckModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var] --> SYN
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
-    SYN -->|unknown apiProtection,<br/>retrievalMode or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
+    SYN -->|unknown apiProtection<br/>or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
     PRE[deploy-dev.sh --checks /<br/>pnpm run deploy:review] --> RES{check_model_region<br/>GetInferenceProfile destinations}
     RES -->|all in<br/>EU_INFERENCE_REGIONS| DEP[deploy]

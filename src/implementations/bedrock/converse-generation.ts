@@ -1,5 +1,5 @@
 // ConverseGeneration: the 1 AnswerGeneration implementation (D-203). Steps:
-//   1. retrieve top-k: the hybrid S3 Vectors retriever (the default) or the KB `Retrieve`;
+//   1. retrieve top-k with the hybrid S3 Vectors retriever;
 //   2. optional Rerank (Bedrock Rerank API, eu-central-1: eu-west-1 has none), a step, not an interface;
 //   3. Converse on the configured `modelArn`, with the passages numbered [1]..[k];
 //   4. the Citation contract: every marker must name a numbered passage. An unknown marker, or no
@@ -25,18 +25,17 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
 import { CONVERSATION_WINDOW_TURNS, type ConversationStore, type RecordedTurn } from '../../modules/interfaces/conversation-store.js';
 import { toRetrievalError } from './retrieval-error-map.js';
-import { semanticRetriever, type KnowledgeBaseSettings, type Retriever } from './knowledge-base-retrieval.js';
+import type { Retriever } from './knowledge-base-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
-export interface ConverseGenerationConfig extends KnowledgeBaseSettings {
+export interface ConverseGenerationConfig {
   // An `eu.` inference profile from configuration (AGENTS.md rule 2).
   readonly modelArn: string;
   // Sent as inferenceConfig (temperature without topP). Unset = Bedrock defaults.
   readonly generationTemperature?: number;
   readonly generationMaxTokens?: number;
-  // The retrieval step. Absent = the KB `Retrieve` (semantic); compose passes the hybrid
-  // S3 Vectors retriever when RETRIEVAL_MODE=hybrid.
-  readonly retriever?: Retriever;
+  // The retrieval step: compose passes the hybrid S3 Vectors retriever.
+  readonly retriever: Retriever;
   // The non-grounding input-output guardrail, applied in the Converse call to the question only
   // (guardContent) and to the answer. Grounding stays in the Answer policy.
   readonly inputOutputGuardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
@@ -125,7 +124,6 @@ export function parseCitationMarkers(raw: string, k: number): ParsedMarkers {
 
 export class ConverseGeneration implements AnswerGeneration {
   constructor(
-    private readonly knowledgeBase: AwsSendClient, // bedrock-agent-runtime, eu-west-1: Retrieve
     private readonly model: AwsSendClient, // bedrock-runtime, eu-west-1: Converse
     private readonly config: ConverseGenerationConfig,
     private readonly reranker?: Reranker,
@@ -192,11 +190,10 @@ export class ConverseGeneration implements AnswerGeneration {
   // Retrieve (with `searchText`), optional Rerank, Converse. `question.text` stays the question the
   // guardrail and the answer prompt see; `history` goes before it as earlier messages.
   private async answer(question: Question, searchText: string, history: readonly RecordedTurn[]): Promise<Result<Draft, RetrievalError>> {
-    const retriever = this.config.retriever ?? semanticRetriever(this.knowledgeBase, this.config);
-    const retrieved = await retriever({ ...question, text: searchText });
+    const retrieved = await this.config.retriever({ ...question, text: searchText });
     if (!retrieved.ok) return retrieved;
     const { passages } = retrieved.value;
-    const retrieval: RetrievalInfo = { mode: retrieved.value.mode, ...(retrieved.value.fallback ? { fallback: true as const } : {}) };
+    const retrieval: RetrievalInfo = retrieved.value.fallback ? { fallback: true as const } : {};
     const withRetrieval = (draft: Result<Draft, RetrievalError>): Result<Draft, RetrievalError> =>
       draft.ok ? ok({ ...draft.value, retrieval }) : draft;
     // Nothing retrieved: nothing to cite, so no model call.

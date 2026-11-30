@@ -5,31 +5,33 @@
 // alone. converse-generation.test.ts tests the API mapping.
 import { describe, it, expect } from 'vitest';
 import { ConverseGeneration } from './converse-generation.js';
+import { toPassage } from './knowledge-base-retrieval.js';
 import { FakeAnswerGeneration } from '../fake/fake-answer-generation.js';
-import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
 import { TEST_MODEL_ARN as MODEL, failingClient } from '../test-support/clients.js';
 
-const KB = 'kb-contract';
 const ANSWER = 'The deploy freeze starts Friday.';
 const SOURCE = 's3://corpus-bucket/gitlab/policy.md';
 
 const throwing = (name: string) => failingClient(name, `${name} boom`);
 
-// For Converse the 2 calls are faked by command: `Retrieve` and Converse (Rerank is off
-// here; its own tests are in converse-generation.test.ts). "An answer with zero references" is a
-// Retrieve that finds nothing: the implementation then calls no model. The citation spans the answer text
-// before the marker.
-function converseFake(retrieved: unknown[], converse: unknown) {
+// For Converse the retriever is a fake that returns the given Knowledge Base shaped results, and the
+// Converse call is faked by the client (Rerank is off here; its own tests are in
+// converse-generation.test.ts). "An answer with zero references" is a retrieval that finds nothing: the
+// implementation then calls no model. The citation spans the answer text before the marker.
+function converseFake(converse: unknown) {
   return {
-    async send(command: unknown): Promise<unknown> {
-      return command instanceof RetrieveCommand ? { retrievalResults: retrieved } : converse;
+    async send(): Promise<unknown> {
+      return converse;
     },
   };
 }
 const FREEZE_RESULT = { content: { text: 'Freeze policy text' }, location: { s3Location: { uri: SOURCE } }, metadata: { title: 'Policy' } };
-const converse = (client: { send(c: unknown): Promise<unknown> }) =>
-  new ConverseGeneration(client, client, { knowledgeBaseId: KB, modelArn: MODEL });
+const converse = (client: { send(c: unknown): Promise<unknown> }, retrieved: unknown[] = [FREEZE_RESULT]) =>
+  new ConverseGeneration(client, {
+    modelArn: MODEL,
+    retriever: async () => ({ ok: true, value: { passages: retrieved.map((r) => toPassage(r as Parameters<typeof toPassage>[0])) } }),
+  });
 
 const IMPLEMENTATIONS: ReadonlyArray<{
   name: string;
@@ -40,12 +42,12 @@ const IMPLEMENTATIONS: ReadonlyArray<{
   failing?: (sdkErrorName: string) => AnswerGeneration;
 }> = [
   {
-    name: 'ConverseGeneration (Retrieve + Converse)',
+    name: 'ConverseGeneration (retriever + Converse)',
     citedSpan: { startIndex: 0, endIndex: ANSWER.length },
     citedAnswer: () =>
-      converse(converseFake([FREEZE_RESULT], { output: { message: { role: 'assistant', content: [{ text: `${ANSWER} [1]` }] } } })),
-    answerWithoutReferences: () => converse(converseFake([], { output: { message: { content: [{ text: 'an unsupported claim' }] } } })),
-    malformedResponse: () => converse(converseFake([FREEZE_RESULT], {})),
+      converse(converseFake({ output: { message: { role: 'assistant', content: [{ text: `${ANSWER} [1]` }] } } })),
+    answerWithoutReferences: () => converse(converseFake({ output: { message: { content: [{ text: 'an unsupported claim' }] } } }), []),
+    malformedResponse: () => converse(converseFake({})),
     failing: (name) => converse(throwing(name)),
   },
   {

@@ -1,13 +1,8 @@
-// Knowledge Base retrieval: the one mapping from Knowledge Base results to Passages, and the plain
-// Retrieve call the Converse path builds on. The error mapping is in answer-generation-fake-contract.test.ts.
+// Knowledge Base retrieval: the one mapping from Knowledge Base results to Passages.
+// The error mapping is in answer-generation-fake-contract.test.ts.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { RetrieveCommand } from '@aws-sdk/client-bedrock-agent-runtime';
-import { objectKey, retrieve, toPassage, vectorSearchConfiguration } from './knowledge-base-retrieval.js';
-import { clientReturning } from '../test-support/clients.js';
-
-const SETTINGS = { knowledgeBaseId: 'kb-s3v' } as const;
-
+import { objectKey, toPassage } from './knowledge-base-retrieval.js';
 
 describe('toPassage: one mapping for Knowledge Base results', () => {
   // Live defect D2 (2026-11-26): the link is the page URL from the metadata `url`, not the S3 location,
@@ -34,7 +29,7 @@ describe('toPassage: one mapping for Knowledge Base results', () => {
     ).toEqual({ text: 'p', sourceUri: 'https://gitlab/cal', key: 'cal.md' });
   });
 
-  it('carries the score when the API returns one (Retrieve), and omits it when it does not', () => {
+  it('carries the score when the retriever has one, and omits it when it does not', () => {
     expect(toPassage({ content: { text: 'p' }, location: { type: 'S3', s3Location: { uri: 's3://b/k.md' } }, score: 0.82 }).score).toBe(0.82);
     expect(toPassage({ content: { text: 'p' }, location: { type: 'S3', s3Location: { uri: 's3://b/k.md' } } })).not.toHaveProperty('score');
   });
@@ -66,19 +61,6 @@ describe('objectKey', () => {
   });
 });
 
-describe('vectorSearchConfiguration', () => {
-  it('defaults to top-12 with the deprecation filter', () => {
-    expect(vectorSearchConfiguration(SETTINGS)).toEqual({
-      numberOfResults: 12,
-      filter: { notEquals: { key: 'deprecated', value: true } },
-    });
-  });
-
-  it('omits the filter when suppressDeprecated is false', () => {
-    expect(vectorSearchConfiguration({ ...SETTINGS, numberOfResults: 30, suppressDeprecated: false })).toEqual({ numberOfResults: 30 });
-  });
-});
-
 // The implementation defaults are never reached in production: `numberOfResults` and `suppressDeprecated`
 // are required fields of the reviewed config. `suppressDeprecated: false` turns off the deprecation
 // filter (ADR-0010) in production, so a change here must be deliberate.
@@ -93,53 +75,5 @@ describe('the reviewed production config', () => {
 
   it('deploys the reviewed breadth of 12', () => {
     expect(production.context.numberOfResults).toBe(12);
-  });
-});
-
-describe('retrieve (plain Retrieve, the base of the Converse path)', () => {
-  it('sends RetrieveCommand with the vector search configuration and maps every result', async () => {
-    const sent: unknown[] = [];
-    const res = await retrieve(
-      clientReturning(
-        {
-          retrievalResults: [
-            { content: { text: 'one' }, location: { s3Location: { uri: 's3://corpus/1.md' } }, score: 0.9 },
-            { content: { text: 'two' }, location: { s3Location: { uri: 's3://corpus/2.md' } }, score: 0.4 },
-          ],
-        },
-        sent,
-      ),
-      { ...SETTINGS, numberOfResults: 30 },
-      { text: 'q' },
-    );
-    expect(res).toEqual({
-      ok: true,
-      value: [
-        { text: 'one', sourceUri: 's3://corpus/1.md', key: '1.md', score: 0.9 },
-        { text: 'two', sourceUri: 's3://corpus/2.md', key: '2.md', score: 0.4 },
-      ],
-    });
-    const cmd = sent[0] as RetrieveCommand;
-    expect(cmd).toBeInstanceOf(RetrieveCommand);
-    expect(cmd.input.knowledgeBaseId).toBe('kb-s3v');
-    expect(cmd.input.retrievalQuery?.text).toBe('q');
-    expect(cmd.input.retrievalConfiguration?.vectorSearchConfiguration).toEqual({
-      numberOfResults: 30,
-      filter: { notEquals: { key: 'deprecated', value: true } },
-    });
-  });
-
-  // The request that leaves the process with no overrides carries the deprecation filter (ADR-0010).
-  it('sends top-12 with the deprecation filter when nothing overrides the defaults', async () => {
-    const sent: unknown[] = [];
-    await retrieve(clientReturning({ retrievalResults: [] }, sent), SETTINGS, { text: 'q' });
-    expect((sent[0] as RetrieveCommand).input.retrievalConfiguration?.vectorSearchConfiguration).toEqual({
-      numberOfResults: 12,
-      filter: { notEquals: { key: 'deprecated', value: true } },
-    });
-  });
-
-  it('returns no passages, not an error, when nothing matches', async () => {
-    expect(await retrieve(clientReturning({ retrievalResults: [] }), SETTINGS, { text: 'q' })).toEqual({ ok: true, value: [] });
   });
 });

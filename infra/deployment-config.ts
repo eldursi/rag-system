@@ -11,7 +11,7 @@ import {
   parseOptionalPositiveInteger, parseOptionalUnitInterval, parseOrigins,
 } from './config.js';
 import { RERANK_REGION } from '../src/implementations/bedrock/client.js';
-import { parseGuardrailTier, parseRetrievalMode, type GuardrailTier, type RetrievalMode } from './constructs/query-api-construct.js';
+import { parseGuardrailTier, type GuardrailTier } from './constructs/query-api-construct.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -51,7 +51,6 @@ export interface DeploymentConfig {
     readonly organizationManagementAccount?: boolean;
     // Subscribe to this existing Cost Anomaly monitor instead of creating one.
     readonly anomalyMonitorArn?: string;
-    readonly retrievalMode?: RetrievalMode;
     readonly rerankerModelArn?: string;
     readonly guardrailTier?: GuardrailTier;
     // Cannot change in place (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
@@ -151,7 +150,6 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
       return arn;
     },
   },
-  { key: 'retrievalMode', parse: (value, name) => parseRetrievalMode(string(value, name)) },
   {
     key: 'rerankerModelArn',
     parse: (value, name) => {

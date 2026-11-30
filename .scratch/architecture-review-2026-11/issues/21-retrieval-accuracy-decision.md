@@ -23,7 +23,7 @@ to ADR-0017.
 - [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
-Query behaviour (generation adapter tests) and quality (`eval/score.py`, `scripts/retrieval-ab.ts`).
+Query behaviour (generation adapter tests) and quality (`eval/score.py` over a `pnpm run eval:live` run; `scripts/retrieval-ab.ts` went with D-235).
 
 ## Comments
 - 2026-11-27: query decomposition left the ticket: D-203 removed it with the rollback path.

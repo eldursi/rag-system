@@ -14,6 +14,7 @@ import { FakeNonAnswerCheck } from '../../implementations/fake/fake-non-answer-c
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
 import { ConverseGeneration } from '../../implementations/bedrock/converse-generation.js';
+import type { Retriever } from '../../implementations/bedrock/knowledge-base-retrieval.js';
 import { FakeConversationStore } from '../../implementations/fake/fake-conversation-store.js';
 import { signSession, sessionHash } from './session-binding.js';
 import type { AuditLog } from '../interfaces/audit-log.js';
@@ -182,7 +183,7 @@ describe('handleQuery (on fakes)', () => {
   // it, and keep the guardrail kind in the audit record.
   const IO_GUARDRAIL = { guardrailId: 'gr-io', guardrailVersion: '1' };
   const MODEL_ARN = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test';
-  const oneResult = { async send() { return { retrievalResults: [{ content: { text: 'Logs are retained for 90 days.' }, location: { s3Location: { uri: 's3://docs/logging.md' } }, score: 0.9 }] }; } };
+  const oneResult: Retriever = async () => ({ ok: true, value: { passages: [{ text: 'Logs are retained for 90 days.', sourceUri: 's3://docs/logging.md', key: 'logging.md', score: 0.9 }] } });
   const converseReply = (text: string) => ({
     async send() { return { stopReason: 'guardrail_intervened', output: { message: { role: 'assistant', content: [{ text }] } } }; },
   });
@@ -190,8 +191,8 @@ describe('handleQuery (on fakes)', () => {
     const checks: string[] = [];
     const router = new Router({
       freshnessCheck: new FakeFreshnessCheck(),
-      generation: new ConverseGeneration(oneResult, converseReply('This request cannot be processed.'), {
-        knowledgeBaseId: 'kb', modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
+      generation: new ConverseGeneration(converseReply('This request cannot be processed.'), {
+        retriever: oneResult, modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -218,8 +219,8 @@ describe('handleQuery (on fakes)', () => {
   it('audits an output intervention on an uncited answer as guardrail-intervened/output + no-evidence, body unchanged', async () => {
     const router = new Router({
       freshnessCheck: new FakeFreshnessCheck(),
-      generation: new ConverseGeneration(oneResult, converseReply('The passages do not say what the capital of {ADDRESS} is.'), {
-        knowledgeBaseId: 'kb', modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
+      generation: new ConverseGeneration(converseReply('The passages do not say what the capital of {ADDRESS} is.'), {
+        retriever: oneResult, modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -405,8 +406,8 @@ describe('handleQuery does not leak internal detail to the caller', () => {
   it('withholds a raw AWS failure message but keeps it in the audit record', async () => {
     // The shape a real AccessDeniedException arrives in.
     const AWS = 'User: arn:aws:sts::123456789012:assumed-role/RagQueryFn/abc is not authorized to '
-      + 'perform: bedrock:Retrieve on resource: arn:aws:bedrock:eu-west-1:123456789012:'
-      + 'knowledge-base/KB123456';
+      + 'perform: bedrock:InvokeModel on resource: arn:aws:bedrock:eu-west-1:123456789012:'
+      + 'inference-profile/eu.test';
     const audit = new FakeAuditLog();
     const res = await handleQuery(
       routerBlockedWith({ kind: 'freshness/backend-unavailable', message: AWS }),
@@ -553,10 +554,10 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(JSON.stringify(res.body)).not.toContain('retrievedSources');
   });
 
-  // Which retriever ran, and whether hybrid fell back to vector-only, reach
+  // Whether hybrid fell back to vector-only reaches
   // the audit record on the answered AND the refused path. A fallback must never be silent.
-  it('records the retrieval mode and a hybrid fallback, answered and refused, never in the response', async () => {
-    const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { mode: 'hybrid' as const, fallback: true as const } };
+  it('records a hybrid fallback, answered and refused, never in the response', async () => {
+    const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { fallback: true as const } };
     const router = (grounded: boolean) => new Router({
       generation: new FakeAnswerGeneration(draft),
       exactLookup: new FakeExactLookup(),
@@ -567,12 +568,11 @@ describe('the audit record can explain the answer it recorded', () => {
     for (const grounded of [true, false]) {
       const audit = new FakeAuditLog();
       const res = await handleQuery(router(grounded), audit, { text: 'how long are logs retained?' });
-      expect(audit.events[0]).toMatchObject({ outcome: grounded ? 'answered' : 'refused', retrievalMode: 'hybrid', hybridFallback: true });
-      expect(JSON.stringify(res.body)).not.toMatch(/retrievalMode|hybridFallback/);
+      expect(audit.events[0]).toMatchObject({ outcome: grounded ? 'answered' : 'refused', hybridFallback: true });
+      expect(JSON.stringify(res.body)).not.toMatch(/hybridFallback/);
     }
     const plain = new FakeAuditLog();
     await handleQuery(createFakeRouter(), plain, { text: 'how long are logs retained?' });
-    expect(plain.events[0]!.retrievalMode).toBeUndefined();
     expect(plain.events[0]!.hybridFallback).toBeUndefined();
   });
 
@@ -694,11 +694,11 @@ describe('conversations on the Converse path', () => {
         return { output: { message: { role: 'assistant', content: [{ text }] } } };
       },
     };
-    const kb = { async send() { return { retrievalResults: [{ content: { text: 'Logs are retained for 90 days.' }, location: { s3Location: { uri: 's3://docs/logging.md' } }, score: 0.9 }] }; } };
+    const retriever: Retriever = async () => ({ ok: true, value: { passages: [{ text: 'Logs are retained for 90 days.', sourceUri: 's3://docs/logging.md', key: 'logging.md', score: 0.9 }] } });
     const costGuard = new FakeCostGuard();
     const charged = vi.spyOn(costGuard, 'authorizeAnswer');
     const router = new Router({
-      generation: new ConverseGeneration(kb, model, { knowledgeBaseId: 'kb', modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test', conversations: store }),
+      generation: new ConverseGeneration(model, { retriever, modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test', conversations: store }),
       exactLookup: new FakeExactLookup(),
       costGuard,
       freshnessCheck: new FakeFreshnessCheck(),

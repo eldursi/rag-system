@@ -586,8 +586,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - `sessionSaveFailed: true` means the answer was served, but the turn was not saved. The next follow-up
       lacks it (Converse path, failure mode Q7.17).
 
-  **The retriever.** A Converse-path record carries `retrievalMode` (`hybrid` or `semantic`).
-  `hybridFallback: true` means the full-text field was not ready, so the search ran vector-only (failure
+  **The retriever.** `hybridFallback: true` on a Converse-path record means the full-text field was not ready, so the search ran vector-only (failure
   mode Q7.15). Many records with it after a deploy mean the field is still building.
 
 ## Weekly report: questions the corpus cannot answer
@@ -756,7 +755,6 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 | Situation | Action | Time | Caveat |
 |---|---|---|---|
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | About 30 seconds: the stack holds only Lambda and API settings | There is 1 engine and no engine switch to roll back to |
-| Bad answers from hybrid search | Deploy `RagRetrievalStack` with `--context retrievalMode=semantic` (Converse, vector-only). In production, set the same key in `deployment/production.json`. | About 30 seconds | There is no second answer path: the `RetrieveAndGenerate` rollback was deleted (D-203). For a bad Converse change, redeploy the previous commit. |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the Corpus. `RETAIN` on a table is not a backup. |
 
 - **API URL change.** No old endpoint exists to roll back to. When the API URL changes, update `rag.apiBaseUrl` in the Backstage host config. With

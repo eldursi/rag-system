@@ -107,7 +107,6 @@ describe('hybridRetriever', () => {
     expect(out).toEqual({
       ok: true,
       value: {
-        mode: 'hybrid',
         passages: [{
           text: '| ledger-service | gRPC | 7443 | Order postings from checkout-api |',
           sourceUri: 'https://meridian.atlassian.net/wiki/spaces/ENG/pages/98001/Payments+platform+ports+and+endpoints',
@@ -133,7 +132,7 @@ describe('hybridRetriever', () => {
 
   it('returns no passages, not an error, when nothing matches', async () => {
     const fake = fakeClients({ vectors: [] });
-    expect(await hybridRetriever(fake.client, fake.client, SETTINGS)(QUESTION)).toEqual({ ok: true, value: { mode: 'hybrid', passages: [] } });
+    expect(await hybridRetriever(fake.client, fake.client, SETTINGS)(QUESTION)).toEqual({ ok: true, value: { passages: [] } });
   });
 
   it('falls back to a vector-only query, and says so, while the full-text field is still building', async () => {
@@ -145,7 +144,7 @@ describe('hybridRetriever', () => {
     expect(queries).toHaveLength(2);
     expect(queries[1]!.input.queryTexts).toBeUndefined();
     expect(queries[1]!.input.returnDistance).toBe(true);
-    expect(out.ok && out.value).toMatchObject({ mode: 'hybrid', fallback: true });
+    expect(out.ok && out.value).toMatchObject({ fallback: true });
     expect(out.ok && out.value.passages).toHaveLength(1);
   });
 

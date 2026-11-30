@@ -22,7 +22,6 @@ Unset keeps the stack default. Validation refuses an unknown value.
 | `dailyBudgetUsd` | 20 | The tag-scoped daily budget. Alert only. |
 | `organizationManagementAccount` | `false` | `true` only in the AWS Organizations management account: the anomaly monitor then watches the `project` tag. Otherwise it watches AWS services. |
 | `anomalyMonitorArn` | unset | The account's existing AWS-services Cost Anomaly monitor (`arn:aws:ce::<12 digits>:anomalymonitor/<uuid>`). An account holds only 1; without this key the deploy fails with "Limit exceeded". |
-| `retrievalMode` | `hybrid` | `semantic` uses the Knowledge Base `Retrieve` instead of S3 Vectors hybrid search. |
 | `rerankerModelArn` | unset | A foundation-model ARN in eu-central-1 (the only EU Region with Rerank). Set, it adds a Rerank step. The production model Region check does not resolve this ARN yet. |
 | `guardrailTier` | `classic` | `standard` routes both guardrails through the EU guardrail profile `eu.guardrail.v1:0`. The grounding filter stays Classic. |
 | `embeddingModelArn` | Titan Text Embeddings V2 | A foundation-model ARN in eu-west-1 with 1024 dimensions. **Cannot change in place:** a change replaces the Knowledge Base, and every document must be ingested again. |

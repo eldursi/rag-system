@@ -83,10 +83,9 @@ export interface RetrievedSource {
   readonly cited: boolean;
 }
 
-// Which retriever the Converse path ran, for the audit record only. `fallback`: a hybrid request
+// What the retriever reports, for the audit record only. `fallback`: the hybrid request
 // ran vector-only because the full-text field was not ready.
 export interface RetrievalInfo {
-  readonly mode: 'semantic' | 'hybrid';
   readonly fallback?: true;
 }
 
