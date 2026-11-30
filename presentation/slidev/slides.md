@@ -23,7 +23,7 @@ class: m
 
 # Ask the docs
 
-Cited answers from our GitLab and Confluence pages, and what we need to test it on real ones
+Can engineers find a complete, current answer across GitLab and Confluence?
 
 <!--
 [min 0 to 0.25]
@@ -59,7 +59,7 @@ Click 1: you know the answer is written down somewhere. Maybe TechDocs, maybe a 
 Our lists name 960 GitLab projects and 127 Confluence spaces.
 Click 2: and when you find a page, you still have a judgement to make. Is it current? Has it been replaced? And does it cover every payment method, or just the one its author worked on?
 I'll come back to this exact question at the end, because it's the first thing we want to test on real pages.
-Transition, say this before you advance: "That's the first question I want to test on our company docs. Today the prototype has 21 sample pages. Let me show you what it does with a question those pages cover: what's the on-call escalation process?"
+Transition, say this before you advance: "Payments is the first question we want to test on company documents. For today's demo, we've loaded 21 sample pages. Let me show you what happens when an engineer asks about on-call escalation."
 Sources: the lists behind 960 and 127 are the original slide 2 notes; ingestion/gitlab_export/gitlab_client.py.
 -->
 
@@ -231,7 +231,7 @@ Right: a guardrail on the question itself, for example a prompt attack. That get
 0.7 is a first value, not calibrated. The Evaluation set, test questions with approved answers, will set it.
 Click 1: and a yes isn't proof either. Today I asked "What is the incident response process and who owns it?".
 The answer cited the right runbook, passed every check, and still put 2 steps in the wrong order. A link lets you check. It doesn't check for you.
-Transition: answers come only from pages we index. So which pages, and who can ask?
+Transition: "That tells us how much confidence to place in an answer. Before we connect company documents, there's another question: who should be able to ask?"
 Sources: answer-policy.ts (REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT); D-163 entry in docs/decision-log.md:2040 (0.58, 26 Nov); .claude/reports/dev-answers-2026-11-30/README.md (trace 79b28d9b, steps 2 and 3 swapped); docs/decision-log.md:135 (0.7 uncalibrated). Guardrail settings: backup.
 -->
 
