@@ -4,6 +4,9 @@ What the RAG system is required to **do**, grouped by capability area. Every req
 stable ID, a one-line "The system shall…" statement, an **Implementation status** and the source files that ground the requirement.
 The status comes from the code and tests, not from the docs' aspirations.
 
+Use sections 1 to 4 for the path from a source to an answer. Sections 5 to 7 cover evaluation, the
+user interface and operations. Section 8 gives acceptance criteria; section 9 lists unresolved gaps.
+
 **Status vocabulary**
 
 | Status | Meaning |

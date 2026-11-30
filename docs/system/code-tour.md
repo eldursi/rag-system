@@ -20,18 +20,85 @@ Some words used below:
 
 ## The path, layer by layer
 
-| # | Layer | What happens | File and symbol | What can stop it |
-|---|---|---|---|---|
-| 1 | Browser | The chat widget in Backstage sends `{text}`. A follow-up also sends the last answer's `sessionId` in the `x-rag-session-id` header. The view-model turns the reply into what the screen shows, including the index age and the "Related pages" list. | `frontend/packages/rag-chat-core/src/client.ts` `RagClient.query`; `frontend/packages/rag-chat-core/src/conversation.ts` `addTurn`; `frontend/packages/rag-chat-core/src/answer-view.ts` `toAnswerView` | `RagClient` never throws. It returns a result value. |
-| 2 | Backstage backend | The backend plugin forwards the body. It adds `x-rag-user` (a SHA-256 hash of the user) and, when `rag.sharedSecret` is set, the shared secret header. On `/query` it also forwards `x-rag-session-id`, and applies the per-user and total limits. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter` | No answer in 35 s (`DEFAULT_TIMEOUT_MS`): 504. API unreachable: 502. Over a limit: 429. |
-| 3 | API Gateway | A public REST API. Mode `none` (the default, owner-accepted, ADR-0019) checks nothing; mode `secret-header` adds a secret the Lambda checks (ADR-0020). | `infra/api-protection.ts` `MODES`; `infra/constructs/query-api-construct.ts` `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` | 3 requests per second, burst 10: 429. |
-| 4 | API entry (the Lambda entry) | Checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort. | `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000) | Wrong secret or origin: 403. Bad body: 400. Not JSON: 415. |
-| 5 | Serving | In mode `secret-header` it opens the caller's signed session id and signs the returned id for the same user. Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `signSession` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
-| 6 | Answer path | Classifies the question once, then runs the 1 answer path: freshness check, cost guard, exact lookup, generation, answer policy. | `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `detectIdentifiers`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering` | Content pause: 503. A stale index still answers and warns. A lookup fault only drops the related links. |
-| 7 | Cost guard | 1 strongly consistent read checks the Spend stop; 1 conditional update counts the question. | `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer` | Over the daily cap (context `dailyCap`; values: `DEPLOYER.md`, "The file, filled") or Spend stop set: 429. |
-| 8 | Generation | `AnswerGeneration.generate` returns a Draft. The 1 production implementation is `ConverseGeneration`. It reads the session's last turns, and a follow-up is first rewritten into a standalone question. The hybrid retriever embeds the question and calls S3 Vectors `QueryVectors` (vector plus keyword): top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`). Then `Converse` runs with the input-output guardrail inside the call, and the turn is saved. | `src/modules/interfaces/answer-generation.ts` `AnswerGeneration`; `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` | Timeout: 504. Empty text, an unknown citation marker or a blocked question: an empty Draft, so the answer policy refuses. A conversation-store fault lets the answer continue without a saved turn (`sessionSaveFailed`). |
-| 9 | Answer policy | Resolves the citations, runs the 1 grounding check, then the Non-answer check. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise` | No support: 200 with `refused: true` (a graceful refusal). |
-| 10 | Audit | Writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. The Converse path adds `hybridFallback` and `sessionSaveFailed`. An answered question needs its audit record: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
+### 1. Browser
+
+The chat widget in Backstage sends `{text}`. A follow-up also sends the last answer's `sessionId` in the `x-rag-session-id` header. The view-model turns the reply into what the screen shows, including the index age and the "Related pages" list.
+
+**Code:** `frontend/packages/rag-chat-core/src/client.ts` `RagClient.query`; `frontend/packages/rag-chat-core/src/conversation.ts` `addTurn`; `frontend/packages/rag-chat-core/src/answer-view.ts` `toAnswerView`
+
+**If it stops:** `RagClient` returns an error result. It does not throw.
+
+### 2. Backstage backend
+
+The backend plugin forwards the body. It adds `x-rag-user` (a SHA-256 hash of the user) and, when `rag.sharedSecret` is set, the shared secret header. On `/query` it also forwards `x-rag-session-id`, and applies the per-user and total limits.
+
+**Code:** `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter`
+
+**If it stops:** No answer in 35 s (`DEFAULT_TIMEOUT_MS`): 504. API unreachable: 502. Over a limit: 429.
+
+### 3. API Gateway
+
+A public REST API. Mode `none` (the default, owner-accepted, ADR-0019) checks nothing; mode `secret-header` adds a secret the Lambda checks (ADR-0020).
+
+**Code:** `infra/api-protection.ts` `MODES`; `infra/constructs/query-api-construct.ts` `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`
+
+**If it stops:** 3 requests per second, burst 10: 429.
+
+### 4. API entry (the Lambda entry)
+
+Checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort.
+
+**Code:** `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000)
+
+**If it stops:** Wrong secret or origin: 403. Bad body: 400. Not JSON: 415.
+
+### 5. Serving
+
+In mode `secret-header` it opens the caller's signed session id and signs the returned id for the same user. Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record.
+
+**Code:** `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `signSession`
+
+**If it stops:** Each typed error becomes 429, 503, 504 or 502 in `statusForError`.
+
+### 6. Answer path
+
+Classifies the question once, then runs the 1 answer path: freshness check, cost guard, exact lookup, generation, answer policy.
+
+**Code:** `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `detectIdentifiers`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering`
+
+**If it stops:** Content pause: 503. A stale index still answers and warns. A lookup fault only drops the related links.
+
+### 7. Cost guard
+
+1 strongly consistent read checks the Spend stop; 1 conditional update counts the question.
+
+**Code:** `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer`
+
+**If it stops:** Over the daily cap (context `dailyCap`; values: `DEPLOYER.md`, "The file, filled") or Spend stop set: 429.
+
+### 8. Generation
+
+`AnswerGeneration.generate` returns a Draft. The 1 production implementation is `ConverseGeneration`. It reads the session's last turns, and a follow-up is first rewritten into a standalone question. The hybrid retriever embeds the question and calls S3 Vectors `QueryVectors` (vector plus keyword): top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`). Then `Converse` runs with the input-output guardrail inside the call, and the turn is saved.
+
+**Code:** `src/modules/interfaces/answer-generation.ts` `AnswerGeneration`; `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore`
+
+**If it stops:** Timeout: 504. Empty text, an unknown citation marker or a blocked question: an empty Draft, so the answer policy refuses. A conversation-store fault lets the answer continue without a saved turn (`sessionSaveFailed`).
+
+### 9. Answer policy
+
+Resolves the citations, runs the 1 grounding check, then the Non-answer check.
+
+**Code:** `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`
+
+**If it stops:** No support: 200 with `refused: true` (a graceful refusal).
+
+### 10. Audit
+
+Writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. The Converse path adds `hybridFallback` and `sessionSaveFailed`. An answered question needs its audit record: no audit record, no answer.
+
+**Code:** `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery`
+
+**If it stops:** Write fails: 502 and the answer is withheld.
 
 The wiring for all of this is in 1 file: `src/compose.ts` (`createProductionApp`). It is 1 of the 2
 wiring files that name implementations; the other is `src/implementations/notify/feedback-notify-entry.ts`, for

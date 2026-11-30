@@ -1,7 +1,9 @@
 # Languages and dependencies
 
-This page is the only list of packages. It also says which languages the repo uses, why, and the rule
+This page lists packages and the 2 primary implementation languages. It also says why we use them and the rule
 for a new dependency. For the path a question takes through the code, read the [code tour](code-tour.md).
+
+Check the lock files before changing a package. Follow the owner approval rule for a new dependency.
 
 ## 2 languages
 

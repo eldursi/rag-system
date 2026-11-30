@@ -393,6 +393,8 @@ list, and synth fails on a variable the list does not name. The embedding model 
 turns text into vectors for search) is context `embeddingModelArn`, default Titan Text Embeddings
 V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22).
 
+### Sync resources
+
 **Part 1 of 11 - the sync machines and the exporters.**
 
 ```mermaid
@@ -414,7 +416,7 @@ graph TD
     SFN -->|"start, same name"| SFI
     SFI -->|"acquire, commit,<br/>release"| LGL
     SFI --> LCF
-    SFI -->|"StartIngestionJo<br/>b and poll"| KB
+    SFI -->|"StartIngestionJob<br/>and poll"| KB
 ```
 
 **Part 2 of 11 - what the exporters and the Knowledge Base use.**
@@ -472,6 +474,8 @@ graph LR
     DLQ -.-> OPS
     KB -.->|"documents failed<br/>in an ingestion<br/>job"| OPS
 ```
+
+### Answering resources
 
 **Part 4 of 11 - the query Lambda calls the models and the guardrails.**
 
@@ -555,6 +559,8 @@ graph LR
     QFN -->|"GetItem and PutItem<br/>- follow-up turns"| CONV
     QFN -->|"audit record"| AUD
 ```
+
+### Operations and optional resources
 
 **Part 8 of 11 - alarms and observability of the retrieval stack.** The stack has 13 alarms: these 9, `FeedbackNotifyErrorsAlarm` in part 9 and the 3 cost alarms in part 10.
 
@@ -645,7 +651,7 @@ graph TD
     end
 
     subgraph web["RagDocsStack - only by context flag"]
-        CFD["CloudFront plus private S3 - MkDocs site"]
+        CFD["CloudFront plus private S3 - Zensical site"]
     end
 
     subgraph laptop["Laptop - offline, deploys nothing"]

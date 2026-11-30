@@ -4,6 +4,9 @@ This page lists how well the RAG system must behave. The other requirement list 
 [functional requirements](functional-requirements.md). Both pages use the same ID scheme and status
 words.
 
+Use sections 1 to 5 for quality, speed, freshness, scale and cost. Sections 6 to 10 cover reliability,
+security, monitoring, maintenance and operations. Section 11 lists missing targets.
+
 Each number below comes from a file in this repository, and the row cites that file. Where the code
 and docs give no target, the row says **No stated target**. No number is guessed or borrowed from
 industry practice.

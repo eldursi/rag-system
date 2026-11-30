@@ -3,8 +3,9 @@
 Every cloud service, model and SaaS integration this system uses, with the concrete resources
 declared in the CDK stacks and the file that declares them.
 
-Everything is pinned to **`eu-west-1`** (AGENTS.md rule 1, asserted in every stack constructor and in
-`infra/config.ts`). CloudFront and AWS Budgets are global services used from the regional stacks.
+The regional stacks deploy to **`eu-west-1`** (AGENTS.md rule 1). EU inference profiles can route model
+calls to other EU Regions. The optional reranker runs in `eu-central-1`. CloudFront and AWS Budgets are
+global services used from the regional stacks.
 
 > **Current-state boundary.** This inventory is read from the current CDK/runtime source. It does
 > not prove that any named resource exists in an AWS account. What runs in dev now is in
@@ -16,7 +17,7 @@ Everything is pinned to **`eu-west-1`** (AGENTS.md rule 1, asserted in every sta
 |---|---|---|
 | `RagIngestionStack` | `infra/ingestion-stack.ts` | Ingestion - corpus, exporters, **S3 Vectors KB**, the 2 sync machines and their schedule, shared ops SNS |
 | `RagRetrievalStack` | `infra/retrieval-stack.ts` | Answering - `/query` + `/feedback`, cost guard, guardrails, audit, the conversation table, the feedback email |
-| `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
+| `RagDocsStack` | `infra/web-stack.ts` | Published Zensical site (added only by `--context docsStack=true`; needs `site/`) |
 
 ---
 
@@ -335,7 +336,7 @@ anything for it. Not a runtime dependency.
   `pnpm run deploy:validate`, `deploy:review` and `deploy:production` (`scripts/deploy-production.ts`), in CI only.
 - **Quick check / Evaluation**: `scripts/quick-check.mjs` (`pnpm run quick-check`, needs `RAG_BASE_URL`)
   and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
-- **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
+- **Docs hosting**: Zensical builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
   firewall. No GitLab Pages, no GitHub Pages, no external docs SaaS.
 - **App hosting**: none. The standalone chat UI is a local dev harness only.

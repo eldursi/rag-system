@@ -2615,3 +2615,4 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Evidence.** `infra/api-protection.ts`, `infra/ingestion-stack.ts`, `src/implementations/dynamo/dynamo-cost-guard.ts`, `src/implementations/dynamo/dynamo-conversation-store.ts`, and D-203, D-213, D-221, D-227, D-235 and D-238.
 - **Limits.** The removal procedure for retained production resources needs the Owner's authorization. Dated research stays outside this change.
 - **Operating pages.** Group release checks by action and result. Add symptom routes and separate dev reset from production recovery. Check deployment targets before starting jobs.
+- **System pages.** Group code-tour stages and deployment diagrams by task. Put cost-model limits before the estimates and retain requirement IDs.
