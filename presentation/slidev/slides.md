@@ -559,13 +559,14 @@ Sources: `DEFAULT_DAILY_CAP` and `DEFAULT_MONTHLY_BUDGET_USD` in infra/config.ts
     <tr><td>Fixed-size chunks</td><td>Cut at 512 tokens, not where meaning changes</td><td>Semantic (D-128)</td></tr>
     <tr><td>Sonnet 4.5</td><td>Bedrock: "marked by provider as Legacy"</td><td>Haiku 4.5 (D-45)</td></tr>
     <tr><td>Our Confluence converter</td><td>Could not render macros</td><td>Rendered HTML (D-126)</td></tr>
+    <tr><td>A Confluence change feed</td><td>None exists; webhooks need a Forge app</td><td>Compare full listings (D-211)</td></tr>
   </tbody>
 </table>
 
 <!--
 [min 20.75]
 Say:
-7 things we tried or weighed, and dropped.
+8 things we tried or weighed, and dropped.
 The Managed Knowledge Base worked in June. But it cannot use our own vector bucket.
 Denied topics blocked fair questions. After 5 rounds of tuning, 4 of 18 fair questions were still blocked.
 Our own judge found no fault that the AWS built-in judges missed.
@@ -573,6 +574,8 @@ Fine-tuning gives no page to cite.
 Fixed-size chunks became semantic chunks.
 Sonnet 4.5 was marked Legacy at our first deploy.
 Our Confluence converter could not render macros, so Confluence now sends rendered HTML.
+Confluence has no activity feed that reports deleted pages. Webhooks need a Forge app and a public endpoint.
+So each sync lists every current page and removes any page that is no longer listed.
 Sources: docs/decision-log.md (the entries on the slide); docs/archive/research/denied-topics-trial-2026-11-25.md.
 -->
 

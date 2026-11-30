@@ -37,6 +37,7 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Sync machines | ExportAll then IngestAll (Shape C, no time budget), at 03:00 and 12:00 UTC. The freshness alarm fires after 22 h. | [D-133](#d-133), [D-137](#d-137) |
 | Sync failures | A failed sync branch hands on to the next source. A batch timeout makes only that batch incomplete. | [D-98](#d-98), [D-136](#d-136) |
 | Sync state | 1 engine-owned format at `ingestion-state/<source>/state.json`. Each exporter can read and write only its own state. | [D-194](#d-194), [D-175](#d-175) |
+| Removed Confluence pages | Each sync compares the full `status=current` listing with the stored state; a missing page is tombstoned. No activity feed, no webhooks. | [D-211](#d-211) |
 | Ingestion engine | GitLab and Confluence share 1 engine; a source is an adapter plus 1 `SOURCE_EXPORTS` entry. | [D-50](#d-50), [D-187](#d-187) |
 | GitLab | Only `.md` files. The allowlists ship as bundled files. A truncated compare walks the tree. | [D-11](#d-11), [D-121](#d-121), [D-165](#d-165) |
 | Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation. | [D-126](#d-126), [D-179](#d-179) |
@@ -2381,3 +2382,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why images are out.** A review of the AWS docs and blogs, then a Codex review, left these questions open. The answer has no image field and no authenticated route to serve an image, and public image links are not acceptable in mode `none`. Each vision-model call adds cost and run time, with no per-run limit. The page SHA misses an image that changes while the page text does not. A generated description raises grounding and prompt-injection questions. EU options are limited: Nova Multimodal Embeddings is US East only, BDA as a KB parser in the EU is unconfirmed, and Titan Multimodal Embeddings takes 256 text tokens. A KB parser change is a one-way door (D-22).
 - **Why attachments stay possible.** The default parser already reads PDF, Word and Excel text, so no KB change is needed. The engine needs a path for binary files (`readable_text` accepts UTF-8 up to 1 MB). This would reverse D-71.
 - **Docs.** `docs/system/functional-requirements.md` (gap 4 and "Future work, not MVP"), deck slides 24 and 25 with their notes, and `presentation/qa-prep.md` question 11. No code or test changed.
+
+<a id="d-211"></a>
+### D-211 🟢 A removed Confluence page is found by comparing listings; no activity feed, no webhooks *(2026-11-30, owner decision)*
+- **Decision.** Each sync lists every current page of each allowlisted space (`status=current`, REST v2, no bodies). A stored page that the listing does not return is tombstoned. This 1 rule covers every way a page can leave: deleted, trashed, archived, restricted, or moved to a space we do not sync.
+- **Why not a change feed.** Confluence Cloud has no public REST activity feed. CQL search (`lastmodified > X`) finds edits but not removals: a removed page only stops appearing. The audit log needs admin rights, and a community report says it does not log page deletes [VERIFY]. The v2 listing can return trashed pages (`status` accepts `current`, `archived`, `deleted`, `trashed`; OpenAPI v2, checked 2026-11-30), but trash misses restrictions and moves. Page webhooks and archive events need a Connect or Forge app and a public receiver; our exporter has a read-only API token.
+- **Cost.** About pages ÷ 250 listing calls, plus 1 or 2 label calls, per space per run. Bodies are read only for changed pages.
+- **Keep.** `status=current` must stay explicit: the v2 default is `current` and `archived`, so without it archived pages stay indexed.
+- **Docs.** Deck slide 20 ("Ruled out, and why") and `presentation/qa-prep.md` question 9. No code changed.

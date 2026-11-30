@@ -70,10 +70,13 @@ numbers, not these.
 
 9. **How does a withdrawn page disappear from answers?**
    A deleted page is removed at the next sync, at most 15 hours later (the longest gap between the
-   03:00 and 12:00 UTC runs). A page labelled `deprecated` is re-read, and the search filter hides it.
+   03:00 and 12:00 UTC runs). Each sync lists every current page; a page no longer listed is removed.
+   That covers deleted, archived, restricted and moved pages. Confluence has no activity feed for
+   deletions, and webhooks need a Forge app (D-211). A page labelled `deprecated` is re-read, and the
+   search filter hides it.
    For an urgent case, the operator pauses answering: every question gets 503 until the operator
    resumes.
-   Backing: `docs/RUNBOOK.md`, "Urgent withdrawal pause"; `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`.
+   Backing: `docs/RUNBOOK.md`, "Urgent withdrawal pause"; `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`; D-211.
 
 10. **What is not proven yet?**
     A sync of real company pages: the dev GitLab token gets 401, and no Confluence space is set. So
