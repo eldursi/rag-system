@@ -198,12 +198,12 @@ class: m
 <!--
 [min 9 to 10] Live demo here if time allows, then this slide as the fallback.
 Say:
-No sample page mentions Wi-Fi or Lisbon. The search still returns its 12 best passages, because it always returns something.
+No sample page mentions Wi-Fi or Lisbon. For this question the search still returned 12 passages, just not useful ones.
 The model wrote a draft, but it cited none of those passages.
 No citation means there's nothing for the grounding check to score. So the service refuses before that check, with a fixed sentence and no links.
 The audit record keeps the reason: no-evidence.
 Transition: that's 1 way to say no. There are 3, and they mean different things.
-Sources: q-lisbon.json (trace 9c68d541); its audit record in /rag/audit-retrieval: steps[0].type "no-evidence", citedUris [], 12 retrievedSources; REFUSAL_TEXT in src/modules/answering/answer-policy.ts:10.
+Sources: q-lisbon.json (trace 9c68d541); its audit record, saved without the IP as .claude/reports/dev-answers-2026-11-30/audit-lisbon.json: steps[0].type "no-evidence", citedUris [], 12 retrievedSources; REFUSAL_TEXT in src/modules/answering/answer-policy.ts:10.
 -->
 
 ---
@@ -299,7 +299,7 @@ clicks: 3
 
 <div class="narrow"><PathDiagram path="sync" :step="$clicks" /></div>
 
-<p class="caveat">In dev, a real sync has never completed. Its 1 run stopped at the GitLab token (401). The sample pages were loaded by hand.</p>
+<p class="caveat">No real sync has completed. The last attempt, before 25 Nov, stopped at the GitLab token (401). Today's dev has no source set up; the sample pages were loaded by hand.</p>
 
 <!--
 [min 13.25 to 16]
@@ -311,7 +311,7 @@ A page that's deleted at the source is removed from the index. A page marked dep
 Click 3, index: an ingestion job turns the new pages into passages and vectors. Then we record the time of the last complete sync.
 If that record is older than 48 hours, answers say the index may be out of date. In dev today every answer says so, because no real sync has completed.
 Safety: a listing error stops the run before anything is marked deleted, so a GitLab outage can't empty the index.
-Now the status, and it matters. This is built and tested. In dev it ran once, against a token that got 401, and took the failure path. The sample pages were copied in by hand.
+Now the status, and it matters. This is built and tested in code. On the old dev, before 25 November, it ran once against a token that got 401 and took the failure path. Today's dev has no source set up at all: the sample pages were copied in by hand.
 Transition: each question costs money. How do we stop that running away?
 Sources: SYNC_SCHEDULE_HOURS_UTC in infra/constructs/sync-timing.ts:43; ingestion/common/engine.py; infra/constructs/ingest-all-construct.ts; sample-confluence/README.md, "Load into dev"; original backup slides 31 and 32 (failure path, 401). Details: backup "What happens when a sync is incomplete?".
 -->
@@ -345,7 +345,7 @@ The estimates assume we hit the cap every day: about 10 dollars a month in dev, 
 The actual: 1 dollar 17 of tagged spend this month, from Cost Explorer, which itself lags.
 If asked about the content pause: it's not a cost control. It stops all answers at once, with 503, while someone fixes or withdraws a page.
 Transition: so what have we actually shown?
-Sources: DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, DEFAULT_DAILY_BUDGET_USD in infra/config.ts:40-45; deployment/production.json (dailyCap 125, monthlyBudgetUsd 263); ADR-0007; docs/system/alternatives-and-cost.md; Cost Explorer, tag project=rag-system, read 30 Nov.
+Sources: DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, DEFAULT_DAILY_BUDGET_USD in infra/config.ts:40-45; deployment/production.json (dailyCap 125, monthlyBudgetUsd 263); ADR-0007; docs/system/alternatives-and-cost.md; Cost Explorer, tag project=rag-system, read 30 Nov 20:30 UTC: .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json (UnblendedCost 1.1712865383 USD).
 -->
 
 ---
@@ -392,6 +392,8 @@ class: m
   </tbody>
 </table>
 
+<p class="caveat">Not tested on company pages yet: a complete sync, and pages that change, are withdrawn or cannot be read.</p>
+
 <!--
 [min 20.5 to 21.5]
 Say:
@@ -416,7 +418,7 @@ class: m
 
 <div class="testcase">
   <p class="q">First test question: "What payment types do we offer on the Dunelm website?"</p>
-  <p><b>Reference answer, from the owner:</b> card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.</p>
+  <p><b>Draft reference answer, to be approved by the content owner:</b> card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.</p>
   <p><b>Pass:</b> the answer names all 7 and links to an approved page.</p>
 </div>
 
@@ -428,12 +430,12 @@ Say:
 The ask: service accounts for GitLab and Confluence, and a company AWS account.
 Today the tokens and the AWS account are personal, and I leave at the end of the year. That's the main reason this needs to move now.
 With them, we run a real sync on approved pages.
-Then we ask the question from the start. The answer, from me: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.
+Then we ask the question from the start. My draft of the right answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit. The payments content owner approves it before it counts.
 It passes if it names all 7 and links to an approved page. That becomes the first of a set of reference answers.
 We'll come back with the sync results, the scores per type of question, and the cost per day.
 That's a pilot to find out whether it works on our pages. Rolling it out to everyone is a separate decision, after that.
 Thank you. Questions?
-Sources: DEPLOYER.md section 5, checks 2 and 8; the reference answer is the owner's, 30 Nov 2026, not a system output.
+Sources: DEPLOYER.md section 5, checks 2 and 8; the draft reference answer was given by the presenter on 30 Nov 2026 (.claude/reports/dev-answers-2026-11-30/README.md); it is not a system output and still needs the content owner's approval.
 -->
 
 ---
