@@ -82,10 +82,10 @@ numbers, not these.
     A sync of real company pages: the dev GitLab token gets 401, and no Confluence space is set. So
     the ticket-code lookup table is empty, and the index shows as stale. Dev has indexed 21 sample
     pages (11 GitLab, 10 Confluence) and an upload test (indexed, found, deleted). Also not proven: a
-    GitLab CI run, the `secret-header` mode in a deployed account, a Backstage host and spend under the
-    cost tag. Answer quality is judged only on sample pages, not on approved company answers. A live
+    GitLab CI run, the `secret-header` mode in a deployed account, and a Backstage host.
+    Spend under the cost tag is now visible: 1.17 USD for November (Cost Explorer, 30 Nov). Answer quality is judged only on sample pages, not on approved company answers. A live
     follow-up is proven (27 Nov).
-    Backing: deck slides 22 and 23; `docs/archive/live-proof-2026-11-26.md`; `docs/system/system-map.md`; D-205.
+    Backing: deck slides 3, 7 and 13; `docs/archive/live-proof-2026-11-26.md`; `docs/system/system-map.md`; D-205.
 
 11. **What comes next?**
     Soon: the first real sync of GitLab and Confluence, an owner decision on the `secret-header`
@@ -94,7 +94,7 @@ numbers, not these.
     built and not in the first release. Later: attachments (PDF, Word, Excel and draw.io files),
     more sources, and team opt-in with 1 line in `catalog-info.yaml` (a proposal). Images are out
     for now (owner, 27 Nov): serving them safely, cost and EU model choices are still open.
-    Backing: deck slides 23 and 24; `docs/decision-log.md` ("Current decisions").
+    Backing: deck slides 13 and 14; `docs/decision-log.md` ("Current decisions").
 
 12. **How does my team get its docs in?**
     Today the content owner confirms that every employee may read the repo or space. Then the deployer
@@ -118,13 +118,13 @@ numbers, not these.
     Managed Knowledge Base, its guardrails cannot mask personal data, and a loop costs an estimated
     1.6 to 3.5 times as much per question. Nothing shows that we need one. It reopens only with
     proof that multi-part questions fail, and a new ADR.
-    Backing: D-142; `AGENTS.md` rule 5; backup slide 33.
+    Backing: D-142; `AGENTS.md` rule 5; backup slide "Why 1 retrieval pass, not an agent loop?".
 
 15. **I am new to RAG. Is this the same as training the model on our docs?**
     No. The model learns nothing from our pages. For each question we search our pages first, and we
     give the model only the passages we found, with an instruction to answer from them and cite them.
     Delete a page, and after the next sync it can no longer be cited.
-    Backing: deck slides 3 to 6; backup slide "Why not fine-tune?".
+    Backing: deck slides 4 to 6; backup slide "Why not fine-tune?".
 
 16. **What exactly does a guardrail block, and what does the user see?**
     Guardrail 1 blocks prompt attacks and 5 kinds of harmful content in the question. Sexual content
@@ -146,7 +146,7 @@ numbers, not these.
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence, so no token belongs to
     a person, and a company AWS account. `DEPLOYER.md` is the deploy guide.
-    Backing: deck slide 23; `DEPLOYER.md`.
+    Backing: deck slide 13; `DEPLOYER.md`.
 
 19. **Does it remember the conversation? Can I ask a follow-up?**
     Yes. `ConversationTable` keeps the last 3 turns of a session and deletes them 24 hours after the
@@ -184,13 +184,13 @@ numbers, not these.
 ## Rehearsal plan
 
 1. Run-through 1, alone, in the presenter view (`pnpm run dev` in `presentation/slidev`, then `p`).
-   Read only the "Say" part aloud. Note the time at slides 8, 16 and 22 against the time marks.
+   Read only the "Say" part aloud. Note the time at slides 4, 11 and 15 against the time marks (min 5, 13.25 and 21.5).
 2. Run-through 2, standing, with a timer. Cut what pushed you past the marks. If behind, say slides
-   14, 15 and 23 in 1 sentence each. The summary slide must start by minute 25.
+   9 and 10 in 1 sentence each. The ask (slide 15) must start by minute 21.5.
 3. Run-through 3, the morning of the talk, from the built `dist/` on the laptop, so you know the
    backup works without the network.
-4. Breaths: stop for 1 after the architecture slide and after the "Proven live in dev" slide. Before the choice
-   slides (16 to 19), ask "what would you have done differently?".
-5. Backup: the built HTML in `presentation/slidev/dist/` on the laptop. The demo is live (slide 20,
-   under 60 seconds); if it fails, the next slide shows the same 3 questions as screenshots.
+4. Breaths: stop for 1 after the first answer (slide 3) and after "What we have shown" (slide 13).
+   Let the audience read slide 3 before you explain it.
+5. Backup: the built HTML in `presentation/slidev/dist/` on the laptop. The demo is live on
+   slides 3 and 7 (under 60 seconds each); if it fails, stay on the slide: it shows the recorded answer of 30 Nov.
 6. After the talk: add the questions you did not expect to this file.

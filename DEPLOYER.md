@@ -587,6 +587,17 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
         names what was not measured, for example the Daily question cap. Exit 1 is a score below a pass mark: report it.
       - Report the per-category lines to the owner. The owner sets the pass marks from this first run.
 
+9. **A Backstage page for the owner's demo.** The owner presents the service live, so the owner
+   needs a Backstage page that shows the chat widget. Do this check after a User got a cited
+   answer in Backstage (check 3).
+   1. Ask the Backstage owner (owner answer 10) for the URL of the page that shows the chat widget.
+   2. Ask 1 question on that page that an approved page answers.
+   3. Report to the owner: the page URL, who can open it (sign-in or network), and the question you asked.
+   - Worked when: the page shows an answer with at least 1 citation link, and the owner confirms
+     that they can open the page from the laptop they present from.
+   - Each question in the demo spends 1 question of the Daily question cap. If the owner plans a
+     rehearsal and a talk on the same UTC day, tell the owner the cap value.
+
 Optional, mode `none` only: the Bruno collection, by `bruno/README.md`, "Against
 production".
 

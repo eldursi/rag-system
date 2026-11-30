@@ -35,71 +35,54 @@ server can host it: run `python3 -m http.server 8848` inside `dist/` and open `h
 
 ## The slides
 
-The 26 slides take 25.5 minutes. Questions run on slide 26 until minute 28 (30 at the latest). The
-backup slides follow a divider; show them only on request.
+The 16 main slides take 23 minutes, with 2 minutes spare for transitions or a slow demo. Questions
+run on slide 16 until minute 28. The budget follows the 2026-11-30 brief: problem and demo 5,
+retrieval and refusal 6, sources and sync 5, cost 3, evidence and the ask 4, spare 2. The backup
+slides follow a divider; each title is the question it answers. Show them only on request.
 
 | # | Slide | Ends at |
 |---|---|---|
-| 1 | Ask the docs (cover) | min 0.5 |
-| 2 | Our docs live in 3 tools, with 3 search boxes | min 1.75 |
-| 3 | The model has never read our docs | min 2.75 |
-| 4 | 2 phases: index ahead of time, answer in seconds | min 4 |
-| 5 | Embeddings put similar passages close together | min 5.25 |
-| 6 | An example question, from start to finish | min 7.5 |
-| 7 | Every answer links to its pages | min 8 |
-| 8 | 2 paths, no servers | min 9.25 |
-| 9 | No paid call until the cap says yes | min 10.25 |
-| 10 | Now it costs money: 1 search, 1 answer, 2 checks | min 11.75 |
-| 11 | No supporting passage, no answer | min 12.75 |
-| 12 | An example the docs cannot answer | min 13.5 |
-| 13 | Every employee may read every page we index | min 14.25 |
-| 14 | Until the company gateway, ask from your coding tool | min 14.75 |
-| 15 | Copy only what changed | min 15.5 |
-| 16 | Index, then record the last complete sync | min 16.5 |
-| 17 | Our own Knowledge Base, our own exporters | min 17.75 |
-| 18 | We gave up keyword search, then S3 Vectors added it | min 19 |
-| 19 | A count cap acts at once; budgets come hours late | min 20.25 |
-| 20 | Ruled out, and why | min 20.75 |
-| 21 | Live: 3 questions to dev | min 22.25 |
-| 22 | The same 3 questions, as screenshots (only if the demo fails) | min 22.25 |
-| 23 | Proven live in dev | min 23 |
-| 24 | 8 gaps, and what unblocks each | min 23.75 |
-| 25 | 3 areas to explore next | min 24.75 |
-| 26 | 3 points, 1 ask | min 28 |
-| 27 | Backup (divider) | - |
-| 28 | Why not fine-tune? | backup |
-| 29 | Read-only tokens, listed sources only | backup |
-| 30 | Sonnet 4.5 was Legacy, so Haiku 4.5 | backup |
-| 31 | ExportAll copies the pages in batches | backup |
-| 32 | IngestAll indexes 1 source at a time | backup |
-| 33 | A thumbs-down lands in the alarm inbox | backup |
-| 34 | 1 search, 1 answer: why there is no agent loop | backup |
+| 1 | Ask the docs (cover) | min 0.25 |
+| 2 | What payment types do we offer on the website? | min 1.5 |
+| 3 | It answers with its sources, not the legacy runbook (live demo 1) | min 5 |
+| 4 | How that passage reached the answer | min 7 |
+| 5 | Search by meaning finds "comms" for "communications" | min 7.75 |
+| 6 | Exact codes: right page first in 5 of 8, up from 4 | min 9 |
+| 7 | When no page supports an answer, it says so (live demo 2) | min 10 |
+| 8 | 3 ways to say no, and what a yes does not prove | min 11 |
+| 9 | Approved pages only, but no sign-in yet | min 12.5 |
+| 10 | We load the pages ourselves, so the vectors stay ours | min 13.25 |
+| 11 | When a runbook changes, the next sync picks it up | min 16 |
+| 12 | A daily cap, because budget data arrives hours late | min 19 |
+| 13 | What we have shown, on 21 sample pages in dev | min 20.5 |
+| 14 | What we cannot know until it runs on company pages | min 21.5 |
+| 15 | The ask: accounts for a pilot on real pages | min 23 |
+| 16 | Questions (backup index) | min 28 |
+| 17 to 36 | Backup, by question | backup |
 
-If you are behind, say slides 14 and 15 in 1 sentence each.
+If you are behind, say slides 9 and 10 in 1 sentence each.
 
 ## The live demo
 
-Slide 21 asks 3 questions to the dev account; slide 22 shows the same 3 as screenshots. Do these
-steps the day before and 30 minutes before the talk:
+Slide 3 asks "What is the on-call escalation process?" and slide 7 asks the Lisbon Wi-Fi question,
+live in dev. Each slide also shows the recorded answer of 30 November, so it is the fallback when the
+demo fails. Do these steps the day before and 30 minutes before the talk:
 
-1. Check that the dev corpus still holds the sample pages and that no ingestion job failed. A sync
-   state reset (`docs/RUNBOOK.md`, the entry on a sync state that does not parse) empties the
-   `gitlab/` and `confluence/` prefixes. After it, load the sample pages again, or the demo has
-   nothing to cite.
+1. Check that dev is deployed (`docs/deploy-dev-from-a-laptop.md`; dev was torn down on 28 Nov and
+   redeployed on 30 Nov) and that it holds all 21 sample pages: 11 GitLab (`sample-corpus/`) and 10
+   Confluence (`sample-confluence/README.md`, "Load into dev"). A sync state reset
+   (`docs/RUNBOOK.md`) empties the `gitlab/` and `confluence/` prefixes; then load them again.
 2. Check that the daily cap is not spent (40 a day in dev) and that the Spend stop is off.
 3. Get the API endpoint:
    `aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text`.
-4. Open the Bruno collection (`bruno/README.md`) and set its base URL to that endpoint. The local
-   chat page is gone (D-242): the chat runs only inside Backstage. With a Backstage host that has the
-   plugin, ask in its widget instead.
-5. Ask the 3 questions once. The slide tags ("1 link", "2 links", "refusal") come from the answers
-   of 26 November, before hybrid search went live. Nobody has checked them on the current answer
-   path. If an answer differs, change the tag or retake the screenshots.
+4. Open the Bruno collection (`bruno/README.md`), set its base URL to that endpoint, and set a large
+   font for the response view. The local chat page is gone (D-242). When the Deployer reports a
+   Backstage page (`DEPLOYER.md` section 5, check 9), ask in its widget instead.
+5. Ask both questions once. The escalation answer varies between runs; the escalation path itself
+   must match slide 3. If the core answer differs, update slide 3 from the new answer, with its date.
 
-To retake the screenshots: use a browser window of 1280 x 800 in the light theme, ask each question
-in a new conversation, and crop to the question and its card
-(`sips -c <height> 680 --cropOffset 262 300 in.png --out out.png`). Save them in `public/` as
-`ui-dev-answer.png`, `ui-dev-related.png` and `ui-dev-refusal.png`.
+The recorded answers, traces and checks are in `.claude/reports/dev-answers-2026-11-30/` (not
+committed). The old screenshots `public/ui-*.png` are no longer used by the deck.
 
 ## Edit the slides and the notes
 
@@ -108,19 +91,22 @@ in a new conversation, and crop to the question and its card
 - The speaker note is the HTML comment (`<!-- ... -->`) at the end of the slide. It holds the time
   mark (`[min 12.5]`), then "Say:" (what you say, about 130 words a minute), then 1 "Sources:" line
   (files, symbols and doc pages; not spoken).
-- At most 25 words of body text per slide. A new term gets 1 on-screen line (`<p class="def">`)
+- Keep body text short: 1 point per slide, with the claim in the title. A new term gets 1 on-screen line (`<p class="def">`)
   where it first appears. There is no glossary slide.
-- 1 architecture diagram for the whole talk: `components/ArchDiagram.vue`, used by slides 8, 9, 10,
-  15 and 16. Each click outlines the next step and shows its caption. The question path is numbered
-  1 to 7 (blue); the sync path is lettered A to F (green, dashed).
+- The main talk draws the 2 paths with `components/PathDiagram.vue` (slides 4 and 11), at canvas
+  scale, on 1 fixed layout: the question path in blue on top, the sync path in green below, into
+  the index. The full AWS map (`components/ArchDiagram.vue`) is a backup slide.
 - Focus rule: the part in focus gets a thin coloured outline; everything else drops to 40% opacity.
   No blur, glow or zoom. Every effect lasts under 0.5 s; "reduce motion" turns them off.
 - Style: AWS architecture-blog style (white background, thin lines, open arrowheads, black numbered
   circles, official icons from `public/icons/`). No grey: secondary text is navy (`#1E3A5F`,
   `--deck-muted` in `style.css`). Where red and green mean bad and good, a cross or a tick goes with them.
-- Type sizes: no text under 17 px on the 980 px canvas, and no diagram label under 24 pt at 1920 px.
+- Type sizes, main slides (`class: m`): titles 36 px, body at least 24 px, labels at least 21 px on
+  the 980 px canvas, which is about as wide as a 960 pt PowerPoint slide. Backup slides
+  (`class: b`): at least 21 px. 3 dense backup slides keep the old sizes. Older rule, kept for the
+  backup diagrams: no diagram label under 24 pt at 1920 px.
   pt = SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1600 wide shown at
-  900 px needs 30 units; 1800 wide needs 33. The backup sync slides stay at about 17 pt.
+  900 px needs 30 units; 1800 wide needs 33. The backup sync slides stay at about 17 pt; each has a zoomed, scrollable copy after it.
 - The docs use the images listed in `scripts/docs-images.mjs`. When a listed slide changes, run
   `pnpm run docs-images` and commit the images in `docs/assets/slides/`. The script finds slides by title
   and captures each step. Install Chromium with `pnpm exec playwright install chromium` if needed.

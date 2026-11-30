@@ -9,22 +9,22 @@ const deckDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outputDir = resolve(deckDir, '../../docs/assets/slides');
 const python = process.env.DOCS_IMAGES_PYTHON || 'python3';
 const slides = [
-  { name: 'phases', title: '2 phases: index ahead of time, answer in seconds', crop: 'svg.rp', lastClick: 3 },
-  { name: 'worked-example', title: 'An example question, from start to finish', crop: 'svg.we', lastClick: 8 },
-  { name: 'architecture-full', title: '2 paths, no servers', crop: 'svg.arch', lastClick: 1 },
-  { name: 'question-path', title: 'No paid call until the cap says yes', crop: 'svg.arch', lastClick: 3 },
-  { name: 'question-path-2', title: 'Now it costs money: 1 search, 1 answer, 2 checks', crop: 'svg.arch', lastClick: 4 },
-  { name: 'guardrails', title: 'No supporting passage, no answer', crop: '.slidev-layout', lastClick: 4 },
-  { name: 'refusal', title: 'An example the docs cannot answer', crop: 'svg.we', lastClick: 8 },
-  { name: 'access-routes', title: 'Every employee may read every page we index', crop: 'svg.mini-vis', lastClick: 0 },
-  { name: 'mcp-route', title: 'Until the company gateway, ask from your coding tool', crop: 'svg.mini-vis', lastClick: 0 },
-  { name: 'sync-path', title: 'Copy only what changed', crop: 'svg.arch', lastClick: 3 },
-  { name: 'sync-path-2', title: 'Index, then record the last complete sync', crop: 'svg.arch', lastClick: 4 },
-  { name: 'cost-timeline', title: 'A count cap acts at once; budgets come hours late', crop: '.slidev-layout', lastClick: 4 },
-  { name: 'export-all', title: 'ExportAll copies the pages in batches', crop: 'svg.sv', lastClick: 4 },
-  { name: 'ingest-all', title: 'IngestAll indexes 1 source at a time', crop: 'svg.sv', lastClick: 4 },
-  { name: 'feedback-flow', title: 'A thumbs-down lands in the alarm inbox', crop: 'svg.fb', lastClick: 4 },
-  { name: 'no-agent-loop', title: '1 search, 1 answer: why there is no agent loop', crop: 'svg.mini-vis', lastClick: 0 },
+  // Frozen since 2026-11-30, when their slides left the deck: phases, question-path, question-path-2,
+  // refusal, access-routes, sync-path, sync-path-2. The committed images stay as they are; this
+  // script no longer regenerates them.
+  // Main-talk images: the 2 paths of the 2026-11-30 revision.
+  { name: 'talk-question-path', title: 'How that passage reached the answer', crop: 'svg.pd', lastClick: 4 },
+  { name: 'talk-sync-path', title: 'When a runbook changes, the next sync picks it up', crop: 'svg.pd', lastClick: 3 },
+  // Backup slides, titled by the question they answer.
+  { name: 'worked-example', title: 'What happens to 1 question, step by step? (18 Nov record)', crop: 'svg.we', lastClick: 8 },
+  { name: 'architecture-full', title: 'What does the whole AWS system look like?', crop: 'svg.arch', lastClick: 1 },
+  { name: 'guardrails', title: 'Which guardrail settings?', crop: '.slidev-layout', lastClick: 4 },
+  { name: 'mcp-route', title: 'Can I ask from my coding tool?', crop: 'svg.mini-vis', lastClick: 0 },
+  { name: 'cost-timeline', title: 'How do the cap, budget and alerts fit together?', crop: '.slidev-layout', lastClick: 4 },
+  { name: 'export-all', title: 'What happens when a sync is incomplete? 1: export', crop: 'svg.sv', lastClick: 4 },
+  { name: 'ingest-all', title: 'What happens when a sync is incomplete? 2: indexing', crop: 'svg.sv', lastClick: 4 },
+  { name: 'feedback-flow', title: 'What feedback reaches us?', crop: 'svg.fb', lastClick: 4 },
+  { name: 'no-agent-loop', title: 'Why 1 retrieval pass, not an agent loop?', crop: 'svg.mini-vis', lastClick: 0 },
 ];
 
 const pillow = spawnSync(python, ['-c', 'import PIL'], { encoding: 'utf8' });
