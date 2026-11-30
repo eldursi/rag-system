@@ -44,7 +44,7 @@ slides follow a divider; each title is the question it answers. Show them only o
 |---|---|---|
 | 1 | Ask the docs (cover) | min 0.25 |
 | 2 | What payment types do we offer on the website? | min 1.5 |
-| 3 | It answers with its sources, not the legacy runbook (live demo 1) | min 5 |
+| 3 | On our sample docs, it answers with its sources (live demo 1) | min 5 |
 | 4 | How that passage reached the answer | min 7 |
 | 5 | Search by meaning finds "comms" for "communications" | min 7.75 |
 | 6 | Exact codes: right page first in 5 of 8, up from 4 | min 9 |
@@ -52,7 +52,7 @@ slides follow a divider; each title is the question it answers. Show them only o
 | 8 | 3 ways to say no, and what a yes does not prove | min 11 |
 | 9 | Approved pages only, but no sign-in yet | min 12.5 |
 | 10 | We load the pages ourselves, so the vectors stay ours | min 13.25 |
-| 11 | When a runbook changes, the next sync picks it up | min 16 |
+| 11 | How a changed runbook is meant to reach the index | min 16 |
 | 12 | A daily cap, because budget data arrives hours late | min 19 |
 | 13 | What we have shown, on 21 sample pages in dev | min 20.5 |
 | 14 | What we cannot know until it runs on company pages | min 21.5 |
@@ -106,7 +106,7 @@ committed). The old screenshots `public/ui-*.png` are no longer used by the deck
   (`class: b`): at least 21 px. 3 dense backup slides keep the old sizes. Older rule, kept for the
   backup diagrams: no diagram label under 24 pt at 1920 px.
   pt = SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1600 wide shown at
-  900 px needs 30 units; 1800 wide needs 33. The backup sync slides stay at about 17 pt; each has a zoomed, scrollable copy after it.
+  900 px needs 30 units; 1800 wide needs 33. The backup sync slides stay at about 17 pt; each is followed by its decision written out as a table.
 - The docs use the images listed in `scripts/docs-images.mjs`. When a listed slide changes, run
   `pnpm run docs-images` and commit the images in `docs/assets/slides/`. The script finds slides by title
   and captures each step. Install Chromium with `pnpm exec playwright install chromium` if needed.

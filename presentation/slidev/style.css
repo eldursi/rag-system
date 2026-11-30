@@ -340,12 +340,15 @@ html.dark .kicker { color: #7aa7ff; background: #16304f; }
 .b .small, .b .def, .b .chose, .b .refusal, .b .target, .b .audit p, .b .area p, .b .modes p,
 .b .opt span, .b .opt b, .b .pol b, .b .pol em, .b .terms b, .b .terms span, .b .ritem,
 .b .road.tight .ritem, .b table.tried, .b table.tried th, .b .now p { font-size: 21px !important; }
-/* Zoomed sync workflows: twice the size in a scroll box, so 24-unit labels show at about 23 px. */
-.zoombox { height: 445px; overflow: auto; border: 2px solid var(--deck-line); border-radius: 8px; }
-.zoombox .sv { width: 1800px !important; max-width: none !important; margin: 0 !important; border: 0 !important; }
 /* Backup titles are questions and run long: the status badge sits under the title, not beside it. */
 .b .target { position: static; display: inline-block; margin: -0.3rem 0 0.5rem; }
 .b .target { position: relative; z-index: 2; }
 .b .sv { width: 860px !important; }
-.b .zoombox .sv { width: 1800px !important; }
 .b .fb-wrap { top: 124px !important; }
+/* Slide 8: the finding that a cited answer can still be wrong. */
+.m .proof { font-size: 27px; font-weight: 800; margin-top: 1rem; border: 3px solid var(--deck-amber); border-radius: 10px; padding: 0.5rem 0.9rem; background: #FFF7ED; }
+/* Backup: a decision written out as a table, in place of a zoomed diagram. */
+.b table.steps { width: 100%; border-collapse: collapse; font-size: 22px; margin-top: 0.4rem; }
+.b table.steps th { text-align: left; color: var(--deck-accent); border-bottom: 2px solid var(--deck-accent); padding: 0.3rem 0.5rem; }
+.b table.steps td { border-bottom: 1px solid var(--deck-line); padding: 0.45rem 0.5rem; }
+.b table.steps td:first-child { font-weight: 700; width: 34%; }

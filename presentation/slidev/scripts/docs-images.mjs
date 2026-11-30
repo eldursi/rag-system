@@ -14,7 +14,7 @@ const slides = [
   // script no longer regenerates them.
   // Main-talk images: the 2 paths of the 2026-11-30 revision.
   { name: 'talk-question-path', title: 'How that passage reached the answer', crop: 'svg.pd', lastClick: 4 },
-  { name: 'talk-sync-path', title: 'When a runbook changes, the next sync picks it up', crop: 'svg.pd', lastClick: 3 },
+  { name: 'talk-sync-path', title: 'How a changed runbook is meant to reach the index', crop: 'svg.pd', lastClick: 3 },
   // Backup slides, titled by the question they answer.
   { name: 'worked-example', title: 'What happens to 1 question, step by step? (18 Nov record)', crop: 'svg.we', lastClick: 8 },
   { name: 'architecture-full', title: 'What does the whole AWS system look like?', crop: 'svg.arch', lastClick: 1 },

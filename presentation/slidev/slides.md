@@ -49,7 +49,7 @@ clicks: 2
   <div><h3>Confluence</h3><p>127 spaces on our list</p></div>
 </div>
 
-<p v-click="2" class="punch">Each search finds pages. None of them tells you which page is current.</p>
+<p v-click="2" class="punch">Which page would you trust to give you the complete, current list?</p>
 
 <!--
 [min 0.25 to 1.5] 2 clicks.
@@ -57,18 +57,17 @@ Say:
 Say you work on checkout and someone asks: what payment types do we offer on the Dunelm website?
 Click 1: you know the answer is written down somewhere. Maybe TechDocs, maybe a service README in GitLab, maybe a Confluence page. Each has its own search box.
 Our lists name 960 GitLab projects and 127 Confluence spaces.
-Click 2: and when you find a page, you still have a judgement to make. Is it current? Is there a newer one? Has it been replaced?
+Click 2: and when you find a page, you still have a judgement to make. Is it current? Has it been replaced? And does it cover every payment method, or just the one its author worked on?
 I'll come back to this exact question at the end, because it's the first thing we want to test on real pages.
-Transition: we can't ask it about Dunelm pages yet. Here's the same kind of question on our sample pages.
+Transition, say this before you advance: "That's the first question I want to test on our company docs. Today the prototype has 21 sample pages. Let me show you what it does with a question those pages cover: what's the on-call escalation process?"
 Sources: the lists behind 960 and 127 are the original slide 2 notes; ingestion/gitlab_export/gitlab_client.py.
 -->
 
 ---
 class: m
-clicks: 1
 ---
 
-# It answers with its sources, not the legacy runbook
+# On our sample docs, it answers with its sources
 
 <div class="answer">
   <p class="q">"What is the on-call escalation process?"</p>
@@ -78,19 +77,16 @@ clicks: 1
   <p class="status">Dev · 21 sample pages, not company pages · 30 Nov, 19:47 UTC · 3.2 s</p>
 </div>
 
-<p v-click="1" class="legacy">Also in the index: a legacy runbook, "the escalation contact was the Operations Duty Manager paged directly by phone". It is marked deprecated, so the search leaves it out.</p>
 
 <!--
-[min 1.5 to 5] 1 click. Live demo here, then this slide as the fallback.
+[min 1.5 to 5] Live demo here, then this slide as the fallback.
 Live: ask "What is the on-call escalation process?" in Bruno (large response view). When the Backstage page is ready (DEPLOYER.md section 5, check 9), ask in the widget instead.
 Say:
 Here's a real answer from our dev environment. Dev holds 21 sample pages of a made-up company, not our pages.
 Read the middle paragraph: the escalation path, and who owns communications. Each paragraph links to the page it came from. 3 pages here, from GitLab and Confluence.
 The answer varies a little between runs. The 2 extra paragraphs come from the Payments pages; the core path stays the same.
-Click 1: here's the trap from the last slide. The index also holds an old incident runbook. It says to phone the Operations Duty Manager.
-That page has the newer date in its header, so date alone won't save you. Its owner marked it deprecated, and the search leaves deprecated pages out.
 If the live demo fails, say: "Here's the same question from earlier today" and stay on this slide.
-Transition: you've seen the citation. How did that passage get into the answer?
+Transition: "There was also an older runbook in the index. It says to phone the Operations Duty Manager. You've seen the citation. How did the current passage reach the answer, and not the old one?"
 Sources: .claude/reports/dev-answers-2026-11-30 (q-escalation-21.json, trace ee667d28; its audit record lists 12 passages, none from the legacy page); sample-corpus/runbooks/incident-response-legacy.md (status: deprecated, date 2025-11-22; the current runbook is dated 2024-08-09).
 -->
 
@@ -106,9 +102,10 @@ clicks: 4
 <!--
 [min 5 to 7] 4 clicks. Build it 1 box at a time.
 Say:
+This is retrieval-augmented generation, RAG for short. We search our documents first, then give the model the passages it can use to answer.
 There are 2 phases. Ahead of time, we index the pages. At question time, we answer. This is the question path.
 Click 1, search: ahead of time, each page is cut into passages and stored in an index, the green box. Your question searches that index by meaning and by keyword.
-The filter is simple: a page whose metadata says deprecated is never returned. It only works if the page owner marks it. An unmarked old page would still be found.
+That's what happened to the old runbook. Its owner marked it deprecated, and a page whose metadata says deprecated is never returned. It has the newer date in its header, so date alone wouldn't have saved you. It only works if the page owner marks it. An unmarked old page would still be found.
 Click 2, model: the 12 best passages go to the model, Claude Haiku 4.5, with 1 rule: use only these passages, and cite them.
 Click 3, checks: 2 things before you see anything. Did the draft cite a passage? And does a grounding check agree that the passages support it?
 Click 4, answer: you get the answer with links to the pages, or a refusal. Nothing in between.
@@ -221,7 +218,7 @@ clicks: 1
 
 <p class="caveat">0.7 is a first setting. Test questions with approved answers will set it.</p>
 
-<p v-click="1" class="punch">A yes is not proof. Today 1 answer cited the right runbook and still swapped 2 steps.</p>
+<p v-click="1" class="proof">A yes is not proof. Today 1 answer cited the right runbook and still swapped 2 steps.</p>
 
 <!--
 [min 10 to 11] 1 click.
@@ -295,7 +292,7 @@ class: m
 clicks: 3
 ---
 
-# When a runbook changes, the next sync picks it up
+# How a changed runbook is meant to reach the index
 
 <div class="narrow"><PathDiagram path="sync" :step="$clicks" /></div>
 
@@ -357,7 +354,7 @@ class: m
 <div class="evidence">
   <div class="stat"><strong>21/21</strong><span>sample pages indexed</span><small>11 GitLab, 10 Confluence · 26 Nov, again 30 Nov</small></div>
   <div class="stat"><strong>57/63</strong><span>live checks passed</span><small>26 Nov · the 6: 1 code fix, 1 setup fix, 1 doc fix, 2 known limits, 1 open check</small></div>
-  <div class="stat warn"><strong>Sample only</strong><span>answer quality tested</span><small>no approved answers for company pages yet</small></div>
+  <div class="stat warn"><strong>Sample only</strong><span>answer quality tested</span><small>1 pilot reference answer approved; quality on company pages still untested</small></div>
 </div>
 
 <p class="src">Also: about 1,600 automated tests pass (27 Nov). That is an engineering check, not a quality score.</p>
@@ -368,7 +365,7 @@ Say:
 3 numbers, and the third matters as much as the first 2.
 All 21 sample pages indexed, with none failing. 11 from GitLab, 10 from Confluence. On 26 November, and again today after a fresh deploy.
 On 26 November we ran 63 live checks against dev and 57 passed. The 6 others: 1 needed a code fix, 1 a setup fix, 1 a doc fix, 2 are known limits, and 1 check is still open.
-And answer quality: we've only judged it on sample pages, written for testing. We don't know how it does on our real pages.
+And answer quality: we've only judged it on sample pages, written for testing. We have 1 approved reference answer for the pilot, but we don't know yet how it does on our real pages.
 About 1,600 automated tests pass. That tells you the code does what we think. It doesn't tell you the answers are good.
 Transition: we've shown these behaviours on 21 sample pages. Here's what we need to find out whether they hold on company documents.
 Sources: docs/archive/live-proof-2026-11-26.md:11 and "Defects"; ingestion jobs BOTD9LSZ0L and GLYWCG5RXQ (30 Nov); AGENTS.md green checkpoint on 27 Nov (vitest 1,085, ingestion 277, eval 72, frontend 135).
@@ -419,7 +416,7 @@ class: m
 <div class="testcase">
   <p class="q">First test question: "What payment types do we offer on the Dunelm website?"</p>
   <p><b>Reference answer, approved 30 Nov:</b> card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.</p>
-  <p><b>Pass:</b> the answer names all 7 and links to an approved page.</p>
+  <p><b>Pass:</b> it lists exactly these 7 and cites approved pages that support the full list.</p>
 </div>
 
 <p class="src">We will come back with: pages synced and failed, scores per question type, cost per day. This is a pilot, not a rollout.</p>
@@ -431,7 +428,7 @@ The ask: service accounts for GitLab and Confluence, and a company AWS account.
 Today the tokens and the AWS account are personal, and I leave at the end of the year. That's the main reason this needs to move now.
 With them, we run a real sync on approved pages.
 Then we ask the question from the start. The approved right answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.
-It passes if it names all 7 and links to an approved page. That becomes the first of a set of reference answers.
+It passes only if it lists exactly these 7, no more and no fewer, and cites approved pages that support the whole list. Different wording for the same method still counts, such as "pay later with Klarna". That becomes the first of a set of reference answers.
 We'll come back with the sync results, the scores per type of question, and the cost per day.
 That's a pilot to find out whether it works on our pages. Rolling it out to everyone is a separate decision, after that.
 Thank you. Questions?
@@ -588,12 +585,21 @@ Sources: infra/constructs/export-all-construct.ts; infra/constructs/sync-timing.
 class: b
 ---
 
-# Export, zoomed
+# What happens after a partial export?
 
-<div class="zoombox" tabindex="0" aria-label="Zoomed diagram; scroll to move around"><SyncDiagram part="export" :step="4" /></div>
+<table class="steps">
+  <thead><tr><th>When</th><th>Then</th></tr></thead>
+  <tbody>
+    <tr><td>A batch times out</td><td>It counts as incomplete. The later batches still run.</td></tr>
+    <tr><td>Any other batch error</td><td>That source stops: remove its DynamoDB lock, email via SNS OpsAlerts.</td></tr>
+    <tr><td>Each source finishes</td><td>Summarise: ok or incomplete.</td></tr>
+    <tr><td>Any source usable? Yes</td><td>Start IngestAll. ExportAll does not wait.</td></tr>
+    <tr><td>Any source usable? No</td><td>End without IngestAll.</td></tr>
+  </tbody>
+</table>
 
 <!--
-[backup] The same diagram at twice the size, for reading out loud. Scroll inside the box.
+[backup] The decision at the end of ExportAll, from the diagram on the previous slide, in words. In dev, only the failure path ran (GitLab token 401, before 25 Nov). Sources: infra/constructs/export-all-construct.ts; components/SyncDiagram.vue.
 -->
 ---
 clicks: 4
@@ -624,12 +630,21 @@ Sources: infra/constructs/ingest-all-construct.ts; `SOURCE_LOCK` in infra/constr
 class: b
 ---
 
-# Indexing, zoomed
+# What does each indexing result do?
 
-<div class="zoombox" tabindex="0" aria-label="Zoomed diagram; scroll to move around"><SyncDiagram part="ingest" :step="4" /></div>
+<table class="steps">
+  <thead><tr><th>When</th><th>Then</th></tr></thead>
+  <tbody>
+    <tr><td>Job complete, export ok</td><td>Record the last complete sync in DynamoDB; remove the DynamoDB lock.</td></tr>
+    <tr><td>Export incomplete</td><td>Keep the old last complete sync; remove the DynamoDB lock.</td></tr>
+    <tr><td>Job failed or stopped</td><td>Publish to SNS OpsAlerts (email); remove the DynamoDB lock.</td></tr>
+    <tr><td>Job outcome unknown</td><td>Publish to SNS OpsAlerts (email); keep the lock until it expires.</td></tr>
+    <tr><td>Then</td><td>Next source, even after a failure. At the end: fail if any failed.</td></tr>
+  </tbody>
+</table>
 
 <!--
-[backup] The same diagram at twice the size, for reading out loud. Scroll inside the box.
+[backup] The "Job result?" decision of IngestAll, from the diagram on the previous slide, in words. In dev, IngestAll has not run on real sources. Sources: infra/constructs/ingest-all-construct.ts; components/SyncDiagram.vue.
 -->
 ---
 class: b
