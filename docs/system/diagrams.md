@@ -392,7 +392,7 @@ graph LR
 
     A0 -.implements.-> PR
     A0 -->|"retriever, hybrid"| AH
-    A0 -->|"retriever, semantic"| AK
+    A0 -->|"uses"| AK
     A0 -->|"uses"| PCS
     ACS -.implements.-> PCS
     AFG -.implements.-> PFG

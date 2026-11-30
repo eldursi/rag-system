@@ -260,10 +260,12 @@ needs a real bill to confirm the estimate.
 ## Risks and open items
 
 - **Access.** Mode `none`, as stated at the top of this page.
-- **Data governance.** The audit log keeps the raw question and the source IP. Deletion rules, access roles
-  and source recertification have no owner yet ([data-flow-inventory.md](data-flow-inventory.md)).
+- **Data governance.** The audit log keeps the raw question and the source IP. Deletion is by automatic
+  expiry, and only the Owner's AWS role reads the audit logs (D-236). The reader role for the feedback table and the
+  corpus bucket, and the source recertification period, are still open ([data-flow-inventory.md](data-flow-inventory.md)).
 - **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus.
-  The real-corpus Evaluation set and the pass marks are open (ticket 88). The reranker decision is open (ticket 21).
+  The Deployer builds the real-corpus Evaluation set after the first sync (`DEPLOYER.md` section 5, check 8;
+  D-226). The owner then sets the pass marks. The reranker decision is open (ticket 21).
 - **Cost.** Model token rates are estimates until the first real bill (ticket 02).
 - **Production.** The destination account needs model access, approved sources, a protected GitLab CI run,
   Backstage-host proof and the operational drills. The live KB lifecycle must be proven again there

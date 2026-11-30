@@ -1,9 +1,9 @@
 # Data-flow inventory (draft)
 
 **Status: draft (ticket 33).** This page lists every kind of data the
-system stores, where it lives and how long it stays. The owner has not yet filled the 4 items marked `OWNER:`
-(rows "Question text", "Feedback comments", "Audit records" and "Bedrock model invocation logs"; see
-[Owner placeholders](#owner-placeholders)).
+system stores, where it lives and how long it stays. The owner answered the deletion rule and the audit-log
+readers on 2026-11-30 ([D-236](../decision-log.md#d-236)). 2 items marked `OWNER:` are still open (row
+"Feedback comments"; see [Owner placeholders](#owner-placeholders)).
 
 - Every other cell comes from the code and infrastructure files of this repo: `infra/ingestion-stack.ts`,
   `infra/retrieval-stack.ts`, `infra/constructs/`, `src/implementations/` and `ingestion/`.
@@ -58,7 +58,7 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 
 | Data class | Where it lives (construct, Region) | Retention as configured | Writes | Reads |
 |---|---|---|---|---|
-| Question text (`queryText`) | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Humans with CloudWatch Logs read access. `OWNER:` access role for humans. |
+| Question text (`queryText`) | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Only the Owner's AWS role (owner rule, D-236). This repo defines no such role. |
 | Answers | Returned to the User. The audit record holds no answer text (note 1). The answer text is also kept in `ConversationTable` (next row). | Not stored apart from `ConversationTable`; the audit fields follow the 1-month rule | Query Lambda | The User |
 | Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 3 turns, each with the question text and the answer text (citation markers removed). The answer is empty when generation produced none or the guardrail blocked the question; when the answer gate refused the draft, the draft text is kept (owner-accepted) (note 15) | `ttl` 24 hours after the last turn (`DynamoConversationStore`). TTL deletion is asynchronous, usually within a few days; until then the item stays and a returning user continues that conversation (owner-accepted). No point-in-time recovery. Removal policy follows the stack. | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
 | Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Owner through the console, or when collecting new Evaluation set cases. `OWNER:` access role for humans. `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
@@ -68,10 +68,10 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 | Metadata files | Metadata objects beside each document under `gitlab/` and `confluence/` in `CorpusBucket` (`ingestion/common/metadata.py`) | Same as source exports; deleted with their document | Export Lambdas | Knowledge Base role |
 | Exact-lookup rows | DynamoDB `ExactIndexTable` (`IngestionStack`) | No TTL; the engine rewrites rows and deletes the rows of removed documents | Export Lambdas | Query Lambda (`exactTable.grantReadData`) |
 | Sync state | Objects under `ingestion-state/` in `CorpusBucket`, outside every indexed prefix: `ingestion-state/<source>/state.json` (`STATE_KEY` in `ingestion/<source>_export/content.py`); each exporter can read and write only its own state; locks and freshness records in DynamoDB `FreshnessTable` | No TTL on the state objects; the 30-day rule for old versions applies; Source locks carry `lockExpiresAt` | Export Lambdas, through the protocol actions of the 2 sync machines (`acquire`, `commit`, `release`) | Export Lambdas; the query Lambda reads `FreshnessTable` before each answer |
-| Audit records | Log group `/rag/audit-retrieval` (note 7) | 1 month | Query Lambda | Humans with CloudWatch Logs read access; the metric filters and dashboard in `ObservabilityConstruct`; the Owner's weekly saved query "RAG unanswered questions", read in the console only. `OWNER:` access role for humans. |
+| Audit records | Log group `/rag/audit-retrieval` (note 7) | 1 month | Query Lambda | Humans with CloudWatch Logs read access; the metric filters and dashboard in `ObservabilityConstruct`; the Owner's weekly saved query "RAG unanswered questions", read in the console only. Only the Owner's AWS role reads it (owner rule, D-236). |
 | Cost counter and Spend stop | DynamoDB `CostTable` (`RetrievalStack`) | `ttl`; daily counters expire after 2 days (`COUNTER_TTL_DAYS`, `src/implementations/dynamo/dynamo-cost-guard.ts`; the `notify-cap#<date>` counter also 2 days, `dynamo-notify-cap.ts`) | Query Lambda; Budget watcher Lambda (`CostControl`); `FeedbackNotifyFn`, only keys `notify-cap#*` (note 3) | Query Lambda; `FeedbackNotifyFn` (its own counter) |
 | Model prompts and completions at Bedrock | Sent from the query Lambda to Bedrock; the model call runs in an EU Region through the `eu.` profile (note 8) | Not stored by this repo unless `invocationLogging=on`; Bedrock keeps no invocation log unless the account enables one | Query Lambda role | Bedrock service |
-| Bedrock model invocation logs | **Off by default, and off in dev.** Only with `invocationLogging=on`: log group `/rag/bedrock-invocations` (`InvocationLoggingConstruct`, `RetrievalStack`, eu-west-1) (note 9) | 1 month (`RetentionDays.ONE_MONTH`); KMS key with rotation; a data protection policy masks (note 10) | Bedrock, through the `DeliveryRole` (only Bedrock in this account can assume it) | Humans with CloudWatch Logs read access (masked unless they hold `logs:Unmask`). `OWNER:` who may hold `logs:Unmask`. |
+| Bedrock model invocation logs | **Off by default, and off in dev.** Only with `invocationLogging=on`: log group `/rag/bedrock-invocations` (`InvocationLoggingConstruct`, `RetrievalStack`, eu-west-1) (note 9) | 1 month (`RetentionDays.ONE_MONTH`); KMS key with rotation; a data protection policy masks (note 10) | Bedrock, through the `DeliveryRole` (only Bedrock in this account can assume it) | Humans with CloudWatch Logs read access (masked unless they hold `logs:Unmask`). Only the Owner's AWS role holds `logs:Unmask` (owner rule, D-236). |
 | Answer-quality Eval judge data | Only when an Owner runs `python3 eval/score.py --judge agentcore` (note 11) | Not stored by this repo. AWS retention of on-demand `Evaluate` input `[VERIFY]`. | `eval/score.py` with Owner credentials (`bedrock-agentcore:Evaluate`) | Owner |
 | CloudWatch logs (operational) | 1 log group per Lambda and state machine, built by `opsLogGroup` (`infra/constructs/log-retention.ts`): query, exporters, Budget watcher, `FeedbackNotifyFn` (counts only: no `traceId`, comment or IP), the 2 sync machines (level ERROR), API access logs, KB logs | 1 month, `DESTROY` | The function or service itself | Humans with CloudWatch Logs read access |
 | Scheduled evaluation results | Only with `--context evalSchedule` (dev): log group `RunnerLogs` (`EvaluationScheduleConstruct`, `RetrievalStack`, eu-west-1). Each run logs 1 `eval-run` line with every Evaluation set Question's answer text, citation snippets and audit record (`infra/lambdas/eval-runner/index.ts`) | 1 month, `DESTROY` (`opsLogGroup`) | The eval runner Lambda | Humans with CloudWatch Logs read access |
@@ -166,14 +166,16 @@ Other notes:
 
 ## Owner placeholders
 
-These 4 values are not in the code. Ticket 33 stays `needs-info` until the owner fills them in.
+The owner answered 3 of the 4 items on 2026-11-30 ([D-236](../decision-log.md#d-236)). Ticket 33 stays
+`needs-info` until the open items are filled in.
 
-1. **Deletion SLA.** `OWNER:` how long after a request the system must delete a person's Question text,
-   feedback comment or audit record, and a source document when its Content owner withdraws it. The code
-   offers 1 month by log expiry, 30 days by TTL (24 hours for conversation turns), and the Content pause while a page must disappear at once.
-2. **Access role for humans.** `OWNER:` the IAM or SSO role that may read the audit log group, the
-   feedback table and the corpus bucket. No such role exists in this repo.
+1. **Deletion SLA (answered).** Deletion is by automatic expiry; no request-based deletion exists. Audit
+   records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours
+   after the last turn. TTL deletion is asynchronous, so an item can outlive its expiry. A source document
+   that its Content owner withdraws is removed by the next sync, or at once with the Content pause.
+2. **Access role for humans (partly answered).** Only the Owner's AWS role reads the audit logs. No such
+   role exists in this repo. `OWNER:` the role that may read the feedback table and the corpus bucket.
 3. **Content owner recertification period.** `OWNER:` how often each Content owner must approve the
    source again for org-wide retrieval (ADR-0010). The approval check exists; the period does not.
-4. **Who may hold `logs:Unmask`.** `OWNER:` the role that may read the Bedrock invocation logs unmasked
+4. **Who may hold `logs:Unmask` (answered).** Only the Owner's AWS role, for the Bedrock invocation logs
    (row "Bedrock model invocation logs"; only when `invocationLogging=on`).

@@ -27,7 +27,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
 | 3.1 | Deletion SLA for a withdrawn document | Today: gone by the next scheduled sync (03:00 or 12:00 UTC), so up to 15 hours; the runbook has the urgent pause for faster | | |
-| 3.2 | Human access role for the audit log and the corpus bucket | The data-flow inventory marks it `OWNER:` | | |
+| 3.2 | Human access role for the audit log and the corpus bucket | The data-flow inventory marks it `OWNER:` | 2026-11-30 | Audit log: only the Owner's AWS role (D-236). Corpus bucket and feedback table: open |
 | 3.3 | Model calls route within the EU geography (6 Regions through the `eu.` profile), not only eu-west-1, in the company account | Accepted for the dev account; the company account needs the same acceptance in writing | | |
 
 ## 4. Cost

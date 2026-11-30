@@ -27,3 +27,7 @@ Needs: retention periods, deletion SLAs, access roles and recertification cadenc
   the doc: (1) deletion SLA, (2) access role for humans, (3) source-owner recertification period.
   Also open: `[VERIFY]` whether account-level Bedrock invocation logging is on. The reranker row depends on
   ticket 16 landing.
+- 2026-11-30: Owner answers recorded (D-236). Deletion is by automatic expiry: audit records and operational
+  logs 1 month, feedback 30 days, conversation turns 24 hours (TTL can lag). Only the Owner's AWS role reads the
+  audit logs and holds `logs:Unmask`. Status stays `needs-info`. 2 `OWNER:` items are left: (1) the role that
+  may read the feedback table and the corpus bucket; (2) the Content owner recertification period.
