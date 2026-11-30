@@ -17,7 +17,16 @@ Pick your row. Each row gives a reading path. Open the steps in order.
 | **Developer** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [Builder rules (`AGENTS.md`)](agent-rules.md) |
 | **Deployer** (configures and deploys) | 1. [Deployer guide (`DEPLOYER.md`)](deployer-guide.md) → 2. [Secrets and tokens](13_connecting_data_sources.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
 
-Need a page that is not in a path? Use the site navigation. It lists every document.
+Need a page that is not in a path? Use the site navigation. It lists every current page. Archived and internal research pages are not listed.
+
+## Overview pages
+
+- [System map](system/system-map.md): the current state and the main paths. Start with its [status block](system/system-map.md#read-this-first-access-and-status).
+- [User journeys](system/journeys.md): what each person does and sees.
+- [System diagrams](system/diagrams.md): the AWS picture and the flows.
+- [Architecture reference](system/architecture.md): the full design, by file and symbol.
+- [Code tour](system/code-tour.md): 1 question followed through the code.
+- [Current decisions](decision-log.md#current-decisions): the rules in force, with the reason for each.
 
 ## What the system does
 

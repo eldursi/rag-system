@@ -108,12 +108,12 @@ A status has no qualifier. A limit or a missing proof goes in the last column.
   the turn ended in", "another user's token starts a new session: 200, never a 4xx, and the mismatch is in the audit
   record"; `frontend/packages/rag-chat-ui/test/useRagConversation.test.tsx`.
 - **Live, deploy 11 (2026-11-19):** a made-up id in `x-rag-session-id` answered 200 with a new session and
-  `sessionRestarted: true` ([owner checklist](../owner-checklist.md) row 8.3, D-122).
+  `sessionRestarted: true` ([owner checklist](../owner-checklist.md) row 7.1, D-122).
 - **Live, 2026-11-27:** "What is its escalation path?" after a question on the incident process answered in
   context with 1 citation; `ConversationTable` held 2 turns, audit `sessionRestarted: false` (D-205).
 - **Open:**
     - An expired session id.
-    - The user binding in mode `secret-header` (owner checklist row 8.5; dev runs mode `none`).
+    - The user binding in mode `secret-header` (owner checklist row 7.1; dev runs mode `none`).
 - **Limit:** on the Converse path, 2 requests at the same moment in 1 session: the last write wins and 1 turn drops.
 
 ---

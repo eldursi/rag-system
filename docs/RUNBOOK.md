@@ -26,38 +26,10 @@ export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
 > `RagRetrievalStack`). Never touch `IngestionStack`, `AgentStack`, `AuthStack`, `WebStack` or `DocsStack`.
 
 ## What's deployed
-This table lists the stacks and what each one owns. The ids change when a stack is recreated, so read them live.
-
-| Stack | Owns | Key IDs (read live - they change on recreate) |
-|---|---|---|
-| `RagIngestionStack` | corpus bucket, S3 Vectors KB (full-text search on the index, set by the `TextSearchConfig` custom resource), exact table, exporters, the ExportAll and IngestAll state machines | KB id, gitlab/confluence data-source ids |
-| `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and Spend stop, 2 guardrails, audit, `ConversationTable` for follow-ups | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
-
-To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
-KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
+2 stacks run: `RagIngestionStack` (ingestion) and `RagRetrievalStack` (answering). What each stack owns: [services](system/services.md#stacks). The ids change on each recreate, so read them live from the stack outputs.
 
 ## Deploy a change
-> **Dev only; production goes only through GitLab CI.** The laptop commands below are for a dev
-> account. In production, change `deployment/production.json` in a merge request and run the 2
-> GitLab deploy jobs (`DEPLOYER.md` section 4). These jobs are defined but have never run.
-
-Run the commands below in order. The first one must pass before you deploy.
-
-```bash
-pnpm run check                       # tsc + eslint + tests + synth - must be green
-./scripts/deploy-dev.sh              # pre-deploy checks, then cdk diff; creates nothing
-./scripts/deploy-dev.sh --deploy     # CDK shows IAM and security-group changes and waits for a yes
-RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" pnpm run quick-check
-```
-
-- `deploy-dev.sh` passes `modelArn` on every deploy. Without it the deploy still succeeds, the query
-  Lambda fails at start-up with `missing required env var: MODEL_ARN`, and every `/query` gets HTTP 502.
-  Only the quick check catches that, so it is part of the block.
-- `deploy-dev.sh --yes` skips the approval prompt. Use it only after the Owner has read the diff.
-- The model that writes the answers is a setting (`modelArn`). The development default is
-  Claude Haiku 4.5. Bedrock refuses a Legacy model. To use another model, first enable it in Bedrock
-  (eu-west-1), then deploy with `MODEL_PROFILE_ID=eu.<model>` (`docs/deploy-dev-from-a-laptop.md`, Step 9).
+Production goes only through GitLab CI: [`DEPLOYER.md`](deployer-guide.md), section 4. A dev account uses `./scripts/deploy-dev.sh` only: [deploy from a laptop](deploy-dev-from-a-laptop.md). The script always passes `modelArn`; without it every `/query` gets HTTP 502 (reason: the same guide, "Why `deploy-dev.sh` is the only laptop path"). After a deploy, run the quick check below.
 
 ## Verify (quick check)
 A quick check is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run quick-check`.

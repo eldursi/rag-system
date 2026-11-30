@@ -107,23 +107,81 @@ flowchart TD
 
 ## What each person does
 
-| Step | The person does or sees | The system does (component) | How long | Source |
-|---|---|---|---|---|
-| 3a. Approve a source | The owner answers: "Which GitLab projects may the system index? Give each full path." A group is not enough. Same for Confluence space keys. The source must be employee-readable and Content-owner-approved. The deployer adds the paths to `deployment/production.json`. | Validation, then CDK (see "What happens to a source list" below the table). A removed entry gets removal markers. | A redeploy plus the next sync (up to 19 h, [Journey 2](journey-content-owner.md)). | `AGENTS.md`, rule 7; `DEPLOYER.md`, "Questions for the owner before you start" and "Long project and space lists"; `infra/deployment-config.ts` (`parseDeploymentConfig`, `assertDeployableProductionConfig`); `infra/constructs/source-export-construct.ts` (`bundledFiles` in `SourceExportConstruct`) |
-| 3a (dev). Add a source in dev | Passes `--context gitlabProjects=<group>/<project>` to `./scripts/deploy-dev.sh`, after Content owner approval. The dev guide says to leave sources unset by default. | The script passes extra arguments to `cdk`. A configured source switches the seed corpus off. | A redeploy. | `docs/deploy-dev-from-a-laptop.md`, "Deployer-editable settings", "Step 13: Index the sample corpus, then run the quick check" and "Context flags"; `scripts/deploy-dev.sh` (main body, the `CTX` and `EXTRA` arguments) |
-| 3b. Set the cap, budget or model | The owner answers: how many questions per day, and what monthly spend stops the service. The deployer edits the keys in "The cap, budget and model keys" below the table. `deployment/production.json` holds the values now, with placeholder ids. | `dailyCap` becomes the context the cost guard reads. The budget sets the Spend stop at 100 % of the month. | A redeploy. | `deployment/production.json` (`modelArn`, `dailyCap`, `monthlyBudgetUsd`); `infra/deployment-config.ts` (`parseDeploymentConfig`); `infra/config.ts` (`DEFAULT_DAILY_CAP`); `infra/constructs/cost-control-construct.ts` (`CostControlConstruct`: the monthly and daily budgets); `DEPLOYER.md`, "Questions for the owner before you start" and "The file, filled" |
-| 3b (note). The budget rule | `DEPLOYER.md` says `monthlyBudgetUsd` must be at least `dailyCap` x 30 x 0.07. | An architecture test checks the rule on the checked-in `deployment/production.json`. No deploy-time check exists: a search of `infra/` and `scripts/` for the factor 0.07 found nothing `[VERIFY]`. | - | `DEPLOYER.md`, "The file, filled"; `tests/architecture/cost-controls.architecture.test.ts` ("the checked-in production cap is covered by its monthly budget (D-147)") |
-| 3c. Check the file | Runs `pnpm run deploy:validate --config deployment/production.json`. Sees "Deployment configuration is structurally valid (sha256 …)". | The command refuses unknown keys, secrets, a wrong stack list and a non-EU model. It makes no AWS call. | Seconds (estimate). | `DEPLOYER.md`, "The file, filled"; `infra/deployment-config.ts` (`parseDeploymentConfig`, `assertNoSecretKeys`) |
-| 3c. Validate in CI | Opens a merge request. Another person reviews and merges it. The 7 `validate` jobs run on every branch. | GitLab runs `backend`, `ingestion`, `eval-harness`, `eval-gate`, `documentation`, `frontend` and `backstage-plugin`. | Not measured: the pipeline has not run `[VERIFY]`. | `docs/ci-pipeline.md`, "Job graph"; `DEPLOYER.md`, "4. Deploy through GitLab CI" |
-| 3c. Review | Clicks `deployment:review` (manual). Reads the whole diff in the job log. In a new account every resource is an addition. | `pnpm run deploy:review` writes `deployment-review.json`. That artifact expires after 1 day. | Get the "yes" and deploy within 1 day. | `.gitlab-ci.yml` (job `deployment:review`); `DEPLOYER.md`, "4. Deploy through GitLab CI" |
-| 3c. Approve | The Owner says "yes" in writing. | Nothing. The click on the next job is the approval. | - | `DEPLOYER.md`, "4. Deploy through GitLab CI" |
-| 3c. Deploy | Clicks `deployment:production` (manual, protected environment `production`). | `pnpm run deploy:production` deploys only the stacks, revision, config hash and account that the review recorded. The jobs exist only when the protected variable `DEPLOYMENT_ENABLED` is `true`. | The first deploy takes 15 to 30 minutes (`DEPLOYER.md` estimate). | `.gitlab-ci.yml` (job `deployment:production`); `docs/ci-pipeline.md`, "Gates on the production jobs"; `DEPLOYER.md`, "4. Deploy through GitLab CI" |
-| 3c. Later change | Edits `deployment/production.json` or code through a merge request. Runs review, reads the diff, gets a "yes", deploys. | CDK updates the 2 stacks. Same gates as the first deploy. | A change takes minutes `[VERIFY]` (no later deploy has run). | `DEPLOYER.md`, "4. Deploy through GitLab CI" |
-| 3c. Deployer steps | Confirms the alert email. Puts the 2 tokens into Secrets Manager. In mode `secret-header`, the Backstage administrator sets the shared secret. Activates the `project` cost tag. | The cost tag lets the budget see spend. Without it the monthly budget never sets the Spend stop. Until the tokens are in, every sync fails with HTTP 401. | The tag takes up to 24 h to appear and up to 24 h more to activate. | `DEPLOYER.md`, "4. Deploy through GitLab CI" |
-| 3c. Prove it | Starts 1 sync, then asks 1 question that an approved page answers. Sees `"refused":false` and at least 1 citation. | ExportAll then IngestAll run. Each answered call uses 1 unit of the daily cap. | The first sync of a long list is about 6 h plus indexing (estimate). | `DEPLOYER.md`, "5. Prove it works" |
-| 3d. Dev: pre-deploy checks | Runs `AWS_PROFILE=<profile> ./scripts/deploy-dev.sh --checks`. Sees 1 PASS or FAIL line for each check, with the fix. | Read-only checks: identity, region, CDK bootstrap, the models (profile, access, lifecycle, 1 probe call, the tagged profile), the Anthropic use case, the model Region check and the EU guardrail profile, the alert email and its subscription, the `project` cost tag and the Cost Anomaly monitor. It exits 1 on a FAIL. | Seconds to a minute (estimate). | `scripts/deploy-dev.sh` (usage header, `pre_deploy_checks`); `docs/deploy-dev-from-a-laptop.md`, "Step 9: Run the pre-deploy checks" |
-| 3d. Dev: preview | Runs `./scripts/deploy-dev.sh` with no flag. Reads the `cdk diff`. | Without `--deploy` the script only runs `cdk diff`. It reads the model ARN live from Bedrock. | Seconds (estimate). | `scripts/deploy-dev.sh` (usage header; step 1, the model ARN lookup); `docs/deploy-dev-from-a-laptop.md`, "Step 10: Preview" |
-| 3d. Dev: deploy | Runs `./scripts/deploy-dev.sh --deploy`. The Developer approves the IAM prompt (`--yes` skips it, for a terminal-less agent). Runs the quick check it prints. | `cdk deploy RagIngestionStack RagRetrievalStack` with the context. Production never deploys from a laptop. | Not fixed in code `[VERIFY]`. | `scripts/deploy-dev.sh` (usage header on `--yes`; the `--deploy` branch); `docs/deploy-dev-from-a-laptop.md`, "Step 11: Deploy. HUMAN ONLY: approve the security prompt" |
+1. **3a. Approve a source**
+   - The person does or sees: The owner answers: "Which GitLab projects may the system index? Give each full path." A group is not enough. Same for Confluence space keys. The source must be employee-readable and Content-owner-approved. The deployer adds the paths to `deployment/production.json`.
+   - The system does: Validation, then CDK (see "What happens to a source list" below the steps). A removed entry gets removal markers.
+   - How long: A redeploy plus the next sync (up to 19 h, [Journey 2](journey-content-owner.md)).
+   - Source: `AGENTS.md`, rule 7; `DEPLOYER.md`, "Questions for the owner before you start" and "Long project and space lists"; `infra/deployment-config.ts` (`parseDeploymentConfig`, `assertDeployableProductionConfig`); `infra/constructs/source-export-construct.ts` (`bundledFiles` in `SourceExportConstruct`)
+2. **3a (dev). Add a source in dev**
+   - The person does or sees: Passes `--context gitlabProjects=<group>/<project>` to `./scripts/deploy-dev.sh`, after Content owner approval. The dev guide says to leave sources unset by default.
+   - The system does: The script passes extra arguments to `cdk`. A configured source switches the seed corpus off.
+   - How long: A redeploy.
+   - Source: `docs/deploy-dev-from-a-laptop.md`, "Deployer-editable settings", "Step 13: Index the sample corpus, then run the quick check" and "Context flags"; `scripts/deploy-dev.sh` (main body, the `CTX` and `EXTRA` arguments)
+3. **3b. Set the cap, budget or model**
+   - The person does or sees: The owner answers: how many questions per day, and what monthly spend stops the service. The deployer edits the keys in "The cap, budget and model keys" below the steps. `deployment/production.json` holds the values now, with placeholder ids.
+   - The system does: `dailyCap` becomes the context the cost guard reads. The budget sets the Spend stop at 100 % of the month.
+   - How long: A redeploy.
+   - Source: `deployment/production.json` (`modelArn`, `dailyCap`, `monthlyBudgetUsd`); `infra/deployment-config.ts` (`parseDeploymentConfig`); `infra/config.ts` (`DEFAULT_DAILY_CAP`); `infra/constructs/cost-control-construct.ts` (`CostControlConstruct`: the monthly and daily budgets); `DEPLOYER.md`, "Questions for the owner before you start" and "The file, filled"
+4. **3b (note). The budget rule**
+   - The person does or sees: `DEPLOYER.md` says `monthlyBudgetUsd` must be at least `dailyCap` x 30 x 0.07.
+   - The system does: An architecture test checks the rule on the checked-in `deployment/production.json`. No deploy-time check exists: a search of `infra/` and `scripts/` for the factor 0.07 found nothing `[VERIFY]`.
+   - How long: -
+   - Source: `DEPLOYER.md`, "The file, filled"; `tests/architecture/cost-controls.architecture.test.ts` ("the checked-in production cap is covered by its monthly budget (D-147)")
+5. **3c. Check the file**
+   - The person does or sees: Runs `pnpm run deploy:validate --config deployment/production.json`. Sees "Deployment configuration is structurally valid (sha256 …)".
+   - The system does: The command refuses unknown keys, secrets, a wrong stack list and a non-EU model. It makes no AWS call.
+   - How long: Seconds (estimate).
+   - Source: `DEPLOYER.md`, "The file, filled"; `infra/deployment-config.ts` (`parseDeploymentConfig`, `assertNoSecretKeys`)
+6. **3c. Validate in CI**
+   - The person does or sees: Opens a merge request. Another person reviews and merges it. The 7 `validate` jobs run on every branch.
+   - The system does: GitLab runs `backend`, `ingestion`, `eval-harness`, `eval-gate`, `documentation`, `frontend` and `backstage-plugin`.
+   - How long: Not measured: the pipeline has not run `[VERIFY]`.
+   - Source: `docs/ci-pipeline.md`, "Job graph"; `DEPLOYER.md`, "4. Deploy through GitLab CI"
+7. **3c. Review**
+   - The person does or sees: Clicks `deployment:review` (manual). Reads the whole diff in the job log. In a new account every resource is an addition.
+   - The system does: `pnpm run deploy:review` writes `deployment-review.json`. That artifact expires after 1 day.
+   - How long: Get the "yes" and deploy within 1 day.
+   - Source: `.gitlab-ci.yml` (job `deployment:review`); `DEPLOYER.md`, "4. Deploy through GitLab CI"
+8. **3c. Approve**
+   - The person does or sees: The Owner says "yes" in writing.
+   - The system does: Nothing. The click on the next job is the approval.
+   - How long: -
+   - Source: `DEPLOYER.md`, "4. Deploy through GitLab CI"
+9. **3c. Deploy**
+   - The person does or sees: Clicks `deployment:production` (manual, protected environment `production`).
+   - The system does: `pnpm run deploy:production` deploys only the stacks, revision, config hash and account that the review recorded. The jobs exist only when the protected variable `DEPLOYMENT_ENABLED` is `true`.
+   - How long: The first deploy takes 15 to 30 minutes (`DEPLOYER.md` estimate).
+   - Source: `.gitlab-ci.yml` (job `deployment:production`); `docs/ci-pipeline.md`, "Gates on the production jobs"; `DEPLOYER.md`, "4. Deploy through GitLab CI"
+10. **3c. Later change**
+   - The person does or sees: Edits `deployment/production.json` or code through a merge request. Runs review, reads the diff, gets a "yes", deploys.
+   - The system does: CDK updates the 2 stacks. Same gates as the first deploy.
+   - How long: A change takes minutes `[VERIFY]` (no later deploy has run).
+   - Source: `DEPLOYER.md`, "4. Deploy through GitLab CI"
+11. **3c. Deployer steps**
+   - The person does or sees: Confirms the alert email. Puts the 2 tokens into Secrets Manager. In mode `secret-header`, the Backstage administrator sets the shared secret. Activates the `project` cost tag.
+   - The system does: The cost tag lets the budget see spend. Without it the monthly budget never sets the Spend stop. Until the tokens are in, every sync fails with HTTP 401.
+   - How long: The tag takes up to 24 h to appear and up to 24 h more to activate.
+   - Source: `DEPLOYER.md`, "4. Deploy through GitLab CI"
+12. **3c. Prove it**
+   - The person does or sees: Starts 1 sync, then asks 1 question that an approved page answers. Sees `"refused":false` and at least 1 citation.
+   - The system does: ExportAll then IngestAll run. Each answered call uses 1 unit of the daily cap.
+   - How long: The first sync of a long list is about 6 h plus indexing (estimate).
+   - Source: `DEPLOYER.md`, "5. Prove it works"
+13. **3d. Dev: pre-deploy checks**
+   - The person does or sees: Runs `AWS_PROFILE=<profile> ./scripts/deploy-dev.sh --checks`. Sees 1 PASS or FAIL line for each check, with the fix.
+   - The system does: Read-only checks: identity, region, CDK bootstrap, the models (profile, access, lifecycle, 1 probe call, the tagged profile), the Anthropic use case, the model Region check and the EU guardrail profile, the alert email and its subscription, the `project` cost tag and the Cost Anomaly monitor. It exits 1 on a FAIL.
+   - How long: Seconds to a minute (estimate).
+   - Source: `scripts/deploy-dev.sh` (usage header, `pre_deploy_checks`); `docs/deploy-dev-from-a-laptop.md`, "Step 9: Run the pre-deploy checks"
+14. **3d. Dev: preview**
+   - The person does or sees: Runs `./scripts/deploy-dev.sh` with no flag. Reads the `cdk diff`.
+   - The system does: Without `--deploy` the script only runs `cdk diff`. It reads the model ARN live from Bedrock.
+   - How long: Seconds (estimate).
+   - Source: `scripts/deploy-dev.sh` (usage header; step 1, the model ARN lookup); `docs/deploy-dev-from-a-laptop.md`, "Step 10: Preview"
+15. **3d. Dev: deploy**
+   - The person does or sees: Runs `./scripts/deploy-dev.sh --deploy`. The Developer approves the IAM prompt (`--yes` skips it, for a terminal-less agent). Runs the quick check it prints.
+   - The system does: `cdk deploy RagIngestionStack RagRetrievalStack` with the context. Production never deploys from a laptop.
+   - How long: Not fixed in code `[VERIFY]`.
+   - Source: `scripts/deploy-dev.sh` (usage header on `--yes`; the `--deploy` branch); `docs/deploy-dev-from-a-laptop.md`, "Step 11: Deploy. HUMAN ONLY: approve the security prompt"
 
 **What happens to a source list** (step 3a). Production needs at least 1 source; the lists ship as files in the exporter package.
 

@@ -8,8 +8,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 1.1 | Recertification period for Content owner attestations (ADR-0010) | "Employee-readable" is checked once at onboarding; without a period it is never checked again | | |
-| 1.2 | Who approves a new source in the company (a role) and where the attestation is recorded | The docs describe the mechanism (project paths, Confluence spaces); the company process does not exist yet | | |
+| 1.1 | Who approves a new source in the company (a role) and where the attestation is recorded | The docs describe the mechanism (project paths, Confluence spaces); the company process does not exist yet | | |
 
 ## 2. Access and security
 
@@ -26,9 +25,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 3.1 | Deletion SLA for a withdrawn document | Today: gone by the next scheduled sync ([sync times](system/architecture.md#the-ingestion-path-end-to-end)), so up to 15 hours; the runbook has the urgent pause for faster | 2026-11-30 | By the next sync; faster on request with the Content pause (D-238) |
-| 3.2 | Human access role for the audit log and the corpus bucket | Answered | 2026-11-30 | Only the Owner's AWS role reads the audit log, the corpus bucket and the feedback table (D-236, D-238) |
-| 3.3 | Model calls route within the EU geography (6 Regions through the `eu.` profile), not only eu-west-1, in the company account | Accepted for the dev account; the company account needs the same acceptance in writing | | |
+| 3.1 | Model calls route within the EU geography (6 Regions through the `eu.` profile), not only eu-west-1, in the company account | Accepted for the dev account; the company account needs the same acceptance in writing | | |
 
 ## 4. Cost
 
@@ -65,5 +62,5 @@ The code is tested, but these facts need a live deploy. Record the date, the com
 | 7.2 | A sync reads the bundled allowlist | Start 1 sync with a real token. Worked when: the exporter log shows the scopes from `allowed-projects.json` (and `allowed-spaces.json` when Confluence is on) | | The package and the environment were checked on 2026-11-19; no sync with a real token has run |
 
 Related pages: `DEPLOYER.md` (its questions overlap rows 2.1, 2.2, 2.4, 4.1, 4.2 and 5.1),
-`docs/system/data-flow-inventory.md` (rows 1.1, 3.1, 3.2),
+`docs/system/data-flow-inventory.md` (personal data),
 [AWS best practices check](archive/aws-best-practices-2026-11-18.md) (the Well-Architected gaps, a dated record).

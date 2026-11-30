@@ -2602,3 +2602,8 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Recertification.** No fixed period. An approval stays until the Content owner withdraws it or the project or space gets a new Content owner; then a new approval is recorded (D-233).
 - **Withdrawn document.** It leaves the index by the next sync (at most about 15 hours). Faster on request: the Owner sets the Content pause and runs a sync (`docs/RUNBOOK.md`).
 - **Changed.** `docs/system/data-flow-inventory.md` (no `OWNER:` item left, no longer a draft) and `docs/owner-checklist.md` rows 3.1 and 3.2. Ticket 33 is done.
+
+### D-239 🟢 Structure review: fewer repeated pages *(2026-11-30, owner decision)*
+- **Changed.** The home page lists the overview pages with 1 line each, links the "Current decisions" table and the system map status block, and no longer says the navigation lists every document. `docs/owner-checklist.md` loses rows 3.1 and 3.2 (recorded in D-236 and D-238); the old row 3.3 is now 3.1. `docs/RUNBOOK.md` "What's deployed" and "Deploy a change" shrink to links to `DEPLOYER.md`, the dev guide and `docs/system/services.md`. The steps in `docs/system/journey-deployer-owner.md` are numbered steps, not a table.
+- **Not done: new dashboard or register pages.** The "Current decisions" table and the system map already hold those facts (D-237).
+- **Not done: split the runbook.** An architecture test pins its alarm table, and many pages link its anchors.
