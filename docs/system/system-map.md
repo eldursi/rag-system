@@ -42,6 +42,11 @@ pipeline has not run. `deployment/production.json` still holds placeholder value
 
 Live, read 2026-11-27. This is the only dev status block. Other pages link here and do not repeat it.
 
+- **Dev runs older code than `main`.** On 2026-11-30 `main` renamed stored keys, error codes, the shared-secret
+  header, sync-state and lock fields, env variables and context keys
+  ([D-219](../decision-log.md#d-219) to [D-231](../decision-log.md#d-231)), with no compatibility code. The
+  next dev deploy is a breaking change; its steps are in ticket 00f.
+
 - Dev account: `RagIngestionStack` last deployed 2026-11-27 16:05 UTC and `RagRetrievalStack` 16:08 UTC, from commit `8c3f609`, with the
   cleanup of 2026-11-27 (no query console, 1 sync-state layout). The state prefix `ingestion-state/` was
   already empty, so no state reset was needed ([D-205](../decision-log.md#d-205)).
