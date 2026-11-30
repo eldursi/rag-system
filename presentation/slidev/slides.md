@@ -418,7 +418,7 @@ class: m
 
 <div class="testcase">
   <p class="q">First test question: "What payment types do we offer on the Dunelm website?"</p>
-  <p><b>Draft reference answer, to be approved by the content owner:</b> card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.</p>
+  <p><b>Reference answer, approved 30 Nov:</b> card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.</p>
   <p><b>Pass:</b> the answer names all 7 and links to an approved page.</p>
 </div>
 
@@ -430,12 +430,12 @@ Say:
 The ask: service accounts for GitLab and Confluence, and a company AWS account.
 Today the tokens and the AWS account are personal, and I leave at the end of the year. That's the main reason this needs to move now.
 With them, we run a real sync on approved pages.
-Then we ask the question from the start. My draft of the right answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit. The payments content owner approves it before it counts.
+Then we ask the question from the start. The approved right answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.
 It passes if it names all 7 and links to an approved page. That becomes the first of a set of reference answers.
 We'll come back with the sync results, the scores per type of question, and the cost per day.
 That's a pilot to find out whether it works on our pages. Rolling it out to everyone is a separate decision, after that.
 Thank you. Questions?
-Sources: DEPLOYER.md section 5, checks 2 and 8; the draft reference answer was given by the presenter on 30 Nov 2026 (.claude/reports/dev-answers-2026-11-30/README.md); it is not a system output and still needs the content owner's approval.
+Sources: DEPLOYER.md section 5, checks 2 and 8; the reference answer was given and approved by the owner on 30 Nov 2026 (.claude/reports/dev-answers-2026-11-30/README.md); it is not a system output.
 -->
 
 ---
