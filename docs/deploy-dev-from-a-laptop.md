@@ -207,7 +207,7 @@ spend. `RagRetrievalStack` fixes this itself: it copies the `eu.` profile into a
 inference profile (a copy of a model profile that carries your own tags) with the tag
 `project=rag-system`. Nothing to do here. Do not create a profile by hand.
 
-After the first deploy (Step 10), check the copy. Its name is `RagRetrievalStack-generation-<hash>`:
+After the first deploy (Step 11), check the copy. Its name is `RagRetrievalStack-generation-<hash>`:
 
 ```bash
 aws bedrock list-inference-profiles --region eu-west-1 --type-equals APPLICATION
@@ -295,8 +295,8 @@ Deployer reads the change and answers `y`. An agent must not answer for the Depl
 With no terminal attached (an agent session), CDK cannot ask and the deploy stops at the prompt. The
 Deployer who has read the Step 10 diff then adds `--yes`: `./scripts/deploy-dev.sh --deploy --yes`.
 
-The deploy takes 15 to 30 minutes. If it fails part way, read the first error in the output, fix that
-cause, and run the same command again. Running it again is safe.
+The deploy takes 15 to 30 minutes. If it fails, read the first error and check both stack states.
+Resolve any rollback or retained-resource issue before you retry. Stop and report if the recovery is unclear.
 
 **Worked when:** both commands print `CREATE_COMPLETE`:
 
@@ -325,10 +325,18 @@ aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint==
 First, start 1 ingestion job for the sample corpus and wait until it completes (1 to 3 minutes):
 
 ```bash
-KB=$(aws bedrock-agent list-knowledge-bases --region eu-west-1 \
-  --query "knowledgeBaseSummaries[0].knowledgeBaseId" --output text)
-DS=$(aws bedrock-agent list-data-sources --region eu-west-1 --knowledge-base-id "$KB" \
-  --query "dataSourceSummaries[?contains(name,'gitlab')].dataSourceId | [0]" --output text)
+aws cloudformation list-stack-resources --region eu-west-1 --stack-name RagIngestionStack \
+  --query "StackResourceSummaries[?ResourceType=='AWS::Bedrock::KnowledgeBase'].[LogicalResourceId,PhysicalResourceId]" --output table
+```
+
+Set `KB` to the Knowledge Base ID from this stack. List its data sources, then set `DS` to the GitLab
+data source ID. Stop if either list has no match or the correct target is unclear.
+
+```bash
+KB="<knowledge-base-id>"
+aws bedrock-agent list-data-sources --region eu-west-1 --knowledge-base-id "$KB" \
+  --query 'dataSourceSummaries[].[name,dataSourceId]' --output table
+DS="<gitlab-data-source-id>"
 JOB=$(aws bedrock-agent start-ingestion-job --region eu-west-1 --knowledge-base-id "$KB" \
   --data-source-id "$DS" --query ingestionJob.ingestionJobId --output text)
 aws bedrock-agent get-ingestion-job --region eu-west-1 --knowledge-base-id "$KB" --data-source-id "$DS" \
@@ -338,8 +346,7 @@ aws bedrock-agent get-ingestion-job --region eu-west-1 --knowledge-base-id "$KB"
 Run the last command again until the status is `COMPLETE`.
 
 **Worked when:** the status is `COMPLETE`, `numberOfNewDocumentsIndexed` is 11 and
-`numberOfDocumentsFailed` is 0. The account must hold only this project's Knowledge Base; if
-`list-knowledge-bases` shows more than 1, report it.
+`numberOfDocumentsFailed` is 0.
 
 Then run the quick check.
 

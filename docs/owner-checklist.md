@@ -4,6 +4,12 @@ The open decisions and actions that only the Owner can take.
 Fill the **Decided on** and **Decision** columns. When a row is settled, record it in
 `docs/decision-log.md` and delete the row. Renumber the rows after a delete.
 
+## Find your work
+
+- **Decisions:** choose the source approval, access, privacy, cost and operating owners in sections 1 to 6.
+- **Operating actions:** activate the cost tag, arrange service accounts and resolve the dev token in sections 2, 4 and 5.
+- **Evidence checks:** record the live results in [section 7](#7-live-checks-still-open).
+
 ## 1. Governance of the corpus
 
 | # | Decision or action | Why it matters | Decided on | Decision |

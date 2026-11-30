@@ -379,21 +379,22 @@ flowchart TD
      GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
        --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
      umask 077
-     read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
-     printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
-     aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+     read -rs -p 'GitLab token (input hidden): ' TOKEN && echo && \
+       (set -o noclobber; printf '{"token":"%s"}' "$TOKEN" > gl.json ) && unset TOKEN && \
+       aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json && \
      rm -P gl.json
 
      CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
        --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
-     read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
-     printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
-     aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json
+     read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo && \
+       (set -o noclobber; printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json ) && unset TOKEN && \
+       aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json && \
      rm -P cf.json
      ```
 
-     Replace `svc@you.co` with the email of the Confluence service account. On Linux (and in
-     CloudShell) use `shred -u` instead of `rm -P`.
+     Replace `svc@you.co` with the email of the Confluence service account. The shell refuses to overwrite
+     an existing token file. If a command fails, stop, unset `TOKEN` and inspect any existing file before
+     removing it and retrying. On Linux and in CloudShell use `shred -u` instead of `rm -P`.
    - Worked when: each `put-secret-value` call prints a `VersionId`.
    - Until the tokens are in, every sync fails with HTTP 401 and the alarm `ExportAllFailedExecutionsAlarm`
      fires. That is expected.
@@ -429,11 +430,20 @@ flowchart TD
 ## 5. Prove it works
 
 Run these checks after section 4. Each answered `/query` call spends 1 question of the Daily question cap.
-These commands set 2 names that later checks reuse:
+In mode `secret-header`, the live Evaluation runner cannot send the secret. Complete check 8's setup and
+report that the live run remains open.
+Find the query function in `RagRetrievalStack` before setting the names that later checks reuse:
 
 ```bash
-QUERY_FN=$(aws lambda list-functions --region eu-west-1 \
-  --query "Functions[?contains(FunctionName,'QueryFn')].FunctionName | [0]" --output text)
+aws cloudformation list-stack-resources --region eu-west-1 --stack-name RagRetrievalStack \
+  --query "StackResourceSummaries[?ResourceType=='AWS::Lambda::Function' && contains(LogicalResourceId,'QueryFn')].[LogicalResourceId,PhysicalResourceId]" --output table
+```
+
+Confirm the table has exactly 1 query function. If it does not, stop and report. Set `QUERY_FN` to its
+physical ID, then read the API URL:
+
+```bash
+QUERY_FN="<query-function-physical-id>"
 RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)"
 ```

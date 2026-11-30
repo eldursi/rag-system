@@ -134,12 +134,13 @@ flowchart TD
 # The sync fires twice daily (03:00 and 12:00 UTC) from 1 EventBridge Scheduler schedule.
 NAME=$(aws scheduler list-schedules \
   --query "Schedules[?contains(Name,'ExportAllSchedule')].Name" --output text)
-aws scheduler get-schedule --name "$NAME" --output json > schedule.json
+SCHEDULE_FILE=$(mktemp "${TMPDIR:-/tmp}/rag-schedule.XXXXXXXX")
 # update-schedule replaces the whole schedule, so it repeats every field with the new state.
 aws scheduler update-schedule --name "$NAME" --state DISABLED \
-  --schedule-expression "$(jq -r .ScheduleExpression schedule.json)" \
+aws scheduler get-schedule --name "$NAME" --output json > "$SCHEDULE_FILE" && \
+  --schedule-expression "$(jq -r .ScheduleExpression "$SCHEDULE_FILE")" \
   --schedule-expression-timezone UTC --flexible-time-window Mode=OFF \
-  --target "$(jq -c .Target schedule.json)"
+  --target "$(jq -c .Target "$SCHEDULE_FILE")"
 
 # A run already in flight is not stopped by disabling its schedule:
 for M in ExportAllMachine IngestAllMachine; do
@@ -151,6 +152,8 @@ aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 ```
 
 **Effects of a stop part-way:**
+Stop if reading the schedule fails. Keep the temporary file until you re-enable the schedule, then remove it.
+
 
 - Its source locks stay in place until they expire (24 h 30 min). A lock is the claim that one run holds on one source.
 - The run advances no last complete sync. A last complete sync records when a source was last captured and fully indexed.
@@ -160,7 +163,8 @@ aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 
 > **Engage the switch by hand. Do not wait for the automatic path.**
 
-- The command above always works, because it writes to a table that this stack owns.
+- The command requires access to the correct table and a successful DynamoDB write. Read the item back
+  with the check above. If the write or read fails, stop and report the AWS error.
 - The automatic path does not work at first. The budget filters on the tag `user:project$rag-system`.
   Until someone **activates** the `project` cost-allocation tag in Billing, that filter matches **no spend**.
   Then the alarm never fires, and the Budget watcher never runs
@@ -726,7 +730,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
 | Situation | Action | Time | Caveat |
 |---|---|---|---|
-| Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | About 30 seconds: the stack holds only Lambda and API settings | There is 1 engine and no engine switch to roll back to |
+| Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | The deployment time varies | Production uses reviewed GitLab CI; dev uses the laptop deploy guide. There is 1 engine and no engine switch to roll back to. |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the Corpus. `RETAIN` on a table is not a backup. |
 
 - **API URL change.** No old endpoint exists to roll back to. When the API URL changes, update `rag.apiBaseUrl` in the Backstage host config. With
@@ -771,15 +775,17 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   title or path, or remove that document from the approved scope. The cap rule (1 KB and 35 keys,
   the exporter holds it back at 921 bytes and 30 keys) is in `AGENTS.md`, "Cannot change in place". The margin is tested in
   `ingestion/tests/test_metadata_size_budget.py`.
-- **Some settings of the Knowledge Base and the index can be set only once. To change them, you must
-  destroy and recreate** ("Cannot change in place" in `AGENTS.md`). Suppose you change the non-filterable keys of the S3 Vectors index
+- **Dev reset.** Some settings of the Knowledge Base and the index can be set only once. To change them, you must
+  destroy and recreate ("Cannot change in place" in `AGENTS.md`). Suppose you change the non-filterable keys of the S3 Vectors index
   (or anything else that forces the Knowledge Base to be replaced). The deploy then fails with
   `409 AlreadyExists` on the fixed Knowledge Base name. The procedure is: delete the index with
   `aws s3vectors delete-index --vector-bucket-name <B> --index-name <I>`. Do not use `delete-vectors`,
   because it needs an explicit `--keys` list. Then run `cdk destroy RagIngestionStack` and deploy
   fresh. This is safe in development.
-- **In production, that procedure does not work as written. The reason is that the protections work
-  correctly.** `RagIngestionStack` deploys with `terminationProtection: true`, so `cdk destroy` is
+- **Production recovery.** The dev procedure does not work as written. The reason is that the protections work
+  correctly. `RagIngestionStack` deploys with `terminationProtection: true`, so `cdk destroy` is
+  Before this sequence, identify the resources and their contents. Confirm a tested backup and recovery plan.
+  The Owner must authorize deletion. Stop if the contents or recovery plan are unknown.
   **refused** until you disable the protection. Every stateful resource also has
   `RemovalPolicy.RETAIN`. So a destroy, or a replacement, **orphans** these resources instead of
   deleting them. (An orphaned resource stays in AWS but no longer belongs to a stack.) This includes
@@ -821,8 +827,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   second answer is in context and has at least 1 citation.
 - **The query role still grants `bedrock:InvokeModelWithResponseStream`.** Nothing streams. Remove the grant
   (`infra/constructs/query-api-construct.ts`), deploy dev and ask 1 grounded question.
-- **2 follow-ups at the same moment in 1 session drop 1 turn.** Each request reads the same stored
-  window, and the last write wins. Failure mode: `docs/system/failure-modes.md` Q7.18.
+- **Concurrent follow-ups can lose a turn after a second write conflict.** The store retries the first
+  conflict once. Failure mode: `docs/system/failure-modes.md` Q7.18.
 
 ## Teardown (dev)
 AWS deletes a vector bucket only when the bucket is **empty**. After any ingestion, the bucket is not
