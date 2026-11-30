@@ -9,7 +9,7 @@ const EXPECTED = [
   // RagIngestionStack
   'ConfluenceIngestionExportDurationAlarm',
   'ConfluenceIngestionExportErrorsAlarm',
-  'ConfluenceIngestionQuarantineAlarm',
+  'ConfluenceIngestionHeldBackAlarm',
   'ConfluenceIngestionStaleProjectAlarm',
   'ExportAllAbortedExecutionsAlarm',
   'ExportAllFailedExecutionsAlarm',
@@ -22,7 +22,7 @@ const EXPECTED = [
   'IngestAllTimedOutExecutionsAlarm',
   'IngestionExportDurationAlarm',
   'IngestionExportErrorsAlarm',
-  'IngestionQuarantineAlarm',
+  'IngestionHeldBackAlarm',
   'IngestionStaleProjectAlarm',
   'S3VectorsKbKbIngestionFailureAlarm',
   // RagRetrievalStack

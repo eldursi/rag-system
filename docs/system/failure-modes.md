@@ -274,15 +274,15 @@ stateDiagram-v2
 | # | Failure | Blast radius | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
 | D2.1 | A run finds the source's lock held (another ExportAll, or the IngestAll whose job reads the source). (more in the notes) | None: the holder does the work. | The log line; the freshness alarm if it repeats. Tests: `test_source_record.py` `TestLocks`, `stack-ownership.fitness.test.ts`. | R5 (concurrent executions). | none | - | - |
-| D2.2 | A dead run leaves an expired lock. The acquire condition `leaseExpiresAt <= :now` lets the next run take it (`lease.py` `_ACQUIRE_CONDITION`). | None. | Tests: `test_source_record.py`. | R6 (expired lock). | none | - | - |
-| D2.3 | The control table fails at acquire (throttle, outage). The error propagates; the exporter does not export without ownership (`lease.py` `acquire`). | Source not refreshed this run. | `IngestionExportErrorsAlarm` (or Confluence) (`infra/constructs/python-export-lambda.ts` `ExportErrorsAlarm`), `NotifyFailure`. | No safe trigger on dev. | none | - | - |
-| D2.4 | The run lost the lock before its commit or a checkpoint (a later run took an expired lock). The commit transaction cancels and raises `LeaseLost`; `exportBatch` raises `LockLost` at its next checkpoint; nothing more is written (`lease.py` `commit`, `protocol.py` `_export_batch`). | No watermark from that run. | `NotifyFailure`, `IngestAllFailedExecutionsAlarm` or `ExportAllFailedExecutionsAlarm`. LIVE: commit as another owner raised `LeaseLost`. | Put `lock#gitlab` with `leaseOwner` `X` and a future `leaseExpiresAt`, then `aws lambda invoke --function-name "$GITLAB_FN" --cli-binary-format raw-in-base64-out --payload '{"action":"commit","owner":"Y","source":"gitlab","jobId":"probe","export":{"exportComplete":true,"quarantined":0,"stale":0,"snapshotCapturedAt":"2026-11-18T03:00:00Z"}}' out.json`. (more in the notes) | none | - | - |
+| D2.2 | A dead run leaves an expired lock. The acquire condition `lockExpiresAt <= :now` lets the next run take it (`lock.py` `_ACQUIRE_CONDITION`). | None. | Tests: `test_source_record.py`. | R6 (expired lock). | none | - | - |
+| D2.3 | The control table fails at acquire (throttle, outage). The error propagates; the exporter does not export without ownership (`lock.py` `acquire`). | Source not refreshed this run. | `IngestionExportErrorsAlarm` (or Confluence) (`infra/constructs/python-export-lambda.ts` `ExportErrorsAlarm`), `NotifyFailure`. | No safe trigger on dev. | none | - | - |
+| D2.4 | The run lost the lock before its commit or a checkpoint (a later run took an expired lock). The commit transaction cancels and raises `LockLost`; `exportBatch` raises `LockLost` at its next checkpoint; nothing more is written (`lock.py` `commit`, `protocol.py` `_export_batch`). | No watermark from that run. | `NotifyFailure`, `IngestAllFailedExecutionsAlarm` or `ExportAllFailedExecutionsAlarm`. LIVE: commit as another owner raised `LockLost`. | Put `lock#gitlab` with `lockOwner` `X` and a future `lockExpiresAt`, then `aws lambda invoke --function-name "$GITLAB_FN" --cli-binary-format raw-in-base64-out --payload '{"action":"commit","owner":"Y","source":"gitlab","jobId":"probe","export":{"exportComplete":true,"quarantined":0,"stale":0,"snapshotCapturedAt":"2026-11-18T03:00:00Z"}}' out.json`. (more in the notes) | none | - | - |
 | D2.5 | The release after a failed or incomplete run fails. The lock lapses after 24 h 30 min (`SOURCE_LOCK`). | Runs inside that window skip the source. | The failed release emails (`NotifyFailure`); `IngestAllSourceFreshnessAlarm<source>` after 22 h. | None needed. | none | Low | - |
 | D2.6 | A release arrives while an old batch call of the same exporter still runs (for example after a Task timeout). Each exporter has reserved concurrency 1, so the release is refused (`Lambda.TooManyRequestsException`) and retried for up to 1,050 s, longer than 1 call (design 69 section 3.4, D20). | Delay only. | Tests: `sync-machines.fitness.test.ts` "a release throttled 3 times". | No trigger. | none | - | The account needs a Lambda concurrency limit of at least 122 (`DEPLOYER.md`). |
 
 Notes:
 
-- **D2.1, Failure.** `acquire` returns `{acquired: false, heldBy}` and logs `RAG_SYNC_SOURCE_SKIPPED`; the machine skips that source and sends no email (`ingestion/common/protocol.py` `_acquire`, `lease.py` `_ACQUIRE_CONDITION`, design 69 D27).
+- **D2.1, Failure.** `acquire` returns `{acquired: false, heldBy}` and logs `RAG_SYNC_SOURCE_SKIPPED`; the machine skips that source and sends no email (`ingestion/common/protocol.py` `_acquire`, `lock.py` `_ACQUIRE_CONDITION`, design 69 D27).
 - **D2.4, Probe.** Restore: delete `lock#gitlab`.
 
 ### D3. List (source inventory)
@@ -312,10 +312,10 @@ Notes:
 
 | # | Failure | Blast radius | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D4.1 | A file over 1 MB raises `PermanentDocumentError`; the engine quarantines it and keeps its stored object (`engine.py` `readable_text`, `_quarantine`). | A new document is never indexed. A changed document keeps its old object, but its metadata file says `deprecated: true` (retrieval drops it) and its exact rows are deleted. Answers carry `index.partial: true`. | `IngestionQuarantineAlarm` (or Confluence) (`python-export-lambda.ts` `addLogEventAlarms`). Tests: `test_error_policy.py`, `test_withdrawn_content.py`. | R11 (a 1 MB file). | none | - | - |
-| D4.2 | A file that is not UTF-8 is quarantined the same way (`engine.py` `readable_text`). | As D4.1. | `IngestionQuarantineAlarm` (or Confluence). | R11 (a non-UTF-8 file). | none | - | - |
+| D4.1 | A file over 1 MB raises `PermanentDocumentError`; the engine quarantines it and keeps its stored object (`engine.py` `readable_text`, `_hold_back`). | A new document is never indexed. A changed document keeps its old object, but its metadata file says `deprecated: true` (retrieval drops it) and its exact rows are deleted. Answers carry `index.partial: true`. | `IngestionHeldBackAlarm` (or Confluence) (`python-export-lambda.ts` `addLogEventAlarms`). Tests: `test_error_policy.py`, `test_withdrawn_content.py`. | R11 (a 1 MB file). | none | - | - |
+| D4.2 | A file that is not UTF-8 is quarantined the same way (`engine.py` `readable_text`). | As D4.1. | `IngestionHeldBackAlarm` (or Confluence). | R11 (a non-UTF-8 file). | none | - | - |
 | D4.3 | One file still fails after retries, or its response has no valid base64 `content`. `fetch` returns `None`, the document is kept, and the export is incomplete (`gitlab_client.py` `GitLabHttpSource.read_file`, `engine.py` `export_batch`). (more in the notes) | Stale warning after 48 h. | `IngestAllSourceFreshnessAlarm<source>`. No execution alarm fires. Tests: `test_error_policy.py`. | No safe dev trigger; covered by the unit tests. | none | - | - |
-| D4.4 | A quarantined document is skipped while its version is unchanged (`engine.py` `_Run.fetch`, `SyncState.quarantined`), so its log line, and the alarm, fire once. | An unfixed quarantine is silent after the first page. | `IngestionQuarantineAlarm` (or Confluence) once. | R11, run R5 twice; the second run logs no quarantine line. | alarm missing | Low | new ticket (count open quarantines per run). |
+| D4.4 | A quarantined document is skipped while its version is unchanged (`engine.py` `_Run.fetch`, `SyncState.held_back`), so its log line, and the alarm, fire once. | An unfixed quarantine is silent after the first page. | `IngestionHeldBackAlarm` (or Confluence) once. | R11, run R5 twice; the second run logs no quarantine line. | alarm missing | Low | new ticket (count open quarantines per run). |
 
 Notes:
 
@@ -325,7 +325,7 @@ Notes:
 
 | # | Failure | Blast radius | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D5.1 | A metadata file over the 1 KB / 35-key metadata cap (D-25). The title comes from front matter with no length bound. The engine checks the metadata file before it writes: over 921 bytes or 30 keys, it quarantines the document with reason `metadata-over-cap` (`engine.py` `check_metadata_cap`). | The document is not indexed; answers carry `index.partial: true`. | `IngestionQuarantineAlarm` (or Confluence). Tests: `test_error_policy.py`, `test_metadata_size_budget.py`. | R11 (a 1,100-character front-matter title). | none | - | - |
+| D5.1 | A metadata file over the 1 KB / 35-key metadata cap (D-25). The title comes from front matter with no length bound. The engine checks the metadata file before it writes: over 921 bytes or 30 keys, it quarantines the document with reason `metadata-over-cap` (`engine.py` `check_metadata_cap`). | The document is not indexed; answers carry `index.partial: true`. | `IngestionHeldBackAlarm` (or Confluence). Tests: `test_error_policy.py`, `test_metadata_size_budget.py`. | R11 (a 1,100-character front-matter title). | none | - | - |
 | D5.2 | The exporter dies mid-write (timeout). Objects and exact rows are written before the state; the next run applies the same idempotent puts again (`engine.py` `_Run.checkpoint`). The state is saved every 200 documents inside a scope (design 69 section 8), so at most 200 documents are done again. | None. | `IngestionExportErrorsAlarm` (or Confluence), `IngestionExportDurationAlarm` (or Confluence). Tests: `test_sync.py`, `test_checkpoint.py`. | None needed. | none | - | - |
 | D5.3 | Two documents claim one identifier. Neither is indexed; the existing row stays (`engine.py` `_plan_identifiers`). | No `related` link for that identifier. | none (the summary counts `conflicts`). | R11 with 2 files that claim `PROBE-1`. | none | Low | - |
 | D5.4 | An exact-index row without `sourceUri`. Since D-209 the reader uses only `title` and `sourceUri` (`src/adapters/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup.lookup`); a row shape no longer fails the lookup. (more in the notes) | That identifier gets no `related` link; the answer is unchanged (the links are extra, not evidence). | None needed. Tests: `dynamo-exact-lookup.test.ts`, `router.test.ts`. | No safe trigger. | none | - | - |
@@ -356,8 +356,8 @@ Notes:
 
 | # | Failure | Blast radius | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D7.1 | The commit transaction fails without a condition failure (throttle). The commit retries (`COMMIT_RETRY`, 2 times) and is idempotent (`lease.py` `commit`, `ingest-all-construct.ts` `CommitSource-<s>`). | Delay only. | `NotifyFailure` if retries run out. | No trigger. | none | - | - |
-| D7.2 | `PutMetricData` fails after the commit. 3 retries, then `NotifyFailure`; the watermark stands (`ingest-all-construct.ts` `PublishWatermark-<s>`). | None for users. | `NotifyFailure`; later `IngestAllSourceFreshnessAlarm<source>`. | No trigger. | none | - | - |
+| D7.1 | The commit transaction fails without a condition failure (throttle). The commit retries (`COMMIT_RETRY`, 2 times) and is idempotent (`lock.py` `commit`, `ingest-all-construct.ts` `CommitSource-<s>`). | Delay only. | `NotifyFailure` if retries run out. | No trigger. | none | - | - |
+| D7.2 | `PutMetricData` fails after the commit. 3 retries, then `NotifyFailure`; the watermark stands (`ingest-all-construct.ts` `PublishLastCompleteSync-<s>`). | None for users. | `NotifyFailure`; later `IngestAllSourceFreshnessAlarm<source>`. | No trigger. | none | - | - |
 | D7.3 | The watermark is older than 48 h. The gate answers and marks it stale (`src/adapters/dynamo/dynamo-freshness-check.ts` `indexStatus`). | Every answer shows `index.stale: true`. | `IngestAllSourceFreshnessAlarm<source>` fires before 48 h (`FRESHNESS_ALARM_WINDOW_HOURS`, `sync-timing.ts`; `tests/doc-drift.test.ts`). | R7 (stale watermark older than 48 h). | none | - | - |
 | D7.4 | The watermark is missing, invalid, in the future, or has no `jobId`. The age is unknown and reads as stale (`dynamo-freshness-check.ts` `indexStatus`). | `index.updatedAt: null`, `stale: true`. | Tests: `dynamo-freshness-check.test.ts`. | R7 with `snapshotCapturedAt` set to a future date. | none | - | - |
 
@@ -605,7 +605,7 @@ The order is an inference from today's live facts, the daily cap (dev 40, the de
 | 2 | **Alerts reach nobody.** If the ops email subscription is pending, every alarm on this page is silent. The dev subscription was confirmed on 2026-11-18; a new account starts pending. | Nothing until users report | none | R12 | O1 |
 | 3 | **The GitLab token is wrong, expired or has the wrong scope.** The GitLab branch fails and the execution ends FAILED; Confluence still refreshes. | GitLab answers go stale after 48 h | `IngestionExportErrorsAlarm` | R4 | D3.1, P6 |
 | 4 | **The model goes Legacy or loses access.** | 502 `retrieval/permanent`, "Something went wrong", on every question | `ObservabilityPermanentRetrievalErrorsAlarm` on the first one | `./scripts/deploy-dev.sh --preflight`, and R13 after 1 failed question | Q7.1, O3 |
-| 5 | **One oversized metadata file.** A long front-matter title puts the document in quarantine, so it is not indexed. | `index.partial: true` | `IngestionQuarantineAlarm` | R11 | D5.1 |
+| 5 | **One oversized metadata file.** A long front-matter title puts the document in quarantine, so it is not indexed. | `index.partial: true` | `IngestionHeldBackAlarm` | R11 | D5.1 |
 | 6 | **The URL leaks.** Non-employees read the corpus; mitigated by secret-header mode, when enabled. | Nothing | none | `curl` from outside without `Origin` | S1 |
 | 7 | **Bedrock throttles under shared account quota.** One attempt, no retry. | 502 `retrieval/backend-unavailable`, "Something went wrong" | `ObservabilityBedrockThrottlesAlarm` | R1 with a raised cap | Q7.2 |
 | 8 | **The cost tag is not active.** The monthly budget never trips. | Nothing | Preflight check 8 | `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` | C1 |
@@ -703,11 +703,11 @@ the exporter log) and sends no email.
 
 ```bash
 aws dynamodb put-item --table-name "$FRESH" --item \
-  '{"pk":{"S":"lock#gitlab"},"leaseOwner":{"S":"probe-dead"},"leaseExpiresAt":{"S":"2026-01-01T00:00:00Z"}}'
+  '{"pk":{"S":"lock#gitlab"},"lockOwner":{"S":"probe-dead"},"lockExpiresAt":{"S":"2026-01-01T00:00:00Z"}}'
 aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-expired-$(date +%s)"
 ```
 
-Expected: the export runs (it takes the lapsed lock). Repeat with `leaseExpiresAt` 1 hour in the
+Expected: the export runs (it takes the lapsed lock). Repeat with `lockExpiresAt` 1 hour in the
 future: the run skips GitLab (`Skipped-gitlab`). Restore: delete `lock#gitlab` if it is still `probe-dead`.
 
 **R7. A stale watermark older than 48 h.**

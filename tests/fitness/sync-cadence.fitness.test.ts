@@ -6,7 +6,7 @@ import type { Template } from 'aws-cdk-lib/assertions';
 import {
   FRESHNESS_ALARM_WINDOW_HOURS,
   HEALTHY_RUN_HOURS,
-  MAX_HEALTHY_WATERMARK_SILENCE_HOURS,
+  MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS,
   SYNC_SCHEDULE_HOURS_UTC,
 } from '../../infra/constructs/sync-timing.js';
 import { definitions } from '../support/asl-simulator.js';
@@ -20,7 +20,7 @@ function gapsHours(hours: readonly number[]): number[] {
     i === sorted.length - 1 ? sorted[0]! + 24 - h : sorted[i + 1]! - h);
 }
 
-// Worst-case watermark age after ONE missed run: the largest sum of two consecutive waits, since
+// Worst-case last complete sync age after ONE missed run: the largest sum of two consecutive waits, since
 // a miss means the next capture lands two gaps after the last good one.
 function worstAgeAfterOneMissHours(hours: readonly number[]): number {
   const g = gapsHours(hours);
@@ -43,7 +43,7 @@ describe('fitness: the sync cadence survives one missed run', () => {
   it('one missed run does not mark the index stale', () => {
     const worst = worstAgeAfterOneMissHours(SYNC_SCHEDULE_HOURS_UTC);
     const threshold = deployedIndexWarnHours();
-    expect(worst, `a missed run leaves the watermark ${worst}h old, against a ${threshold}h threshold`)
+    expect(worst, `a missed run leaves the last complete sync ${worst}h old, against a ${threshold}h threshold`)
       .toBeLessThan(threshold);
   });
 
@@ -59,7 +59,7 @@ describe('fitness: the sync cadence survives one missed run', () => {
       .filter((f) => String(f.Properties?.Handler).endsWith('_export.handler.lambda_handler'));
     expect(exporters).toHaveLength(2);
     for (const fn of exporters) {
-      const lock = Number(fn.Properties.Environment.Variables.SOURCE_LEASE_SECONDS);
+      const lock = Number(fn.Properties.Environment.Variables.SOURCE_LOCK_SECONDS);
       expect(lock).toBeGreaterThan(Math.max(...timeouts) + fn.Properties.Timeout);
     }
   });
@@ -95,8 +95,8 @@ describe('fitness: the sync cadence survives one missed run', () => {
 describe('fitness: the freshness alarm warns before users see a stale index', () => {
   it('does not page on the longest silence a healthy system can produce', () => {
     expect(FRESHNESS_ALARM_WINDOW_HOURS,
-      `a fast run followed by a slow one is ${MAX_HEALTHY_WATERMARK_SILENCE_HOURS}h of legitimate silence`)
-      .toBeGreaterThan(MAX_HEALTHY_WATERMARK_SILENCE_HOURS);
+      `a fast run followed by a slow one is ${MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS}h of legitimate silence`)
+      .toBeGreaterThan(MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS);
   });
 
   it('pages inside the 48 h stale-index threshold, with real warning left', () => {
@@ -111,10 +111,10 @@ describe('fitness: the freshness alarm warns before users see a stale index', ()
   it('derives from the cadence and a healthy run, not from a machine timeout', () => {
     // The 24 h backstop timeouts would push the window past 48 h, so it uses HEALTHY_RUN_HOURS.
     // With unequal gaps a healthy system is silent for the longest gap plus 1 healthy run (D-137).
-    expect(MAX_HEALTHY_WATERMARK_SILENCE_HOURS).toBe(
+    expect(MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS).toBe(
       Math.max(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + HEALTHY_RUN_HOURS,
     );
-    expect(MAX_HEALTHY_WATERMARK_SILENCE_HOURS).toBe(19);
+    expect(MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS).toBe(19);
     expect(FRESHNESS_ALARM_WINDOW_HOURS).toBe(22);
   });
 });

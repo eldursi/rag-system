@@ -12,7 +12,7 @@ import { synthIngestion } from '../support/synth.js';
 import { definitions, simulate, TaskFailure, type AslDefinition, type AslState, type TaskCall } from '../support/asl-simulator.js';
 
 const SOURCES = ['gitlab', 'confluence'] as const;
-const EXPORT = { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04.123Z', quarantined: 0, stale: 0 };
+const EXPORT = { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04.123Z', heldBack: 0, stale: 0 };
 const INGEST_ARN = 'arn:aws:states:eu-west-1:111111111111:stateMachine:IngestAll';
 const EXECUTION = 'arn:aws:states:eu-west-1:111111111111:execution:Machine:exec-1';
 const OWNER = "States.Format('export#{}', $$.Execution.Name)";
@@ -37,7 +37,7 @@ function exporter(override: (call: TaskCall) => unknown = () => undefined, batch
     if (answer !== undefined) return answer;
     const kind = call.state.replace(/-(gitlab|confluence)$/, '');
     if (kind === 'AddLock') return { acquired: true, batches: plan(batches[call.state.split('-')[1]!] ?? 2) };
-    if (kind === 'ExportBatch') return { index: (call.input as { index: number }).index, complete: true, quarantined: 0, stale: 0 };
+    if (kind === 'ExportBatch') return { index: (call.input as { index: number }).index, complete: true, heldBack: 0, stale: 0 };
     if (kind === 'Summarise') {
       // As ingestion/common/protocol.py `summarise`: any incomplete batch makes the source incomplete.
       const all = (call.input as { batches: { complete: boolean }[] }).batches.every((b) => b.complete);
@@ -72,7 +72,7 @@ describe('ExportAll', () => {
       .toEqual(plan(2).map((b) => ({ action: 'exportBatch', owner, source: 'gitlab', ...b })));
     expect(callsTo(run.calls, 'Summarise-gitlab')[0]!.input).toEqual({
       action: 'summarise', owner, source: 'gitlab', startedAt: EXPORT.snapshotCapturedAt,
-      batches: [0, 1].map((index) => ({ index, complete: true, quarantined: 0, stale: 0 })),
+      batches: [0, 1].map((index) => ({ index, complete: true, heldBack: 0, stale: 0 })),
     });
     expect(callsTo(run.calls, 'RemoveLock-gitlab')[0]!.input).toEqual({ action: 'release', owner, source: 'gitlab' });
   });
@@ -89,7 +89,7 @@ describe('ExportAll', () => {
       expect(callsTo(run.calls, 'ReleaseLockOnFailure-gitlab')).toEqual([]);
       expect(names(run.calls, /^Notify/)).toEqual([]);
       const batches = (callsTo(run.calls, 'Summarise-gitlab')[0]!.input as { batches: unknown[] }).batches;
-      expect(batches[2]).toEqual({ index: 2, complete: false, quarantined: 0, stale: 0 });
+      expect(batches[2]).toEqual({ index: 2, complete: false, heldBack: 0, stale: 0 });
       expect(batches.filter((b) => (b as { complete: boolean }).complete).length).toBe(47);
       expect(callsTo(run.calls, 'RemoveLock-gitlab').length).toBe(1);
       expect((callsTo(run.calls, 'StartIngestAll')[0]!.input as { Input: { sources: unknown[] } }).Input.sources).toEqual([

@@ -1,5 +1,5 @@
 """The engine plan for GitLab docs (``engine.plan_sync``): new/changed/unchanged classification
-(I1), Tombstones, cross-repo key isolation, preservation of unfetched docs, and global identifier
+(I1), removal markers, cross-repo key isolation, preservation of unfetched docs, and global identifier
 planning with conflict-drop."""
 import unittest
 
@@ -29,7 +29,7 @@ def changes_anything(plan) -> bool:
     """Whether the plan writes or deletes any object or exact row."""
     return (
         any(not d.unchanged for d in plan.docs)
-        or bool(plan.tombstones)
+        or bool(plan.removal_markers)
         or bool(plan.identifier_puts)
         or bool(plan.identifier_deletes)
     )
@@ -39,7 +39,7 @@ class TestPlanSync(unittest.TestCase):
     def test_first_run_writes_everything(self):
         plan = plan_of([doc("a.md"), doc("b.md")], SyncState())
         self.assertTrue(all(d.write_body and d.write_metadata for d in plan.docs))
-        self.assertEqual(plan.tombstones, ())
+        self.assertEqual(plan.removal_markers, ())
         self.assertTrue(changes_anything(plan))
 
     def test_unchanged_doc_is_skipped(self):
@@ -66,27 +66,27 @@ class TestPlanSync(unittest.TestCase):
         self.assertFalse(d.write_body)  # body bytes identical → no re-embed
         self.assertTrue(d.write_metadata)  # metadata changed
 
-    def test_deleted_doc_is_tombstoned(self):
+    def test_deleted_doc_is_marked_removed(self):
         prior = state_after([doc("a.md"), doc("gone.md")])
         plan = plan_of([doc("a.md")], prior)
-        self.assertEqual([t.label for t in plan.tombstones], ["gone.md"])
+        self.assertEqual([t.label for t in plan.removal_markers], ["gone.md"])
         self.assertTrue(changes_anything(plan))
 
     def test_same_path_in_two_repos_does_not_collide(self):
         # README.md in repo A and repo B must be independent state entries.
         prior = state_after([doc("README.md", repo="a"), doc("README.md", repo="b")])
         self.assertEqual(len(prior.entries), 2)
-        # Dropping only repo b's README must tombstone exactly that one, not repo a's.
+        # Dropping only repo b's README must mark exactly that one removed, not repo a's.
         plan = plan_of([doc("README.md", repo="a")], prior)
-        self.assertEqual([t.key for t in plan.tombstones], ["gitlab/b/README.md"])
+        self.assertEqual([t.key for t in plan.removal_markers], ["gitlab/b/README.md"])
 
-    def test_unfetched_but_seen_doc_is_not_tombstoned(self):
+    def test_unfetched_but_seen_doc_is_not_marked_removed(self):
         # A file that exists but failed to fetch (in seen_keys, absent from docs) must
         # be preserved, never deleted.
         prior = state_after([doc("a.md"), doc("flaky.md")])
         flaky_key = content.s3_key_for("r", "flaky.md")
         plan = plan_of([doc("a.md")], prior, extra_seen=(flaky_key,))
-        self.assertEqual(plan.tombstones, ())  # flaky.md preserved
+        self.assertEqual(plan.removal_markers, ())  # flaky.md preserved
 
 
 class TestIdentifierPlanning(unittest.TestCase):
@@ -181,7 +181,7 @@ class TestIdentifierPlanning(unittest.TestCase):
         owners = [k for k, e in m2.entries.items() if ident in e.identifiers]
         self.assertEqual(owners, [a_key])
         p3 = plan_of([], m2, extra_seen=(a_key,))  # b.md deleted, a.md still unfetched
-        self.assertEqual([t.key for t in p3.tombstones], ["gitlab/r/b.md"])
+        self.assertEqual([t.key for t in p3.removal_markers], ["gitlab/r/b.md"])
         self.assertEqual(p3.identifier_deletes, ())  # a.md still owns route#/x
 
     def test_unchanged_run_with_identifier_emits_no_put(self):

@@ -1,9 +1,9 @@
 """Per-project isolation, driven through ``export_batch`` on the shared engine.
 
 A GitLab project or Confluence space that cannot be listed after retries keeps all its documents
-(no Tombstones), is recorded ``stale`` in the sync state with its last good sync, and writes one
+(no removal markers), is recorded ``stale`` in the sync state with its last good sync, and writes one
 ``RAG_INGEST_PROJECT_STALE`` log line (alarmed through a metric filter). The other projects sync
-and the run stays complete, so the Source Watermark advances with ``partial = true``. The next run
+and the run stays complete, so the Last complete sync advances with ``partial = true``. The next run
 tries the project again; once it reads, the stale record goes and the next commit clears
 ``partial``. When every allowlisted project fails, the run still fails closed.
 """
@@ -16,7 +16,7 @@ from unittest import mock
 
 from common import engine
 from common.engine import SourceUnavailable
-from common.lease import DynamoSourceLease
+from common.lock import DynamoSourceLock
 from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.confluence_client import ConfluenceHttpSource
 from gitlab_export import content
@@ -52,15 +52,15 @@ def both_synced():
 
 
 class TestOneFailingProject(unittest.TestCase):
-    def test_the_other_projects_sync_and_nothing_in_the_failing_one_is_tombstoned(self):
+    def test_the_other_projects_sync_and_nothing_in_the_failing_one_is_marked_removed(self):
         store = both_synced()
         with self.assertLogs("common.engine", "ERROR") as logs:
             result, _ = gitlab_run({"a.md": b"# a v2"}, {}, store, failing=404)
         self.assertEqual(store.objects[OK_KEY], b"# a v2\n")  # the healthy project syncs
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v1\n")  # the failing one keeps its documents
         self.assertIn(BROKEN_KEY, state(store).entries)  # and its stored state
-        self.assertEqual((result.tombstoned, result.stale), (0, 1))
-        self.assertTrue(result.export_complete)  # the run is still complete: the watermark advances
+        self.assertEqual((result.marked_removed, result.stale), (0, 1))
+        self.assertTrue(result.export_complete)  # the run is still complete: the last complete sync advances
         line = next(m for m in logs.output if engine.STALE_LOG_EVENT in m)
         payload = json.loads(line.split(engine.STALE_LOG_EVENT, 1)[1])
         self.assertEqual((payload["source"], payload["scope"], payload["lastGoodSync"]), ("gitlab", BROKEN, LAST_SNAPSHOT))
@@ -96,12 +96,12 @@ class TestOneFailingProject(unittest.TestCase):
         self.assertEqual(state(store).stale, {})
         self.assertNotIn(b"stale", store.objects[GitLabAdapter.state_key])  # absent when empty
 
-    def test_a_quarantine_in_the_failing_project_is_kept(self):
+    def test_a_held_back_document_in_the_failing_project_is_kept(self):
         store = Store()
         gitlab_run({"a.md": b"# a"}, {"b.md": b"\xff"}, store)
-        self.assertIn(BROKEN_KEY, state(store).quarantined)
+        self.assertIn(BROKEN_KEY, state(store).held_back)
         gitlab_run({"a.md": b"# a"}, {}, store, failing=404)
-        self.assertIn(BROKEN_KEY, state(store).quarantined)
+        self.assertIn(BROKEN_KEY, state(store).held_back)
 
     def test_every_project_failing_still_fails_closed(self):
         store = both_synced()
@@ -147,7 +147,7 @@ class TestOneFailingSpace(unittest.TestCase):
         gone_key = "confluence/GONE/GONE1.html"
         self.assertIn(gone_key, store.objects)
         result = self._run(store, failing=("GONE",))
-        self.assertEqual((result.tombstoned, result.stale), (0, 1))
+        self.assertEqual((result.marked_removed, result.stale), (0, 1))
         self.assertTrue(result.export_complete)
         self.assertIn(gone_key, store.objects)
         stored = stored_state(store, ConfluenceAdapter(None))
@@ -155,13 +155,13 @@ class TestOneFailingSpace(unittest.TestCase):
         self.assertIn(gone_key, stored.entries)
 
 
-class TestPartialWatermark(unittest.TestCase):
+class TestPartialLastCompleteSync(unittest.TestCase):
     """The commit path: ``partial`` is set while a project is stale and cleared after repair."""
 
     def _commit(self, table, result, job):
-        lease = DynamoSourceLease(table, lease_seconds=60)
-        lease.acquire("gitlab", owner=job)
-        return lease.commit("gitlab", job, export_summary(result), job)
+        lock = DynamoSourceLock(table, lock_seconds=60)
+        lock.acquire("gitlab", owner=job)
+        return lock.commit("gitlab", job, export_summary(result), job)
 
     def test_partial_is_true_with_a_stale_project_and_cleared_after_repair(self):
         table = FakeControlTable()
@@ -173,9 +173,9 @@ class TestPartialWatermark(unittest.TestCase):
         self.assertFalse(self._commit(table, repaired, "JOB2")["partial"])
         self.assertFalse(table.items["source#gitlab"]["partial"])
 
-    def test_the_last_snapshot_is_read_from_the_watermark(self):
+    def test_the_last_snapshot_is_read_from_the_last_complete_sync(self):
         table = FakeControlTable()
-        lease = DynamoSourceLease(table, lease_seconds=60)
-        self.assertEqual(lease.last_snapshot("gitlab"), "")  # first run: never synced
+        lock = DynamoSourceLock(table, lock_seconds=60)
+        self.assertEqual(lock.last_snapshot("gitlab"), "")  # first run: never synced
         table.items["source#gitlab"] = {"pk": "source#gitlab", "snapshotCapturedAt": LAST_SNAPSHOT}
-        self.assertEqual(lease.last_snapshot("gitlab"), LAST_SNAPSHOT)
+        self.assertEqual(lock.last_snapshot("gitlab"), LAST_SNAPSHOT)

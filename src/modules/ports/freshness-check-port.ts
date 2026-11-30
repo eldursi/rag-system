@@ -1,5 +1,5 @@
 // FreshnessCheckPort: the Content pause and the one reader of the index age. It runs before every
-// answer. Only the pause blocks: a stale, unknown or unreadable Source Watermark answers and reports
+// answer. Only the pause blocks: a stale, unknown or unreadable Last complete sync answers and reports
 // itself in `index`.
 import type { FreshnessError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
@@ -9,8 +9,8 @@ import type { Result } from '../../core/result/result.js';
 export const INDEX_STATUS_FIELDS = ['updatedAt', 'stale', 'partial'] as const;
 
 export interface IndexStatus {
-  // The oldest Source Watermark capture time across the configured sources (ISO 8601), or null
-  // when any source has no readable watermark (never synced, or an invalid record).
+  // The oldest Last complete sync capture time across the configured sources (ISO 8601), or null
+  // when any source has no readable last complete sync (never synced, or an invalid record).
   readonly updatedAt: string | null;
   // True when updatedAt is null or older than the configured threshold (`indexWarnAfterHours`).
   readonly stale: boolean;

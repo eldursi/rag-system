@@ -1,7 +1,7 @@
 """The persisted sync state: 1 layout for every source (``engine.encode_state``, ``decode_state``).
 
 A state that does not parse stops the run (fail closed): treating it as empty would forget which
-documents to Tombstone and which exact rows the source owns.
+documents to mark removed and which exact rows the source owns.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import json
 import unittest
 
 from common import engine
-from common.engine import Identifier, Quarantine, StaleScope, StateCorruptError, StateEntry, SyncState
+from common.engine import Identifier, HeldBack, StaleScope, StateCorruptError, StateEntry, SyncState
 from confluence_export.adapter import ConfluenceAdapter
 from gitlab_export.adapter import GitLabAdapter
 
@@ -21,7 +21,7 @@ GITLAB_STATE = SyncState(
         "gitlab/team/a/x.md": StateEntry("gitlab/team/a/x.md", "b1", "m1", "blob-1", (Identifier("route", "/x"),),
                                          "x.md", "", (Identifier("jira-key", "A-1"),)),
     },
-    quarantined={"gitlab/team/a/bad.md": Quarantine("gitlab/team/a/bad.md", "blob-2", "not UTF-8", "team/a", "bad.md")},
+    held_back={"gitlab/team/a/bad.md": HeldBack("gitlab/team/a/bad.md", "blob-2", "not UTF-8", "team/a", "bad.md")},
     stale={"team/b": StaleScope("team/b", "HTTP 404", "2026-11-17T03:00:00Z")},
     cursors={"gitlab/team/a/": {"defaultBranch": "main", "sha": "s1"}},
 )
@@ -49,10 +49,10 @@ class TestRoundTrip(unittest.TestCase):
 
     def test_both_sources_write_the_same_layout_and_field_names(self):
         gitlab, confluence = payload(GITLAB, GITLAB_STATE), payload(CONFLUENCE, CONFLUENCE_STATE)
-        self.assertEqual(set(gitlab) - {"quarantined", "stale"}, set(confluence))
+        self.assertEqual(set(gitlab) - {"held_back", "stale"}, set(confluence))
         self.assertEqual(set(next(iter(gitlab["entries"].values()))), set(next(iter(confluence["entries"].values()))))
 
-    def test_quarantine_and_stale_records_are_absent_when_empty(self):
+    def test_held_back_and_stale_records_are_absent_when_empty(self):
         self.assertEqual(set(payload(CONFLUENCE, CONFLUENCE_STATE)), {"version", "entries", "cursors"})
 
     def test_no_stored_state_is_a_first_run(self):
@@ -80,8 +80,10 @@ class TestFailsClosed(unittest.TestCase):
                 claimed=[{"kind": "nope", "value": "x"}])),
             "cursor missing a field": broken(GITLAB_STATE, lambda p: p["cursors"]["gitlab/team/a/"].pop("sha")),
             "cursor with an unknown field": broken(GITLAB_STATE, lambda p: p["cursors"]["gitlab/team/a/"].update(x="1")),
-            "quarantine outside the prefix": broken(GITLAB_STATE, lambda p: p["quarantined"].update(
-                {"confluence/ENG/2.html": p["quarantined"]["gitlab/team/a/bad.md"]})),
+            "held-back record outside the prefix": broken(GITLAB_STATE, lambda p: p["held_back"].update(
+                {"confluence/ENG/2.html": p["held_back"]["gitlab/team/a/bad.md"]})),
+            "held-back documents under the old name": broken(GITLAB_STATE, lambda p: p.update(
+                quarantined=p.pop("held_back"))),
             "malformed stale record": broken(GITLAB_STATE, lambda p: p["stale"].update({"team/b": {"reason": 1}})),
         }
         for name, raw in cases.items():

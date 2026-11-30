@@ -1,4 +1,4 @@
-// Fitness (D-70): the engine (ingestion/common/lease.py) is the only writer of `lock#<source>` and
+// Fitness (D-70): the engine (ingestion/common/lock.py) is the only writer of `lock#<source>` and
 // `source#<source>`. IngestAll commits only after a COMPLETE job with zero failed documents and a
 // complete export, and releases on every other path; ExportAll only adds and removes its own hold.
 // The assertions read the synthesized state graph, so a second, laxer path to the commit fails here.
@@ -113,7 +113,7 @@ describe('fitness: the engine is the only writer of the source record (D-70)', (
         expect(all[`${release}-${source}`]!.Resource, release).toBe(engineFn);
         expect(all[`${release}-${source}`]!.Parameters, release).toEqual({ action: 'release', 'owner.$': OWNER(kind), source });
       }
-      // The withheld-watermark path releases; it never commits.
+      // The withheld-last-complete-sync path releases; it never commits.
       expect(ingest[`ExportWasComplete?-${source}`]!.Default).toBe(`ReleaseLock-${source}`);
     });
   });

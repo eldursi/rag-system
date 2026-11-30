@@ -1,6 +1,6 @@
 // Both exporters run the shared ingestion engine, deployed once per source (D-50). The function
 // logical ids are pinned on purpose: a changed id replaces the function and its log group. Each
-// exporter has its own role with only its own prefixes, secret and lease key, and its own alarm.
+// exporter has its own role with only its own prefixes, secret and lock key, and its own alarm.
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { synthIngestion } from './support/synth.js';
@@ -56,7 +56,7 @@ describe('shared ingestion engine: one deployment per source', () => {
         expect(vars.SOURCE_NAME).toBe(e.source);
       });
 
-      it('has its own role, granted only its own prefixes, secret and lease key', () => {
+      it('has its own role, granted only its own prefixes, secret and lock key', () => {
         expect(JSON.stringify(fn?.Properties.Role)).toContain(e.fn.replace(/[0-9A-F]{8}$/, 'ServiceRole'));
         for (const prefix of e.prefixes) expect(policy).toContain(prefix);
         expect(policy).not.toContain(e.otherPrefix);

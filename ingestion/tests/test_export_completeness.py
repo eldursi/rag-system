@@ -1,12 +1,12 @@
-"""Export completeness (F3): an unread file keeps its object and withholds the watermark.
+"""Export completeness (F3): an unread file keeps its object and withholds the last complete sync.
 
 A listed file whose content fetch fails is PRESERVED (its key stays in ``seen_keys``, so it is
-never Tombstoned). The run must also say it is incomplete: otherwise Bedrock indexes the retained
-old object with zero document failures and the workflow advances the Source Watermark.
+never marked removed). The run must also say it is incomplete: otherwise Bedrock indexes the retained
+old object with zero document failures and the workflow advances the Last complete sync.
 
 Incompleteness travels from the source client (an unread file) through ``engine.export_batch``
 (``SyncResult.export_complete``) into the batch result (``complete``), which the state machine
-gates the watermark write on.
+gates the last complete sync write on.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class TestSourceReportsIncompleteness(unittest.TestCase):
     def test_unreadable_file_is_reported_incomplete_and_still_preserved(self):
         got = listing({"good.md": b"# ok", "bad.md": {"last_commit_id": "c1"}})  # no "content": fetch fails
         bad_key = content.s3_key_for("team/repo", "bad.md")
-        self.assertIn(bad_key, got.seen_keys)  # preserved: never tombstoned
+        self.assertIn(bad_key, got.seen_keys)  # preserved: never marked removed
         self.assertEqual(got.incomplete_keys, frozenset({bad_key}))
 
     def test_a_fully_readable_export_is_complete(self):
@@ -50,16 +50,16 @@ class TestSyncPropagatesIncompleteness(unittest.TestCase):
     def run_with_b_unread(self):
         return export_all(GitLabAdapter(FakeGitLab([doc("a.md")], unread=(B_KEY,))), self.store, self.exact)
 
-    def test_incomplete_listing_marks_the_result_incomplete_without_tombstoning(self):
+    def test_incomplete_listing_marks_the_result_incomplete_without_marking_anything_removed(self):
         result = self.run_with_b_unread()
         self.assertFalse(result.export_complete)
-        self.assertEqual((result.incomplete, result.tombstoned), (1, 0))
+        self.assertEqual((result.incomplete, result.marked_removed), (1, 0))
         self.assertIn(B_KEY, self.store.objects)  # preserved
-        self.assertEqual(self.store.deletes, [])  # not tombstoned
+        self.assertEqual(self.store.deletes, [])  # not marked removed
         self.assertIn(A_KEY, self.store.objects)  # the readable doc is unaffected
 
     def test_repeated_failure_never_advances_beyond_incomplete(self):
-        # The same file failing night after night must keep reporting incomplete, so the watermark
+        # The same file failing night after night must keep reporting incomplete, so the last complete sync
         # gate never lets the retained old body look freshly verified.
         for _ in range(3):
             result = self.run_with_b_unread()

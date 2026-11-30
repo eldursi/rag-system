@@ -73,7 +73,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
 
   // Verifies the evidence spine is present: corpus bucket, exact table, source-freshness/pause
   // control table, export Lambda. The control table remains evidence-owned so the sync
-  // workflow can write verified watermarks without reversing the stack dependency.
+  // workflow can write verified last complete syncs without reversing the stack dependency.
   it('IngestionStack owns the evidence spine', () => {
     template.resourceCountIs('AWS::DynamoDB::Table', 2);
     template.hasResourceProperties('AWS::DynamoDB::Table', {
@@ -154,21 +154,21 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
 
   // The control table also holds the Content pause. Each exporter's engine writes only its
   // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
-  // exporter bug clear an operator's pause or write the other source's watermark.
+  // exporter bug clear an operator's pause or write the other source's last complete sync.
   it('exporters can write only their own source record on the control table', () => {
     const policies = Object.values(configuredTemplate().findResources('AWS::IAM::Policy'));
-    const leaseStatements = policies.flatMap((policy) => {
+    const lockStatements = policies.flatMap((policy) => {
       const statements = (policy as { Properties?: { PolicyDocument?: { Statement?: unknown[] } } })
         .Properties?.PolicyDocument?.Statement ?? [];
       return statements.filter((st) => JSON.stringify(st).includes('dynamodb:DeleteItem'));
     });
 
-    const scoped = leaseStatements.filter((st) => JSON.stringify(st).includes('LeadingKeys'));
+    const scoped = lockStatements.filter((st) => JSON.stringify(st).includes('LeadingKeys'));
     expect(scoped.length).toBeGreaterThanOrEqual(2); // one per exporter
 
     // Each exporter gets its OWN key, never a wildcard. A shared `lock#*` would let either
-    // exporter take, forge or delete the other source's lease - defeating across sources the
-    // mutual exclusion the lease provides within one.
+    // exporter take, forge or delete the other source's lock - defeating across sources the
+    // mutual exclusion the lock provides within one.
     const keys = scoped.map((st) => JSON.stringify(st));
     for (const [own, other] of [['gitlab', 'confluence'], ['confluence', 'gitlab']]) {
       const mine = keys.filter((t) => t.includes(`lock#${own}`));

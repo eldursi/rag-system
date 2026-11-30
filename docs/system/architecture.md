@@ -169,7 +169,7 @@ Three packages: one shared engine and 2 source adapters. Read the docstring at t
   Tombstones, sync state); `protocol.py` (the 5 actions the sync machines send:
   `acquire` with the batch plan, `exportBatch`, `summarise`, `release`, `commit`; shapes in
   `contracts/sync-protocol.contract.json`). `handler.py` (`run_export`: runs 1 action and
-  refuses an event without one). `lease.py` (the only writer of
+  refuses an event without one). `lock.py` (the only writer of
   the source record). `retry.py` (transient-error retries and the request pacer).
   `http.py` (the one urllib JSON GET). `config.py` (env readers). `metadata.py`
   (`typed_attributes`, `serialize_metadata`, `parse_epoch`). `aws_adapters.py` (`S3ObjectStore`). `export_batch` saves the sync state every 200 documents and
@@ -223,7 +223,7 @@ split of §2d and one optional docs-site stack (see the stack-count table in §2
 `source-export-construct.ts` holds the fixed facts of each source (`SOURCE_EXPORTS`: handler, allowlist
 file, the S3 keys it may touch) and `SourceExportConstruct`, 1 exporter Lambda with its grants and
 alarms. `python-export-lambda.ts` builds the Lambda (`addPythonExportLambda`), its log alarms
-(`addLogEventAlarms`, through `logEventAlarm` in `ops-alarm.ts`) and its lock grant (`grantSourceLease`).
+(`addLogEventAlarms`, through `logEventAlarm` in `ops-alarm.ts`) and its lock grant (`grantSourceLock`).
 `invocation-logging-construct.ts` turns on Bedrock model invocation logging. It makes a KMS key,
 the log group `/rag/bedrock-invocations` (30 days, with a data-protection policy that masks personal data),
 the role that Bedrock uses to write, and 1 `AwsCustomResource`. CloudFormation has no resource type for this setting.
@@ -389,7 +389,7 @@ Two metadata caps matter, at different scopes ([D-25](../decision-log.md#d-25) a
 A metadata file with too many keys fails that document; one over 1 KB is skipped with no failure count. The engine
 guards it before any write: `check_metadata_cap` (`ingestion/common/engine.py`) quarantines a
 document whose metadata file exceeds 921 bytes or 30 keys (`METADATA_MAX_BYTES`, `METADATA_MAX_KEYS`, a
-margin under the cap). The document never reaches the KB, and its `RAG_INGEST_QUARANTINE` line alarms. The raw S3
+margin under the cap). The document never reaches the KB, and its `RAG_INGEST_HELD_BACK` line alarms. The raw S3
 Vectors service limit (2048 bytes *filterable*, 50 keys) does not bind here. The raw limit caused a
 real failure. The KB writes `AMAZON_BEDROCK_TEXT` (the chunk body) and `AMAZON_BEDROCK_METADATA` into
 every vector. The index must declare both, plus `url`, `title` and `commit`, as `nonFilterableMetadataKeys`. Otherwise

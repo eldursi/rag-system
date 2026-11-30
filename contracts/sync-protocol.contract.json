@@ -12,7 +12,7 @@
     "`plan`: the batch budget is half the 900 s exporter Lambda timeout (section 7.2). Calls per batch =",
     "batchBudgetSeconds / 60 x callsPerMinute. A new scope weighs newScopeCalls, a known scope (the",
     "Sync State holds its cursor) knownScopeCalls. Assumed numbers: the owner has no corpus numbers.",
-    "`callsPerMinute` is also the request pacer rate of an exportBatch call.",
+    "`callsPerMinute` is also the request rate limit of an exportBatch call.",
     "",
     "Each action's `example` is run through the real Python action by test_contract.py."
   ],
@@ -44,24 +44,24 @@
     },
     "exportBatch": {
       "in": ["action", "owner", "source", "index", "scopes"],
-      "out": ["index", "complete", "quarantined", "stale"],
+      "out": ["index", "complete", "heldBack", "stale"],
       "errors": ["LockLost", "ScopeNotAllowed"],
       "example": {
         "in": { "action": "exportBatch", "owner": "export#run-1", "source": "gitlab", "index": 0, "scopes": ["team/docs"] },
-        "out": { "index": 0, "complete": true, "quarantined": 0, "stale": 0 }
+        "out": { "index": 0, "complete": true, "heldBack": 0, "stale": 0 }
       }
     },
     "summarise": {
       "in": ["action", "owner", "source", "startedAt", "batches"],
       "out": ["outcome", "export"],
       "outcomes": ["ok", "incomplete", "failed"],
-      "export": ["exportComplete", "snapshotCapturedAt", "quarantined", "stale"],
+      "export": ["exportComplete", "snapshotCapturedAt", "heldBack", "stale"],
       "errors": [],
       "example": {
         "in": { "action": "summarise", "owner": "export#run-1", "source": "gitlab", "startedAt": "2026-11-19T03:00:04.123Z",
-                "batches": [{ "index": 0, "complete": true, "quarantined": 0, "stale": 1 }] },
+                "batches": [{ "index": 0, "complete": true, "heldBack": 0, "stale": 1 }] },
         "out": { "outcome": "ok",
-                 "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 0, "stale": 1 } }
+                 "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "heldBack": 0, "stale": 1 } }
       }
     },
     "release": {
@@ -76,10 +76,10 @@
     "commit": {
       "in": ["action", "owner", "source", "export", "jobId"],
       "out": ["committed", "partial"],
-      "errors": ["LeaseLost"],
+      "errors": ["LockLost"],
       "example": {
         "in": { "action": "commit", "owner": "ingest#run-1", "source": "gitlab", "jobId": "JOB12345AB",
-                "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 0, "stale": 1 } },
+                "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "heldBack": 0, "stale": 1 } },
         "out": { "committed": true, "partial": true }
       }
     }
@@ -93,7 +93,7 @@
       "version": 2,
       "sources": [
         { "source": "gitlab", "outcome": "ok",
-          "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 0, "stale": 1 } },
+          "export": { "exportComplete": true, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "heldBack": 0, "stale": 1 } },
         { "source": "confluence", "outcome": "skipped" }
       ]
     }

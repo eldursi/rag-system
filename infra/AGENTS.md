@@ -82,7 +82,7 @@ Rules: see the root AGENTS.md.
 - Context `queryApiMigration=regional-first` is deploy 1 of 2 for a query API that is still `EDGE`: API Gateway
   refuses the endpoint type and the enhanced TLS policy in 1 update. `deploy-dev.sh --preflight` check 4d reads the live API.
   `deployment/production.json` cannot carry the flag: a new API gets the end state in 1 deploy.
-- `SOURCE_LEASE_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
+- `SOURCE_LOCK_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
   30 min. Keep one lock number.
 - Every sync timeout, retrier, lock number, the schedule hours and
   the freshness window live in `SYNC_TIMING` and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda
@@ -90,7 +90,7 @@ Rules: see the root AGENTS.md.
   `exportBranch`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
   Scheduler schedule; `constructs/ingest-all-construct.ts` (`IngestAllConstruct`) is the ingest machine with the
   freshness alarms. Pinned by `../tests/fitness/sync-machines.fitness.test.ts` and `../tests/ingest-all-construct.test.ts`.
-  The batch plan numbers (pacer rates, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
+  The batch plan numbers (rate limits, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
   (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package.
 - Each exporter has `reservedConcurrentExecutions: 1`, so a 2nd call to a running exporter is refused: the account needs a Lambda concurrency limit of at
   least 122 (`../DEPLOYER.md`, section 2, check 8).

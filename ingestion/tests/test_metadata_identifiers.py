@@ -7,8 +7,8 @@ Rules pinned here:
     (Bedrock API reference, ``MetadataAttributeValue``);
   * at most 10 identifiers, the first 10 in front-matter order;
   * the metadata budget (921 bytes, ``engine.METADATA_MAX_BYTES``) wins over identifiers: the builder
-    drops identifiers from the end until the metadata file fits; it never quarantines a document because of
-    them. A document over the budget with no identifiers is quarantined as before.
+    drops identifiers from the end until the metadata file fits; it never holds back a document because of
+    them. A document over the budget with no identifiers is held back as before.
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ class IdentifiersAttribute(unittest.TestCase):
 
 
 class IdentifiersFitTheBudget(unittest.TestCase):
-    def test_a_near_budget_document_drops_identifiers_from_the_end_and_is_not_quarantined(self):
+    def test_a_near_budget_document_drops_identifiers_from_the_end_and_is_not_held_back(self):
         declared = ", ".join(f"service-repo:company/platform/core-services/svc-{n:02d}" for n in range(10))
         source = doc(declared, repo=REPO, path=PATH, title=TITLE)
         metadata_json = build_metadata(source)
@@ -94,7 +94,7 @@ class IdentifiersFitTheBudget(unittest.TestCase):
         self.assertEqual(len(attrs(source)["identifiers"]["value"]["stringListValue"]), 10)
         check_metadata_cap(engine_doc(source))
 
-    def test_a_document_over_budget_without_identifiers_is_still_quarantined(self):
+    def test_a_document_over_budget_without_identifiers_is_still_held_back(self):
         source = doc("jira-key:ABC-1", title="T" * 900)
         self.assertNotIn("identifiers", attrs(source))
         with self.assertRaises(PermanentDocumentError):

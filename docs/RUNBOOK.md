@@ -181,7 +181,7 @@ aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 **Effects of a stop part-way:**
 
 - Its source locks stay in place until they expire (24 h 30 min). A lock is the claim that one run holds on one source.
-- The run advances no watermark. A watermark records when a source was last captured and fully indexed.
+- The run advances no last complete sync. A last complete sync records when a source was last captured and fully indexed.
   The index turns stale after 48 hours, and every answer carries `index.stale: true`. Answering keeps working.
 - A stopped IngestAll run leaves its Knowledge Base ingestion job running (step 4).
 - If you do not re-enable the schedule, every user gets an ageing index. You trade a cost incident for a freshness incident.
@@ -202,51 +202,51 @@ aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 ## Content pause (blocks every answer)
 
 - This pause is separate from the Spend stop. It blocks every answer while an urgent removal is pending.
-- Only this Content pause blocks answering. A missing, partial or old watermark does not block answering.
+- Only this Content pause blocks answering. A missing, partial or old last complete sync does not block answering.
   Instead, the answer carries `index: { updatedAt, stale, partial }`, and the user interface warns the reader.
 - The pause does not retract answers that were already delivered. It does not promise to cancel a
   request that is already running.
 - The pause is an operator action, not an HTTP endpoint.
 
-**"Verified" has a precise meaning.** How a source run ends decides its watermark:
+**"Verified" has a precise meaning.** How a source run ends decides its last complete sync:
 
 ```mermaid
 stateDiagram-v2
   [*] --> RunEnds
   RunEnds --> Verified: job COMPLETE with 0 document failures, and a complete export
-  RunEnds --> NoWatermark: a listed file could not be read
+  RunEnds --> NoLastCompleteSync: a listed file could not be read
   RunEnds --> Partial: a project or space could not be listed
-  NoWatermark --> Stale: after indexWarnAfterHours, default 48
+  NoLastCompleteSync --> Stale: after indexWarnAfterHours, default 48
   Verified --> [*]
   Partial --> [*]
   Stale --> [*]
 ```
 
-- **Verified.** The branch records a source watermark only when the ingestion job it started reached
+- **Verified.** The branch records a last complete sync only when the ingestion job it started reached
   `COMPLETE` with zero document failures, and the exporter reported a complete export. (The exporter is
   the code that copies documents from the source into S3.)
-- **A listed file could not be read.** The run indexes what it could read and leaves the watermark alone.
+- **A listed file could not be read.** The run indexes what it could read and leaves the last complete sync alone.
   It sends no email: an incomplete export succeeds (`infra/constructs/ingest-all-construct.ts`).
   The source freshness alarm fires after about 22 hours. After `indexWarnAfterHours` (default 48), the index
   reports `stale: true`.
 - **A project or space cannot be listed at all** (for example 404, 403, or a revoked token for 1 project).
-  It goes stale and keeps every document. The run completes, and the watermark advances with
+  It goes stale and keeps every document. The run completes, and the last complete sync advances with
   `partial: true`. Its old text keeps answering with `stale: false`. Only
   `index.partial` and `StaleProjects-<source>` show the problem.
 
 ### Withdrawn content
 
-What the sync removes by itself, and what needs the procedure below. To Tombstone a document is to mark it
+What the sync removes by itself, and what needs the procedure below. A removal marker marks a document
 as removed, so the system never cites it. A metadata file is a small JSON file next to each document that holds
 its metadata.
 
 | Case | Removed by the next sync? | Signal | Action |
 |---|---|---|---|
-| **Deleted at the source:** a GitLab file deleted or renamed, or a Confluence page gone from every configured space | Yes: Tombstoned, even when that run is otherwise incomplete. Its vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | none | None. Use the procedure if it cannot wait. |
+| **Deleted at the source:** a GitLab file deleted or renamed, or a Confluence page gone from every configured space | Yes: marked removed, even when that run is otherwise incomplete. Its vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | none | None. Use the procedure if it cannot wait. |
 | **Marked deprecated:** front matter `deprecated: true`, or the Confluence `deprecated` label, even when only the label changed | Yes: the sync rewrites the metadata file, and retrieval drops the document. The space listing reads the labelled pages, so a label-only change is fetched. | none | None |
-| **A newer version is quarantined:** over 1 MB, not UTF-8 text, or a metadata file over the size cap | Not cited: the old object stays, but its metadata file turns `deprecated: true` and its exact-index rows are deleted. | `IngestionQuarantineAlarm` (`QuarantinedDocuments-<source>`) | Fix the document at the source. |
+| **A newer version is held back:** over 1 MB, not UTF-8 text, or a metadata file over the size cap | Not cited: the old object stays, but its metadata file turns `deprecated: true` and its exact-index rows are deleted. | `IngestionHeldBackAlarm` (`HeldBackDocuments-<source>`) | Fix the document at the source. |
 | **A project or space cannot be listed:** private, archived or unreadable to the token | **No:** it goes stale and keeps its text, and answers look normal. | `IngestionStaleProjectAlarm` (`StaleProjects-<source>`), `index.partial` | The procedure below |
-| **A Tombstone deleted the S3 object** | **Not yet:** the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | The job status | Confirm `COMPLETE`. The next scheduled run starts a new job even when the source has not changed. |
+| **A removal marker deleted the S3 object** | **Not yet:** the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | The job status | Confirm `COMPLETE`. The next scheduled run starts a new job even when the source has not changed. |
 
 **Urgent removal of a project, space or file:**
 
@@ -280,7 +280,7 @@ flowchart TD
    ```
 
 4. Start a sync (see "Re-ingest / refresh the corpus" below). Check 2 things:
-    - The exporter Tombstoned the keys. The system never writes a Tombstoned key again.
+    - The exporter marked removed the keys. The system never writes a marked removed key again.
     - The Knowledge Base ingestion job of that run ended `COMPLETE`, not `FAILED` or `STOPPED`. A deleted S3
       object keeps its vectors (the stored lists of numbers that the search uses) until an ingestion job
       succeeds. A missing S3 object alone does not prove that the vectors are gone.
@@ -335,7 +335,7 @@ incident, you wrongly decide that a working control has failed.
 | Daily cap reached | 429 | `cost/over-cap` | Daily limit reached | The daily query allowance for this service has been used up. It resets tomorrow. |
 | Shared-secret refusal (mode `secret-header`) | 403 | `request/forbidden` | Access refused | Ask the docs refused this request. If you use Backstage, sign in again. |
 | Busy: a Backstage limit or the stage throttle (not an operator control) | 429 (Backstage: 503 after a second gateway 500) | `request/rate-limited` | Ask the docs is busy | Ask the docs is busy. Try again in a few seconds. |
-| An ageing watermark (not a control) | 200 | none | The answer, with `index.stale: true` | The answer |
+| An ageing last complete sync (not a control) | 200 | none | The answer, with `index.stale: true` | The answer |
 
 - The pause deliberately does not use the 429 code of the daily cap.
 - Titles: `errorTitle` (`frontend/packages/rag-chat-core/src/types.ts`). Texts: `messageForError` (`src/modules/serving/handler.ts`) and `ragErrorMessage` (`frontend/packages/rag-chat-core/src/errors.ts`, for `request/forbidden`). A Refusal reads "I couldn't find an answer to this in the docs." (`REFUSAL_TEXT`).
@@ -353,9 +353,9 @@ incident, you wrongly decide that a working control has failed.
 
 - A project or space becomes private, archived or unreadable to the token. It goes stale and keeps its
   documents. `IngestionStaleProjectAlarm` (`StaleProjects-<source>`) names it.
-- A Tombstone deletes the S3 object, but the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`.
+- A removal marker deletes the S3 object, but the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`.
 
-For both, use the urgent page removal procedure above. The sync handles the quarantined edit and the
+For both, use the urgent page removal procedure above. The sync handles the held-back edit and the
 label-only `deprecated` change by itself.
 
 ## Cost cap
@@ -460,38 +460,38 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `ConfluenceIngestionExportDurationAlarm` | An exporter call ran for 720 s or more (80 % of its 15-minute timeout). It may still succeed. The next slow batch may time out (note 2). | Read the `RAG_INGEST_SCOPE_DONE` lines in the exporter log: they give the calls and the time per scope. Repeated alarms on the same scope mean the scope weights in `contracts/sync-protocol.contract.json` are too low: report it to the builder. |
   | `IngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents. Metric: `StaleProjects-gitlab`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
   | `ConfluenceIngestionStaleProjectAlarm` | A project or space could not be listed; it keeps its documents. Metric: `StaleProjects-confluence`. | Check the token and the project. If it was withdrawn on purpose, follow "Withdrawn content" above. |
-  | `IngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a metadata file over the metadata cap). Its old object stays, but its metadata file says `deprecated: true`, so retrieval drops it. Metric: `QuarantinedDocuments-gitlab`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
-  | `ConfluenceIngestionQuarantineAlarm` | A document was quarantined (not UTF-8, over 1 MB, or a metadata file over the metadata cap). Its old object stays, but its metadata file says `deprecated: true`, so retrieval drops it. Metric: `QuarantinedDocuments-confluence`. | Read `RAG_INGEST_QUARANTINE` in the exporter log; fix the document at the source. |
+  | `IngestionHeldBackAlarm` | A document was held back (not UTF-8, over 1 MB, or a metadata file over the metadata cap). Its old object stays, but its metadata file says `deprecated: true`, so retrieval drops it. Metric: `HeldBackDocuments-gitlab`. | Read `RAG_INGEST_HELD_BACK` in the exporter log; fix the document at the source. |
+  | `ConfluenceIngestionHeldBackAlarm` | A document was held back (not UTF-8, over 1 MB, or a metadata file over the metadata cap). Its old object stays, but its metadata file says `deprecated: true`, so retrieval drops it. Metric: `HeldBackDocuments-confluence`. | Read `RAG_INGEST_HELD_BACK` in the exporter log; fix the document at the source. |
   | `S3VectorsKbKbIngestionFailureAlarm` | A Knowledge Base ingestion job reported 1 or more documents it could not index (`number_of_resources_failed` above 0 in the Knowledge Base log). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` for the job and read its failure reasons. Fix the document or its metadata file at the source, then start a sync. |
   | `ExportAllFailedExecutionsAlarm` | An ExportAll run ended failed (1 or more in 6 hours): a source failed, the export aborted, or IngestAll did not start. The run already sent an email naming the source and removed its locks. | Open the run in the Step Functions console and read the email's `error`. A 401 means a bad token (see the export errors row). The next scheduled run retries. |
   | `ExportAllTimedOutExecutionsAlarm` | An ExportAll run hit its 24-hour timeout (a backstop no healthy run reaches). No email was sent, and its locks stay until they expire (24 h 30 min). A first import that runs out of time resumes from its last checkpoint on the next run. | Read the last batch in the run history. Inspect the locks as "Concurrent-sync safety" below says. Do not redrive: redrive is denied (`SyncNoRedrive`). Start a new run after the locks expire, or delete a lock by hand once no exporter call runs. |
-  | `ExportAllAbortedExecutionsAlarm` | Someone stopped an ExportAll run by hand. Its locks and the old watermarks stay. | Confirm the stop was intended. Inspect the locks as "Concurrent-sync safety" below says. |
+  | `ExportAllAbortedExecutionsAlarm` | Someone stopped an ExportAll run by hand. Its locks and the old last complete syncs stay. | Confirm the stop was intended. Inspect the locks as "Concurrent-sync safety" below says. |
   | `ExportAllScheduleDlqAlarm` | EventBridge Scheduler could not start ExportAll. The event went to the dead-letter queue `ScheduleDlq`. | Read the message in the queue; it holds the error. This is usually a permission or deploy problem. Fix it, then start a sync by hand. |
   | `IngestAllFailedExecutionsAlarm` | An IngestAll run ended failed: an ingestion job failed, a commit was refused, or the input was rejected. Each failed source sent 1 email and removed its own lock; the other sources still ran. | Read the email's `source` and `error`, then the job in the Bedrock console (`aws bedrock-agent get-ingestion-job`). The next scheduled run retries. |
   | `IngestAllTimedOutExecutionsAlarm` | An IngestAll run hit its 24-hour timeout. Its Knowledge Base ingestion job may still run, and its lock expires 30 minutes after the timeout, so a new export could then write while the old job reads. | **Stop the Knowledge Base job before a rerun:** `aws bedrock-agent stop-ingestion-job` for each data source with a running job. Then inspect the locks as "Concurrent-sync safety" below says. Do not redrive (denied). |
-  | `IngestAllAbortedExecutionsAlarm` | Someone stopped an IngestAll run by hand. Its lock and the old watermark stay, and its ingestion job may still run. | Stop the ingestion job if it still runs. Inspect the locks as "Concurrent-sync safety" below says. |
-  | `IngestAllSourceFreshnessAlarmgitlab` | No verified watermark for that source in about 22 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
-  | `IngestAllSourceFreshnessAlarmconfluence` | No verified watermark for that source in about 22 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
+  | `IngestAllAbortedExecutionsAlarm` | Someone stopped an IngestAll run by hand. Its lock and the old last complete sync stay, and its ingestion job may still run. | Stop the ingestion job if it still runs. Inspect the locks as "Concurrent-sync safety" below says. |
+  | `IngestAllSourceFreshnessAlarmgitlab` | No verified last complete sync for that source in about 22 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
+  | `IngestAllSourceFreshnessAlarmconfluence` | No verified last complete sync for that source in about 22 hours: no sync of it completed. It also fires on a fresh stack before the first sync (see the next point). | Check the last ExportAll and IngestAll runs in the Step Functions console. A source skipped run after run means another run holds its lock: see "Concurrent-sync safety". Follow the row of any alarm that fired with it. |
 
   Notes on the alarm table:
 
     1. `QueryApiQueryFnThrottlesAlarm`: the stage burst does not stop a sudden parallel burst. The Backstage backend retries that 500 once, then returns 503.
     2. `IngestionExportDurationAlarm`: a timed-out batch counts as incomplete. The later batches still
-       run, the source is ingested without a new watermark, and its progress is saved every 200 documents.
+       run, the source is ingested without a new last complete sync, and its progress is saved every 200 documents.
 
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.**
 
   ```mermaid
   %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 26}}}%%
   flowchart TD
-    A(["Last good sync wrote the watermark"]) --> B["About 22 h later: the source freshness alarm goes to ALARM"]
-    F(["Fresh stack: no watermark yet"]) --> B
+    A(["Last good sync recorded the Last complete sync"]) --> B["About 22 h later: the source freshness alarm goes to ALARM"]
+    F(["Fresh stack: no last complete sync yet"]) --> B
     B --> C["48 h: every answer carries index.stale true"]
     C --> D(["First completed sync: the alarm clears and sends an OK email"])
   ```
 
     - The alarm watches for silence, so it sets `treatMissingData: BREACHING`. Before the first successful
-      sync, there is no watermark to see.
+      sync, there is no last complete sync to see.
     - About 22 hours is `FRESHNESS_ALARM_WINDOW_HOURS`. The code derives it from the longest gap between
       scheduled runs (15 h), a healthy run (`HEALTHY_RUN_HOURS`, 4 h) and a margin. It is not a number written down by hand.
     - Answers start carrying `index.stale: true` at 48 hours (`indexWarnAfterHours`,
@@ -641,7 +641,7 @@ deliberately rejects the checked-in recipient `replace-me@example.invalid` befor
 
 ## Concurrent-sync safety - read before any manual ingestion
 
-Each source has 1 lock: the item `lock#<source>` on the freshness and control table. Each sync machine adds its own hold on it and removes it again (`ingestion/common/lease.py`):
+Each source has 1 lock: the item `lock#<source>` on the freshness and control table. Each sync machine takes its own lock on it and releases it again (`ingestion/common/lock.py`):
 
 ```mermaid
 stateDiagram-v2
@@ -657,7 +657,7 @@ stateDiagram-v2
 
 - ExportAll holds it as `export#<run>` while it exports that source. IngestAll holds it as `ingest#<run>`
   while the Knowledge Base job reads that source; the commit removes it in the same transaction as the
-  watermark.
+  last complete sync.
 - A run that finds the lock held **skips that source** for this run. It writes nothing for it and sends no
   email. The log line `RAG_SYNC_SOURCE_SKIPPED` in the exporter log names the holder.
 - **A skipped source is normal while another run holds it**, for example during a long first import. It is
@@ -684,7 +684,7 @@ release) leaves its lock. Inspect it, and do not delete it blindly:
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 26}}}%%
 flowchart TD
-  S(["A source lock item exists"]) --> E["Is leaseExpiresAt in the past?"]
+  S(["A source lock item exists"]) --> E["Is lockExpiresAt in the past?"]
   E -- yes --> N["Do nothing: the next run takes the lock"]
   E -- no --> R["Does a run of its owner, or an ingestion job of that source, still run?"]
   R -- yes --> W["Wait: the source is really held"]
@@ -692,11 +692,11 @@ flowchart TD
 ```
 
 - The lock expires on its own after 24 h 30 min (`SOURCE_LOCK`): the longer machine timeout plus a margin
-  larger than 1 exporter call. So an expired lock proves that its holder has stopped (`ingestion/common/lease.py`).
+  larger than 1 exporter call. So an expired lock proves that its holder has stopped (`ingestion/common/lock.py`).
 - **The item does not disappear when the lock expires.** Expiry is a comparison in a condition expression
-  (`attribute_not_exists(pk) OR leaseExpiresAt <= :now OR leaseOwner = :me`). It is not a DynamoDB TTL.
-- So an expired lock still shows a `leaseOwner` and an `acquiredAt`, and it looks live. **Compare
-  `leaseExpiresAt` to the current time.**
+  (`attribute_not_exists(pk) OR lockExpiresAt <= :now OR lockOwner = :me`). It is not a DynamoDB TTL.
+- So an expired lock still shows a `lockOwner` and an `acquiredAt`, and it looks live. **Compare
+  `lockExpiresAt` to the current time.**
 
 ```bash
 # Derived here too: this section is an entry point in its own right ("read before any manual
@@ -713,7 +713,7 @@ aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
 
 The next 2 commands do **different** things:
 
-| Command | Exports from the source? | Takes a lock? | Moves the watermark? | Use it to |
+| Command | Exports from the source? | Takes a lock? | Moves the last complete sync? | Use it to |
 |---|---|---|---|---|
 | Start ExportAll | Yes | Yes | Yes: IngestAll records it | Refresh from the source |
 | `start-ingestion-job` | No: it re-indexes what is **already in S3** and never runs the exporters | No | No | Re-index the existing S3 content, for example after you regenerate metadata files |
@@ -722,7 +722,7 @@ The next 2 commands do **different** things:
 
 To export again **and** re-index, start ExportAll. This is the normal "refresh from source" action.
 ExportAll takes the source locks, exports, and starts IngestAll with the same execution name;
-IngestAll records the watermarks:
+IngestAll records the last complete syncs:
 
 ```bash
 # Derived here: this is a section an operator jumps straight to.
@@ -733,7 +733,7 @@ aws stepfunctions start-execution --state-machine-arn "$SM" --name "manual-$(dat
 ```
 
 To re-index the existing S3 content only (for example after you regenerate metadata files), start the
-ingestion job directly. This does **not** advance a source watermark:
+ingestion job directly. This does **not** advance a last complete sync:
 
 ```bash
 KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
@@ -773,7 +773,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | Table | If you lost it |
   | --- | --- |
   | `ExactIndexTable` | Derived from the corpus - a re-sync rebuilds it. |
-  | `FreshnessTable` | PITR restores the pause, watermarks and locks to a new table. A re-sync rebuilds only the watermarks. **See the warning below.** |
+  | `FreshnessTable` | PITR restores the pause, last complete syncs and locks to a new table. A re-sync rebuilds only the last complete syncs. **See the warning below.** |
   | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **Spend stop** (`pk='spend-stop'`, deliberately no TTL). **See the warning below.** |
   | `FeedbackTable` | PITR restores verdicts that still exist within its 35-day window. Raw verdicts carry a 30-day TTL by design, so nothing older exists to restore. |
   | `ConversationTable` | Open conversations restart. Each item expires 24 h after its last turn anyway. |
@@ -790,16 +790,16 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   CLOSED (they block) on a malformed row. But this is why a missing row after a REBUILD is
   dangerous: nothing reports an error. The likely cause is a `cdk diff` that shows a
   **replacement**, not a manual delete. `RETAIN` keeps the old table and gives you a new empty one.
-  `FreshnessTable` is the worst case, because a new sync writes only watermarks and does not restore
+  `FreshnessTable` is the worst case, because a new sync writes only last complete syncs and does not restore
   the pause. **Before any deploy that replaces either table, check whether its latch is engaged.
   After the deploy, engage it again and confirm that it reads back.**
 
 ## Known operational caveats
-- **A metadata file that is too large is quarantined before it reaches Bedrock.** The alarms
-  `IngestionQuarantineAlarm` and `ConfluenceIngestionQuarantineAlarm` fire, and answers carry
+- **A metadata file that is too large is held back before it reaches Bedrock.** The alarms
+  `IngestionHeldBackAlarm` and `ConfluenceIngestionHeldBackAlarm` fire, and answers carry
   `index.partial: true`. The cause is usually a long **URL or title**. **Fix it at the source.** Shorten the
   title or path, or remove that document from the approved scope. The cap rule (1 KB and 35 keys,
-  quarantine at 921 bytes and 30 keys) is in `AGENTS.md`, "One-way doors". The margin is tested in
+  the exporter holds it back at 921 bytes and 30 keys) is in `AGENTS.md`, "One-way doors". The margin is tested in
   `ingestion/tests/test_metadata_size_budget.py`.
 - **Some settings of the Knowledge Base and the index can be set only once. To change them, you must
   destroy and recreate** (one-way doors in `AGENTS.md`). Suppose you change the non-filterable keys of the S3 Vectors index

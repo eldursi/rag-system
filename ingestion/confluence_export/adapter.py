@@ -5,7 +5,7 @@ fetched only when it has no stored entry under its key (new, or moved from anoth
 holds the space) or its version, parent or title differs from the stored one, or its ``deprecated``
 label was added or removed since the last listing (a label change keeps the version). A stored key
 that no configured space listed (deleted, trashed, archived, restricted or moved to an unconfigured
-space) is Tombstoned by the engine. The space id is resolved once and kept as the space's cursor,
+space) is marked removed by the engine. The space id is resolved once and kept as the space's cursor,
 with the ids of its pages labelled ``deprecated`` (absent when there are none).
 
 The stored state is the engine's (``engine.encode_state``): each page entry keeps its version,
@@ -57,7 +57,7 @@ class ConfluenceAdapter:
             for page in pages:
                 key = content.page_key(page)
                 out.seen.add(key)
-                out.versions[key] = str(page.version)  # the quarantine token
+                out.versions[key] = str(page.version)  # the held-back token
                 entry = state.entries.get(key)
                 if entry is None or (entry.version, entry.parent, entry.label) != (
                     str(page.version), page.parent_id, page.title
@@ -69,7 +69,7 @@ class ConfluenceAdapter:
         page = self._source.read_page(ref)
         if page is None:
             return None
-        # Only the size check: a page over 1 MB raises and is quarantined.
+        # Only the size check: a page over 1 MB raises and is held back.
         readable_text(page.body_html.encode("utf-8"), page.space, page.page_id, str(page.version))
         return Document(
             key=content.page_key(page),

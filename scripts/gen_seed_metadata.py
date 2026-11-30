@@ -90,8 +90,8 @@ def generate() -> dict[str, bytes]:
     adapter = GitLabAdapter(_source(_pages()))
     store = _MemoryStore()
     result = engine.export_batch(adapter, store, _NoExactRows(), adapter.scopes, lambda: None)
-    if not result.export_complete or result.quarantined:
-        raise SystemExit(f"seed export incomplete: quarantined={result.quarantined} stale={result.stale}")
+    if not result.export_complete or result.held_back:
+        raise SystemExit(f"seed export incomplete: held_back={result.held_back} stale={result.stale}")
     prefix = content.s3_key_for(PROJECT, "")
     return {k.removeprefix(prefix): v for k, v in store.objects.items()
             if k.startswith(prefix) and k.endswith(engine.METADATA_SUFFIX)}

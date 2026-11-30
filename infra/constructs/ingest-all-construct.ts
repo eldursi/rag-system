@@ -5,7 +5,7 @@
 // prove the Bedrock job stopped, so that source sends 1 email and keeps its hold until the lock expires.
 // GetIngestionJob first retries a timeout or a server error 4 times (D-136): it only reads.
 // It also owns the 3 execution alarms and the freshness alarm per source (D-40), because it
-// publishes the watermark heartbeat.
+// publishes the last complete sync heartbeat.
 // Tests: tests/ingest-all-construct.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
 //
 // Shape note: section 4.3 draws 1 Map over the sources. The shared builders take a fixed Lambda
@@ -30,11 +30,11 @@ import {
   GET_JOB_RETRY, KB_BUSY_RETRY, METRIC_RETRY, START_JOB_THROTTLE_RETRY, SYNC_TIMING,
 } from './sync-timing.js';
 
-// The watermark heartbeat (D-40). The DynamoDB watermark is what /query reads, but a CloudWatch alarm
-// cannot read an item, so `PublishWatermark-<s>` publishes this metric after the commit only, and the
+// The last complete sync heartbeat (D-40). The DynamoDB last complete sync is what /query reads, but a CloudWatch alarm
+// cannot read an item, so `PublishLastCompleteSync-<s>` publishes this metric after the commit only, and the
 // freshness alarm watches its SILENCE.
 export const SYNC_METRIC_NAMESPACE = 'RagIngestion/Sync';
-export const WATERMARK_METRIC_NAME = 'SourceWatermarkUpdated';
+export const LAST_COMPLETE_SYNC_METRIC_NAME = 'LastCompleteSyncUpdated';
 
 /** 1 configured source: its name, its exporter Lambda and its KB data source. */
 export interface SyncBranch {
@@ -125,7 +125,7 @@ export class IngestAllConstruct extends Construct {
       opsAlarm(this, `SourceFreshnessAlarm-${name}`, {
         topic: props.opsTopic,
         metric: new Metric({
-          namespace: SYNC_METRIC_NAMESPACE, metricName: WATERMARK_METRIC_NAME, dimensionsMap: { Source: name },
+          namespace: SYNC_METRIC_NAMESPACE, metricName: LAST_COMPLETE_SYNC_METRIC_NAME, dimensionsMap: { Source: name },
           statistic: 'Sum', period: FRESHNESS_ALARM_PERIOD,
         }),
         threshold: 1,
@@ -133,7 +133,7 @@ export class IngestAllConstruct extends Construct {
         evaluationPeriods: FRESHNESS_ALARM_EVALUATION_PERIODS,
         treatMissingData: TreatMissingData.BREACHING,
         alarmDescription:
-          `No verified ${name} watermark for ${FRESHNESS_ALARM_WINDOW_HOURS}h - /query still answers, and reports ` +
+          `No verified ${name} last complete sync for ${FRESHNESS_ALARM_WINDOW_HOURS}h - /query still answers, and reports ` +
           'the index stale once it passes indexWarnAfterHours (D-75). Covers a failed, timed-out, aborted, ' +
           'incomplete or repeatedly skipped sync AND a schedule that never fired.',
       });
@@ -181,11 +181,11 @@ export class IngestAllConstruct extends Construct {
     const releaseKbBusy = releaseThen('ReleaseLockKbBusy', skipped);
 
     // The heartbeat (D-40), after the commit only.
-    const publish = new CallAwsService(this, `PublishWatermark-${s}`, {
+    const publish = new CallAwsService(this, `PublishLastCompleteSync-${s}`, {
       service: 'cloudwatch', action: 'putMetricData', iamAction: 'cloudwatch:PutMetricData', iamResources: ['*'],
       parameters: {
         Namespace: SYNC_METRIC_NAMESPACE,
-        MetricData: [{ MetricName: WATERMARK_METRIC_NAME, Dimensions: [{ Name: 'Source', Value: s }], Value: 1, Unit: 'Count' }],
+        MetricData: [{ MetricName: LAST_COMPLETE_SYNC_METRIC_NAME, Dimensions: [{ Name: 'Source', Value: s }], Value: 1, Unit: 'Count' }],
       },
       resultPath: JsonPath.DISCARD,
     });
@@ -202,7 +202,7 @@ export class IngestAllConstruct extends Construct {
     commit.addCatch(notifyFailure, TO_NOTIFY);
     commit.next(publish);
 
-    // D-27: only a complete export moves the watermark.
+    // D-27: only a complete export moves the last complete sync.
     const complete = `${entry}.export.exportComplete`;
     const exportWasComplete = new Choice(this, `ExportWasComplete?-${s}`)
       .when(Condition.and(Condition.isPresent(complete), Condition.booleanEquals(complete, true)), commit)

@@ -21,18 +21,18 @@ event `source` against `SOURCE_NAME`.
 2. ExportAll sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
    the adapter lists only what changed since the sync state (D-77). A project or space that cannot
    be listed is stale and keeps its documents (D-74). The engine writes a body or metadata file only when
-   its bytes changed (I1), Tombstones documents that left the listing, keeps an unread document and
+   its bytes changed (I1), marks documents that left the listing as removed, keeps an unread document and
    marks the batch incomplete (F3, D-61). It saves the sync state every 200 documents and re-reads
    the lock before each save (`LockLost` when another run took it). GitLab only: exact-lookup rows
    go to DynamoDB for author-declared identifiers. 1 `RAG_INGEST_SCOPE_DONE` line per scope gives
    its calls, HTTP 429s and time.
 3. ExportAll sends `summarise` (1 outcome) and `release` (removes its hold), then starts IngestAll.
 4. IngestAll sends `acquire` (`ingest#<run>`), starts the Knowledge Base job itself, and then
-   `commit` (watermark plus lock removal in 1 transaction) or `release`.
+   `commit` (last complete sync plus lock removal in 1 transaction) or `release`.
 
 No clock decides anything: there is no in-Lambda time budget. A batch is planned to
 use half of the 15-minute Lambda timeout. A call that times out marks only that batch incomplete (D-136):
-the later batches run, the source gets no watermark, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
+the later batches run, the source gets no last complete sync, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 
 ExportAll runs at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC` in
 `infra/constructs/sync-timing.ts`). There is no webhook (D-77).
@@ -64,7 +64,7 @@ cd ingestion && python3 -m unittest discover -s tests -t .
   the package root, written at synth time from the CDK context `gitlabProjects` and `confluenceSpaces`.
   `common/allowlist.py` `load_allowlist` reads one; a missing, empty or malformed file raises at cold
   start (ADR-0010: closed by default).
-- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LEASE_SECONDS`,
+- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LOCK_SECONDS`,
   `AWS_REGION` (default eu-west-1, AGENTS.md rule 1).
 
 ## Remaining live checks

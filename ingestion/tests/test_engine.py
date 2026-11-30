@@ -1,7 +1,7 @@
 """The shared ingestion engine driven through a minimal fake adapter.
 
 These tests pin the adapter seam: an adapter lists changes since the stored sync state and fetches
-one document; the engine owns every write, Tombstone, exact-index row, completeness and the state.
+one document; the engine owns every write, removal marker, exact-index row, completeness and the state.
 """
 from __future__ import annotations
 
@@ -46,10 +46,10 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(result.written, 0)
         self.assertIn("x/a.md", adapter.seen_state.entries)
 
-    def test_a_key_missing_from_seen_keys_is_tombstoned(self):
+    def test_a_key_missing_from_seen_keys_is_marked_removed(self):
         _r, store, exact = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B"}))
         result, *_ = run(FakeAdapter({"x/a.md": "A"}), store, exact)
-        self.assertEqual(result.tombstoned, 1)
+        self.assertEqual(result.marked_removed, 1)
         self.assertNotIn("x/b.md", store.objects)
         self.assertNotIn("x/b.md.metadata.json", store.objects)
 
@@ -57,7 +57,7 @@ class TestEngine(unittest.TestCase):
         _r, store, exact = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B"}))
         result, *_ = run(FakeAdapter({"x/a.md": "A", "x/b.md": "B2"}, unreadable={"x/b.md"}), store, exact)
         self.assertFalse(result.export_complete)
-        self.assertEqual((result.incomplete, result.tombstoned), (1, 0))
+        self.assertEqual((result.incomplete, result.marked_removed), (1, 0))
         self.assertEqual(store.objects["x/b.md"], b"B")
 
     def test_listing_failure_writes_and_deletes_nothing(self):

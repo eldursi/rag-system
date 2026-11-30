@@ -5,28 +5,28 @@ Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operat
 1. ``list_changes(state, scopes)`` - given the stored sync state, report which documents to fetch
    (``Changes.refs``) and which object keys the source proved still exist (``Changes.seen_keys``).
    It MUST raise rather than return a partial listing (fail closed): a key missing from
-   ``seen_keys`` is Tombstoned.
+   ``seen_keys`` is marked removed.
 2. ``fetch(ref)`` - read one document and return it rendered (body, metadata file, exact-index
    identifiers), or ``None`` when it could not be read. An unread document keeps its stored
-   object and makes the run incomplete, so the workflow withholds the Source Watermark (F3).
+   object and makes the run incomplete, so the workflow withholds the Last complete sync (F3).
 
 Engine owns. SHA-gated writes of bodies and metadata files (unchanged bytes are never rewritten,
 I1), exact-index rows (an identifier is indexed only when exactly one current document claims it),
-Tombstones, completeness, and the sync state, which it encodes in 1 format for every source
+removal markers, completeness, and the sync state, which it encodes in 1 format for every source
 (``encode_state``, ``decode_state``). It starts no KB ingestion job and writes no source record:
-the IngestAll machine starts the job, and ``common.lease`` is the only writer of the lease and the
-Source Watermark.
+the IngestAll machine starts the job, and ``common.lock`` is the only writer of the lock and the
+Last complete sync.
 
 Failure policy. Transient HTTP errors are retried inside the source clients (``common.retry``); a
 document that still fails makes ``fetch`` return ``None`` (unread). A permanent failure (not
 UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``; a metadata file over the KB
 metadata budget (``check_metadata_cap``) raises it in the engine before any write. The engine
-quarantines the document (``SyncState.quarantined``, keyed by the change token in
-``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_QUARANTINE`` line, and skips
-``fetch`` while that token is unchanged. A quarantined document does not make the run incomplete.
+holds back the document (``SyncState.held_back``, keyed by the change token in
+``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_HELD_BACK`` line, and skips
+``fetch`` while that token is unchanged. A held-back document does not make the run incomplete.
 When it has a stored object, that object is an older version the source has replaced: the engine
 sets ``deprecated: true`` in its stored metadata file, so the retrieval filter drops it, and
-deletes its exact rows. Nothing is ever Tombstoned because it could not be read.
+deletes its exact rows. Nothing is ever marked removed because it could not be read.
 
 Stale scopes. When one scope (a GitLab project or Confluence space) cannot be listed, the adapter
 reports it in ``Changes.stale_scopes`` and keeps its stored keys in ``seen_keys``
@@ -37,11 +37,11 @@ counts it, so the commit records ``partial = true``. When every scope is stale t
 
 Confirmed deletions. A stored key that a listed scope no longer reports (a GitLab compare
 ``deleted`` or rename, a path missing from a walked tree, a Confluence page id missing from every
-configured space) is Tombstoned in the run's first checkpoint, even when another document of that
-scope is unread: completeness withholds the cursor and the watermark, never a confirmed Tombstone.
+configured space) is marked removed in the run's first checkpoint, even when another document of that
+scope is unread: completeness withholds the cursor and the last complete sync, never a confirmed removal marker.
 
 Change-only. An adapter lists only what changed since the stored sync state. A key in
-``seen_keys`` but not in ``refs`` keeps its stored entry (and its quarantine), so nothing is
+``seen_keys`` but not in ``refs`` keeps its stored entry (and its held-back record), so nothing is
 fetched for it. ``StateEntry.version`` holds the source's change token (GitLab blob id, Confluence
 page version). ``StateEntry.claimed`` keeps the identifiers a document lost in a conflict;
 ``reclaimable_keys`` names the documents to fetch again once such an identifier is free. Per scope
@@ -51,7 +51,7 @@ encoded bytes change (I1).
 
 Batches and checkpoints. ``export_batch`` exports the scopes of 1 batch (the ``exportBatch``
 action). It keeps the stored keys, cursors and stale records of every other allowlisted scope, and
-Tombstones the keys of a scope in no allowlist entry. Inside a scope it saves the state every
+Marks removed the keys of a scope in no allowlist entry. Inside a scope it saves the state every
 ``CHECKPOINT_EVERY_DOCUMENTS`` fetched documents, so a run that stops (a crash, a Lambda timeout)
 keeps every saved document and the next run resumes from there; the scope keeps its old cursor
 until it ends. Before the first read and before every checkpoint it calls ``assert_owner``, which
@@ -73,8 +73,8 @@ from .metadata import typed_attributes
 log = logging.getLogger(__name__)
 
 METADATA_SUFFIX = ".metadata.json"
-MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is quarantined
-QUARANTINE_LOG_EVENT = "RAG_INGEST_QUARANTINE"  # matched by the exporter's metric filter
+MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is held back
+HELD_BACK_LOG_EVENT = "RAG_INGEST_HELD_BACK"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter
 SCOPE_DONE_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per scope of a batch: real calls per scope
 # A batch saves the sync state every 200 fetched documents inside a scope. At 80 calls a minute,
@@ -92,7 +92,7 @@ STATE_VERSION = 1
 
 class PermanentDocumentError(Exception):
     """A document that fails the same way until it changes. ``fetch`` raises it; the engine
-    quarantines the document instead of retrying it every run."""
+    holds back the document instead of retrying it every run."""
 
     def __init__(self, reason: str, scope: str, path: str, version: str = "") -> None:
         super().__init__(f"{scope}/{path}: {reason}")
@@ -148,8 +148,8 @@ class Document:
     version: str = ""  # the source's change token, kept in the sync state
     label: str = ""  # the source's own name for the document, kept in the sync state
     parent: str = ""  # the source's parent of the document (Confluence parent page id), kept in the sync state
-    scope: str = ""  # GitLab project or Confluence space, for a quarantine record
-    path: str = ""  # GitLab file path or Confluence page id, for a quarantine record
+    scope: str = ""  # GitLab project or Confluence space, for a held-back document
+    path: str = ""  # GitLab file path or Confluence page id, for a held-back document
 
 
 @dataclass(frozen=True)
@@ -159,10 +159,10 @@ class Changes:
     refs: Mapping[str, object]
     seen_keys: frozenset[str]
     # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
-    # version). A quarantined document whose token is unchanged is not fetched again.
+    # version). A held-back document whose token is unchanged is not fetched again.
     versions: Mapping[str, str] = field(default_factory=dict)
     # Projects or spaces that could not be listed after retries: scope -> reason. The adapter MUST
-    # also put each one's stored keys in ``seen_keys``, so nothing in it is Tombstoned.
+    # also put each one's stored keys in ``seen_keys``, so nothing in it is marked removed.
     stale_scopes: Mapping[str, str] = field(default_factory=dict)
     # The source's new cursor per scope key prefix. Kept at its prior value while a document under
     # that prefix is unread. A scope absent here loses its stored cursor.
@@ -184,7 +184,7 @@ class StateEntry:
 
 
 @dataclass(frozen=True)
-class Quarantine:
+class HeldBack:
     """A document that failed permanently at ``version`` (blob id or page version)."""
 
     key: str
@@ -197,11 +197,11 @@ class Quarantine:
         return {"version": self.version, "reason": self.reason, "scope": self.scope, "path": self.path}
 
     @classmethod
-    def from_json(cls, key: str, raw: object) -> "Quarantine":
+    def from_json(cls, key: str, raw: object) -> "HeldBack":
         """Raises ValueError on a malformed record, so state decoding fails closed."""
         fields = ("version", "reason", "scope", "path")
         if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in fields):
-            raise ValueError(f"invalid quarantine record for {key}")
+            raise ValueError(f"invalid held-back record for {key}")
         return cls(key, *(raw[f] for f in fields))
 
 
@@ -235,29 +235,29 @@ def reclaimable_keys(state: "SyncState") -> frozenset[str]:
             claimants.setdefault(ident.key, set()).add(entry.key)
     return frozenset(
         key for ident, keys in claimants.items() if len(keys) == 1 and ident not in indexed
-        for key in keys if key not in state.quarantined
+        for key in keys if key not in state.held_back
     )
 
 
 def stored_keys_under(state: "SyncState", prefixes) -> frozenset[str]:
-    """The stored document and quarantine keys under any of ``prefixes``: what an adapter keeps for
+    """The stored document and held-back record keys under any of ``prefixes``: what an adapter keeps for
     a stale or unchanged project or space. Each prefix ends with "/", so ``team/a/`` never matches
     ``team/ab/``."""
-    return frozenset(k for k in (*state.entries, *state.quarantined) if any(k.startswith(p) for p in prefixes))
+    return frozenset(k for k in (*state.entries, *state.held_back) if any(k.startswith(p) for p in prefixes))
 
 
 @dataclass
 class SyncState:
-    """What the last run left: per-document entries, quarantines, stale scopes and cursors."""
+    """What the last run left: per-document entries, held-back documents, stale scopes and cursors."""
 
     entries: dict[str, StateEntry] = field(default_factory=dict)
-    quarantined: dict[str, Quarantine] = field(default_factory=dict)
+    held_back: dict[str, HeldBack] = field(default_factory=dict)
     stale: dict[str, StaleScope] = field(default_factory=dict)  # scope -> stale record
     cursors: dict[str, dict[str, str]] = field(default_factory=dict)  # scope key prefix -> cursor
 
 
 class SourceAdapter(Protocol):
-    name: str  # equals SOURCE_NAME and the lease key suffix
+    name: str  # equals SOURCE_NAME and the lock key suffix
     state_key: str  # where the source's sync state object lives, outside every indexed prefix
     key_prefix: str  # every object key of the source starts with it, for example "gitlab/"
     scopes: tuple[str, ...]  # the allowlisted projects or spaces (ADR-0010)
@@ -283,7 +283,7 @@ class ObjectStore(Protocol):
     def put(self, key: str, body: bytes) -> None: ...
 
     def delete(self, key: str) -> None:
-        """Idempotent: deleting a missing key is not an error (Tombstone re-runs)."""
+        """Idempotent: deleting a missing key is not an error (a removal marker that runs again)."""
         ...
 
 
@@ -294,13 +294,13 @@ class ExactIndex(Protocol):
 
 
 class StateCorruptError(RuntimeError):
-    """Stored sync state that cannot safely drive Tombstones or exact-row ownership: the run
+    """Stored sync state that cannot safely drive removal markers or exact-row ownership: the run
     stops before it asks the source anything (fail closed)."""
 
 
 class SourceUnavailable(RuntimeError):
     """No scope of a source could be listed: an outage, not one broken scope. Nothing is
-    Tombstoned."""
+    marked removed."""
 
 
 class ScopeUnreadable(Exception):
@@ -348,7 +348,7 @@ class ChangesBuilder:
 
 def encode_state(state: SyncState) -> bytes:
     """The persisted sync state, the same layout for every source. Sorted, compact JSON, so the
-    same state gives the same bytes (I1). The quarantine and stale records are absent when empty."""
+    same state gives the same bytes (I1). The held-back and stale records are absent when empty."""
     payload: dict = {
         "version": STATE_VERSION,
         "entries": {
@@ -365,8 +365,8 @@ def encode_state(state: SyncState) -> bytes:
         },
         "cursors": {prefix: dict(cursor) for prefix, cursor in state.cursors.items()},
     }
-    if state.quarantined:
-        payload["quarantined"] = {key: q.to_json() for key, q in state.quarantined.items()}
+    if state.held_back:
+        payload["held_back"] = {key: q.to_json() for key, q in state.held_back.items()}
     if state.stale:
         payload["stale"] = {scope: s.to_json() for scope, s in state.stale.items()}
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -375,7 +375,7 @@ def encode_state(state: SyncState) -> bytes:
 def decode_state(adapter: SourceAdapter, raw: bytes | None) -> SyncState:
     """Read what ``encode_state`` wrote; ``None`` is a first run. Anything else that does not
     parse (another format version, a key outside the source's prefix, a malformed record) raises
-    ``StateCorruptError``: treating it as empty would forget what to Tombstone and which exact
+    ``StateCorruptError``: treating it as empty would forget what to mark removed and which exact
     rows the source owns. To start again, delete the state object once."""
     if raw is None:
         return SyncState()
@@ -383,18 +383,22 @@ def decode_state(adapter: SourceAdapter, raw: bytes | None) -> SyncState:
         payload = json.loads(raw.decode("utf-8"))
         if not isinstance(payload, dict) or payload.get("version") != STATE_VERSION:
             raise ValueError("unsupported shape or version")
+        if "quarantined" in payload:
+            # An older release stored the held-back documents under this name. Reading the state
+            # without them would lose the record, so refuse it: delete the state object once.
+            raise ValueError("the held-back documents are stored under the old name 'quarantined'")
         entries = {key: _entry(adapter, key, e) for key, e in _object(payload, "entries").items()}
         cursors = {prefix: _cursor(adapter, prefix, c) for prefix, c in _object(payload, "cursors").items()}
-        raw_quarantined = _object(payload, "quarantined")
-        if any(not key.startswith(adapter.key_prefix) for key in raw_quarantined):
-            raise ValueError("a quarantined key is outside the source prefix")
-        quarantined = {key: Quarantine.from_json(key, q) for key, q in raw_quarantined.items()}
+        raw_held_back = _object(payload, "held_back")
+        if any(not key.startswith(adapter.key_prefix) for key in raw_held_back):
+            raise ValueError("a held-back key is outside the source prefix")
+        held_back = {key: HeldBack.from_json(key, q) for key, q in raw_held_back.items()}
         stale = {scope: StaleScope.from_json(scope, s) for scope, s in _object(payload, "stale").items()}
     except (ValueError, UnicodeDecodeError) as exc:
         raise StateCorruptError(
             f"{adapter.name} sync state at {adapter.state_key} is corrupt ({exc}); refusing to sync"
         ) from exc
-    return SyncState(entries=entries, quarantined=quarantined, stale=stale, cursors=cursors)
+    return SyncState(entries=entries, held_back=held_back, stale=stale, cursors=cursors)
 
 
 def _object(payload: dict, name: str) -> dict:
@@ -486,14 +490,14 @@ class SyncPlan:
     """Everything one run writes or deletes, decided before any mutation (``plan_sync``)."""
 
     docs: tuple[DocPlan, ...]
-    tombstones: tuple[StateEntry, ...]
+    removal_markers: tuple[StateEntry, ...]
     identifier_puts: tuple[tuple[Identifier, Document], ...]
     identifier_deletes: tuple[Identifier, ...]
     conflicts: int  # identifiers dropped because more than one owner claimed them
 
 
 def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[str]) -> SyncPlan:
-    """Pure: decide what to write, which exact rows to put or delete, and what to Tombstone."""
+    """Pure: decide what to write, which exact rows to put or delete, and what to mark removed."""
     by_key: dict[str, DocPlan] = {}
     for doc in documents:
         body_sha, metadata_sha = content_sha(doc.body), content_sha(doc.metadata_json)
@@ -506,8 +510,8 @@ def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[
             write_metadata=entry is None or entry.metadata_sha != metadata_sha,
         )
     puts, deletes, conflicts = _plan_identifiers(documents, by_key, prior, seen_keys)
-    tombstones = tuple(e for k, e in prior.entries.items() if k not in seen_keys)
-    return SyncPlan(tuple(by_key.values()), tombstones, puts, deletes, conflicts)
+    removal_markers = tuple(e for k, e in prior.entries.items() if k not in seen_keys)
+    return SyncPlan(tuple(by_key.values()), removal_markers, puts, deletes, conflicts)
 
 
 def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
@@ -566,7 +570,7 @@ def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
 
 def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str]) -> SyncState:
     """New state for every fetched document; seen-but-unfetched documents keep their stored
-    state (so they are not Tombstoned next run); Tombstoned ones are dropped."""
+    state (so they are not marked removed next run); marked removed ones are dropped."""
     entries: dict[str, StateEntry] = {}
     for d in plan.docs:
         doc = d.document
@@ -585,10 +589,10 @@ class SyncResult:
     """The one result type for every source."""
 
     written: int = 0  # document bodies (re)written
-    tombstoned: int = 0
+    marked_removed: int = 0
     export_complete: bool = True
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
-    quarantined: int = 0  # documents in quarantine after this run
+    held_back: int = 0  # documents held back after this run
     stale: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
 
 
@@ -619,7 +623,7 @@ def export_batch(
     fail_closed_when_every_scope_is_stale(scopes, new_stale)
 
     # The batch scope filter: the other allowlisted scopes keep their stored keys, cursors and
-    # stale records. A stored key in no allowlisted scope is not seen, so it is Tombstoned.
+    # stale records. A stored key in no allowlisted scope is not seen, so it is marked removed.
     others = [adapter.scope_prefix(s) for s in adapter.scopes if s not in scopes]
     changes = Changes(
         refs={k: v for _, c, _, _ in listed for k, v in c.refs.items()},
@@ -637,7 +641,7 @@ def export_batch(
 
     run = _Run(adapter, store, exact, changes, prior, raw_state, stale)
     for scope, scope_changes, before, started in listed:
-        written, tombstoned = run.written, run.tombstoned
+        written, marked_removed = run.written, run.marked_removed
         keys = list(scope_changes.refs)
         for i in range(0, len(keys), checkpoint_every):
             chunk = keys[i:i + checkpoint_every]
@@ -648,18 +652,18 @@ def export_batch(
         log.info("%s %s", SCOPE_DONE_LOG_EVENT, json.dumps({
             "source": adapter.name, "scope": scope, "ms": round((time.monotonic() - started) * 1000),
             "calls": calls, "http429": http429, "fetched": len(keys),
-            "written": run.written - written, "tombstoned": run.tombstoned - tombstoned,
+            "written": run.written - written, "marked_removed": run.marked_removed - marked_removed,
         }))
     assert_owner()
-    run.checkpoint(())  # Tombstones and cursors when no scope had a document to fetch
+    run.checkpoint(())  # Removal markers and cursors when no scope had a document to fetch
 
     prefixes = [adapter.scope_prefix(s) for s in scopes]
     return SyncResult(
         written=run.written,
-        tombstoned=run.tombstoned,
+        marked_removed=run.marked_removed,
         export_complete=not run.unread,
         incomplete=len(run.unread),
-        quarantined=sum(1 for k in run.state.quarantined if any(k.startswith(p) for p in prefixes)),
+        held_back=sum(1 for k in run.state.held_back if any(k.startswith(p) for p in prefixes)),
         stale=len(new_stale),
     )
 
@@ -667,7 +671,7 @@ def export_batch(
 class _Run:
     """One run's progress. Each ``checkpoint`` is a complete engine step on its own: it plans the
     documents fetched since the last one against the state saved last, writes, and saves the state.
-    Refs not fetched yet count as seen and unread, so nothing of theirs is Tombstoned and
+    Refs not fetched yet count as seen and unread, so nothing of theirs is marked removed and
     their scope keeps its prior cursor."""
 
     def __init__(self, adapter, store, exact, changes: Changes, prior: SyncState, raw_state, stale) -> None:
@@ -677,15 +681,15 @@ class _Run:
         self.pending = set(changes.refs)
         self.documents: list[Document] = []
         self.unread: set[str] = set()
-        self.quarantined = dict(prior.quarantined)
-        self.superseded: set[str] = set()  # quarantined in this step: their stored version is withdrawn
+        self.held_back = dict(prior.held_back)
+        self.superseded: set[str] = set()  # held back in this step: their stored version is withdrawn
         self.written = 0  # bodies written, for the result and the scope lines
-        self.tombstoned = 0
+        self.marked_removed = 0
 
     def fetch(self, keys) -> None:
         for key in keys:
             version = self.changes.versions.get(key)
-            held = self.quarantined.get(key)
+            held = self.held_back.get(key)
             if held is not None and held.version == version:
                 continue  # failed permanently at this version: not fetched again
             try:
@@ -693,25 +697,25 @@ class _Run:
                 if doc is not None:
                     check_metadata_cap(doc)  # never write a metadata file that fails the ingestion job
             except PermanentDocumentError as exc:
-                self.quarantined[key] = _quarantine(self.adapter.name, key, version or exc.version, exc)
+                self.held_back[key] = _hold_back(self.adapter.name, key, version or exc.version, exc)
                 self.superseded.add(key)
                 continue
             if doc is None:
                 self.unread.add(key)
             else:
                 self.documents.append(doc)
-                self.quarantined.pop(key, None)
+                self.held_back.pop(key, None)
 
     def checkpoint(self, keys) -> None:
         self.pending -= set(keys)
         changes, held = self.changes, self.unread | self.pending
-        # An unread or quarantined document is never Tombstoned, whatever the adapter listed. A
-        # quarantine the adapter saw unchanged, or in a stale scope, is kept too.
-        in_stale_scope = {k for k, q in self.quarantined.items() if q.scope in changes.stale_scopes}
+        # An unread or held-back document is never marked removed, whatever the adapter listed. A
+        # held-back record the adapter saw unchanged, or in a stale scope, is kept too.
+        in_stale_scope = {k for k, q in self.held_back.items() if q.scope in changes.stale_scopes}
         seen = changes.seen_keys | held | (
-            set(self.quarantined) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
+            set(self.held_back) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
         )
-        self.quarantined = {k: q for k, q in self.quarantined.items() if k in seen}
+        self.held_back = {k: q for k, q in self.held_back.items() if k in seen}
         plan = plan_sync(self.documents, self.state, seen)
         if self.exact is None and (plan.identifier_puts or plan.identifier_deletes):
             raise ValueError(f"{self.adapter.name} has exact-index work but no exact index")
@@ -730,13 +734,13 @@ class _Run:
         for ident, doc in plan.identifier_puts:
             self.exact.put_identifier(ident, doc.origin)
 
-        # Tombstones delete the objects only; their identifiers are already in identifier_deletes.
-        for entry in plan.tombstones:
+        # Removal markers delete the objects only; their identifiers are already in identifier_deletes.
+        for entry in plan.removal_markers:
             self.store.delete(entry.key)
             self.store.delete(metadata_key(entry.key))
-        self.tombstoned += len(plan.tombstones)
+        self.marked_removed += len(plan.removal_markers)
 
-        # A stored document whose newer version is quarantined keeps its object, but its metadata
+        # A stored document whose newer version is held back keeps its object, but its metadata
         # file says ``deprecated`` (the retrieval filter drops it) and its exact rows go.
         withdrawn = {}
         for key in sorted(self.superseded & set(self.state.entries) & seen):
@@ -749,7 +753,7 @@ class _Run:
 
         state = next_state(plan, self.state, seen)
         state.entries.update(withdrawn)
-        state.quarantined = self.quarantined
+        state.held_back = self.held_back
         state.stale = self.stale
         state.cursors = _cursors(changes.cursors, self.prior_cursors, held)
         encoded = encode_state(state)
@@ -792,16 +796,16 @@ def _stale(source: str, scope: str, reason: str, last_good_sync: str) -> StaleSc
     return StaleScope(scope, reason, last_good_sync)
 
 
-def _quarantine(source: str, key: str, version: str, exc: PermanentDocumentError) -> Quarantine:
-    """Record one quarantine and write its one structured log line (alarmed through OpsAlerts)."""
-    log.error("%s %s", QUARANTINE_LOG_EVENT, json.dumps(
+def _hold_back(source: str, key: str, version: str, exc: PermanentDocumentError) -> HeldBack:
+    """Record one held-back document and write its one structured log line (alarmed through OpsAlerts)."""
+    log.error("%s %s", HELD_BACK_LOG_EVENT, json.dumps(
         {"source": source, "scope": exc.scope, "path": exc.path, "reason": exc.reason}
     ))
-    return Quarantine(key, version, exc.reason, exc.scope, exc.path)
+    return HeldBack(key, version, exc.reason, exc.scope, exc.path)
 
 
 def utc_iso(moment: datetime) -> str:
-    """UTC ISO-8601 in whole seconds with a Z suffix. String order equals time order, which the lease
-    condition expressions and the watermark comparison rely on. Whole seconds always: isoformat()
+    """UTC ISO-8601 in whole seconds with a Z suffix. String order equals time order, which the lock
+    condition expressions and the last complete sync comparison rely on. Whole seconds always: isoformat()
     drops the fraction when it is 0, and "...04Z" then sorts after "...04.123000Z"."""
     return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

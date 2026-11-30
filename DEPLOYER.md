@@ -544,7 +544,7 @@ Report every command and its output.
 | `Limit exceeded` on the anomaly monitor | An AWS-services Cost Anomaly monitor exists already | Set `anomalyMonitorArn` (section 2, item 6), then section 4, step 8 |
 | Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab` | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
 | Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, item 5 |
-| `"partial":true` in `index` | A project or space path is wrong, or a token cannot read it | The alarm names it: `IngestionStaleProjectAlarm` or `IngestionQuarantineAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionQuarantineAlarm`) |
+| `"partial":true` in `index` | A project or space path is wrong, or a token cannot read it | The alarm names it: `IngestionStaleProjectAlarm` or `IngestionHeldBackAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionHeldBackAlarm`) |
 | 403 `request/forbidden` from Backstage | Backstage has no shared secret, or the wrong one | Section 4, step 9 |
 | `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 batch holds more work than its estimate | None: the run saves every 200 documents, and the next run goes on from there. If the same batch times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |

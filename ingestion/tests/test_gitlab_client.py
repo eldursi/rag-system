@@ -29,7 +29,7 @@ class TestGitLabHttpSource(unittest.TestCase):
 
     def test_malformed_replies_leave_the_file_unread_not_empty(self):
         # A file listed in the tree but with a malformed reply is never written as an empty doc; it
-        # stays seen (not Tombstoned) and unread (the run is incomplete).
+        # stays seen (not marked removed) and unread (the run is incomplete).
         for reply in ({"last_commit_id": "c1"}, ["not", "an", "object"]):
             with self.subTest(reply=reply):
                 got = listing({"x.md": reply})
@@ -43,7 +43,7 @@ class TestGitLabHttpSource(unittest.TestCase):
 
     def test_consumes_only_dot_md(self):
         # Owner constraint: ONLY `.md` is consumed. A `.markdown` file and every non-Markdown blob
-        # are excluded from both docs and seen_keys, so they can never be indexed or Tombstoned.
+        # are excluded from both docs and seen_keys, so they can never be indexed or marked removed.
         got = listing({"keep.md": "# keep", "drop.markdown": "# d", "notes.txt": "n", "diagram.png": "p"})
         self.assertEqual([d.path for d in got.docs], ["keep.md"])
         self.assertEqual(set(got.seen_keys), {"gitlab/team/repo/keep.md"})

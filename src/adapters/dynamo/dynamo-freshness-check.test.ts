@@ -14,7 +14,7 @@ const CFG = {
 
 const clientWith = (items: Record<string, unknown>[]) => recordingClient(() => ({ Responses: { freshness: items } }));
 
-function watermark(source: string, capturedAt = '2026-09-23T11:00:00.000Z'): Record<string, unknown> {
+function lastCompleteSync(source: string, capturedAt = '2026-09-23T11:00:00.000Z'): Record<string, unknown> {
   return { pk: `source#${source}`, snapshotCapturedAt: capturedAt, indexedAt: '2026-09-23T11:30:00.000Z', jobId: 'job-1' };
 }
 
@@ -25,7 +25,7 @@ async function admit(items: Record<string, unknown>[], cfg: Partial<typeof CFG> 
 // Only the Content pause blocks. Every other state answers and reports `index`.
 describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   it('reads the pause and every source in one consistent read, and reports a current index', async () => {
-    const client = clientWith([watermark('gitlab'), watermark('confluence')]);
+    const client = clientWith([lastCompleteSync('gitlab'), lastCompleteSync('confluence')]);
     const result = await new DynamoFreshnessCheck(client, CFG).authorizeAnswering();
 
     expect(result).toEqual({
@@ -40,16 +40,16 @@ describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   });
 
   it('reports the OLDEST source capture as the index age', async () => {
-    const result = await admit([watermark('gitlab', '2026-09-22T20:00:00.000Z'), watermark('confluence')]);
+    const result = await admit([lastCompleteSync('gitlab', '2026-09-22T20:00:00.000Z'), lastCompleteSync('confluence')]);
     expect(result).toEqual({
       ok: true,
       value: { decision: 'available', index: { updatedAt: '2026-09-22T20:00:00.000Z', stale: false, partial: false } },
     });
   });
 
-  it('answers from a watermark older than the threshold and marks it stale', async () => {
+  it('answers from a last complete sync older than the threshold and marks it stale', async () => {
     // 48 hours and 1 second before NOW.
-    const result = await admit([watermark('gitlab', '2026-09-21T11:59:59.000Z'), watermark('confluence')]);
+    const result = await admit([lastCompleteSync('gitlab', '2026-09-21T11:59:59.000Z'), lastCompleteSync('confluence')]);
     expect(result).toEqual({
       ok: true,
       value: { decision: 'available', index: { updatedAt: '2026-09-21T11:59:59.000Z', stale: true, partial: false } },
@@ -57,22 +57,22 @@ describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   });
 
   it('measures the age from snapshot capture time, not job completion time', async () => {
-    const oldSnapshot = { ...watermark('gitlab', '2026-09-21T07:59:59.000Z'), indexedAt: '2026-09-23T11:59:00.000Z' };
-    const result = await admit([oldSnapshot, watermark('confluence')]);
+    const oldSnapshot = { ...lastCompleteSync('gitlab', '2026-09-21T07:59:59.000Z'), indexedAt: '2026-09-23T11:59:00.000Z' };
+    const result = await admit([oldSnapshot, lastCompleteSync('confluence')]);
     expect(result).toEqual({ ok: true, value: expect.objectContaining({ decision: 'available', index: expect.objectContaining({ stale: true }) }) });
   });
 
   it('answers when a source has never synced, with no index date and stale set', async () => {
-    const result = await admit([watermark('gitlab')]);
+    const result = await admit([lastCompleteSync('gitlab')]);
     expect(result).toEqual({
       ok: true,
       value: { decision: 'available', index: { updatedAt: null, stale: true, partial: false } },
     });
   });
 
-  it('treats an unreadable watermark like a missing one: no date, stale, still answering', async () => {
+  it('treats an unreadable last complete sync like a missing one: no date, stale, still answering', async () => {
     const result = await admit([
-      { pk: 'source#gitlab', snapshotCapturedAt: '2026-09-23T11:00:00.000Z' }, watermark('confluence'),
+      { pk: 'source#gitlab', snapshotCapturedAt: '2026-09-23T11:00:00.000Z' }, lastCompleteSync('confluence'),
     ]);
     expect(result).toEqual({
       ok: true,
@@ -81,7 +81,7 @@ describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   });
 
   it('marks the index partial when any source recorded content it could not update', async () => {
-    const result = await admit([{ ...watermark('gitlab'), partial: true }, watermark('confluence')]);
+    const result = await admit([{ ...lastCompleteSync('gitlab'), partial: true }, lastCompleteSync('confluence')]);
     expect(result).toEqual({
       ok: true,
       value: { decision: 'available', index: { updatedAt: '2026-09-23T11:00:00.000Z', stale: false, partial: true } },
@@ -91,7 +91,7 @@ describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   it('blocks a latched urgent page removal even when every source is current, and still reports the index', async () => {
     const result = await admit([
       { pk: 'content-pause', engaged: true, reason: 'remove confidential runbook' },
-      watermark('gitlab'), watermark('confluence'),
+      lastCompleteSync('gitlab'), lastCompleteSync('confluence'),
     ]);
     expect(result).toEqual({
       ok: true,
@@ -104,7 +104,7 @@ describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   });
 
   it('fails closed on a malformed pause record: the hard stop cannot be proven off', async () => {
-    const result = await admit([{ pk: 'content-pause', engaged: 'true' }, watermark('gitlab'), watermark('confluence')]);
+    const result = await admit([{ pk: 'content-pause', engaged: 'true' }, lastCompleteSync('gitlab'), lastCompleteSync('confluence')]);
     expect(result).toEqual({ ok: true, value: expect.objectContaining({ decision: 'blocked' }) });
   });
 

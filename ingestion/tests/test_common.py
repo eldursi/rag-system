@@ -48,7 +48,7 @@ class TestMetadataBytes(unittest.TestCase):
 
 
 class TestUtcIso(unittest.TestCase):
-    """The lease conditions and the watermark compare these strings, so string order must be time order."""
+    """The lock conditions and the last complete sync compare these strings, so string order must be time order."""
 
     def test_any_zone_becomes_whole_seconds_utc_with_a_z(self):
         moment = datetime(2026, 9, 23, 12, 0, 0, tzinfo=timezone.utc)

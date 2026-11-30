@@ -120,16 +120,16 @@ describe('fitness: the one answer path (D-180, D-203)', () => {
 describe('fitness: the deployed lock duration is SOURCE_LOCK', () => {
   it('every exporter locks its source for exactly SOURCE_LOCK', () => {
     const template = synthIngestion(PRODUCTION_CONTEXT);
-    const leased = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-      (fn) => (fn as any).Properties?.Environment?.Variables?.SOURCE_LEASE_SECONDS !== undefined,
+    const locked = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+      (fn) => (fn as any).Properties?.Environment?.Variables?.SOURCE_LOCK_SECONDS !== undefined,
     );
     // GitLab and Confluence. If this ever drops to zero the assertion below would vacuously pass.
-    expect(leased.length, 'exporters that take a source lease').toBeGreaterThanOrEqual(2);
-    for (const fn of leased) {
+    expect(locked.length, 'exporters that take a source lock').toBeGreaterThanOrEqual(2);
+    for (const fn of locked) {
       const vars = (fn as any).Properties.Environment.Variables;
-      expect(vars.SOURCE_LEASE_SECONDS).toBe(String(SOURCE_LOCK.toSeconds()));
+      expect(vars.SOURCE_LOCK_SECONDS).toBe(String(SOURCE_LOCK.toSeconds()));
       // Leasing is only meaningful against the control table; they are set together by contract.
-      expect(vars.CONTROL_TABLE_NAME, 'lease duration without a control table').toBeDefined();
+      expect(vars.CONTROL_TABLE_NAME, 'lock duration without a control table').toBeDefined();
     }
   });
 });

@@ -16,7 +16,7 @@ Failure stance: ``head`` or ``list_tree`` failing after retries raises ``ScopeUn
 partial tree, so the adapter keeps the project's documents. A failed or truncated compare returns
 ``None`` and the adapter walks the tree instead. A single file whose content fetch fails reads as
 ``None`` (unread, preserved). Every request goes through ``common.retry`` first; a file that is not
-UTF-8 or over 1 MB raises ``PermanentDocumentError`` with its blob id so the engine quarantines it.
+UTF-8 or over 1 MB raises ``PermanentDocumentError`` with its blob id so the engine holds it back.
 """
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ class GitLabHttpSource:
                         files.append(GitLabFile(project, p, str(item.get("id", "")), head.branch, head.web_url, head.sha))
                 page = headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
         except READ_ERRORS as exc:
-            # This project only: none of its files are listed, so none are tombstoned.
+            # This project only: none of its files are listed, so none are marked removed.
             log.error("cannot enumerate %s after retries: %s", project, exc)
             raise ScopeUnreadable(str(exc)) from exc
         return tuple(files)
@@ -165,11 +165,11 @@ class GitLabHttpSource:
                 raise ValueError(f"file {path} response has no string content")
             data = base64.b64decode(encoded, validate=True)  # binascii.Error ⊂ ValueError
         except READ_ERRORS:
-            # A single unreadable/malformed file is preserved (stays in seen_keys), not tombstoned.
+            # A single unreadable/malformed file is preserved (stays in seen_keys), not marked removed.
             log.exception("failed to read %s:%s; preserving prior state", project_path, path)
             return None
         blob_id = str(payload.get("blob_id") or file.blob_id)
-        raw = readable_text(data, project_path, path, blob_id)  # not UTF-8 or over 1 MB: quarantined
+        raw = readable_text(data, project_path, path, blob_id)  # not UTF-8 or over 1 MB: held back
         meta, body = parse_front_matter(raw)
         identifiers = parse_identifiers(meta["identifiers"]) if "identifiers" in meta else ()
         # Percent-encode ref/path so citation URLs survive spaces, '#', '?' in branch/file names.

@@ -45,7 +45,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   its schedule) and `ingest-all-construct.ts` (IngestAll); their numbers: `infra/constructs/sync-timing.ts`.
   A third source needs: an adapter; its pacer rate and scope weights under `plan.sources` in
   `contracts/sync-protocol.contract.json` (that entry adds it to `SyncSource` in `sync-timing.ts`, which
-  `SOURCE_EXPORTS` and `grantSourceLease` use); a `SOURCE_EXPORTS` entry; in `infra/ingestion-stack.ts`, a
+  `SOURCE_EXPORTS` and `grantSourceLock` use); a `SOURCE_EXPORTS` entry; in `infra/ingestion-stack.ts`, a
   `SourceExportConstruct`, a `branches` entry (`SyncBranch[]`, from `ingest-all-construct.ts`) and a data source id;
   its prefix in `INDEXED_PREFIXES` (`infra/config.ts`).
   Tests to extend: `tests/fitness/sync-alarms.fitness.test.ts`, `tests/fitness/sync-cadence.fitness.test.ts`,

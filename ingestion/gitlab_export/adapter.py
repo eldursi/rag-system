@@ -4,10 +4,10 @@ Per allowlisted project, ``list_changes`` reads the default branch and its HEAD 
 
 - same branch and SHA as the sync state: nothing is fetched; every stored key stays seen;
 - a new SHA on the same branch: ``compare(stored, head)``; a rename is judged on each path
-  separately (the old path is Tombstoned if it was in scope, the new path fetched if it is);
+  separately (the old path is marked removed if it was in scope, the new path fetched if it is);
 - no stored SHA, a changed default branch, a failed compare, ``compare_timeout``, or a compare of
   more than ``COMPARE_MAX_PATHS`` paths: the tree is walked and only files whose blob id differs
-  from the stored one are fetched (a quarantined blob is skipped by the engine).
+  from the stored one are fetched (a held-back blob is skipped by the engine).
 
 In every case a stored file in ``reclaimable_keys`` (an identifier it lost in a conflict is free now)
 is read again at HEAD, so it can claim that identifier.
@@ -27,7 +27,7 @@ from .ports import GitLabSource
 
 # A compare has no blob ids, so a project whose export stopped mid-way would fetch the same paths
 # again on every run; the tree walk skips each file already saved. 500 paths at the 80 a minute
-# pacer take 375 s, under 1 exporter call (900 s).
+# rate limit take 375 s, under 1 exporter call (900 s).
 COMPARE_MAX_PATHS = 500
 # GitLab cuts a compare at "Maximum diff files": default 1000, maximum 3000 (self-managed; not
 # configurable on GitLab.com). https://docs.gitlab.com/administration/diff_limits/ (read 2026-11-26).
@@ -106,7 +106,7 @@ class GitLabAdapter:
 
     def _walk(self, project: str, head: ProjectHead, state: SyncState):
         """The full tree: fetch a file whose blob id differs from the stored one, or that is
-        quarantined (a file reverted to its stored blob must lose its deprecated flag); every
+        held-back (a file reverted to its stored blob must lose its deprecated flag); every
         listed file is seen."""
         refs: dict[str, GitLabFile] = {}
         versions: dict[str, str] = {}
@@ -114,9 +114,9 @@ class GitLabAdapter:
         for f in self._source.list_tree(project, head):
             key = content.s3_key_for(project, f.path)
             seen.add(key)
-            versions[key] = f.blob_id  # the quarantine token
+            versions[key] = f.blob_id  # the held-back token
             entry = state.entries.get(key)
-            if entry is None or entry.version != f.blob_id or key in state.quarantined:
+            if entry is None or entry.version != f.blob_id or key in state.held_back:
                 refs[key] = f
         return refs, seen, versions
 

@@ -1,4 +1,4 @@
-"""DynamoDB table doubles for the control table (lease, lock and Source Watermark items)."""
+"""DynamoDB table doubles for the control table (lock and Last complete sync items)."""
 from __future__ import annotations
 
 import types
@@ -25,9 +25,9 @@ class Cancelled(Exception):
 
 class FakeTable:
     """A table of 1 item that EVALUATES the condition expression it is given, so the tests check
-    the expression the lease really sends, not a copy of the lease rules. It models DynamoDB's
+    the expression the lock really sends, not a copy of the lock rules. It models DynamoDB's
     rule for a missing attribute: a comparison against an absent attribute is false. An item that
-    lacks `leaseExpiresAt` is therefore locked forever."""
+    lacks `lockExpiresAt` is therefore locked forever."""
 
     def __init__(self, item: dict | None = None) -> None:
         self.item = item
@@ -85,7 +85,7 @@ class FakeControlTable:
     """The control table, one item per ``pk``. Conditions are evaluated by ``FakeTable``.
     ``transact_write_items`` is all-or-nothing and, like DynamoDB, refuses two actions on one item.
     ``meta.client`` takes plain Python values because it stands in for a boto3 RESOURCE's client,
-    which serialises AttributeValues itself (see ``lease.commit``)."""
+    which serialises AttributeValues itself (see ``lock.commit``)."""
 
     name = "control"
 
@@ -139,6 +139,6 @@ class FakeControlTable:
 def held_table(owner: str, source: str) -> FakeControlTable:
     """A control table whose ``source`` lock is held by ``owner`` until far in the future."""
     table = FakeControlTable()
-    table.items[f"lock#{source}"] = {"pk": f"lock#{source}", "leaseOwner": owner,
-                                     "leaseExpiresAt": "2999-01-01T00:00:00Z", "acquiredAt": "2026-11-19T03:00:00Z"}
+    table.items[f"lock#{source}"] = {"pk": f"lock#{source}", "lockOwner": owner,
+                                     "lockExpiresAt": "2999-01-01T00:00:00Z", "acquiredAt": "2026-11-19T03:00:00Z"}
     return table

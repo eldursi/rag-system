@@ -4,15 +4,15 @@ The ExportAll and IngestAll machines invoke the exporter Lambda with an ``action
 package root as ``sync-protocol.contract.json`` (``PROTOCOL_FILE``); the TypeScript ExportAll bound
 reads the same file. Every action first checks the event ``source`` against ``SOURCE_NAME``.
 
-- ``acquire {owner, source, plan}``: add this run's hold on ``lock#<source>`` (owner
+- ``acquire {owner, source, plan}``: take this run's lock on ``lock#<source>`` (owner
   ``export#<run>`` or ``ingest#<run>``; a retry by the same owner succeeds). Held by another owner:
   ``{acquired: false, heldBy}`` and 1 ``RAG_SYNC_SOURCE_SKIPPED`` line. With ``plan: true`` it
   also returns the batch plan (``plan_batches``).
 - ``exportBatch {owner, source, index, scopes}``: export 1 batch (``engine.export_batch``) with a
-  request pacer at the contract rate. Raises ``ScopeNotAllowed`` for a name outside the bundled
+  request rate limit at the contract rate. Raises ``ScopeNotAllowed`` for a name outside the bundled
   allowlist and ``LockLost`` when the lock is not this run's. Returns ``batch_result``.
 - ``summarise {startedAt, batches}``: pure; turns the batch results into 1 outcome.
-- ``release`` and ``commit``: ``common.lease.settle_source``.
+- ``release`` and ``commit``: ``common.lock.settle_source``.
 
 Nothing here reads a clock to decide anything.
 """
@@ -26,7 +26,7 @@ from pathlib import Path
 from . import engine
 from .allowlist import PACKAGE_ROOT
 from .engine import utc_iso
-from .lease import EXPIRES_ATTR, OWNER_ATTR, DynamoSourceLease, LockLost, SourceLocked, settle_source
+from .lock import EXPIRES_ATTR, OWNER_ATTR, DynamoSourceLock, LockLost, SourceLocked, settle_source
 from .retry import RetryPolicy
 
 log = logging.getLogger(__name__)
@@ -63,10 +63,10 @@ def plan_batches(scopes, known, plan: dict, source: str) -> list[dict]:
     return [{"index": i, "scopes": names} for i, names in enumerate(batches)]
 
 
-def batch_result(index: int, complete: bool, quarantined: int, stale: int) -> dict:
+def batch_result(index: int, complete: bool, held_back: int, stale: int) -> dict:
     """The ``exportBatch`` result: at most 128 bytes (contract ``batchResultMaxBytes``). The other
     counts go only to the ``RAG_INGEST_SCOPE_DONE`` lines."""
-    return {"index": index, "complete": complete, "quarantined": quarantined, "stale": stale}
+    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale}
 
 
 def _count(value) -> bool:
@@ -87,7 +87,7 @@ def summarise(started_at, batches) -> dict:
     captured = utc_iso(started)
     if not isinstance(batches, list) or not batches or not all(
         isinstance(b, dict) and _count(b.get("index")) and type(b.get("complete")) is bool
-        and _count(b.get("quarantined")) and _count(b.get("stale"))
+        and _count(b.get("heldBack")) and _count(b.get("stale"))
         for b in batches
     ):
         return {"outcome": "failed"}
@@ -95,7 +95,7 @@ def summarise(started_at, batches) -> dict:
     return {"outcome": "ok" if complete else "incomplete", "export": {
         "exportComplete": complete,
         "snapshotCapturedAt": captured,
-        "quarantined": sum(b["quarantined"] for b in batches),
+        "heldBack": sum(b["heldBack"] for b in batches),
         "stale": sum(b["stale"] for b in batches),
     }}
 
@@ -113,22 +113,29 @@ def run_action(event: dict, env, table_factory, build, session) -> dict:
         raise ValueError(f"unknown action {action!r}")
 
     owner = event.get("owner")
-    if not owner or not env.get("CONTROL_TABLE_NAME") or not env.get("SOURCE_LEASE_SECONDS"):
-        raise ValueError(f"{action} needs the owner, CONTROL_TABLE_NAME and SOURCE_LEASE_SECONDS")
-    lease = DynamoSourceLease(table_factory(env["CONTROL_TABLE_NAME"]), int(env["SOURCE_LEASE_SECONDS"]))
+    if not owner or not env.get("CONTROL_TABLE_NAME") or not env.get("SOURCE_LOCK_SECONDS"):
+        raise ValueError(f"{action} needs the owner, CONTROL_TABLE_NAME and SOURCE_LOCK_SECONDS")
+    lock = DynamoSourceLock(table_factory(env["CONTROL_TABLE_NAME"]), int(env["SOURCE_LOCK_SECONDS"]))
     protocol = load_protocol()
     if action == "acquire":
-        return _acquire(lease, source, owner, event.get("plan") is True, protocol, build, session)
-    return _export_batch(lease, source, owner, event, protocol, build, session)
+        return _acquire(lock, source, owner, event.get("plan") is True, protocol, build, session)
+    return _export_batch(lock, source, owner, event, protocol, build, session)
 
 
-def _acquire(lease: DynamoSourceLease, source, owner, plan, protocol, build, session) -> dict:
+def _acquire(lock: DynamoSourceLock, source, owner, plan, protocol, build, session) -> dict:
     try:
-        lease.acquire(source, owner)
+        lock.acquire(source, owner)
     except SourceLocked:
-        held = lease.holder(source)
+        held = lock.holder(source)
+        if held and OWNER_ATTR not in held:
+            # A lock item that an older release wrote has no `lockOwner`, so no run can take or
+            # release it. Fail loudly instead of skipping the source for ever.
+            raise ValueError(
+                f"lock#{source} was written with the old field names (leaseOwner); "
+                f"delete that item once so the next run can take the lock"
+            )
         log.info("%s %s", SKIPPED_LOG_EVENT, json.dumps(
-            {"source": source, "heldBy": held.get(OWNER_ATTR, ""), "leaseExpiresAt": held.get(EXPIRES_ATTR, "")}
+            {"source": source, "heldBy": held.get(OWNER_ATTR, ""), "lockExpiresAt": held.get(EXPIRES_ATTR, "")}
         ))
         return {"acquired": False, "heldBy": held.get(OWNER_ATTR, "")}
     if not plan:
@@ -140,7 +147,7 @@ def _acquire(lease: DynamoSourceLease, source, owner, plan, protocol, build, ses
     return {"acquired": True, "batches": plan_batches(adapter.scopes, known, protocol["plan"], source)}
 
 
-def _export_batch(lease: DynamoSourceLease, source, owner, event, protocol, build, session) -> dict:
+def _export_batch(lock: DynamoSourceLock, source, owner, event, protocol, build, session) -> dict:
     retry = RetryPolicy(calls_per_minute=protocol["plan"]["sources"][source]["callsPerMinute"])
     wiring = build(session, retry)
     scopes = event.get("scopes")
@@ -148,11 +155,11 @@ def _export_batch(lease: DynamoSourceLease, source, owner, event, protocol, buil
         raise ScopeNotAllowed(f"{source} batch {event.get('index')} names a scope outside the allowlist")
 
     def assert_owner() -> None:
-        if lease.holder(source).get(OWNER_ATTR) != owner:
+        if lock.holder(source).get(OWNER_ATTR) != owner:
             raise LockLost(f"{owner} does not hold the {source} lock; writing nothing more")
 
     result = engine.export_batch(
         wiring.adapter, wiring.store, wiring.exact, tuple(scopes), assert_owner,
-        last_sync=lease.last_snapshot(source), meter=lambda: (retry.calls, retry.http429),
+        last_sync=lock.last_snapshot(source), meter=lambda: (retry.calls, retry.http429),
     )
-    return batch_result(event.get("index"), result.export_complete, result.quarantined, result.stale)
+    return batch_result(event.get("index"), result.export_complete, result.held_back, result.stale)

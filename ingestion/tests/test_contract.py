@@ -62,8 +62,8 @@ class TestEveryActionMatchesItsExample(unittest.TestCase):
         self.assertEqual(ACTIONS["commit"]["example"]["in"]["export"], entry["export"])
 
 
-def batch(index=0, complete=True, quarantined=0, stale=0):
-    return {"index": index, "complete": complete, "quarantined": quarantined, "stale": stale}
+def batch(index=0, complete=True, held_back=0, stale=0):
+    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale}
 
 
 STARTED = "2026-11-19T03:00:04.123Z"
@@ -71,9 +71,9 @@ STARTED = "2026-11-19T03:00:04.123Z"
 
 class TestSummarise(unittest.TestCase):
     def test_every_batch_complete_is_ok_with_the_summed_counts(self):
-        out = summarise(STARTED, [batch(0, quarantined=1), batch(1, stale=2)])
+        out = summarise(STARTED, [batch(0, held_back=1), batch(1, stale=2)])
         self.assertEqual(out, {"outcome": "ok", "export": {
-            "exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "quarantined": 1, "stale": 2}})
+            "exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "heldBack": 1, "stale": 2}})
 
     def test_any_batch_incomplete_is_incomplete(self):
         out = summarise(STARTED, [batch(0), batch(1, complete=False)])
@@ -81,7 +81,7 @@ class TestSummarise(unittest.TestCase):
         self.assertFalse(out["export"]["exportComplete"])
 
     def test_malformed_results_are_failed(self):
-        for batches in ([], None, [None], [{"index": 0}], [batch(complete="yes")], [batch(quarantined=True)],
+        for batches in ([], None, [None], [{"index": 0}], [batch(complete="yes")], [batch(held_back=True)],
                         [batch(stale=-1)], [batch(index="0")], "not a list"):
             self.assertEqual(summarise(STARTED, batches), {"outcome": "failed"}, batches)
 

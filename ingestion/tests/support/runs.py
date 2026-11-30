@@ -15,7 +15,7 @@ from .stores import Exact, Store
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTRACTS = ROOT / "contracts"
-ENV = {"CONTROL_TABLE_NAME": "control", "SOURCE_LEASE_SECONDS": "14400", "SOURCE_NAME": "gitlab"}
+ENV = {"CONTROL_TABLE_NAME": "control", "SOURCE_LOCK_SECONDS": "14400", "SOURCE_NAME": "gitlab"}
 
 
 def export_all(adapter, store, exact, last_sync: str = "") -> engine.SyncResult:
@@ -25,7 +25,7 @@ def export_all(adapter, store, exact, last_sync: str = "") -> engine.SyncResult:
 
 def export_summary(result: engine.SyncResult) -> dict:
     """The ``export`` a commit receives for a run of 1 batch (``summarise`` over its result)."""
-    batch = batch_result(0, result.export_complete, result.quarantined, result.stale)
+    batch = batch_result(0, result.export_complete, result.held_back, result.stale)
     return summarise("2026-11-18T03:00:00Z", [batch])["export"]
 
 

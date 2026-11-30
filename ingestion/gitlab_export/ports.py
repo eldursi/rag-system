@@ -28,7 +28,7 @@ class GitLabSource(Protocol):
 
     def list_tree(self, project: str, head: ProjectHead) -> tuple[GitLabFile, ...]:
         """Every in-scope ``.md`` file at ``head`` with its blob id. MUST NOT return a partial
-        tree - missing files would be Tombstoned; raises ``common.engine.ScopeUnreadable``."""
+        tree - missing files would be marked removed; raises ``common.engine.ScopeUnreadable``."""
         ...
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:

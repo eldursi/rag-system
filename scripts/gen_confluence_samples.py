@@ -96,8 +96,8 @@ def generate() -> dict[str, bytes]:
     adapter = ConfluenceAdapter(_SampleSource(spec))
     store = _MemoryStore()
     result = engine.export_batch(adapter, store, None, adapter.scopes, lambda: None)
-    if not result.export_complete or result.quarantined:
-        raise SystemExit(f"sample export incomplete: quarantined={result.quarantined} stale={result.stale}")
+    if not result.export_complete or result.held_back:
+        raise SystemExit(f"sample export incomplete: held_back={result.held_back} stale={result.stale}")
     return {k.removeprefix(content.PAGE_PREFIX): v for k, v in store.objects.items()
             if k.startswith(content.PAGE_PREFIX)}
 

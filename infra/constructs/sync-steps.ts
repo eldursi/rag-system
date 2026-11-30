@@ -149,13 +149,13 @@ export function exportBranch(scope: Construct, props: ExportBranchProps): IChain
   exportBatch.addRetry(EXPORTER_BUSY_RETRY);
   // D-136 (ING-1): a timeout ends only this batch. The Pass returns the 4 fields of `batch_result`
   // (ingestion/common/protocol.py) with `complete: false`, so later batches still run, `summarise`
-  // gives `incomplete` and IngestAll ingests without a watermark (D-27). The checkpoint keeps the
+  // gives `incomplete` and IngestAll ingests without a last complete sync (D-27). The checkpoint keeps the
   // progress (D7). A Lambda timeout is `Sandbox.Timedout` (`Lambda.Unknown` in older runtimes); a Task
   // timeout is `States.Timeout`, which `States.TaskFailed` does not match. Every other error (for
   // example `LockLost`) still fails the Map and releases the lock. A Task timeout can leave the call
   // running; the next batch then waits in EXPORTER_BUSY_RETRY (reserved concurrency 1).
   const batchTimedOut = new Pass(scope, `BatchTimedOut-${s}`, {
-    parameters: { index: JsonPath.numberAt('$.index'), complete: false, quarantined: 0, stale: 0 },
+    parameters: { index: JsonPath.numberAt('$.index'), complete: false, heldBack: 0, stale: 0 },
   });
   exportBatch.addCatch(batchTimedOut, { errors: ['Sandbox.Timedout', 'Lambda.Unknown', 'States.Timeout'], resultPath: JsonPath.DISCARD });
   // 1 iteration per batch, in plan order. The results replace the plan, so the state never holds both.

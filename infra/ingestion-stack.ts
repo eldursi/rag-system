@@ -86,7 +86,7 @@ export class IngestionStack extends Stack {
     // Source freshness and the latched all-query Content pause are evidence controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
-    // Point-in-time recovery in production only (RETAIN): the pause and the watermarks cannot be
+    // Point-in-time recovery in production only (RETAIN): the pause and the last complete syncs cannot be
     // rebuilt from the sources. Dev tables are disposable.
     this.freshnessTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
@@ -141,7 +141,7 @@ export class IngestionStack extends Stack {
       corpusBucket,
       opsTopic: this.opsTopic,
       controlTable: this.freshnessTable,
-      leaseSeconds: SOURCE_LOCK.toSeconds(),
+      lockSeconds: SOURCE_LOCK.toSeconds(),
     };
     const gitlabIngestion = new SourceExportConstruct(this, 'Ingestion', {
       ...exporterBase,

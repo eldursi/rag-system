@@ -11,8 +11,8 @@ Rules: see the root AGENTS.md.
 - `common/protocol.py` - the sync protocol actions (`acquire`, `exportBatch`, `summarise`, `release`, `commit`), the batch
   plan, and the reader of `sync-protocol.contract.json` (bundled in the package root; in tests, `../contracts/`).
   Every action checks the event `source` against `SOURCE_NAME`.
-- `common/lease.py` - the only writer of the source record: lease and Source Watermark (D-70).
-- `common/retry.py` - transient-error retries and the request pacer for every source request (D-61).
+- `common/lock.py` - the only writer of the source record: lock and Last complete sync (D-70).
+- `common/retry.py` - transient-error retries and the request rate limit for every source request (D-61).
 - `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS`.
 - `common/config.py` - `required` and `csv`, the shared environment readers.
 - `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
@@ -32,10 +32,10 @@ Rules: see the root AGENTS.md.
 - `GitLabSource`, `ConfluenceSource` (`ports.py` in each source package): fakes replace the network.
 
 ## Rules for this area
-- An incomplete listing must raise. A key missing from `seen_keys` is Tombstoned.
-- `fetch` returns `None` for unread (kept, run incomplete) and raises `PermanentDocumentError` to quarantine (D-61).
-- A quarantined document that is already stored gets `deprecated: true` in its stored metadata file, and its
-  exact rows are deleted, so retrieval drops it (D-101). A deletion the source confirmed is Tombstoned
+- An incomplete listing must raise. A key missing from `seen_keys` is marked removed.
+- `fetch` returns `None` for unread (kept, run incomplete) and raises `PermanentDocumentError` to hold the document back (D-61).
+- A held-back document that is already stored gets `deprecated: true` in its stored metadata file, and its
+  exact rows are deleted, so retrieval drops it (D-101). A deletion the source confirmed is marked removed
   even when the run is incomplete.
 - The Confluence listing also reads each space's labels, then the pages labelled `deprecated` (D-101):
   a label change does not change the page version.
@@ -47,12 +47,12 @@ Rules: see the root AGENTS.md.
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 - Test doubles live only in `tests/support/` (stores, source fakes, the fake GitLab API, HTTP replies,
   control tables, run helpers). A test module never imports another test module (`test_engine.py` checks it).
-- Engine and state: `test_engine.py` (seam, package isolation), `test_plan_sync.py` (write gate, Tombstones,
+- Engine and state: `test_engine.py` (seam, package isolation), `test_plan_sync.py` (write gate, removal markers,
   exact-row ownership), `test_sync_state.py` (the 1 state format, fail closed), `test_sync.py` (GitLab end to end),
   `test_common.py` (SHA, metadata bytes, timestamps).
 - Behaviour by rule: `test_error_policy.py` and `test_retry.py` (D-61), `test_project_isolation.py` (D-74),
   `test_change_only_sync.py` (D-77), `test_withdrawn_content.py` (D-101), `test_export_completeness.py` (F3),
-  `test_source_record.py` and `test_source_lease.py` (D-70, F4).
+  `test_source_record.py` and `test_source_lock.py` (D-70, F4).
 - Sync protocol: `test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
 - Sources: `test_gitlab_client.py`, `test_content.py`, `test_confluence_content.py`; config:
   `test_allowlist.py` (D-121), `test_gitlab_config.py`, `test_confluence_config.py`.
@@ -63,8 +63,8 @@ Rules: see the root AGENTS.md.
   regenerate with `python3 scripts/gen_seed_metadata.py` and `python3 scripts/gen_confluence_samples.py`).
 
 ## Gotchas
-- Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the watermark;
-  F4 = lease before the first write.
+- Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the last complete sync;
+  F4 = lock before the first write.
 - The sync state of a source is `ingestion-state/<source>/state.json`, outside every indexed prefix. Any other
   format version fails closed: delete the object once and the next run rebuilds it.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).

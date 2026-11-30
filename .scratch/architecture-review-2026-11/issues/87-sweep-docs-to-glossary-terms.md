@@ -29,7 +29,6 @@ Spec: ../spec.md
 | Source Watermark, watermark | Last complete sync |
 | quarantine | Held-back document |
 | pacer | Rate limit |
-| scope, scopes | project or space |
 | answerability judge | Non-answer check |
 | golden set / Eval Harness / bar / judge (bare) / smoke test | Evaluation set / Evaluation / Pass mark / Eval judge / Quick check |
 | port, adapter, seam, composition root, fitness test, one-way door, blast radius | interface, AWS implementation, (drop), wiring file, architecture test, "cannot change in place", "what it affects" |

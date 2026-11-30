@@ -1,4 +1,4 @@
-"""``common.retry.RetryPolicy``: transient-error retries and the request pacer."""
+"""``common.retry.RetryPolicy``: transient-error retries and the request rate limit."""
 from __future__ import annotations
 
 import http.client
@@ -55,8 +55,8 @@ class TestRetryPolicy(unittest.TestCase):
             policy.call(failing(*[http_error("u", 503) for _ in range(4)]))
 
 
-class TestRequestPacer(unittest.TestCase):
-    """The pacer spaces the starts of source requests at the given rate. It decides when a request
+class TestRequestRateLimit(unittest.TestCase):
+    """The rate limit spaces the starts of source requests at the given rate. It decides when a request
     is sent, never whether the run stops."""
 
     def test_requests_start_at_most_80_a_minute_and_429s_are_counted(self):

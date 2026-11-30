@@ -8,7 +8,7 @@ serves one run, and its waits never add up to more than 180 s: a call whose next
 that budget fails at once. A call that still fails raises its last error; the caller decides what
 that means (a listing fails closed, a document is left unread). Permanent errors are not retried.
 
-Request pacer. Given ``calls_per_minute``, the policy starts requests (each attempt) at most
+Request rate limit. Given ``calls_per_minute``, the policy starts requests (each attempt) at most
 that often: before a request it waits until 1 interval after the previous start. It decides when
 to send, never whether to stop. The exporter's ``exportBatch`` gets the rate from
 ``contracts/sync-protocol.contract.json``. The policy also counts requests and HTTP 429 answers for
@@ -55,7 +55,7 @@ class RetryPolicy:
         self,
         sleep: Callable[[float], None] = time.sleep,
         jitter: Callable[[], float] = random.random,
-        calls_per_minute: float | None = None,  # None: unpaced (``acquire`` sends no source request)
+        calls_per_minute: float | None = None,  # None: unlimited (``acquire`` sends no source request)
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sleep = sleep
@@ -67,7 +67,7 @@ class RetryPolicy:
         self.calls = 0
         self.http429 = 0
 
-    def _pace(self) -> None:
+    def _rate_limit(self) -> None:
         if not self.interval_seconds:
             return
         now = self._clock()
@@ -87,7 +87,7 @@ class RetryPolicy:
         """Run ``request``, retrying a transient error; raise the last error when retries end."""
         attempt = 1
         while True:
-            self._pace()
+            self._rate_limit()
             self.calls += 1
             try:
                 return request()

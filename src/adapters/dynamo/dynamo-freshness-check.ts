@@ -1,6 +1,6 @@
 // DynamoFreshnessCheck: the Content pause (a fail-closed hard stop) and the index age. The
-// ingestion engine writes a source watermark only after that source's data-source job completes.
-// Only the pause blocks; a stale, unknown or unreadable watermark answers and reports itself in
+// ingestion engine writes a last complete sync only after that source's data-source job completes.
+// Only the pause blocks; a stale, unknown or unreadable last complete sync answers and reports itself in
 // `index`.
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { err, ok, type Result } from '../../core/result/result.js';
@@ -78,7 +78,7 @@ export class DynamoFreshnessCheck implements FreshnessCheckPort {
     }
   }
 
-  // The oldest capture time across the configured sources. A missing, invalid or future watermark
+  // The oldest capture time across the configured sources. A missing, invalid or future last complete sync
   // makes the age unknown (null), and unknown reads as stale. The age counts from exporter capture,
   // not job completion, so an old snapshot that completes late cannot present itself as current.
   private indexStatus(byKey: ReadonlyMap<string, FreshnessItem>): IndexStatus {

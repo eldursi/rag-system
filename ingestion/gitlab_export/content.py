@@ -103,7 +103,7 @@ def clean_markdown(markdown: str) -> str:
 
 def s3_key_for(repo: str, path: str) -> str:
     """Deterministic, collision-free object key: ``gitlab/<repo>/<path>``. Repo is included so
-    the same relative path in two repos does not overwrite (and so tombstoning is per-repo-doc)."""
+    the same relative path in two repos does not overwrite (and so a removal marker is per repo document)."""
     repo_clean = repo.strip("/")
     path_clean = path.lstrip("/")
     return f"{S3_PREFIX}/{repo_clean}/{path_clean}"
@@ -154,7 +154,7 @@ def build_metadata(doc: SourceDoc) -> str:
     ``Identifier.key`` (``kind#value``), the exact-table key. It is absent when the document
     declares none (a string list needs 1 to 10 items) and holds the first
     ``MAX_METADATA_IDENTIFIERS``. The budget wins: identifiers are dropped from the end until the
-    metadata file fits ``METADATA_MAX_BYTES``, so identifiers never quarantine a document.
+    metadata file fits ``METADATA_MAX_BYTES``, so identifiers never hold back a document.
 
     ``repo`` and ``path`` are absent on purpose: the 1 KB per-vector metadata cap fails the whole
     ingestion job, and ``url`` already holds both (D-44).

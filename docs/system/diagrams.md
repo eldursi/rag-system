@@ -857,7 +857,7 @@ sequenceDiagram
         end
         Note over EX,S3: each changed document is handled as shown in part 3
         EX->>S3: Tombstone removed documents, save sync state
-        EX-->>EA: batch result - complete, quarantined, stale
+        EX-->>EA: batch result - complete, heldBack, stale
         Note over EA,EX: a batch timeout is caught - complete false, later batches run
     end
 ```
@@ -875,7 +875,7 @@ sequenceDiagram
     loop each changed document
         EX->>SRC: fetch
         alt not UTF-8, over 1 MiB, or metadata file over the KB metadata cap
-            EX->>EX: quarantine, log RAG_INGEST_QUARANTINE
+            EX->>EX: quarantine, log RAG_INGEST_HELD_BACK
             opt an older version is stored -
                 EX->>S3: set deprecated true in its stored metadata file
                 EX->>DDB: delete its exact rows (GitLab only)
@@ -949,7 +949,7 @@ sequenceDiagram
         IA->>EX: CommitSource-n - commit
         EX->>DDB: one transaction - put source item, delete lock item if owner
         Note over DDB: source item holds snapshotCapturedAt, indexedAt, jobId, partial
-        IA->>IA: PublishWatermark-n heartbeat metric
+        IA->>IA: PublishLastCompleteSync-n heartbeat metric
     else COMPLETE but export incomplete
         IA->>EX: ReleaseLock-n - release, watermark withheld
     else FAILED, STOPPED or failed documents
@@ -1357,7 +1357,7 @@ flowchart TD
     DONE{IngestionDone?-n}
     EC{ExportWasComplete?-n}
     COMMIT[CommitSource-n<br/>watermark + lock delete]
-    PUB[PublishWatermark-n - heartbeat]
+    PUB[PublishLastCompleteSync-n - heartbeat]
     REL[ReleaseLock-n]
     JF[JobFailed-n]
     NF2[NotifyFailure-n]

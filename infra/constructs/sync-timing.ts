@@ -53,15 +53,15 @@ function longestScheduleGapHours(hours: readonly number[]): number {
  * The longest silence a healthy system can produce: the longest schedule gap plus 1 healthy run
  * (section 6.3). With [3, 12] the gaps are 9 h and 15 h, so 15 + 4 = 19 h (D-137).
  */
-export const MAX_HEALTHY_WATERMARK_SILENCE_HOURS = longestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + HEALTHY_RUN_HOURS;
+export const MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS = longestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + HEALTHY_RUN_HOURS;
 // 2-hour periods: CloudWatch caps an alarm's evaluation range at 1 day when the period is under 1 h,
 // and at 7 days otherwise (PutMetricAlarm, `Period`).
 export const FRESHNESS_ALARM_PERIOD = Duration.hours(2);
 const FRESHNESS_ALARM_MARGIN_HOURS = 2;
 export const FRESHNESS_ALARM_EVALUATION_PERIODS = Math.ceil(
-  (MAX_HEALTHY_WATERMARK_SILENCE_HOURS + FRESHNESS_ALARM_MARGIN_HOURS) / FRESHNESS_ALARM_PERIOD.toHours(),
+  (MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS + FRESHNESS_ALARM_MARGIN_HOURS) / FRESHNESS_ALARM_PERIOD.toHours(),
 );
-/** When ops is paged about a source with no new watermark: 22 h, inside the 48 h stale warning. */
+/** When ops is paged about a source with no new last complete sync: 22 h, inside the 48 h stale warning. */
 export const FRESHNESS_ALARM_WINDOW_HOURS = FRESHNESS_ALARM_EVALUATION_PERIODS * FRESHNESS_ALARM_PERIOD.toHours();
 
 /** The exporter `Duration` alarm (D23): 80 % of the Lambda timeout, the only early warning (D5). */
@@ -126,14 +126,14 @@ export function retryWaitSeconds(r: RetryProps): number {
   return total;
 }
 
-// The batch plan numbers (section 7.2): the pacer rates, the scope weights and the batch budget
+// The batch plan numbers (section 7.2): the rate limits, the scope weights and the batch budget
 // (half the Lambda timeout). 1 home for TypeScript and Python: contracts/sync-protocol.contract.json,
 // which the exporter package also ships (python-export-lambda.ts) and ingestion/common/protocol.py
 // reads (D-131). Assumed numbers: the owner has no corpus numbers.
 export const SYNC_PLAN = syncProtocol.plan;
 export type SyncSource = keyof typeof SYNC_PLAN.sources;
 
-/** The first-import batch size: the batch budget of calls at the pacer rate, over a new scope's weight. */
+/** The first-import batch size: the batch budget of calls at the rate limit, over a new scope's weight. */
 function scopesPerNewBatch(source: SyncSource): number {
   const { callsPerMinute, newScopeCalls } = SYNC_PLAN.sources[source];
   return Math.floor((SYNC_PLAN.batchBudgetSeconds / 60) * callsPerMinute / newScopeCalls);

@@ -1,6 +1,6 @@
 """Lambda entry point for the GitLab export: the composition root that wires the GitLab adapter.
 
-Everything a run does - lease, engine, summary - is the shared ``common.handler.run_export``.
+Everything a run does - lock, engine, summary - is the shared ``common.handler.run_export``.
 Building clients here has no network side effects except reading the token secret.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ def _gitlab_token(secrets_client, secret_arn: str) -> str:
 
 
 def _build(session, retry=None) -> Wiring:
-    """``retry``: the paced policy of an ``exportBatch`` call; None for ``acquire``,
+    """``retry``: the rate-limited policy of an ``exportBatch`` call; None for ``acquire``,
     which reads only the sync state."""
     cfg = Config.from_env()
     token = _gitlab_token(session.client("secretsmanager"), cfg.gitlab_token_secret_arn)

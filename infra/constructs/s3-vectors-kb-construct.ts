@@ -207,8 +207,8 @@ export class S3VectorsKbConstruct extends Construct {
       const dataSource = new CfnDataSource(this, `CorpusDataSource-${suffix}`, {
         name: `${props.knowledgeBaseName}-s3-${suffix}-sem`,
         knowledgeBaseId: kb.attrKnowledgeBaseId,
-        // DELETE keeps the index in lockstep with the corpus bucket: tombstoned docs vanish from
-        // the index on the next sync (AGENTS.md rule 7 - never cite a tombstoned doc).
+        // DELETE keeps the index in lockstep with the corpus bucket: marked removed docs vanish from
+        // the index on the next sync (AGENTS.md rule 7 - never cite a marked removed doc).
         dataDeletionPolicy: 'DELETE',
         dataSourceConfiguration: {
           type: 'S3',

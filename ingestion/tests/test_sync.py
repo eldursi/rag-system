@@ -1,5 +1,5 @@
 """GitLab end to end through ``engine.export_batch`` against in-memory fakes (zero AWS, ADR-0013):
-the objects, Tombstones and exact-index rows a run writes, as observable writes rather than a plan."""
+the objects, removal markers and exact-index rows a run writes, as observable writes rather than a plan."""
 import unittest
 
 from common.engine import StateCorruptError, metadata_key
@@ -27,7 +27,7 @@ class TestExportBatch(unittest.TestCase):
         self.assertIn(GitLabAdapter.state_key, store.objects)
         self.assertEqual(result.written, 1)
 
-    def test_renamed_doc_writes_new_evidence_and_tombstones_old_evidence(self):
+    def test_renamed_doc_writes_new_evidence_and_marks_old_evidence_removed(self):
         # A rename is a new key plus a deletion. The old evidence must not linger.
         store, exact = Store(), Exact()
         ident = Identifier("route", "/checkout")
@@ -37,7 +37,7 @@ class TestExportBatch(unittest.TestCase):
 
         result, _store, exact = sync([doc("new-name.md", ids=(ident,))], store=store, exact=exact)
 
-        self.assertEqual(result.tombstoned, 1)
+        self.assertEqual(result.marked_removed, 1)
         self.assertNotIn(old_key, store.objects)
         self.assertNotIn(metadata_key(old_key), store.objects)
         self.assertIn(new_key, store.objects)
@@ -48,7 +48,7 @@ class TestExportBatch(unittest.TestCase):
         _r, _s, exact = sync([doc("a.md", ids=(ident,))])
         self.assertIn("service-repo#payments", exact.rows)  # matches DynamoExactLookup composite key
 
-    def test_tombstone_removes_exact_index_rows(self):
+    def test_removal_marker_removes_exact_index_rows(self):
         store, exact = Store(), Exact()
         ident = Identifier("route", "/checkout")
         sync([doc("a.md", ids=(ident,))], store=store, exact=exact)

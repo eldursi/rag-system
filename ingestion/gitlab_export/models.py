@@ -31,7 +31,7 @@ class SourceDoc:
 
 @dataclass(frozen=True)
 class GitLabFile:
-    """One allowlisted ``.md`` file to read. A tree entry carries its blob id, so a quarantined or
+    """One allowlisted ``.md`` file to read. A tree entry carries its blob id, so a held-back or
     unchanged file is skipped without a download; a compare reports paths only, so a
     file it lists has no blob id until it is read."""
 

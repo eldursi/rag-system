@@ -1,6 +1,6 @@
 // The shared exporter Lambda behind SourceExportConstruct (source-export-construct.ts): a PYTHON_3_14
 // Lambda from the `ingestion/` asset with reserved concurrency 1, a bounded-retention log group, and
-// ops alarms on its `Errors`, its `Duration` at 80 % of the timeout, and 2 logged events (quarantine,
+// ops alarms on its `Errors`, its `Duration` at 80 % of the timeout, and 2 logged events (held-back document,
 // stale scope). The sync machines invoke it synchronously; it starts no KB job and has no DLQ.
 // These are helper functions, not an L3 construct: a child construct would add a construct-path
 // segment, change every nested logical ID and replace the stateful log group. Callers pass their own
@@ -123,15 +123,15 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
 
 // The engine logs 1 line per event (ingestion/common/engine.py) without failing the run, so neither
 // the Errors alarm nor the freshness alarm moves: these filters count the lines and page ops.
-// RAG_INGEST_QUARANTINE: a document was skipped (not UTF-8, over 1 MB). RAG_INGEST_PROJECT_STALE: a
+// RAG_INGEST_HELD_BACK: a document was skipped (not UTF-8, over 1 MB). RAG_INGEST_PROJECT_STALE: a
 // GitLab project or Confluence space could not be listed after retries; its documents are kept.
 export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic: ITopic, source: SyncSource): void {
   const common = { topic: opsTopic, logGroup: fn.logGroup, metricNamespace: 'RagIngestion', period: Duration.minutes(5) };
-  logEventAlarm(scope, 'Quarantine', {
+  logEventAlarm(scope, 'HeldBack', {
     ...common,
-    event: 'RAG_INGEST_QUARANTINE',
-    metricName: `QuarantinedDocuments-${source}`,
-    alarmDescription: `${source} export quarantined a document - see RAG_INGEST_QUARANTINE in its log`,
+    event: 'RAG_INGEST_HELD_BACK',
+    metricName: `HeldBackDocuments-${source}`,
+    alarmDescription: `${source} export held back a document - see RAG_INGEST_HELD_BACK in its log`,
   });
   logEventAlarm(scope, 'StaleProject', {
     ...common,
@@ -141,12 +141,12 @@ export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic
   });
 }
 
-// grantSourceLease: the source lock. Each exporter gets only its OWN keys, `lock#<source>` and
-// `source#<source>` (the engine is the only writer of both: the commit puts the watermark and deletes
+// grantSourceLock: the source lock. Each exporter gets only its OWN keys, `lock#<source>` and
+// `source#<source>` (the engine is the only writer of both: the commit puts the last complete sync and deletes
 // the lock in 1 TransactWriteItems, which DynamoDB authorizes per action as PutItem and DeleteItem).
 // Never a `lock#*` wildcard, never the whole control table: it also holds the operator's removal
 // `pause` item and the other source's record, which an exporter bug must not be able to clear.
-export function grantSourceLease(
+export function grantSourceLock(
   fn: LambdaFunction,
   controlTable: ITable,
   source: SyncSource,

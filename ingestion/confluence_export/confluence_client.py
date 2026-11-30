@@ -47,7 +47,7 @@ _NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
 
 def _require_results(payload: dict, what: str) -> list:
     """A listing response without a well-formed `results` list is MALFORMED, not empty. Treating
-    it as empty would silently produce a partial listing and tombstone real pages (fail closed)."""
+    it as empty would silently produce a partial listing and mark real pages removed (fail closed)."""
     results = payload.get("results")
     if not isinstance(results, list):
         raise RuntimeError(f"malformed Confluence response for {what}: missing 'results' list")
@@ -133,7 +133,7 @@ class ConfluenceHttpSource:
             if url is None:
                 return items
         # Loop guard exhausted mid-pagination: the listing is INCOMPLETE. Returning it would
-        # tombstone every page beyond the guard - fail closed instead.
+        # mark every page beyond the guard removed - fail closed instead.
         raise RuntimeError(f"{what} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
 
     def read_page(self, page: PageSummary) -> ConfluencePage | None:

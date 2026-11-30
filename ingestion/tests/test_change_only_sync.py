@@ -5,11 +5,11 @@ project costs 2 API calls. A moved HEAD is diffed with ``repository/compare?stra
 rename is judged on its old and new path separately. The tree is walked (and diffed by blob id)
 when there is no stored SHA, the default branch changed, compare fails, ``compare_timeout`` is
 true, or the compare lists more than ``COMPARE_MAX_PATHS`` paths. The new SHA is stored only when
-every changed document was written or quarantined.
+every changed document was written or held back.
 
 Confluence: each space's current pages are listed without bodies (REST v2). A page is fetched only
 when its version, space, parent or title changed; a move between configured spaces re-keys its
-object; a page id missing from every configured space is Tombstoned.
+object; a page id missing from every configured space is marked removed.
 """
 from __future__ import annotations
 
@@ -74,14 +74,14 @@ class TestGitLabChangeOnly(unittest.TestCase):
         self.assertEqual((self.store.puts, self.store.deletes), ([], []))  # not even the state
         self.assertTrue(result.export_complete)
 
-    def test_a_push_that_edits_deletes_and_renames_fetches_2_files_and_tombstones_2(self):
+    def test_a_push_that_edits_deletes_and_renames_fetches_2_files_and_removal_markers_2(self):
         self.gitlab.push("s2", (changed("a.md"), deleted("b.md"), renamed("c.md", "d.md")),
                          {"a.md": "# a v2", "d.md": "# c"})
         result = sync(self.gitlab, self.store)
         self.assertIn(("compare", "s1", "s2"), self.gitlab.calls)
         self.assertNotIn("tree", self.gitlab.calls)
         self.assertEqual(sorted(self.gitlab.reads), ["a.md", "d.md"])
-        self.assertEqual(result.tombstoned, 2)
+        self.assertEqual(result.marked_removed, 2)
         self.assertEqual(sorted(k for k in self.store.objects if k.endswith(".md")),
                          [key("a.md"), key("d.md")])
         self.assertEqual(self.store.objects[key("a.md")], b"# a v2\n")
@@ -100,7 +100,7 @@ class TestGitLabChangeOnly(unittest.TestCase):
         result = sync(self.gitlab, self.store)
         self.assertIn("tree", self.gitlab.calls)
         self.assertEqual(self.gitlab.reads, ["a.md"])  # b.md's blob is unchanged
-        self.assertEqual(result.tombstoned, 1)
+        self.assertEqual(result.marked_removed, 1)
         self.assertNotIn(key("c.md"), self.store.objects)
 
     def test_a_missing_stored_sha_walks_the_tree(self):
@@ -123,18 +123,18 @@ class TestGitLabChangeOnly(unittest.TestCase):
         self.assertEqual(self.store.objects[key("a.md")], b"# a v2\n")
         self.assertEqual(cursor(self.store)["sha"], "s3")
 
-    def test_a_quarantined_file_advances_the_sha_and_stays_quarantined_while_untouched(self):
+    def test_a_held_back_file_advances_the_sha_and_stays_held_back_while_untouched(self):
         self.gitlab.push("s2", (changed("bad.md"),), {**self.gitlab.files, "bad.md": b"\xff"})
         result = sync(self.gitlab, self.store)
-        self.assertEqual((result.quarantined, result.export_complete), (1, True))
+        self.assertEqual((result.held_back, result.export_complete), (1, True))
         self.assertEqual(cursor(self.store)["sha"], "s2")
-        quarantined = stored_state(self.store, GitLabAdapter(None)).quarantined
-        self.assertEqual(quarantined[key("bad.md")].version, blob(b"\xff"))
+        held_back = stored_state(self.store, GitLabAdapter(None)).held_back
+        self.assertEqual(held_back[key("bad.md")].version, blob(b"\xff"))
         self.gitlab.calls.clear()
         self.gitlab.push("s3", (changed("a.md"),), {**self.gitlab.files, "a.md": "# a v2"})
         result = sync(self.gitlab, self.store)
         self.assertEqual(self.gitlab.reads, ["a.md"])
-        self.assertEqual(result.quarantined, 1)
+        self.assertEqual(result.held_back, 1)
         # A later walk skips it too: its blob id is unchanged.
         self.gitlab.calls.clear()
         self.gitlab.push("s4", None, self.gitlab.files)
@@ -186,25 +186,25 @@ class TestGitLabScope(unittest.TestCase):
             {"docs/a.md": "# a", "docs/s.txt": "s2", "docs/img.png": "png2", "docs/notes.markdown": "# n"},
         )
         self.assertEqual(self.gitlab.reads, [])
-        self.assertEqual(result.tombstoned, 0)
+        self.assertEqual(result.marked_removed, 0)
         self.assertEqual(cursor(self.store)["sha"], "s2")
 
     def test_a_rename_to_an_md_name_fetches_the_new_path(self):
         result = self.push((renamed("docs/s.txt", "docs/s.md"),), {"docs/a.md": "# a", "docs/s.md": "# s"})
         self.assertEqual(self.gitlab.reads, ["docs/s.md"])
-        self.assertEqual(result.tombstoned, 0)
+        self.assertEqual(result.marked_removed, 0)
         self.assertIn(key("docs/s.md"), self.store.objects)
 
-    def test_a_rename_tombstones_the_old_path_and_fetches_the_new(self):
+    def test_a_rename_marks_the_old_path_removed_and_fetches_the_new(self):
         result = self.push((renamed("docs/a.md", "docs/b.md"),), {"docs/b.md": "# a"})
         self.assertEqual(self.gitlab.reads, ["docs/b.md"])
-        self.assertEqual(result.tombstoned, 1)
+        self.assertEqual(result.marked_removed, 1)
         self.assertNotIn(key("docs/a.md"), self.store.objects)
         self.assertIn(key("docs/b.md"), self.store.objects)
 
-    def test_a_rename_to_a_non_md_name_tombstones_the_document(self):
+    def test_a_rename_to_a_non_md_name_marks_the_document_removed(self):
         result = self.push((renamed("docs/a.md", "docs/a.txt"),), {"docs/a.txt": "# a"})
-        self.assertEqual((self.gitlab.reads, result.tombstoned), ([], 1))
+        self.assertEqual((self.gitlab.reads, result.marked_removed), ([], 1))
 
 
 # --- The HTTP client: request shapes and the fallback triggers -------------------------------------
@@ -284,7 +284,7 @@ class TestConfluenceChangeOnly(unittest.TestCase):
                                      page("4"), page("5")]}
         result = confluence_sync(self.source, self.store)
         self.assertEqual(self.source.reads, ["1", "2", "3"])
-        self.assertEqual(result.tombstoned, 0)
+        self.assertEqual(result.marked_removed, 0)
 
     def test_an_unchanged_space_fetches_nothing_and_rewrites_nothing(self):
         self.store.puts.clear()
@@ -306,15 +306,15 @@ class TestConfluenceChangeOnly(unittest.TestCase):
         self.source.pages = {"ENG": [page(i) for i in "1234"], "OPS": [page("5", space="OPS")]}
         result = confluence_sync(self.source, self.store)
         self.assertEqual(self.source.reads, ["5"])
-        self.assertEqual(result.tombstoned, 1)
+        self.assertEqual(result.marked_removed, 1)
         self.assertIn(page_key("OPS", "5"), self.store.objects)
         self.assertNotIn(page_key("ENG", "5"), self.store.objects)
         self.assertNotIn(page_key("ENG", "5") + ".metadata.json", self.store.objects)
 
-    def test_a_page_id_missing_from_every_configured_space_is_tombstoned(self):
+    def test_a_page_id_missing_from_every_configured_space_is_marked_removed(self):
         self.source.pages = {"ENG": [page(i) for i in "1234"]}
         result = confluence_sync(self.source, self.store)
-        self.assertEqual((self.source.reads, result.tombstoned), ([], 1))
+        self.assertEqual((self.source.reads, result.marked_removed), ([], 1))
         self.assertNotIn(page_key("ENG", "5"), self.store.objects)
         self.assertNotIn(page_key("ENG", "5") + ".metadata.json", self.store.objects)
 

@@ -149,7 +149,7 @@ _Avoid_: degraded
 
 **Batch plan**:
 The ordered list of batches that 1 Export works through for 1 Source. A batch is a group of GitLab projects or Confluence spaces.
-_Avoid_: page, chunk, scope (say "project or space")
+_Avoid_: page, chunk
 
 **Rate limit**:
 The most calls per second that an Export makes to 1 Source.

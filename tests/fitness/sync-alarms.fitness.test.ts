@@ -61,21 +61,21 @@ describe('fitness: ingestion sync alarms are the only ops signal for a stale ind
     for (const a of stateAlarms) expect(a.AlarmActions && a.AlarmActions.length > 0, `${a.MetricName} alarm has no SNS action`).toBe(true);
   });
 
-  // 3a. The watermark metric is published by IngestAll, after the commit ONLY.
+  // 3a. The last complete sync metric is published by IngestAll, after the commit ONLY.
   it('publishes the freshness metric on the verified-fresh path and nowhere else', () => {
     const { States } = machine('IngestAll');
     for (const source of ['gitlab', 'confluence']) {
-      const publish = `PublishWatermark-${source}`;
+      const publish = `PublishLastCompleteSync-${source}`;
       expect(Object.keys(States), `${publish} must exist`).toContain(publish);
       const choice = States[`ExportWasComplete?-${source}`]!;
       expect(choice.Choices!.map((c) => c.Next)).toEqual([`CommitSource-${source}`]);
       expect(choice.Default).toBe(`ReleaseLock-${source}`);
       expect(States[publish]!.Resource).toBe('arn:TOKEN:states:::aws-sdk:cloudwatch:putMetricData');
       expect(States[`CommitSource-${source}`]!.Next).toBe(publish);
-      // D-70: the commit removed the hold in the same transaction as the watermark.
+      // D-70: the commit removed the hold in the same transaction as the last complete sync.
       expect(States[publish]!.Next).not.toMatch(/ReleaseLock/);
     }
-    expect(Object.keys(States).filter((s) => s.startsWith('PublishWatermark-')).length).toBe(2);
+    expect(Object.keys(States).filter((s) => s.startsWith('PublishLastCompleteSync-')).length).toBe(2);
     expect(JSON.stringify(machine('ExportAll'))).not.toContain('putMetricData');
     expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).toContain('cloudwatch:PutMetricData');
   });
@@ -83,7 +83,7 @@ describe('fitness: ingestion sync alarms are the only ops signal for a stale ind
   // 3b. The alarm that catches every silent cause, including a succeeded-but-incomplete run.
   it('alarms SUM < 1 over the derived freshness window with TreatMissingData BREACHING, per source', () => {
     for (const source of ['gitlab', 'confluence']) {
-      const found = alarms().filter((a) => a.MetricName === 'SourceWatermarkUpdated' &&
+      const found = alarms().filter((a) => a.MetricName === 'LastCompleteSyncUpdated' &&
         (a.Dimensions ?? []).some((d) => d.Name === 'Source' && d.Value === source));
       expect(found.length, `exactly one freshness alarm for ${source}`).toBe(1);
       const a = found[0]!;
@@ -115,9 +115,9 @@ describe('fitness: ingestion sync alarms are the only ops signal for a stale ind
     expect(dlqAlarm?.AlarmActions && dlqAlarm.AlarmActions.length > 0).toBe(true);
   });
 
-  // 5. A quarantined document (not UTF-8, over 1 MB) succeeds the run, so no failure metric moves.
-  it('alarms every quarantined document through a metric filter on each exporter log group', () => {
-    expectLogEventAlarms('RAG_INGEST_QUARANTINE');
+  // 5. A held-back document (not UTF-8, over 1 MB) succeeds the run, so no failure metric moves.
+  it('alarms every held-back document through a metric filter on each exporter log group', () => {
+    expectLogEventAlarms('RAG_INGEST_HELD_BACK');
   });
 
   // 6. A project or space that cannot be listed is kept and marked stale, and the run still

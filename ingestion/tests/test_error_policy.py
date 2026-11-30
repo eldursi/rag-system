@@ -3,9 +3,9 @@
 Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried by ``common.retry``; a
 document that still fails is unread (its object stays, the run is incomplete, its stored version
 is not advanced). Permanent errors (not UTF-8, over 1 MB, a metadata file over the KB cap)
-quarantine the document: the sync state records its path, GitLab blob id or Confluence page
+hold the document back: the sync state records its path, GitLab blob id or Confluence page
 version, and reason, and it is fetched again only when that version changes. Nothing is ever
-Tombstoned because it could not be read.
+marked removed because it could not be read.
 """
 from __future__ import annotations
 
@@ -44,31 +44,31 @@ def state(store):
     return stored_state(store, GitLabAdapter(None))
 
 
-def quarantine_line(logs) -> dict:
-    line = next(m for m in logs.output if "RAG_INGEST_QUARANTINE" in m)
-    return json.loads(line.split("RAG_INGEST_QUARANTINE", 1)[1])
+def held_back_line(logs) -> dict:
+    line = next(m for m in logs.output if "RAG_INGEST_HELD_BACK" in m)
+    return json.loads(line.split("RAG_INGEST_HELD_BACK", 1)[1])
 
 
-class TestQuarantine(unittest.TestCase):
-    def test_a_non_utf8_file_is_quarantined_and_nothing_else_is_affected(self):
+class TestHeldBack(unittest.TestCase):
+    def test_a_non_utf8_file_is_held_back_and_nothing_else_is_affected(self):
         store = Store()
         gitlab_run(api({GOOD: ("g1", b"# good"), BAD: ("b1", b"# bad v1")}), store)
         with self.assertLogs("common.engine", "ERROR") as logs:
             result = gitlab_run(api({GOOD: ("g2", b"# good v2"), BAD: ("b2", b"\xff\xfe not utf-8")}, "c2"), store)
         self.assertEqual(store.objects[GOOD_KEY], b"# good v2\n")  # other documents sync
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # its existing object stays
-        self.assertEqual((result.tombstoned, result.quarantined), (0, 1))
-        self.assertTrue(result.export_complete)  # quarantined is handled, not unread
-        record = state(store).quarantined[BAD_KEY]
+        self.assertEqual((result.marked_removed, result.held_back), (0, 1))
+        self.assertTrue(result.export_complete)  # held-back is handled, not unread
+        record = state(store).held_back[BAD_KEY]
         self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "not UTF-8"))
-        self.assertEqual(quarantine_line(logs), {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "not UTF-8"})
+        self.assertEqual(held_back_line(logs), {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "not UTF-8"})
 
-    def test_a_file_over_1_mb_is_quarantined(self):
+    def test_a_file_over_1_mb_is_held_back(self):
         store = Store()
         result = gitlab_run(api({BAD: ("b1", b"x" * (engine.MAX_DOCUMENT_BYTES + 1))}), store)
-        self.assertEqual(result.quarantined, 1)
+        self.assertEqual(result.held_back, 1)
         self.assertNotIn(BAD_KEY, store.objects)
-        self.assertEqual(state(store).quarantined[BAD_KEY].reason, "over 1 MB")
+        self.assertEqual(state(store).held_back[BAD_KEY].reason, "over 1 MB")
 
     def test_an_unchanged_blob_is_not_fetched_again_even_after_a_force_push(self):
         store = Store()
@@ -77,36 +77,36 @@ class TestQuarantine(unittest.TestCase):
         fake = api({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}, "c9")
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads, [])
-        self.assertEqual(result.quarantined, 1)
-        self.assertIn(BAD_KEY, state(store).quarantined)
+        self.assertEqual(result.held_back, 1)
+        self.assertIn(BAD_KEY, state(store).held_back)
 
-    def test_a_changed_blob_is_fetched_and_leaves_quarantine_once_readable(self):
+    def test_a_changed_blob_is_fetched_and_leaves_held_back_once_readable(self):
         store = Store()
         gitlab_run(api({BAD: ("b1", b"\xff")}), store)
         fake = api({BAD: ("b2", b"# fixed")}, "c2")
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads, [BAD])
         self.assertEqual(store.objects[BAD_KEY], b"# fixed\n")
-        self.assertEqual(result.quarantined, 0)
-        self.assertEqual(state(store).quarantined, {})
+        self.assertEqual(result.held_back, 0)
+        self.assertEqual(state(store).held_back, {})
 
-    def test_a_quarantined_file_deleted_at_the_source_leaves_the_state(self):
+    def test_a_held_back_file_deleted_at_the_source_leaves_the_state(self):
         store = Store()
         gitlab_run(api({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}), store)
         gitlab_run(api({GOOD: ("g1", b"# good")}, "c2"), store)  # the deleting commit
-        self.assertEqual(state(store).quarantined, {})
+        self.assertEqual(state(store).held_back, {})
 
-    def test_a_state_without_quarantines_has_no_quarantined_record(self):
+    def test_a_state_without_held_back_has_no_held_back_record(self):
         store = Store()
         gitlab_run(api({GOOD: ("g1", b"# good")}), store)
-        self.assertNotIn(b"quarantined", store.objects[GitLabAdapter.state_key])
+        self.assertNotIn(b"heldBack", store.objects[GitLabAdapter.state_key])
 
 
 class TestMetadataOverCap(unittest.TestCase):
     """A metadata file over the KB metadata cap would fail the whole ingestion job, so the engine
-    quarantines the document instead of writing it."""
+    holds back the document instead of writing it."""
 
-    def test_a_long_front_matter_title_is_quarantined_not_written(self):
+    def test_a_long_front_matter_title_is_held_back_not_written(self):
         store = Store()
         gitlab_run(api({GOOD: ("g1", b"# good"), BAD: ("b1", b"# bad v1")}), store)
         old_metadata = store.objects[engine.metadata_key(BAD_KEY)]
@@ -118,18 +118,18 @@ class TestMetadataOverCap(unittest.TestCase):
         # The over-cap metadata file is never written; the old one only turns deprecated.
         self.assertEqual(store.objects[engine.metadata_key(BAD_KEY)],
                          old_metadata.replace(b'"booleanValue":false', b'"booleanValue":true'))
-        self.assertEqual((result.quarantined, result.tombstoned), (1, 0))
+        self.assertEqual((result.held_back, result.marked_removed), (1, 0))
         self.assertTrue(result.export_complete)
-        record = state(store).quarantined[BAD_KEY]
+        record = state(store).held_back[BAD_KEY]
         self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "metadata-over-cap"))
-        self.assertEqual(quarantine_line(logs),
+        self.assertEqual(held_back_line(logs),
                          {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "metadata-over-cap"})
 
     def test_a_new_document_over_the_cap_writes_nothing(self):
         store = Store()
         long_title = b"---\ntitle: " + b"t" * 1100 + b"\n---\nbody\n"
         result = gitlab_run(api({BAD: ("b1", long_title)}), store)
-        self.assertEqual((result.quarantined, result.written), (1, 0))
+        self.assertEqual((result.held_back, result.written), (1, 0))
         self.assertNotIn(BAD_KEY, store.objects)
         self.assertNotIn(engine.metadata_key(BAD_KEY), store.objects)
 
@@ -163,8 +163,8 @@ class TestTransientRetries(unittest.TestCase):
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads.count(BAD), 4)  # 4 attempts
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # old object stays
-        self.assertFalse(result.export_complete)  # watermark withheld: the next run retries
-        self.assertEqual((result.incomplete, result.tombstoned, result.quarantined), (1, 0, 0))
+        self.assertFalse(result.export_complete)  # last complete sync withheld: the next run retries
+        self.assertEqual((result.incomplete, result.marked_removed, result.held_back), (1, 0, 0))
         self.assertEqual(state(store).entries[BAD_KEY].version, "b1")  # not advanced
         self.assertEqual(state(store).cursors[f"gitlab/{PROJECT}/"]["sha"], "c1")  # nor is the project SHA
 
@@ -213,13 +213,13 @@ class FetchCounter(ConfluenceAdapter):
         return super().fetch(ref)
 
 
-class TestConfluenceQuarantine(unittest.TestCase):
+class TestConfluenceHeldBack(unittest.TestCase):
     """The same engine policy, keyed on the page version."""
 
-    def test_a_page_over_1_mb_is_quarantined_until_its_version_changes(self):
+    def test_a_page_over_1_mb_is_held_back_until_its_version_changes(self):
         store, big = Store(), "<p>" + "x" * engine.MAX_DOCUMENT_BYTES + "</p>"
         first = export_all(FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=3, body=big)]})), store, None)
-        self.assertEqual((first.quarantined, first.written), (1, 0))
+        self.assertEqual((first.held_back, first.written), (1, 0))
 
         same = FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=3, body=big)]}))
         export_all(same, store, None)
@@ -227,4 +227,4 @@ class TestConfluenceQuarantine(unittest.TestCase):
 
         fixed = FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=4, body="<p>small</p>")]}))
         result = export_all(fixed, store, None)
-        self.assertEqual((fixed.fetched, result.written, result.quarantined), (1, 1, 0))
+        self.assertEqual((fixed.fetched, result.written, result.held_back), (1, 1, 0))

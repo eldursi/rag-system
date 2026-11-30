@@ -13,7 +13,7 @@ const SOURCES = ['gitlab', 'confluence'] as const;
 const FN_ARN = (s: string) => `arn:aws:lambda:eu-west-1:111111111111:function:${s}`;
 const EXECUTION = 'arn:aws:states:eu-west-1:111111111111:execution:Machine:exec-1';
 const OWNER = 'ingest#exec-1';
-const EXPORT = { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04.123Z', quarantined: 0, stale: 0 };
+const EXPORT = { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04.123Z', heldBack: 0, stale: 0 };
 const entry = (source: string, extra: object = { outcome: 'ok', export: EXPORT }) => ({ source, ...extra });
 const INPUT = { version: 2, sources: SOURCES.map((s) => entry(s)) };
 
@@ -68,7 +68,7 @@ describe('IngestAllConstruct', () => {
     expect(callsTo(run.calls, 'GetIngestionJob-gitlab').length).toBe(201);
     expect(callsTo(run.calls, 'CommitSource-gitlab')[0]!.input)
       .toEqual({ action: 'commit', owner: OWNER, source: 'gitlab', export: EXPORT, jobId: 'job-gitlab' });
-    expect(forSource(run.calls, 'gitlab').slice(-2)).toEqual(['CommitSource-gitlab', 'PublishWatermark-gitlab']);
+    expect(forSource(run.calls, 'gitlab').slice(-2)).toEqual(['CommitSource-gitlab', 'PublishLastCompleteSync-gitlab']);
   });
 
   it('accepts the field Step Functions adds when ExportAll starts it with associateWithParent', () => {
@@ -84,7 +84,7 @@ describe('IngestAllConstruct', () => {
     expect(results(run)[0]).toEqual({ source: 'gitlab', outcome: 'incomplete' });
     expect(callsTo(run.calls, 'ReleaseLock-gitlab')[0]!.input).toEqual({ action: 'release', owner: OWNER, source: 'gitlab' });
     expect(callsTo(run.calls, 'CommitSource-gitlab')).toEqual([]);
-    expect(callsTo(run.calls, 'PublishWatermark-gitlab')).toEqual([]);
+    expect(callsTo(run.calls, 'PublishLastCompleteSync-gitlab')).toEqual([]);
   });
 
   it('a source that failed or was skipped in ExportAll is not ingested and takes no hold', () => {
@@ -144,11 +144,11 @@ describe('IngestAllConstruct', () => {
 
   it('a failed commit: email with the error name, release, no metric', () => {
     const run = simulate(DEF, ingester(({ state }) => {
-      if (state === 'CommitSource-gitlab') throw new TaskFailure('LeaseLost');
+      if (state === 'CommitSource-gitlab') throw new TaskFailure('LockLost');
       return undefined;
     }), { input: INPUT });
-    expect(callsTo(run.calls, 'PublishWatermark-gitlab')).toEqual([]);
-    expect(errorOf(run.calls, 'NotifyFailure-gitlab')).toBe('LeaseLost');
+    expect(callsTo(run.calls, 'PublishLastCompleteSync-gitlab')).toEqual([]);
+    expect(errorOf(run.calls, 'NotifyFailure-gitlab')).toBe('LockLost');
     expect(forSource(run.calls, 'gitlab').slice(-2)).toEqual(['NotifyFailure-gitlab', 'ReleaseLockOnFailure-gitlab']);
   });
 

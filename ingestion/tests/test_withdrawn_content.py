@@ -2,9 +2,9 @@
 
 1. A Confluence label-only change (``deprecated`` added or removed without an edit) re-fetches the
    page, so its metadata file carries the new ``deprecated`` value (the retrieval filter).
-2. A confirmed deletion at the source is Tombstoned even when the run is incomplete for that scope.
-3. A quarantined newer version marks the old stored object ``deprecated`` and drops its exact rows.
-4. A Tombstoned key is not written again by a later run (a failed ingestion job heals on the next).
+2. A confirmed deletion at the source is marked removed even when the run is incomplete for that scope.
+3. A held-back newer version marks the old stored object ``deprecated`` and drops its exact rows.
+4. A marked removed key is not written again by a later run (a failed ingestion job heals on the next).
 """
 from __future__ import annotations
 
@@ -80,29 +80,29 @@ class TestConfluenceLabelOnlyChange(unittest.TestCase):
 
 
 class TestConfirmedDeletionInAnIncompleteScope(unittest.TestCase):
-    def test_a_gitlab_compare_deletion_is_tombstoned_while_another_file_of_the_project_is_unread(self):
+    def test_a_gitlab_compare_deletion_is_marked_removed_while_another_file_of_the_project_is_unread(self):
         store, gitlab = Store(), FakeGitLabProject({"a.md": "# a", "b.md": "# b"})
         export_all(GitLabAdapter(gitlab), store, Exact())
         gitlab.push("s2", (Diff("a.md", "a.md"), Diff("b.md", "b.md", deleted_file=True)), {"a.md": "# a v2"})
         gitlab.unreadable = {"a.md"}
         result = export_all(GitLabAdapter(gitlab), store, Exact())
         self.assertFalse(result.export_complete)
-        self.assertEqual(result.tombstoned, 1)
+        self.assertEqual(result.marked_removed, 1)
         self.assertNotIn(key("b.md"), store.objects)
         self.assertEqual(store.objects[key("a.md")], b"# a\n")  # unread: kept
 
-    def test_a_page_gone_from_every_space_is_tombstoned_while_another_page_of_the_space_is_unread(self):
+    def test_a_page_gone_from_every_space_is_marked_removed_while_another_page_of_the_space_is_unread(self):
         store = Store()
         confluence_sync(FakeConfluence({"ENG": [page("1"), page("2")]}), store)
         unread = FakeConfluence({"ENG": [page("1", version=2)]})
         unread.unread = {"1"}
         result = confluence_sync(unread, store)
-        self.assertEqual((result.export_complete, result.tombstoned), (False, 1))
+        self.assertEqual((result.export_complete, result.marked_removed), (False, 1))
         self.assertNotIn(page_key("ENG", "2"), store.objects)
         self.assertIn(page_key("ENG", "1"), store.objects)
 
 
-class TestQuarantinedNewerVersion(unittest.TestCase):
+class TestHeldBackNewerVersion(unittest.TestCase):
     def setUp(self):
         self.store, self.exact = Store(), Exact()
         self.gitlab = FakeGitLabProject({"a.md": "# a", "bad.md": "# old text"})
@@ -119,12 +119,12 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
     def test_the_old_object_stays_but_its_metadata_file_says_deprecated(self):
         self.assertFalse(deprecated_flag(self.store, key("bad.md")))
         result = self._push("s2", b"\xff not utf-8")
-        self.assertEqual(result.quarantined, 1)
+        self.assertEqual(result.held_back, 1)
         self.assertEqual(self.store.objects[key("bad.md")], b"# old text\n")  # the object stays
         self.assertTrue(deprecated_flag(self.store, key("bad.md")))  # but retrieval filters it out
         self.assertFalse(deprecated_flag(self.store, key("a.md")))
 
-    def test_a_held_quarantine_rewrites_nothing(self):
+    def test_a_held_back_record_rewrites_nothing(self):
         self._push("s2", b"\xff")
         self.store.puts.clear()
         self.gitlab.push("s3", (Diff("a.md", "a.md"),), {"a.md": "# a v2", "bad.md": b"\xff"})
@@ -138,12 +138,12 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
         self.assertFalse(deprecated_flag(self.store, key("bad.md")))
 
     def test_a_tree_walk_refetches_a_file_reverted_to_its_stored_blob(self):
-        # Stored blob B1, B2 quarantined, then the file reverts to B1. The tree walk must fetch it
+        # Stored blob B1, B2 held_back, then the file reverts to B1. The tree walk must fetch it
         # again, or its metadata file stays deprecated.
         self._push("s2", b"\xff", compare=False)
         self._push("s3", "# old text", compare=False)
         self.assertFalse(deprecated_flag(self.store, key("bad.md")))
-        self.assertNotIn(key("bad.md"), stored_state(self.store, GitLabAdapter(None)).quarantined)
+        self.assertNotIn(key("bad.md"), stored_state(self.store, GitLabAdapter(None)).held_back)
 
     def test_the_old_versions_exact_rows_are_removed(self):
         ident = Identifier("jira-key", "OPS-1")
@@ -156,8 +156,8 @@ class TestQuarantinedNewerVersion(unittest.TestCase):
         self.assertEqual(stored_state(self.store, GitLabAdapter(None)).entries[key("bad.md")].identifiers, ())
 
 
-class TestATombstoneStaysDeleted(unittest.TestCase):
-    def test_a_tombstoned_key_is_not_written_again(self):
+class TestARemovalMarkerStaysDeleted(unittest.TestCase):
+    def test_a_key_marked_removed_is_not_written_again(self):
         store, gitlab = Store(), FakeGitLabProject({"a.md": "# a", "b.md": "# b"})
         export_all(GitLabAdapter(gitlab), store, Exact())
         gitlab.push("s2", (Diff("b.md", "b.md", deleted_file=True),), {"a.md": "# a"})

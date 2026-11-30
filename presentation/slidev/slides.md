@@ -442,7 +442,7 @@ Click 3, step F: after a complete job, IngestAll has the exporter record the wat
 The watermark is the record in DynamoDB of the last complete sync of a source.
 Answers show stale if it is older than 48 hours.
 Click 4: the 2 paths meet in DynamoDB and in S3 Vectors. The sync writes the vectors; the question path searches them.
-Sources: infra/constructs/ingest-all-construct.ts; ingestion/common/lease.py; docs/archive/live-proof-2026-11-26.md.
+Sources: infra/constructs/ingest-all-construct.ts; ingestion/common/lock.py; docs/archive/live-proof-2026-11-26.md.
 -->
 
 ---

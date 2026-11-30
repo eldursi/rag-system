@@ -4,8 +4,8 @@
 allowlist and a lock it does not hold; it re-reads the lock before each checkpoint and stops with
 ``LockLost`` when the owner changed. Only the batch's scopes are listed: the stored keys and
 cursors of the other allowlisted scopes are kept, and the keys of a scope in no allowlist entry
-are Tombstoned (ADR-0010). Each scope writes 1 ``RAG_INGEST_SCOPE_DONE`` line. The result holds
-only ``index``, ``complete``, ``quarantined`` and ``stale``.
+are marked removed (ADR-0010). Each scope writes 1 ``RAG_INGEST_SCOPE_DONE`` line. The result holds
+only ``index``, ``complete``, ``heldBack`` and ``stale``.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class OwnerChangesAfter:
         if Key["pk"] == "lock#confluence":
             self.left -= 1
             if self.left < 0:
-                self.table.items["lock#confluence"]["leaseOwner"] = "ingest#run-2"
+                self.table.items["lock#confluence"]["lockOwner"] = "ingest#run-2"
         return self.get_item_of(Key, ConsistentRead)
 
 
@@ -94,14 +94,14 @@ class TestBatchScopeFilter(unittest.TestCase):
         # OLD left the allowlist; OPS changed but is in another batch.
         adapter, source = confluence({"ENG": pages("ENG", 2), "OPS": pages("OPS", 2, version=2)})
         out = export_batch(held_table(OWNER, "confluence"), adapter, self.store, ["ENG"])
-        self.assertEqual(out, {"index": 0, "complete": True, "quarantined": 0, "stale": 0})
+        self.assertEqual(out, {"index": 0, "complete": True, "heldBack": 0, "stale": 0})
         self.assertEqual(source.reads, [])  # ENG unchanged; OPS not in this batch
         state = stored_state(self.store, adapter)
         self.assertIn("confluence/OPS/", state.cursors)
         self.assertEqual({k.split("/")[1] for k in state.entries}, {"ENG", "OPS"})
         self.assertEqual(len([k for k in self.store.objects if k.startswith("confluence/OPS/")]), 4)  # 2 bodies, 2 metadata files
 
-    def test_a_scope_in_no_allowlist_entry_is_tombstoned(self):
+    def test_a_scope_in_no_allowlist_entry_is_marked_removed(self):
         adapter, _ = confluence({"ENG": pages("ENG", 2), "OPS": pages("OPS", 2)})
         export_batch(held_table(OWNER, "confluence"), adapter, self.store, ["OPS"])
         self.assertFalse([k for k in self.store.objects if k.startswith("confluence/OLD/")])
@@ -121,7 +121,7 @@ class TestScopeDoneLine(unittest.TestCase):
         lines = [json.loads(r.split("RAG_INGEST_SCOPE_DONE ", 1)[1]) for r in logs.output if "RAG_INGEST_SCOPE_DONE" in r]
         self.assertEqual([(l["scope"], l["fetched"], l["written"]) for l in lines], [("ENG", 3, 3), ("OPS", 1, 1)])
         for line in lines:
-            self.assertEqual(set(line), {"source", "scope", "ms", "calls", "http429", "fetched", "written", "tombstoned"})
+            self.assertEqual(set(line), {"source", "scope", "ms", "calls", "http429", "fetched", "written", "marked_removed"})
 
 
 class TestResult(unittest.TestCase):

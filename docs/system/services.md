@@ -167,7 +167,7 @@ Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS to
 The ids below are the logical ids pinned in `tests/fitness/alarm-names.fitness.test.ts`.
 
 - `RagIngestionStack` (18): `S3VectorsKbKbIngestionFailureAlarm`; per exporter, `IngestionExportErrorsAlarm`,
-  `IngestionExportDurationAlarm`, `IngestionQuarantineAlarm`, `IngestionStaleProjectAlarm` and the 4
+  `IngestionExportDurationAlarm`, `IngestionHeldBackAlarm`, `IngestionStaleProjectAlarm` and the 4
   `ConfluenceIngestion...` twins; per sync machine, `ExportAll` and `IngestAll` with
   `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm` and `AbortedExecutionsAlarm`;
   `ExportAllScheduleDlqAlarm`; `IngestAllSourceFreshnessAlarmgitlab` and `IngestAllSourceFreshnessAlarmconfluence`.
@@ -185,7 +185,7 @@ These alarms fire on the first event:
 - `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
   delivery it cannot read as a Budgets message (`RAG_BUDGET_WATCHER_UNRECOGNISED`).
 - Per exporter (`addLogEventAlarms` in `infra/constructs/python-export-lambda.ts`, through `logEventAlarm` in
-  `ops-alarm.ts`): quarantine (`RAG_INGEST_QUARANTINE`) and stale project or space (`RAG_INGEST_PROJECT_STALE`);
+  `ops-alarm.ts`): quarantine (`RAG_INGEST_HELD_BACK`) and stale project or space (`RAG_INGEST_PROJECT_STALE`);
   and from `addPythonExportLambda` the `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout).
 
 ### 11. Amazon SNS
@@ -220,7 +220,7 @@ when at least one exporter is configured.
   `RemoveLock-<s>`), then `StartIngestAll` with the same execution name.
 - `IngestAll/IngestAllMachine` (`infra/constructs/ingest-all-construct.ts`): per source, 1 at a time,
   `AddLock-<s>` → `StartIngestionJob-<s>` (deterministic `ClientToken`) → poll → only a complete export
-  with a successful job and zero document failures reaches `CommitSource-<s>` → `PublishWatermark-<s>`.
+  with a successful job and zero document failures reaches `CommitSource-<s>` → `PublishLastCompleteSync-<s>`.
   The commit invokes the exporter: the engine writes the watermark and removes the lock in one
   transaction; no machine writes a DynamoDB item.
 - The managed policy `SyncNoRedrive` (`infra/ingestion-stack.ts`) denies `states:RedriveExecution` on
@@ -380,13 +380,13 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 **GitLab export Lambda** (`ingestion/gitlab_export/config.py`)
 `S3_BUCKET`, `EXACT_TABLE_NAME`, `GITLAB_BASE_URL`,
 `GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `CONTROL_TABLE_NAME`,
-`SOURCE_LEASE_SECONDS`, `AWS_REGION`. The exporter has no path-prefix setting;
+`SOURCE_LOCK_SECONDS`, `AWS_REGION`. The exporter has no path-prefix setting;
 every `.md` path in an approved project is exported.
 The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (Lambda env vars hold 4 KB in total).
 
 **Confluence export Lambda** (`ingestion/confluence_export/config.py`)
 `S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `SOURCE_NAME`, `CONTROL_TABLE_NAME`,
-`SOURCE_LEASE_SECONDS`, `AWS_REGION`.
+`SOURCE_LOCK_SECONDS`, `AWS_REGION`.
 The space allowlist is the bundled file `allowed-spaces.json`.
 
 **Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to
