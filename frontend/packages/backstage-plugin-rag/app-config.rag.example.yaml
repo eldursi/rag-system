@@ -16,21 +16,3 @@ rag:
   # Only when the API is deployed with apiProtection secret-header (ADR-0020): the value of its
   # ProxySecret, from the environment. Never commit the value.
   # sharedSecret: ${RAG_SHARED_SECRET}
-  # Frontend: how the browser reaches Ask the docs. `backend` (the default) or `proxy`.
-  # transport: backend
-
-# FALLBACK only, with `rag.transport: proxy`: the browser calls the Backstage proxy at
-# /api/proxy/rag instead of the backend plugin.
-# proxy:
-#   # Both requests are POSTs with JSON bodies. Where a host middleware has already consumed the
-#   # body, the proxied request reaches API Gateway empty unless this is true.
-#   # https://backstage.io/docs/plugins/proxying/#passing-post-request-body
-#   reviveConsumedRequestBodies: true
-#   endpoints:
-#     '/rag':
-#       target: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
-#       credentials: require
-#       allowedMethods: [POST]
-#       # Only with apiProtection secret-header (ADR-0020):
-#       # headers:
-#       #   x-rag-shared-secret: ${RAG_SHARED_SECRET}

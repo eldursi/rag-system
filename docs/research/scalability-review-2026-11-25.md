@@ -94,12 +94,6 @@ Not a suggestion, a fact: the daily cap bites first.
 | FE-12 | Keep the vendoring script until the API is stable; then publish the shared packages or bundle the plugin. | String replacement misses new import forms; the portability check is the safety net. | P2 | S | `frontend/scripts/vendor-shared.mjs:63-88` | CONFIRMED |
 | FE-13 | Small items: `@packageDocumentation` headers, `tseslint` recommended rules, `backstage.pluginId` [VERIFY], `noImplicitOverride`, a portable `cp`. | Low risk and low cost; all optional. | P2 | S | `frontend/eslint.config.mjs:30-41`; `frontend/tsconfig.base.json:9-10` | CONFIRMED (code); `pluginId` need UNVERIFIED |
 
-## 4 Cross-cutting
-
-| ID | Suggestion | Why | Priority | Effort | Evidence | Status |
-|---|---|---|---|---|---|---|
-| X-2 | Delete the iCloud duplicate files ("* 2.*", "* 3.*"). Compare each with its original first; keep the newer content. Then add a local check that fails on new ones, in `./scripts/doctor.sh` and at the start of `pnpm run check`. | 456 such files exist (outside `.git`, `node_modules`, `cdk.out`, `site`): 198 in `presentation`, 95 in `ingestion`. `.gitignore` hides them, so a CI test cannot see them. `ASSET_EXCLUDE` does not exclude them, so a `* 2.py` can enter the exporter zip. | P0 | S | `.gitignore:30`; `mkdocs.yml` `exclude_docs`; `infra/constructs/python-export-lambda.ts:34` | CONFIRMED (find count, 2026-11-25); 223 at 21:30 UTC (same `find` exclusions). Owner, 2026-11-25: do not delete now |
-
 ## Do first
 
 1. **ING-13 and ING-4:** fix the dev GitLab token (401), then run 1 real-size sync. The sync turns most UNVERIFIED rows into facts.
@@ -125,4 +119,3 @@ Webhooks (a later option after ING-8) add a public endpoint; that is a security 
 2. What are the largest GitLab repository (file count) and the largest Confluence space (page count)? They set ING-5 and ING-10.
 3. What is the peak number of questions per minute? It sets KB-9.
 4. Will the company Backstage host move to the new frontend system, and which Backstage release does it run (FE-4)?
-5. May the builder delete all iCloud duplicates after a content check (X-2)? Owner, 2026-11-25: not now.

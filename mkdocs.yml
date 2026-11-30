@@ -4,7 +4,7 @@ docs_dir: docs
 use_directory_urls: false
 
 theme:
-  name: material
+  variant: classic
   # Shared "search over docs" mark - same logo as the chat app, so both deployed URLs
   # carry one visual identity. Self-contained SVG (no external fetch).
   logo: assets/logo.svg
@@ -132,16 +132,7 @@ nav:
           - Final Improvements: archive/plans/final-improvements-plan.md
           - Metadata cap plan: archive/plans/metadata-cap-plan.md
 
-# iCloud Drive hosts this checkout and silently creates conflict copies ("<name> 2.md") next to
-# the original. One appeared under docs/plans/ and failed `mkdocs build --strict` with "exists in
-# the docs directory, but not included in the nav" - a build break caused by a file nobody wrote.
-# CI never sees them (it clones from git), so without this a LOCAL strict build is stricter than
-# the gate it is meant to mirror, and the failure looks like a docs error rather than a sync
-# artefact. Paired with a .gitignore rule so one can never be committed into CI's view.
 exclude_docs: |
-  * 2.md
-  * 3.md
-  * [0-9].md
   # Notes marked CONFIDENTIAL: kept in the repo, not published on the site.
   research/internal/
 

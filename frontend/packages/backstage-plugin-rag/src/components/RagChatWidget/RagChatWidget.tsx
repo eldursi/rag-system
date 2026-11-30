@@ -4,7 +4,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { Drawer, Fab, IconButton, Typography, makeStyles } from '@material-ui/core';
 import { Close as CloseIcon, QuestionAnswer as AskIcon } from '@material-ui/icons';
-import { ThemedRagChat } from '../ThemedRagChat/index.js';
+import { ThemedRagChat } from '../ThemedRagChat/ThemedRagChat.js';
 
 const useStyles = makeStyles(
   (theme) => ({

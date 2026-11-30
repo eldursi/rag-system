@@ -1,10 +1,10 @@
 // The MUI v4 theme bridge: the host theme becomes the `--rag-chat-*` custom properties on
-// the `.rag-chat` root, so `@rag/chat-ui` looks like the Backstage app around it.
+// the `.rag-chat` root, so the chat looks like the Backstage app around it.
 import { createTheme } from '@material-ui/core';
 import { getContrastRatio } from '@material-ui/core/styles';
 import { describe, expect, it, vi } from 'vitest';
 import { json, renderInTheme, setUpBackstage } from './backstage-fakes.js';
-import { ThemedRagChat, ragChatThemeVars } from '../src/components/ThemedRagChat/index.js';
+import { ThemedRagChat, ragChatThemeVars } from '../src/components/ThemedRagChat/ThemedRagChat.js';
 
 vi.mock('@backstage/core-plugin-api', async (importOriginal) => {
   const { fakeUseApi } = await import('./backstage-fakes.js');
@@ -22,7 +22,7 @@ const theme = createTheme({
 });
 
 describe('ragChatThemeVars', () => {
-  it('maps the MUI palette, shape and font onto the chat-ui variables', () => {
+  it('maps the MUI palette, shape and font onto the chat CSS variables', () => {
     const vars = ragChatThemeVars(theme);
 
     expect(vars).toMatchObject({

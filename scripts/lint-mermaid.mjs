@@ -4,7 +4,7 @@
 // Why this exists: Mermaid treats `;` as a statement separator, so a semicolon inside a
 // sequence-diagram message or a node label throws a parse error, and mermaid.run() halts
 // the whole batch on the first error - leaving that diagram AND every one after it as raw
-// source. It fails the same way in GitHub, Cursor, and MkDocs, and the failure is silent
+// source. It fails the same way in GitHub, Cursor, and Zensical, and the failure is silent
 // (no build error), so it is easy to reintroduce. This check makes it a red checkpoint.
 //
 // Scans every ```mermaid fenced block under docs/ and fails on a semicolon in a content
@@ -14,7 +14,7 @@
 // an unbalanced alt/end, a bad arrow, a misspelled diagram type - has exactly the same
 // batch-halting, build-passing, silently-raw-source consequence described above, and nothing
 // in `pnpm run check` catches it. Verified by hand instead - the recipe, because it is quick and
-// not obvious: `mkdocs build` puts a bundled Mermaid at `site/javascripts/mermaid.min.js`; open
+// not obvious: `zensical build` puts a bundled Mermaid at `site/javascripts/mermaid.min.js`; open
 // any built docs page, then `await mermaid.parse(src)` each fenced block - it throws on
 // exactly the errors this script cannot see.
 

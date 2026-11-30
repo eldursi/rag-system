@@ -453,25 +453,6 @@ describe('failures of the plugin itself use contract kinds', () => {
   });
 });
 
-describe('rag.apiProtection.mode', () => {
-  it('an unknown mode fails at init and names the allowed modes', async () => {
-    await expect(
-      startHost({ 'rag.apiBaseUrl': 'http://127.0.0.1:9/prod', 'rag.apiProtection.mode': 'sigv4' }),
-    ).rejects.toThrow(/rag\.apiProtection\.mode.*"sigv4".*allowed: none/);
-  });
-
-  it('mode none forwards as usual', async () => {
-    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }), { 'rag.apiProtection.mode': 'none' });
-
-    const res = await post(host, '/query', { text: QUESTION }, {
-      'x-test-principal': `user:${USER_REF}`,
-    });
-
-    expect(res.status).toBe(200);
-    expect(api.seen).toHaveLength(1);
-  });
-});
-
 // The API's secret-header mode (ADR-0020): the plugin is the trusted proxy, so it sends the
 // secret from `rag.sharedSecret` (a Backstage secret) on every call, and never logs it.
 describe('rag.sharedSecret', () => {

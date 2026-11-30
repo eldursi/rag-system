@@ -17,7 +17,7 @@ describe('pnpm replaces npm', () => {
     },
   );
 
-  it.each(['pnpm-lock.yaml', 'frontend/pnpm-lock.yaml', 'frontend/packages/backstage-plugin-rag/pnpm-lock.yaml'])(
+  it.each(['pnpm-lock.yaml', 'frontend/pnpm-lock.yaml'])(
     '%s exists',
     (file) => {
       expect(existsSync(repoPath(file)), `${file} is missing; run pnpm install`).toBe(true);
@@ -39,9 +39,7 @@ describe('pnpm replaces npm', () => {
     const pkg = JSON.parse(read('frontend/package.json')) as { workspaces?: unknown };
     expect(pkg.workspaces, 'move "workspaces" into frontend/pnpm-workspace.yaml').toBeUndefined();
     const yaml = read('frontend/pnpm-workspace.yaml');
-    for (const glob of ['packages/rag-chat-core', 'packages/rag-chat-ui', 'apps/*']) {
-      expect(yaml).toContain(glob);
-    }
+    expect(yaml).toContain('packages/*');
   });
 
   it.each(['pnpm-workspace.yaml', 'frontend/pnpm-workspace.yaml'])(
@@ -112,6 +110,12 @@ describe('Python and Node pins agree with CI', () => {
     const lines = read('requirements-docs.txt').split('\n').filter((l) => l.trim() && !l.startsWith('#'));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line, 'pin with ==').toMatch(/^[A-Za-z0-9._-]+==\d+(\.\d+)*$/);
+  });
+
+  it('uses Zensical for documentation builds', () => {
+    const lines = read('requirements-docs.txt').split('\n').filter((l) => l.trim() && !l.startsWith('#'));
+    expect(lines).toContain('zensical==0.1.4');
+    expect(lines.some((line) => line.startsWith('mkdocs'))).toBe(false);
   });
 
   it('AGENTS.md lists the toolchain check as the first command', () => {

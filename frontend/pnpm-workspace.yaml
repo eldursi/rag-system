@@ -1,10 +1,6 @@
-# The frontend workspace. The Backstage plugin (packages/backstage-plugin-rag) is deliberately NOT
-# listed: its Material-UI v4 peer ranges and `file:` dependency on @rag/chat-core need an isolated
-# install, which `pnpm run backstage:install` does as its own pnpm root (its own pnpm-workspace.yaml and lock file).
+# The frontend workspace: the 2 Backstage plugins, installed from 1 lock file.
 packages:
-  - packages/rag-chat-core
-  - packages/rag-chat-ui
-  - apps/*
+  - packages/*
 
 # See pnpm-workspace.yaml at the repo root: every dependency build script needs a decision.
 allowBuilds:

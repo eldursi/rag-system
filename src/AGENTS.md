@@ -50,7 +50,7 @@ Rules: see the root AGENTS.md.
 
 ## Gotchas
 - A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
-  `../frontend/packages/rag-chat-core/src/types.ts`, in 1 change.
+  `../frontend/packages/backstage-plugin-rag/src/chat/types.ts`, in 1 change.
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
 - Env contract `presence`: `required` fails synth and cold start; `required-at-cold-start` (`MODEL_ARN`) may be absent at synth, because the dev default sets no model.
 - Exact-lookup hits are `related` links, never citations. A lookup fault lets the answer continue without it: no `related`, and the fault goes to `lookupFault` on the audit record only (D-98).
@@ -58,6 +58,9 @@ Rules: see the root AGENTS.md.
   `ConverseGeneration` guards only the question as guard content; an output intervention goes on to grounding.
   A guardrail block is an empty Draft with `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT`.
 - Module tests can import `implementations/fake/`; production module code cannot.
+- The daily question cap (`implementations/dynamo/dynamo-cost-guard.ts`) makes 1 strongly consistent Spend stop `GetItem`,
+  then 1 conditional counter `UpdateItem`; no transaction (D-138). `statusForError` (`modules/serving/handler.ts`) maps
+  `cost/over-cap` and `cost/spend-stop` to 429.
 - The query Lambda times out at 25 s; the API entry keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
 - Conversations: the API entry carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
   (`modules/serving/session-binding.ts`, D-122): the answer returns a signed token, and a token signed for someone else starts a new session.

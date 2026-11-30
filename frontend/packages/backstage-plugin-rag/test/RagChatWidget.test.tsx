@@ -1,13 +1,13 @@
 // The floating "Ask the docs" widget: a Fab that opens a right-hand panel with `<RagChat>`.
 // Everything below the Backstage API fakes is real: the widget, the theme bridge, `useRagClient`,
-// `RagClient` and `@rag/chat-ui`. Chat behaviour (answers, refusals, errors, the thread) is pinned
-// once, in `@rag/chat-ui`'s `RagChat.test.tsx`; this file pins what the plugin adds.
+// `RagClient` and `<RagChat>`. Chat behaviour (answers, refusals, errors, the thread) is pinned
+// once, in `test/chat/RagChat.test.tsx`; this file pins what the plugin adds.
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import fixture from './fixtures/query-response.json' with { type: 'json' };
 import { json, renderInTheme, setUpBackstage, type FetchCall } from './backstage-fakes.js';
-import { RagChatWidget } from '../src/components/RagChatWidget/index.js';
+import { RagChatWidget } from '../src/components/RagChatWidget/RagChatWidget.js';
 
 vi.mock('@backstage/core-plugin-api', async (importOriginal) => {
   const { fakeUseApi } = await import('./backstage-fakes.js');

@@ -128,7 +128,8 @@ flowchart TD
 2. List the ExportAll and IngestAll runs that are in progress.
 3. Stop each run with `stop-execution`. Disabling the schedule does not stop a run in flight.
 4. Stop the Knowledge Base ingestion job of a stopped IngestAll run (`aws bedrock-agent stop-ingestion-job`).
-5. **Re-enable the schedule soon:** run the same `update-schedule` command with `--state ENABLED`.
+5. **Re-enable the schedule when the cost cause is fixed.** The corpus does not update while the schedule
+   is off. Run the same `update-schedule` command with `--state ENABLED`.
 
 ```bash
 # The sync fires twice daily (03:00 and 12:00 UTC) from 1 EventBridge Scheduler schedule.
@@ -136,8 +137,8 @@ NAME=$(aws scheduler list-schedules \
   --query "Schedules[?contains(Name,'ExportAllSchedule')].Name" --output text)
 SCHEDULE_FILE=$(mktemp "${TMPDIR:-/tmp}/rag-schedule.XXXXXXXX")
 # update-schedule replaces the whole schedule, so it repeats every field with the new state.
-aws scheduler update-schedule --name "$NAME" --state DISABLED \
 aws scheduler get-schedule --name "$NAME" --output json > "$SCHEDULE_FILE" && \
+aws scheduler update-schedule --name "$NAME" --state DISABLED \
   --schedule-expression "$(jq -r .ScheduleExpression "$SCHEDULE_FILE")" \
   --schedule-expression-timezone UTC --flexible-time-window Mode=OFF \
   --target "$(jq -c .Target "$SCHEDULE_FILE")"
@@ -151,9 +152,9 @@ done
 aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 ```
 
-**Effects of a stop part-way:**
 Stop if reading the schedule fails. Keep the temporary file until you re-enable the schedule, then remove it.
 
+**Effects of a stop part-way:**
 
 - Its source locks stay in place until they expire (24 h 30 min). A lock is the claim that one run holds on one source.
 - The run advances no last complete sync. A last complete sync records when a source was last captured and fully indexed.
@@ -288,11 +289,7 @@ This check works from any machine. Run it after any table replacement (see Rollb
 means the system is NOT paused:
 
 ```bash
-# Derived here too: this is its own entry point - you may arrive from Rollback after a table
-# replacement rather than from the pause command above, and a separate fence starts with an empty
-# FRESHNESS_TABLE. That fails loudly (an AWS validation error, as the concurrent-sync section
-# notes), so the risk is a wasted minute, not a wrong answer. Self-deriving just makes the block
-# runnable on its own.
+# Sets FRESHNESS_TABLE if it is empty, so this block runs on its own.
 FRESHNESS_TABLE="${FRESHNESS_TABLE:-$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)}"
 
@@ -314,7 +311,7 @@ incident, you wrongly decide that a working control has failed.
 | An ageing last complete sync (not a control) | 200 | none | The answer, with `index.stale: true` | The answer |
 
 - The pause deliberately does not use the 429 code of the Daily question cap.
-- Titles: `errorTitle` (`frontend/packages/rag-chat-core/src/types.ts`). Texts: `messageForError` (`src/modules/serving/handler.ts`) and `ragErrorMessage` (`frontend/packages/rag-chat-core/src/errors.ts`, for `request/forbidden`). A Refusal reads "I couldn't find an answer to this in the docs." (`REFUSAL_TEXT`).
+- Titles: `errorTitle` (`frontend/packages/backstage-plugin-rag/src/chat/types.ts`). Texts: `messageForError` (`src/modules/serving/handler.ts`) and `ragErrorMessage` (`frontend/packages/backstage-plugin-rag/src/chat/errors.ts`, for `request/forbidden`). A Refusal reads "I couldn't find an answer to this in the docs." (`REFUSAL_TEXT`).
 - The full list of errors and titles: [failure modes, error overview](system/failure-modes.md#error-overview).
 
 > **A second removal does NOT inherit the verification of the first one.**
@@ -677,11 +674,7 @@ flowchart TD
   `lockExpiresAt` to the current time.**
 
 ```bash
-# Derived here too: this section is an entry point in its own right ("read before any manual
-# ingestion"), and FRESHNESS_TABLE is otherwise only set by the urgent page removal procedure four
-# sections above - so an Owner who starts here would pass an EMPTY --table-name and get an AWS
-# validation error while trying to find out whether a sync is safe to start. Reuses an existing
-# value if you already have one, exactly as $SM is derived inline above.
+# Sets FRESHNESS_TABLE if it is empty, so this block runs on its own.
 FRESHNESS_TABLE="${FRESHNESS_TABLE:-$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)}"
 
@@ -736,8 +729,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | The deployment time varies | Production uses reviewed GitLab CI; dev uses the laptop deploy guide. There is 1 engine and no engine switch to roll back to. |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the Corpus. `RETAIN` on a table is not a backup. |
 
-- **API URL change.** No old endpoint exists to roll back to. When the API URL changes, update `rag.apiBaseUrl` in the Backstage host config. With
-  `rag.transport: proxy`, change `proxy.endpoints` -> `/rag` -> `target` instead. Change the one in force.
+- **API URL change.** No old endpoint exists to roll back to. When the API URL changes, update `rag.apiBaseUrl` in the Backstage host config.
   See `frontend/packages/backstage-plugin-rag/README.md`.
 - **Corpus and ingestion state.** The next sync brings the S3 objects, the exact index and the sync state
   forward to the correct state. If you doubt the integrity of the corpus, set the Content pause
@@ -787,8 +779,6 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   fresh. This is safe in development.
 - **Production recovery.** The dev procedure does not work as written. The reason is that the protections work
   correctly. `RagIngestionStack` deploys with `terminationProtection: true`, so `cdk destroy` is
-  Before this sequence, identify the resources and their contents. Confirm a tested backup and recovery plan.
-  The Owner must authorize deletion. Stop if the contents or recovery plan are unknown.
   **refused** until you disable the protection. Every stateful resource also has
   `RemovalPolicy.RETAIN`. So a destroy, or a replacement, **orphans** these resources instead of
   deleting them. (An orphaned resource stays in AWS but no longer belongs to a stack.) This includes
@@ -796,6 +786,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   Knowledge Base with that fixed name is exactly what causes `409 AlreadyExists`. So "deploy fresh"
   hits the same error that the procedure tries to avoid. The corpus bucket, the vector bucket and
   the index use names that CloudFormation generates, so they do not collide.
+  Before this sequence, identify the resources and their contents. Confirm a tested backup and recovery plan.
+  The Owner must authorize deletion. Stop if the contents or recovery plan are unknown.
   **Production sequence:**
 
     1. Pause answering (urgent page removal, above).

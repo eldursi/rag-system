@@ -150,12 +150,6 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
   if (!(timeoutMs >= 1)) {
     throw new Error(`rag.timeoutMs ${timeoutMs} is not supported (allowed: 1 or more milliseconds)`);
   }
-  // `rag.apiProtection.mode` stays readable so existing app-config files keep working; only `none`
-  // exists, and any other value fails at plugin start.
-  const mode = config.getOptionalString('rag.apiProtection.mode') ?? 'none';
-  if (mode !== 'none') {
-    throw new Error(`rag.apiProtection.mode "${mode}" is not supported (allowed: none)`);
-  }
   // For the API's secret-header mode (ADR-0020). A Backstage secret: never logged.
   const sharedSecret = config.getOptionalString('rag.sharedSecret');
   const doFetch = options.fetch ?? fetch;

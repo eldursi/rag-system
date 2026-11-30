@@ -329,7 +329,7 @@ anything for it. Not a runtime dependency.
 |---|---|---|
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, removal markers on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
-| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up. The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode), `rag.transport` (optional, frontend). See the plugin README |
+| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up. The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
 
 ---
@@ -346,7 +346,7 @@ anything for it. Not a runtime dependency.
 - **Docs hosting**: Zensical builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
   firewall. No GitLab Pages, no GitHub Pages, no external docs SaaS.
-- **App hosting**: none. The standalone chat UI is a local dev harness only.
+- **App hosting**: none. The chat runs only inside Backstage.
 
 ---
 
@@ -395,9 +395,6 @@ The project allowlist is not an env var: it is the bundled file `allowed-project
 `S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `SOURCE_NAME`, `CONTROL_TABLE_NAME`,
 `SOURCE_LOCK_SECONDS`, `AWS_REGION`.
 The space allowlist is the bundled file `allowed-spaces.json`.
-
-**Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to
-`http://localhost:3000` if unset - `frontend/apps/standalone/src/App.tsx` `RAG_API_BASE_URL`).
 
 **Owner / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
 `MODEL_ARN`, `MODEL_PROFILE_ID`, `EXPECTED_ACCOUNT_ID`, `OPS_ALERT_EMAIL` (`scripts/deploy-dev.sh`),

@@ -1,9 +1,8 @@
-// The Material-UI v4 theme bridge: `@rag/chat-ui`'s `<RagChat>`, themed by the host app.
-// Both the widget and the page render this one component. It decides no wording: that is
-// `@rag/chat-core`.
+// The Material-UI v4 theme bridge: `<RagChat>`, themed by the host app. The widget renders it.
+// It decides no wording: that is `src/chat/answer-view.ts`.
 import { useMemo, type CSSProperties } from 'react';
 import { darken, lighten, useTheme, type Theme } from '@material-ui/core';
-import { RagChat } from '@rag/chat-ui';
+import { RagChat } from '../../chat/RagChat.js';
 import { useRagClient } from '../../hooks/useRagClient.js';
 
 // The refusal and error boxes use the formula of MUI v4's own Alert ("standard" variant), which
@@ -14,7 +13,7 @@ const alertText = (type: Theme['palette']['type'], color: string) =>
   type === 'light' ? darken(color, 0.6) : lighten(color, 0.6);
 
 /**
- * The `--rag-chat-*` custom properties (see `@rag/chat-ui/styles.css`) for a Material-UI theme.
+ * The `--rag-chat-*` custom properties (see `src/chat/styles.css`) for a Material-UI theme.
  * Inline values on the `.rag-chat` root win over the stylesheet's light and dark defaults.
  */
 export function ragChatThemeVars(theme: Theme): Record<`--rag-chat-${string}`, string> {

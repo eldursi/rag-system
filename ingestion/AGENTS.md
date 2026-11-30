@@ -31,6 +31,20 @@ Rules: see the root AGENTS.md.
 - `SourceAdapter` (`common/engine.py`): a new source is a new implementation; the engine stays unchanged.
 - `GitLabSource`, `ConfluenceSource` (`ports.py` in each source package): fakes replace the network.
 
+## Adding a source
+A third source needs all of these, in 1 change:
+1. An implementation in `<source>_export/adapter.py`.
+2. Its rate limit and scope weights under `plan.sources` in `../contracts/sync-protocol.contract.json`. That entry adds
+   it to `SyncSource` in `../infra/constructs/sync-timing.ts`, which `SOURCE_EXPORTS` and `grantSourceLock` use.
+3. A `SOURCE_EXPORTS` entry (handler, allowlist file, S3 keys) in `../infra/constructs/source-export-construct.ts`.
+4. In `../infra/ingestion-stack.ts`: a `SourceExportConstruct`, a `branches` entry (`SyncBranch[]`, from
+   `ingest-all-construct.ts`) and a data source id.
+5. Its prefix in `INDEXED_PREFIXES` (`../infra/config.ts`).
+6. Extended tests: `../tests/architecture/sync-alarms`, `sync-cadence`, `sync-machines` and `alarm-names`
+   (`*.architecture.test.ts`; +5 alarms per source: ExportErrors, ExportDuration, HeldBack, StaleProject and
+   `IngestAllSourceFreshnessAlarm<source>`), `../tests/ingest-all-construct.test.ts`,
+   `../tests/ingestion-engine-synth.test.ts`, `tests/test_engine.py`.
+
 ## Rules for this area
 - An incomplete listing must raise. A key missing from `seen_keys` is marked removed.
 - `fetch` returns `None` for unread (kept, run incomplete) and raises `PermanentDocumentError` to hold the document back (D-61).

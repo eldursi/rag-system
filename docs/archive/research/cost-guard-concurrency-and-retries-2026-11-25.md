@@ -283,9 +283,6 @@ ADR impact:
 - `docs/system/architecture.md` and `docs/system/functional-requirements.md` mention `TransactWriteItems`; update them.
 - AGENTS.md rule 6 says the cap "lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 `TransactWriteItems`)". Update it.
 
-Unrelated: the repo has iCloud duplicate files such as `src/adapters/aws-client-config 2.ts` and
-`infra/constructs/python-export-lambda 2.ts`. Grep results include them.
-
 ## Sources
 
 | Key | URL | Date shown |

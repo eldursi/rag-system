@@ -93,6 +93,12 @@ Rules: see the root AGENTS.md.
   (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package.
 - Each exporter has `reservedConcurrentExecutions: 1`, so a 2nd call to a running exporter is refused: the account needs a Lambda concurrency limit of at
   least 122 (`../DEPLOYER.md`, section 2, check 8).
+- Alarms are defined in 9 files in `constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
+  `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`,
+  `ingest-all-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 3 per sync machine), `s3-vectors-kb-construct.ts`.
+  Full table: `../docs/system/architecture.md`, "CloudWatch alarms". A new or renamed alarm updates
+  `../tests/architecture/alarm-names.architecture.test.ts` and its `../docs/RUNBOOK.md` row (D-114, D-115).
+- `model-region-check.ts` runs in `../scripts/deploy-dev.sh --checks` and `pnpm run deploy:review`.
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
 - A new alarm on a literal log term: use `logEventAlarm` (`constructs/ops-alarm.ts`), which makes the metric filter
   and the first-event alarm. Every alarm id needs a row in `../docs/RUNBOOK.md` (`../tests/architecture/alarm-names.architecture.test.ts`).

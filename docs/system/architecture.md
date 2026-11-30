@@ -14,7 +14,7 @@
 > This page describes the **current repository shape**. It does not claim that an AWS account contains
 > those resources. What runs in dev now is in 1 place: [Where it runs](system-map.md#where-it-runs).
 > Decisions live in `docs/adr/` and [`docs/decision-log.md`](../decision-log.md); progress is in the
-> ticket `Status:` lines under `.scratch/`.
+> ticket `Status:` lines.
 
 ---
 
@@ -237,30 +237,28 @@ is the one stack-level region check. `infra/api-protection.ts` is the registry o
 ingestion, isProd)`, `buildDocsStack` - all exported so architecture tests can build
 stacks cheaply without a full synth.
 
-### 3.4 `frontend/` — the Backstage plugins, the shared chat packages and a local harness (separate pnpm workspace)
+### 3.4 `frontend/` — the 2 Backstage plugins (separate pnpm workspace)
 
 `frontend/package.json` is its own workspace root, independent of the CDK workspace at repo root.
+1 lock file, `frontend/pnpm-lock.yaml`, covers both plugins.
 
-- `packages/rag-chat-core` - framework-agnostic `RagClient` plus the TypeScript mirror of the
-  `/query` response v2 and `/feedback` contracts, plus the answer view-model (`toAnswerView`,
-  `toErrorView`). Both UIs render it. `query()` and `submitFeedback()` **never reject**.
-  Network and HTTP failures come back as a discriminated `RagResult`. React hooks live behind a
-  separate `@rag/chat-core/react` entry point, so React stays an optional peer dependency.
-- `packages/rag-chat-ui` - the shared React chat components (`RagChat`, `AnswerView`,
-  `CitationCard`, `FeedbackControl`) with their own stylesheet. `RagChat` shows every turn of a
-  conversation and a "New conversation" button. `useRagConversation` (`@rag/chat-core/react`) keeps the
-  turns and the session id in memory only. A `CitationCard` shows
-  only its number and its title as a link. The answer has no footer chips. It does not show the trace
-  id. Below the citations, `AnswerView` shows a "Related pages" list
-  from `view.related`.
 - `packages/backstage-plugin-rag` - `@internal/plugin-rag`: the `RagChatWidget` (a global button and
-  drawer) and the optional `RagPage`, both rendering `@rag/chat-ui` through a MUI v4 theme bridge.
+  drawer). It renders `<RagChat>` through a MUI v4 theme bridge (`ThemedRagChat`). The chat code is in `src/chat/`:
+  - `client.ts` `RagClient` plus the TypeScript mirror of the `/query` response v2 and `/feedback`
+    contracts (`types.ts`). `query()` and `submitFeedback()` **never reject**. Network and HTTP
+    failures come back as a discriminated `RagResult`.
+  - `answer-view.ts` - the answer view-model (`toAnswerView`, `toErrorView`).
+  - `hooks.ts` - `useRagQuery`, `useRagConversation` and `useRagFeedback`. `useRagConversation` keeps the
+    turns and the session id in memory only.
+  - The React components (`RagChat`, `AnswerView`, `CitationCard`, `FeedbackControl`) with their own
+    stylesheet. `RagChat` shows every turn of a conversation and a "New conversation" button. A
+    `CitationCard` shows only its number and its title as a link. The answer has no footer chips. It
+    does not show the trace id. Below the citations, `AnswerView` shows a "Related pages" list from `view.related`.
 - `packages/backstage-plugin-rag-backend` - `@internal/plugin-rag-backend`: `POST /query` and
   `POST /feedback` behind Backstage sign-in. Everything is in 1 file,
   `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`, `createQueryLimiter`).
   It forwards the body unchanged. It adds `x-rag-user` (SHA-256 of the user entity ref). When
   `rag.sharedSecret` is set, it also adds `x-rag-shared-secret` for the API's `secret-header` mode.
-  `rag.apiProtection.mode` stays readable for existing config files; only `none` is accepted.
   On `/query` only it forwards `x-rag-session-id`.
   In mode `secret-header` the API binds a conversation session to `x-rag-user`.
   On `/query` only it also limits each user to 1 question in flight and 10 per minute (burst 5). It limits all users to 18 in flight.
@@ -268,11 +266,8 @@ stacks cheaply without a full synth.
   in memory, per backend process. A closed browser tab aborts the upstream call.
   API Gateway does not stop a Lambda that is already running. So a closed question frees its user at once. It keeps its place in the total of 18 for 30 s (`LAMBDA_MAY_RUN_MS`; the query Lambda times out after 25 s).
   An API Gateway 500 for a throttled Lambda is retried once after 1 to 2 s. A second 500 returns 503 with `Retry-After: 5`.
-- `apps/standalone` - a Vite SPA that mounts `<RagChat apiBaseUrl={…} />`, with the base URL baked in
-  at build time from `VITE_RAG_API_BASE_URL`.
-
-Both Backstage packages are self-contained when packed. The frontend plugin vendors chat-core and
-chat-ui into its tarball. `pnpm run backstage:check` runs an isolated portability check of both. A real Backstage host still needs authenticated
+Both Backstage packages are self-contained when packed. `pnpm run pack:check` packs both and checks
+that each imports only what it declares or ships. A real Backstage host still needs authenticated
 and logged-out integration proof.
 
 ### 3.5 `eval/` — the Evaluation (Python + Node, no framework)
@@ -559,7 +554,6 @@ Scroll horizontally or open the image to read the diagram.
 
 | Where | What | Files |
 |---|---|---|
-| **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted | `frontend/apps/standalone/` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
 | **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-shared-secret` when `rag.sharedSecret` is set; limits `/query` per user and in total | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **API Gateway (REST)** | `POST /query` and `POST /feedback` only (no `GET` method), stage `prod`, REGIONAL endpoint, TLS 1.2 or 1.3 (an existing EDGE API needs 2 deploys, [D-169](../decision-log.md#d-169)), throttle 3 rps / 10 burst, below the 20 Lambda slots. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
@@ -608,9 +602,9 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/question-path-2.gif)
 
 
-1. Browser (Backstage plugin, or the local SPA) `POST`s `{ text }`. A follow-up question also sends the `sessionId` of the last answer
+1. Browser (Backstage plugin) `POST`s `{ text }`. A follow-up question also sends the `sessionId` of the last answer
    in the `x-rag-session-id` header. The client never throws. Failures return a discriminated result
-   (`frontend/packages/rag-chat-core/src/client.ts`).
+   (`frontend/packages/backstage-plugin-rag/src/chat/client.ts`).
 2. API Gateway has no resource policy (ADR-0019): anyone can reach the Lambda. Stage throttling,
    reserved concurrency and the daily cap limit cost, not confidentiality
    (`src/implementations/serving/lambda-handler.ts`). In `apiProtection` mode `secret-header`, the API entry

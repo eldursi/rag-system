@@ -9,7 +9,7 @@ const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegEx
   {
     // The Jira live tier (D-47). The `jira-key` identifier kind is not part of it and stays.
     feature: 'Jira live tier',
-    roots: ['src', 'infra', 'tests', 'contracts', 'eval', 'scripts', 'frontend/packages', 'frontend/apps'],
+    roots: ['src', 'infra', 'tests', 'contracts', 'eval', 'scripts', 'frontend/packages'],
     files: /\.(ts|tsx|mjs|js|py|json|html|md)$/,
     pattern: /LiveDataPort|JiraLiveData|NoopLiveData|FakeLiveData|liveDegraded|['"`]live\/|JIRA_/,
   },

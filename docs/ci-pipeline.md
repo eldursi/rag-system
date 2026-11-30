@@ -18,9 +18,8 @@ jobs need no AWS credentials, and they run at the same time.
 | `ingestion` | validate | `python:3.14` | `python -m unittest discover -s tests -t .` in `ingestion/` | every branch pipeline |
 | `eval-harness` | validate | `python:3.14` | the same unittest command in `eval/` | every branch pipeline |
 | `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-pass-mark fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below a pass mark | every branch pipeline |
-| `documentation` | validate | `python:3.14` | `pip install -r requirements-docs.txt`, then `mkdocs build --clean --strict` | every branch pipeline |
-| `frontend` | validate | `node:24` | in `frontend/`: install, `build`, `lint`, `typecheck`, `test` (build first: `dist/` is gitignored) | every branch pipeline |
-| `backstage-plugin` | validate | `node:24` | in `frontend/`: install, `backstage:install`, `backstage:check` (own lockfiles, pack and portability check) | every branch pipeline |
+| `documentation` | validate | `python:3.14` | `pip install -r requirements-docs.txt`, then `zensical build --clean --strict` | every branch pipeline |
+| `frontend` | validate | `node:24` | in `frontend/`: install, `lint`, `typecheck`, `test`, `pack:check` (packs both Backstage plugin tarballs and checks they install alone) | every branch pipeline |
 | `deployment:review` | review | `node:24-bookworm` | installs AWS CLI v2 and pnpm, then `pnpm run deploy:review`; writes `deployment-review.json` | manual, gated (below) |
 | `deployment:production` | deploy | `node:24-bookworm` | installs AWS CLI v2 and pnpm, then `pnpm run deploy:production` with the review artifact | manual, gated (below), needs `deployment:review` |
 
@@ -78,11 +77,11 @@ pnpm run check                                        # job: backend
 (cd ingestion && python3 -m unittest discover -s tests -t .)   # job: ingestion
 (cd eval && python3 -m unittest discover -s tests -t .)        # job: eval-harness
 python3 -m pip install -r requirements-docs.txt
-mkdocs build --strict                                 # job: documentation
+zensical build --strict                                # job: documentation
 ```
 
 The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/evaluation_set.json`, `fixtures/pass_marks.json` and `fixtures/observations-below-pass-mark.json`. It expects exit code 1.
-For the frontend jobs, run `cd frontend && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`. Then, in `frontend/`, run `pnpm run backstage:install && pnpm run backstage:check`.
+For the frontend job, run `cd frontend && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check`.
 
 Do not run `deploy:production` locally. Do not set `GITLAB_CI` yourself.
 

@@ -89,9 +89,9 @@ steps the day before and 30 minutes before the talk:
 2. Check that the daily cap is not spent (40 a day in dev) and that the Spend stop is off.
 3. Get the API endpoint:
    `aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text`.
-4. Start the chat page: `cd frontend/apps/standalone && VITE_RAG_API_BASE_URL=<endpoint> pnpm run dev`.
-   Dev accepts only browser origins in its `allowedOrigins` context, so add the local origin there or
-   run the page behind a local web server that adds the origin.
+4. Open the Bruno collection (`bruno/README.md`) and set its base URL to that endpoint. The local
+   chat page is gone (D-242): the chat runs only inside Backstage. With a Backstage host that has the
+   plugin, ask in its widget instead.
 5. Ask the 3 questions once. The slide tags ("1 link", "2 links", "refusal") come from the answers
    of 26 November, before hybrid search went live. Nobody has checked them on the current answer
    path. If an answer differs, change the tag or retake the screenshots.

@@ -1,7 +1,7 @@
 // The plugin's half of the /query wire contract. `fixtures/query-response.json` is a full answer
 // in the shape the backend sends, and its `index` keys come from
 // `contracts/query-response.contract.json`. If an index field is renamed in the contract, a test
-// here goes red. A renamed wire field is caught by `client.test.ts` in chat-core.
+// here goes red. A renamed wire field is caught by `test/chat/client.test.ts`.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import fixture from './fixtures/query-response.json' with { type: 'json' };
 import { json, renderInTheme, setUpBackstage } from './backstage-fakes.js';
-import { RagChatWidget } from '../src/components/RagChatWidget/index.js';
+import { RagChatWidget } from '../src/components/RagChatWidget/RagChatWidget.js';
 
 vi.mock('@backstage/core-plugin-api', async (importOriginal) => {
   const { fakeUseApi } = await import('./backstage-fakes.js');

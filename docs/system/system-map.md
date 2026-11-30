@@ -6,7 +6,7 @@ has cited sources, or it is an honest refusal. It runs serverless on AWS in `eu-
 This page is the overview and the 1 home of the current status. It has 3 paths: question, sync and ops. Each
 box names its code entry point as a file and a symbol. Paths in backticks are repo-relative (the
 convention of [architecture.md](architecture.md): code is cited by path, not by link). Pages under `docs/`
-are links. Files named like `engine 2.py` are iCloud copies; ignore them.
+are links.
 
 - Code reference, file by file: [architecture.md](architecture.md).
 - All diagrams, including the AWS picture: [diagrams.md](diagrams.md).
@@ -40,7 +40,7 @@ pipeline has not run. `deployment/production.json` still holds placeholder value
 
 ## Where it runs
 
-Live, read 2026-11-27. This is the only dev status block. Other pages link here and do not repeat it.
+Updated 2026-11-30. The dev stacks were last read live on 2026-11-27. This is the only dev status block. Other pages link here and do not repeat it.
 
 - **Dev runs older code than `main`.** On 2026-11-30 `main` renamed stored keys, error codes, the shared-secret
   header, sync-state and lock fields, env variables and context keys
@@ -123,8 +123,7 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 `RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
 table, the freshness table and its sources, the ops topic, and for hybrid search the vector index ARN and
 the embedding model ARN. Source writes, deletes and indexing deploy together. Question traffic and spend
-controls deploy apart from them. There is no chat UI stack: the standalone app in `frontend/apps/standalone/`
-is a local dev harness.
+controls deploy apart from them. There is no chat UI stack: the chat runs only inside Backstage.
 
 ## Flow
 
@@ -186,7 +185,7 @@ every answer through the single answer gate.
 
 | Box | What it does | Entry point |
 |---|---|---|
-| Backstage frontend plugin | Chat widget and page. Keeps the conversation in memory. Citation cards show only the link. A "Related pages" list shows the exact-lookup links. | `frontend/packages/backstage-plugin-rag/src/plugin.ts` `RagChatWidget`, `RagPage`; UI `frontend/packages/rag-chat-ui/src/RagChat.tsx` `RagChat`; client `frontend/packages/rag-chat-core/src/client.ts` `RagClient` |
+| Backstage frontend plugin | Chat widget. Keeps the conversation in memory. Citation cards show only the link. A "Related pages" list shows the exact-lookup links. | `frontend/packages/backstage-plugin-rag/src/plugin.ts` `RagChatWidget`; UI `frontend/packages/backstage-plugin-rag/src/chat/RagChat.tsx` `RagChat`; client `frontend/packages/backstage-plugin-rag/src/chat/client.ts` `RagClient` |
 | Backstage backend plugin | Adds the hashed `x-rag-user` and, when `rag.sharedSecret` is set, `x-rag-shared-secret`. Forwards `x-rag-session-id`. On `/query`: 1 question in flight per user, 10 per minute with burst 5 per user, 18 in flight in total ([D-139](../decision-log.md#d-139) sizes them). Retries once when API Gateway answers 500 with its throttle body. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter`, `callApi` |
 | API Gateway (REST) | `POST /query` and `POST /feedback`. REGIONAL endpoint, TLS 1.2 or 1.3. Stage throttle 3 rps, burst 10, best effort. A `THROTTLED` gateway response returns 429 with a contract body, kind `request/rate-limited`. No authorizer: mode `none` or `secret-header` (see the top of this page). | `infra/constructs/query-api-construct.ts` `QueryApiConstruct`; `infra/api-protection.ts` |
 | Query Lambda | Node 24, 512 MB, timeout 25 s, reserved concurrency 20. Reads its env only through `contracts/query-lambda-env.contract.json` ([D-104](../decision-log.md#d-104) is the contract). | `src/implementations/serving/entry.ts` `handler`; `src/compose.ts` `createProductionApp`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `handleQuery`, `statusForError` |
@@ -201,7 +200,7 @@ every answer through the single answer gate.
 | Feedback email | A second Lambda, `FeedbackNotifyFn`, with its own wiring file. The feedback table stream starts it only for `verdict = down`. It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day: counter item `notify-cap#<date>` in the cost table. A failed batch goes to `FeedbackNotifyFailureQueue` (14 days). | `src/implementations/notify/feedback-notify-entry.ts` `handler`; `src/modules/serving/feedback-notify.ts` `notifyThumbsDown`; `src/implementations/dynamo/dynamo-notify-cap.ts` `DynamoNotifyCap`; `src/implementations/sns/sns-ops-notifier.ts` `SnsOpsNotifier`; CDK `infra/constructs/feedback-notify-construct.ts` `FeedbackNotifyConstruct` |
 
 **Other files.** `src/modules/interfaces/` (10 AWS-free interface files); `contracts/query-response.contract.json`
-(the wire contract); `frontend/apps/standalone/` (local dev harness, not deployed).
+(the wire contract).
 
 **Docs.** `src/AGENTS.md`; `frontend/AGENTS.md`; `frontend/packages/backstage-plugin-rag/README.md`;
 [code-tour.md](code-tour.md); [architecture.md](architecture.md) sections 4 and 5;
@@ -228,8 +227,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 `contracts/source-record.contract.json`.
 
 **Docs.** `ingestion/AGENTS.md`; [architecture.md](architecture.md) section 5;
-[13_connecting_data_sources.md](../13_connecting_data_sources.md); [diagrams.md](diagrams.md) sections 3 and 6;
-`.scratch/architecture-review-2026-11/design-69-sync-shape-c-v5.md`.
+[13_connecting_data_sources.md](../13_connecting_data_sources.md); [diagrams.md](diagrams.md) sections 3 and 6.
 
 ## Path 3: Ops
 
@@ -297,7 +295,7 @@ needs a real bill to confirm the estimate.
 | Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `GLOSSARY.md` |
 | Data and privacy | Personal data and retention | [data-flow-inventory.md](data-flow-inventory.md) |
 | Presentation | Talk slides and Q and A prep | `presentation/README.md`, `presentation/qa-prep.md`, `presentation/slidev/` |
-| Tickets | Work queue: lowest ready ticket first | `.scratch/architecture-review-2026-11/spec.md`, `.scratch/architecture-review-2026-11/issues/`, [the plan](../plans/architecture-review-2026-11-plan.md) |
+| Tickets | Work queue: lowest ready ticket first | The ticket files (in the repository, not on this site), [the plan](../plans/architecture-review-2026-11-plan.md) |
 | API by hand | Bruno collection | `bruno/README.md` |
 
 ## References

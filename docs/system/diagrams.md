@@ -916,7 +916,7 @@ Scroll horizontally or open the image to read the diagram.
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant U as Browser - Backstage or the local standalone app
+    participant U as Browser - Backstage chat widget
     participant GW as API Gateway REST - public
     participant L as QueryFn - lambda-handler and handleQuery
     participant A as CloudWatch audit log
@@ -1008,7 +1008,7 @@ sequenceDiagram
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 112, "actorMargin": 14, "messageMargin": 25}}}%%
 sequenceDiagram
-    participant U as Browser - Backstage or the local standalone app
+    participant U as Browser - Backstage chat widget
     participant L as QueryFn - lambda-handler and handleQuery
     participant R as Router.run
     participant G as Bedrock grounding Guardrail

@@ -2,13 +2,12 @@
 
 The reasons behind the frontend layout. The package list is in `frontend/README.md`.
 
-## Why 4 packages
+## Why 2 packages
 
-- `@rag/chat-core` holds the rules of the chat (what a refusal looks like, what an error says), so they are tested without a browser.
-- `@rag/chat-ui` is the one React component that both the local test page and the Backstage plugin render.
-- `@internal/plugin-rag` and `@internal/plugin-rag-backend` are the wrappers Backstage loads. The names follow Backstage's convention (`plugin-<id>` and `plugin-<id>-backend`).
+- `@internal/plugin-rag` is the frontend plugin Backstage loads. Its `src/chat/` folder holds the chat: the client, the rules of the chat (what a refusal looks like, what an error says) and the `<RagChat>` component. The view-model tests in `test/chat/` need no browser.
+- `@internal/plugin-rag-backend` is the backend plugin Backstage loads. The names follow Backstage's convention (`plugin-<id>` and `plugin-<id>-backend`).
 
-`chat-core` and `chat-ui` could merge with no loss of function. They are separate so the view-model tests run without React.
+Until D-242 the chat code was 2 extra packages, plus a local test page. Only that page needed the split. The split made the plugin copy both packages into its tarball, and it needed 3 separate installs.
 
 ## Why the backend plugin exists
 
@@ -26,7 +25,7 @@ Not inside Backstage. Backstage renders plugins in its Material UI theme, and sh
 
 ## Same repository or the Backstage repository
 
-The source stays here while the API still changes. `pnpm run backstage:check` proves that the 2 plugins pack as tarballs and install into a Backstage host. Copying them into the Backstage repository is a documented install step (section 2b of `packages/backstage-plugin-rag/README.md`). When the API is stable, move them there once, or publish them to the company npm registry.
+The source stays here while the API still changes. `pnpm run pack:check` proves that the 2 plugins pack as tarballs and install into a Backstage host. Copying them into the Backstage repository is a documented install step (section 2b of `packages/backstage-plugin-rag/README.md`). When the API is stable, move them there once, or publish them to the company npm registry.
 
 ## Context management: continuing a conversation
 
@@ -34,7 +33,7 @@ A reader can ask a follow-up ("and for production?") in the same thread.
 
 - **Where the memory lives.** On the server. The first answer returns a `sessionId`. The client sends it back in the `x-rag-session-id` header with the next question.
   - The API stores the last 3 turns of each session (the question and the answer text) in its DynamoDB `ConversationTable`. A follow-up is rewritten into a standalone question for retrieval. Turn text is personal data: see `docs/system/data-flow-inventory.md`.
-- **What the browser keeps.** `@rag/chat-core` has the conversation model (`conversation.ts`) and the hook `useRagConversation` (`react.ts`). They keep the turns on screen and the session id, in memory only. A page reload starts a new conversation; nothing goes into browser storage, because questions can hold personal data.
+- **What the browser keeps.** The plugin's `src/chat/` folder has the conversation model (`conversation.ts`) and the hook `useRagConversation` (`hooks.ts`). They keep the turns on screen and the session id, in memory only. A page reload starts a new conversation; nothing goes into browser storage, because questions can hold personal data.
 - **What the reader sees.** `<RagChat>` shows every question above its answer, and a "New conversation" button once there is a turn. The button stops any request in flight and forgets the turns and the session id in the browser. The server copy expires on its own.
 - **The backend plugin.** It forwards `x-rag-session-id` on `/query` only and never logs it (`src/router.ts`).
 - **Who owns a conversation.** In API mode `secret-header` the API binds a session to the signed-in user (`x-rag-user`); another user's session id starts a new conversation. In mode `none` the API cannot tell users apart, so whoever holds a session id can continue that conversation. The client needs no change: it sends back what it got.

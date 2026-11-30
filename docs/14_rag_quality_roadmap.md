@@ -4,7 +4,7 @@ A prioritized, research-backed list of retrieval/answer-quality improvements for
 customer-managed classic `VECTOR` Knowledge Base on **S3 Vectors** (Titan V2, hybrid `QueryVectors` +
 `Converse`, `eu.` Claude), eu-west-1. Highest ROI first. Each notes effort and whether it
 stays inside the **managed-KB / S3 Vectors** constraints (ADR-0017). This is a roadmap, not a
-commitment; items graduate to tickets in `.scratch/` when picked up.
+commitment; items become tickets when picked up.
 
 Native query decomposition was removed with the `RetrieveAndGenerate` path (D-203). The current
 Converse path does not use it. Hybrid search is built: S3 Vectors added full-text search

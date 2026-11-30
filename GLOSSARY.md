@@ -236,7 +236,7 @@ _Avoid_: sealed token
 ### Access
 
 **Chat UI**:
-A screen where a user asks Questions and reads Answers: the Backstage plugin or the standalone page. It only shows what the system returns.
+A screen where a user asks Questions and reads Answers: the Backstage chat widget. It only shows what the system returns.
 _Avoid_: surface, chat app, leg, frontend (the code folder)
 
 **Backstage backend**:

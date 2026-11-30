@@ -27,7 +27,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | `src/` | The query Lambda (`POST /query`, `POST /feedback`) and the feedback-email Lambda: core, modules, implementations. Unit tests sit next to the code |
 | `ingestion/` | Python exporters (GitLab, Confluence) on 1 shared engine |
 | `eval/` | Answer and refusal regression harness through `/query` |
-| `frontend/` | Headless chat core, chat UI, Backstage frontend and backend plugins, standalone app (local dev harness only) |
+| `frontend/` | The 2 Backstage plugins: the chat widget (frontend) and the backend plugin that forwards to the API |
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
 | `contracts/` | The wire contract, the source-record contract and the query Lambda env contract, shared by code and tests |
 | `deployment/` | The reviewed production configuration (`production.json`, no secrets) |
@@ -46,9 +46,8 @@ pnpm install --frozen-lockfile
 pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + architecture) -> cdk synth
 (cd ingestion && python3 -m unittest discover -s tests -t .)
 (cd eval      && python3 -m unittest discover -s tests -t .)
-mkdocs build --strict                                          # the only check on documentation links
-(cd frontend  && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test)
-(cd frontend  && pnpm run backstage:install && pnpm run backstage:check)   # the 2 plugins have their own lock files
+zensical build --strict                                         # the only check on documentation links
+(cd frontend  && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check)
 ```
 
 - `pnpm run check` does not cover the frontend, the Python suites or the documentation build.
@@ -74,7 +73,7 @@ To read the docs site locally:
 
 ```bash
 python3 -m pip install -r requirements-docs.txt   # once; Python version in .python-version
-mkdocs serve                                      # then open http://127.0.0.1:8000
+zensical serve                                    # then open http://127.0.0.1:8000
 ```
 
 Start pages:

@@ -104,7 +104,7 @@ flowchart TD
 | Backstage backend ([Q2.2](#q2-api-gateway)) | A second gateway 500 after 1 retry (Lambda throttled) | 503 | `request/rate-limited` | Ask the docs is busy | Ask the docs is busy. Try again in a few seconds. |
 | Backstage backend | The API cannot be reached | 502 | `serving/unexpected` | Something went wrong | Backstage could not reach Ask the docs. Try again in a few minutes. |
 | Backstage backend | The plugin's own deadline passes | 504 | `retrieval/timeout` | Something went wrong | Ask the docs did not answer in time. Try again. |
-| Refusal in front of the API ([Q1.2](#q1-client-ragchat-core)) | 401 or 403 without a JSON `error` | 401, 403 | `not_allowed` (client) | Access refused | Ask the docs refused this request. If you use Backstage, sign in again. |
+| Refusal in front of the API ([Q1.2](#q1-client)) | 401 or 403 without a JSON `error` | 401, 403 | `not_allowed` (client) | Access refused | Ask the docs refused this request. If you use Backstage, sign in again. |
 | API Gateway ([Q2.1](#q2-api-gateway)) | Stage throttle (3 per second, burst 10) | 429 | `request/rate-limited` | Ask the docs is busy | Ask the docs is busy. Try again in a few seconds. |
 | API Gateway ([Q2.2](#q2-api-gateway)) | Lambda throttled (20 slots), called directly, not through Backstage | 500 `{"message"}` | `unknown_error` (client) | Something went wrong | Request failed with status 500 |
 | API Gateway ([Q3.7](#q3-api-entry-srcimplementationsservinglambda-handlerts)) | A setting is wrong at cold start | 502 `{"message"}` | `request/rate-limited` (client) | Ask the docs is busy ([known issue 1](#known-issues-in-the-error-copy)) | Ask the docs is busy. Try again in a few seconds. |
@@ -126,8 +126,8 @@ flowchart TD
 | Answer policy ([Q8.1](#q8-answer-policy-srcmodulesansweringanswer-policyts)) | The grounding guardrail fails | 502 | `grounding/backend-unavailable` | Something went wrong | Our-side text |
 | Audit ([Q9.1](#q9-audit-srcimplementationscloudwatchcloudwatch-audit-logts)) | The audit write fails for an answered request | 502 | `audit/backend-unavailable` | Something went wrong | Our-side text |
 | Serving | An unexpected exception | 502 | `serving/unexpected` | Something went wrong | Our-side text |
-| Client ([Q1.1](#q1-client-ragchat-core)) | No response in 35 s | none | `timeout` | Request stopped | No response after 35 seconds, so the request was stopped. The service may be busy — please try again. |
-| Client ([Q1.1](#q1-client-ragchat-core)) | Network or CORS failure | none | `network_error` | Something went wrong | The browser's error text |
+| Client ([Q1.1](#q1-client)) | No response in 35 s | none | `timeout` | Request stopped | No response after 35 seconds, so the request was stopped. The service may be busy — please try again. |
+| Client ([Q1.1](#q1-client)) | Network or CORS failure | none | `network_error` | Something went wrong | The browser's error text |
 
 - **Our-side text** is "Something went wrong on our side and the question was not answered. Please try again shortly."
   (`messageForError`).
@@ -135,7 +135,7 @@ flowchart TD
   `makeApiGatewayHandler` (`src/implementations/serving/lambda-handler.ts`). API text: `messageForError` and
   the API entry's `reject` calls. Backstage text: `USER_BUSY`, `USER_RATE`, `ALL_BUSY`, `STILL_BUSY`, `UNREACHABLE`,
   `TIMED_OUT` (`backstage-plugin-rag-backend/src/router.ts`). UI title: `errorTitle`
-  (`frontend/packages/rag-chat-core/src/types.ts`); refusal titles: `toAnswerView` (`answer-view.ts`).
+  (`frontend/packages/backstage-plugin-rag/src/chat/types.ts`); refusal titles: `toAnswerView` (`answer-view.ts`).
   Client text for `timeout` and `not_allowed`: `ragErrorMessage` (`errors.ts`).
 - **(client)** marks a kind that the browser client sets, because the body has no `error` field
   (`client.ts` `toRagError`, `isProxyRefusal`, `isBusy`).
@@ -199,7 +199,7 @@ flowchart TD
 - Document path: [D1](#d1-schedule-eventbridge-scheduler-step-functions), [D2](#d2-lock),
   [D3](#d3-list-source-inventory), [D4](#d4-fetch), [D5](#d5-write-s3-objects-metadata-files-exact-index),
   [D6](#d6-ingestion-job), [D7](#d7-commit-last-complete-sync).
-- Question path: [Q1](#q1-client-ragchat-core), [Q2](#q2-api-gateway),
+- Question path: [Q1](#q1-client), [Q2](#q2-api-gateway),
   [Q3](#q3-api-entry-srcimplementationsservinglambda-handlerts), [Q4](#q4-freshness-check-srcimplementationsdynamodynamo-freshness-checkts),
   [Q5](#q5-cost-guard-srcimplementationsdynamodynamo-cost-guardts), [Q6](#q6-exact-lookup-srcimplementationsdynamodynamo-exact-lookupts),
   [Q7](#q7-generation-srcimplementationsbedrockconverse-generationts),
@@ -373,13 +373,14 @@ Notes:
 
 ## Question path
 
-### Q1. Client (`@rag/chat-core`)
+<a id="q1-client-ragchat-core"></a>
+### Q1. Client
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| Q1.1 | The client waits 35 s (`frontend/packages/rag-chat-core/src/errors.ts` `RAG_QUERY_TIMEOUT_MS`); API Gateway stops at 29 s and the Lambda at 25 s. A network drop returns `network_error`; the client never rejects (`client.ts` `RagClient.query`). | Timeout: title "Request stopped", text "No response after 35 seconds, so the request was stopped..." (`errors.ts` `ragErrorMessage`). Network: title "Something went wrong" with the browser's error. | Tests: `rag-chat-core/test/client.test.ts`. | Browser devtools offline mode. | none | - | - |
+| Q1.1 | The client waits 35 s (`frontend/packages/backstage-plugin-rag/src/chat/errors.ts` `RAG_QUERY_TIMEOUT_MS`); API Gateway stops at 29 s and the Lambda at 25 s. A network drop returns `network_error`; the client never rejects (`client.ts` `RagClient.query`). | Timeout: title "Request stopped", text "No response after 35 seconds, so the request was stopped..." (`errors.ts` `ragErrorMessage`). Network: title "Something went wrong" with the browser's error. | Tests: `backstage-plugin-rag/test/chat/client.test.ts`. | Browser devtools offline mode. | none | - | - |
 | Q1.2 | A 401 or 403 maps to `not_allowed` ("Access refused") when the body is not JSON or has no string `error` (`client.ts` `isProxyRefusal`, `toNotAllowedError`). A 429, 502, 503 or 504 without a string `error` becomes `request/rate-limited` (`isBusy`). | Correct for the Backstage backend and the gateway. | Tests: `client.test.ts`. | None needed. | none | - | - |
-| Q1.3 | Fixed risk: `toRagAnswer` parses `related` (`client.ts` `toRagRelated`) and the answer view shows "Related pages" (`rag-chat-ui/src/AnswerView.tsx`). An entry without a string title and url is dropped. | Exact-lookup links show. A malformed entry is dropped. | Tests: `client.test.ts`. | Ask a question with an indexed identifier; the UI shows the link. | none | - | - |
+| Q1.3 | Fixed risk: `toRagAnswer` parses `related` (`client.ts` `toRagRelated`) and the answer view shows "Related pages" (`backstage-plugin-rag/src/chat/AnswerView.tsx`). An entry without a string title and url is dropped. | Exact-lookup links show. A malformed entry is dropped. | Tests: `client.test.ts`. | Ask a question with an indexed identifier; the UI shows the link. | none | - | - |
 
 ### Q2. API Gateway
 

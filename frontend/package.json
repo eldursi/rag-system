@@ -2,16 +2,14 @@
   "name": "rag-frontend",
   "private": true,
   "version": "0.0.0",
-  "description": "Frontend workspace for the RAG chat UIs (Backstage plugin + standalone app), built on the shared headless @rag/chat-core package. Separate from the CDK backend workspace at repo root.",
+  "description": "Frontend workspace: the 2 Backstage plugins for Ask the docs (the floating chat widget and the backend plugin that forwards to the RAG API). Separate from the CDK backend workspace at repo root.",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "backstage:check": "pnpm --filter @rag/chat-core --filter @rag/chat-ui run build && (cd packages/backstage-plugin-rag && pnpm run typecheck && pnpm run test && pnpm run pack:check) && (cd packages/backstage-plugin-rag-backend && pnpm run typecheck && pnpm run test && pnpm run pack:check) && pnpm run backstage:portability",
-    "backstage:install": "pnpm --filter @rag/chat-core --filter @rag/chat-ui run build && (cd packages/backstage-plugin-rag && pnpm install --frozen-lockfile) && (cd packages/backstage-plugin-rag-backend && pnpm install --frozen-lockfile)",
-    "backstage:portability": "node scripts/verify-plugin-portability.mjs",
     "build": "pnpm --recursive --if-present run build",
     "lint": "eslint . --max-warnings 0",
+    "pack:check": "node scripts/verify-plugin-portability.mjs",
     "test": "pnpm --recursive --if-present run test",
     "typecheck": "pnpm --recursive --if-present run typecheck"
   },

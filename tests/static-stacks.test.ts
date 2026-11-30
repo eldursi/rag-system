@@ -1,17 +1,13 @@
 // D-51: the optional docs stack (RagDocsStack) is added only by an explicit context flag,
-// never by the presence of a build folder. A stray `site/` or standalone `dist/` must not change what
+// never by the presence of a build folder. A stray `site/` must not change what
 // `cdk synth` produces. No synth contains a CloudFront chat stack (RagWebStack).
 import { describe, it, expect, afterEach } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildApp } from '../infra/app.js';
 import { testOutdir } from './support/test-app.js';
 import { DOCS_SITE_PATH } from '../infra/web-stack.js';
-
-// The standalone Vite app's build folder: a local dev harness only, never a stack input.
-const STANDALONE_DIST = fileURLToPath(new URL('../frontend/apps/standalone/dist', import.meta.url));
 
 const names = (context?: Record<string, unknown>) =>
   buildApp(context, testOutdir())
@@ -34,7 +30,6 @@ describe('the optional docs stack needs an explicit context flag (D-51)', () => 
   it('synth is identical whether or not the build folders exist', () => {
     const without = names();
     fakeBuild(DOCS_SITE_PATH);
-    fakeBuild(STANDALONE_DIST);
     expect(names()).toEqual(without);
     expect(without).not.toContain('RagDocsStack');
     expect(without).not.toContain('RagWebStack');

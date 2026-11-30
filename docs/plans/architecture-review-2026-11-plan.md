@@ -1,7 +1,7 @@
 # Architecture review 2026-11: open rows
 
 **Status:** mostly built. This page keeps only the rows that are still open, with the reason for each.
-The ticket `Status:` and `Blocked by` lines in `.scratch/architecture-review-2026-11/issues/` are
+The ticket `Status:` and `Blocked by` lines in the ticket files (in the repository, not on this site) are
 authoritative for progress and order. Built rows are recorded in [the decision log](../decision-log.md).
 To build a row, follow `AGENTS.md`, "Workflow for a plan row".
 

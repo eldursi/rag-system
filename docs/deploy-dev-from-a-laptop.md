@@ -112,8 +112,7 @@ cd rag-system
 
 `<REPO-URL>` comes from the person with AWS admin rights.
 
-**Worked when:** `ls .scratch/architecture-review-2026-11/issues | wc -l` prints the ticket count the
-Deployer gives you, and `ls scripts/deploy-dev.sh scripts/toolchain-check.sh` lists both files.
+**Worked when:** `ls scripts/deploy-dev.sh scripts/toolchain-check.sh` lists both files.
 
 ### Step 2: Check the toolchain
 
@@ -135,7 +134,7 @@ pnpm install --frozen-lockfile
 pnpm run check
 cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
-mkdocs build --strict
+zensical build --strict
 ```
 
 **Worked when:** all 5 commands exit 0. Record the test counts that `pnpm run check` and the two Python
@@ -462,9 +461,8 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 
 - **Backstage.** Install the 2 Backstage plugins with
   the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
-  `QueryApiEndpoint` output. To check the plugins first, run `pnpm run backstage:install` once in
-  `frontend/`, then `pnpm run backstage:check`. The 2 plugins have their own lock files, so the
-  check fails with "Cannot find module '@backstage/backend-plugin-api'" until the install has run.
+  `QueryApiEndpoint` output. To check the plugins first, run `pnpm install --frozen-lockfile` in
+  `frontend/`, then `pnpm run test && pnpm run pack:check`.
 - **Redeploy of an existing dev API that is still `EDGE`.** This applies only to a dev
   API created before the API became `REGIONAL`. A first deploy has no `EDGE` API, so the company account
   (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
@@ -546,12 +544,12 @@ The optional stack `RagDocsStack` is added only by an explicit flag (`docsStack=
 because a build folder exists, so a plain `cdk synth` is unaffected. Build the site first:
 
 ```bash
-mkdocs build
+zensical build
 pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never
 ```
 
-It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat UI.
-The standalone Vite app in `frontend/apps/standalone` is a local dev harness only.
+It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat UI:
+the chat runs only inside Backstage.
 
 ## The quick check against a real corpus
 

@@ -601,7 +601,7 @@ Question 1: watch the answer link to the GitLab page it used.
 Question 2 names an error code and a service. The answer cites 2 pages.
 Question 3 is not in our docs. The service must refuse.
 If anything fails, I press the right arrow. The next slide shows the same 3 questions.
-Sources: `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts; frontend/apps/standalone (the chat page).
+Sources: `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts; bruno/ (the request collection; the local chat page is gone, D-242).
 -->
 
 ---

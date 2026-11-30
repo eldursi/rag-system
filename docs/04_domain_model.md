@@ -123,7 +123,7 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Trace id** | `traceId` in the `/query` response and in `POST /feedback`. |
 | **Feedback** | `POST /feedback` (`src/modules/serving/feedback-handler.ts`). A thumbs-down sends an email through `FeedbackNotifyFn` (D-167). |
 | **Backstage backend** | `frontend/packages/backstage-plugin-rag-backend`. In mode `secret-header` it sends the header `x-rag-shared-secret` (ADR-0020). |
-| **Chat UI** | Each chat UI builds its screen from the answer view-model in `rag-chat-core`. |
+| **Chat UI** | The Backstage chat widget builds its screen from the answer view-model (`frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts`). |
 | **Test MCP gateway** | An Amazon Bedrock AgentCore Gateway in front of `POST /query` in dev. It offers the MCP tool `ask_the_docs`, has no sign-in, and stays until the company gateway exists (D-207). How to connect: `docs/connect-ai-coding-tool.md`. |
 | **Spend stop** | The item `pk=spend-stop` in `CostTable`. While set, every Question gets HTTP 429 `cost/spend-stop` ("Paused: spending limit"). It stops answering, not the Sync. Set and clear by hand: `docs/RUNBOOK.md`. |
 | **Budget watcher** | The Lambda in `infra/lambdas/budget-watcher/` reads the AWS Budgets notification and sets the Spend stop at 100 % of the monthly budget. |

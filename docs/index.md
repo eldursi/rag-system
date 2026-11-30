@@ -6,7 +6,7 @@ Ask a question in plain English. You get an answer with citations, or a refusal 
 
 ## Who are you?
 
-Pick your row. Each row gives a reading path. Open the steps in order.
+Choose the role that matches your work. Read the pages in order.
 
 | You are | Your reading path |
 |---|---|
@@ -43,8 +43,8 @@ Need a page that is not in a path? Use the site navigation or search. Some dated
     <span>A chat UI that calls the live <code>/query</code> API and renders answers, numbered citation links, related links, and the index age. Follow-up questions continue the same conversation; "New conversation" starts over.</span>
   </div>
   <div class="rag-status-item">
-    <strong>🧩 Drop-in or Backstage</strong>
-    <span>The same chat component ships as a Backstage widget and page, with a Backstage backend plugin in front of the API. Both are packaged for install but not yet proven in a real Backstage host. A standalone app is a local dev harness.</span>
+    <strong>🧩 Backstage widget</strong>
+    <span>The chat ships as a Backstage widget, with a Backstage backend plugin in front of the API. Both are packaged for install but not yet proven in a real Backstage host.</span>
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
@@ -110,7 +110,7 @@ The system runs on a core of **interfaces and implementations** (no AWS SDK in t
 ingestion in **Python**. The 2 stacks run in the dev account. Production is not deployed. What runs now and
 what is open is in 1 place: [Where it runs](system/system-map.md#where-it-runs), on the system map.
 
-## The one hinge decision
+## Main architecture decision
 
 The architecture question was decided by **owner choice, not a measured bake-off** (ADR-0017): the **S3 Vectors engine** in the two-stack split is the production target. Accepted trade-offs are recorded in [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md): no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap. The default path is Converse with hybrid (keyword plus vector) search on the S3 Vectors index (ADR-0017 amendment). The Converse path can call a reranker in eu-central-1 when one is set.
 

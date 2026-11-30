@@ -60,16 +60,4 @@ else fail "cdk CLI not runnable (needs pnpm and installed dependencies)" "pnpm i
 if have git; then pass "git $(git --version | cut -d' ' -f3)"
 else fail "git not found" "xcode-select --install"; fi
 
-# iCloud conflict copies ("name 2.ts" beside "name.ts"). Git ignores them, but agents and searches
-# read them and can edit a stale copy. Count only copies whose original exists beside them.
-icloud_find=(find . \( -name node_modules -o -name .git -o -name cdk.out -o -name site -o -name dist -o -name .venv \) -prune -o -type f -name '* [2-9]*' -print)
-copies=0
-while IFS= read -r copy; do
-  base=${copy##*/}; dir=${copy%/*}
-  case "$base" in *.*) stem=${base%.*}; ext=".${base##*.}" ;; *) stem=$base; ext="" ;; esac
-  case "$stem" in *" "[2-9]) [ -e "$dir/${stem% [2-9]}$ext" ] && copies=$((copies + 1)) ;; esac
-done < <("${icloud_find[@]}")
-if [ "$copies" -eq 0 ]; then pass "no iCloud conflict copies"
-else fail "$copies iCloud conflict copies (\"name 2.ts\" beside \"name.ts\")" "list them with: find . -name node_modules -prune -o -type f -name '* [2-9]*' -print; check each has its original beside it, then move it to the Trash: trash '<file>'"; fi
-
 exit "$failed"

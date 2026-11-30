@@ -18,12 +18,5 @@ export interface Config {
      * @visibility secret
      */
     sharedSecret?: string;
-    apiProtection?: {
-      /**
-       * Kept so existing app-config files stay valid. Only `none` exists (default); any other
-       * value fails at plugin start. The shared secret is sent whenever `sharedSecret` is set.
-       */
-      mode?: 'none';
-    };
   };
 }

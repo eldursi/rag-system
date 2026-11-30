@@ -1,9 +1,8 @@
-// Plain stand-ins for the 3 Backstage APIs the plugin reads (config, discovery, fetch), so the
+// Plain stand-ins for the 2 Backstage APIs the plugin reads (discovery, fetch), so the
 // tests run the real `useRagClient`, the real `RagClient` and the real `<RagChat>` without a
 // Backstage app. Each test file wires `fakeUseApi` in with `vi.mock('@backstage/core-plugin-api')`.
 //
-// `@backstage/test-utils` is not used: its current release needs `@backstage/core-plugin-api`
-// ^1.13, a second copy next to this plugin's ^1.12.8.
+// Plain fakes, so the tests need no `@backstage/test-utils`.
 import { render, type RenderResult } from '@testing-library/react';
 import { ThemeProvider, createTheme, type Theme } from '@material-ui/core';
 import type { ReactElement } from 'react';
@@ -27,18 +26,12 @@ export const DISCOVERY_ORIGIN = 'http://backstage.test';
 export interface BackstageSetup {
   /** Answers each `fetchApi.fetch` call. */
   respond: (call: FetchCall) => Response | Promise<Response>;
-  /** The `rag.transport` frontend config value; absent by default. */
-  transport?: string;
 }
 
 /** Registers fresh fakes and returns the list every `fetchApi.fetch` call is recorded in. */
-export function setUpBackstage({ respond, transport }: BackstageSetup): { calls: FetchCall[] } {
+export function setUpBackstage({ respond }: BackstageSetup): { calls: FetchCall[] } {
   const calls: FetchCall[] = [];
   registry.clear();
-  registry.set('core.config', {
-    getOptionalString: (key: string) => (key === 'rag.transport' ? transport : undefined),
-    getOptionalConfig: () => undefined,
-  });
   registry.set('core.discovery', {
     getBaseUrl: async (pluginId: string) => `${DISCOVERY_ORIGIN}/api/${pluginId}`,
   });

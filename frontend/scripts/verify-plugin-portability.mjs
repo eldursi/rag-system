@@ -1,16 +1,12 @@
 #!/usr/bin/env node
-// The advertised Backstage deliverable must install into a Backstage checkout that
-// has no access to this repository.
-//
-// The plugin depends on the shared packages `@rag/chat-core` and `@rag/chat-ui` through
-// `file:` paths. In THIS repo those siblings always exist, so typecheck, build and `pnpm pack --dry-run` all pass -
-// and prove nothing about portability. A host installing the tarball alone gets a package whose
-// emitted JavaScript imports a package npm cannot resolve.
+// Each Backstage plugin tarball must install into a Backstage checkout that has no access to this
+// repository. Inside this workspace a devDependency or a sibling package always resolves, so
+// typecheck, build and tests pass even when the tarball would not.
 //
 // This check packs the real tarball, unpacks it somewhere outside the repository, and inspects
-// what a host would actually receive: no unresolvable dependency specifiers, and no import of a
-// shared package the tarball does not carry. It is deliberately offline and dependency-free -
-// installing Backstage's whole tree would be slow, network-bound and no more conclusive.
+// what a host would actually receive: no unresolvable dependency specifiers, no import of a package
+// the manifest does not declare, and no relative import of a file the tarball does not carry
+// (such as the chat stylesheet). It is deliberately offline and dependency-free.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,9 +18,8 @@ const backendDir = join(fileURLToPath(new URL('../packages/backstage-plugin-rag-
 const failures = [];
 const note = (m) => console.log(`  ${m}`);
 
-// Pack one plugin and inspect what a host would receive. `vendored` is true for the frontend
-// plugin, which must also carry the shared packages; the backend plugin has none.
-function checkPlugin(pluginDir, { vendored }) {
+// Pack one plugin and inspect what a host would receive.
+function checkPlugin(pluginDir) {
 const work = mkdtempSync(join(tmpdir(), 'rag-plugin-portability-'));
 try {
   // 1. Produce the real deliverable, exactly as a release would.
@@ -59,8 +54,7 @@ try {
   });
   const shipped = walk(root).filter((f) => /\.(js|mjs|cjs|d\.ts)$/.test(f) && !f.includes('/node_modules/'));
   const specifier = /(?:from|import|require)\s*\(?\s*['"]([^'".][^'"]*)['"]/g;
-  // Relative specifiers must point at something the tarball actually carries. A vendoring step
-  // that rewrote an import to a path it forgot to ship would otherwise look like success here.
+  // Relative specifiers must point at something the tarball actually carries.
   const relSpecifier = /(?:from|import|require)\s*\(?\s*['"](\.[^'"]*)['"]/g;
 
   const declared = new Set([
@@ -96,31 +90,17 @@ try {
     }
   }
 
-  // The shared packages must be present in fact, not merely unreferenced by name.
-  const vendoredEntries = !vendored ? {} : {
-    'chat-core': ['index.js', 'react.js'],
-    'chat-ui': ['index.js', 'styles.css'],
-  };
-  for (const [pkg, entries] of Object.entries(vendoredEntries)) {
-    for (const entry of entries) {
-      try {
-        statSync(join(root, 'dist', 'vendor', pkg, entry));
-      } catch {
-        failures.push(`dist/vendor/${pkg} is missing its ${entry}`);
-      }
-    }
-  }
   note(`inspected ${shipped.length} shipped files`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 }
 
-checkPlugin(frontendDir, { vendored: true });
-checkPlugin(backendDir, { vendored: false });
+checkPlugin(frontendDir);
+checkPlugin(backendDir);
 
 if (failures.length) {
-  console.error('\nBackstage plugin is NOT portable:');
+  console.error('\nA Backstage plugin tarball is NOT portable:');
   for (const f of [...new Set(failures)]) console.error(`  - ${f}`);
   console.error('\nA host installing this tarball alone would fail to resolve it.');
   process.exit(1);

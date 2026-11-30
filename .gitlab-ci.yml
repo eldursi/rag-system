@@ -77,9 +77,10 @@ documentation:
   image: python:3.14
   script:
     - python -m pip install --disable-pip-version-check -r requirements-docs.txt
-    - python -m mkdocs build --clean --strict --site-dir /tmp/rag-docs-site
+    - python -m zensical build --clean --strict
 
-# The frontend has its own lockfile and workspace.
+# The frontend (the 2 Backstage plugins) has its own lockfile and workspace. `pack:check` packs both
+# plugin tarballs and fails if one imports something it does not declare or ship.
 frontend:
   stage: validate
   image: node:24
@@ -88,28 +89,11 @@ frontend:
   script:
     - cd frontend
     - pnpm install --frozen-lockfile
-    # Build first: the workspace packages resolve through `main`/`types` in the gitignored `dist/`,
-    # so typecheck on a clean runner fails until the build has run.
-    - pnpm run build
     # The lint script uses `--max-warnings 0`: react-hooks/exhaustive-deps is a warning by default.
     - pnpm run lint
     - pnpm run typecheck
     - pnpm run test
-
-# The Backstage plugins are outside the frontend workspace (Material-UI v4 peer ranges and `file:`
-# dependencies need an isolated install), so the `frontend` job does not build them. This job
-# installs them from their own lockfiles and runs their check, which also packs the tarball and
-# fails if it imports something it does not ship.
-backstage-plugin:
-  stage: validate
-  image: node:24
-  before_script:
-    - !reference [.pnpm-setup, script]
-  script:
-    - cd frontend
-    - pnpm install --frozen-lockfile
-    - pnpm run backstage:install
-    - pnpm run backstage:check
+    - pnpm run pack:check
 
 # Production deploy: inert until the destination project has protected variables, a short-lived AWS
 # identity, and deployment/production.json holds reviewed real values. AWS CLI v2 is installed only

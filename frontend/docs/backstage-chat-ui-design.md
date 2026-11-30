@@ -1,18 +1,16 @@
 # Ask the docs in Backstage: UX design
 
-This page describes the built behaviour. Section 6 lists what is not built or not checked in a host.
+This page describes the built behaviour. Section 5 lists what is not built or not checked in a host.
 
 ## 1. Purpose and scope
 
 This document says how the RAG chat looks and behaves inside the company Backstage app.
 RAG means retrieval-augmented generation: the system finds passages in company documents, then writes an answer from them.
-The design covers 2 chat UIs (places where the chat appears). Both show the same `<RagChat>` from `@rag/chat-ui`.
+The chat appears in 1 place: the global widget `RagChatWidget`. It is a floating button and a slide-in panel on every page.
+The panel shows `<RagChat>` from the plugin's `src/chat/` folder. There is no full page (removed in D-242).
 
-- **Global widget** (the main chat UI): `RagChatWidget`. It is a floating button and a slide-in panel on every page.
-- **Full page** (optional): `RagPage`. It is a page with its own address, and it can have a sidebar item.
-
-The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) turns an API reply into the text the reader sees. It owns all wording.
-The chat UIs only draw what it gives them. This design adds no field that the view-model does not already offer.
+The view-model (`toAnswerView`, `toErrorView` in `src/chat/answer-view.ts`) turns an API reply into the text the reader sees. It owns all wording.
+The components only draw what it gives them. This design adds no field that the view-model does not already offer.
 
 ## 2. Layout
 
@@ -193,7 +191,7 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 
 - Driven by: `toErrorView(error)`, kind `not_allowed`, tone `blocked`.
 - A 401 or 403 with no `{error: string}` body maps here. Backstage's own 401 body fits this case.
-- The API's own 403 `request/forbidden` (mode `secret-header`, ADR-0020) also has tone `blocked` (`errorTone` in `@rag/chat-core` `src/types.ts`).
+- The API's own 403 `request/forbidden` (mode `secret-header`, ADR-0020) also has tone `blocked` (`errorTone` in `src/chat/types.ts`).
 - Title: "Access refused".
 - Message: "Ask the docs refused this request. If you use Backstage, sign in again." (`ragErrorMessage`, D-223).
 
@@ -228,21 +226,7 @@ Roles and labels:
 - The citation number is read aloud, so "[1]" in the text maps to card 1.
 
 
-## 5. Full page
-
-`RagPage` adds:
-
-- A stable URL that people can share and bookmark. The host mounts it under `rootRouteRef`.
-- A Backstage header and a `SupportButton` that explains what a refusal means.
-- An optional sidebar item in `Root`, so people find the page from the navigation.
-
-It does not add:
-
-- A link to a specific question or answer. The URL does not hold a question.
-- Shared state with the widget. Each copy holds its own conversation, in memory only.
-- Stored history or a different set of states. Sections 3 and 4 apply as written.
-
-## 6. Not built or not checked
+## 5. Not built or not checked
 
 1. Backstage themes other than the MUI v4 defaults are not checked for contrast in a host.
 2. Cap and pause are not faults, but they use the red `error-*` box.
@@ -253,4 +237,4 @@ It does not add:
 6. After "Stop", the Stop button unmounts and focus can drop.
 7. The z-order, `SignalsDisplay`, and a bottom navigation bar below 600 px are not checked in a host:
    a 24 px inset can put the Fab on such a bar.
-8. No reduced-motion handling and no width cap on the full page.
+8. No reduced-motion handling.

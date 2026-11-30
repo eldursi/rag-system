@@ -12,7 +12,7 @@ This log records settled choices below the ADR bar, and amendments to ADRs. The 
 
 ## Current decisions
 
-The rules in force on 2026-11-27. Each row names the entry or ADR that holds the reason.
+The rules in force on 2026-11-30. Each row names the entry or ADR that holds the reason.
 
 | Topic | Rule today | Entry |
 |---|---|---|
@@ -58,7 +58,7 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Evaluation | Evaluation runs only through `/query`. AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The general-use gate is deleted; the Evaluation set and Pass marks measure quality and block nothing. | [D-83](#d-83), [D-155](#d-155), [D-184](#d-184), [D-19](#d-19), [D-213](#d-213) |
 | Eval tools | A script (`eval/draft_evaluation_set.py`) drafts Evaluation set cases from Markdown and HTML pages; the owner approves each. A saved query lists unanswered questions. | [D-172](#d-172), [D-226](#d-226), [D-171](#d-171) |
 | Cost visibility | Cost widgets on the dashboard; Bedrock invocation logging is opt-in and off in dev. | [D-153](#d-153) |
-| Frontend | The client reads only the fields it draws (`contextUsagePercent` stays on the wire). React peer `^18`. | [D-196](#d-196), [D-170](#d-170) |
+| Frontend | 2 Backstage plugins in 1 workspace; the chat code lives in the frontend plugin. 1 surface: the chat widget. No local chat page, no proxy route. The client reads only the fields it draws (`contextUsagePercent` stays on the wire). React peer `^18`. | [D-242](#d-242), [D-196](#d-196), [D-170](#d-170) |
 | Repo layout | 1 top-level folder per deployable unit or shared input; no folder moves. 1 home per rule and per test double. | [D-181](#d-181), [D-182](#d-182), [D-195](#d-195) |
 | Toolchain and CI | pnpm, pinned; CI installs it with Corepack and a pinned hash. Production deploys only from GitLab CI. | [D-46](#d-46), [D-168](#d-168), [D-103](#d-103) |
 | Tests | Shared helpers in `tests/support/`. 1 test home per fact; no doc-wording tests; `removed-features.test.ts` guards deleted features. | [D-201](#d-201), [D-195](#d-195) |
@@ -1113,7 +1113,7 @@ Describes Confluence-to-Markdown conversion, replaced by rendered HTML (D-126). 
 ### D-64 🟢 `CLAUDE.md` imports `AGENTS.md`; the `docs/05` mirror is deleted *(2026-11-18, ticket 00a)*
 Claude Code reads `CLAUDE.md` and ignores `AGENTS.md` when both exist. The old 29.9 KB `CLAUDE.md` carried stale facts (old account, IP allowlist, Haiku, Managed KB as target). It is now `@AGENTS.md` plus one Claude-only note, so every agent reads one rulebook. The docs mirror and its nav entry are deleted; links point to `AGENTS.md`. The plan, spec and tickets were already committed (caaf612).
 Where the old facts went:
-- Moved to `AGENTS.md`: one answer gate and `maxAgentIteration` (rule 5), no per-team cost (6), shared engine and no ACL or Jira tier (7), audit fail-closed policy (8), fact-check and `[VERIFY]` (10), no new frameworks (11), `ManagedKbConstruct` only (12), the lint-versus-fitness layering gotcha, the iCloud timeout tell, progress pointer to `docs/PROJECT-PLAN.md`.
+- Moved to `AGENTS.md`: one answer gate and `maxAgentIteration` (rule 5), no per-team cost (6), shared engine and no ACL or Jira tier (7), audit fail-closed policy (8), fact-check and `[VERIFY]` (10), no new frameworks (11), `ManagedKbConstruct` only (12), the lint-versus-fitness layering gotcha, progress pointer to `docs/PROJECT-PLAN.md`.
 - Already in `AGENTS.md`, `docs/adr/` or this log: the decision ledger (ADRs 0001-0019, D-#), EU only, models as configuration, SHA gate and tombstones, tests are author-owned, the green checkpoint, deploy rules.
 - Obsolete, dropped: the "Status" banner, "Resolved live (2026-06-23)", "Still open" and "The hinge" blocks (status; the board and `docs/STEP0_CONSOLE_GATE.md` hold it), IP allowlist text (ADR-0019), "Haiku is intended", `RETRIEVE_BACKEND` and cutover narrative (ADR-0017), the invariant-enforcer audit (the fitness tests are the record), the "no tests" incident story (one line kept), the four review habits (worked examples stay in `docs/review-log.md`).
 Known gap: `docs/system/architecture.md` and two source comments cite `CLAUDE.md` for facts it no longer holds; they point at ADRs in spirit and are left for a docs pass.
@@ -2629,6 +2629,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Not done: new dashboard or register pages.** The "Current decisions" table and the system map already hold those facts (D-237).
 - **Not done: split the runbook.** An architecture test pins its alarm table, and many pages link its anchors.
 
+<a id="d-240"></a>
+### D-240 🟢 Language review: small fixes; conflict-copy guards removed *(2026-11-30, owner-approved)*
+- **Changed.** The home page Deployer path links `13_connecting_data_sources.md` once, as "Sources and tokens", not twice under 2 names. The heading "The one hinge decision" is now "Main architecture decision". The system map "Where it runs" block and the "Current decisions" table carry the date 2026-11-30. The checkout no longer syncs through a cloud drive, so every note and guard about conflict copies ("name 2.ts") is gone: the `system-map.md` note, 2 `AGENTS.md` gotchas, the `.gitignore` rule, the `mkdocs.yml` `exclude_docs` lines, the `scripts/toolchain-check.sh` check, and their mentions in 2 research pages. 2 long shell comments in `docs/RUNBOOK.md` are now 1 line each. The runbook step "Re-enable the schedule soon" now names its condition: when the cost cause is fixed.
+- **Not reopened.** The same review asked again for a runbook split and new register pages. D-239 still holds.
+
 <a id="d-241"></a>
 ### D-241 🟢 Documentation restructuring *(2026-11-30, owner request)*
 
@@ -2639,3 +2644,17 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **System pages.** Group code-tour stages and deployment diagrams by task. Put cost-model limits before the estimates and retain requirement IDs.
 - **Navigation and history.** Group agent navigation by task. Add dated pointers where later decisions supersede historical statements.
 - **Slide images.** Capture the deck diagrams as still images and step animations. Keep Mermaid diagrams and use scrollable regions for dense images.
+
+<a id="d-242"></a>
+### D-242 🟢 Frontend: only the 2 Backstage plugins remain *(2026-11-30, owner decision)*
+- **Decision.** The owner asked to remove every frontend part that is not needed. The frontend is now the 2 Backstage plugins in 1 pnpm workspace, with 1 lock file.
+- **Removed, with the reason.**
+  - The standalone app `frontend/apps/standalone`: a dev-only page, never hosted. The chat runs only inside Backstage. FR-UX-03 is `Retired`.
+  - The packages `@rag/chat-core` and `@rag/chat-ui`: only the standalone app needed a separate copy. Their code moved to `frontend/packages/backstage-plugin-rag/src/chat/` (`react.ts` is now `hooks.ts`). So `vendor-shared.mjs`, the 2 plugin lock files and the `backstage:install`, `backstage:check` and `backstage:portability` scripts are gone. CI has 1 `frontend` job; `pnpm run pack:check` checks both tarballs.
+  - `RagPage` and `rootRouteRef`: a second surface next to the widget. `@backstage/core-components` went with it.
+  - `@material-ui/lab`: nothing imported it.
+  - `rag.transport: proxy`: it skipped the backend plugin, so it skipped the per-user limits (D-139) and the `x-rag-user` hash.
+  - `rag.apiProtection.mode`: it accepted only `none`.
+  - The global-`fetch` fallback and the string base URL of `RagClient`: no caller used them. `<RagChat>` takes only `client`.
+- **Tests.** Frontend 183 (plugin 150, backend plugin 33), down 5: the tests of the removed features.
+- **Note.** The merged lock file resolves `@backstage/core-plugin-api` 1.13.0 and `@backstage/backend-plugin-api` 1.12.0. The declared minimums stay at Backstage 1.51.0 (D-140).
