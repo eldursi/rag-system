@@ -16,7 +16,7 @@ import { parseGuardrailTier, parseRetrievalMode, type GuardrailTier, type Retrie
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
 // A system-defined (`eu.`) profile or a tagged application inference profile. Destination regions
-// are not visible in either ARN; the deploy-time residency check resolves them (D-56).
+// are not visible in either ARN; the deploy-time model Region check resolves them (D-56).
 const MODEL_PROFILE_ARN = new RegExp(`^arn:aws:bedrock:${ENV.region}:\\d{12}:(application-)?inference-profile/.+`);
 const RERANKER_MODEL_ARN = /^arn:aws:bedrock:([a-z0-9-]+)::foundation-model\/.+$/;
 const ANOMALY_MONITOR_ARN = /^arn:aws:ce::\d{12}:anomalymonitor\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,8 +29,8 @@ export interface DeploymentConfig {
   readonly targetStacks: readonly ['RagIngestionStack', 'RagRetrievalStack'];
   readonly context: {
     readonly modelArn: string;
-    // Optional cheaper model for the yes/no answerability judge; unset = reuse modelArn.
-    readonly answerabilityModelArn?: string;
+    // Optional cheaper model for the yes/no non-answer check; unset = reuse modelArn.
+    readonly nonAnswerCheckModelArn?: string;
     readonly dailyCap: number;
     readonly allowedOrigins: readonly string[];
     readonly gitlabProjects: readonly string[];
@@ -123,7 +123,7 @@ interface ContextKey {
 
 const CONTEXT_KEYS: readonly ContextKey[] = [
   { key: 'modelArn', required: true, parse: modelProfileArn },
-  { key: 'answerabilityModelArn', parse: modelProfileArn },
+  { key: 'nonAnswerCheckModelArn', parse: modelProfileArn },
   { key: 'dailyCap', required: true, parse: positiveInteger },
   {
     key: 'allowedOrigins', required: true, emit: list,

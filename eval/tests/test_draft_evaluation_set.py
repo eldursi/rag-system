@@ -1,7 +1,7 @@
-"""D-172 (ticket 79): the golden-set drafting assistant. A fake Converse client, zero AWS.
+"""D-172 (ticket 79): the evaluation set drafting assistant. A fake Converse client, zero AWS.
 
 The model drafts candidates, a second call critiques each one, and the owner approves. The script
-never writes the reviewed draft or `golden_set.json`, and it calls only an `eu.` inference profile.
+never writes the reviewed draft or `evaluation_set.json`, and it calls only an `eu.` inference profile.
 """
 import contextlib
 import io
@@ -14,7 +14,7 @@ import unittest
 import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import draft_golden_set as d  # noqa: E402
+import draft_evaluation_set as d  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SAMPLE = REPO / "sample-corpus"
@@ -56,6 +56,21 @@ def write_corpus(root: pathlib.Path):
         "identifiers": {"value": {"stringListValue": ["feature-flag#beta_flag"], "type": "STRING_LIST"}}}}))
 
 
+CONFLUENCE_URL = "https://example.atlassian.net/wiki/spaces/ENG/pages/98004/Auth+token+lifetimes"
+
+
+def write_html_page(root: pathlib.Path, *, deprecated=False, name="98004"):
+    """A Confluence page as the exporter stores it in the Corpus bucket: rendered HTML plus a metadata file."""
+    (root / "confluence" / "ENG").mkdir(parents=True, exist_ok=True)
+    page = root / "confluence" / "ENG" / f"{name}.html"
+    page.write_text('<div class="conf-macro"><table><tr><th><p>Owner</p></th><td><p>Team Identity</p></td></tr>'
+                    "</table><style>p { color: red; }</style><p>Refresh tokens last <strong>30 days</strong>.</p>"
+                    "<script>var x = 1;</script></div>")
+    (root / "confluence" / "ENG" / f"{name}.html.metadata.json").write_text(json.dumps({"metadataAttributes": {
+        "deprecated": {"value": {"booleanValue": deprecated, "type": "BOOLEAN"}},
+        "url": {"value": {"stringValue": CONFLUENCE_URL.replace("98004", name), "type": "STRING"}}}}))
+
+
 def cand(kind, query, answer, rationale="tests 1 fact"):
     return {"kind": kind, "query": query, "expectAnswerContains": answer, "rationale": rationale}
 
@@ -78,16 +93,16 @@ class ModelArnGuard(unittest.TestCase):
 
 
 class OutputPathGuard(unittest.TestCase):
-    def test_refuses_the_reviewed_draft_and_the_golden_set(self):
-        for bad in (REPO / "eval" / "golden_set.json",
+    def test_refuses_the_reviewed_draft_and_the_evaluation_set(self):
+        for bad in (REPO / "eval" / "evaluation_set.json",
                     REPO / ".scratch" / "architecture-review-2026-11" / "golden-set-draft.md",
-                    pathlib.Path("elsewhere/golden_set.json"), pathlib.Path("golden-set-draft.md")):
+                    pathlib.Path("elsewhere/evaluation_set.json"), pathlib.Path("golden-set-draft.md")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 d.check_out_path(bad)
 
     def test_accepts_the_candidates_file(self):
         self.assertEqual(d.check_out_path(d.DEFAULT_OUT), d.DEFAULT_OUT)
-        self.assertEqual(d.DEFAULT_OUT.name, "golden-set-candidates.md")
+        self.assertEqual(d.DEFAULT_OUT.name, "evaluation-set-candidates.md")
 
 
 class LoadPages(unittest.TestCase):
@@ -108,6 +123,36 @@ class LoadPages(unittest.TestCase):
         self.assertEqual(pages["services/beta.md"].identifiers, ("beta_flag (feature-flag)",))
         checkout = next(p for p in d.load_pages(SAMPLE) if p.path == "services/checkout-api.md")
         self.assertIn("new_checkout_v2 (feature-flag)", checkout.identifiers)
+
+
+    def test_reads_an_html_page_as_text_under_its_confluence_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            write_html_page(root)
+            write_html_page(root, deprecated=True, name="98009")
+            pages = d.load_pages(root)
+        self.assertEqual([p.path for p in pages], ["spaces/ENG/pages/98004/Auth+token+lifetimes"])
+        text = pages[0].text
+        for part in ("Owner", "Team Identity", "Refresh tokens last 30 days."):
+            self.assertIn(part, text)
+        for markup in ("<", ">", "conf-macro", "color: red", "var x"):
+            self.assertNotIn(markup, text)
+
+    def test_a_gitlab_page_in_a_corpus_bucket_copy_takes_its_path_from_its_url(self):
+        # The bucket key has the prefix, group and project; the cited link is the blob URL (D-163).
+        with tempfile.TemporaryDirectory() as tmp:
+            page = pathlib.Path(tmp) / "gitlab" / "acme" / "handbook" / "runbooks" / "deploy.md"
+            page.parent.mkdir(parents=True)
+            page.write_text("# deploy\nRollback takes 10 minutes.\n")
+            page.with_name("deploy.md.metadata.json").write_text(json.dumps({"metadataAttributes": {"url": {"value": {
+                "stringValue": "https://gitlab.example.com/acme/handbook/-/blob/main/runbooks/deploy.md",
+                "type": "STRING"}}}}))
+            self.assertEqual([p.path for p in d.load_pages(pathlib.Path(tmp))], ["runbooks/deploy.md"])
+
+    def test_reads_the_sample_confluence_pages(self):
+        pages = {p.path: p for p in d.load_pages(REPO / "sample-confluence" / "corpus")}
+        self.assertIn("spaces/ENG/pages/98004/Auth+token+lifetimes", pages)
+        self.assertIn("30 days", pages["spaces/ENG/pages/98004/Auth+token+lifetimes"].text)
 
 
 class Sampling(unittest.TestCase):
@@ -218,6 +263,23 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(call["modelId"], EU_ARN)
             self.assertIn("maxTokens", call["inferenceConfig"])
 
+    def test_drafts_from_an_html_page_with_its_text_not_its_markup(self):
+        path = "spaces/ENG/pages/98004/Auth+token+lifetimes"
+        client = FakeClient({path: json.dumps({"candidates": [cand("factual", "how long is a refresh token good for?",
+                                                                     "30 days")]})})
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict("os.environ", {d.MODEL_ENV: EU_ARN}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            root = pathlib.Path(tmp)
+            write_html_page(root / "corpus")
+            out = root / "candidates.md"
+            code = d.main(["--corpus", str(root / "corpus"), "--out", str(out), "--pairs", "0"], client=client)
+            text = out.read_text()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(client.calls), 2)  # 1 draft, 1 critique: "30 days" is in the page text
+        self.assertNotIn("<td>", client.calls[0]["messages"][0]["content"][0]["text"])
+        self.assertIn(f"| cf1 | factual | how long is a refresh token good for? | {path} | 30 days | tests 1 fact | keep |",
+                      text)
+
     def test_an_unparseable_reply_is_skipped_and_counted_with_no_retry(self):
         client = FakeClient({"services/alpha.md": "I cannot help with that.",
                              "services/beta.md": json.dumps({"candidates": [cand("factual", "beta logs?", "90 days")]})},
@@ -247,12 +309,12 @@ class EndToEnd(unittest.TestCase):
                 self.assertIsNone(text)
                 self.assertEqual(client.calls, [])
 
-    def test_refuses_to_write_the_golden_set_before_any_call(self):
+    def test_refuses_to_write_the_evaluation_set_before_any_call(self):
         client = FakeClient({})
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict("os.environ", {d.MODEL_ENV: EU_ARN}), \
                 contextlib.redirect_stderr(io.StringIO()):
             write_corpus(pathlib.Path(tmp) / "corpus")
-            target = pathlib.Path(tmp) / "golden_set.json"
+            target = pathlib.Path(tmp) / "evaluation_set.json"
             code = d.main(["--corpus", str(pathlib.Path(tmp) / "corpus"), "--out", str(target)], client=client)
             self.assertEqual(code, 2)
             self.assertFalse(target.exists())

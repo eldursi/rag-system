@@ -13,7 +13,7 @@ export function makeBedrockAgentRuntimeClient(): BedrockAgentRuntimeClient {
 
 // The one exception to the eu-west-1 region: Bedrock Rerank exists in the EU only in
 // eu-central-1 (https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html), an
-// allowed EU region in infra/model-residency.ts. Used only by the Converse adapter's Rerank step.
+// allowed EU region in infra/model-region-check.ts. Used only by the Converse adapter's Rerank step.
 export const RERANK_REGION = 'eu-central-1';
 
 export function makeBedrockRerankClient(): BedrockAgentRuntimeClient {
@@ -23,7 +23,7 @@ export function makeBedrockRerankClient(): BedrockAgentRuntimeClient {
   });
 }
 
-// Runtime client: Converse, the hybrid embedding, ApplyGuardrail and the answerability judge.
+// Runtime client: Converse, the hybrid embedding, ApplyGuardrail and the non-answer check.
 export function makeBedrockRuntimeClient(): BedrockRuntimeClient {
   return new BedrockRuntimeClient({
     region: AWS_REGION,

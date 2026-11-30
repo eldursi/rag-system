@@ -81,6 +81,10 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 10. **The Backstage owner.** "Who owns the Backstage deployment?" Ask only in `secret-header` mode.
     This person gives the shared secret to Backstage (section 4, step 9).
 
+Also tell the owner, in the same message, what comes after the deploy: once a sync has completed, you
+draft about 30 questions from the company pages and send them to the owner to approve 1 by 1 (section 5,
+check 8). The owner sets the pass marks after the first run. The scores measure quality; they block nothing.
+
 Do not ask anything else. Every other value on this page follows from a rule.
 
 ### Checks
@@ -183,7 +187,7 @@ Do each check below. Write down every value: section 3 uses them.
      | `sts:AssumeRole` | `arn:aws:iam::<ACCOUNT_ID>:role/cdk-<Q>-deploy-role-<ACCOUNT_ID>-eu-west-1` | both | `cdk diff` and `cdk deploy` act through this bootstrap role. |
      | `sts:AssumeRole` | `arn:aws:iam::<ACCOUNT_ID>:role/cdk-<Q>-file-publishing-role-<ACCOUNT_ID>-eu-west-1` | both | Uploads the Lambda code and the templates. |
      | `sts:AssumeRole` | `arn:aws:iam::<ACCOUNT_ID>:role/cdk-<Q>-lookup-role-<ACCOUNT_ID>-eu-west-1` | both | CDK reads the deployed template through it when it cannot use the deploy role. |
-     | `bedrock:GetInferenceProfile` | the `modelArn` profile | `deployment:review` | The model residency check. |
+     | `bedrock:GetInferenceProfile` | the `modelArn` profile | `deployment:review` | The model Region check. |
 
      The image-publishing role is not needed. The 7 validation jobs need no AWS rights.
    - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
@@ -203,7 +207,9 @@ Do each check below. Write down every value: section 3 uses them.
 
 ## 3. Settings you may change
 
-Edit only `deployment/production.json`. Fill it as below. Never put a token in it.
+Edit only `deployment/production.json`. Fill it as below. Never put a token in it. After the first sync you
+also make the 2 company evaluation files, `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`
+(section 5, check 8). Change nothing else in the repository.
 
 ### The file, filled
 
@@ -314,7 +320,7 @@ flowchart TD
    - A validation job fails: the pipeline has never run in a real GitLab before. Stop and report.
 
 4. **Run `deployment:review`.** Click **Run** on it.
-   - Worked when: the job is green, the log shows the model residency report and the diff, and the
+   - Worked when: the job is green, the log shows the model Region check report and the diff, and the
      job has the artifact `deployment-review.json`.
    - The log also shows 1 line about the vector index mode. Before the first deploy it is a `WARN`
      (`no index yet`). After it, it must be `PASS vector index mode is ENHANCED`. A `FAIL` stops the review: see section 6.
@@ -410,7 +416,7 @@ flowchart TD
        `TagKeysNotFoundException` means Billing does not know the key `project` yet. Wait some hours
        and run step 2 again, within the 24 hours.
     4. Activation then takes up to 24 more hours.
-    5. The preflight shows a `WARN` for the inactive tag before the first deploy. After the stacks
+    5. The pre-deploy checks show a `WARN` for the inactive tag before the first deploy. After the stacks
        exist, it shows a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
        rule. It refuses to write the review while the tag is inactive and the stacks exist.
     - Worked when this prints `Active`:
@@ -527,6 +533,47 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 7. **A thumbs-down sends 1 email.** The human gives 1 thumbs-down in Backstage.
    - Worked when: 1 email (its subject gives the report count) arrives at `opsAlertEmail` within about 6 minutes.
 
+8. **The Evaluation over the company pages.** Do this check after check 2 printed `SUCCEEDED`. It
+   builds the Evaluation set: questions from the company pages with known good answers, each approved
+   by the owner. Its scores measure quality; they block nothing. Mode `none` only: in mode
+   `secret-header` the runner sends no secret and gets 403. Then do steps 1 to 4, skip step 5, and report that.
+   Each case asks 1 question of the daily cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
+   draft model, and `logs:FilterLogEvents` on `/rag/audit-retrieval`.
+   1. Copy the indexed pages to your machine. Confluence pages are HTML; the script reads their text.
+
+      ```bash
+      CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack \
+        --query "StackResources[?ResourceType=='AWS::S3::Bucket' && contains(LogicalResourceId,'CorpusBucket')].PhysicalResourceId" --output text)
+      aws s3 sync "s3://$CORPUS_BUCKET/gitlab/" ./company-corpus/gitlab/ --region eu-west-1
+      aws s3 sync "s3://$CORPUS_BUCKET/confluence/" ./company-corpus/confluence/ --region eu-west-1
+      ```
+
+   2. Draft the candidates. `DRAFT_MODEL_ARN` is the `eu.` Haiku 4.5 inference profile ARN (section 2, item 3).
+
+      ```bash
+      DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_set.py \
+        --corpus company-corpus --pages 30 --pairs 5 --seed 0 --out evaluation-set-candidates.md
+      ```
+
+      - Worked when: it prints `wrote evaluation-set-candidates.md: … candidates`.
+   3. Send `evaluation-set-candidates.md` to the owner. The owner approves, edits or removes each case.
+      Each `expectAnswerContains` must name every fact that must be right: names, numbers, flags.
+   4. Write the approved cases into `eval/company/evaluation_set.json`, in the shape of
+      `eval/evaluation_set.json`. Copy `eval/pass_marks.json` to `eval/company/pass_marks.json`.
+      Commit both files on a new branch, as in section 4, step 2. Never commit `company-corpus/` or the
+      candidates file. The pipeline checks the shape of both files.
+   5. Run the Evaluation and score it. Both commands use the company files.
+
+      ```bash
+      RAG_BASE_URL="$RAG_BASE_URL" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval EVAL_OBSERVATIONS_OUT=run.json \
+        pnpm run eval:live
+      python3 eval/score.py --observations run.json
+      ```
+
+      - Worked when: both print 1 line per case and 1 line per category. Exit code 2 (`INCONCLUSIVE`)
+        names what was not measured, for example the daily cap. Exit 1 is a score below a pass mark: report it.
+      - Report the per-category lines to the owner. The owner sets the pass marks from this first run.
+
 Optional, mode `none` only: the Bruno collection, by `bruno/README.md`, "Against
 production".
 
@@ -571,7 +618,8 @@ Report every command and its output.
 
 ## 8. Stop and report when
 
-You change only the values in `deployment/production.json`, the GitLab project settings, and the AWS
+You change only the values in `deployment/production.json`, the 2 company evaluation files
+(`eval/company/evaluation_set.json`, `eval/company/pass_marks.json`), the GitLab project settings, and the AWS
 console actions in section 2. Stop and report when anything else would need to change, and when:
 
 - A fix needs a change to code, tests, scripts, `.gitlab-ci.yml`, `cdk.json` or a document.

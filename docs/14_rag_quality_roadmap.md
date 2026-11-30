@@ -19,9 +19,9 @@ Chunking is `SEMANTIC` (ADR-0021).
 A **top-1 retrieval-score gate cannot decide answerability** on this corpus. In-corpus and
 out-of-corpus scores overlap (in-corpus 0.588-0.882, out-of-corpus 0.516-0.631; "Q3 revenue" = 0.631,
 above a real in-corpus query at 0.588). So no floor separates them without false refusals. The system
-uses a narrow **answerability judge** instead (`AnswerabilityPort` → `BedrockAnswerability`, a one-word
+uses a narrow **answerability judge** instead (`NonAnswerCheckPort` → `BedrockNonAnswerCheck`, a one-word
 ANSWERED/NO_ANSWER Converse call, ADR-0008 amendment). `AnswerPolicy` refuses only on an explicit
-non-answer, after grounding passes. It fails open on a judge outage; env `ANSWERABILITY_CHECK=off`
+non-answer, after grounding passes. It fails open on a judge outage; env `NON_ANSWER_CHECK=off`
 turns it off. Ticket 42 decides on the golden set whether the judge earns its cost.
 
 ### Hybrid search (built, default ON)

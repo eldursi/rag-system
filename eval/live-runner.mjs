@@ -1,17 +1,19 @@
-// The live evaluation runner (D-83): the ONLY evaluation path. It sends each golden case to the
+// The live evaluation runner (D-83): the ONLY evaluation path. It sends each evaluation case to the
 // deployed /query API (router + the configured answer path + Answer policy - what a user gets), then reads
 // that request's audit record by traceId from CloudWatch Logs with IAM credentials. The
 // retrieved-sources list lives only in the audit record; the public API never returns it.
 //
 // Per case it scores Citation recall (the expected source is cited) or Refusal correctness, and
-// reports both per category against the bars. It also returns an observations document, which the
+// reports both per category against the pass marks. It also returns an observations document, which the
 // offline scorer (`score.py`) re-scores, optionally adds the AgentCore judges to, and gates on in CI.
 //
 // No file system, no process exit and no AWS SDK here: the CLI (`run_live_eval.mjs`) and the
 // scheduled runner Lambda (`infra/lambdas/eval-runner`) supply those.
 //
-// It also holds the 1 copy of the helpers that `scripts/smoke.mjs` and `scripts/retrieval-ab.ts`
+// It also holds the 1 copy of the helpers that `scripts/quick-check.mjs` and `scripts/retrieval-ab.ts`
 // import: `parseBaseUrl`, `REQUEST_TIMEOUT_MS`, `diagnose` and `citesSource`.
+
+import { join } from 'node:path';
 
 // Validate the RAW value, then parse: `''.replace(/\/?$/, '/')` is '/', which is truthy, so a guard
 // on the normalised value could never fire. Returns `{ baseUrl }` (ends with 1 slash) or `{ error }`.
@@ -25,6 +27,13 @@ export function parseBaseUrl(raw) {
   } catch {
     return { error: `RAG_BASE_URL is not a valid URL: ${value}` };
   }
+}
+
+// The files a run uses (ticket 88): the deployer's company file in `<evalDir>/company/` when it exists,
+// else the sample file in `evalDir`. `exists` is the caller's file check: this module reads no files.
+export function evalSetFiles(evalDir, exists) {
+  const pick = (name) => (exists(join(evalDir, 'company', name)) ? join(evalDir, 'company', name) : join(evalDir, name));
+  return { evaluationSet: pick('evaluation_set.json'), passMarks: pick('pass_marks.json') };
 }
 
 // An evaluation run that can hang is not a regression signal. The server's own budget is 25s
@@ -89,14 +98,14 @@ export function cloudWatchAuditReader(filterLogEvents, logGroupName, { startTime
 }
 
 /**
- * Runs the golden cases through /query. `bars` maps category -> minimum pass rate; a category
- * without a numeric bar is reported but does not gate. Returns the exit code the CLI uses:
- * 0 every barred category meets its bar, 1 below bar (measured), 2 inconclusive (not measured).
+ * Runs the evaluation cases through /query. `passMarks` maps category -> minimum pass rate; a category
+ * without a numeric pass mark is reported but does not gate. Returns the exit code the CLI uses:
+ * 0 every category with a pass mark meets it, 1 below its pass mark (measured), 2 inconclusive (not measured).
  */
 export async function runLiveEval({
   baseUrl,
   cases,
-  bars,
+  passMarks,
   readAuditRecord,
   fetchImpl = fetch,
   log = console.log,
@@ -167,12 +176,12 @@ export async function runLiveEval({
   }
 
   log('\nBY CATEGORY (Citation recall for answerable cases, Refusal correctness for refusal cases):');
-  let belowBar = false;
+  let belowPassMark = false;
   for (const [k, v] of Object.entries(byCat)) {
-    const bar = typeof bars?.[k] === 'number' ? bars[k] : undefined;
-    const below = bar !== undefined && v.p / v.t < bar;
-    if (below) belowBar = true;
-    log(`  ${k}: ${v.p}/${v.t}  bar=${bar ?? '-'}${below ? '  BELOW BAR' : ''}`);
+    const passMark = typeof passMarks?.[k] === 'number' ? passMarks[k] : undefined;
+    const below = passMark !== undefined && v.p / v.t < passMark;
+    if (below) belowPassMark = true;
+    log(`  ${k}: ${v.p}/${v.t}  pass_mark=${passMark ?? '-'}${below ? '  BELOW PASS MARK' : ''}`);
   }
 
   // An inconclusive run publishes no rate at all: dividing by the full case count would let an
@@ -185,6 +194,6 @@ export async function runLiveEval({
     return { exitCode: 2, observations: document };
   }
   const pass = Object.values(byCat).reduce((n, v) => n + v.p, 0);
-  log(`\nOVERALL: ${pass}/${cases.length}  GATE: ${belowBar ? 'FAILED (a category is below its bar)' : 'PASSED'}`);
-  return { exitCode: belowBar ? 1 : 0, observations: document };
+  log(`\nOVERALL: ${pass}/${cases.length}  GATE: ${belowPassMark ? 'FAILED (a category is below its pass mark)' : 'PASSED'}`);
+  return { exitCode: belowPassMark ? 1 : 0, observations: document };
 }

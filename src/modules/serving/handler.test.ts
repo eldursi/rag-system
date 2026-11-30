@@ -10,12 +10,12 @@ import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
 import { FakeFreshnessCheck } from '../../adapters/fake/fake-freshness-check.js';
-import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
+import { FakeNonAnswerCheck } from '../../adapters/fake/fake-non-answer-check.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
 import { ConverseGeneration } from '../../adapters/bedrock/converse-generation.js';
 import { FakeConversationStore } from '../../adapters/fake/fake-conversation-store.js';
-import { sealSession, sessionHash } from './session-binding.js';
+import { signSession, sessionHash } from './session-binding.js';
 import type { AuditLogPort } from '../ports/audit-log-port.js';
 
 // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
@@ -659,23 +659,23 @@ describe('one outcome, two projections', () => {
   });
 });
 
-// Review L4: an answer shipped while the answerability judge was down is logged. The
-// audit record of the ANSWERED query keeps the `answerability/backend-unavailable` step.
-describe('answerability fail-open is audited (L4)', () => {
+// Review L4: an answer shipped while the non-answer check was down is logged. The
+// audit record of the ANSWERED query keeps the `non-answer-check/backend-unavailable` step.
+describe('non-answer check fail-open is audited (L4)', () => {
   it('records the judge outage in the audit steps of an answered query', async () => {
     const router = new Router({
       freshnessCheck: new FakeFreshnessCheck(),
       generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
-      answerPolicy: new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], true)),
+      answerPolicy: new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], true)),
     });
     const audit = new FakeAuditLog();
     const res = await handleQuery(router, audit, { text: 'how long are logs kept?' });
     expect(res.status).toBe(200);
     expect(audit.events[0]).toMatchObject({
       outcome: 'answered',
-      steps: [{ type: 'answerability/backend-unavailable' }],
+      steps: [{ type: 'non-answer-check/backend-unavailable' }],
     });
   });
 });
@@ -713,21 +713,21 @@ describe('conversations on the Converse path', () => {
     const audit = new FakeAuditLog();
 
     const first = await handleQuery(router, audit, { text: 'how long are logs kept?' }, binding('alice'));
-    const sealed = token(first);
+    const signed = token(first);
     const id = store.saved[0]!.sessionId;
-    expect(sealed).toBe(sealSession(id, binding('alice')));
+    expect(signed).toBe(signSession(id, binding('alice')));
     expect(audit.events[0]).toMatchObject({ outcome: 'answered', sessionHash: sessionHash(id), sessionRestarted: false });
 
-    const followUp = await handleQuery(router, audit, { text: 'and in production?', sessionId: sealed }, binding('alice'));
-    expect(token(followUp)).toBe(sealed);
+    const followUp = await handleQuery(router, audit, { text: 'and in production?', sessionId: signed }, binding('alice'));
+    expect(token(followUp)).toBe(signed);
     expect(store.saved[1]!.sessionId).toBe(id);
     expect(store.saved[1]!.turns.map((t) => t.turnNumber)).toEqual([1, 2]);
     expect(audit.events[1]).toMatchObject({ sessionHash: sessionHash(id), sessionRestarted: false });
     expect(charged).toHaveBeenCalledTimes(2);
 
-    const stolen = await handleQuery(router, audit, { text: 'and in production?', sessionId: sealed }, binding('bob'));
+    const stolen = await handleQuery(router, audit, { text: 'and in production?', sessionId: signed }, binding('bob'));
     expect(stolen.status).toBe(200);
-    expect(token(stolen)).not.toBe(sealed);
+    expect(token(stolen)).not.toBe(signed);
     expect(store.reads).toHaveLength(1);
     expect(audit.events[2]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
   });

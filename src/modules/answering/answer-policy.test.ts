@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from './answer-policy.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
+import { FakeNonAnswerCheck } from '../../adapters/fake/fake-non-answer-check.js';
 import { err, ok } from '../../core/result/result.js';
 import type { Evidence } from '../../core/entities/entities.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
@@ -183,12 +183,12 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  // Answerability judge (roadmap R1 / ADR-0008 amendment). Every answer comes from answer
+  // Non-answer check (roadmap R1 / ADR-0008 amendment). Every answer comes from answer
   // generation, so the judge runs on every grounded answer when it is wired.
 
-  it('refuses when grounded but the answerability judge says a model answer is a non-answer', async () => {
-    const steps = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];
-    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false, steps));
+  it('refuses when grounded but the non-answer check says a model answer is a non-answer', async () => {
+    const steps = [{ step: 0, type: 'non-answer-check', detail: 'NO_ANSWER' }];
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(false, steps));
     const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -200,7 +200,7 @@ describe('AnswerPolicy', () => {
   });
 
   it('answers when a model answer is grounded AND the judge says it is answerable', async () => {
-    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true));
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true));
     const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.refused).toBe(false);
@@ -232,7 +232,7 @@ describe('AnswerPolicy', () => {
   });
 
   it('fails OPEN: ships the grounded model answer when the judge backend errors (availability > catching soft-refusals)', async () => {
-    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], /* fail */ true));
     const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
@@ -242,15 +242,15 @@ describe('AnswerPolicy', () => {
   });
 
   // Review L4: failing open must not be silent. The shipped answer carries an
-  // `answerability/backend-unavailable` step, which the audit record keeps.
-  it('fails open with an answerability/backend-unavailable step for the audit record', async () => {
-    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
+  // `non-answer-check/backend-unavailable` step, which the audit record keeps.
+  it('fails open with a non-answer-check/backend-unavailable step for the audit record', async () => {
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], /* fail */ true));
     const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.value.refused).toBe(false);
     expect(res.value.steps).toEqual([
-      { step: 0, type: 'answerability/backend-unavailable', detail: 'fake judge outage' },
+      { step: 0, type: 'non-answer-check/backend-unavailable', detail: 'fake judge outage' },
     ]);
   });
 });

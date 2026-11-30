@@ -5,7 +5,7 @@ For each answered case, `Evaluate` runs 4 built-in judges, 1 per call, on the 3 
 
 - `Builtin.Faithfulness` gates the case: a score of `FAITHFULNESS_FAILS_AT` (0.75) or lower fails it.
 - `Builtin.Correctness` (with the expected answer as a reference input) and `Builtin.ResponseRelevance`
-  are reported per case and as per-category means. They gate only where `bars.json` has a `judge` bar.
+  are reported per case and as per-category means. They gate only where `pass_marks.json` has a `judge` pass mark.
 - `Builtin.Refusal` is reported only. It labels answered cases only, because `scoring.score_run` sends
   no refusal case to the judges (D-155). The exact `refused` check in `scoring.py` is the refusal gate.
 
@@ -64,7 +64,7 @@ def agentcore_judge(client: Any) -> Judge:
     """A judge over a `bedrock-agentcore` client (or a fake with the same `evaluate` method)."""
 
     def judge(case: Mapping[str, Any], observation: Mapping[str, Any]) -> JudgeScore:
-        session_id = f"golden-{case['id']}-{uuid.uuid4().hex}"  # 33+ characters, like an AgentCore session id
+        session_id = f"eval-{case['id']}-{uuid.uuid4().hex}"  # 33+ characters, like an AgentCore session id
         spans = agentcore_spans(case, observation, session_id=session_id, start_ns=time.time_ns())
         faithfulness = _evaluate(client, FAITHFULNESS, spans)
         correctness = None

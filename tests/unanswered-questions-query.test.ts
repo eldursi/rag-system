@@ -20,10 +20,10 @@ describe('unanswered-questions saved query (D-171)', () => {
     expect(defs[0]!.Properties.LogGroupNames).toEqual([{ Ref: auditId }]);
   });
 
-  it('keeps refusals with a no-evidence or answerability first step, grouped by question', () => {
+  it('keeps refusals with a no-evidence or non-answer check first step, grouped by question', () => {
     const q = String(defs[0]!.Properties.QueryString);
     expect(q).toContain("filter outcome = 'refused'");
-    expect(q).toContain("steps.0.type in ['no-evidence', 'answerability']");
+    expect(q).toContain("steps.0.type in ['no-evidence', 'non-answer-check']");
     expect(q).not.toContain('guardrail-intervened');
     expect(q).toContain('by tolower(trim(queryText)) as question');
   });

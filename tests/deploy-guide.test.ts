@@ -1,6 +1,6 @@
 // A deployer follows docs/deploy-dev-from-a-laptop.md with no other context. These checks tie the
 // guide to the code: each step has a check, the flags and inputs match deploy-dev.sh, no real account
-// id or API endpoint appears, and the expected smoke output is what scripts/smoke.mjs prints.
+// id or API endpoint appears, and the expected quick check output is what scripts/quick-check.mjs prints.
 import { describe, it, expect } from 'vitest';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -35,22 +35,22 @@ describe('deploy guide: steps are checkable', () => {
 });
 
 describe('deploy guide: commands match the scripts', () => {
-  it('names the preflight and deploy flags the script implements', () => {
-    for (const flag of ['--preflight', '--deploy']) {
+  it('names the pre-deploy checks and deploy flags the script implements', () => {
+    for (const flag of ['--checks', '--deploy']) {
       expect(GUIDE).toContain(`deploy-dev.sh ${flag}`);
       expect(DEPLOY_SCRIPT).toContain(flag);
     }
   });
 
-  it('names every input the preflight reads, as the script spells it', () => {
-    for (const name of ['expectedAccountId', 'opsAlertEmail', 'EXPECTED_ACCOUNT_ID', 'OPS_ALERT_EMAIL', 'MODEL_PROFILE_ID', 'MODEL_ARN', 'PREFLIGHT_SKIP_MODEL_PROBE']) {
+  it('names every input the pre-deploy checks read, as the script spells it', () => {
+    for (const name of ['expectedAccountId', 'opsAlertEmail', 'EXPECTED_ACCOUNT_ID', 'OPS_ALERT_EMAIL', 'MODEL_PROFILE_ID', 'MODEL_ARN', 'CHECKS_SKIP_MODEL_PROBE']) {
       expect(GUIDE, name).toContain(name);
       expect(DEPLOY_SCRIPT, name).toContain(name);
     }
   });
 
-  it('names the doctor and the stacks', () => {
-    expect(GUIDE).toContain('./scripts/doctor.sh');
+  it('names the toolchain check and the stacks', () => {
+    expect(GUIDE).toContain('./scripts/toolchain-check.sh');
     expect(GUIDE).toContain('RagIngestionStack');
     expect(GUIDE).toContain('RagRetrievalStack');
   });
@@ -75,10 +75,10 @@ describe('current docs carry no real account id or endpoint', () => {
   }
 });
 
-describe('deploy guide: the expected smoke result is the real one', () => {
+describe('deploy guide: the expected quick check result is the real one', () => {
   // A deploy with no source, after the guide's ingestion job: the API answers from the sample corpus
-  // (D-206). The stub answers each smoke request the way that API does.
-  it('matches what scripts/smoke.mjs prints against that API', async () => {
+  // (D-206). The stub answers each quick check request the way that API does.
+  it('matches what scripts/quick-check.mjs prints against that API', async () => {
     const server = createServer((req, res) => {
       let raw = '';
       req.on('data', (chunk: Buffer) => { raw += chunk.toString(); });
@@ -97,7 +97,7 @@ describe('deploy guide: the expected smoke result is the real one', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as { port: number };
     const out = await new Promise<string>((resolve) => {
-      execFile(process.execPath, [root('scripts/smoke.mjs')], {
+      execFile(process.execPath, [root('scripts/quick-check.mjs')], {
         env: { ...process.env, RAG_BASE_URL: `http://127.0.0.1:${port}/` }, timeout: 60_000,
       }, (_error, stdout, stderr) => resolve(`${stdout}${stderr}`));
     });
@@ -105,10 +105,10 @@ describe('deploy guide: the expected smoke result is the real one', () => {
 
     // Each check's result and name; the run-dependent numbers after ' - ' are not compared.
     const significant = (text: string) => text.split('\n')
-      .filter((l) => /^(PASS|FAIL|SKIP|Guarded|Checks skipped|SMOKE)/.test(l))
+      .filter((l) => /^(PASS|FAIL|SKIP|Guarded|Checks skipped|QUICK_CHECK)/.test(l))
       .map((l) => (/^(PASS|FAIL|SKIP)/.test(l) ? l.split(' - ')[0] : l)).join('\n');
-    const marker = GUIDE.indexOf('EXPECTED-SMOKE-RESULT');
-    expect(marker, 'the guide needs an EXPECTED-SMOKE-RESULT marker before the output block').toBeGreaterThan(-1);
+    const marker = GUIDE.indexOf('EXPECTED-QUICK-CHECK-RESULT');
+    expect(marker, 'the guide needs an EXPECTED-QUICK-CHECK-RESULT marker before the output block').toBeGreaterThan(-1);
     const block = GUIDE.slice(marker).match(/```text\n([\s\S]*?)```/);
     expect(block, 'a ```text block must follow the marker').not.toBeNull();
     expect(significant(block![1]!)).toBe(significant(out));

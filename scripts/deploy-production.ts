@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // deploy-production.ts: the only production deploy path (DEPLOYER.md).
 // `validate` checks the config shape; `review` checks the live account, the `project` cost tag (D-146)
-// and model residency (D-56),
+// and model Region check (D-56),
 // runs `cdk diff` and writes a review artifact that binds the synthesized templates (M8(c), D-168); `deploy` runs only in GitLab CI and only for the
 // revision, config hash, account, stacks and template hash that artifact names. A laptop deploys dev only.
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
 import { ACCOUNT_ID, COST_TAG_KEY } from '../infra/config.js';
-import { awsCliInferenceProfileResolver, checkModelResidency, guardrailProfileArn, residencyReport } from '../infra/model-residency.js';
+import { awsCliInferenceProfileResolver, checkModelRegion, guardrailProfileArn, modelRegionReport } from '../infra/model-region-check.js';
 
 type Command = 'validate' | 'review' | 'deploy';
 export interface ReviewArtifact { readonly version: 1; readonly revision: string; readonly configSha256: string; readonly accountId: string; readonly targetStacks: readonly string[]; readonly templatesSha256: string; }
@@ -105,7 +105,7 @@ function synthesizedTemplatesSha256(config: DeploymentConfig): string {
   return templatesSha256(CDK_OUT);
 }
 
-// The cost-tag rule of `deploy-dev.sh --preflight`, check 8 (D-145, D-146). Without an Active
+// The cost-tag rule of `deploy-dev.sh --checks`, check 8 (D-145, D-146). Without an Active
 // `project` cost-allocation tag both budgets match no spend, so the monthly stop cannot fire. AWS lists
 // the tag only after tagged resources exist, so a first deploy only warns. `status` is undefined when
 // the read failed (for example a role that may not read Billing data): that proves nothing, so it warns.
@@ -178,15 +178,15 @@ async function assertIndexMode(config: DeploymentConfig): Promise<void> {
 
 // D-56: resolve every model ARN and refuse any destination region outside the allowed set,
 // before CDK runs. Prints each model's destination regions for the reviewer.
-function assertModelResidency(config: DeploymentConfig): void {
+function assertModelRegion(config: DeploymentConfig): void {
   const c = config.context;
   const models = [
     { name: 'modelArn', arn: c.modelArn },
-    ...(c.answerabilityModelArn ? [{ name: 'answerabilityModelArn', arn: c.answerabilityModelArn }] : []),
+    ...(c.nonAnswerCheckModelArn ? [{ name: 'nonAnswerCheckModelArn', arn: c.nonAnswerCheckModelArn }] : []),
     // The guardrails may route through the EU guardrail profile (Standard tier, D-99).
     { name: 'guardrailProfile', arn: guardrailProfileArn(config.region, config.expectedAccountId) },
   ];
-  console.log(residencyReport(checkModelResidency(models, awsCliInferenceProfileResolver(config.region))));
+  console.log(modelRegionReport(checkModelRegion(models, awsCliInferenceProfileResolver(config.region))));
 }
 
 function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
@@ -221,7 +221,7 @@ export function main(args: string[]): void | Promise<void> {
     return (async () => {
       assertCostTag(config);
       await assertIndexMode(config);
-      assertModelResidency(config);
+      assertModelRegion(config);
       runCdk('diff', config);
       writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks, templatesSha256: synthesizedTemplatesSha256(config) });
     })();

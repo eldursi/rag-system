@@ -28,10 +28,10 @@ export type FreshnessError =
 // A guardrail block is not an error: the grounding port returns it as `grounded: false`.
 export type GroundingError = { kind: 'grounding/backend-unavailable'; message: string };
 
-// Grounding asks "is the answer faithful to the evidence"; answerability asks "does the answer
+// Grounding asks "is the answer faithful to the evidence"; non-answer check asks "does the answer
 // answer the question, or is it a grounded non-answer". The judge fails open, so this error never
 // forces a refusal.
-export type AnswerabilityError = { kind: 'answerability/backend-unavailable'; message: string };
+export type NonAnswerCheckError = { kind: 'non-answer-check/backend-unavailable'; message: string };
 
 // /feedback is its own endpoint, so its error is not part of the /query AppError union.
 export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: string };
@@ -55,7 +55,7 @@ export type ServingError = { kind: 'serving/unexpected'; message: string };
 export const errorMessage = (e: unknown): string => (e as { message?: string } | null)?.message ?? String(e);
 export const errorName = (e: unknown): string => (e as { name?: string } | null)?.name ?? '';
 
-// The union the Router surfaces to the serving layer. AnswerabilityError is not in it: the
+// The union the Router surfaces to the serving layer. NonAnswerCheckError is not in it: the
 // Answer policy consumes it and fails open.
 export type AppError =
   | RetrievalError

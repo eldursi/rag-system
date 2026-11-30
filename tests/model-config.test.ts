@@ -12,24 +12,24 @@ const JUDGE = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthr
 describe('model configuration on the retrieval stack', () => {
   // D-107: each env var holds the ARN of the stack's tagged copy of that model (a deploy-time
   // reference, not the source ARN); the block at the end of this file pins which copy.
-  it('passes a separate answerability model to the query Lambda', () => {
-    const env = queryLambdaEnv(synth({ modelArn: GEN, answerabilityModelArn: JUDGE }));
+  it('passes a separate non-answer check model to the query Lambda', () => {
+    const env = queryLambdaEnv(synth({ modelArn: GEN, nonAnswerCheckModelArn: JUDGE }));
     expect(env.MODEL_ARN).toBeDefined();
-    expect(env.ANSWERABILITY_MODEL_ARN).toBeDefined();
-    expect(env.ANSWERABILITY_MODEL_ARN).not.toEqual(env.MODEL_ARN);
+    expect(env.NON_ANSWER_CHECK_MODEL_ARN).toBeDefined();
+    expect(env.NON_ANSWER_CHECK_MODEL_ARN).not.toEqual(env.MODEL_ARN);
   });
 
-  it('leaves ANSWERABILITY_MODEL_ARN unset when not configured', () => {
-    expect(queryLambdaEnv(synth({ modelArn: GEN })).ANSWERABILITY_MODEL_ARN).toBeUndefined();
+  it('leaves NON_ANSWER_CHECK_MODEL_ARN unset when not configured', () => {
+    expect(queryLambdaEnv(synth({ modelArn: GEN })).NON_ANSWER_CHECK_MODEL_ARN).toBeUndefined();
   });
 
-  it('lets the query role invoke the answerability model', () => {
-    const policies = JSON.stringify(synth({ modelArn: GEN, answerabilityModelArn: JUDGE }).findResources('AWS::IAM::Policy'));
+  it('lets the query role invoke the non-answer check model', () => {
+    const policies = JSON.stringify(synth({ modelArn: GEN, nonAnswerCheckModelArn: JUDGE }).findResources('AWS::IAM::Policy'));
     expect(policies).toContain(JUDGE);
   });
 
   // D-56: the tagged application inference profile is the generation model. Synth stays AWS-free,
-  // so it accepts the opaque ARN; the deploy preflight resolves and checks its destinations.
+  // so it accepts the opaque ARN; the pre-deploy checks resolves and checks its destinations.
   it('accepts a tagged application inference profile and lets the query role invoke it', () => {
     const app = 'arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/a1b2c3d4e5f6';
     const template = synth({ modelArn: app });
@@ -40,7 +40,7 @@ describe('model configuration on the retrieval stack', () => {
   it('refuses a global or non-EU inference profile for either model', () => {
     const global = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/global.anthropic.x';
     expect(() => synth({ modelArn: global })).toThrow(/EU/);
-    expect(() => synth({ modelArn: GEN, answerabilityModelArn: global })).toThrow(/EU/);
+    expect(() => synth({ modelArn: GEN, nonAnswerCheckModelArn: global })).toThrow(/EU/);
   });
 });
 
@@ -86,33 +86,33 @@ describe('the tagged application inference profile is part of the stack', () => 
     expect(queryLambdaEnv(template).MODEL_ARN).toEqual(arnOf(id));
   });
 
-  it('makes a second profile for a different answerability model', () => {
-    const template = synth({ modelArn: GEN, answerabilityModelArn: JUDGE });
+  it('makes a second profile for a different non-answer check model', () => {
+    const template = synth({ modelArn: GEN, nonAnswerCheckModelArn: JUDGE });
     const found = profiles(template);
     expect(found.map(([, r]) => r.Properties.ModelSource.CopyFrom).sort()).toEqual([GEN, JUDGE].sort());
     const judgeId = found.find(([, r]) => r.Properties.ModelSource.CopyFrom === JUDGE)![0];
     const env = queryLambdaEnv(template);
-    expect(env.ANSWERABILITY_MODEL_ARN).toEqual(arnOf(judgeId));
-    expect(env.MODEL_ARN).not.toEqual(env.ANSWERABILITY_MODEL_ARN);
+    expect(env.NON_ANSWER_CHECK_MODEL_ARN).toEqual(arnOf(judgeId));
+    expect(env.MODEL_ARN).not.toEqual(env.NON_ANSWER_CHECK_MODEL_ARN);
   });
 
-  it('reuses the generation profile when the answerability model is the same', () => {
-    const template = synth({ modelArn: GEN, answerabilityModelArn: GEN });
+  it('reuses the generation profile when the non-answer check model is the same', () => {
+    const template = synth({ modelArn: GEN, nonAnswerCheckModelArn: GEN });
     expect(profiles(template)).toHaveLength(1);
     const env = queryLambdaEnv(template);
-    expect(env.ANSWERABILITY_MODEL_ARN).toEqual(env.MODEL_ARN);
+    expect(env.NON_ANSWER_CHECK_MODEL_ARN).toEqual(env.MODEL_ARN);
   });
 
   it('passes a hand-made application profile through without wrapping it again', () => {
-    const template = synth({ modelArn: APP_PROFILE, answerabilityModelArn: APP_PROFILE });
+    const template = synth({ modelArn: APP_PROFILE, nonAnswerCheckModelArn: APP_PROFILE });
     expect(profiles(template)).toHaveLength(0);
-    expect(queryLambdaEnv(template)).toMatchObject({ MODEL_ARN: APP_PROFILE, ANSWERABILITY_MODEL_ARN: APP_PROFILE });
+    expect(queryLambdaEnv(template)).toMatchObject({ MODEL_ARN: APP_PROFILE, NON_ANSWER_CHECK_MODEL_ARN: APP_PROFILE });
   });
 
   it('wraps a system profile and passes an application profile through in one stack', () => {
-    const template = synth({ modelArn: GEN, answerabilityModelArn: APP_PROFILE });
+    const template = synth({ modelArn: GEN, nonAnswerCheckModelArn: APP_PROFILE });
     expect(profiles(template)).toHaveLength(1);
-    expect(queryLambdaEnv(template).ANSWERABILITY_MODEL_ARN).toBe(APP_PROFILE);
+    expect(queryLambdaEnv(template).NON_ANSWER_CHECK_MODEL_ARN).toBe(APP_PROFILE);
   });
 
   it('makes no profile when modelArn is not set (the dev default)', () => {

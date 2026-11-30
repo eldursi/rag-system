@@ -90,28 +90,28 @@ describe('readConfig (the env contract reader)', () => {
 
   it('returns the contract default for an absent optional variable', () => {
     expect(readConfig(FULL_ENV).optional('API_PROTECTION')).toBe('none');
-    expect(readConfig({ ...FULL_ENV, ANSWERABILITY_CHECK: '' }).optional('ANSWERABILITY_CHECK')).toBe('on');
+    expect(readConfig({ ...FULL_ENV, NON_ANSWER_CHECK: '' }).optional('NON_ANSWER_CHECK')).toBe('on');
   });
 });
 
-// The answerability judge is a yes/no call, so it can run on a cheaper model than generation.
+// The non-answer check is a yes/no call, so it can run on a cheaper model than generation.
 // Tested through the composed app.
-describe('answerability judge model selection', () => {
+describe('non-answer check model selection', () => {
   const JUDGE = 'arn:aws:bedrock:eu-west-1:000000000000:inference-profile/eu.judge';
   const judgeOf = (env: NodeJS.ProcessEnv): { config: { modelArn: string } } | undefined =>
-    (createProductionApp(env).router as unknown as { deps: { answerPolicy: { answerability?: { config: { modelArn: string } } } } })
-      .deps.answerPolicy.answerability;
+    (createProductionApp(env).router as unknown as { deps: { answerPolicy: { nonAnswerCheck?: { config: { modelArn: string } } } } })
+      .deps.answerPolicy.nonAnswerCheck;
 
-  it('uses ANSWERABILITY_MODEL_ARN when set', () => {
-    expect(judgeOf({ ...FULL_ENV, ANSWERABILITY_MODEL_ARN: JUDGE })?.config.modelArn).toBe(JUDGE);
+  it('uses NON_ANSWER_CHECK_MODEL_ARN when set', () => {
+    expect(judgeOf({ ...FULL_ENV, NON_ANSWER_CHECK_MODEL_ARN: JUDGE })?.config.modelArn).toBe(JUDGE);
   });
 
   it('falls back to MODEL_ARN when unset', () => {
     expect(judgeOf(FULL_ENV)?.config.modelArn).toBe(FULL_ENV.MODEL_ARN);
   });
 
-  it('has no judge when ANSWERABILITY_CHECK is off', () => {
-    expect(judgeOf({ ...FULL_ENV, ANSWERABILITY_CHECK: 'off' })).toBeUndefined();
+  it('has no judge when NON_ANSWER_CHECK is off', () => {
+    expect(judgeOf({ ...FULL_ENV, NON_ANSWER_CHECK: 'off' })).toBeUndefined();
   });
 
   it('fails fast when MODEL_ARN is not set', () => {

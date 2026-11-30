@@ -25,7 +25,7 @@ Rules: see the root AGENTS.md.
 
 ## Where each rule is pinned
 - Layering (rule 3): `fitness/no-aws-in-core`, `fitness/port-fake-coverage`.
-- EU only (rule 1): `fitness/region`; model residency: `model-residency*.test.ts`, `model-config.test.ts`.
+- EU only (rule 1): `fitness/region`; model Region check: `model-region-check*.test.ts`, `model-config.test.ts`.
 - Answer gate (rule 5): `fitness/guardrail-version`, `fitness/query-api-iam`.
 - Query Lambda env (D-104): `fitness/env-contract`; hybrid search: `hybrid-retrieval-wiring`, `hybrid-search-index`.
 - Wire contract: `fitness/query-response-contract` (backend half), `wire-contract-frontend`, `serving-route-contract`.
@@ -38,11 +38,11 @@ Rules: see the root AGENTS.md.
   Exporters: `ingestion-engine-synth`, `export-allowlist-synth`.
 - Alarms: `fitness/alarm-names` pins the alarm logical ids and a runbook row per id (D-114, D-115);
   `fitness/observability` and `fitness/sync-alarms` check their properties.
-- Deploy tooling: `deployment-config`, `deploy-production`, `deploy-script-cli`, `deploy-preflight-cli`,
-  `production-deploy-guard`, `block-non-dev-deploy-hook`, `smoke-script`, `live-eval-script`.
+- Deploy tooling: `deployment-config`, `deploy-production`, `deploy-script-cli`, `deploy-checks-cli`,
+  `production-deploy-guard`, `block-non-dev-deploy-hook`, `quick-check-script`, `live-eval-script`, `company-eval-set`.
 - Docs tied to code: `doc-drift` (sync hours, CI jobs), `deploy-guide`, `doc-unsafe-commands`, `bruno-collection`.
 - Repo hygiene: `removed-features` (deleted features stay deleted), `no-committed-credentials`, `no-nul-bytes`,
-  `one-home-constants`, `lambda-handler-targets`, `toolchain-pnpm`, `toolchain-version`, `doctor-script`.
+  `one-home-constants`, `lambda-handler-targets`, `toolchain-pnpm`, `toolchain-version`, `toolchain-check-script`.
 
 ## Gotchas
 - A new architecture rule goes in `fitness/` and its first line names the rule, ADR or D-entry it pins.

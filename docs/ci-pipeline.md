@@ -70,7 +70,7 @@ The project URL in the `.gitlab-ci.yml` header is a comment. It does not route a
 
 ## Run the same checks locally
 
-First run `./scripts/doctor.sh`. Then run the commands below. Run them one at a time:
+First run `./scripts/toolchain-check.sh`. Then run the commands below. Run them one at a time:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -81,7 +81,7 @@ python3 -m pip install -r requirements-docs.txt
 mkdocs build --strict                                 # job: documentation
 ```
 
-The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/golden.json`, `fixtures/bars.json` and `fixtures/observations-below-bar.json`. It expects exit code 1.
+The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/evaluation_set.json`, `fixtures/pass_marks.json` and `fixtures/observations-below-pass-mark.json`. It expects exit code 1.
 For the frontend jobs, run `cd frontend && pnpm install --frozen-lockfile && pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`. Then, in `frontend/`, run `pnpm run backstage:install && pnpm run backstage:check`.
 
 Do not run `deploy:production` locally. Do not set `GITLAB_CI` yourself.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Toolchain doctor: one PASS or FAIL line per tool, the exact fix under each FAIL, exit 1 on any FAIL.
+# Toolchain check: one PASS or FAIL line per tool, the exact fix under each FAIL, exit 1 on any FAIL.
 # Read-only. It needs no AWS access and changes nothing on the machine.
 # Pins come from the repo: .nvmrc, package.json "packageManager", .python-version, requirements-docs.txt.
 set -uo pipefail

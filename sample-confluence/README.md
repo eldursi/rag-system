@@ -24,7 +24,7 @@ python3 scripts/gen_confluence_samples.py --check   # exit 1 when corpus/ is sta
 ```
 
 `ingestion/tests/test_confluence_samples.py` fails when `corpus/` drifts or a page loses its feature.
-`tests/golden-set-corpus.test.ts` checks the Confluence cases in `eval/golden_set.json` (ids `c1` to
+`tests/evaluation-set-corpus.test.ts` checks the Confluence cases in `eval/evaluation_set.json` (ids `c1` to
 `c13`, `r3`) against these pages.
 
 ## Load into dev

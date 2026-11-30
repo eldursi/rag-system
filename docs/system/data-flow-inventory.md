@@ -40,14 +40,14 @@ Region for a call. A reranker is a model that puts the found passages in a bette
 | Call or resource | Region(s) | When | Decision |
 |---|---|---|---|
 | Both stacks (groups of AWS resources) | eu-west-1 | Always | `assertEuWest1`, rule 1 of `AGENTS.md` |
-| Model calls | Any EU Region of the `eu.` profile; not strictly eu-west-1 | Always: `eu.` inference profiles, or application profiles whose destination Regions the deploy check accepts | `assertEuModelArn`, `infra/model-residency.ts`; ADR-0017 accepted risk 5 |
+| Model calls | Any EU Region of the `eu.` profile; not strictly eu-west-1 | Always: `eu.` inference profiles, or application profiles whose destination Regions the deploy check accepts | `assertEuModelArn`, `infra/model-region-check.ts`; ADR-0017 accepted risk 5 |
 | Query embedding and `QueryVectors` (question text) | eu-west-1: the Knowledge Base's own embedding model and the S3 Vectors index | Default: `retrievalMode=hybrid` | `infra/retrieval-stack.ts` |
 | Rerank (query text and retrieved passages) | eu-central-1: the only EU Region with Rerank | Only with context `rerankerModelArn` set (no default) | Rerank is not in eu-west-1 (note 1) |
 | Both guardrails | Another EU Region is possible | Context `guardrailTier=standard`: the EU guardrail profile `eu.guardrail.v1:0` | The default `classic` keeps it in eu-west-1 |
 | Bedrock model invocation logging | eu-west-1, log group `/rag/bedrock-invocations` | Only with context `invocationLogging=on` (opt-in; off by default) | Opt-in (note 2) |
 
 1. The production config accepts the reranker settings, but the production residency check does not
-   yet resolve the reranker ARN (`infra/model-residency.ts`).
+   yet resolve the reranker ARN (`infra/model-region-check.ts`).
 2. `InvocationLoggingConstruct` (`infra/constructs/invocation-logging-construct.ts`, wired in
    `infra/retrieval-stack.ts`) writes the log group. See the row "Bedrock model invocation logs" below.
    `[VERIFY]` the account-level setting in the console, because an account setting can exist outside this repo.
@@ -120,7 +120,7 @@ Notes on the table:
    with the input-output guardrail in the same call, and optionally `Rerank` in eu-central-1. A follow-up adds
    1 `Converse` call that rewrites the question, with the earlier turns. With `retrievalMode=semantic`,
    `Retrieve` replaces the embedding. Every answer sends `ApplyGuardrail` (the grounding check). The answerability judge sends the
-   question and the answer to `Converse` (`BedrockAnswerability`).
+   question and the answer to `Converse` (`BedrockNonAnswerCheck`).
 9. **Invocation log content.** Off in dev because the owner found it cannot be limited to this app. Each
    record holds the full prompt (question and retrieved passages) and the answer, **before** the guardrail
    masks them, plus token counts. The setting is 1 per account and Region, so it also logs other workloads'

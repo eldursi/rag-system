@@ -20,7 +20,7 @@ import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { apiProtection, parseApiProtection } from '../api-protection.js';
 import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV, EU_INFERENCE_REGIONS, parseQueryApiMigration } from '../config.js';
-import { guardrailProfileArn, guardrailProfileDestinations } from '../model-residency.js';
+import { guardrailProfileArn, guardrailProfileDestinations } from '../model-region-check.js';
 import envContract from '../../contracts/query-lambda-env.contract.json' with { type: 'json' };
 
 // The query Lambda environment, written by iterating the env contract (D-104): a
@@ -105,20 +105,20 @@ export interface QueryApiConstructProps {
   // The generation inference-profile ARN (context `modelArn`). This file names no model (rule 2).
   // If unset, the env var is omitted and the query Lambda fails at cold start, not at Bedrock.
   readonly modelArn?: string;
-  // Optional separate model for the answerability judge; unset = modelArn.
-  readonly answerabilityModelArn?: string;
-  // The source profiles that modelArn and answerabilityModelArn were copied from. Invoking an
+  // Optional separate model for the non-answer check; unset = modelArn.
+  readonly nonAnswerCheckModelArn?: string;
+  // The source profiles that modelArn and nonAnswerCheckModelArn were copied from. Invoking an
   // application profile also needs bedrock:InvokeModel on its source.
   readonly modelSourceArns?: readonly string[];
-  // false -> ANSWERABILITY_CHECK=off (no judge). Unset = the application default (on).
-  readonly answerabilityCheck?: boolean;
+  // false -> NON_ANSWER_CHECK=off (no judge). Unset = the application default (on).
+  readonly nonAnswerCheck?: boolean;
   readonly costTable: ITable;
   // Required, no fallback to costTable: the freshness table from IngestionStack.
   readonly freshnessTable: ITable;
   readonly freshnessSources?: readonly string[];
   // Hours after which the index is reported stale -> INDEX_WARN_AFTER_HOURS.
   readonly indexWarnAfterHours?: number;
-  // /feedback verdict store (harvested into the golden set, ADR-0002).
+  // /feedback verdict store (harvested into the evaluation set, ADR-0002).
   readonly feedbackTable: ITable;
   // Converse-path follow-up conversations: GetItem the session, PutItem it back.
   readonly conversationTable: ITable;
@@ -189,7 +189,7 @@ export class QueryApiConstruct extends Construct {
     // description below, so the enforced number and the named number cannot drift apart.
     const groundingThreshold = props.groundingThreshold ?? DEFAULT_GROUNDING_THRESHOLD;
     // The Standard tier needs a cross-Region guardrail profile: the EU one, whose destinations the
-    // deploy residency check verifies (infra/model-residency.ts). LIMIT: CloudFormation's
+    // deploy-time model Region check verifies (infra/model-region-check.ts). LIMIT: CloudFormation's
     // ContextualGroundingPolicyConfig has no TierConfig, so on `standard` the grounding filter stays on
     // the Classic tier until CloudFormation adds the property.
     const guardrailTier = parseGuardrailTier(props.guardrailTier);
@@ -309,8 +309,8 @@ export class QueryApiConstruct extends Construct {
         AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
         AUDIT_LOG_STREAM: 'query',
         ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
-        ...(props.answerabilityModelArn ? { ANSWERABILITY_MODEL_ARN: props.answerabilityModelArn } : {}),
-        ...(props.answerabilityCheck !== undefined ? { ANSWERABILITY_CHECK: props.answerabilityCheck ? 'on' : 'off' } : {}),
+        ...(props.nonAnswerCheckModelArn ? { NON_ANSWER_CHECK_MODEL_ARN: props.nonAnswerCheckModelArn } : {}),
+        ...(props.nonAnswerCheck !== undefined ? { NON_ANSWER_CHECK: props.nonAnswerCheck ? 'on' : 'off' } : {}),
         ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
         ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
         ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
@@ -373,7 +373,7 @@ export class QueryApiConstruct extends Construct {
           ...guardrailProfileResources,
           ...EU_INFERENCE_REGIONS.map((region) => `arn:aws:bedrock:${region}::foundation-model/*`),
           ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
-          ...(props.answerabilityModelArn ? [props.answerabilityModelArn] : []),
+          ...(props.nonAnswerCheckModelArn ? [props.nonAnswerCheckModelArn] : []),
           ...(props.modelSourceArns ?? []),
         ],
       }),
@@ -453,7 +453,7 @@ export class QueryApiConstruct extends Construct {
       },
     });
     // CORS is a read control only; the Lambda repeats this exact policy before it parses or routes
-    // a browser request. No configured origin means no preflight route and no direct browser use.
+    // a browser request. No configured origin means no OPTIONS route and no direct browser use.
     const cors = props.allowedOrigins?.length ? {
       allowOrigins: [...props.allowedOrigins],
       allowMethods: ['POST', 'OPTIONS'],

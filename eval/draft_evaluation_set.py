@@ -1,10 +1,12 @@
-"""Draft golden-set candidates for the owner to review (D-172, ticket 79). Offline: not on the answer path.
+"""Draft evaluation set candidates for the owner to review (D-172, ticket 79). Offline: not on the answer path.
 
-  DRAFT_MODEL_ARN=<eu. inference profile ARN> python3 eval/draft_golden_set.py [--corpus sample-corpus]
-      [--out .scratch/architecture-review-2026-11/golden-set-candidates.md] [--pages N] [--pairs 5]
+  DRAFT_MODEL_ARN=<eu. inference profile ARN> python3 eval/draft_evaluation_set.py [--corpus sample-corpus]
+      [--out .scratch/architecture-review-2026-11/evaluation-set-candidates.md] [--pages N] [--pairs 5]
       [--seed 0] [--region eu-west-1]
 
-1. Read the `*.md` pages of a local corpus folder. Skip the metadata files (`*.metadata.json`), the corpus root
+1. Read the `*.md` pages and the `*.html` pages (Confluence, stored as rendered HTML, D-126) of a local corpus
+   folder, such as a copy of the Corpus bucket. An HTML page gives its text, not its markup. The source path comes
+   from the metadata `url` when there is one (`spaces/...` for Confluence, the file path for GitLab), like `expectSource`. Skip the metadata files (`*.metadata.json`), the corpus root
    `README.md` (in `sample-corpus/` it describes the test corpus, not employee knowledge) and deprecated
    pages (the deprecated filter hides them from retrieval, so a case citing one can only fail).
 2. Per page, 1 Converse call drafts a factual candidate, plus an exact-identifier candidate when the page
@@ -16,7 +18,7 @@
 
 The model is configuration (rule 2): env `DRAFT_MODEL_ARN`, an `eu.` inference profile only (rule 1).
 A reply that is not JSON is skipped and counted, never retried. The run prints the Converse token usage.
-Drafts are seeds: the owner approves each case before it enters `eval/golden_set.json` (eval/AGENTS.md).
+Drafts are seeds: the owner approves each case before it enters `eval/evaluation_set.json` (eval/AGENTS.md).
 """
 from __future__ import annotations
 
@@ -30,14 +32,15 @@ import random
 import re
 import sys
 from dataclasses import dataclass, replace
+from html.parser import HTMLParser
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 DEFAULT_CORPUS = ROOT / "sample-corpus"
-DEFAULT_OUT = ROOT / ".scratch" / "architecture-review-2026-11" / "golden-set-candidates.md"
-# The reviewed draft and the golden set are owner-approved files: a model never writes them.
-PROTECTED_NAMES = ("golden-set-draft.md", "golden_set.json")
+DEFAULT_OUT = ROOT / ".scratch" / "architecture-review-2026-11" / "evaluation-set-candidates.md"
+# The reviewed draft and the evaluation set are owner-approved files: a model never writes them.
+PROTECTED_NAMES = ("golden-set-draft.md", "evaluation_set.json")
 MODEL_ENV = "DRAFT_MODEL_ARN"
 # The same <geo>.<provider>.<model> shape as `assertEuModelArn` (infra/config.ts), but stricter: only `eu.`.
 EU_PROFILE = re.compile(r"^(?:arn:aws:bedrock:[a-z0-9-]+:\d{12}:inference-profile/)?eu\.[a-z0-9-]+\.[^/\s]+$")
@@ -70,7 +73,7 @@ wastes the owner's review time. Reply with JSON only: no prose, no Markdown."""
 
 @dataclass(frozen=True)
 class Page:
-    path: str  # relative to the corpus root, like `expectSource` in eval/golden_set.json
+    path: str  # relative to the corpus root, like `expectSource` in eval/evaluation_set.json
     text: str
     identifiers: tuple[str, ...]  # "value (kind)"
 
@@ -108,9 +111,52 @@ def _front_matter(text: str) -> dict[str, str]:
     return {k.strip(): v.strip() for k, _, v in (line.partition(":") for line in lines) if v}
 
 
+class _Text(HTMLParser):
+    """The text a reader sees on a rendered HTML page: no tags, no script or style bodies."""
+
+    SKIP = ("script", "style")
+
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+        self.skipping = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skipping += 1
+        self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.skipping:
+            self.skipping -= 1
+        self.parts.append(" ")
+
+    def handle_data(self, data):
+        if not self.skipping:
+            self.parts.append(data)
+
+
+def html_text(html: str) -> str:
+    parser = _Text()
+    parser.feed(html)
+    parser.close()
+    text = " ".join("".join(parser.parts).split())
+    return re.sub(r" ([.,;:!?)])", r"\1", text)
+
+
+def _source_path(url: str, rel: str) -> str:
+    """The `expectSource` of a page: a citation is its metadata `url` (D-163), so the path is taken from it. A
+    Confluence page: the URL from `spaces/` on. A GitLab page: the file path after `/-/blob/<branch>/`. Else `rel`."""
+    if "/spaces/" in url:
+        return url[url.index("spaces/"):]
+    if "/-/blob/" in url:
+        return url.split("/-/blob/", 1)[1].partition("/")[2] or rel
+    return rel
+
+
 def load_pages(corpus: pathlib.Path) -> list[Page]:
     pages = []
-    for file in sorted(corpus.rglob("*.md")):
+    for file in sorted([*corpus.rglob("*.md"), *corpus.rglob("*.html")]):
         rel = file.relative_to(corpus).as_posix()
         if rel == "README.md":
             continue
@@ -118,6 +164,9 @@ def load_pages(corpus: pathlib.Path) -> list[Page]:
         front = _front_matter(text)
         metadata_file = file.with_name(file.name + ".metadata.json")
         attrs = json.loads(metadata_file.read_text())["metadataAttributes"] if metadata_file.exists() else {}
+        if file.suffix == ".html":
+            text = html_text(text)
+        rel = _source_path(attrs.get("url", {}).get("value", {}).get("stringValue", ""), rel)
         if front.get("status") == "deprecated" or attrs.get("deprecated", {}).get("value", {}).get("booleanValue"):
             continue
         # The metadata file (`kind#value`, D-166) is what a synced corpus has; the front matter (`kind:value`) is the fallback.
@@ -272,13 +321,13 @@ def _cell(text: str) -> str:
 def render(candidates: list[Candidate], *, corpus: str, model: str, seed: int, pages: int, pairs: int,
            today: str) -> str:
     lines = [
-        "# Golden-set candidates (model drafts for owner review)", "", "Status: draft, not approved", "",
+        "# Evaluation set candidates (model drafts for owner review)", "", "Status: draft, not approved", "",
         # The profile id only: the ARN would put the account id in the file.
-        f"Made by `eval/draft_golden_set.py` on {today} from `{corpus}`: {pages} pages, {pairs} page pairs, "
+        f"Made by `eval/draft_evaluation_set.py` on {today} from `{corpus}`: {pages} pages, {pairs} page pairs, "
         f"seed {seed}, model profile `{model.rsplit('/', 1)[-1]}`.",
         "Drafts are seeds, not cases. The owner approves, edits or removes each one before it enters "
-        "`eval/golden_set.json`. Synthetic cases never replace harvested real questions (`eval/AGENTS.md`).",
-        "Pair cases list both pages in `expectSource`; `golden_set.json` has 1 `expectSource` per case today "
+        "`eval/evaluation_set.json`. Synthetic cases never replace harvested real questions (`eval/AGENTS.md`).",
+        "Pair cases list both pages in `expectSource`; `evaluation_set.json` has 1 `expectSource` per case today "
         "(`golden-set-draft.md`, open question 2). `verdict` and `critique` come from a second model call.", "",
         "| id | category | query | expectSource | expectAnswerContains | rationale | verdict | critique |",
         "|---|---|---|---|---|---|---|---|",
@@ -293,7 +342,7 @@ def render(candidates: list[Candidate], *, corpus: str, model: str, seed: int, p
 
 
 def main(argv: list[str] | None = None, client: Any = None) -> int:
-    ap = argparse.ArgumentParser(description="Draft golden-set candidates for owner review (D-172).")
+    ap = argparse.ArgumentParser(description="Draft evaluation set candidates for owner review (D-172).")
     ap.add_argument("--corpus", default=DEFAULT_CORPUS, type=pathlib.Path)
     ap.add_argument("--out", default=DEFAULT_OUT, type=pathlib.Path)
     ap.add_argument("--pages", type=int, help="cap the pages sampled (a real corpus)")

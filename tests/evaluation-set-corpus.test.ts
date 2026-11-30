@@ -1,4 +1,4 @@
-// Each golden set case (eval/golden_set.json) names an expectSource in sample-corpus/ and a phrase the
+// Each evaluation set case (eval/evaluation_set.json) names an expectSource in sample-corpus/ and a phrase the
 // answer must contain. A renamed document or a reworded sentence would fail the live eval as if the
 // system answered wrongly, so the inputs are checked offline here.
 import { describe, it, expect } from 'vitest';
@@ -26,18 +26,18 @@ function sourceText(expectSource: string): string {
 type Case = { id: string; category: string; query: string; expectSource?: string; expectAnswerContains?: string };
 
 const cases: Case[] = (() => {
-  const raw = JSON.parse(readFileSync(repoPath(join('eval', 'golden_set.json')), 'utf8')) as
+  const raw = JSON.parse(readFileSync(repoPath(join('eval', 'evaluation_set.json')), 'utf8')) as
     | Case[]
     | { cases: Case[] };
   const list = Array.isArray(raw) ? raw : raw.cases;
   // An empty set would make every assertion below vacuously true.
-  expect(list.length, 'golden_set.json parsed to no cases - it changed shape').toBeGreaterThan(0);
+  expect(list.length, 'evaluation_set.json parsed to no cases - it changed shape').toBeGreaterThan(0);
   return list;
 })();
 
 const sourced = cases.filter((c) => c.expectSource);
 
-describe('every golden case still matches the corpus it was written against', () => {
+describe('every evaluation case still matches the corpus it was written against', () => {
   it('has sourced cases to check', () => {
     expect(sourced.length).toBeGreaterThan(0);
   });

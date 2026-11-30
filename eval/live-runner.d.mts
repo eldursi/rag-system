@@ -1,5 +1,5 @@
 // Types for live-runner.mjs, so the TypeScript runner Lambda and the tests can import it.
-export interface GoldenCase {
+export interface EvalCase {
   readonly id: string;
   readonly category: string;
   readonly query: string;
@@ -25,6 +25,7 @@ export interface LiveEvalResult {
 export type AuditReader = (traceId: string) => Promise<unknown>;
 
 export const REQUEST_TIMEOUT_MS: number;
+export function evalSetFiles(evalDir: string, exists: (path: string) => boolean): { evaluationSet: string; passMarks: string };
 export function parseBaseUrl(raw: string | undefined): { baseUrl: string; error?: undefined } | { error: string; baseUrl?: undefined };
 export function diagnose(status: number, kind?: string): string;
 export function citesSource(uri: string | null | undefined, expectSource: string): boolean;
@@ -41,8 +42,8 @@ export function cloudWatchAuditReader(
 ): AuditReader;
 export function runLiveEval(options: {
   baseUrl: string;
-  cases: readonly GoldenCase[];
-  bars: Readonly<Record<string, unknown>>;
+  cases: readonly EvalCase[];
+  passMarks: Readonly<Record<string, unknown>>;
   readAuditRecord?: AuditReader;
   fetchImpl?: typeof fetch;
   log?: (line: string) => void;

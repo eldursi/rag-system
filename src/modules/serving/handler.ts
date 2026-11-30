@@ -10,7 +10,7 @@ import type { QueryOutcome, RelatedLink, Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditEvent } from '../ports/audit-log-port.js';
 import type { IndexStatus } from '../ports/freshness-check-port.js';
 import { withRequestDeadline } from './request-deadline.js';
-import { openSession, sealSession, sessionHash, type SessionBinding } from './session-binding.js';
+import { openSession, signSession, sessionHash, type SessionBinding } from './session-binding.js';
 
 export interface QueryRequest {
   readonly text: string;
@@ -23,7 +23,7 @@ export interface QueryRequest {
   // Lambda timeout; local callers intentionally run without a transport deadline.
   readonly deadlineMs?: number;
   // The conversation to continue: the `x-rag-session-id` header, trimmed. With a SessionBinding
-  // (mode `secret-header`) it must be a token sealed for this caller; otherwise the generation
+  // (mode `secret-header`) it must be a token signed for this caller; otherwise the generation
   // engine decides whether it can continue it.
   readonly sessionId?: string;
 }
@@ -46,7 +46,7 @@ export interface AnswerBody extends ResponseDiagnostics {
   // How old and how complete the index behind this answer or Refusal is.
   readonly index: IndexStatus;
   // The session this turn ended in. The caller sends it back as `x-rag-session-id` to ask a
-  // follow-up. In mode `secret-header` it is a token sealed for the caller, not the raw id. Absent
+  // follow-up. In mode `secret-header` it is a token signed for the caller, not the raw id. Absent
   // when the engine keeps no sessions.
   readonly sessionId?: string;
 }
@@ -154,12 +154,12 @@ export interface RoutedQuery {
   // How this turn's session reaches the caller and the audit record. Absent when the
   // turn ended in no session.
   readonly conversation?: ConversationTurn;
-  // The caller's session token was not sealed for it, so the turn started a new session.
+  // The caller's session token was not signed for it, so the turn started a new session.
   readonly sessionOwnerMismatch: boolean;
 }
 
 interface ConversationTurn {
-  readonly token: string; // what the response returns: the raw id, or a token sealed for the caller
+  readonly token: string; // what the response returns: the raw id, or a token signed for the caller
   readonly hash: string; // what the audit record keeps (`sessionHash`)
   readonly restarted: boolean;
 }
@@ -285,7 +285,7 @@ export async function handleQuery(
   req: QueryRequest,
   binding?: SessionBinding,
 ): Promise<QueryResponse> {
-  // A token not sealed for this caller is not continued: the turn starts a new session (fail soft).
+  // A token not signed for this caller is not continued: the turn starts a new session (fail soft).
   const sessionId = req.sessionId && binding ? openSession(req.sessionId, binding) : req.sessionId;
   const sessionOwnerMismatch = req.sessionId !== undefined && req.sessionId !== '' && sessionId === undefined;
   const question: Question = { text: req.text, sourceIp: req.sourceIp, ...(sessionId ? { sessionId } : {}) };
@@ -307,7 +307,7 @@ export async function handleQuery(
   const { session } = outcome;
   const conversation: ConversationTurn | undefined = session
     ? {
-        token: binding ? sealSession(session.id, binding) : session.id,
+        token: binding ? signSession(session.id, binding) : session.id,
         hash: sessionHash(session.id),
         restarted: session.restarted || sessionOwnerMismatch,
       }

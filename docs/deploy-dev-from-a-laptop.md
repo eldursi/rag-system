@@ -11,7 +11,7 @@ command can check. If a check fails, stop at that step. Do not go on.
 The page has 2 parts:
 
 1. **The procedure** (Steps 1 to 15). Follow it in order.
-2. **Reference** (after Step 15): deploys with real sources, the docs site, and the smoke test
+2. **Reference** (after Step 15): deploys with real sources, the docs site, and the quick check
    against a real corpus.
 
 ---
@@ -42,20 +42,20 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 | Model ARN | `MODEL_ARN` | Leave unset. The script reads the `eu.` profile ARN from Bedrock; CDK makes the tagged copy. | Nothing to do (Step 7). |
 | `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts. Default 40. | Leave unset unless the human gives a number. |
 | AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
-| `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 preflight FAILs on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
+| `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 pre-deploy checks FAIL on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
 Optional settings for after this guide, each set only when the human asks:
 
 - `apiProtection=secret-header`: the API refuses requests without the shared secret header.
   Steps under "After this guide".
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
-  evaluation run through `/query`. Each run asks every golden case, so it can spend the
+  evaluation run through `/query`. Each run asks every evaluation case, so it can spend the
   whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
 - `retrievalMode=semantic`: the answer path uses the Knowledge Base `Retrieve` instead of hybrid
   search. Unset means `hybrid`.
 - `rerankerModelArn=<foundation-model ARN in eu-central-1>`: it adds
   a Rerank step, which sends the question and the retrieved passages to eu-central-1, the only EU
-  Region with Rerank. The deploy residency check does not resolve this ARN yet. A production config refuses any other Region.
+  Region with Rerank. The deploy-time model Region check does not resolve this ARN yet. A production config refuses any other Region.
 - `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so
   a guardrail check can run in another EU Region. The grounding filter stays Classic,
   because CloudFormation has no tier setting for it. Unset means `classic`.
@@ -64,7 +64,7 @@ Optional settings for after this guide, each set only when the human asks:
   Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
-owner approval, `apiProtection` stays at its default `none` for this guide (the smoke test sends no
+owner approval, `apiProtection` stays at its default `none` for this guide (the quick check sends no
 secret header), and production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
@@ -115,18 +115,18 @@ cd rag-system
 `<REPO-URL>` comes from the human.
 
 **Worked when:** `ls .scratch/architecture-review-2026-11/issues | wc -l` prints the ticket count the
-human gives you, and `ls scripts/deploy-dev.sh scripts/doctor.sh` lists both files.
+human gives you, and `ls scripts/deploy-dev.sh scripts/toolchain-check.sh` lists both files.
 
 ### Step 2: Check the toolchain
 
 ```bash
-./scripts/doctor.sh
+./scripts/toolchain-check.sh
 ```
 
 Each FAIL line prints its fix. If the only FAIL is `cdk`, run `pnpm install --frozen-lockfile` and run
-the doctor again.
+the toolchain check again.
 
-**Worked when:** the doctor exits 0 and prints no `FAIL` line.
+**Worked when:** the toolchain check exits 0 and prints no `FAIL` line.
 
 ### Step 3: Run the checks
 
@@ -200,7 +200,7 @@ aws bedrock get-foundation-model-availability --region eu-west-1 --model-id amaz
   --query '[authorizationStatus,entitlementAvailability,agreementAvailability.status]' --output text
 ```
 
-The preflight in Step 9 checks the use case too.
+The pre-deploy checks in Step 9 check the use case too.
 
 ### Step 7: The tagged model profile (CDK makes it)
 
@@ -237,10 +237,10 @@ aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --
 
 ## Part 3: Deploy
 
-### Step 9: Run the preflight
+### Step 9: Run the pre-deploy checks
 
 ```bash
-./scripts/deploy-dev.sh --preflight
+./scripts/deploy-dev.sh --checks
 ```
 
 It reads the inputs from Step 5. It prints one `PASS`, `FAIL` or `WARN` line per check, with
@@ -251,7 +251,7 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
   an ACTIVE model and deploy with `MODEL_PROFILE_ID=eu.<model>`.
 - The probe sends 1 `aws bedrock-runtime converse` call with `maxTokens` 1 to the inference profile.
   It costs about 1 output token. A refused call is a FAIL that shows the Bedrock message.
-- If the account forbids model calls, set `PREFLIGHT_SKIP_MODEL_PROBE=1`. The probe line is then a `WARN`.
+- If the account forbids model calls, set `CHECKS_SKIP_MODEL_PROBE=1`. The probe line is then a `WARN`.
 - The anomaly check reads `aws ce get-anomaly-monitors`. An account holds only 1 AWS-services Cost
   Anomaly monitor. If one exists and neither `anomalyMonitorArn` nor `organizationManagementAccount=true`
   is set, the check is a FAIL. The fix line prints the flag to use. If the role cannot call Cost
@@ -263,7 +263,7 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
   `--context queryApiMigration=regional-first`, and on that flag when the API already has the new TLS policy.
   See "Redeploy of an existing dev API" below.
 
-**Worked when:** the last line is `preflight: all checks passed` and the exit code is 0. Each model
+**Worked when:** the last line is `pre-deploy checks: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
 tag is expected before the first deploy. After the first deploy the same line is a `FAIL` until
 Step 14 is done. The anomaly line is a `PASS` (or a `WARN` when Cost Explorer is denied),
@@ -280,7 +280,7 @@ With no flag, the script runs `cdk diff` and creates nothing.
 If Step 9 told you to pass an existing monitor, add it to every `deploy-dev.sh` command, for example
 `./scripts/deploy-dev.sh --deploy --context anomalyMonitorArn=arn:aws:ce::<account id>:anomalymonitor/<uuid>`.
 
-**Worked when:** it prints the model residency check, then a list of resources to create. Stop if the
+**Worked when:** it prints the model Region check, then a list of resources to create. Stop if the
 list shows a stack other than `RagIngestionStack` or `RagRetrievalStack`, or any resource it replaces
 or destroys. In a new account there is nothing to replace.
 
@@ -290,7 +290,7 @@ or destroys. In a new account there is nothing to replace.
 ./scripts/deploy-dev.sh --deploy
 ```
 
-The script runs the preflight again and stops on a FAIL. Then it runs `cdk deploy` with
+The script runs the pre-deploy checks again and stops on a FAIL. Then it runs `cdk deploy` with
 `--require-approval any-change`. CDK pauses and asks before it creates IAM or security changes. A
 human reads the change and answers `y`. An agent must not answer for the human.
 
@@ -322,7 +322,7 @@ aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint==
 
 ## Part 4: Prove it
 
-### Step 13: Index the sample corpus, then run the smoke test
+### Step 13: Index the sample corpus, then run the quick check
 
 First, start 1 ingestion job for the sample corpus and wait until it completes (1 to 3 minutes):
 
@@ -343,20 +343,20 @@ Run the last command again until the status is `COMPLETE`.
 `numberOfDocumentsFailed` is 0. The account must hold only this project's Knowledge Base; if
 `list-knowledge-bases` shows more than 1, report it.
 
-Then run the smoke test.
+Then run the quick check.
 
 Each run asks 2 questions that count against the daily cap, which defaults to 40. Run it once.
 
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)" pnpm run smoke
+  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)" pnpm run quick-check
 ```
 
 **Worked when:** the output ends with the lines below. The numbers after `citations=` and `latencyMs=`
-can differ. A test in this repository (`tests/deploy-guide.test.ts`) checks these lines against the smoke
+can differ. A test in this repository (`tests/deploy-guide.test.ts`) checks these lines against the quick check
 script.
 
-<!-- EXPECTED-SMOKE-RESULT -->
+<!-- EXPECTED-QUICK-CHECK-RESULT -->
 ```text
 PASS  grounded /query returns 200 - status=200
 PASS  grounded answer is NOT refused - refused=false
@@ -366,7 +366,7 @@ PASS  out-of-corpus /query is honestly refused - refused=true status=200
 PASS  empty text -> 400 - status=400
 PASS  POST /feedback accepts a verdict (200) - status=200
 Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
-SMOKE OK
+QUICK CHECK OK
 ```
 
 With a source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
@@ -429,7 +429,7 @@ point where you had to guess, ask a question or read code. Write "none" if there
 
 | What you see | Meaning | Action |
 |---|---|---|
-| Preflight `FAIL` | An account input is missing. | Run the `fix:` line, or report if it needs the human. |
+| Pre-deploy checks `FAIL` | An account input is missing. | Run the `fix:` line, or report if it needs the human. |
 | `Unable to resolve AWS account` | No usable credentials. | Step 4. |
 | `Environment ... has not been bootstrapped` | Step 8 ran against another account. | Run Step 8 again. |
 | The diff shows a replace or destroy | You are not in an empty account. | Stop. Check Step 4. |
@@ -463,7 +463,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 - **Redeploy of an existing dev API that is still `EDGE`.** This applies only to a dev
   API created before the API became `REGIONAL`. A first deploy has no `EDGE` API, so the company account
   (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
-  1 update, so the change takes 2 deploys. The preflight reads the live API and fails on an `EDGE` API
+  1 update, so the change takes 2 deploys. The pre-deploy checks read the live API and fails on an `EDGE` API
   with this fix:
   1. Deploy with `--context queryApiMigration=regional-first`. This turns the REST API from `EDGE` into
      `REGIONAL` and keeps the old policy `TLS_1_0`.
@@ -475,7 +475,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
 - **Optional: the secret header (ADR-0020).** Do this only when the human asks for it. The
-  steps, the 403 effect on the smoke test and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
+  steps, the 403 effect on the quick check and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
 - **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
@@ -548,15 +548,15 @@ pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval ne
 It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat app.
 The standalone Vite app in `frontend/apps/standalone` is a local dev harness only.
 
-## The smoke test against a real corpus
+## The quick check against a real corpus
 
-The smoke test asks a grounded question about the sample corpus (the incident-response runbook). A
+The quick check asks a grounded question about the sample corpus (the incident-response runbook). A
 real deployment has no sample corpus, so override both questions:
 
 ```bash
 RAG_BASE_URL="<QueryApiEndpoint>" \
-  RAG_SMOKE_GROUNDED_Q="<a question your indexed corpus answers>" \
-  RAG_SMOKE_OUT_OF_CORPUS_Q="<a question it certainly does not>" pnpm run smoke
+  RAG_QUICK_CHECK_GROUNDED_Q="<a question your indexed corpus answers>" \
+  RAG_QUICK_CHECK_OUT_OF_CORPUS_Q="<a question it certainly does not>" pnpm run quick-check
 ```
 
 Left unset against a real corpus, 3 checks fail (200, not refused, citations) for a document that was

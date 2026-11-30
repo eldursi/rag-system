@@ -157,7 +157,7 @@ describe('production deployment configuration', () => {
     });
   });
 
-  // Models are configuration, but the data-residency rule is not: prompts carry retrieved document
+  // Models are configuration, but the EU-only rule is not: prompts carry retrieved document
   // text, so a model reached through a non-EU or global inference profile would move that text out
   // of the EU. `eu.` profiles keep it inside the EU geography.
   describe('model ARNs are configurable but must keep data in the EU', () => {
@@ -168,29 +168,29 @@ describe('production deployment configuration', () => {
       }
     });
 
-    it('accepts an optional answerability model and passes it to CDK', () => {
-      const answerabilityModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.judge';
-      const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, answerabilityModelArn } });
-      expect(contextArguments(config)).toContain(`answerabilityModelArn=${answerabilityModelArn}`);
+    it('accepts an optional non-answer check model and passes it to CDK', () => {
+      const nonAnswerCheckModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.judge';
+      const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, nonAnswerCheckModelArn } });
+      expect(contextArguments(config)).toContain(`nonAnswerCheckModelArn=${nonAnswerCheckModelArn}`);
     });
 
-    it('omits the answerability model when unset, so the judge reuses the generation model', () => {
-      expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('answerabilityModelArn');
+    it('omits the non-answer check model when unset, so the judge reuses the generation model', () => {
+      expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('nonAnswerCheckModelArn');
     });
 
     // D-56: the tagged application inference profile carries the `project` cost tag, so model spend
-    // shows up under the project's budget filter. Its id is random, so residency is proven at deploy
-    // by resolving its destinations (infra/model-residency.ts), not by the ARN text.
+    // shows up under the project's budget filter. Its id is random, so the model Region check proves it at deploy
+    // by resolving its destinations (infra/model-region-check.ts), not by the ARN text.
     it('accepts an application inference profile for either model', () => {
       const appProfile = 'arn:aws:bedrock:eu-west-1:123456789012:application-inference-profile/a1b2c3d4e5f6';
-      const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, modelArn: appProfile, answerabilityModelArn: appProfile } });
+      const config = parseDeploymentConfig({ ...valid, context: { ...valid.context, modelArn: appProfile, nonAnswerCheckModelArn: appProfile } });
       expect(config.context.modelArn).toBe(appProfile);
-      expect(config.context.answerabilityModelArn).toBe(appProfile);
+      expect(config.context.nonAnswerCheckModelArn).toBe(appProfile);
     });
 
-    it('applies the same EU rule to the answerability model', () => {
-      const answerabilityModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/global.anthropic.judge';
-      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, answerabilityModelArn } })).toThrow(/EU/);
+    it('applies the same EU rule to the non-answer check model', () => {
+      const nonAnswerCheckModelArn = 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/global.anthropic.judge';
+      expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, nonAnswerCheckModelArn } })).toThrow(/EU/);
     });
   });
 

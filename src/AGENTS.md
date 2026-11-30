@@ -29,7 +29,7 @@ Rules: see the root AGENTS.md.
 ## Entry points
 - Lambda: `adapters/serving/entry.ts` → `adapters/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
 - `FeedbackNotifyFn`: `adapters/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own composition root and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query Lambda contract.
-- Edge order (`edgeGate` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
+- API entry order (`apiEntryChecks` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
 - Pipeline (`modules/router/router.ts`): freshness check → cost guard → exact lookup → generate → Answer policy.
 
 ## Seams
@@ -41,7 +41,7 @@ Rules: see the root AGENTS.md.
 
 ## Tests that pin the rules
 - `adapters/bedrock/answer-generation-seam.test.ts` - the adapter and the fake return the same Draft; the adapter maps every SDK error to the same kinds.
-- `modules/answering/answer-policy.test.ts` - grounding fails closed; the answerability judge fails open (rule 5).
+- `modules/answering/answer-policy.test.ts` - grounding fails closed; the non-answer check fails open (rule 5).
 - `modules/serving/handler.test.ts` - no internal detail reaches the caller; the audit write fails closed (ADR-0019).
 - `adapters/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
 - `adapters/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes.
@@ -61,7 +61,7 @@ Rules: see the root AGENTS.md.
 - Module tests can import `adapters/fake/`; production module code cannot.
 - The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
 - Conversations: the edge carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
-  (`modules/serving/session-binding.ts`, D-122): the answer returns a sealed token, and a token sealed for someone else starts a new session.
+  (`modules/serving/session-binding.ts`, D-122): the answer returns a signed token, and a token signed for someone else starts a new session.
   `ConverseGeneration` keeps its own sessions in `ConversationTable`; a follow-up is rewritten into a standalone question for retrieval only.
   A session fault never errors: a read fault starts a new session; a save fault sets `sessionSaveFailed`. The audit record keeps
   `sessionHash` (SHA-256 of the id, never the raw id), `sessionRestarted`, `sessionOwnerMismatch`, `retrievalMode` and `hybridFallback`.

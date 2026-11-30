@@ -16,7 +16,7 @@ The rules and entry points are in `frontend/AGENTS.md`.
 ## Prerequisites
 
 - Node 24 (the version in `.nvmrc` at the repo root).
-- pnpm at the version in the `packageManager` field of `package.json`. CI installs it with Corepack and the pinned hash. On your computer, `scripts/doctor.sh` prints the install command.
+- pnpm at the version in the `packageManager` field of `package.json`. CI installs it with Corepack and the pinned hash. On your computer, `scripts/toolchain-check.sh` prints the install command.
 - Run `pnpm install --frozen-lockfile` in `frontend/` before the first build.
 
 To check your work, run `pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test`, then

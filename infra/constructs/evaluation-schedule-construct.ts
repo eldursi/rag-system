@@ -1,10 +1,10 @@
 // EvaluationScheduleConstruct (D-83): a scheduled evaluation run against the deployed /query API.
 // EventBridge rule → runner Lambda (`infra/lambdas/eval-runner`) → /query, plus a read of each
 // request's audit record by traceId. Opt-in with `--context evalSchedule=<rate or cron expression>`
-// (dev): every run spends daily-cap units, one per golden case.
+// (dev): every run spends daily-cap units, one per evaluation case.
 //
 // No retries: a retried run spends the cap again and a partial run is already reported as
-// INCONCLUSIVE by the runner. The Lambda timeout (15 minutes, the Lambda maximum) bounds the golden
+// INCONCLUSIVE by the runner. The Lambda timeout (15 minutes, the Lambda maximum) bounds the evaluation
 // set at roughly 25 cases at the runner's 35-second per-request ceiling; a larger set needs a
 // different runner (ticket 13 decides the set's size).
 import { Duration } from 'aws-cdk-lib';
@@ -21,7 +21,7 @@ import { opsLogGroup } from './log-retention.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ENTRY = join(HERE, '..', 'lambdas', 'eval-runner', 'index.ts');
-const GOLDEN_DIR = join(HERE, '..', '..', 'eval');
+const EVAL_DIR = join(HERE, '..', '..', 'eval');
 
 export interface EvaluationScheduleConstructProps {
   // A `rate(...)` or `cron(...)` EventBridge schedule expression.
@@ -48,9 +48,9 @@ export class EvaluationScheduleConstruct extends Construct {
         commandHooks: {
           beforeBundling: () => [],
           beforeInstall: () => [],
-          // The golden set and bars are owner inputs: shipped as data, read at run time.
+          // The evaluation set and pass marks are owner inputs: shipped as data, read at run time.
           afterBundling: (_inputDir: string, outputDir: string) => [
-            `cp "${join(GOLDEN_DIR, 'golden_set.json')}" "${join(GOLDEN_DIR, 'bars.json')}" "${outputDir}/"`,
+            `cp "${join(EVAL_DIR, 'evaluation_set.json')}" "${join(EVAL_DIR, 'pass_marks.json')}" "${outputDir}/"`,
           ],
         },
       },

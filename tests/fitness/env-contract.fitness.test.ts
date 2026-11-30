@@ -29,8 +29,8 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
     expect(createProductionApp(env).sharedSecret).toBeTypeOf('function');
   });
 
-  // `compose.ts` requires MODEL_ARN in TWO places (the generation adapter and the answerability
-  // judge), while infra only sets it when the modelArn prop is present. That conditional is
+  // `compose.ts` requires MODEL_ARN in TWO places (the generation adapter and the non-answer
+  // check), while infra only sets it when the modelArn prop is present. That conditional is
   // invisible from the application side.
   it('deploys MODEL_ARN on the production context', () => {
     expect(queryLambdaEnv().MODEL_ARN, 'compose requires MODEL_ARN at cold start').toBeDefined();
@@ -148,8 +148,8 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
     const everyOptionOn = {
       apiProtection: 'secret-header',
       rerankerModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker',
-      answerabilityModelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.judge',
-      answerabilityCheck: 'on',
+      nonAnswerCheckModelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.judge',
+      nonAnswerCheck: 'on',
       generationTemperature: '0.2',
       generationMaxTokens: '800',
     };
@@ -178,7 +178,7 @@ describe('fitness: the query Lambda env contract file (D-104)', () => {
     expect(() => queryLambdaEnvironment(missing)).toThrow(/DAILY_CAP/);
   });
 
-  it('ANSWERABILITY_CHECK is settable by deploy', () => {
-    expect(queryLambdaEnv({ answerabilityCheck: 'off' }).ANSWERABILITY_CHECK).toBe('off');
+  it('NON_ANSWER_CHECK is settable by deploy', () => {
+    expect(queryLambdaEnv({ nonAnswerCheck: 'off' }).NON_ANSWER_CHECK).toBe('off');
   });
 });

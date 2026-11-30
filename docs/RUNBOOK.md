@@ -45,23 +45,23 @@ Run the commands below in order. The first one must pass before you deploy.
 
 ```bash
 pnpm run check                       # tsc + eslint + tests + synth - must be green
-./scripts/deploy-dev.sh              # preflight, then cdk diff; creates nothing
+./scripts/deploy-dev.sh              # pre-deploy checks, then cdk diff; creates nothing
 ./scripts/deploy-dev.sh --deploy     # CDK shows IAM and security-group changes and waits for a yes
 RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" pnpm run smoke
+  --query "Stacks[0].Outputs[?contains(OutputKey,'QueryApiEndpoint')].OutputValue" --output text)" pnpm run quick-check
 ```
 
 - `deploy-dev.sh` passes `modelArn` on every deploy. Without it the deploy still succeeds, the query
   Lambda fails at start-up with `missing required env var: MODEL_ARN`, and every `/query` gets HTTP 502.
-  Only the smoke test catches that, so it is part of the block.
+  Only the quick check catches that, so it is part of the block.
 - `deploy-dev.sh --yes` skips the approval prompt. Use it only after a human has read the diff.
 - The model that writes the answers is a setting (`modelArn`). The development default is
   Claude Haiku 4.5. Bedrock refuses a Legacy model. To use another model, first enable it in Bedrock
   (eu-west-1), then deploy with `MODEL_PROFILE_ID=eu.<model>` (`docs/deploy-dev-from-a-laptop.md`, Step 9).
 
-## Verify (smoke test)
-A smoke test is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run smoke`.
-It runs 7 checks (`scripts/smoke.mjs`). A grounded question returns HTTP 200, is not refused and has at least 1 citation.
+## Verify (quick check)
+A quick check is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run quick-check`.
+It runs 7 checks (`scripts/quick-check.mjs`). A grounded question returns HTTP 200, is not refused and has at least 1 citation.
 The response carries `latencyMs` and `traceId`. An unanswerable question gets an honest
 refusal. A request with empty text gets 400. `POST /feedback` accepts a verdict. The command exits with a non-zero code when a check fails.
 
@@ -72,7 +72,7 @@ the automatic checks that the pipeline defines for every change. The pipeline is
 `eval-gate`, `documentation`, `frontend` and `backstage-plugin`. You can run each job by hand with the command in its definition.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
-**How the smoke test reports a failure.** These are the results against a local server that returns a fixed status:
+**How the quick check reports a failure.** These are the results against a local server that returns a fixed status:
 
 - Status `403` gives exit code 1 and the message *"the API refused the request (access denied) - check what sits in front of it - not a
   deploy failure"*.
@@ -80,7 +80,7 @@ the automatic checks that the pipeline defines for every change. The pipeline is
   traceId"*.
 - A missing `RAG_BASE_URL` gives exit code 2, and the message names the variable.
 
-Repeat this test the same way if `smoke.mjs` changes.
+Repeat this test the same way if `quick-check.mjs` changes.
 
 ## Emergency stop - Spend stop (blocks all `/query` spend)
 **Which control stops what.** 4 controls exist. None of them stops everything.
@@ -379,7 +379,7 @@ The default API mode is `none` (ADR-0019, owner-accepted): no authentication, so
 read the corpus. You can protect the API with the setting `--context apiProtection=secret-header` (ADR-0020).
 In this mode, the query Lambda accepts only requests whose `x-rag-shared-secret` header equals the
 `ProxySecret` secret in `RagRetrievalStack`. All other requests get 403 `request/forbidden`.
-`scripts/smoke.mjs`, the live evaluation and the opt-in scheduled evaluation send no header, so they get
+`scripts/quick-check.mjs`, the live evaluation and the opt-in scheduled evaluation send no header, so they get
 403 in this mode.
 
 **Rotation.** Each Lambda execution environment reads the secret once, when it starts cold, and
@@ -390,8 +390,8 @@ new value. (Backstage is the developer portal that shows the chat.) AWS states n
 warm environment [VERIFY]. Right after `put-secret-value`, set the new `rag.sharedSecret` in
 Backstage and restart its backend. Plan a rotation as a short outage of the chat.
 
-Session tokens are sealed with a key derived from this secret. Until a warm environment recycles,
-it still opens tokens sealed under the old secret. After the rotation, a conversation that was open before
+Session tokens are signed with a key derived from this secret. Until a warm environment recycles,
+it still opens tokens signed under the old secret. After the rotation, a conversation that was open before
 it starts a new session instead of continuing. The window has no fixed length: the secret has no cache
 TTL, only the life of the environment.
 
@@ -411,7 +411,7 @@ sequenceDiagram
   BS->>C: request with the new value
   C->>SM: read the secret at cold start
   C-->>BS: 200
-  Note over BS,C: an open conversation starts a new session (token sealed under the old secret)
+  Note over BS,C: an open conversation starts a new session (token signed under the old secret)
 ```
 
 Failure-mode rows: Q3.0, O7 and Q7.14 in [failure modes](system/failure-modes.md).
@@ -430,7 +430,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   95 % of requests stay under). They also cover messages visible in a dead-letter queue (a queue that holds messages
   that could not be processed). Production
   configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
-  subscription. `./scripts/deploy-dev.sh --preflight` shows a warning while the subscription is
+  subscription. `./scripts/deploy-dev.sh --checks` shows a warning while the subscription is
   `PendingConfirmation`.
 - The table lists all 31 alarms, 1 row per alarm. The Alarm column gives the logical id without its
   8-character suffix. The console name is `<stack>-<logical id>-<suffix>`, so search the console for
@@ -444,7 +444,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `ObservabilityCapReachedAlarm` | An audit record has `errorKind = cost/over-cap`: the daily cap is spent and every user gets 429 until 00:00 UTC. | Check `/rag/audit-retrieval` for the callers (`sourceIp`). Anonymous traffic in mode `none` points to `secret-header` (ADR-0020). Raise `dailyCap` only after a cost review. |
   | `ObservabilityPermanentRetrievalErrorsAlarm` | An audit record has `errorKind = retrieval/permanent`: every question fails with 502, for example a Legacy or revoked model or a wrong KB id. | Read `errorDetail` in the audit record. Fix `modelArn` or the KB id and redeploy `RagRetrievalStack`. |
   | `ObservabilityAuditDeliveryFailedAlarm` | The query Lambda could not write an audit record and logged `audit-delivery-failed`. For an answered question, the user got the audit error instead of the answer (fail closed). For a rejected request, nothing changed for the user. | Read the log line in the query Lambda's log group. Check that `/rag/audit-retrieval` exists. Many lines in a row mean every answer fails: treat it as an outage. |
-  | `ObservabilityRefusalRateAlarm` | Over 1 hour, 50 % or more of the questions were refused. It needs at least 5 questions in the hour. A stale or broken index, a changed prompt or a changed guardrail can cause it. | Check the source freshness alarms and the last sync. Read `steps` in the audit records of refused questions: it holds the refusal reason (`guardrail-intervened/input`, `no-evidence`, `answerability`, `grounding:*`; `handler.ts` `toAuditRecord`). `retrievedSources` holds only the retrieved keys, scores and a `cited` flag. If a deploy came just before, see "Rollback". |
+  | `ObservabilityRefusalRateAlarm` | Over 1 hour, 50 % or more of the questions were refused. It needs at least 5 questions in the hour. A stale or broken index, a changed prompt or a changed guardrail can cause it. | Check the source freshness alarms and the last sync. Read `steps` in the audit records of refused questions: it holds the refusal reason (`guardrail-intervened/input`, `no-evidence`, `non-answer-check`, `grounding:*`; `handler.ts` `toAuditRecord`). `retrievedSources` holds only the retrieved keys, scores and a `cited` flag. If a deploy came just before, see "Rollback". |
   | `ObservabilityBedrockThrottlesAlarm` | Bedrock refused 5 or more model calls in 5 minutes because of a rate limit. It counts every model in the Region, so the other project in a shared account can trigger it. | Check `QueryApiApi5xxAlarm` to see whether users are affected. If they are, compare the load with the Bedrock quotas in Service Quotas. |
   | `QueryApiApi5xxAlarm` | The API returned 5 or more server errors (5xx) in 5 minutes. Users see failed answers. | Read the audit records for `status` 500 to 504 and their `errorKind`. No record means the Lambda did not run or did not finish start-up: a Lambda throttle (500) or a cold-start failure (502) writes none. Then read the query Lambda's log and check `QueryApiQueryFnThrottlesAlarm`. If a deploy came just before, see "Rollback". |
   | `QueryApiQueryFnErrorsAlarm` | The query Lambda failed 5 or more times in 5 minutes (a crash, a timeout, or a configuration error at start-up). | Read the query Lambda's log. A start-up error names the missing setting: fix the context value and redeploy `RagRetrievalStack`. Otherwise see "Rollback". |
@@ -581,7 +581,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
     - `sessionRestarted: true` means the turn did not continue the earlier conversation (an expired id, or
       a token that does not belong to the caller).
-    - `sessionOwnerMismatch: true` means the token was sealed for another user or under an old shared secret.
+    - `sessionOwnerMismatch: true` means the token was signed for another user or under an old shared secret.
       The reader sees no message (failure mode Q7.14).
     - `sessionSaveFailed: true` means the answer was served, but the turn was not saved. The next follow-up
       lacks it (Converse path, failure mode Q7.17).
@@ -599,14 +599,14 @@ The RAG service owner (a role, not a person) runs this report by hand every Mond
 
 How to read it:
 - Each row is 1 question (lower case, trimmed). `asks` is how many times people asked it. `lastAsked` is the latest time.
-- The rows are refused questions whose first trace event is `no-evidence` (no cited passage) or `answerability`
+- The rows are refused questions whose first trace event is `no-evidence` (no cited passage) or `non-answer-check`
   (the model judged the passages insufficient). Blocks (`guardrail-intervened/*`) are not in the list.
 - A high `asks` count means a real gap. Treat a question that holds 2 or more asks in 1 sentence as a multi-part question.
   Refused multi-part questions are the evidence the owner needs to reopen the "no agentic loop" decision (D-142). Note them for the owner.
 
 From a gap to a fix:
 - The answer is missing from the docs: send the question to the content owner of the source. The owner adds or fixes the page. The next sync indexes it.
-- The page exists but the system still refuses: add a golden-set case for the question (`eval/golden_set.json`) and look at retrieval.
+- The page exists but the system still refuses: add an evaluation set case for the question (`eval/evaluation_set.json`) and look at retrieval.
 
 Privacy: the result shows question text. Read it in the console only. Do not copy it into email, chat or a file.
 The log group keeps records for 1 month. The report has no schedule, export or dashboard widget.
@@ -845,7 +845,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   import that hits the 24-hour ExportAll timeout resumes from its last save on the next run, and
   Confluence keeps syncing. Failure mode: `docs/system/failure-modes.md` D3.10.
 - **A follow-up can be refused when the question is vague.** In dev on 2026-11-27, "Who should I contact
-  first in that process?" was refused by the answerability step (`NO_ANSWER`), although the runbook names the
+  first in that process?" was refused by the non-answer check step (`NO_ANSWER`), although the runbook names the
   escalation path. "What is its escalation path?" answered in context (D-205). Before production, ask a
   question, then a follow-up with the first answer's `sessionId` in the header `x-rag-session-id`. Pass: the
   second answer is in context and has at least 1 citation.

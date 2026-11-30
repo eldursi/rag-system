@@ -1,0 +1,7 @@
+{
+  "note": "Placeholder per-category pass marks for the regression gate. Calibrate them against the real evaluation set before they gate a launch (ADR-0002). A category with no pass mark is reported but does not gate.",
+  "factual": 0.8,
+  "exact-identifier": 0.9,
+  "multi-hop": 0.6,
+  "refusal": 1.0
+}

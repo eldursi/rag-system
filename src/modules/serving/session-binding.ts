@@ -4,9 +4,9 @@
 // can call the API. The plugin sets `x-rag-user` from the signed-in Backstage user. So in that mode
 // the edge can trust `x-rag-user` and builds a SessionBinding from it and the shared secret.
 //
-// The caller then never sees Bedrock's raw session id. It gets a sealed token: the id plus an HMAC
-// (a keyed hash only the holder of the key can compute) over the owner and the id. A token sealed for
-// another owner, a tampered token, a raw id, or a token sealed under a replaced secret does not open.
+// The caller then never sees Bedrock's raw session id. It gets a signed token: the id plus an HMAC
+// (a keyed hash only the holder of the key can compute) over the owner and the id. A token signed for
+// another owner, a tampered token, a raw id, or a token signed under a replaced secret does not open.
 // The turn then starts a new session (fail soft); the audit record counts it.
 //
 // In mode `none` the API is public and anyone can send any `x-rag-user`, so there is no binding
@@ -32,11 +32,11 @@ function seal(sessionId: string, { owner, secret }: SessionBinding): string {
 }
 
 // The token the caller gets back instead of the raw session id.
-export function sealSession(sessionId: string, binding: SessionBinding): string {
+export function signSession(sessionId: string, binding: SessionBinding): string {
   return `${sessionId}${SEPARATOR}${seal(sessionId, binding)}`;
 }
 
-// The Bedrock session id inside a token sealed for this owner under this secret; otherwise undefined.
+// The Bedrock session id inside a token signed for this owner under this secret; otherwise undefined.
 export function openSession(token: string, binding: SessionBinding): string | undefined {
   const at = token.lastIndexOf(SEPARATOR);
   if (at <= 0) return undefined;

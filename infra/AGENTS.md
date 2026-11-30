@@ -28,12 +28,12 @@ Rules: see the root AGENTS.md.
 - `api-protection.ts` - the `apiProtection` registry: `none` (default, ADR-0019) and `secret-header`
   (a `ProxySecret` secret and the `x-rag-shared-secret` check, ADR-0020). An unknown mode fails synth.
 - `region.ts` - `assertEuWest1`, the one region check for every stack.
-- `model-residency.ts` - the deploy-time model region check. Synth makes no AWS call.
+- `model-region-check.ts` - the deploy-time model region check. Synth makes no AWS call.
 - `../scripts/`:
-  - `doctor.sh` - toolchain check.
-  - `deploy-dev.sh` - dev preflight, diff and deploy (the only laptop deploy path).
+  - `toolchain-check.sh` - the toolchain check.
+  - `deploy-dev.sh` - dev pre-deploy checks, diff and deploy (the only laptop deploy path).
   - `deploy-production.ts` - `validate`, `review`, `deploy` (deploy runs in GitLab CI only).
-  - `smoke.mjs` - 7-check smoke test of a deployed API (`pnpm run smoke`).
+  - `quick-check.mjs` - 7-check quick check of a deployed API (`pnpm run quick-check`).
   - `try-it.sh` - 9-stage manual wizard for the dev stack; needs `EXPECTED_ACCOUNT_ID` (`README-try-it.md`).
   - `content-pause.ts` - Content pause and resume (`pnpm run content-pause`).
   - `retrieval-ab.ts` - semantic versus hybrid recall report.
@@ -44,7 +44,7 @@ Rules: see the root AGENTS.md.
 
 ## Entry points
 - Synth: `pnpm run synth` (repo root) runs `app.ts`. Tests call `buildApp(context)`.
-- Dev deploy (repo root): `./scripts/deploy-dev.sh` (preview), `--preflight`, `--deploy`.
+- Dev deploy (repo root): `./scripts/deploy-dev.sh` (preview), `--checks`, `--deploy`.
 - Production: `pnpm run deploy:validate`, `deploy:review`, `deploy:production` (see `../DEPLOYER.md` and
   `../deployment/README.md`). The GitLab CI jobs and their gates: `../docs/ci-pipeline.md`.
 
@@ -73,14 +73,14 @@ Rules: see the root AGENTS.md.
 - KB chunking, index dimension, metric and non-filterable keys are one-way doors (root `AGENTS.md`). So is context
   `embeddingModelArn`: a new embedding model replaces the KB and needs a full re-ingest.
 - The reranker (context `rerankerModelArn`) lives in eu-central-1;
-  `model-residency.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`, and only when
+  `model-region-check.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`, and only when
   `rerankerModelArn` is set.
 - Context `retrievalMode`: unset = `hybrid`; `semantic` = the KB `Retrieve`. There is 1 answer path, Converse; the
   removed context `generationPath` is not read (D-203).
 - `scripts/deploy-production.ts` review refuses a production vector index that is not `ENHANCED` (`indexModeVerdict`);
   a first deploy only warns, because a new vector bucket defaults to `ENHANCED`.
 - Context `queryApiMigration=regional-first` is deploy 1 of 2 for a query API that is still `EDGE`: API Gateway
-  refuses the endpoint type and the enhanced TLS policy in 1 update. `deploy-dev.sh --preflight` check 4d reads the live API.
+  refuses the endpoint type and the enhanced TLS policy in 1 update. `deploy-dev.sh --checks` check 4d reads the live API.
   `deployment/production.json` cannot carry the flag: a new API gets the end state in 1 deploy.
 - `SOURCE_LOCK_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
   30 min. Keep one lock number.
@@ -113,7 +113,7 @@ Rules: see the root AGENTS.md.
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
 - The input-output guardrail has no denied topics (D-155). `converse-generation.ts` reads the blocked-input message by
   exact text as a fallback signal (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`); do not change it without the adapter constant.
-- The query API has a CORS preflight route only when context `allowedOrigins` is set; it then allows
+- The query API has a CORS OPTIONS route only when context `allowedOrigins` is set; it then allows
   `x-rag-session-id`.
 - The stage throttle is 3 requests a second, burst 10 (`STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`), best effort.
   Raise rate and burst together with `QUERY_RESERVED_CONCURRENCY`. A `THROTTLED` gateway response returns a contract body (429, kind `request/rate-limited`);

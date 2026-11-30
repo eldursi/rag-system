@@ -45,8 +45,8 @@ export interface QueryAuditEvent {
   // True when the caller sent a session it could not continue (malformed, expired, unknown, or not
   // its own) and this turn started a new session. Absent when no session came back.
   readonly sessionRestarted?: boolean;
-  // True when, in mode `secret-header`, the caller sent a session token that was not sealed
-  // for it (another user's token, a tampered token, a raw id, or one sealed under a replaced proxy
+  // True when, in mode `secret-header`, the caller sent a session token that was not signed
+  // for it (another user's token, a tampered token, a raw id, or one signed under a replaced proxy
   // secret). The turn started a new session. Absent otherwise.
   readonly sessionOwnerMismatch?: boolean;
   // The retriever the Converse path ran (`semantic` or `hybrid`), and true when a hybrid

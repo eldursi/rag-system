@@ -1,4 +1,4 @@
-// Deploy-time model residency check (D-56). Extends assertEuModelArn (D-45, infra/config.ts), which
+// Deploy-time model Region check (D-56). Extends assertEuModelArn (D-45, infra/config.ts), which
 // only reads the geography prefix of a system-defined profile id. That rule cannot see where a
 // profile actually routes, and a tagged application inference profile has a random id with no
 // prefix at all. So the deploy tooling resolves every model ARN and refuses any destination region
@@ -43,7 +43,7 @@ export interface ModelUnderCheck {
   readonly reranker?: boolean;
 }
 
-export interface ResidencyResult { readonly name: string; readonly arn: string; readonly destinations: readonly string[]; }
+export interface ModelRegionResult { readonly name: string; readonly arn: string; readonly destinations: readonly string[]; }
 
 const BEDROCK_ARN = /^arn:aws:bedrock:([a-z0-9-]+):(\d*):([a-z-]+)\/(.+)$/;
 
@@ -79,12 +79,12 @@ function destinationsOf(model: ModelUnderCheck, resolve: InferenceProfileResolve
 }
 
 // Checks every model and names every refusal at once, so one run lists all the problems.
-export function checkModelResidency(
+export function checkModelRegion(
   models: readonly ModelUnderCheck[],
   resolve: InferenceProfileResolver,
   allowed: readonly string[] = EU_INFERENCE_REGIONS,
-): ResidencyResult[] {
-  const results: ResidencyResult[] = [];
+): ModelRegionResult[] {
+  const results: ModelRegionResult[] = [];
   const problems: string[] = [];
   for (const model of models) {
     try {
@@ -94,13 +94,13 @@ export function checkModelResidency(
     }
   }
   if (problems.length) {
-    throw new Error(`model residency check refused ${problems.length} model(s); allowed regions: ${allowed.join(', ')}\n` +
+    throw new Error(`model Region check refused ${problems.length} model(s); allowed regions: ${allowed.join(', ')}\n` +
       problems.map((p) => `  - ${p}`).join('\n'));
   }
   return results;
 }
 
-export function residencyReport(results: readonly ResidencyResult[]): string {
+export function modelRegionReport(results: readonly ModelRegionResult[]): string {
   return results.map((r) => `${r.name}: ${r.arn}\n  destination regions: ${r.destinations.join(', ')}`).join('\n');
 }
 
@@ -120,7 +120,7 @@ export function awsCliInferenceProfileResolver(region: string): InferenceProfile
   ], { encoding: 'utf8' }));
 }
 
-// CLI for scripts/deploy-dev.sh: `tsx infra/model-residency.ts <name>=<arn> [<name>=<arn> ...]`.
+// CLI for scripts/deploy-dev.sh: `tsx infra/model-region-check.ts <name>=<arn> [<name>=<arn> ...]`.
 // A name starting with `reranker` marks a reranker ARN. Exits 1 on any refusal.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
@@ -130,8 +130,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const name = pair.slice(0, at);
       return { name, arn: pair.slice(at + 1), reranker: name.startsWith('reranker') };
     });
-    if (models.length === 0) throw new Error('usage: model-residency.ts <name>=<arn> [<name>=<arn> ...]');
-    console.log(residencyReport(checkModelResidency(models, awsCliInferenceProfileResolver(ENV.region))));
+    if (models.length === 0) throw new Error('usage: model-region-check.ts <name>=<arn> [<name>=<arn> ...]');
+    console.log(modelRegionReport(checkModelRegion(models, awsCliInferenceProfileResolver(ENV.region))));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

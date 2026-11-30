@@ -8,8 +8,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - The **builder** implements tickets on this repo, tests them, and commits.
 - The **deployer** only configures and deploys. Start at `DEPLOYER.md` (what you deploy,
   what to have first, the settings you may change, the GitLab CI steps, how to prove it works).
-  Change only the settings that page lists (`deployment/production.json` and the CI variables),
-  and stop and report when code would need to change.
+  Change only the settings that page lists (`deployment/production.json` and the CI variables)
+  and the 2 company evaluation files, `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`
+  (made with the owner, `DEPLOYER.md` section 5, D-226). Stop and report when code would need to change.
 
 ## Where to look
 - **Picking work** → `.scratch/architecture-review-2026-11/`: `spec.md`, then tickets in `issues/`
@@ -35,7 +36,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Ingestion exporters** → `ingestion/AGENTS.md`
 - **Chat UIs** → `frontend/AGENTS.md`
 - **Repo tests and fitness tests** → `tests/AGENTS.md`
-- **Eval harness** → `eval/AGENTS.md`
+- **Evaluation** → `eval/AGENTS.md`
 - **Ingestion** → the seam is the docstring at the top of `ingestion/common/engine.py` (it exports 1 batch of
   scopes and saves the state every 200 documents; no time budget, D-133); the exporter actions are in
   `ingestion/common/protocol.py` (contract `contracts/sync-protocol.contract.json`); one adapter per source in
@@ -57,7 +58,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   `s3-vectors-kb-construct.ts`. Full table:
   `docs/system/architecture.md`, "CloudWatch alarms". `tests/fitness/alarm-names.fitness.test.ts` pins
   the alarm list and requires a `docs/RUNBOOK.md` row per alarm id (D-114, D-115); a new or renamed alarm updates both.
-- **New machine** → `./scripts/doctor.sh`. **New AWS account** → `DEPLOYER.md`.
+- **New machine** → `./scripts/toolchain-check.sh`. **New AWS account** → `DEPLOYER.md`.
 - **Deploying** → `DEPLOYER.md` (company account); `docs/deploy-dev-from-a-laptop.md` (laptop, dev account only).
   What the first dev deploy proved (dated record): `docs/archive/live-proof-2026-11-18.md`. Backstage install (both plugins):
   `frontend/packages/backstage-plugin-rag/README.md`.
@@ -71,11 +72,11 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 1. **EU only.** Stacks deploy to eu-west-1. Model calls use `eu.` inference profiles;
    `assertEuModelArn` (`infra/config.ts`) refuses other geographies.
 2. **Models are configuration.** Read model ARNs from CDK context (`modelArn`,
-   `answerabilityModelArn`, `embeddingModelArn`, `rerankerModelArn`); write no model ID into code.
+   `nonAnswerCheckModelArn`, `embeddingModelArn`, `rerankerModelArn`); write no model ID into code.
    Where to set them: dev = env `MODEL_ARN` for `scripts/deploy-dev.sh`; production = `context.modelArn`
    in `deployment/production.json`. Validators: `parseDeploymentConfig` (`infra/deployment-config.ts`)
-   and `assertEuModelArn` (`infra/config.ts`). `./scripts/deploy-dev.sh --preflight` and
-   `pnpm run deploy:review` run the model Region check (`infra/model-residency.ts`).
+   and `assertEuModelArn` (`infra/config.ts`). `./scripts/deploy-dev.sh --checks` and
+   `pnpm run deploy:review` run the model Region check (`infra/model-region-check.ts`).
 3. **Layering.** AWS SDK imports live only in `src/adapters/**` and `infra/**`; `src/modules` imports
    nothing from `src/adapters`. Only 2 composition roots name adapters: `src/compose.ts` (the query Lambda) and
    `src/adapters/notify/feedback-notify-entry.ts` (`FeedbackNotifyFn`, D-167).
@@ -131,7 +132,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 ## Commands
 Start on a new machine with the toolchain check. It prints one PASS or FAIL line per tool, with the fix:
 ```bash
-./scripts/doctor.sh
+./scripts/toolchain-check.sh
 ```
 Local install of the docs packages: `python3 -m pip install -r requirements-docs.txt` (Python version in
 `.python-version`). The package manager is pnpm, pinned by `packageManager` in `package.json`. Call scripts

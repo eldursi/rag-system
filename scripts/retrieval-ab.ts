@@ -1,7 +1,7 @@
 // Retrieval A/B, semantic vs hybrid (D-180, plan Gate A). Run by hand against dev:
 //   KNOWLEDGE_BASE_ID=... VECTOR_INDEX_ARN=... EMBEDDING_MODEL_ARN=... \
 //     pnpm exec tsx scripts/retrieval-ab.ts [report.md]
-// For every golden case with an `expectSource`, it runs the 2 retrievers the query Lambda uses and
+// For every evaluation case with an `expectSource`, it runs the 2 retrievers the query Lambda uses and
 // reports the rank of the expected page: recall@1, @5 and @12 per category, and each miss. It calls
 // Retrieve, InvokeModel and QueryVectors only: no /query, so it spends no daily-cap units.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   const hybrid: Retriever = hybridRetriever(makeBedrockRuntimeClient(), makeS3VectorsClient(), {
     indexArn: env('VECTOR_INDEX_ARN'), embeddingModelArn: env('EMBEDDING_MODEL_ARN'), ...settings,
   });
-  const cases = (JSON.parse(readFileSync('eval/golden_set.json', 'utf8')) as { cases: Case[] }).cases.filter((c) => c.expectSource);
+  const cases = (JSON.parse(readFileSync('eval/evaluation_set.json', 'utf8')) as { cases: Case[] }).cases.filter((c) => c.expectSource);
   const rows: { id: string; category: string; semantic?: number; hybrid?: number; fallback?: boolean }[] = [];
   for (const c of cases) {
     const [s, h] = await Promise.all([semantic({ text: c.query }), hybrid({ text: c.query })]);
@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   const fallbacks = rows.filter((r) => r.fallback).length;
   const report = [
     `# Retrieval A/B, semantic vs hybrid (${new Date().toISOString().slice(0, 10)})`, '',
-    `${rows.length} golden cases with an expected source; top-k 12; deprecated pages filtered.`,
+    `${rows.length} evaluation cases with an expected source; top-k 12; deprecated pages filtered.`,
     fallbacks ? `**${fallbacks} hybrid queries fell back to vector-only (full-text field not ACTIVE): this run does not measure hybrid.**` : 'No hybrid query fell back.',
     '', 'Cases whose expected page is in the top k:', '', ...summarise(rows), '',
     '| case | category | semantic rank | hybrid rank |', '|---|---|---|---|',

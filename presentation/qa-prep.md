@@ -11,7 +11,7 @@ numbers, not these.
    `eu.` inference profile, which routes only to 6 EU Regions; the query role may call models only
    there. The deploy check refuses a model that routes outside those 6 Regions. Bedrock logs no prompts unless we turn
    on invocation logging, and it is off in dev.
-   Backing: `docs/system/data-flow-inventory.md`; `infra/model-residency.ts`; `EU_INFERENCE_REGIONS` and `assertEuModelArn` in `infra/config.ts` (D-204).
+   Backing: `docs/system/data-flow-inventory.md`; `infra/model-region-check.ts`; `EU_INFERENCE_REGIONS` and `assertEuModelArn` in `infra/config.ts` (D-204).
 
 2. **Why is there no per-user authorisation?**
    The corpus rule replaces it: we index only sources whose owner confirms that every employee may

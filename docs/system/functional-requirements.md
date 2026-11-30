@@ -82,11 +82,11 @@ The status comes from the code and tests, not from the docs' aspirations.
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
 | FR-ANS-01 | Route **every** answer through the **single `AnswerPolicy.finalise`**, the only grounding check, so no path can ship ungrounded. | Implemented | `src/modules/answering/answer-policy.ts`, `src/modules/answering/answer-policy.test.ts`, `src/modules/router/router.ts`<br>**How we know:** Test: `src/modules/serving/handler.test.ts` "refuses an ungrounded generated answer through one Answer policy grounding check". |
-| FR-ANS-02 | Return a **graceful refusal** - `"I couldn't find an answer to this in the docs."` as a 200 with `refused: true` - rather than a guess or a block page (invariant R1). A guardrail block of the question is also a 200 `refused: true`, with its own text `GUARDRAIL_BLOCK_TEXT`; the chat shows it under the title "Outside what I can answer", chosen by an exact match of that text (contract `guardrailBlockText`, pinned on both sides). | Implemented | `src/modules/answering/answer-policy.ts` (`REFUSAL_TEXT`), `src/modules/serving/handler.ts`, `scripts/smoke.mjs`<br>**How we know:** Test: `src/modules/answering/answer-policy.test.ts` "refuses gracefully (not a block) when ungrounded (ADR-0008)"; `src/modules/serving/handler.test.ts` "returns 200 with refused=true when ungrounded". Live 11-18: "An out-of-corpus question is refused." |
+| FR-ANS-02 | Return a **graceful refusal** - `"I couldn't find an answer to this in the docs."` as a 200 with `refused: true` - rather than a guess or a block page (invariant R1). A guardrail block of the question is also a 200 `refused: true`, with its own text `GUARDRAIL_BLOCK_TEXT`; the chat shows it under the title "Outside what I can answer", chosen by an exact match of that text (contract `guardrailBlockText`, pinned on both sides). | Implemented | `src/modules/answering/answer-policy.ts` (`REFUSAL_TEXT`), `src/modules/serving/handler.ts`, `scripts/quick-check.mjs`<br>**How we know:** Test: `src/modules/answering/answer-policy.test.ts` "refuses gracefully (not a block) when ungrounded (ADR-0008)"; `src/modules/serving/handler.test.ts` "returns 200 with refused=true when ungrounded". Live 11-18: "An out-of-corpus question is refused." |
 | FR-ANS-03 | Enforce contextual grounding through a Bedrock Guardrail configured **BLOCK-only**, at a configurable threshold (default `0.7`). | Implemented | `infra/constructs/query-api-construct.ts` (`filtersConfig: [{type:'GROUNDING', threshold: 0.7, action:'BLOCK', enabled:true}]`), `tests/fitness/query-api.fitness.test.ts` ("synthesizes the Guardrail GROUNDING filter with Action BLOCK"), `src/adapters/bedrock/guardrails-grounding.ts` |
-| FR-ANS-04 | Convert a **grounded non-answer** ("I couldn't find this in the docs") into a deterministic refusal via an answerability judge, failing **open** on judge outage. The judge runs on every grounded answer, because every answer is generated. | Implemented | `src/modules/answering/answer-policy.ts`, `src/adapters/bedrock/bedrock-answerability.ts` + `.test.ts`, `docs/adr/0008-…md` (2026-07-28 amendment, live-verified 3/3) |
+| FR-ANS-04 | Convert a **grounded non-answer** ("I couldn't find this in the docs") into a deterministic refusal via an answerability judge, failing **open** on judge outage. The judge runs on every grounded answer, because every answer is generated. | Implemented | `src/modules/answering/answer-policy.ts`, `src/adapters/bedrock/bedrock-non-answer-check.ts` + `.test.ts`, `docs/adr/0008-…md` (2026-07-28 amendment, live-verified 3/3) |
 | FR-ANS-05 | Return only citations that **resolve to a real retrieved passage**, de-duplicated by content, and refuse when no citation resolves (invariant C1). | Implemented | `src/modules/answering/answer-policy.ts` (`resolveCitations`), `src/modules/answering/answer-policy.test.ts`, `docs/04_domain_model.md` (C1)<br>**How we know:** Test: `src/modules/serving/handler.test.ts` "returns 200 with an answer for a question"; `src/modules/answering/answer-policy.test.ts` "returns a grounded answer with resolved citations when the grounding check passes". Live 11-18: "A grounded question gets a cited answer." |
-| FR-ANS-06 | Return a **response v2 envelope** on every `/query` response - `latencyMs`, `traceId`, plus `contextUsagePercent` and `index: { updatedAt, stale, partial }` on answers. The always-false `degraded` field was removed (D-203). | Implemented | `src/modules/serving/handler.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs` (asserts the envelope) |
+| FR-ANS-06 | Return a **response v2 envelope** on every `/query` response - `latencyMs`, `traceId`, plus `contextUsagePercent` and `index: { updatedAt, stale, partial }` on answers. The always-false `degraded` field was removed (D-203). | Implemented | `src/modules/serving/handler.ts`, `src/modules/serving/handler.test.ts`, `scripts/quick-check.mjs` (asserts the envelope) |
 | FR-ANS-07 | Map typed domain errors exhaustively to HTTP-style statuses (429 cost, 503 operator pause, 502 backend, 504 timeout; the edge returns 400 for invalid input) and **never throw across a module boundary**. | Implemented | `src/modules/serving/handler.ts` (`statusForError` + `assertNever`), `src/core/result/result.ts`, `tests/fitness/no-aws-in-core.fitness.test.ts` |
 | FR-ANS-08 | Validate and bound request input at the edge - non-empty `text` ≤ 4000 chars (the grounding check sees at most the first 1,000; `QUERY_MAX_CHARS` in `src/adapters/bedrock/guardrails-grounding.ts`), JSON-object body. | Implemented | `src/adapters/serving/lambda-handler.ts`, `src/adapters/serving/lambda-handler.test.ts`<br>**How we know:** Test: `src/adapters/serving/lambda-handler.test.ts` "serves a request with only text and writes an audit record without an idempotency key", "rejects text over the max length with 400". |
 | FR-ANS-09 | Answer **multi-turn follow-ups** using earlier turns as context. | Partial | Built on the Converse path (the only path since D-203). Live in dev: the stale-id restart (deploy 11, removed `RetrieveAndGenerate` path), and a Converse follow-up on 2026-11-27 (D-205). Open: an expired id, mode `secret-header`. Evidence in the list "FR-ANS-09 evidence" below this table. |
@@ -120,18 +120,18 @@ The status comes from the code and tests, not from the docs' aspirations.
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-EVAL-01 | Maintain a **categorized golden set** (factual / exact-identifier / multi-hop / refusal) of real questions with expected sources. | Partial | `eval/golden_set.json` - **28 starter cases** (15 factual, 8 exact-identifier, 3 refusal, 2 multi-hop) over `sample-corpus/` and `sample-confluence/`; the owner curates the real set (`eval/AGENTS.md`, ticket 88) |
+| FR-EVAL-01 | Maintain a **categorized golden set** (factual / exact-identifier / multi-hop / refusal) of real questions with expected sources. | Partial | `eval/evaluation_set.json` - **28 starter cases** (15 factual, 8 exact-identifier, 3 refusal, 2 multi-hop) over `sample-corpus/` and `sample-confluence/`; the owner curates the real set (`eval/AGENTS.md`, ticket 88) |
 | FR-EVAL-02 | Score **retrieval accuracy** deterministically: does the expected source document appear among the cited sources? | Implemented, through `/query` only. The `deprecated != true` filter is pinned in `knowledge-base-retrieval.test.ts` | `eval/scoring.py` (`citation_hit`), `eval/live-runner.mjs`, `eval/tests/test_scoring.py` |
 | FR-EVAL-03 | Score **refusal correctness** - an out-of-corpus query must refuse rather than answer - and report an un-exercised refusal case as a failure rather than silently passing. | Implemented | `eval/scoring.py` (`score_case`, `Observation.refused is None` ⇒ fail), `eval/score.py` |
-| FR-EVAL-04 | Aggregate per-category accuracy against configurable **bars** and exit non-zero when any barred category falls below its bar (the CI regression gate). | Implemented | `eval/scoring.py` (`aggregate`), `eval/bars.json`, `eval/score.py` (`return 0 if report['passed'] else 1`) |
-| FR-EVAL-05 | Run the golden set **end to end against a deployed `/query`** (router + generation + grounding + AnswerPolicy), scoring citation source and refusal, per category against `eval/bars.json`. It checks no keyword. | Partial: the bars are placeholders (FR-EVAL-10) | `eval/run_live_eval.mjs`, `eval/live-runner.mjs`, `package.json` (`eval:live`) |
+| FR-EVAL-04 | Aggregate per-category accuracy against configurable **bars** and exit non-zero when any barred category falls below its bar (the CI regression gate). | Implemented | `eval/scoring.py` (`aggregate`), `eval/pass_marks.json`, `eval/score.py` (`return 0 if report['passed'] else 1`) |
+| FR-EVAL-05 | Run the golden set **end to end against a deployed `/query`** (router + generation + grounding + AnswerPolicy), scoring citation source and refusal, per category against `eval/pass_marks.json`. It checks no keyword. | Partial: the bars are placeholders (FR-EVAL-10) | `eval/run_live_eval.mjs`, `eval/live-runner.mjs`, `package.json` (`eval:live`) |
 | FR-EVAL-06 | Judge **answer quality** (faithfulness, answer relevancy, context precision/recall) with a judge. | Partial | `eval/builtin_judges.py` calls the AgentCore Evaluations built-in judges (Faithfulness gates a case at 0.75 or lower; Correctness, relevance and the Refusal label are reported), opt-in with `score.py --judge agentcore`, `eval/tests/test_builtin_judges.py`. Not calibrated against human labels; no context precision or recall (`docs/14_rag_quality_roadmap.md` R5) |
 | FR-EVAL-07 | Run the eval gate as a **blocking CI job** on every change. | Partial | `.gitlab-ci.yml` `eval-gate` (validate stage) proves the gate fails on a below-bar fixture, and scores `$EVAL_OBSERVATIONS` when set. No pipeline runs the live golden set per change. |
 | FR-EVAL-08 | Capture per-answer **user feedback** (`POST /feedback` with `traceId`, `up`/`down`, optional comment, and on `down` an optional category of 4 keys) into a durable store for eval harvesting, never affecting the answer path. | Implemented | `src/modules/serving/feedback-handler.ts` + `.test.ts`, `src/adapters/dynamo/dynamo-feedback.ts`, `infra/retrieval-stack.ts` (`FeedbackTable`), `infra/constructs/query-api-construct.ts`<br>**How we know:** Test: `src/modules/serving/feedback-handler.test.ts` "records a valid up-vote and returns 200", "400s a missing traceId". Live 11-18: the Bruno run (step 9) passed the feedback request with a captured `traceId`. |
-| FR-EVAL-09 | Provide a **deploy smoke test** asserting the live contract: grounded question → cited un-refused answer with the v2 envelope, out-of-corpus → honest refusal, empty text → rejected. | Implemented | `scripts/smoke.mjs`, `package.json` (`smoke`) |
-| FR-EVAL-10 | **Answer quality.** A change ships only if every barred golden-set category meets its bar in `eval/bars.json` (table "Answer-quality bars" below). | Partial; **open, owner: the project owner** (golden set and bar calibration) | `eval/bars.json`, `eval/scoring.py` (`aggregate`), `eval/live-runner.mjs`, ADR-0002 |
+| FR-EVAL-09 | Provide a **deploy smoke test** asserting the live contract: grounded question → cited un-refused answer with the v2 envelope, out-of-corpus → honest refusal, empty text → rejected. | Implemented | `scripts/quick-check.mjs`, `package.json` (`smoke`) |
+| FR-EVAL-10 | **Answer quality.** A change ships only if every barred golden-set category meets its bar in `eval/pass_marks.json` (table "Answer-quality bars" below). | Partial; **open, owner: the project owner** (golden set and bar calibration) | `eval/pass_marks.json`, `eval/scoring.py` (`aggregate`), `eval/live-runner.mjs`, ADR-0002 |
 
-**Answer-quality bars** (FR-EVAL-10; source: `eval/bars.json`).
+**Answer-quality bars** (FR-EVAL-10; source: `eval/pass_marks.json`).
 
 | Category | Bar |
 |---|---|
@@ -228,7 +228,7 @@ The requirements whose failure would most directly break the product charter
 - Every answer passes through `AnswerPolicy.finalise(query, answerText, evidence)` before leaving the Router.
 - Empty answer text, zero passages, or zero resolvable citations produce the canonical refusal **before** any Guardrails call.
 - A refusal is HTTP 200 with `refused: true` and an empty `citations` array - never a 4xx/5xx and never a block page.
-- *Verified by:* `src/modules/answering/answer-policy.test.ts`, `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs`.
+- *Verified by:* `src/modules/answering/answer-policy.test.ts`, `src/modules/serving/handler.test.ts`, `scripts/quick-check.mjs`.
 
 ### FR-ANS-03 — Grounding enforced BLOCK-only
 - The synthesized Guardrail carries a `GROUNDING` filter with `action: 'BLOCK'` and `enabled: true` (never detect-only).
@@ -241,7 +241,7 @@ The requirements whose failure would most directly break the product charter
 - A judge backend failure **fails open** - the already-grounded answer ships.
 - The judge runs on every grounded answer when it is wired, because every answer is generated.
 - The out-of-corpus revenue case refuses on repeated runs (measured 3/3; `eval:live` refusal 2/2 across runs).
-- *Verified by:* `src/adapters/bedrock/bedrock-answerability.test.ts`, `src/modules/answering/answer-policy.test.ts`, ADR-0008 amendment.
+- *Verified by:* `src/adapters/bedrock/bedrock-non-answer-check.test.ts`, `src/modules/answering/answer-policy.test.ts`, ADR-0008 amendment.
 
 ### FR-ANS-05 — Citation integrity (C1)
 - A citation whose `passageRef` does not resolve to a passage is dropped and never returned.
@@ -253,10 +253,10 @@ The requirements whose failure would most directly break the product charter
 - Every response - answer **and** error - carries `latencyMs` and `traceId`.
 - Answers additionally carry `refused`, `index` and `contextUsagePercent` (cited ÷ retrieved passages, 0 when nothing was retrieved or cited).
 - `traceId` is the API Gateway request id when present, otherwise a minted UUID, and it matches the `traceId` on the audit record.
-- *Verified by:* `src/modules/serving/handler.test.ts`, `scripts/smoke.mjs`.
+- *Verified by:* `src/modules/serving/handler.test.ts`, `scripts/quick-check.mjs`.
 
 ### FR-EVAL-04 — Category bars gate
-- Per-category accuracy is compared against `eval/bars.json`; a category with no bar is **reported but does not gate**.
+- Per-category accuracy is compared against `eval/pass_marks.json`; a category with no bar is **reported but does not gate**.
 - Any barred category below its bar sets the overall result to failed and the runner exits non-zero.
 - A refusal case that could not be exercised counts as failed, not skipped.
 - *Verified by:* `eval/tests/test_scoring.py`, `eval/tests/test_score_cli.py`.
@@ -264,7 +264,7 @@ The requirements whose failure would most directly break the product charter
 ### FR-EVAL-05 — Live end-to-end eval
 - Each case posts to the deployed `/query` with its question text.
 - A non-refusal case passes only when it is not refused and the expected source is cited. No keyword check exists.
-- The runner gates per category on `eval/bars.json` (placeholders). A category below its bar exits 1. A run with a case that gave no answer is inconclusive and exits 2.
+- The runner gates per category on `eval/pass_marks.json` (placeholders). A category below its bar exits 1. A run with a case that gave no answer is inconclusive and exits 2.
 - *Verified by:* `eval/tests/` (live-runner tests); no live run is recorded yet.
 
 ### FR-OPS-01 / FR-OPS-03 — Org-wide cap and paid attempts
@@ -308,8 +308,8 @@ The requirements whose failure would most directly break the product charter
     - `eval/` scores retrieval hit and a binary refusal flag (`eval/scoring.py`).
     - The AgentCore judges score faithfulness, correctness and relevance, but are not calibrated (`eval/builtin_judges.py`).
     - Context recall has no scorer.
-    - The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set.
-2. **The golden set does not cover the real corpus.** 28 starter cases over `sample-corpus/` and the Confluence samples in `sample-confluence/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 88). Every quality claim in the docs rests on those 28 cases.
+    - The bars in `eval/pass_marks.json` are placeholders until the owner calibrates them against the real golden set.
+2. **The golden set does not cover the real corpus.** 28 starter cases over `sample-corpus/` and the Confluence samples in `sample-confluence/` versus a stated target of ~100–150 owner-curated cases (`eval/evaluation_set.json`, ticket 88). Every quality claim in the docs rests on those 28 cases.
 3. **Capabilities that are switched off by default.** Confluence export and the 2 Step Functions sync machines are built. They stay inert until `confluenceSpaces` / `gitlabProjects` are set (`infra/ingestion-stack.ts`).
 4. **The corpus is text only.** No requirement covers images or attachments. Attachments are future
    work. Images are excluded for now (section 11, "Future work, not MVP").

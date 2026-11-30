@@ -1,14 +1,14 @@
-// BedrockAnswerability: the production AnswerabilityPort over 1 Bedrock Converse call. A narrow
+// BedrockNonAnswerCheck: the production NonAnswerCheckPort over 1 Bedrock Converse call. A narrow
 // yes/no judge: "does this reply answer the question, or is it a grounded non-answer?". A judge
 // error is returned as a typed error, and AnswerPolicy fails open on it.
 import { ConverseCommand, type ConverseCommandOutput } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { Step } from '../../core/entities/entities.js';
-import { errorMessage, type AnswerabilityError } from '../../core/errors/errors.js';
-import type { AnswerabilityDecision, AnswerabilityPort } from '../../modules/ports/answerability-port.js';
+import { errorMessage, type NonAnswerCheckError } from '../../core/errors/errors.js';
+import type { NonAnswerCheckDecision, NonAnswerCheckPort } from '../../modules/ports/non-answer-check-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
-export interface BedrockAnswerabilityConfig {
+export interface BedrockNonAnswerCheckConfig {
   readonly modelArn: string;
 }
 
@@ -23,13 +23,13 @@ const SYSTEM_PROMPT = [
   'Respond with EXACTLY ONE WORD: ANSWERED or NO_ANSWER. No punctuation, no explanation.',
 ].join('\n');
 
-export class BedrockAnswerability implements AnswerabilityPort {
+export class BedrockNonAnswerCheck implements NonAnswerCheckPort {
   constructor(
     private readonly client: AwsSendClient,
-    private readonly config: BedrockAnswerabilityConfig,
+    private readonly config: BedrockNonAnswerCheckConfig,
   ) {}
 
-  async assess(question: string, answerText: string): Promise<Result<AnswerabilityDecision, AnswerabilityError>> {
+  async assess(question: string, answerText: string): Promise<Result<NonAnswerCheckDecision, NonAnswerCheckError>> {
     try {
       const out = (await this.client.send(
         new ConverseCommand({
@@ -44,10 +44,10 @@ export class BedrockAnswerability implements AnswerabilityPort {
       // Default toward ANSWERED on an ambiguous verdict: the grounding gate already passed, so we
       // only refuse on an EXPLICIT non-answer signal - never on judge uncertainty (never over-refuse).
       const answerable = !verdict.includes('NO_ANSWER');
-      const steps: Step[] = [{ step: 0, type: 'answerability', detail: verdict || 'empty' }];
+      const steps: Step[] = [{ step: 0, type: 'non-answer-check', detail: verdict || 'empty' }];
       return ok({ answerable, steps });
     } catch (e) {
-      return err({ kind: 'answerability/backend-unavailable', message: errorMessage(e) });
+      return err({ kind: 'non-answer-check/backend-unavailable', message: errorMessage(e) });
     }
   }
 }

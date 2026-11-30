@@ -76,11 +76,11 @@ Each version description names the tier, so a tier change cuts new versions.
 - `RetrieveAndGenerate` is not used: the rollback path was deleted ([D-203](../decision-log.md#d-203)).
   The `Retrieve` search settings are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (top-k and a
   `notEquals` metadata filter on `deprecated` for freshness).
-- `ApplyGuardrail`, `Converse` - `src/adapters/bedrock/{guardrails-grounding,bedrock-answerability}.ts`.
+- `ApplyGuardrail`, `Converse` - `src/adapters/bedrock/{guardrails-grounding,bedrock-non-answer-check}.ts`.
 - `Converse`, `Rerank`, and `Retrieve` with `retrievalMode=semantic` - `src/adapters/bedrock/converse-generation.ts`,
   the 1 answer path. `Converse`
   carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
-  (`ANSWERABILITY_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
+  (`NON_ANSWER_CHECK_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
   `src/adapters/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
   type, so the query role gets it on `*`, and only when a reranker is set.
@@ -302,8 +302,8 @@ anything for it. Not a runtime dependency.
 | Identifier (exact string as found) | Role | Where |
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it; `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index. The query Lambda embeds the question with the same model (`EMBEDDING_MODEL_ARN`, passed from `RagIngestionStack`) | `infra/constructs/s3-vectors-kb-construct.ts` |
-| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-residency.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `answerabilityModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-region-check.ts` |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `nonAnswerCheckModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
 **No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
 (`retrievalMode=hybrid`, the default), the
@@ -332,9 +332,9 @@ anything for it. Not a runtime dependency.
 - **CI: GitLab CI** (`.gitlab-ci.yml`) is defined but has not run yet. The stages, jobs and gates are in
   [`ci-pipeline.md`](../ci-pipeline.md).
 - **Deploy**: dev with `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, diffs by default,
-  checks the account read-only with `--preflight`, deploys with `--deploy`). Production with
+  checks the account read-only with `--checks`, deploys with `--deploy`). Production with
   `pnpm run deploy:validate`, `deploy:review` and `deploy:production` (`scripts/deploy-production.ts`), in CI only.
-- **Smoke / eval**: `scripts/smoke.mjs` (`pnpm run smoke`, needs `RAG_BASE_URL`)
+- **Smoke / eval**: `scripts/quick-check.mjs` (`pnpm run quick-check`, needs `RAG_BASE_URL`)
   and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
@@ -358,11 +358,11 @@ context is for non-secret config.
 version parameter, which is infrastructure, not app config.
 
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)
-`env`, `modelArn`, `answerabilityModelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
+`env`, `modelArn`, `nonAnswerCheckModelArn`, `dailyCap`, `groundingThreshold`, `gitlabProjects`,
 `gitlabBaseUrl`, `confluenceSpaces`, `confluenceBaseUrl`, `numberOfResults`, `suppressDeprecated`,
 `generationMaxTokens`, `generationTemperature`,
 `allowedOrigins`, `indexWarnAfterHours`, `opsAlertEmail`, `apiProtection` (`none` or `secret-header`),
-`answerabilityCheck`, `retrievalMode`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
+`nonAnswerCheck`, `retrievalMode`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
 `queryApiMigration` (`regional-first`, [D-169](../decision-log.md#d-169)),
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
 `evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`. The list is `grep tryGetContext infra`.
@@ -373,7 +373,7 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 
 | Required at cold start | Optional |
 |---|---|
-| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `ANSWERABILITY_MODEL_ARN`, `ANSWERABILITY_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
 **Circuit-breaker Lambda**: `COST_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
 
@@ -394,7 +394,7 @@ The space allowlist is the bundled file `allowed-spaces.json`.
 
 **Operator / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
 `MODEL_ARN`, `MODEL_PROFILE_ID`, `EXPECTED_ACCOUNT_ID`, `OPS_ALERT_EMAIL` (`scripts/deploy-dev.sh`),
-`RAG_BASE_URL`, `RAG_SMOKE_GROUNDED_Q`, `RAG_SMOKE_OUT_OF_CORPUS_Q` (`scripts/smoke.mjs`).
+`RAG_BASE_URL`, `RAG_QUICK_CHECK_GROUNDED_Q`, `RAG_QUICK_CHECK_OUT_OF_CORPUS_Q` (`scripts/quick-check.mjs`).
 
 **Account-level toggles that no IaC can create** (`docs/deploy-dev-from-a-laptop.md` Steps 6 and 14) are 3 items:
 

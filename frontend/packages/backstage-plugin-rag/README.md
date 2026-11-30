@@ -188,7 +188,7 @@ Add the proxy block from `app-config.rag.example.yaml`. It is an endpoint `/rag`
 `credentials: require`, `allowedMethods: [POST]` and `proxy.reviveConsumedRequestBodies: true`.
 If the API runs in secret-header mode, also give that endpoint `headers: { x-rag-shared-secret: ${RAG_SHARED_SECRET} }`.
 
-## 5. Smoke test
+## 5. Quick check
 
 Do this test in the real Backstage, after you sign in.
 

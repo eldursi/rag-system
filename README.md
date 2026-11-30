@@ -35,14 +35,14 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | `presentation/` | The conference talk (Slidev deck, presented from its HTML) and the Q&A preparation |
 | `sample-corpus/`, `sample-confluence/` | Seed documents for dev deploys and the eval cases |
 | `docs/` | Documentation (start at [`docs/index.md`](docs/index.md)) |
-| `scripts/` | Toolchain check, dev deploy and preflight, production deploy, smoke test, operator pause, dev wizard, generators (`infra/AGENTS.md` lists each) |
+| `scripts/` | Toolchain check, dev deploy and pre-deploy checks, production deploy, quick check, operator pause, dev wizard, generators (`infra/AGENTS.md` lists each) |
 | `tests/` | Tests that span folders: CDK synth tests, fitness tests (architecture rules), script and doc tests (`tests/AGENTS.md`) |
 | `.scratch/` | The issue tracker: specs and tickets as Markdown |
 
 ## Quick start
 
 ```bash
-./scripts/doctor.sh                                            # toolchain check, 1 PASS or FAIL per tool
+./scripts/toolchain-check.sh                                            # toolchain check, 1 PASS or FAIL per tool
 pnpm install --frozen-lockfile
 pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> cdk synth
 (cd ingestion && python3 -m unittest discover -s tests -t .)

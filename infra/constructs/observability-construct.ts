@@ -70,7 +70,7 @@ export class ObservabilityConstruct extends Construct {
         filterStatements: [
           "outcome = 'refused'",
           // The first step is the refusal reason. `guardrail-intervened/*` is left out on purpose.
-          "steps.0.type in ['no-evidence', 'answerability']",
+          "steps.0.type in ['no-evidence', 'non-answer-check']",
         ],
         stats: 'count(*) as asks, max(@timestamp) as lastAsked by tolower(trim(queryText)) as question',
         sort: 'asks desc',

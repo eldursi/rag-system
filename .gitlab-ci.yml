@@ -18,7 +18,7 @@ stages:
     - pnpm --version
 
 # AWS CLI v2 from the official installer: Debian's `awscli` lacks the `bedrock` and `s3vectors`
-# commands the model residency check needs.
+# commands the model Region check needs.
 .awscli-v2-setup:
   script:
     - apt-get update && apt-get install --yes --no-install-recommends unzip curl ca-certificates
@@ -60,15 +60,15 @@ eval-harness:
     - python -m unittest discover -s tests -t .
 
 # The quality gate: the offline scorer fails when any category is below its bar. First it proves the
-# gate trips on a below-bar fixture. Then, when EVAL_OBSERVATIONS names a live run's observations
-# file, it scores that run against the real golden set and bars.
+# gate trips on a below-pass-mark fixture. Then, when EVAL_OBSERVATIONS names a live run's observations
+# file, it scores that run against the real evaluation set and pass marks.
 eval-gate:
   stage: validate
   image: python:3.14
   script:
     - cd eval
     # Exit 1 is "measured and below bar"; 0 (passed) or 2 (inconclusive) means the gate is broken.
-    - rc=0; python score.py --golden fixtures/golden.json --bars fixtures/bars.json --observations fixtures/observations-below-bar.json || rc=$?; if [ "$rc" -ne 1 ]; then echo "expected exit 1 on the below-bar fixture, got $rc"; exit 1; fi
+    - rc=0; python score.py --set fixtures/evaluation_set.json --pass-marks fixtures/pass_marks.json --observations fixtures/observations-below-pass-mark.json || rc=$?; if [ "$rc" -ne 1 ]; then echo "expected exit 1 on the below-pass-mark fixture, got $rc"; exit 1; fi
     - if [ -n "$EVAL_OBSERVATIONS" ]; then python score.py --observations "$EVAL_OBSERVATIONS"; fi
 
 # The strict docs build is the only check of documentation links.

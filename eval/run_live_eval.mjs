@@ -1,9 +1,9 @@
-// LIVE end-to-end evaluation CLI (D-83): runs the golden set against a DEPLOYED /query endpoint (the
+// LIVE end-to-end evaluation CLI (D-83): runs the evaluation set against a DEPLOYED /query endpoint (the
 // real user path - router + the configured answer path + Answer policy). The runner itself is
 // `live-runner.mjs`; the scheduled runner Lambda uses the same module.
 //
-// Reports Citation recall and Refusal correctness per category against `bars.json` and exits
-// 0 (at bar), 1 (a category below its bar) or 2 (inconclusive or usage). With
+// Reports Citation recall and Refusal correctness per category against `pass_marks.json` and exits
+// 0 (at its pass marks), 1 (a category below its pass mark) or 2 (inconclusive or usage). With
 // RAG_AUDIT_LOG_GROUP set it reads each request's audit record by traceId from CloudWatch Logs with
 // the caller's IAM credentials (`logs:FilterLogEvents`). With EVAL_OBSERVATIONS_OUT set it writes
 // the observations document for the offline scorer and the AgentCore judges (`python3 score.py`).
@@ -16,9 +16,9 @@
 //
 // Usage:  RAG_BASE_URL=".../prod/" [RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval] \
 //         [EVAL_OBSERVATIONS_OUT=run.json] node eval/run_live_eval.mjs
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { cloudWatchAuditReader, parseBaseUrl, runLiveEval } from './live-runner.mjs';
+import { cloudWatchAuditReader, evalSetFiles, parseBaseUrl, runLiveEval } from './live-runner.mjs';
 
 const { baseUrl, error } = parseBaseUrl(process.env.RAG_BASE_URL);
 if (error) {
@@ -27,8 +27,10 @@ if (error) {
 }
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const golden = JSON.parse(readFileSync(HERE + 'golden_set.json', 'utf8'));
-const bars = JSON.parse(readFileSync(HERE + 'bars.json', 'utf8'));
+// The company set in eval/company/ when it exists (ticket 88), else the sample set.
+const files = evalSetFiles(HERE, existsSync);
+const evaluationSet = JSON.parse(readFileSync(files.evaluationSet, 'utf8'));
+const passMarks = JSON.parse(readFileSync(files.passMarks, 'utf8'));
 
 let readAuditRecord;
 const auditLogGroup = (process.env.RAG_AUDIT_LOG_GROUP ?? '').trim();
@@ -40,7 +42,7 @@ if (auditLogGroup) {
   });
 }
 
-const { exitCode, observations } = await runLiveEval({ baseUrl, cases: golden.cases, bars, readAuditRecord });
+const { exitCode, observations } = await runLiveEval({ baseUrl, cases: evaluationSet.cases, passMarks, readAuditRecord });
 const out = (process.env.EVAL_OBSERVATIONS_OUT ?? '').trim();
 if (out) {
   writeFileSync(out, JSON.stringify(observations, null, 2));

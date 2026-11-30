@@ -230,7 +230,7 @@ GitLab and Confluence, where the pages live, are bottom left.
 The 2 paths meet in 2 places: DynamoDB and S3 Vectors.
 There is no server and no container. We use only managed services.
 The next slides walk through both paths.
-Sources: docs/system/system-map.md; docs/system/diagrams.md; infra/model-residency.ts.
+Sources: docs/system/system-map.md; docs/system/diagrams.md; infra/model-region-check.ts.
 -->
 
 ---
@@ -693,7 +693,7 @@ So the lookup table for ticket codes is empty, and the index shows as stale.
 6: the golden set. We have 28 starter cases on sample pages and a script that drafts more. The approved answers from page owners do not exist yet.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
 8: the index holds page text only. Attachments such as PDF, Word, Excel and draw.io files are future work. Images are out for now.
-Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval/golden_set.json; eval/draft_golden_set.py.
+Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval/evaluation_set.json; eval/draft_evaluation_set.py.
 -->
 
 ---
@@ -837,7 +837,7 @@ Click 2: RetrieveAndGenerate searches and writes in 1 managed call. It was the d
 Through a Knowledge Base it cannot run hybrid search on S3 Vectors. So we deleted it on 27 November.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
 We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
-Sources: `SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts; `assertEuModelArn` in infra/config.ts; infra/model-residency.ts.
+Sources: `SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts; `assertEuModelArn` in infra/config.ts; infra/model-region-check.ts.
 -->
 
 ---

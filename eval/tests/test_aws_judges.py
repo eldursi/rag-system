@@ -1,4 +1,4 @@
-"""D-153, D-155 (ticket 73): the AgentCore judge input, built from 1 golden-set case and its live answer.
+"""D-153, D-155 (ticket 73): the AgentCore judge input, built from 1 evaluation set case and its live answer.
 
 AgentCore Evaluations reads OpenTelemetry spans under an `opentelemetry.instrumentation.` scope with
 `gen_ai.operation.name` and `session.id`
@@ -30,12 +30,12 @@ class ReferenceAnswerTest(unittest.TestCase):
 
 class AgentcoreSpansTest(unittest.TestCase):
     def setUp(self):
-        self.spans = agentcore_spans(CASE, OBS, session_id="golden-f1-0001", start_ns=1_000_000_000)
+        self.spans = agentcore_spans(CASE, OBS, session_id="eval-f1-0001", start_ns=1_000_000_000)
 
     def test_3_spans_in_1_trace_and_1_session(self):
         self.assertEqual(len(self.spans), 3)
         self.assertEqual(len({s["traceId"] for s in self.spans}), 1)
-        self.assertEqual({s["attributes"]["session.id"] for s in self.spans}, {"golden-f1-0001"})
+        self.assertEqual({s["attributes"]["session.id"] for s in self.spans}, {"eval-f1-0001"})
 
     def test_every_span_uses_the_generic_scope_and_names_its_role(self):
         self.assertTrue(SCOPE_NAME.startswith("opentelemetry.instrumentation."))
@@ -52,7 +52,7 @@ class AgentcoreSpansTest(unittest.TestCase):
 
     def test_an_answer_without_snippets_gets_no_passages(self):
         obs = {**OBS, "citations": [{"sourceUri": "s3://corpus/x.md"}]}
-        spans = agentcore_spans(CASE, obs, session_id="golden-f1-0002", start_ns=1_000_000_000)
+        spans = agentcore_spans(CASE, obs, session_id="eval-f1-0002", start_ns=1_000_000_000)
         tool = next(s for s in spans if s["attributes"]["gen_ai.operation.name"] == "execute_tool")
         self.assertEqual(tool["attributes"]["gen_ai.tool.call.result"], "No passages found.")
 

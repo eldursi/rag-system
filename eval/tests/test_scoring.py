@@ -7,7 +7,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from builtin_judges import JudgeError, JudgeScore  # noqa: E402
 from scoring import FAITHFULNESS_FAILS_AT, CaseResult, Observation, aggregate, citation_hit, score_case, score_run  # noqa: E402
 
-GOLDEN = {
+EVALUATION_SET = {
     "cases": [
         {"id": "f1", "category": "factual", "query": "how long are logs kept?", "expectSource": "security/data-classification.md"},
         {"id": "r1", "category": "refusal", "query": "the CEO home address?", "shouldRefuse": True},
@@ -131,8 +131,8 @@ class TestAggregate(unittest.TestCase):
 
     def test_unbarred_category_reported_but_not_gating(self):
         rep = aggregate([self._r("misc", False)], {})
-        self.assertTrue(rep["passed"])  # no bar → does not gate
-        self.assertIsNone(rep["categories"]["misc"]["bar"])
+        self.assertTrue(rep["passed"])  # no pass mark → does not gate
+        self.assertIsNone(rep["categories"]["misc"]["pass_mark"])
 
     def test_judge_means_are_reported_per_category_and_gate_only_with_a_judge_bar(self):
         results = [self._r("factual", True, JudgeScore(0.5, 1.0, 0.0, "No", "")),
@@ -159,7 +159,7 @@ class TestAggregate(unittest.TestCase):
 
 class TestScoreRun(unittest.TestCase):
     def test_scores_citation_recall_and_refusal_per_category(self):
-        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, GOLDEN, {"factual": 1.0, "refusal": 1.0})
+        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, EVALUATION_SET, {"factual": 1.0, "refusal": 1.0})
         self.assertEqual(rep["inconclusive"], [])
         self.assertTrue(rep["passed"])
         self.assertEqual(rep["categories"]["factual"]["passed"], 1)
@@ -167,16 +167,16 @@ class TestScoreRun(unittest.TestCase):
     def test_a_case_without_an_answer_makes_the_run_inconclusive(self):
         # A 429 or a timeout is a budget or transport result, not answer quality (same rule as the live runner).
         obs = {"cases": [{"id": "f1", "httpStatus": 429}, {"id": "r1", **REFUSED}]}
-        rep = score_run(obs, GOLDEN, {"factual": 1.0})
+        rep = score_run(obs, EVALUATION_SET, {"factual": 1.0})
         self.assertEqual(rep["inconclusive"], ["f1"])
 
-    def test_a_golden_case_missing_from_the_observations_is_inconclusive(self):
-        rep = score_run({"cases": [{"id": "r1", **REFUSED}]}, GOLDEN, {})
+    def test_an_evaluation_case_missing_from_the_observations_is_inconclusive(self):
+        rep = score_run({"cases": [{"id": "r1", **REFUSED}]}, EVALUATION_SET, {})
         self.assertEqual(rep["inconclusive"], ["f1"])
 
     def test_the_judge_scores_answered_cases_only_with_the_cited_snippets(self):
         judge = FakeJudge()
-        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, GOLDEN, {}, judge=judge)
+        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, EVALUATION_SET, {}, judge=judge)
         self.assertEqual(len(judge.calls), 1)
         self.assertEqual(judge.calls[0], ("how long are logs kept?", "90 days.",
                                           ["snippet of s3://corpus/gitlab/security/data-classification.md"]))
@@ -184,7 +184,7 @@ class TestScoreRun(unittest.TestCase):
 
     def test_a_faithfulness_of_075_fails_the_case_and_the_run(self):
         judge = FakeJudge(JudgeScore(0.75, 1.0, 1.0, "No", "wrong number"))
-        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, GOLDEN,
+        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, EVALUATION_SET,
                         {"factual": 1.0, "refusal": 1.0}, judge=judge)
         self.assertEqual([r.passed for r in rep["results"]], [False, True])
         self.assertFalse(rep["passed"])
@@ -192,14 +192,14 @@ class TestScoreRun(unittest.TestCase):
     def test_a_refusal_label_does_not_change_the_refusal_gate(self):
         judge = FakeJudge()
         rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **{**REFUSED, "refused": False}}]},
-                        GOLDEN, {"factual": 1.0, "refusal": 1.0}, judge=judge)
+                        EVALUATION_SET, {"factual": 1.0, "refusal": 1.0}, judge=judge)
         # r1 is a shouldRefuse case: the judge is not called and the exact `refused` check fails it.
         self.assertEqual(len(judge.calls), 1)
         self.assertFalse(rep["results"][1].passed)
 
     def test_a_judge_failure_makes_the_case_inconclusive(self):
         judge = FakeJudge(error=JudgeError("no verdict"))
-        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, GOLDEN, {}, judge=judge)
+        rep = score_run({"cases": [{"id": "f1", **answered()}, {"id": "r1", **REFUSED}]}, EVALUATION_SET, {}, judge=judge)
         self.assertEqual(rep["inconclusive"], ["f1"])
 
 

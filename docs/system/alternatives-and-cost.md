@@ -38,7 +38,7 @@ Some words used below:
 | Frameworks | None is banned by name. The code test of AGENTS.md rule 11 decides. | AGENTS.md rule 11 |
 | Load | About 25 daily users. Production cap 125 questions a day. | `deployment/production.json` |
 | EU data | Storage, vectors, embeddings and guardrails run in eu-west-1. Generation uses an `eu.` profile. | AGENTS.md rule 1 |
-| Non-EU models | The deploy refuses a model whose destination Regions leave the EU. | `infra/model-residency.ts` |
+| Non-EU models | The deploy refuses a model whose destination Regions leave the EU. | `infra/model-region-check.ts` |
 
 Reviews of 2026-11-25:
 

@@ -22,6 +22,6 @@ docs {
   7. Contract: contracts/query-response.contract.json.
   8. Run "Query - grounded question" first: it captures traceId for the feedback request.
   10. Follow-up questions (D-120): an answer can carry sessionId. Send it back in the x-rag-session-id header
-      to continue the conversation. In mode secret-header it is a token sealed for the x-rag-user that asked
+      to continue the conversation. In mode secret-header it is a token signed for the x-rag-user that asked
       (D-122). "Query - identifier" sends the sessionId captured by "Query - grounded question".
 }

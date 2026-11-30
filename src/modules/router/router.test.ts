@@ -341,8 +341,8 @@ describe('Query pipeline - conversations', () => {
 
 // In mode `secret-header` the session is bound to the signed-in user. The
 // edge passes a SessionBinding: the caller (`x-rag-user`, set by the trusted Backstage plugin) and
-// the shared secret. The caller then gets a sealed session token, not Bedrock's raw id, and a token
-// sealed for someone else starts a new session instead of continuing theirs.
+// the shared secret. The caller then gets a signed session token, not Bedrock's raw id, and a token
+// signed for someone else starts a new session instead of continuing theirs.
 describe('Query pipeline - a session bound to its owner', () => {
   const SECRET = 'shared-secret-value';
   const alice: SessionBinding = { owner: 'hash-of-alice', secret: SECRET };
@@ -364,7 +364,7 @@ describe('Query pipeline - a session bound to its owner', () => {
     return 'sessionId' in res.body ? res.body.sessionId : undefined;
   }
 
-  it('the owner gets a sealed token, not the raw id, and the token continues the same Bedrock session', async () => {
+  it('the owner gets a signed token, not the raw id, and the token continues the same Bedrock session', async () => {
     const { generation, asked } = engine();
     const router = new Router(deps({ generation }));
     const audit = new FakeAuditLog();
@@ -400,7 +400,7 @@ describe('Query pipeline - a session bound to its owner', () => {
     expect(audit.events[0]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
   });
 
-  it('a token sealed with another secret (a replaced shared secret) starts a new session', async () => {
+  it('a token signed with another secret (a replaced shared secret) starts a new session', async () => {
     const { generation, asked } = engine();
     const router = new Router(deps({ generation }));
     const oldToken = await turn(router, new FakeAuditLog(), { owner: alice.owner, secret: 'old-secret' });

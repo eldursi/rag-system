@@ -72,7 +72,7 @@ if the API is in mode `none` it answers 400 and spends none.
 
 An answer can carry `sessionId`. Send it back in the header `x-rag-session-id` with the next question, and
 the answer keeps the earlier turn in mind. Request 3 does this with the value request 1 captured.
-In mode `secret-header` the value is a token sealed for the `x-rag-user` that asked. The collection
+In mode `secret-header` the value is a token signed for the `x-rag-user` that asked. The collection
 sends no `x-rag-user`, so Bruno's own token keeps working for Bruno. A value the API cannot continue starts a
 new conversation and still answers 200. The Converse path returns a `sessionId` and keeps the turns in
 `ConversationTable`. When request 1 returned no `sessionId` (for example a 429),
@@ -85,7 +85,7 @@ For a guardrail block (the guardrail cause below) the sentence is "I can't help 
 
 - The docs hold no passage that answers the question.
 - The grounding check failed: the answer was not supported by the passages.
-- The answerability judge said the answer is a non-answer.
+- The non-answer check said the answer is a non-answer.
 - The input guardrail blocked the question as a prompt attack or harmful content. The audit
   record keeps the trace `guardrail-intervened/input`. The body does not carry it.
 - The answer was very long. The grounding check reads only the first 5,000 characters of an

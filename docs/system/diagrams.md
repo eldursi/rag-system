@@ -338,7 +338,7 @@ graph LR
         PC["CostGuardPort"]
         PE["ExactLookupPort"]
         PG["GroundingPort"]
-        PA["AnswerabilityPort"]
+        PA["NonAnswerCheckPort"]
         PAU["AuditLogPort"]
         PF["FeedbackPort"]
     end
@@ -370,7 +370,7 @@ graph LR
         PC["CostGuardPort"]
         PE["ExactLookupPort"]
         PG["GroundingPort"]
-        PA["AnswerabilityPort"]
+        PA["NonAnswerCheckPort"]
         PAU["AuditLogPort"]
         PF["FeedbackPort"]
         PCS["ConversationStorePort"]
@@ -385,7 +385,7 @@ graph LR
         A4["dynamo/dynamo-cost-guard.ts"]
         A3["dynamo/dynamo-exact-lookup.ts"]
         A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
-        A6["bedrock/bedrock-answerability.ts"]
+        A6["bedrock/bedrock-non-answer-check.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
         A9["dynamo/dynamo-feedback.ts"]
         AF["fake/ - test doubles"]
@@ -423,7 +423,7 @@ graph LR
         A4["dynamo/dynamo-cost-guard.ts"]
         A3["dynamo/dynamo-exact-lookup.ts"]
         A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
-        A6["bedrock/bedrock-answerability.ts"]
+        A6["bedrock/bedrock-non-answer-check.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
         A9["dynamo/dynamo-feedback.ts"]
         AH["s3vectors/hybrid-retrieval.ts - retrievalMode hybrid"]
@@ -1493,12 +1493,12 @@ the other resources are native. There are 2 exceptions:
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    CTX[CDK context: modelArn, answerabilityModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
+    CTX[CDK context: modelArn, nonAnswerCheckModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>retrievalMode, rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var] --> SYN
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
     SYN -->|unknown apiProtection,<br/>retrievalMode or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
-    PRE[deploy-dev.sh --preflight /<br/>pnpm run deploy:review] --> RES{check_model_residency<br/>GetInferenceProfile destinations}
+    PRE[deploy-dev.sh --checks /<br/>pnpm run deploy:review] --> RES{check_model_region<br/>GetInferenceProfile destinations}
     RES -->|all in<br/>EU_INFERENCE_REGIONS| DEP[deploy]
     RES -->|any other Region| REF[refuse]
     REV[pnpm run deploy:review -<br/>production] --> IDXM{indexModeVerdict<br/>vector index mode}
@@ -1527,7 +1527,7 @@ flowchart TD
 ## Notes for builders
 
 > **Generation model.** The model is configuration, not code (AGENTS.md rule 2). `modelArn` and the optional
-> `answerabilityModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each into an
+> `nonAnswerCheckModelArn` are CDK context: the `eu.` profile. `RagRetrievalStack` copies each into an
 > application inference profile tagged `project=rag-system`, so the budget sees model spend. `assertEuModelArn` refuses a non-`eu.`
 > profile at synth. The deploy tools resolve every profile and refuse a destination Region outside
 > `EU_INFERENCE_REGIONS` (`infra/config.ts`). No diagram names a model ID.

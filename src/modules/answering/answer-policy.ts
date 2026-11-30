@@ -4,7 +4,7 @@ import { ok, type Result } from '../../core/result/result.js';
 import type { Answer, Evidence, ResponseCitation } from '../../core/entities/entities.js';
 import type { GroundingError } from '../../core/errors/errors.js';
 import type { GroundingPort } from '../ports/grounding-port.js';
-import type { AnswerabilityPort } from '../ports/answerability-port.js';
+import type { NonAnswerCheckPort } from '../ports/non-answer-check-port.js';
 
 // The graceful-refusal message (ADR-0008): an honest refusal over a confident guess.
 export const REFUSAL_TEXT = "I couldn't find an answer to this in the docs.";
@@ -43,11 +43,11 @@ function resolveCitations(evidence: Evidence): ResponseCitation[] {
 // On a failed check it returns a graceful refusal (a valid Answer with refused=true), never an
 // ungrounded answer.
 export class AnswerPolicy {
-  // `answerability` is optional: when set, a grounded reply that is a non-answer ("I couldn't find
+  // `nonAnswerCheck` is optional: when set, a grounded reply that is a non-answer ("I couldn't find
   // it") becomes a refusal.
   constructor(
     private readonly grounding: GroundingPort,
-    private readonly answerability?: AnswerabilityPort,
+    private readonly nonAnswerCheck?: NonAnswerCheckPort,
   ) {}
 
   async finalise(question: string, answerText: string, evidence: Evidence): Promise<Result<Answer, GroundingError>> {
@@ -75,8 +75,8 @@ export class AnswerPolicy {
     // Grounding confirmed the answer is faithful, but a faithful "I couldn't find this in the docs"
     // is a non-answer that must refuse rather than ship with a weak citation. Refuse only on an
     // explicit non-answer verdict; a judge outage fails open, because grounding already ran.
-    if (this.answerability) {
-      const judged = await this.answerability.assess(question, answerText);
+    if (this.nonAnswerCheck) {
+      const judged = await this.nonAnswerCheck.assess(question, answerText);
       if (judged.ok && !judged.value.answerable) {
         return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: judged.value.steps });
       }

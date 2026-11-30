@@ -1,4 +1,4 @@
-// The deploy smoke test against a stub API. It asserts what an operator sees: a verdict, usage when
+// The deploy quick check against a stub API. It asserts what an operator sees: a verdict, usage when
 // RAG_BASE_URL is missing, and whether a failure is the deployment or the daily budget.
 import { describe, it, expect } from 'vitest';
 import { createServer, type Server } from 'node:http';
@@ -8,7 +8,7 @@ import { useSpawnTimeout } from './support/spawn-timeout.js';
 
 useSpawnTimeout();
 
-const SCRIPT = fileURLToPath(new URL('../scripts/smoke.mjs', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('../scripts/quick-check.mjs', import.meta.url));
 
 interface Reply { status: number; body?: unknown }
 
@@ -45,7 +45,7 @@ async function withStub(
   }
 }
 
-function runSmoke(baseUrl: string | undefined, extraEnv: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+function runQuickCheck(baseUrl: string | undefined, extraEnv: Record<string, string> = {}): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
     const env = { ...process.env, ...extraEnv };
     if (baseUrl === undefined) delete env.RAG_BASE_URL;
@@ -62,9 +62,9 @@ const GROUNDED = {
           contextUsagePercent: 50, latencyMs: 120, traceId: 't-1' },
 };
 
-describe('smoke script: it tells you how to run it', () => {
+describe('quick check script: it tells you how to run it', () => {
   it('prints usage and exits 2 when RAG_BASE_URL is unset', async () => {
-    const { code, out } = await runSmoke(undefined);
+    const { code, out } = await runQuickCheck(undefined);
     expect(code).toBe(2);
     expect(out).toContain('RAG_BASE_URL is required');
     // The failure this replaces. A stack trace is not usage guidance.
@@ -72,27 +72,27 @@ describe('smoke script: it tells you how to run it', () => {
   });
 
   it('treats a whitespace-only value as unset', async () => {
-    const { code, out } = await runSmoke('   ');
+    const { code, out } = await runQuickCheck('   ');
     expect(code).toBe(2);
     expect(out).toContain('RAG_BASE_URL is required');
   });
 
   it('rejects a value that is not a URL, without a stack trace', async () => {
-    const { code, out } = await runSmoke('not a url');
+    const { code, out } = await runQuickCheck('not a url');
     expect(code).toBe(2);
     expect(out).toContain('not a valid URL');
     expect(out).not.toContain('TypeError');
   });
 });
 
-describe('smoke script: it reports what a healthy deployment looks like', () => {
+describe('quick check script: it reports what a healthy deployment looks like', () => {
   it('passes every check and states the budget it spent', async () => {
     await withStub(
       { query: (n) => (n === 2 ? { status: 200, body: { ...GROUNDED.body, refused: true, citations: [] } }
                                 : n === 3 ? { status: 400, body: {} } : GROUNDED) },
       async (base) => {
-        const { code, out } = await runSmoke(base);
-        expect(out).toContain('SMOKE OK');
+        const { code, out } = await runQuickCheck(base);
+        expect(out).toContain('QUICK CHECK OK');
         expect(code).toBe(0);
         // Two guarded attempts: grounded and out-of-corpus. The keyless one is rejected at the
         // edge before the cost guard, so it is free.
@@ -102,7 +102,7 @@ describe('smoke script: it reports what a healthy deployment looks like', () => 
   });
 });
 
-describe('smoke script: a failure says whose fault it is', () => {
+describe('quick check script: a failure says whose fault it is', () => {
   // The three that are the system WORKING and telling you something, not a broken deploy. Getting
   // these wrong costs an hour of looking at the wrong logs.
   const cases: ReadonlyArray<[number, RegExp]> = [
@@ -113,7 +113,7 @@ describe('smoke script: a failure says whose fault it is', () => {
   for (const [status, expected] of cases) {
     it(`explains a ${status} rather than just reporting it`, async () => {
       await withStub({ query: { status, body: {} } }, async (base) => {
-        const { code, out } = await runSmoke(base);
+        const { code, out } = await runQuickCheck(base);
         expect(code).toBe(1);
         expect(out).toMatch(expected);
         expect(out).toContain('not a deploy failure');
@@ -123,7 +123,7 @@ describe('smoke script: a failure says whose fault it is', () => {
 
   it('names a 429 from the stage throttle by its body kind (D-143)', async () => {
     await withStub({ query: { status: 429, body: { kind: 'request/rate-limited' } } }, async (base) => {
-      const { code, out } = await runSmoke(base);
+      const { code, out } = await runQuickCheck(base);
       expect(code).toBe(1);
       expect(out).toContain('stage throttle');
       expect(out).not.toContain('DAILY CAP');
@@ -132,14 +132,14 @@ describe('smoke script: a failure says whose fault it is', () => {
 
   it('names a 504 as a backend failure, like a 502', async () => {
     await withStub({ query: { status: 504, body: {} } }, async (base) => {
-      const { out } = await runSmoke(base);
+      const { out } = await runQuickCheck(base);
       expect(out).toContain('backend failure');
     });
   });
 
   it('announces the feedback check as SKIPPED when there is no traceId to use', async () => {
     await withStub({ query: { status: 500, body: {} } }, async (base) => {
-      const { code, out } = await runSmoke(base);
+      const { code, out } = await runQuickCheck(base);
       expect(code).toBe(1);
       // Previously this check just vanished, so the run printed one fewer line and read as a pass
       // with less detail rather than an untested contract.
@@ -153,18 +153,18 @@ describe('smoke script: a failure says whose fault it is', () => {
 // construction (seedSampleCorpus needs a DESTROY removal policy AND zero projects), so on a real
 // deployment the default question is about a document that is not there - and the script's job is to
 // say so rather than let it read as a broken deploy.
-describe('smoke script: a corpus mismatch is not a deploy failure', () => {
+describe('quick check script: a corpus mismatch is not a deploy failure', () => {
   it('says the deploy works when the endpoint answered and chose to refuse', async () => {
     await withStub(
       // 200 with refused:true - the grounding gate declined, which means everything upstream worked.
       { query: { status: 200, body: { refused: true, citations: [], latencyMs: 90, traceId: 't-9' } } },
       async (baseUrl) => {
-        const { code, out } = await runSmoke(baseUrl);
+        const { code, out } = await runQuickCheck(baseUrl);
 
         expect(code).not.toBe(0); // still a failure - the check did not pass
         expect(out).toContain('the endpoint ANSWERED and chose to refuse');
         expect(out).toContain('Not a deploy failure');
-        expect(out).toContain('RAG_SMOKE_GROUNDED_Q');
+        expect(out).toContain('RAG_QUICK_CHECK_GROUNDED_Q');
       },
     );
   });
@@ -173,9 +173,9 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
     const asked: string[] = [];
     await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], latencyMs: 10, traceId: 't-2' } } },
       async (baseUrl) => {
-        const { out } = await runSmoke(baseUrl, {
-          RAG_SMOKE_GROUNDED_Q: 'What is our VPN split-tunnel policy?',
-          RAG_SMOKE_OUT_OF_CORPUS_Q: 'How tall is Mount Kenya?',
+        const { out } = await runQuickCheck(baseUrl, {
+          RAG_QUICK_CHECK_GROUNDED_Q: 'What is our VPN split-tunnel policy?',
+          RAG_QUICK_CHECK_OUT_OF_CORPUS_Q: 'How tall is Mount Kenya?',
         });
         asked.push(out);
       },
@@ -190,7 +190,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
   it('falls back to the dev-seed default when the override is blank, not to an empty question', async () => {
     await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], latencyMs: 10, traceId: 't-3' } } },
       async (baseUrl) => {
-        const { out } = await runSmoke(baseUrl, { RAG_SMOKE_GROUNDED_Q: '   ' });
+        const { out } = await runQuickCheck(baseUrl, { RAG_QUICK_CHECK_GROUNDED_Q: '   ' });
 
         expect(out).toContain('Grounded question:      What is the incident response process and who owns it?');
       },

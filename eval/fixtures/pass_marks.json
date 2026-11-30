@@ -1,0 +1,5 @@
+{
+  "note": "FIXTURE pass marks for the offline gate's own tests. Not the real pass marks (pass_marks.json, an owner input, ticket 88).",
+  "factual": 0.5,
+  "refusal": 1.0
+}

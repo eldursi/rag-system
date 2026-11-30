@@ -11,7 +11,7 @@ import { FakeFreshnessCheck, type FakeFreshnessState } from './adapters/fake/fak
 import type { Step } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
-import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
+import { BedrockNonAnswerCheck } from './adapters/bedrock/bedrock-non-answer-check.js';
 import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
 import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
 import { hybridRetriever } from './adapters/s3vectors/hybrid-retrieval.js';
@@ -151,7 +151,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const rerankerModelArn = config.optional('RERANKER_MODEL_ARN');
   const numberOfResults = optionalPositiveInt('NUMBER_OF_RESULTS');
   const suppressDeprecated = config.optional('SUPPRESS_DEPRECATED') !== 'false';
-  // 1 Bedrock runtime client: Converse, the hybrid embedding, grounding and the answerability judge.
+  // 1 Bedrock runtime client: Converse, the hybrid embedding, grounding and the non-answer check.
   // `deadlineAwareClient` keeps no state (it reads the current request's signal per call), so 1 wrapper serves all.
   const bedrockRuntime = deadlineAwareClient(makeBedrockRuntimeClient());
   const generation = new ConverseGeneration(
@@ -174,10 +174,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
             }),
           }
         : {}),
-      // Follow-up conversations. The standalone-question rewrite runs on the answerability
+      // Follow-up conversations. The standalone-question rewrite runs on the non-answer check
       // model when one is set (usually cheaper), else on MODEL_ARN.
       conversations: new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') }),
-      rewriteModelArn: config.optional('ANSWERABILITY_MODEL_ARN'),
+      rewriteModelArn: config.optional('NON_ANSWER_CHECK_MODEL_ARN'),
       inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
     },
     rerankerModelArn ? { client: deadlineAwareClient(makeBedrockRerankClient()), modelArn: rerankerModelArn } : undefined,
@@ -201,10 +201,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
         guardrailIdentifier: guardrailId,
         guardrailVersion,
       }),
-      // The answerability judge, on unless ANSWERABILITY_CHECK='off': it turns a grounded
+      // The non-answer check, on unless NON_ANSWER_CHECK='off': it turns a grounded
       // non-answer into a refusal. It fails open, so a judge outage never refuses a good answer.
-      config.optional('ANSWERABILITY_CHECK') !== 'off'
-        ? new BedrockAnswerability(bedrockRuntime, { modelArn: config.optional('ANSWERABILITY_MODEL_ARN') ?? modelArn })
+      config.optional('NON_ANSWER_CHECK') !== 'off'
+        ? new BedrockNonAnswerCheck(bedrockRuntime, { modelArn: config.optional('NON_ANSWER_CHECK_MODEL_ARN') ?? modelArn })
         : undefined,
     ),
   });

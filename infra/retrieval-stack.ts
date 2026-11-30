@@ -49,16 +49,16 @@ export class RetrievalStack extends Stack {
     // The generation source profile (context `modelArn`, rule 2). Optional at synth so the local
     // checkpoint needs no AWS facts; without it the query Lambda fails at cold start.
     const modelArn = this.node.tryGetContext('modelArn') as string | undefined;
-    // Optional cheaper model for the answerability judge; unset = modelArn.
-    const answerabilityModelArn = this.node.tryGetContext('answerabilityModelArn') as string | undefined;
+    // Optional cheaper model for the non-answer check; unset = modelArn.
+    const nonAnswerCheckModelArn = this.node.tryGetContext('nonAnswerCheckModelArn') as string | undefined;
     if (modelArn) assertEuModelArn(modelArn, 'modelArn');
-    if (answerabilityModelArn) assertEuModelArn(answerabilityModelArn, 'answerabilityModelArn');
+    if (nonAnswerCheckModelArn) assertEuModelArn(nonAnswerCheckModelArn, 'nonAnswerCheckModelArn');
     // The stack copies each source profile into an application inference profile tagged
     // project=rag-system, so the budget sees model spend (D-107). The query Lambda calls the copy.
     const generationProfile = modelArn ? taggedProfile(this, 'GenerationProfile', 'generation', modelArn) : undefined;
-    const answerabilityProfile = answerabilityModelArn && answerabilityModelArn !== modelArn
-      ? taggedProfile(this, 'AnswerabilityProfile', 'answerability', answerabilityModelArn)
-      : generationProfile && answerabilityModelArn ? generationProfile : undefined;
+    const nonAnswerCheckProfile = nonAnswerCheckModelArn && nonAnswerCheckModelArn !== modelArn
+      ? taggedProfile(this, 'NonAnswerCheckProfile', 'non-answer-check', nonAnswerCheckModelArn)
+      : generationProfile && nonAnswerCheckModelArn ? generationProfile : undefined;
     const numberOfResults = parseOptionalPositiveInteger(
       this.node.tryGetContext('numberOfResults'),
       'numberOfResults',
@@ -91,7 +91,7 @@ export class RetrievalStack extends Stack {
     });
 
     // Feedback store (the /feedback endpoint): 1 item per answer (pk = traceId), harvested later into
-    // the golden set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
+    // the evaluation set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
     const feedbackTable = new Table(this, 'FeedbackTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
@@ -113,11 +113,11 @@ export class RetrievalStack extends Stack {
     const queryApi = new QueryApiConstruct(this, 'QueryApi', {
       knowledgeBaseId: props.knowledgeBaseId,
       modelArn: generationProfile?.arn ?? modelArn,
-      answerabilityModelArn: answerabilityProfile?.arn ?? answerabilityModelArn,
+      nonAnswerCheckModelArn: nonAnswerCheckProfile?.arn ?? nonAnswerCheckModelArn,
       // The role must invoke the source profiles too (bedrock:InvokeModel on an application
       // profile also checks its source).
-      modelSourceArns: [generationProfile, answerabilityProfile].flatMap((p) => (p ? [p.source] : [])),
-      answerabilityCheck: parseOnOff(this.node.tryGetContext('answerabilityCheck'), 'answerabilityCheck'),
+      modelSourceArns: [generationProfile, nonAnswerCheckProfile].flatMap((p) => (p ? [p.source] : [])),
+      nonAnswerCheck: parseOnOff(this.node.tryGetContext('nonAnswerCheck'), 'nonAnswerCheck'),
       costTable,
       feedbackTable,
       conversationTable,
@@ -151,8 +151,8 @@ export class RetrievalStack extends Stack {
       opsTopic: props.opsTopic,
       modelCosts: modelCosts(this, [
         modelArn ? { sourceArn: modelArn, profile: generationProfile } : undefined,
-        answerabilityModelArn && answerabilityModelArn !== modelArn
-          ? { sourceArn: answerabilityModelArn, profile: answerabilityProfile } : undefined,
+        nonAnswerCheckModelArn && nonAnswerCheckModelArn !== modelArn
+          ? { sourceArn: nonAnswerCheckModelArn, profile: nonAnswerCheckProfile } : undefined,
       ]),
       guardrails: queryApi.guardrails,
     });
@@ -182,7 +182,7 @@ export class RetrievalStack extends Stack {
       new McpGatewayConstruct(this, 'McpGateway', { api: queryApi.api });
     }
 
-    // Scheduled golden-set run through /query, opt-in: each run spends daily-cap questions.
+    // Scheduled evaluation set run through /query, opt-in: each run spends daily-cap questions.
     const evalSchedule = this.node.tryGetContext('evalSchedule') as string | undefined;
     if (evalSchedule !== undefined) {
       new EvaluationScheduleConstruct(this, 'EvaluationSchedule', {

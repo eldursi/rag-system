@@ -47,7 +47,7 @@ Four styles compose, each with concrete evidence in the tree:
 
 **a. Hexagonal (ports and adapters), strictly enforced.** 10 port files live in
 `src/modules/ports/` (`answer-generation-port.ts`, `exact-lookup-port.ts`, `cost-guard-port.ts`,
-`freshness-check-port.ts`, `grounding-port.ts`, `answerability-port.ts`, `audit-log-port.ts`,
+`freshness-check-port.ts`, `grounding-port.ts`, `non-answer-check-port.ts`, `audit-log-port.ts`,
 `conversation-store-port.ts`, `feedback-port.ts`, `feedback-notify-port.ts`). The last one holds the 2 ports of the feedback email,
 `NotifyCapPort` and `OpsNotifierPort`. Every one is AWS-free: it speaks only in domain types from
 `src/core/entities/entities.ts` and `Result` from `src/core/result/result.ts`. All AWS SDK use is
@@ -277,8 +277,8 @@ and logged-out integration proof.
 
 ### 3.5 `eval/` — the quality gate (Python + Node, no framework)
 
-- `golden_set.json` - 28 starter cases over the sample corpus, by category (`factual`, `exact-identifier`, `multi-hop`, `refusal`). The real-corpus set is an owner input.
-- `bars.json` - per-category minimum pass rate, self-labelled `PLACEHOLDER`.
+- `evaluation_set.json` - 28 starter cases over the sample corpus, by category (`factual`, `exact-identifier`, `multi-hop`, `refusal`). The real-corpus set is an owner input.
+- `pass_marks.json` - per-category minimum pass rate, self-labelled `PLACEHOLDER`.
 - `live-runner.mjs` (`runLiveEval`, `cloudWatchAuditReader`) - the only runner. Each case
   goes to a deployed `/query`. The runner scores Citation recall and Refusal correctness per category. It
   reads each audit record by `traceId` from CloudWatch Logs. CLI: `run_live_eval.mjs`. Scheduled:
@@ -290,10 +290,10 @@ and logged-out integration proof.
   built-in judges per answered case. A Faithfulness score of 0.75 or lower fails the case. The report shows Correctness
   and relevance. The Refusal label is information only. boto3 is imported only when the
   judge runs.
-- `draft_golden_set.py` (`draft`, `critique`, `render`) - the golden-set drafting assistant. Offline,
+- `draft_evaluation_set.py` (`draft`, `critique`, `render`) - the golden-set drafting assistant. Offline,
   never on the answer path. A model (env `DRAFT_MODEL_ARN`, `eu.` only) drafts candidate cases from a local corpus
   folder, a second call critiques each, and the script writes a separate file marked `draft, not approved`.
-  The owner approves each case before it enters `golden_set.json`.
+  The owner approves each case before it enters `evaluation_set.json`.
 
 ## 4. The RAG pipeline, stage by stage
 
@@ -469,7 +469,7 @@ inline or fenced code, and keeps a glued bracketed number that names no passage 
 (RetrievalStack) holds 1 item per session (pk `sessionId`) with the last 3 turns. Its TTL deletes the
 item 24 hours after the last turn. `DynamoConversationStore` (port `ConversationStorePort`) reads and
 writes by key only (`GetItem`, `PutItem`). A follow-up is rewritten into a standalone question
-for retrieval only. The rewrite runs on `ANSWERABILITY_MODEL_ARN`, else on `MODEL_ARN`. The guardrail
+for retrieval only. The rewrite runs on `NON_ANSWER_CHECK_MODEL_ARN`, else on `MODEL_ARN`. The guardrail
 and the answer get the original question. A turn with an empty draft (a guardrail block or no evidence)
 is stored with an empty answer; a draft that the answer gate refuses keeps its text (an accepted trade-off). A store fault
 fails soft: a new session, or an answer with `sessionSaveFailed` on the audit record.
@@ -483,7 +483,7 @@ fabricated ARN (`infra/retrieval-stack.ts`, `src/compose.ts`,
 `[VERIFY]` (`infra/constructs/query-api-construct.ts`).
 
 **Which model, exactly - configuration.** The model is `modelArn` in CDK context. The judge's
-`answerabilityModelArn` defaults to it. No code contains a model ID.
+`nonAnswerCheckModelArn` defaults to it. No code contains a model ID.
 Only `eu.` profiles pass `assertEuModelArn` (`infra/config.ts`). Read any "`eu.` Haiku"
 in a code comment as intent, not as a deployed value. `MODEL_ARN` is required configuration and the
 owner supplies it.
@@ -535,9 +535,9 @@ Four checks, in order:
 4. **Answerability.** An optional narrow yes/no LLM judge. It catches a *faithful non-answer*: a grounded "I couldn't find this in the docs" that grounding passes but that must refuse
    deterministically. It covers model-generated answers only. It
    **fails open**, so a judge outage never refuses good answers. The answer then carries an
-   `answerability/backend-unavailable` trace event in the audit record
+   `non-answer-check/backend-unavailable` trace event in the audit record
    (`src/modules/answering/answer-policy.ts`,
-   `src/adapters/bedrock/bedrock-answerability.ts`).
+   `src/adapters/bedrock/bedrock-non-answer-check.ts`).
 
 Refusal is a `200` with `refused: true` and 1 of 2 texts. `REFUSAL_TEXT` is
 `"I couldn't find an answer to this in the docs."`. `GUARDRAIL_BLOCK_TEXT` is
@@ -579,7 +579,7 @@ Step Functions or a browser.
 | **AWS Budgets (global)** | Monthly ACTUAL-cost budget whose 100 % notification trips the kill-switch. It also notifies OpsAlerts at 50 % and 80 % ACTUAL and at 100 % FORECASTED. A daily budget only alerts OpsAlerts. The code defaults are 84 USD monthly (`DEFAULT_MONTHLY_BUDGET_USD`) and 20 USD daily; production sets `monthlyBudgetUsd` 263 in `deployment/production.json`. Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Cost Anomaly Detection (global)** | A `CfnAnomalyMonitor` (or the existing one from context `anomalyMonitorArn`) and a `CfnAnomalySubscription`: IMMEDIATE, total impact 10 USD or more, to OpsAlerts | `infra/constructs/cost-control-construct.ts` |
 | **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`), the embedding model from `embeddingModelArn` (default Titan V2), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). The query Lambda also embeds each question with the KB's embedding model for hybrid search. Rerank in eu-central-1 on the Converse path, only with `rerankerModelArn` | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
-| **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/smoke.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py`, `eval/draft_golden_set.py` | `package.json` |
+| **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/quick-check.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py`, `eval/draft_evaluation_set.py` | `package.json` |
 
 Deployment rule: laptop deploys **dev only**; production goes through CI behind a manual-approval
 gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
@@ -639,7 +639,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 9. The pipeline returns one outcome (`QueryOutcome`). The serving module projects it twice:
    `toResponse` shapes **response v2**. Every response has `latencyMs` and `traceId`. Answers add
    `related` and `contextUsagePercent` (cited passages ÷ retrieved passages). A turn in a session
-   (`ConversationTable`) adds `sessionId` (the sealed token from `sealSession` in mode
+   (`ConversationTable`) adds `sessionId` (the sealed token from `signSession` in mode
    `secret-header`). `toAuditRecord` builds the audit record (`src/modules/serving/handler.ts`).
 10. The audit record goes to CloudWatch. It carries tier, outcome, status, error kind,
     `errorDetail`, `traceId` and `trace` (on a Refusal and on an answer).
@@ -794,7 +794,7 @@ in `src/adapters/bedrock/` and a switch in `compose.ts`. Nothing in `modules/` o
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
 one-file change plus one line in a composition root: `ExactLookupPort`, `CostGuardPort`,
-`FreshnessCheckPort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`,
+`FreshnessCheckPort`, `GroundingPort`, `NonAnswerCheckPort`, `AuditLogPort`, `FeedbackPort`,
 `ConversationStorePort` (root `src/compose.ts`); `NotifyCapPort` and `OpsNotifierPort` (root
 `src/adapters/notify/feedback-notify-entry.ts`).
 
@@ -807,7 +807,7 @@ one-file change plus one line in a composition root: `ExactLookupPort`, `CostGua
 | `CostGuardPort` | `authorizeAnswer()` → `Authorization`: checks the kill switch and counts 1 question against the org-wide daily cap. It is not reserve-and-reconcile: every fresh execution, a client retry too, uses 1 allowance | `DynamoCostGuard` |
 | `FreshnessCheckPort` | `authorizeAnswering()` → the operator pause and the index age | `DynamoFreshnessCheck` |
 | `GroundingPort` | `check(query, answerText, evidenceText)` | `GuardrailsGrounding` |
-| `AnswerabilityPort` | the yes/no judge on a grounded answer | `BedrockAnswerability` |
+| `NonAnswerCheckPort` | the yes/no judge on a grounded answer | `BedrockNonAnswerCheck` |
 | `AuditLogPort` | `recordQuery(event)`: source IP, time, query text, tier, outcome, status, error kind | `CloudWatchAuditLog` |
 | `FeedbackPort` | stores 1 verdict per answer | `DynamoFeedback` |
 | `ConversationStorePort` | `recent(sessionId)`, `save(sessionId, turns)`; a fault fails soft | `DynamoConversationStore` |
@@ -823,7 +823,7 @@ writes from that list, and `readConfig` reads through it. 19 variables have a co
 
 | Tier | Settings | How it is changed |
 |---|---|---|
-| `cdk deploy --context` toggles | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`/`confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `ANSWERABILITY_MODEL_ARN` (`answerabilityModelArn`), `ANSWERABILITY_CHECK` (context `answerabilityCheck`), `GENERATION_TEMPERATURE` (`generationTemperature`), `GENERATION_MAX_TOKENS` (`generationMaxTokens`) (`infra/retrieval-stack.ts`); `RERANKER_MODEL_ARN` (context `rerankerModelArn`); `RETRIEVAL_MODE` (context `retrievalMode`); `GUARDRAIL_VERSION` (contexts `groundingThreshold`, `guardrailTier`) and `IO_GUARDRAIL_VERSION` (context `guardrailTier`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door | A deploy with a context value - no code change |
+| `cdk deploy --context` toggles | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`/`confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN` (`nonAnswerCheckModelArn`), `NON_ANSWER_CHECK` (context `nonAnswerCheck`), `GENERATION_TEMPERATURE` (`generationTemperature`), `GENERATION_MAX_TOKENS` (`generationMaxTokens`) (`infra/retrieval-stack.ts`); `RERANKER_MODEL_ARN` (context `rerankerModelArn`); `RETRIEVAL_MODE` (context `retrievalMode`); `GUARDRAIL_VERSION` (contexts `groundingThreshold`, `guardrailTier`) and `IO_GUARDRAIL_VERSION` (context `guardrailTier`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and is a one-way door | A deploy with a context value - no code change |
 | Fixed by the stack | `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `FRESHNESS_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` (`contextKey: null`): derived from the resources the stack makes, not tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/fitness/env-contract.fitness.test.ts` pins it.

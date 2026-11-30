@@ -1,4 +1,4 @@
-// The deploy tooling runs the model residency check (D-56) and prints each model's destination
+// The deploy tooling runs the model Region check (D-56) and prints each model's destination
 // Regions. The real entry points run with a fake `aws` first on PATH, so nothing reaches AWS.
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
@@ -41,16 +41,16 @@ async function spawn(args: string[], PATH: string): Promise<{ code: number; stdo
   }
 }
 
-describe('model residency CLI (called by scripts/deploy-dev.sh)', () => {
+describe('model Region check CLI (called by scripts/deploy-dev.sh)', () => {
   it('prints each model with its destination regions when all are allowed', async () => {
-    const { code, stdout } = await spawn(['infra/model-residency.ts', `modelArn=${APP_PROFILE}`], fakeAwsOnPath(['eu-west-1', 'eu-central-1']));
+    const { code, stdout } = await spawn(['infra/model-region-check.ts', `modelArn=${APP_PROFILE}`], fakeAwsOnPath(['eu-west-1', 'eu-central-1']));
     expect(code).toBe(0);
     expect(stdout).toContain(`modelArn: ${APP_PROFILE}`);
     expect(stdout).toContain('destination regions: eu-central-1, eu-west-1');
   });
 
   it('exits non-zero and names the region when a destination is outside the allowed set', async () => {
-    const { code, stderr } = await spawn(['infra/model-residency.ts', `modelArn=${APP_PROFILE}`], fakeAwsOnPath(['eu-west-1', 'us-east-1']));
+    const { code, stderr } = await spawn(['infra/model-region-check.ts', `modelArn=${APP_PROFILE}`], fakeAwsOnPath(['eu-west-1', 'us-east-1']));
     expect(code).not.toBe(0);
     expect(stderr).toContain('us-east-1');
   });
@@ -58,15 +58,15 @@ describe('model residency CLI (called by scripts/deploy-dev.sh)', () => {
   // deploy-dev.sh is bash with no test seam, so the call order is read from the script.
   it('is called by deploy-dev.sh through a function, before cdk diff or deploy', () => {
     const script = readFileSync(join(REPO, 'scripts', 'deploy-dev.sh'), 'utf8');
-    expect(script).toMatch(/^check_model_residency\(\) \{/m);
-    const call = script.search(/^check_model_residency "modelArn=/m);
+    expect(script).toMatch(/^check_model_region\(\) \{/m);
+    const call = script.search(/^check_model_region "modelArn=/m);
     expect(call).toBeGreaterThan(0);
     expect(call).toBeLessThan(script.indexOf('pnpm exec cdk deploy'));
     expect(call).toBeLessThan(script.indexOf('pnpm exec cdk diff'));
   });
 });
 
-describe('deploy:review runs the residency check before cdk diff', () => {
+describe('deploy:review runs the model Region check before cdk diff', () => {
   it('refuses a model whose destinations leave the allowed set, before any CDK command', async () => {
     const config = JSON.parse(readFileSync(join(REPO, 'deployment', 'production.json'), 'utf8'));
     config.expectedAccountId = ACCOUNT;
@@ -81,7 +81,7 @@ describe('deploy:review runs the residency check before cdk diff', () => {
       fakeAwsOnPath(['eu-west-1', 'us-east-1']),
     );
     expect(code).not.toBe(0);
-    expect(stderr).toContain('model residency check refused');
+    expect(stderr).toContain('model Region check refused');
     expect(stderr).toContain('us-east-1');
   });
 });

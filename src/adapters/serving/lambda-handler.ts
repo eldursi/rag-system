@@ -123,7 +123,7 @@ interface EdgeRejection {
 // CORS only stops an untrusted page from reading a response, not from starting paid work, so a
 // browser Origin is rejected before routing. A request without Origin is kept for the Backstage
 // server-side proxy and other non-browser callers.
-async function edgeGate(
+async function apiEntryChecks(
   event: ApiGatewayProxyEvent,
   browserPolicy: BrowserRequestPolicy,
   sharedSecret: SharedSecret | undefined,
@@ -165,7 +165,7 @@ export function makeApiGatewayHandler(
     };
     const malformed = (error: string, note = error): EdgeRejection => ({ status: 400, error, note, kind: 'request/malformed' });
 
-    const body = await edgeGate(event, browserPolicy, sharedSecret);
+    const body = await apiEntryChecks(event, browserPolicy, sharedSecret);
     if (!body.ok) return reject(body.error);
     const fields = body.value as { text?: unknown };
     const text = typeof fields.text === 'string' ? fields.text : '';
@@ -204,7 +204,7 @@ export function makeFeedbackHandler(
   return async (event) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
-    const body = await edgeGate(event, browserPolicy, sharedSecret);
+    const body = await apiEntryChecks(event, browserPolicy, sharedSecret);
     if (!body.ok) return json(body.error.status, { error: body.error.error, kind: body.error.kind }, origin, browserPolicy);
     const f = body.value as { traceId?: unknown; verdict?: unknown; category?: unknown; comment?: unknown };
     const response = await handleFeedback(

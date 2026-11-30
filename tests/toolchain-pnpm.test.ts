@@ -114,9 +114,9 @@ describe('Python and Node pins agree with CI', () => {
     for (const line of lines) expect(line, 'pin with ==').toMatch(/^[A-Za-z0-9._-]+==\d+(\.\d+)*$/);
   });
 
-  it('AGENTS.md lists the doctor as the first command', () => {
+  it('AGENTS.md lists the toolchain check as the first command', () => {
     const commands = read('AGENTS.md').split('## Commands')[1] ?? '';
     const firstCommand = commands.split('\n').find((l) => l.startsWith('./scripts/') || l.startsWith('pnpm ') || l.startsWith('cd '));
-    expect(firstCommand).toMatch(/^\.\/scripts\/doctor\.sh/);
+    expect(firstCommand).toMatch(/^\.\/scripts\/toolchain-check\.sh/);
   });
 });

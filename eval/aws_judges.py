@@ -19,7 +19,7 @@ TOOL_NAME = "search_documentation"
 
 
 def reference_answer(case: Mapping[str, Any]) -> str | None:
-    """The expected answer of a golden-set case, or None when the case states none.
+    """The expected answer of an evaluation set case, or None when the case states none.
 
     Only answered cases reach the judges (`scoring.score_run`), so a refusal case needs no reference.
     """

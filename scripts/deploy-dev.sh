@@ -12,7 +12,7 @@
 # that copy (D-107). The tag lets the budget see model spend.
 #
 # Usage:
-#   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--preflight|--deploy [--yes]] [extra cdk context flags...]
+#   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--checks|--deploy [--yes]] [extra cdk context flags...]
 # Without --deploy it only runs `cdk diff` (safe default: look before you leap).
 # --yes skips the interactive IAM-change confirmation (needed when no terminal is attached, for
 # example a coding agent); the diff you must read is the preview run you did before.
@@ -20,7 +20,7 @@
 # and you pass no --context opsAlertEmail=..., the script passes the variable to CDK as that context.
 # Without it the diff would delete the ops alert email subscription. When both are given and differ,
 # the script stops before any AWS call. It never prints the address.
-# --preflight runs read-only account checks (identity, region, bootstrap, models, alert email and its
+# --checks runs read-only account checks (identity, region, bootstrap, models, alert email and its
 # confirmed subscription) and
 # prints a fix per failure; --deploy runs the same checks first and stops on a failure.
 # Override auto-detection with env vars if you need to:
@@ -28,7 +28,7 @@
 #                           inference profile ARN also works; the stack then uses it as it is and
 #                           makes no profile of its own (D-107)
 #   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the eu. Haiku 4.5 profile)
-#   ANSWERABILITY_MODEL_ARN=<arn>  optional cheaper model for the answerability judge (default: MODEL_ARN)
+#   NON_ANSWER_CHECK_MODEL_ARN=<arn>  optional cheaper model for the non-answer check (default: MODEL_ARN)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
 set -euo pipefail
 
@@ -38,21 +38,21 @@ STACKS="RagIngestionStack RagRetrievalStack"
 DEFAULT_MODEL_PROFILE_ID="eu.anthropic.claude-haiku-4-5-20251001-v1:0"
 cd "$(dirname "$0")/.."
 
-# Model residency (D-56): resolve every model ARN through GetInferenceProfile and refuse any
-# destination region outside the allowed European set (infra/model-residency.ts). Prints each
-# model's destination regions. Arguments: <name>=<arn> pairs. A function so the deploy preflight
+# Model Region check (D-56): resolve every model ARN through GetInferenceProfile and refuse any
+# destination region outside the allowed European set (infra/model-region-check.ts). Prints each
+# model's destination regions. Arguments: <name>=<arn> pairs. A function so the pre-deploy checks
 # can call it on its own.
-check_model_residency() {
-  pnpm exec tsx infra/model-residency.ts "$@"
+check_model_region() {
+  pnpm exec tsx infra/model-region-check.ts "$@"
 }
 
-# Deploy preflight (D-67): read-only checks of every account-level input a deploy needs.
+# Pre-deploy checks (D-67): read-only checks of every account-level input a deploy needs.
 # One PASS or FAIL line per check, the exact fix under each FAIL, the cost tag is a WARN on a first deploy and a FAIL once our stacks exist (D-145),
 # exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, apigateway get-rest-api, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
-# 1 bedrock-runtime converse probe per model (about 1 output token; PREFLIGHT_SKIP_MODEL_PROBE=1 skips it).
+# 1 bedrock-runtime converse probe per model (about 1 output token; CHECKS_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
 # from EXPECTED_ACCOUNT_ID / OPS_ALERT_EMAIL (also anomalyMonitorArn / ANOMALY_MONITOR_ARN). Models: MODEL_ARN or MODEL_PROFILE_ID, plus
-# ANSWERABILITY_MODEL_ARN when set.
+# NON_ANSWER_CHECK_MODEL_ARN when set.
 pf_failed=0
 pf_pass() { printf 'PASS %s\n' "$1"; }
 pf_warn() { printf 'WARN %s\n     note: %s\n' "$1" "$2"; }
@@ -77,7 +77,7 @@ pf_json() {
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{let v=JSON.parse(s);for(const k of process.argv[1].split("."))v=v?.[k];if(v!=null)console.log(typeof v==="object"?JSON.stringify(v):v)}catch{}})' "$1"
 }
 
-preflight_deploy() {
+pre_deploy_checks() {
   pf_failed=0
   local expected_account email account out
 
@@ -87,7 +87,7 @@ preflight_deploy() {
   # 1) Identity. Without credentials nothing else can run, so stop here.
   if ! out="$(aws sts get-caller-identity --region "$REGION" --output json 2>/dev/null)" || [[ -z "$(pf_json Account <<<"$out")" ]]; then
     pf_fail "AWS credentials not resolvable" 'eval "$(aws configure export-credentials --profile <your-profile> --format env)", or run with AWS_PROFILE=<your-profile>'
-    printf 'preflight: %d failed\n' "$pf_failed"
+    printf 'pre-deploy checks: %d failed\n' "$pf_failed"
     return 1
   fi
   account="$(pf_json Account <<<"$out")"
@@ -110,15 +110,15 @@ preflight_deploy() {
     pf_fail "CDK bootstrap stack CDKToolkit not found in $REGION" "pnpm exec cdk bootstrap aws://${expected_account:-$account}/$REGION"
   fi
 
-  # 4) Models: profile -> base models -> availability. Residency (D-56) runs once on the resolved ARNs.
+  # 4) Models: profile -> base models -> availability. The model Region check (D-56) runs once on the resolved ARNs.
   local -a specs=() resolved_arns=()
   specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-$DEFAULT_MODEL_PROFILE_ID}}")
-  if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then specs+=("answerabilityModelArn|$ANSWERABILITY_MODEL_ARN"); fi
+  if [[ -n "${NON_ANSWER_CHECK_MODEL_ARN:-}" ]]; then specs+=("nonAnswerCheckModelArn|$NON_ANSWER_CHECK_MODEL_ARN"); fi
   local spec name ident profile arn bases base avail auth ent agr reg life anthropic=0
   for spec in "${specs[@]}"; do
     name="${spec%%|*}"; ident="${spec#*|}"
     if ! profile="$(aws bedrock get-inference-profile --inference-profile-identifier "$ident" --region "$REGION" --output json 2>/dev/null)"; then
-      pf_fail "$name: cannot resolve inference profile $ident" "enable Bedrock model access, or pass MODEL_ARN=<profile arn> (and ANSWERABILITY_MODEL_ARN) of an existing profile; needs bedrock:GetInferenceProfile"
+      pf_fail "$name: cannot resolve inference profile $ident" "enable Bedrock model access, or pass MODEL_ARN=<profile arn> (and NON_ANSWER_CHECK_MODEL_ARN) of an existing profile; needs bedrock:GetInferenceProfile"
       continue
     fi
     arn="$(pf_json inferenceProfileArn <<<"$profile")"
@@ -152,11 +152,11 @@ preflight_deploy() {
       else pf_fail "$name: $base is ${life:-of unknown lifecycle}, not ACTIVE" "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>"; fi
     done <<<"$bases"
     # Probe: 1 real Converse call with maxTokens 1 to the profile, because only a call proves the
-    # account may invoke it. Opt out with PREFLIGHT_SKIP_MODEL_PROBE=1.
-    if [[ "${PREFLIGHT_SKIP_MODEL_PROBE:-}" == 1 ]]; then
-      pf_warn "$name: model probe skipped (PREFLIGHT_SKIP_MODEL_PROBE=1)" "the first /query is then the first real test of the model"
+    # account may invoke it. Opt out with CHECKS_SKIP_MODEL_PROBE=1.
+    if [[ "${CHECKS_SKIP_MODEL_PROBE:-}" == 1 ]]; then
+      pf_warn "$name: model probe skipped (CHECKS_SKIP_MODEL_PROBE=1)" "the first /query is then the first real test of the model"
     elif out="$(aws bedrock-runtime converse --model-id "${arn:-$ident}" --messages '[{"role":"user","content":[{"text":"Hi"}]}]' --inference-config '{"maxTokens":1}' --region "$REGION" --output json 2>&1 >/dev/null)"; then
-      pf_pass "$name: probe of ${arn:-$ident} answered (cost about 1 output token; skip with PREFLIGHT_SKIP_MODEL_PROBE=1)"
+      pf_pass "$name: probe of ${arn:-$ident} answered (cost about 1 output token; skip with CHECKS_SKIP_MODEL_PROBE=1)"
     else
       pf_fail "$name: probe of ${arn:-$ident} refused: $(printf '%s\n' "$out" | awk 'NF{l=$0} END{print l}')" "choose an ACTIVE model: deploy with MODEL_PROFILE_ID=eu.<model>; or fix the access the message names (bedrock:InvokeModel on the profile)"
     fi
@@ -214,16 +214,16 @@ preflight_deploy() {
     fi
   fi
 
-  # 6) Model residency (D-56): reuse check_model_residency. The EU guardrail profile (Standard tier)
-  #    is checked too; its ARN comes from guardrailProfileArn in infra/model-residency.ts.
+  # 6) Model Region check (D-56): reuse check_model_region. The EU guardrail profile (Standard tier)
+  #    is checked too; its ARN comes from guardrailProfileArn in infra/model-region-check.ts.
   if [[ ${#resolved_arns[@]} -gt 0 ]]; then
     local guardrail_arn
-    guardrail_arn="$(pnpm exec tsx -e 'import { guardrailProfileArn } from "./infra/model-residency.ts"; console.log(guardrailProfileArn(process.argv[1], process.argv[2]))' "$REGION" "${expected_account:-$account}")"
+    guardrail_arn="$(pnpm exec tsx -e 'import { guardrailProfileArn } from "./infra/model-region-check.ts"; console.log(guardrailProfileArn(process.argv[1], process.argv[2]))' "$REGION" "${expected_account:-$account}")"
     resolved_arns+=("guardrailProfile=$guardrail_arn")
-    if out="$(check_model_residency "${resolved_arns[@]}" 2>&1)"; then
-      pf_pass "model residency: every destination region is allowed"
+    if out="$(check_model_region "${resolved_arns[@]}" 2>&1)"; then
+      pf_pass "model Region check: every destination region is allowed"
     else
-      pf_fail "model residency: $(printf '%s' "$out" | tail -n 1)" "use an eu. inference profile whose destination regions are all in infra/model-residency.ts (D-56)"
+      pf_fail "model Region check: $(printf '%s' "$out" | tail -n 1)" "use an eu. inference profile whose destination regions are all in infra/model-region-check.ts (D-56)"
     fi
   fi
 
@@ -286,8 +286,8 @@ preflight_deploy() {
     else pf_fail "the account already holds an AWS-services Cost Anomaly monitor: $existing" "pass --context anomalyMonitorArn=$existing (the stack then subscribes to it instead of creating a second monitor)"; fi
   fi
 
-  if [[ $pf_failed -gt 0 ]]; then printf 'preflight: %d failed\n' "$pf_failed"; return 1; fi
-  printf 'preflight: all checks passed\n'
+  if [[ $pf_failed -gt 0 ]]; then printf 'pre-deploy checks: %d failed\n' "$pf_failed"; return 1; fi
+  printf 'pre-deploy checks: all checks passed\n'
 }
 
 # The operator email must reach CDK as --context opsAlertEmail (CDK ignores the variable). Fail on a
@@ -298,16 +298,16 @@ if [[ -n "${OPS_ALERT_EMAIL:-}" && -n "$ctx_email" && "$ctx_email" != "$OPS_ALER
   exit 1
 fi
 
-# --preflight runs the checks and stops; --deploy runs them first and refuses to continue on a FAIL.
+# --checks runs the checks and stops; --deploy runs them first and refuses to continue on a FAIL.
 for pf_arg in "$@"; do
-  if [[ "$pf_arg" == "--preflight" ]]; then
-    preflight_deploy "$@" && exit 0
+  if [[ "$pf_arg" == "--checks" ]]; then
+    pre_deploy_checks "$@" && exit 0
     exit 1
   fi
 done
 for pf_arg in "$@"; do
   if [[ "$pf_arg" == "--deploy" ]]; then
-    preflight_deploy "$@" || { echo "ERROR: preflight failed; fix the lines above, then run again." >&2; exit 1; }
+    pre_deploy_checks "$@" || { echo "ERROR: pre-deploy checks failed; fix the lines above, then run again." >&2; exit 1; }
     echo
     break
   fi
@@ -342,8 +342,8 @@ echo "Model ARN:    $MODEL_ARN"
 echo "Stacks:       $STACKS"
 echo
 
-echo ">> Model residency check"
-check_model_residency "modelArn=$MODEL_ARN" ${ANSWERABILITY_MODEL_ARN:+"answerabilityModelArn=$ANSWERABILITY_MODEL_ARN"}
+echo ">> Model Region check"
+check_model_region "modelArn=$MODEL_ARN" ${NON_ANSWER_CHECK_MODEL_ARN:+"nonAnswerCheckModelArn=$NON_ANSWER_CHECK_MODEL_ARN"}
 echo
 
 CTX=(--context env=dev --context "modelArn=$MODEL_ARN")
@@ -351,9 +351,9 @@ if [[ -n "${OPS_ALERT_EMAIL:-}" && -z "$ctx_email" ]]; then
   echo "Alert email:  OPS_ALERT_EMAIL passed to CDK as --context opsAlertEmail"
   CTX+=(--context "opsAlertEmail=$OPS_ALERT_EMAIL")
 fi
-if [[ -n "${ANSWERABILITY_MODEL_ARN:-}" ]]; then
-  echo "Judge model:  $ANSWERABILITY_MODEL_ARN"
-  CTX+=(--context "answerabilityModelArn=$ANSWERABILITY_MODEL_ARN")
+if [[ -n "${NON_ANSWER_CHECK_MODEL_ARN:-}" ]]; then
+  echo "Non-answer check model:  $NON_ANSWER_CHECK_MODEL_ARN"
+  CTX+=(--context "nonAnswerCheckModelArn=$NON_ANSWER_CHECK_MODEL_ARN")
 fi
 
 MODE="diff"
@@ -367,13 +367,13 @@ if [[ "$MODE" == "deploy" ]]; then
   echo ">> cdk deploy $STACKS (with the required context)"
   pnpm exec cdk deploy $STACKS --require-approval "$APPROVAL" "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}
   echo
-  echo ">> Smoke test the deployed endpoint:"
+  echo ">> Quick check the deployed endpoint:"
   # Match the output by PREFIX, not the full auto-generated key: CDK appends a path-derived hash
   # (QueryApiEndpoint0403CC38) that changes if the construct is ever renamed or moved. A pasted
   # command that silently returns "None" is worse than one that fails loudly.
   echo '   RAG_BASE_URL="$(aws cloudformation describe-stacks --region '"$REGION"' \'
   echo '     --stack-name RagRetrievalStack \'
-  echo '     --query "Stacks[0].Outputs[?starts_with(OutputKey,'"'"'QueryApiEndpoint'"'"')].OutputValue | [0]" --output text)" pnpm run smoke'
+  echo '     --query "Stacks[0].Outputs[?starts_with(OutputKey,'"'"'QueryApiEndpoint'"'"')].OutputValue | [0]" --output text)" pnpm run quick-check'
 else
   echo ">> cdk diff $STACKS (pass --deploy to actually deploy)"
   pnpm exec cdk diff $STACKS "${CTX[@]}" ${EXTRA[@]+"${EXTRA[@]}"}

@@ -1,6 +1,6 @@
 // src/adapters/serving/entry.ts dispatches on `event.resource === '/feedback'`; the path is created in
 // query-api-construct.ts. If they drift, every feedback POST falls through to the query handler with
-// no error. The literal is read from entry.ts, not copied. Also pins the /query CORS preflight headers.
+// no error. The literal is read from entry.ts, not copied. Also pins the /query CORS OPTIONS headers.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { SESSION_HEADER } from '../src/adapters/serving/lambda-handler.js';
@@ -43,14 +43,14 @@ describe('the Lambda dispatches on a path the API actually serves', () => {
   });
 });
 
-// A trusted browser page sends the conversation header (D-120). Without it in the /query preflight,
+// A trusted browser page sends the conversation header (D-120). Without it in the /query pre-deploy checks,
 // the browser blocks every follow-up before it leaves.
-describe('the /query CORS preflight allows the headers the client sends', () => {
+describe('the /query CORS OPTIONS route allows the headers the client sends', () => {
   it('allows the conversation header x-rag-session-id', () => {
     const template = synthRetrieval(PRODUCTION_CONTEXT);
     const options = Object.values(template.findResources('AWS::ApiGateway::Method', { Properties: { HttpMethod: 'OPTIONS' } }));
     const allowed = JSON.stringify(options.map((m) => (m as { Properties: { Integration: unknown } }).Properties.Integration));
-    expect(options.length, 'no OPTIONS method: the preflight route is missing').toBeGreaterThan(0);
+    expect(options.length, 'no OPTIONS method: the OPTIONS route is missing').toBeGreaterThan(0);
     expect(allowed).toContain(SESSION_HEADER);
   });
 });

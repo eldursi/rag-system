@@ -4,15 +4,25 @@ import { describe, it, expect } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { citesSource, cloudWatchAuditReader, diagnose, parseBaseUrl, runLiveEval } from '../eval/live-runner.mjs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  citesSource,
+  cloudWatchAuditReader,
+  diagnose,
+  evalSetFiles,
+  parseBaseUrl,
+  runLiveEval,
+} from '../eval/live-runner.mjs';
 import { useSpawnTimeout } from './support/spawn-timeout.js';
 
 useSpawnTimeout();
 
 const SCRIPT = fileURLToPath(new URL('../eval/run_live_eval.mjs', import.meta.url));
-const GOLDEN = JSON.parse(
-  readFileSync(new URL('../eval/golden_set.json', import.meta.url), 'utf8'),
+// The set the CLI runs: the company set when it exists (ticket 88), so the stub answers its cases.
+const EVALUATION_SET = JSON.parse(
+  readFileSync(evalSetFiles(fileURLToPath(new URL('../eval/', import.meta.url)), existsSync).evaluationSet, 'utf8'),
 ) as {
   cases: {
     id: string;
@@ -59,11 +69,11 @@ function runEval(baseUrl: string | undefined): Promise<{ code: number; out: stri
 
 /**
  * An answer built FROM each case's own expectations, so a healthy run reaches 100%.
- * Derived rather than hardcoded: a case added to the golden set is satisfied automatically, and
+ * Derived rather than hardcoded: a case added to the evaluation set is satisfied automatically, and
  * the test keeps asserting the runner's behaviour rather than a frozen copy of the set.
  */
 function answerFor(call: number): { status: number; body: unknown } {
-  const c = GOLDEN.cases[call - 1];
+  const c = EVALUATION_SET.cases[call - 1];
   if (c?.shouldRefuse) return { status: 200, body: { refused: true, citations: [] } };
   return {
     status: 200,
@@ -100,7 +110,7 @@ describe('live eval: an outage is not an answer-quality result', () => {
         expect(out).toContain('DAILY CAP is exhausted (cost/over-cap)');
         expect(out).not.toContain('not cited');
         expect(out).toContain('INCONCLUSIVE');
-        expect(code).toBe(2); // not 1 - "below bar" would claim it measured quality
+        expect(code).toBe(2); // not 1 - "below its pass mark" would claim it measured quality
       },
     );
   });
@@ -143,7 +153,7 @@ describe('live eval: an outage is not an answer-quality result', () => {
     // ones would report a healthy score for a run that mostly never happened; counting the 429s as
     // failures would report a quality collapse. Neither is true, so neither is printed.
     await withStub(
-      (call) => (call <= 3 ? answerFor(call) : { status: 429 }),
+      (call) => (call <= Math.min(3, EVALUATION_SET.cases.length - 1) ? answerFor(call) : { status: 429 }),
       async (baseUrl) => {
         const { code, out } = await runEval(baseUrl);
         expect(out).toContain('INCONCLUSIVE');
@@ -165,28 +175,28 @@ describe('live eval: a complete run still scores', () => {
     });
   });
 
-  it('fails when ONE category drops below its bar, and names it', async () => {
+  it('fails when ONE category drops below its pass mark, and names it', async () => {
     // Every case answers correctly except the refusal cases, which answer instead of refusing.
     await withStub(
-      (call) => (GOLDEN.cases[call - 1]?.shouldRefuse
+      (call) => (EVALUATION_SET.cases[call - 1]?.shouldRefuse
         ? { status: 200, body: { refused: false, answer: 'a guess', citations: [] } }
         : answerFor(call)),
       async (baseUrl) => {
         const { code, out } = await runEval(baseUrl);
-        expect(out).toMatch(/refusal: 0\/\d+ +bar=1 +BELOW BAR/);
+        expect(out).toMatch(/refusal: 0\/\d+ +pass_mark=1 +BELOW PASS MARK/);
         expect(out).toContain('expected refusal, got an answer');
         expect(code).toBe(1);
       },
     );
   });
 
-  it('still fails below the bar - a wrong answer is a real result, unlike an outage', async () => {
+  it('still fails below the pass mark - a wrong answer is a real result, unlike an outage', async () => {
     await withStub(
       () => ({ status: 200, body: { refused: false, answer: 'unrelated', citations: [] } }),
       async (baseUrl) => {
         const { code, out } = await runEval(baseUrl);
         expect(out).toContain('OVERALL');
-        expect(code).toBe(1); // 1 = measured and below bar; 2 = could not measure
+        expect(code).toBe(1); // 1 = measured and below its pass mark; 2 = could not measure
       },
     );
   });
@@ -218,7 +228,7 @@ describe('live eval: the audit record is read by traceId', () => {
     const { exitCode, observations } = await runLiveEval({
       baseUrl: 'https://api.test/',
       cases,
-      bars: { factual: 1, refusal: 1 },
+      passMarks: { factual: 1, refusal: 1 },
       fetchImpl: fakeFetch,
       log: () => {},
       readAuditRecord: async (traceId) => {
@@ -275,7 +285,7 @@ describe('live eval: the audit record is read by traceId', () => {
   });
 });
 
-// The 1 copy of the helpers that scripts/smoke.mjs, eval/run_live_eval.mjs and scripts/retrieval-ab.ts
+// The 1 copy of the helpers that scripts/quick-check.mjs, eval/run_live_eval.mjs and scripts/retrieval-ab.ts
 // import (audit #8).
 describe('shared helpers', () => {
   it('diagnose names each 429 kind: cost cap, Spend stop, stage throttle, or unknown', () => {
@@ -309,5 +319,27 @@ describe('shared helpers', () => {
     expect(parseBaseUrl('not-a-url')).toEqual({ error: 'RAG_BASE_URL is not a valid URL: not-a-url' });
     expect(parseBaseUrl(' https://api.test/prod ')).toEqual({ baseUrl: 'https://api.test/prod/' });
     expect(parseBaseUrl('https://api.test/prod/')).toEqual({ baseUrl: 'https://api.test/prod/' });
+  });
+});
+
+describe('live eval: the company set (ticket 88)', () => {
+  it('runs the company set and pass marks when they exist, else the sample files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'eval-'));
+    try {
+      expect(evalSetFiles(dir, existsSync)).toEqual({
+        evaluationSet: join(dir, 'evaluation_set.json'),
+        passMarks: join(dir, 'pass_marks.json'),
+      });
+      mkdirSync(join(dir, 'company'));
+      writeFileSync(join(dir, 'company', 'evaluation_set.json'), '{"cases": []}');
+      expect(evalSetFiles(dir, existsSync)).toEqual({
+        evaluationSet: join(dir, 'company', 'evaluation_set.json'),
+        passMarks: join(dir, 'pass_marks.json'),
+      });
+      writeFileSync(join(dir, 'company', 'pass_marks.json'), '{}');
+      expect(evalSetFiles(dir, existsSync).passMarks).toBe(join(dir, 'company', 'pass_marks.json'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
