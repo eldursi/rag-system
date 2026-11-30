@@ -426,7 +426,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
   it('still tells the caller when the daily allowance is the reason', async () => {
     const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), REQ);
     expect(res.status).toBe(429);
-    expect(errorBody(res).error).toContain('daily query allowance');
+    expect(errorBody(res).error).toContain('daily question limit');
   });
 });
 
@@ -624,7 +624,7 @@ describe('the audit record can explain the answer it recorded', () => {
   });
 });
 
-// One Query pipeline run gives one outcome; the response and the audit record are two
+// One Answer path run gives one outcome; the response and the audit record are two
 // projections of it, and the audit failure policy depends only on the request kind (ADR-0019).
 describe('one outcome, two projections', () => {
   const REQ = { text: 'how long are logs retained?', sourceIp: '10.0.0.2', traceId: 't48' };

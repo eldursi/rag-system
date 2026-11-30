@@ -10,7 +10,10 @@ This is the deployer's only ticket. It starts after every build ticket is done o
 
 ## Done when
 - [ ] Fresh clone of the pushed branch shows the spec, all tickets and the plan (`ls .scratch/architecture-review-2026-11/issues | wc -l` matches the builder machine).
-- [ ] Fresh clone → doctor PASS → preflight PASS → deploy → smoke result as documented, each recorded with date and output in the decision log.
+- [ ] Fresh clone → toolchain check PASS → pre-deploy checks (`--checks`) PASS → deploy → quick check result as documented, each recorded with date and output in the decision log.
+- [ ] Before the deploy: no Spend stop or Content pause item is set and no sync runs (D-221, D-222, D-224). An old `state.json` or lock item that stops a run is deleted once (D-224, D-225).
+- [ ] After the deploy: the `SyncNoRedrive` managed policy is new (its description changed, D-231); attach it again to every Owner and Deployer role (`DEPLOYER.md`, "Redrive is denied").
+- [ ] After the deploy: a new screenshot of the refusal card replaces `presentation/slidev/public/ui-dev-refusal.png` (it still shows the old refusal text, D-223), and the slide's alt text follows.
 - [ ] After the deploy and the activation delay, the `project` cost tag shows Active (activated in the management account if the account is in an Organization).
 - [ ] A list of every point where the agent had to guess (empty, or each item turned into a fix or a ticket).
 - [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.

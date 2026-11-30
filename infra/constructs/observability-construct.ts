@@ -173,7 +173,7 @@ export class ObservabilityConstruct extends Construct {
       topic,
       metric: capReached,
       threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
-      alarmDescription: 'cost/over-cap: the org-wide daily query allowance is spent; every user gets 429 until 00:00 UTC',
+      alarmDescription: 'cost/over-cap: the org-wide daily question cap is reached; every user gets 429 until 00:00 UTC',
     });
     opsAlarm(this, 'PermanentRetrievalErrorsAlarm', {
       topic,

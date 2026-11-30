@@ -203,7 +203,7 @@ export class IngestionStack extends Stack {
 // RedriveExecution is authorized on the execution ARN.
 function denyRedrive(stack: Stack, machines: readonly StateMachine[]): void {
   new ManagedPolicy(stack, 'SyncNoRedrive', {
-    description: 'Attach to every operator role - redrive of the RAG sync machines is not allowed (design 69 D25)',
+    description: 'Attach to every Owner and Deployer role - redrive of the RAG sync machines is not allowed (design 69 D25)',
     statements: [new PolicyStatement({
       effect: Effect.DENY,
       actions: ['states:RedriveExecution'],

@@ -6,7 +6,7 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `core/` - entities, the `AppError` unions (`errors/errors.ts`), `Result`. It imports from no other folder.
 - `modules/interfaces/` - the interfaces the modules call. AWS-free.
-- `modules/router/` - the Query pipeline: `Router.run` returns one `QueryOutcome`.
+- `modules/router/` - the answer path: `Router.run` returns one `QueryOutcome`.
 - `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5).
 - `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
 - `implementations/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP API entry), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).

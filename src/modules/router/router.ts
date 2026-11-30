@@ -1,4 +1,4 @@
-// Router: the Query pipeline. One run takes one query to one outcome (`QueryOutcome`); the serving
+// Router: the answer path. One run takes one query to one outcome (`QueryOutcome`); the serving
 // module projects that outcome into the response and the audit record. Every question takes the
 // same steps: freshness check -> cost guard -> exact lookup -> generate -> Answer policy, so
 // grounding, refusal and the daily cap apply to all of them.

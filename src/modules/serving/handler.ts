@@ -101,7 +101,7 @@ function messageForError(error: AppError): string {
   switch (error.kind) {
     // Caller-actionable: they need to know it is a budget, not a fault, and when it clears.
     case 'cost/over-cap':
-      return 'The daily query allowance for this service has been used up. It resets tomorrow.';
+      return 'Ask the docs has reached its daily question limit. It resets tomorrow.';
     case 'cost/spend-stop':
       return 'Ask the docs has reached its spending limit and is not answering right now.';
 
@@ -142,7 +142,7 @@ function operatorDetailForError(error: AppError): string {
 }
 
 // One /query request as the serving module sees it: everything the two projections read.
-// `routed` reached the Query pipeline; `rejected` was refused at the edge before it.
+// `routed` reached the answer path; `rejected` was refused at the edge before it.
 export type ServedQuery = RoutedQuery | RejectedQuery;
 
 export interface RoutedQuery {
@@ -173,7 +173,7 @@ export interface RejectedQuery {
   readonly sourceIp?: string;
 }
 
-// The audit failure policy, stated once (ADR-0019): a request that reached the Query pipeline
+// The audit failure policy, stated once (ADR-0019): a request that reached the answer path
 // refuses the request (no audit record, no answer); an edge rejection is logged best effort, so audit
 // backend trouble cannot turn a flood of 400s into 5xx responses.
 const AUDIT_FAILURE_POLICY = { routed: 'fail-closed', rejected: 'best-effort' } as const;
@@ -276,7 +276,7 @@ export async function auditRejected(auditLog: AuditLog, rejected: Omit<RejectedQ
   await writeAudit(auditLog, { kind: 'rejected', ...rejected });
 }
 
-// Drives one query through the Query pipeline, writes its audit record and returns its response.
+// Drives one query through the answer path, writes its audit record and returns its response.
 // It never throws: the pipeline returns an outcome for every request, including a timeout.
 // `binding` is set only in mode `secret-header`: the session is then bound to the caller.
 export async function handleQuery(

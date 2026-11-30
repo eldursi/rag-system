@@ -332,7 +332,7 @@ incident, you wrongly decide that a working control has failed.
 |---|---|---|---|---|
 | Content pause | 503 | `content/paused` | Paused for a content fix | Ask the docs is paused while a page is removed. Please try again later. |
 | Spend stop | 429 | `cost/spend-stop` | Paused: spending limit | Ask the docs has reached its spending limit and is not answering right now. |
-| Daily question cap reached | 429 | `cost/over-cap` | Daily limit reached | The daily query allowance for this service has been used up. It resets tomorrow. |
+| Daily question cap reached | 429 | `cost/over-cap` | Daily limit reached | Ask the docs has reached its daily question limit. It resets tomorrow. |
 | Shared-secret refusal (mode `secret-header`) | 403 | `request/forbidden` | Access refused | Ask the docs refused this request. If you use Backstage, sign in again. |
 | Busy: a Backstage limit or the stage throttle (not an Owner control) | 429 (Backstage: 503 after a second gateway 500) | `request/rate-limited` | Ask the docs is busy | Ask the docs is busy. Try again in a few seconds. |
 | An ageing last complete sync (not a control) | 200 | none | The answer, with `index.stale: true` | The answer |

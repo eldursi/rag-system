@@ -1,4 +1,4 @@
-// Query pipeline tests: drive the Router through the serving entry, `handleQuery`, on fake implementations.
+// Answer path tests: drive the Router through the serving entry, `handleQuery`, on fake implementations.
 // Identifier look-alikes, over-cap 429, graceful refusal and a fresh allowance per retry are in
 // handler.test.ts.
 import { describe, it, expect } from 'vitest';
@@ -47,7 +47,7 @@ function kindOf(res: QueryResponse): string | undefined {
   return 'kind' in res.body ? res.body.kind : undefined;
 }
 
-describe('Query pipeline (at handleQuery, on fakes)', () => {
+describe('Answer path (at handleQuery, on fakes)', () => {
   // The exact lookup still runs, but its hit is a link, never Evidence (D-98): the answer is
   // generated and grounded only on what retrieval returned.
   it('returns an uncited exact hit under related, not as a citation', async () => {
@@ -250,7 +250,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
 // Continuing a conversation. The caller's session id reaches the generation
 // engine; the engine's session comes back in the answer and in the audit record; every turn still
 // ends in the Answer policy and takes one cost-guard unit.
-describe('Query pipeline - conversations', () => {
+describe('Answer path - conversations', () => {
   // `shasum -a 256` of the 2 ids: the audit record keeps this, never the id itself.
   const SESS_1_SHA256 = 'abe633f3a47a2758174eabe9160daf36c4b1a33e8642ebf96e8f91c3fcbd5f9c';
   const SESS_NEW_SHA256 = 'c111347658f47333fa9b28e2c22916796238909b8459d9e198179b4e1950d904';
@@ -343,7 +343,7 @@ describe('Query pipeline - conversations', () => {
 // edge passes a SessionBinding: the caller (`x-rag-user`, set by the trusted Backstage plugin) and
 // the shared secret. The caller then gets a signed session token, not Bedrock's raw id, and a token
 // signed for someone else starts a new session instead of continuing theirs.
-describe('Query pipeline - a session bound to its owner', () => {
+describe('Answer path - a session bound to its owner', () => {
   const SECRET = 'shared-secret-value';
   const alice: SessionBinding = { owner: 'hash-of-alice', secret: SECRET };
   const bob: SessionBinding = { owner: 'hash-of-bob', secret: SECRET };

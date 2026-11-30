@@ -304,7 +304,7 @@ describe('x-rag-session-id, the conversation header', () => {
     return { status: res.statusCode, sessionId: run.mock.calls[0]?.[0].sessionId };
   }
 
-  it('carries the header, trimmed and in any case, to the Query pipeline', async () => {
+  it('carries the header, trimmed and in any case, to the answer path', async () => {
     expect(await sessionSeenBy({ 'X-Rag-Session-Id': ' sess-1 ' })).toEqual({ status: 200, sessionId: 'sess-1' });
   });
 
