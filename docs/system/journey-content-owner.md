@@ -55,7 +55,7 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 - **A page cannot be read temporarily:** the old copy stays. The export is incomplete and the last complete sync does not advance.
 - **A page is held back:** a page over 1 MB, invalid UTF-8, or metadata over the cap is held back.
   The old copy stays, but its metadata is marked deprecated and its exact identifiers are removed.
-  The exporter retries the page after its source version changes. The Owner receives an alarm.
+  The exporter retries the page after its source version changes. The index reports a partial update, and the Owner receives an alarm.
 - **A project or space cannot be listed:** its old content remains. Answers can still use that content.
   The index reports a partial update and the Owner receives an alarm. If every scope is stale, the exporter fails.
 - **The indexing job fails:** the last complete sync does not advance. The Owner receives a failure alert.

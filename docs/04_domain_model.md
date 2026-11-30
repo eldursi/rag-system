@@ -99,7 +99,7 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Developer, Deployer** | AGENTS.md "Two roles". The Deployer starts at `DEPLOYER.md` and may change only the settings it lists. |
 | **Owner** | Works from `docs/RUNBOOK.md`; alarms go to `opsAlertEmail`. Allowed on the GitLab `production` environment; reads the `deployment:review` diff (`DEPLOYER.md` section 4). |
 | **Run** | 1 Step Functions execution of ExportAll or IngestAll (`infra/constructs/export-all-construct.ts`, `ingest-all-construct.ts`). |
-| **Index age, Stale, Partial** | The `/query` response field `index: { updatedAt, stale, partial }`. `updatedAt` is the oldest Last complete sync, or `null` if a Source never synced. `stale` is true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48) (D-75). |
+| **Index age, Stale, Partial** | The `/query` response field `index: { updatedAt, stale, partial }`. `updatedAt` is the oldest Last complete sync, or `null` if a Source never synced. `stale` is true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48) (D-75). `partial` is true when a Source has a held-back document or a project or space it could not read (D-74). |
 | **Ingestion** | `RagIngestionStack` (ADR-0016): the exporters, the 2 Sync machines, the Corpus bucket and the Knowledge Base. |
 | **Answering** | `RagRetrievalStack` (ADR-0016): the query Lambda, the guardrails, the cost guard and the audit log. |
 | **Metadata file** | `<file>.metadata.json`, the AWS term. The Knowledge Base on S3 Vectors caps it at 1 KB and 35 keys (AGENTS.md, "Cannot change in place"). |

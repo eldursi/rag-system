@@ -133,7 +133,7 @@ The Index age is unknown or over the warning limit. The system still answers, wi
 _Avoid_: expired (for the Index age)
 
 **Partial**:
-A Source could not update some of its documents. The system still answers, with a warning.
+A Source has a held-back document, or a project or space it could not read. The system still answers, with a warning.
 _Avoid_: degraded
 
 **Batch plan**:
