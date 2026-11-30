@@ -1,9 +1,8 @@
 # Data-flow inventory (draft)
 
-**Status: draft (ticket 33).** This page lists every kind of data the
-system stores, where it lives and how long it stays. The owner answered the deletion rule and the audit-log
-readers on 2026-11-30 ([D-236](../decision-log.md#d-236)). 2 items marked `OWNER:` are still open (row
-"Feedback comments"; see [Owner placeholders](#owner-placeholders)).
+This page lists every kind of data the
+system stores, where it lives and how long it stays. The owner answered every open item on 2026-11-30
+([D-236](../decision-log.md#d-236), [D-238](../decision-log.md#d-238)); see [Owner answers](#owner-answers).
 
 - Every other cell comes from the code and infrastructure files of this repo: `infra/ingestion-stack.ts`,
   `infra/retrieval-stack.ts`, `infra/constructs/`, `src/implementations/` and `ingestion/`.
@@ -61,7 +60,7 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 | Question text (`queryText`) | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Only the Owner's AWS role (owner rule, D-236). This repo defines no such role. |
 | Answers | Returned to the User. The audit record holds no answer text (note 1). The answer text is also kept in `ConversationTable` (next row). | Not stored apart from `ConversationTable`; the audit fields follow the 1-month rule | Query Lambda | The User |
 | Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 3 turns, each with the question text and the answer text (citation markers removed). The answer is empty when generation produced none or the guardrail blocked the question; when the answer gate refused the draft, the draft text is kept (owner-accepted) (note 15) | `ttl` 24 hours after the last turn (`DynamoConversationStore`). TTL deletion is asynchronous, usually within a few days; until then the item stays and a returning user continues that conversation (owner-accepted). No point-in-time recovery. Removal policy follows the stack. | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
-| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Owner through the console, or when collecting new Evaluation set cases. `OWNER:` access role for humans. `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
+| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Owner through the console, or when collecting new Evaluation set cases. Only the Owner's AWS role reads it (D-238). `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
 | Citation snippets | Returned in the response only; the text lives in the corpus bucket and the vector index (note 4) | Not stored outside the corpus | Query Lambda | The User |
 | Source exports in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`; SSE-S3, public access blocked, SSL enforced (note 5) | Versioned; old versions 30 days (note 6) | GitLab and Confluence export Lambdas (`Ingestion`, `ConfluenceIngestion`, both `SourceExportConstruct`) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
 | Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1) | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `QueryVectors` |
@@ -164,18 +163,18 @@ Other notes:
 - In mode `secret-header` the query Lambda reads `x-rag-user` to sign the session id. It
   stores neither the header nor the signed session id.
 
-## Owner placeholders
+## Owner answers
 
 The owner answered 3 of the 4 items on 2026-11-30 ([D-236](../decision-log.md#d-236)). Ticket 33 stays
-`needs-info` until the open items are filled in.
+All items are answered (D-236, D-238).
 
 1. **Deletion SLA (answered).** Deletion is by automatic expiry; no request-based deletion exists. Audit
    records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours
    after the last turn. TTL deletion is asynchronous, so an item can outlive its expiry. A source document
    that its Content owner withdraws is removed by the next sync, or at once with the Content pause.
-2. **Access role for humans (partly answered).** Only the Owner's AWS role reads the audit logs. No such
-   role exists in this repo. `OWNER:` the role that may read the feedback table and the corpus bucket.
-3. **Content owner recertification period.** `OWNER:` how often each Content owner must approve the
-   source again for org-wide retrieval (ADR-0010). The approval check exists; the period does not.
+2. **Access role for humans (answered).** Only the Owner's AWS role reads the audit logs, the feedback table
+   and the corpus bucket. No such role exists in this repo: the account administrator creates it.
+3. **Content owner recertification (answered).** No fixed period. An approval stays until the Content owner
+   withdraws it or the project or space gets a new Content owner; then a new approval is recorded (D-233).
 4. **Who may hold `logs:Unmask` (answered).** Only the Owner's AWS role, for the Bedrock invocation logs
    (row "Bedrock model invocation logs"; only when `invocationLogging=on`).

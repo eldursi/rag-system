@@ -2595,3 +2595,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Diagrams removed from `system/diagrams.md`.** Section 1 "Context" (5 diagrams): its parts repeat "The system on AWS" on the same page, the system map "Flow" and the employee journey. Section 8 "Answer generation implementations" (1 diagram): section 4 part 3 draws the same call sequence in more detail, and `architecture.md` stages 5 to 7 hold its text. No page linked either section. The other sections moved up 1 number (now 1 to 8); `system-map.md` section references follow.
 - **Failure modes.** The page has no first-action column, so little repeated the runbook. 4 "Closes it" cells (D1.2, D3.1, D3.2, O8) now link to the runbook alarm row instead of restating its action. The failure analysis stays.
 - **Stale values fixed.** `failure-modes.md` Q5.5 and O3 used a dev cap of 10; they now name no value.
+
+<a id="d-238"></a>
+### D-238 🟢 Personal data: the last owner answers *(2026-11-30, ticket 33, owner decision)*
+- **Readers.** Only the Owner's AWS role reads the audit logs, the Feedback table and the Corpus bucket. The Lambdas keep their own service access. The account administrator creates that role; this repo defines none.
+- **Recertification.** No fixed period. An approval stays until the Content owner withdraws it or the project or space gets a new Content owner; then a new approval is recorded (D-233).
+- **Withdrawn document.** It leaves the index by the next sync (at most about 15 hours). Faster on request: the Owner sets the Content pause and runs a sync (`docs/RUNBOOK.md`).
+- **Changed.** `docs/system/data-flow-inventory.md` (no `OWNER:` item left, no longer a draft) and `docs/owner-checklist.md` rows 3.1 and 3.2. Ticket 33 is done.
