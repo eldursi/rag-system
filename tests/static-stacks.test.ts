@@ -7,13 +7,14 @@ import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../infra/app.js';
+import { testOutdir } from './support/test-app.js';
 import { DOCS_SITE_PATH } from '../infra/web-stack.js';
 
 // The standalone Vite app's build folder: a local dev harness only, never a stack input.
 const STANDALONE_DIST = fileURLToPath(new URL('../frontend/apps/standalone/dist', import.meta.url));
 
 const names = (context?: Record<string, unknown>) =>
-  buildApp(context)
+  buildApp(context, testOutdir())
     .node.children.filter((c): c is Stack => Stack.isStack(c))
     .map((s) => s.stackName)
     .sort();

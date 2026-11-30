@@ -7,7 +7,8 @@ import { buildIngestionStack } from './ingestion-stack.js';
 import { buildRetrievalStack } from './retrieval-stack.js';
 import { productionContextIsAllowed } from './production-deploy-guard.js';
 import { buildDocsStack, DOCS_SITE_PATH } from './web-stack.js';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { COST_TAG_KEY, COST_TAG_VALUE, parseBoolean } from './config.js';
 
 function requireBuild(flag: string, path: string, how: string): void {
@@ -15,8 +16,9 @@ function requireBuild(flag: string, path: string, how: string): void {
 }
 
 // Exported so tests can build the app with the context `cdk --context` would pass.
-export function buildApp(context?: Record<string, unknown>): App {
-  const app = new App({ context });
+// `outdir` is for tests: they pass a folder they remove (D-232). The CLI passes none.
+export function buildApp(context?: Record<string, unknown>, outdir?: string): App {
+  const app = new App({ context, ...(outdir ? { outdir } : {}) });
   // Production keeps data on stack replacement (RETAIN) and turns on termination protection; dev
   // stays DESTROY for cheap teardown.
   const isProd = productionContextIsAllowed(app.node.tryGetContext('env'));
@@ -34,5 +36,6 @@ export function buildApp(context?: Record<string, unknown>): App {
   return app;
 }
 
-// cdk.json runs this file; the CDK CLI synthesises on exit.
-buildApp();
+// cdk.json runs this file; the CDK CLI synthesises on exit. A test that imports `buildApp` builds no app here
+// (an import must not leave a `cdk.out` folder in `os.tmpdir()`, D-232).
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) buildApp();

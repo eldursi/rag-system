@@ -1,14 +1,15 @@
 // The query construct has no defaults that let the request continue unchecked: omitting the freshness table, or giving an unknown
 // apiProtection mode, fails at synth. The modes as synthesized: api-protection.test.ts.
 import { describe, it, expect } from 'vitest';
-import { App, Stack } from 'aws-cdk-lib';
+import { Stack } from 'aws-cdk-lib';
 import { Table, AttributeType } from 'aws-cdk-lib/aws-dynamodb';
 import { LogGroup } from 'aws-cdk-lib/aws-logs';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { QueryApiConstruct, type QueryApiConstructProps } from '../infra/constructs/query-api-construct.js';
+import { testApp } from './support/test-app.js';
 
 function build(override: Record<string, unknown>): void {
-  const stack = new Stack(new App(), 'T', { env: { region: 'eu-west-1' } });
+  const stack = new Stack(testApp(), 'T', { env: { region: 'eu-west-1' } });
   const table = (id: string) => new Table(stack, id, { partitionKey: { name: 'pk', type: AttributeType.STRING } });
   const base = {
     knowledgeBaseId: 'KB123',

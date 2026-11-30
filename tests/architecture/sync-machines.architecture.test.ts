@@ -2,7 +2,7 @@
 // simulator. This is the 1 home for ExportAll's paths, including its per-source branch (sync-steps.ts).
 // IngestAll's paths: ingest-all-construct.test.ts. The schedule: architecture/sync-cadence.
 import { describe, it, expect } from 'vitest';
-import { App, Stack } from 'aws-cdk-lib';
+import { Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Topic } from 'aws-cdk-lib/aws-sns';
@@ -10,6 +10,7 @@ import { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import { ExportAll } from '../../infra/constructs/export-all-construct.js';
 import { synthIngestion } from '../support/synth.js';
 import { definitions, simulate, TaskFailure, type AslDefinition, type AslState, type TaskCall } from '../support/asl-simulator.js';
+import { testApp } from '../support/test-app.js';
 
 const SOURCES = ['gitlab', 'confluence'] as const;
 const EXPORT = { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04.123Z', heldBack: 0, stale: 0 };
@@ -17,7 +18,7 @@ const INGEST_ARN = 'arn:aws:states:eu-west-1:111111111111:stateMachine:IngestAll
 const EXECUTION = 'arn:aws:states:eu-west-1:111111111111:execution:Machine:exec-1';
 const OWNER = "States.Format('export#{}', $$.Execution.Name)";
 
-const stack = new Stack(new App(), 'SyncMachinesTest', { env: { account: '111111111111', region: 'eu-west-1' } });
+const stack = new Stack(testApp(), 'SyncMachinesTest', { env: { account: '111111111111', region: 'eu-west-1' } });
 new ExportAll(stack, 'ExportAll', {
   topic: new Topic(stack, 'Ops'),
   ingestAll: StateMachine.fromStateMachineArn(stack, 'IngestAll', INGEST_ARN),

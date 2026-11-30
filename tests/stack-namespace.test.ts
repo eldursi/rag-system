@@ -4,9 +4,10 @@
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { buildApp } from '../infra/app.js';
+import { testOutdir } from './support/test-app.js';
 
 describe('every stack is Rag*-namespaced, so a deploy cannot update a neighbour (D-21)', () => {
-  const stackNames = buildApp().node.children.filter((c): c is Stack => Stack.isStack(c)).map((s) => s.stackName);
+  const stackNames = buildApp(undefined, testOutdir()).node.children.filter((c): c is Stack => Stack.isStack(c)).map((s) => s.stackName);
 
   it('gives every stack the Rag prefix', () => {
     expect(stackNames.length).toBeGreaterThan(0);

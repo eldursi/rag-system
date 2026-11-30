@@ -2,10 +2,10 @@
 // template. The query Lambda is the only function with KNOWLEDGE_BASE_ID; `queryLambda` requires
 // exactly 1, so a rename cannot make a test silently check nothing.
 import { expect } from 'vitest';
-import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
+import { testApp } from './test-app.js';
 
 export type Context = Record<string, unknown>;
 export type Statement = { Effect?: string; Action: string | string[]; Resource: unknown; Condition?: unknown };
@@ -29,19 +29,19 @@ export const PRODUCTION_CONTEXT: Context = {
 
 /** Both stacks from 1 app, so the retrieval stack's cross-stack references resolve. */
 export function synthStacks(context: Context = {}, isProd = false, outdir?: string) {
-  const app = new App({ context, ...(outdir ? { outdir } : {}) });
+  const app = testApp({ context, ...(outdir ? { outdir } : {}) });
   const ingestion = buildIngestionStack(app, isProd);
   const retrieval = buildRetrievalStack(app, ingestion, isProd);
   return { app, ingestion, retrieval, ingestionTemplate: Template.fromStack(ingestion), retrievalTemplate: Template.fromStack(retrieval) };
 }
 
 export function synthRetrieval(context: Context = {}, isProd = false): Template {
-  const app = new App({ context });
+  const app = testApp({ context });
   return Template.fromStack(buildRetrievalStack(app, buildIngestionStack(app, isProd), isProd));
 }
 
 export function synthIngestion(context: Context = {}, isProd = false): Template {
-  return Template.fromStack(buildIngestionStack(new App({ context }), isProd));
+  return Template.fromStack(buildIngestionStack(testApp({ context }), isProd));
 }
 
 export function queryLambda(template: Template): Fn {

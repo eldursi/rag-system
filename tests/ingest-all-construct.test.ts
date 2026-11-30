@@ -2,12 +2,13 @@
 // test stack. The 1 home for IngestAll's paths; its wiring into RagIngestionStack is in architecture/sync-machines.
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
-import { App, Stack } from 'aws-cdk-lib';
+import { Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { IngestAllConstruct } from '../infra/constructs/ingest-all-construct.js';
 import { definitions, simulate, TaskFailure, type AslDefinition, type TaskCall } from './support/asl-simulator.js';
+import { testApp } from './support/test-app.js';
 
 const SOURCES = ['gitlab', 'confluence'] as const;
 const FN_ARN = (s: string) => `arn:aws:lambda:eu-west-1:111111111111:function:${s}`;
@@ -17,7 +18,7 @@ const EXPORT = { exportComplete: true, snapshotCapturedAt: '2026-11-19T03:00:04.
 const entry = (source: string, extra: object = { outcome: 'ok', export: EXPORT }) => ({ source, ...extra });
 const INPUT = { version: 2, sources: SOURCES.map((s) => entry(s)) };
 
-const stack = new Stack(new App(), 'IngestAllTest', { env: { account: '111111111111', region: 'eu-west-1' } });
+const stack = new Stack(testApp(), 'IngestAllTest', { env: { account: '111111111111', region: 'eu-west-1' } });
 new IngestAllConstruct(stack, 'IngestAll', {
   knowledgeBaseId: 'KB12345678',
   opsTopic: new Topic(stack, 'Ops'),

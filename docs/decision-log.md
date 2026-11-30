@@ -2545,3 +2545,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **`eval/pass_marks.json` note** says a score below its pass mark is reported as a regression and blocks no release (D-213).
 - **Comments.** "Query pipeline" → "answer path" in `src/` and `src/AGENTS.md`.
 - **Kept (owner).** The ingestion names `adapter.py` and `SourceAdapter` (D-228).
+
+<a id="d-232"></a>
+### D-232 🟢 Tests remove their CDK output folders *(2026-11-30, ticket 82)*
+- **Problem.** A CDK `App` without an `outdir` synthesizes into a new `cdk.outXXXXXX` folder (about 44 MB) in `os.tmpdir()`, and nothing removed it. One `pnpm run check` added 184 folders; on 2026-11-28 there were 1,673 (30 GB).
+- **Fix.** `tests/support/test-app.ts` has `testApp(props)`: each call makes its own `mkdtemp` folder, and an `afterAll` removes them when the test file ends. Parallel workers never share a folder. `synthStacks`, `synthRetrieval`, `synthIngestion` and the 3 direct `new App()` calls use it. `buildApp` (`infra/app.ts`) takes an optional `outdir` as its 2nd argument; 3 tests pass `testOutdir()` (the CLI passes none). Importing `infra/app.ts` no longer calls `buildApp()` itself: it runs only when the file is the entry point (`cdk synth`), because each import made 1 more `cdk.out` folder. The `sync-machines` and `region` architecture tests changed only to use the helper; their assertions are the same.
+- **Guard.** `tests/test-app-outdir.test.ts` fails when a test file has `new App(` without an `outdir`, or `buildApp(` without `testOutdir()`. Planted case: it failed and named the file; the plant is removed.
+- **Result.** A full `pnpm run check` adds 0 folders to `os.tmpdir()` (counts in the ticket commit message).
