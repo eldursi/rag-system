@@ -153,7 +153,7 @@ Do this test in the real Backstage, after you sign in.
 
 1. Open any page. Select the "Ask the docs" button at the bottom right.
 2. Ask: `How do I roll back a deployment?`
-3. Expect an answer with at least 1 numbered citation (a link to a source), and an index line "Index updated ...".
+3. Expect an answer with at least 1 numbered citation (a link to a source), and an index line "Docs last refreshed ...".
 
 4. Ask a follow-up in the same panel: `And who approves it?` Expect a second answer below the first, and a
    "New conversation" button.

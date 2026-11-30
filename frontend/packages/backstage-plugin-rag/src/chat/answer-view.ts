@@ -85,13 +85,13 @@ export function toIndexView(index: RagIndexStatus | undefined, now: number = Dat
   if (!index) return undefined;
   const updated = index.updatedAt === null ? Number.NaN : Date.parse(index.updatedAt);
   const age = Number.isNaN(updated)
-    ? 'Index has not been updated yet'
-    : `Index updated ${ago(Math.max(0, now - updated))}`;
+    ? 'Docs not refreshed yet'
+    : `Docs last refreshed ${ago(Math.max(0, now - updated))}`;
   const warnings: string[] = [];
   if (index.stale) {
-    warnings.push('The index may be out of date. This answer could miss recent changes.');
+    warnings.push('These docs may be out of date. Recent edits could be missing.');
   }
-  if (index.partial) warnings.push('Some sources could not be updated.');
+  if (index.partial) warnings.push('Some docs could not be refreshed.');
   return { age, warnings };
 }
 

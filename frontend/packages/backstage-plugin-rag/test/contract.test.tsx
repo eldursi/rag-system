@@ -60,13 +60,13 @@ describe('query response contract (plugin half)', () => {
     const panel = await renderAnswer({ ...fixture, index });
 
     expect(within(panel).getByRole('link', { name: 'Release runbook' })).toBeTruthy();
-    expect(within(panel).getByText(/^Index updated /)).toBeTruthy();
+    expect(within(panel).getByText(/^Docs last refreshed /)).toBeTruthy();
   });
 
   it('loses the index line when `index.updatedAt` is renamed', async () => {
     const { updatedAt, ...rest } = fixture.index;
     const panel = await renderAnswer({ ...fixture, index: { ...rest, refreshedAt: updatedAt } });
 
-    expect(within(panel).queryByText(/^Index updated /)).toBeNull();
+    expect(within(panel).queryByText(/^Docs last refreshed /)).toBeNull();
   });
 });

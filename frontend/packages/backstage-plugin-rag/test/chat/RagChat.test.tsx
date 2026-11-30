@@ -397,30 +397,30 @@ describe('<RagChat> index age', () => {
 
   it('shows the age and no warning for a fresh index', async () => {
     await askWith({ ...groundedAnswer, index: index() });
-    expect(await screen.findByText('Index updated 3 hours ago')).toBeTruthy();
+    expect(await screen.findByText('Docs last refreshed 3 hours ago')).toBeTruthy();
     expect(screen.queryByText(/may be out of date/)).toBeNull();
-    expect(screen.queryByText(/could not be updated/)).toBeNull();
+    expect(screen.queryByText(/could not be refreshed/)).toBeNull();
   });
 
   it('shows a visible warning for a stale index', async () => {
     await askWith({ ...groundedAnswer, index: index({ stale: true }) });
-    expect(await screen.findByText(/The index may be out of date/)).toBeTruthy();
+    expect(await screen.findByText(/These docs may be out of date/)).toBeTruthy();
   });
 
   it('shows the partial warning', async () => {
     await askWith({ ...groundedAnswer, index: index({ partial: true }) });
-    expect(await screen.findByText('Some sources could not be updated.')).toBeTruthy();
+    expect(await screen.findByText('Some docs could not be refreshed.')).toBeTruthy();
   });
 
   it('shows the index on a refusal', async () => {
     await askWith({ ...refusalAnswer, index: index() });
-    expect(await screen.findByText('Index updated 3 hours ago')).toBeTruthy();
+    expect(await screen.findByText('Docs last refreshed 3 hours ago')).toBeTruthy();
   });
 
   it('shows the age under a paused error', async () => {
     await askWith({ error: 'Answering is paused.', kind: 'content/paused', index: index() }, 503);
     expect(await screen.findByText('Answering is paused.')).toBeTruthy();
-    expect(screen.getByText('Index updated 3 hours ago')).toBeTruthy();
+    expect(screen.getByText('Docs last refreshed 3 hours ago')).toBeTruthy();
   });
 });
 

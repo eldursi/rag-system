@@ -123,7 +123,7 @@ Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
 1. Body: `view.body` as Markdown.
 2. Citations: an ordered list labelled "Citations". Each card shows the number `CitationView.index`
    and the `label` (a link in a new tab when `href` is set), nothing else.
-3. Index line: `IndexView.age`, for example "Index updated 3 hours ago".
+3. Index line: `IndexView.age`, for example "Docs last refreshed 3 hours ago".
 4. Feedback: a thumbs-up button and a "Report a problem" button (section 3.12).
 
 Each question stays above its answer, so the result region shows the whole conversation. A
@@ -149,9 +149,9 @@ They look like plain links, not numbered cards. A related link is never a citati
 ### 3.6 Stale or partial index
 
 - Driven by: `IndexView.warnings`, on an answer, a Refusal or an error.
-- `stale`: "The index may be out of date. This answer could miss recent changes."
-- `partial`: "Some sources could not be updated."
-- `updatedAt` null: the age line reads "Index has not been updated yet".
+- `stale`: "These docs may be out of date. Recent edits could be missing."
+- `partial`: "Some docs could not be refreshed."
+- `updatedAt` null: the age line reads "Docs not refreshed yet".
 - Each warning is a `refusal-*` notice under the age line. The answer still shows.
 
 Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tokens and a bold title.

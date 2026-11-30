@@ -171,7 +171,7 @@ describe('index view', () => {
   it('shows the age and no warning for a fresh, complete index', () => {
     const view = toAnswerView(answer({ index: index() }), NOW);
     if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.index).toEqual({ age: 'Index updated 3 hours ago', warnings: [] });
+    expect(view.index).toEqual({ age: 'Docs last refreshed 3 hours ago', warnings: [] });
   });
 
   it('words minutes and days, and singular units', () => {
@@ -179,34 +179,34 @@ describe('index view', () => {
       const v = toAnswerView(answer({ index: index({ updatedAt }) }), NOW);
       return v.kind === 'answer' ? v.index?.age : undefined;
     };
-    expect(age('2026-11-18T11:59:30Z')).toBe('Index updated just now');
-    expect(age('2026-11-18T11:59:00Z')).toBe('Index updated 1 minute ago');
-    expect(age('2026-11-16T12:00:00Z')).toBe('Index updated 2 days ago');
+    expect(age('2026-11-18T11:59:30Z')).toBe('Docs last refreshed just now');
+    expect(age('2026-11-18T11:59:00Z')).toBe('Docs last refreshed 1 minute ago');
+    expect(age('2026-11-16T12:00:00Z')).toBe('Docs last refreshed 2 days ago');
   });
 
   it('warns when the index is stale', () => {
     const view = toAnswerView(answer({ index: index({ updatedAt: '2026-11-10T00:00:00Z', stale: true }) }), NOW);
     if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.index?.age).toBe('Index updated 8 days ago');
-    expect(view.index?.warnings).toEqual(['The index may be out of date. This answer could miss recent changes.']);
+    expect(view.index?.age).toBe('Docs last refreshed 8 days ago');
+    expect(view.index?.warnings).toEqual(['These docs may be out of date. Recent edits could be missing.']);
   });
 
-  it('warns when some sources could not be updated', () => {
+  it('warns when some docs could not be refreshed', () => {
     const view = toAnswerView(answer({ index: index({ partial: true }) }), NOW);
     if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.index?.warnings).toEqual(['Some sources could not be updated.']);
+    expect(view.index?.warnings).toEqual(['Some docs could not be refreshed.']);
   });
 
   it('says so when a source has never synced', () => {
     const view = toAnswerView(answer({ index: index({ updatedAt: null, stale: true }) }), NOW);
     if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.index?.age).toBe('Index has not been updated yet');
+    expect(view.index?.age).toBe('Docs not refreshed yet');
     expect(view.index?.warnings).toHaveLength(1);
   });
 
   it('carries the index on a refusal and on an error', () => {
     const refusal = toAnswerView(answer({ refused: true, index: index() }), NOW);
-    expect(refusal.index?.age).toBe('Index updated 3 hours ago');
+    expect(refusal.index?.age).toBe('Docs last refreshed 3 hours ago');
     const err: RagError = { error: 'Answering is paused.', kind: 'content/paused', index: index({ stale: true }) };
     expect(toErrorView(err, NOW).index?.warnings).toHaveLength(1);
   });

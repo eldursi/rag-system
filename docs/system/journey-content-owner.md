@@ -61,7 +61,7 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 - **The indexing job fails:** the last complete sync does not advance. The Owner receives a failure alert.
 - **Another run holds the source lock:** that source is skipped and waits for a later sync.
 
-After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the index may be out of date.
+After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the docs may be out of date.
 An old or partial index does not stop answers. See [failure modes](failure-modes.md) and the [Runbook](../RUNBOOK.md#content-pause-blocks-every-answer).
 
 ## Content that must disappear now

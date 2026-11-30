@@ -78,7 +78,7 @@ The rule that a Source may enter the Corpus only if its Content owner approves i
 
 **Sync**:
 1 refresh of the Corpus: an Export, then an Ingestion job. A Sync touches only documents that are new, changed or removed.
-_Avoid_: incremental sync, sync run, refresh
+_Avoid_: incremental sync, sync run, refresh (exception: the chat's reader-facing freshness lines say "refreshed", D-243)
 
 **Export**:
 The step that copies changed documents from a Source into the Corpus bucket.

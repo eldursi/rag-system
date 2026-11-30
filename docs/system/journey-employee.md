@@ -62,8 +62,8 @@ Scroll horizontally or open the image to read the diagram.
 | "Request stopped" | The employee selected Stop, or the chat received no response within 35 seconds. | Try again if needed. |
 | "Something went wrong" | The request failed, for example because the network or a backend service failed. | Try again shortly. Contact the service owner if it continues. |
 
-An index warning does not block an answer. A stale warning means the answer could miss recent changes.
-A partial warning means some sources could not be updated. Both warnings can appear together.
+A freshness warning does not block an answer. "These docs may be out of date" means the answer could miss recent edits.
+"Some docs could not be refreshed" means the last sync did not update every source. Both warnings can appear together.
 
 ## How a question uses the daily cap
 

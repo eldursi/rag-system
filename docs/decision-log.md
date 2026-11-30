@@ -33,7 +33,7 @@ The rules in force on 2026-11-30. Each row names the entry or ADR that holds the
 | Cost guard | 1 strongly consistent Spend stop read (`pk=spend-stop`), then 1 conditional counter update. Retry budgets live in `aws-client-config.ts`. | [D-138](#d-138), [D-192](#d-192), [D-222](#d-222) |
 | Budget | A monthly budget filtered on the project tag owns the automatic stop. Default 84 USD; production 263 USD. | [D-84](#d-84), [D-178](#d-178), [D-147](#d-147) |
 | Errors users see | The Spend stop (`cost/spend-stop`) shows "Paused: spending limit"; the Content pause (`content/paused`) shows "Paused for a content fix". A busy service is `request/rate-limited`. | [D-159](#d-159), [D-143](#d-143), [D-222](#d-222), [D-223](#d-223) |
-| Freshness | A stale index answers and warns; only the Content pause (`pk=content-pause`) blocks. Every answer shows the index age, unknown with no source. | [D-75](#d-75), [D-78](#d-78), [D-206](#d-206), [D-222](#d-222) |
+| Freshness | A stale index answers and warns; only the Content pause (`pk=content-pause`) blocks. Every answer shows the index age, unknown with no source. The chat words it as "docs", not "index". | [D-75](#d-75), [D-78](#d-78), [D-206](#d-206), [D-222](#d-222), [D-243](#d-243) |
 | Sync machines | ExportAll then IngestAll (Shape C, no time budget), at 03:00 and 12:00 UTC. The freshness alarm fires after 22 h. | [D-133](#d-133), [D-137](#d-137) |
 | Sync failures | A failed sync branch hands on to the next source. A batch timeout makes only that batch incomplete. | [D-98](#d-98), [D-136](#d-136) |
 | Sync state | 1 engine-owned format at `ingestion-state/<source>/state.json`. Each exporter can read and write only its own state. | [D-194](#d-194), [D-175](#d-175) |
@@ -1202,6 +1202,7 @@ Open: [VERIFY at the first live run] that `compare_timeout` is set when compare 
 <a id="d-78"></a>
 ### D-78 🟢 Every answer shows the index age; a stale or partial index shows a visible warning *(2026-11-18, ticket 10; builds on D-75, D-60)*
 `@rag/chat-core` parses `index` (`updatedAt`, `stale`, `partial`) on answers and on error bodies. The parse is all-or-nothing: an object missing a field, or with a wrong type, is dropped, and a backend from before D-75 sends none. `toAnswerView` and `toErrorView` (D-60) decide the wording once and return `index?: { age, warnings }`; the key is absent when there is no index. `age` reads "Index updated 3 hours ago" ("just now", minutes, hours, days), or "Index has not been updated yet" when `updatedAt` is null. `stale` adds "The index may be out of date. This answer could miss recent changes."; `partial` adds "Some sources could not be updated." No operator terms (watermark, threshold) reach the reader. `rag-chat-ui` and the Backstage plugin only draw it, on answers, Refusals and errors that carry an index (an `Alert` in the plugin, a styled notice in chat-ui). `toAnswerView` and `toErrorView` take an optional `now` for tests.
+*(Amended 2026-11-30, [D-243](#d-243): the reader-facing wording now says "docs", not "index". The strings above are the wording when this entry was written.)*
 
 <a id="d-79"></a>
 ### D-79 🟢 The requirements docs follow the merged decisions; a removed requirement keeps its ID *(2026-11-18, ticket 46)*
@@ -2658,3 +2659,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
   - The global-`fetch` fallback and the string base URL of `RagClient`: no caller used them. `<RagChat>` takes only `client`.
 - **Tests.** Frontend 183 (plugin 150, backend plugin 33), down 5: the tests of the removed features.
 - **Note.** The merged lock file resolves `@backstage/core-plugin-api` 1.13.0 and `@backstage/backend-plugin-api` 1.12.0. The declared minimums stay at Backstage 1.51.0 (D-140).
+
+<a id="d-243"></a>
+### D-243 🟢 Chat: "docs", not "index", in the freshness lines *(2026-11-30, owner decision)*
+- **Decision.** The owner found "index" unclear for a reader of an answer. The chat now says "docs" in the freshness lines under each answer. The API fields (`index`, `updatedAt`, `stale`, `partial`) and the glossary terms do not change. "Refreshed" is an owner-approved exception to the Sync _Avoid_ list, for reader-facing chat text only.
+- **Wording.** Age: "Docs last refreshed 3 hours ago" (was "Index updated 3 hours ago"). No last complete sync: "Docs not refreshed yet". Stale: "These docs may be out of date. Recent edits could be missing." Partial: "Some docs could not be refreshed."
+- **Where.** `toIndexView` in `frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts`; `frontend/docs/backstage-chat-ui-design.md`; the plugin README; `docs/system/journey-employee.md` and `journey-content-owner.md`.
+- **Tests.** 17 assertions updated, including the fresh-index check that the partial warning is absent. Frontend 183 (plugin 150, backend plugin 33), unchanged.
