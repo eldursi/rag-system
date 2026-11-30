@@ -19,9 +19,9 @@ import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX } from '../../src/modules/serving/feedback-notify.js';
-import { NOTIFY_CAP_KEY_PREFIX } from '../../src/adapters/dynamo/dynamo-notify-cap.js';
+import { NOTIFY_CAP_KEY_PREFIX } from '../../src/implementations/dynamo/dynamo-notify-cap.js';
 
-const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'notify', 'feedback-notify-entry.ts');
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'implementations', 'notify', 'feedback-notify-entry.ts');
 
 // The event source mapping settings. The window is the documented maximum, 300 s.
 export const FEEDBACK_NOTIFY_MAPPING = {

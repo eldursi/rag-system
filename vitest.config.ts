@@ -1,4 +1,4 @@
-// Unit tests sit next to their code in src/; repo and fitness tests live in tests/.
+// Unit tests sit next to their code in src/; repo and architecture tests live in tests/.
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({

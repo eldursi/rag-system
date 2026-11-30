@@ -8,7 +8,7 @@ longer owns the source.
 
 Safety of expiry is by construction, not by hope: the lock outlives the exporter's own Lambda
 timeout, so an expired lock proves the writer is gone rather than merely quiet. That relationship
-is asserted in infra (tests/fitness/sync-cadence.fitness.test.ts: `SOURCE_LOCK` outlives every
+is asserted in infra (tests/architecture/sync-cadence.architecture.test.ts: `SOURCE_LOCK` outlives every
 machine timeout plus 1 exporter call), and the lock logic itself is here.
 """
 from __future__ import annotations

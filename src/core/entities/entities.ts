@@ -108,7 +108,7 @@ export interface Answer {
   readonly text: string;
   readonly citations: readonly ResponseCitation[];
   readonly refused: boolean; // graceful refusal (AGENTS.md rule 5, ADR-0008)
-  // Why it refused, or a fail-open judge outage on an answer. Audit record only, never the response.
+  // Why it refused, or a judge outage that let the request continue unchecked on an answer. Audit record only, never the response.
   readonly steps?: readonly Step[];
 }
 

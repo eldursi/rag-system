@@ -24,7 +24,7 @@ DynamoDB item; they invoke the exporter Lambda with `action` set (see common.pro
   backstop.
 
 The item shape is pinned by contracts/source-record.contract.json, which the TypeScript reader
-(src/adapters/dynamo/dynamo-freshness-gate.ts) tests too. Attribute names are deliberately NOT
+(src/implementations/dynamo/dynamo-freshness-gate.ts) tests too. Attribute names are deliberately NOT
 DynamoDB reserved words (`owner` is reserved; `lockOwner` is not), so the expressions stay
 readable without attribute-name aliases.
 """

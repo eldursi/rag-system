@@ -5,20 +5,20 @@
 import { err, type Result } from '../../core/result/result.js';
 import type { Answer, ExactMatch, Question, RetrievedSource, Session, RetrievalInfo } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
-import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
-import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
-import type { CostGuardPort } from '../ports/cost-guard-port.js';
-import type { FreshnessCheckPort, IndexStatus } from '../ports/freshness-check-port.js';
+import type { AnswerGeneration } from '../interfaces/answer-generation.js';
+import type { ExactLookup } from '../interfaces/exact-lookup.js';
+import type { CostGuard } from '../interfaces/cost-guard.js';
+import type { FreshnessCheck, IndexStatus } from '../interfaces/freshness-check.js';
 import type { AnswerPolicy } from '../answering/answer-policy.js';
 import { detectIdentifiers } from './classifier.js';
 
-// Ports only: the composition root injects real or fake adapters, so the same logic runs in tests
+// Interfaces only: the wiring file injects real or fake implementations, so the same logic runs in tests
 // and in production.
 export interface RouterDeps {
-  readonly generation: AnswerGenerationPort;
-  readonly exactLookup: ExactLookupPort;
-  readonly costGuard: CostGuardPort;
-  readonly freshnessCheck: FreshnessCheckPort;
+  readonly generation: AnswerGeneration;
+  readonly exactLookup: ExactLookup;
+  readonly costGuard: CostGuard;
+  readonly freshnessCheck: FreshnessCheck;
   readonly answerPolicy: AnswerPolicy;
 }
 
@@ -102,7 +102,7 @@ export class Router {
       const kind = auth.value.cause === 'spend-stop' ? 'cost/spend-stop' : 'cost/over-cap';
       return { index, result: err({ kind, reason: auth.value.reason }) };
     }
-    // A lookup fault fails soft: `related` is decorative and the answer never depends on it, so a
+    // A lookup fault lets the answer continue without it: `related` is decorative and the answer never depends on it, so a
     // malformed exact-index row or a table outage must not turn a charged question into a 502.
     let matches: readonly ExactMatch[] = [];
     let lookupFault: string | undefined;

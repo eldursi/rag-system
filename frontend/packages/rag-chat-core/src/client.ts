@@ -254,7 +254,7 @@ function toRagCitations(value: unknown): RagCitation[] {
 }
 
 // A kind this build does not recognise narrows to 'unknown_error', which `errorTone` treats as
-// 'broken'. The backend may ship a new kind before the client is redeployed; that must degrade,
+// 'broken'. The backend may ship a new kind before the client is redeployed; that must become broken,
 // not throw.
 function toRagErrorKind(value: unknown): RagErrorKind {
   if (typeof value !== 'string') return 'unknown_error';

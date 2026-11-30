@@ -1,9 +1,9 @@
 // SourceExportConstruct: 1 export Lambda for 1 text source (the `ingestion/` package, the source's
-// adapter on the shared engine, D-50). It writes employee-readable pages (ADR-0010) to the corpus
+// implementation on the shared engine, D-50). It writes employee-readable pages (ADR-0010) to the corpus
 // bucket with SHA-gated writes and marks removals. The ExportAll and IngestAll machines invoke
 // it with a sync protocol action; it has no schedule of its own and starts no KB job.
 // The allowlist ships as a bundled file (D-121); `common/allowlist.py` refuses a missing or empty
-// list at cold start, so an exporter with no approved scope fails closed.
+// list at cold start, so an exporter with no approved scope refuses the request.
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -19,7 +19,7 @@ interface SourceExport {
   // Used in alarm descriptions.
   readonly label: string;
   readonly handler: string;
-  // The allowlist file name the adapter reads (projects or spaces).
+  // The allowlist file name the implementation reads (projects or spaces).
   readonly allowlistFile: string;
   // S3 keys this exporter may read and write: its corpus prefix and its own sync state (D-175).
   // Never the whole bucket and never the other source's state.

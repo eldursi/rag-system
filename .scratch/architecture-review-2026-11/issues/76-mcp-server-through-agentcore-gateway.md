@@ -50,7 +50,7 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
     `[VERIFY]`; per-user rate limits; how the tool result carries citations.
   - B2, ADR for the new front door: 2 ways in, limits, identity, audit; amend ADR-0020 if the API mode changes.
   - B3, build (opt-in context such as `mcpGateway=on`, test-first): the Gateway with an inbound JWT or IAM
-    authorizer, a target for `POST /query`, the outbound secret header, a rate limit; synth tests; a fitness test
+    authorizer, a target for `POST /query`, the outbound secret header, a rate limit; synth tests; a architecture test
     that allows the Gateway only with API mode `secret-header`.
   - B4, dev pilot (owner yes): deploy, connect the first client, ask 20 golden-set questions through MCP and compare
     them with REST (the "Done when" above).

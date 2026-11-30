@@ -50,7 +50,7 @@ export interface PythonExportLambdaResult {
 const EXPORT_MEMORY_MB = 512;
 // The Lambda maximum. No in-Lambda time budget: a batch is half this long by plan, saves every 200
 // documents, and the Duration alarm warns at 80 %. The source lock stays at least 10 times this
-// (tests/fitness/stack-ownership.fitness.test.ts).
+// (tests/architecture/stack-ownership.architecture.test.ts).
 const EXPORT_TIMEOUT = SYNC_TIMING.exporterLambdaTimeout;
 
 // Copies `ingestion/` to a fresh temp folder and writes the bundled files beside `common/`, so the

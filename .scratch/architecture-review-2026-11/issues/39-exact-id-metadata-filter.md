@@ -6,11 +6,11 @@ Plan row: R26 (simplify)
 Spec: ../spec.md
 
 ## Question
-Can a hybrid `QueryVectors` call with an identifier filter replace `src/adapters/dynamo/dynamo-exact-lookup.ts`
+Can a hybrid `QueryVectors` call with an identifier filter replace `src/implementations/dynamo/dynamo-exact-lookup.ts`
 and its table?
 
 Facts today:
-- The default retriever is `src/adapters/s3vectors/hybrid-retrieval.ts` (D-180). It calls `QueryVectors`
+- The default retriever is `src/implementations/s3vectors/hybrid-retrieval.ts` (D-180). It calls `QueryVectors`
   directly, with the filter `deprecated $ne true`. It sends no identifier filter yet.
 - The GitLab metadata file carries `identifiers` as a `STRING_LIST`, at most 10 per document (D-166).
   Each element is `kind#value`, the same key that the exact table uses.

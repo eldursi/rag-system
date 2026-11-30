@@ -6,7 +6,7 @@
 // GetIngestionJob first retries a timeout or a server error 4 times (D-136): it only reads.
 // It also owns the 3 execution alarms and the freshness alarm per source (D-40), because it
 // publishes the last complete sync heartbeat.
-// Tests: tests/ingest-all-construct.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
+// Tests: tests/ingest-all-construct.test.ts, tests/architecture/sync-alarms.architecture.test.ts.
 //
 // Shape note: section 4.3 draws 1 Map over the sources. The shared builders take a fixed Lambda
 // (`exporterCall`, `releaseLock`), so CDK grants the invoke and no ARN travels in the input (D2).

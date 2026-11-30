@@ -1,5 +1,5 @@
 // The 1 home for the sync machines' timing numbers (infra/constructs/sync-timing.ts). Each test pins
-// a number or a relation between numbers; fitness/sync-cadence checks the deployed values.
+// a number or a relation between numbers; architecture/sync-cadence checks the deployed values.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

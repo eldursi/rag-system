@@ -5,60 +5,60 @@ Rules: see the root AGENTS.md.
 
 ## What lives here
 - `core/` - entities, the `AppError` unions (`errors/errors.ts`), `Result`. It imports from no other folder.
-- `modules/ports/` - the port interfaces. AWS-free.
+- `modules/interfaces/` - the interfaces the modules call. AWS-free.
 - `modules/router/` - the Query pipeline: `Router.run` returns one `QueryOutcome`.
 - `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5).
 - `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
-- `adapters/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
-  `fake/` holds test doubles; a fake is not a production adapter (ADR-0012). `test-support/clients.ts` holds the shared mock SDK clients and SDK-shaped errors for adapter tests.
-- `adapters/aws-send-client.ts` - `AwsSendClient`, the one narrow client type every adapter takes.
-- `adapters/aws-client-config.ts` - the one region and every retry budget: 1 attempt for writes and model calls, 3 for
+- `implementations/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
+  `fake/` holds test doubles; a fake is not a production implementation (ADR-0012). `test-support/clients.ts` holds the shared mock SDK clients and SDK-shaped errors for implementation tests.
+- `implementations/aws-send-client.ts` - `AwsSendClient`, the one narrow client type every implementation takes.
+- `implementations/aws-client-config.ts` - the one region and every retry budget: 1 attempt for writes and model calls, 3 for
   the DynamoDB read client (Spend stop, freshness), the audit log and the ops email.
-  `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1.
-- `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the 1 answer path (D-203): retrieve, optional Rerank, Converse with the
+  `implementations/bedrock/client.ts` pins the Rerank client to eu-central-1.
+- `implementations/bedrock/converse-generation.ts` - `ConverseGeneration`, the 1 answer path (D-203): retrieve, optional Rerank, Converse with the
   input-output guardrail, and follow-ups from the conversation store.
-- `adapters/s3vectors/hybrid-retrieval.ts` - `hybridRetriever`, the default retriever (`RETRIEVAL_MODE=hybrid`): 1 embedding with
+- `implementations/s3vectors/hybrid-retrieval.ts` - `hybridRetriever`, the default retriever (`RETRIEVAL_MODE=hybrid`): 1 embedding with
   the KB's model, then 1 S3 Vectors `QueryVectors` with a vector and a keyword (BM25) part. While the full-text field builds, it
   runs vector-only and the audit record says `hybridFallback`. `RETRIEVAL_MODE=semantic` uses the KB `Retrieve` (`semanticRetriever`).
-- `adapters/dynamo/dynamo-conversation-store.ts` - the `ConversationStorePort` adapter: 1 item per
+- `implementations/dynamo/dynamo-conversation-store.ts` - the `ConversationStore` implementation: 1 item per
   session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and `PutItem` only.
-- `compose.ts` - the composition root of the query Lambda (rule 3 names 2 roots). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
+- `compose.ts` - the wiring file of the query Lambda (rule 3 names 2 wiring files). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
   A new variable goes in that file first.
 
 ## Entry points
-- Lambda: `adapters/serving/entry.ts` → `adapters/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
-- `FeedbackNotifyFn`: `adapters/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own composition root and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query Lambda contract.
+- Lambda: `implementations/serving/entry.ts` → `implementations/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
+- `FeedbackNotifyFn`: `implementations/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own wiring file and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query Lambda contract.
 - API entry order (`apiEntryChecks` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
 - Pipeline (`modules/router/router.ts`): freshness check → cost guard → exact lookup → generate → Answer policy.
 
-## Seams
-- `AnswerGenerationPort` hides the answer engine: 1 production adapter, `ConverseGeneration`, and the fake `FakeAnswerGeneration`.
-  Since D-203 it is a boundary port, not a real seam (ADR-0012); a second engine is a new adapter behind it.
+## Replaceable parts
+- `AnswerGeneration` hides the answer engine: 1 production implementation, `ConverseGeneration`, and the fake `FakeAnswerGeneration`.
+  Since D-203 it is a boundary interface with 1 production implementation (ADR-0012); a second engine is a new implementation behind it.
   `RETRIEVAL_MODE` selects the retriever: `hybrid` (the default) or `semantic`.
-- Every retriever maps results through `toPassage` in `adapters/bedrock/knowledge-base-retrieval.ts`, and every SDK error through `toRetrievalError`.
-- Every other port has one production adapter and one fake.
+- Every retriever maps results through `toPassage` in `implementations/bedrock/knowledge-base-retrieval.ts`, and every SDK error through `toRetrievalError`.
+- Every other interface has one production implementation and one fake.
 
 ## Tests that pin the rules
-- `adapters/bedrock/answer-generation-seam.test.ts` - the adapter and the fake return the same Draft; the adapter maps every SDK error to the same kinds.
-- `modules/answering/answer-policy.test.ts` - grounding fails closed; the non-answer check fails open (rule 5).
-- `modules/serving/handler.test.ts` - no internal detail reaches the caller; the audit write fails closed (ADR-0019).
-- `adapters/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
-- `adapters/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes.
-- `adapters/aws-client-retry-policy.test.ts` - the retry budget of every client factory.
-- `../tests/fitness/no-aws-in-core`, `adapters`, `wiring`, `query-response-contract` (`*.fitness.test.ts`) - layering and wiring.
-- `../tests/fitness/env-contract.fitness.test.ts` - compose reads nothing outside the env contract. It also pins the Converse + hybrid default.
+- `implementations/bedrock/answer-generation-fake-contract.test.ts` - the implementation and the fake return the same Draft; the implementation maps every SDK error to the same kinds.
+- `modules/answering/answer-policy.test.ts` - grounding refuses the request; the non-answer check lets the request continue unchecked (rule 5).
+- `modules/serving/handler.test.ts` - no internal detail reaches the caller; the audit write refuses the request (ADR-0019).
+- `implementations/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
+- `implementations/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes.
+- `implementations/aws-client-retry-policy.test.ts` - the retry budget of every client factory.
+- `../tests/architecture/no-aws-in-core`, `interface-fake-coverage`, `wiring`, `query-response-contract` (`*.architecture.test.ts`) - layering and wiring.
+- `../tests/architecture/env-contract.architecture.test.ts` - compose reads nothing outside the env contract. It also pins the Converse + hybrid default.
 
 ## Gotchas
 - A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
   `../frontend/packages/rag-chat-core/src/types.ts`, in 1 change.
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
 - Env contract `presence`: `required` fails synth and cold start; `required-at-cold-start` (`MODEL_ARN`) may be absent at synth, because the dev default sets no model.
-- Exact-lookup hits are `related` links, never citations. A lookup fault fails soft: no `related`, and the fault goes to `lookupFault` on the audit record only (D-98).
+- Exact-lookup hits are `related` links, never citations. A lookup fault lets the answer continue without it: no `related`, and the fault goes to `lookupFault` on the audit record only (D-98).
 - `ConverseGeneration` sends the input-output guardrail in-call; it does no grounding, which stays the one check in `AnswerPolicy`.
   `ConverseGeneration` guards only the question as guard content; an output intervention goes on to grounding.
   A guardrail block is an empty Draft with `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT`.
-- Module tests can import `adapters/fake/`; production module code cannot.
+- Module tests can import `implementations/fake/`; production module code cannot.
 - The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
 - Conversations: the edge carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
   (`modules/serving/session-binding.ts`, D-122): the answer returns a signed token, and a token signed for someone else starts a new session.

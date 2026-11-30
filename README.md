@@ -36,7 +36,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | `sample-corpus/`, `sample-confluence/` | Seed documents for dev deploys and the eval cases |
 | `docs/` | Documentation (start at [`docs/index.md`](docs/index.md)) |
 | `scripts/` | Toolchain check, dev deploy and pre-deploy checks, production deploy, quick check, operator pause, dev wizard, generators (`infra/AGENTS.md` lists each) |
-| `tests/` | Tests that span folders: CDK synth tests, fitness tests (architecture rules), script and doc tests (`tests/AGENTS.md`) |
+| `tests/` | Tests that span folders: CDK synth tests, architecture tests (architecture rules), script and doc tests (`tests/AGENTS.md`) |
 | `.scratch/` | The issue tracker: specs and tickets as Markdown |
 
 ## Quick start

@@ -16,8 +16,8 @@ for a new dependency. For the path a question takes through the code, read the [
 |---|---|---|
 | TypeScript | **Typed contracts.** The API reply, the errors and the ports are TypeScript types. An error is a value of a closed union (AGENTS.md rule 4), so the compiler finds every place that must handle a new error kind. | `src/core/errors/errors.ts`; `statusForError` ends with `assertNever` (`src/modules/serving/handler.ts`) |
 | TypeScript | **1 env contract.** The infrastructure and the Lambda share 1 language, so both read 1 file. CDK writes the variables and the Lambda reads them. | `contracts/query-lambda-env.contract.json`; `queryLambdaEnvironment`; `readConfig` |
-| TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. A fitness test blocks the modules from importing adapters (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/fitness/no-aws-in-core.fitness.test.ts` |
-| TypeScript | **CDK is TypeScript first.** Other languages reach CDK through a translation layer (jsii). The CDK tests synthesize the stacks in the same run as the Lambda tests. | `tests/fitness/` |
+| TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. A architecture test blocks the modules from importing adapters (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/architecture/no-aws-in-core.architecture.test.ts` |
+| TypeScript | **CDK is TypeScript first.** Other languages reach CDK through a translation layer (jsii). The CDK tests synthesize the stacks in the same run as the Lambda tests. | `tests/architecture/` |
 | TypeScript | **Backstage plugins are TypeScript.** Backstage is a TypeScript and React platform. | `frontend/packages/backstage-plugin-rag*` |
 | Python | **No packaging step.** The exporters only read web APIs and write to S3 and DynamoDB. They use only the standard library (`urllib` for HTTP) and `boto3`, which the Lambda runtime includes. The source is zipped as it is, with no pip and no Docker. | `Code.fromAsset` in `infra/constructs/python-export-lambda.ts`; `ingestion/requirements.txt` |
 | Python | **Only standard imports.** `ingestion/` imports only standard-library modules, the repo's own packages and `boto3`. `boto3` is imported lazily, so the unit tests run without it. | `ingestion/common/handler.py` |
@@ -105,13 +105,13 @@ pinned SDK version ships, not the runtime's.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
-| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `Rerank` (`src/adapters/bedrock/{converse-generation,knowledge-base-retrieval}.ts`) |
-| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answerability judge, Converse path) and `InvokeModel` (the hybrid query embedding) (`src/adapters/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/adapters/s3vectors/hybrid-retrieval.ts`) |
-| `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/adapters/cloudwatch/cloudwatch-audit-log.ts`) |
+| `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `Rerank` (`src/implementations/bedrock/{converse-generation,knowledge-base-retrieval}.ts`) |
+| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answerability judge, Converse path) and `InvokeModel` (the hybrid query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
+| `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`) |
 | `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback / the feedback email's daily counter / conversation turns |
-| `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so adapters never touch raw `AttributeValue` (`src/adapters/dynamo/client.ts`) |
-| `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/adapters/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`) |
-| `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/adapters/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). `scripts/retrieval-ab.ts` uses it through `makeS3VectorsClient` |
+| `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so adapters never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
+| `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/implementations/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`) |
+| `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). `scripts/retrieval-ab.ts` uses it through `makeS3VectorsClient` |
 
 ## Backend / infra — dev dependencies
 
@@ -123,7 +123,7 @@ pinned SDK version ships, not the runtime's.
 | `esbuild` | `^0.28.2` | 0.28.2 | Bundles each Node Lambda (`NodejsFunction`) at synth |
 | `typescript` | `^6.0.3` | 6.0.3 | `pnpm run typecheck` (`tsc --noEmit`). Version 6, not 7: `typescript-eslint` does not support 7 yet |
 | `tsx` | `^4.23.15` | 4.23.15 | Runs `infra/app.ts` directly as the CDK app |
-| `vitest` | `^5.1.1` | 5.1.1 | Unit + fitness tests (`tests/fitness/*.fitness.test.ts`) |
+| `vitest` | `^5.1.1` | 5.1.1 | Unit + architecture tests (`tests/architecture/*.architecture.test.ts`) |
 | `eslint` | `^10.15.0` | 10.15.0 | Flat-config lint |
 | `typescript-eslint` | `^8.73.0` | 8.73.0 | TS parser + plugin for the flat config |
 | `@types/node` | `^24.19.2` | 24.19.2 | `types: ["node"]` in `tsconfig.json` (node:net, node:fs, node:url, node:path are used in infra) |
@@ -249,5 +249,5 @@ Medium = a version drift can break a build; Low = upkeep only.
 | 8 | **Every Node Lambda bundles its own AWS SDK.**<br>`bundling: { externalModules: [] }` is set on the query Lambda, the circuit breaker, the eval runner and `FeedbackNotifyFn`.<br>The pinned `@aws-sdk/*` clients go *into* each artifact.<br>Effects: larger cold-start artifacts.<br>An AWS SDK CVE needs a **redeploy of every function**, not only a runtime rollover. | `@aws-sdk/*` | Low | Deliberate: the pinned SDK version ships |
 | 9 | **`boto3==1.44.5` is a pin that nothing deploys.**<br>It is for local parity only.<br>The deployed Python Lambdas use the boto3 of the `PYTHON_3_14` runtime.<br>So local tests and production use different SDK versions, by design.<br>This is safe while the calls are long-stable S3, DynamoDB and Secrets Manager operations.<br>A newer API can break it. | `boto3` | Low | Use only long-stable APIs |
 | 10 | **Vendored Mermaid has no dependency tracking.**<br>A 3.4 MB minified bundle sits in `docs/javascripts/`.<br>`pnpm audit` and Dependabot-style tools cannot see it.<br>A refresh is a manual re-vendor.<br>The vendored woff2 fonts are the same.<br>It is real third-party code with no update path except memory. | `mermaid.min.js` 11.16.0, fonts | Low | Acceptable for an internal docs site |
-| 11 | **The root lint is thin.**<br>`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`.<br>The only enforced rule is the no-AWS-imports-in-core ban.<br>Root lint excludes `frontend/**`.<br>`frontend/` has its own ESLint 9 config, with the `jsx-a11y` and `react-hooks` plugins. | `eslint`, `typescript-eslint` | Low | `tests/fitness/no-aws-in-core.fitness.test.ts` |
+| 11 | **The root lint is thin.**<br>`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`.<br>The only enforced rule is the no-AWS-imports-in-core ban.<br>Root lint excludes `frontend/**`.<br>`frontend/` has its own ESLint 9 config, with the `jsx-a11y` and `react-hooks` plugins. | `eslint`, `typescript-eslint` | Low | `tests/architecture/no-aws-in-core.architecture.test.ts` |
 | 12 | **XSS safety of the answer is a dependency default.**<br>`AnswerView` renders the model's answer with `react-markdown`.<br>The answer comes from employee-written documents.<br>`react-markdown` escapes raw HTML unless a plugin turns it back on.<br>Checked 2026-11-27: no `rehype-raw`, no `dangerouslySetInnerHTML`, no `skipHtml` override in `frontend/**/src`.<br>Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser.<br>That is stored XSS from a 1-line dependency change. | `react-markdown ^10.1.0` | High | Review notes; no test, because nothing has happened yet |

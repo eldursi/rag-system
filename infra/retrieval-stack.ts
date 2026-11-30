@@ -1,6 +1,6 @@
 // RetrievalStack: owns the judgment - the /query REST API, the query Lambda, the guardrails and
 // Answer policy grounding, the cost guard, Spend stop and the Budget watcher, and the audit log.
-// One-way dependency on IngestionStack: only the props below.
+// Dependency in one direction on IngestionStack: only the props below.
 import { Annotations, App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
 import { CfnApplicationInferenceProfile } from 'aws-cdk-lib/aws-bedrock';
@@ -95,7 +95,7 @@ export class RetrievalStack extends Stack {
     const feedbackTable = new Table(this, 'FeedbackTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
-      timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (adapter writes it)
+      timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (implementation writes it)
       // The stream feeds the feedback notifier.
       stream: StreamViewType.NEW_AND_OLD_IMAGES,
       // Point-in-time recovery in production only; verdicts cannot be rebuilt.

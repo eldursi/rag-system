@@ -14,7 +14,7 @@ import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
-import { SESSION_HEADER } from '../../src/adapters/serving/lambda-handler.js';
+import { SESSION_HEADER } from '../../src/implementations/serving/lambda-handler.js';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
@@ -39,7 +39,7 @@ export function queryLambdaEnvironment(values: Readonly<Record<string, string | 
   return environment;
 }
 
-const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'adapters', 'serving', 'entry.ts');
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'implementations', 'serving', 'entry.ts');
 
 // Provisional GROUNDING threshold until the eval harness calibrates it (ADR-0008).
 const DEFAULT_GROUNDING_THRESHOLD = 0.7;
@@ -80,7 +80,7 @@ export function ioGuardrailVersionDescription(tier: GuardrailTier, policy: reado
 }
 // Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
 const QUERY_MEMORY_MB = 512;
-// Reserved concurrency: bounds blast radius, downstream load and runaway cost (ADR-0007).
+// Reserved concurrency: bounds what it affects, downstream load and runaway cost (ADR-0007).
 const QUERY_RESERVED_CONCURRENCY = 20;
 // API Gateway stage throttle, sized to the reserved concurrency (D-139, D-141). Rate = 20 slots /
 // about 6 s per answer = 3 req/s. Burst = half the 20 slots. AWS applies throttles best effort: in dev,
@@ -92,7 +92,7 @@ const STAGE_THROTTLE_RATE = 3;
 const STAGE_THROTTLE_BURST = 10;
 // Error kinds API Gateway itself puts in `body.kind`: the Lambda never sees these requests. With the
 // Lambda's kinds they make up `errorKinds` in contracts/query-response.contract.json
-// (tests/fitness/query-response-contract.fitness.test.ts).
+// (tests/architecture/query-response-contract.architecture.test.ts).
 export const GATEWAY_ERROR_KINDS = ['request/rate-limited'] as const;
 // Errors per 5-minute period before the API 5xx and Lambda-errors alarms page. Not calibrated:
 // [VERIFY] against the first weeks of real traffic.
@@ -204,7 +204,7 @@ export class QueryApiConstruct extends Construct {
       blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
       contextualGroundingPolicyConfig: {
         // BLOCK and enabled are explicit: without an action the filter can default to NONE (detect
-        // only) and ungrounded answers ship. The runtime adapter also fails closed on a detected
+        // only) and ungrounded answers ship. The runtime implementation also refuses the request on a detected
         // GROUNDING filter, so grounding holds even if this config drifts.
         filtersConfig: [{ type: 'GROUNDING', threshold: groundingThreshold, action: 'BLOCK', enabled: true }],
       },
@@ -288,7 +288,7 @@ export class QueryApiConstruct extends Construct {
       },
       logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
       // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
-      // localhost, so the bundle needs no Secrets Manager SDK client (src/adapters/secrets).
+      // localhost, so the bundle needs no Secrets Manager SDK client (src/implementations/secrets).
       ...(sharedSecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
       environment: queryLambdaEnvironment({
         ...(sharedSecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: sharedSecret.secretArn } : {}),
@@ -492,7 +492,7 @@ export class QueryApiConstruct extends Construct {
     });
 
     const topic = props.opsTopic;
-    // API 5xx: our own failures reaching the caller (Bedrock, adapter and Lambda faults surface here).
+    // API 5xx: our own failures reaching the caller (Bedrock, implementation and Lambda faults surface here).
     opsAlarm(this, 'Api5xxAlarm', {
       topic,
       metric: api.metricServerError({ period: Duration.minutes(5), statistic: 'Sum' }),

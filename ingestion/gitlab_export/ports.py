@@ -1,4 +1,4 @@
-"""The GitLab source port - the seam that keeps the adapter testable without network calls.
+"""The GitLab source interface - it keeps the adapter testable without network calls.
 
 The real implementation is ``gitlab_client.GitLabHttpSource``; tests pass fakes from
 ``tests/support/sources.py``. The store and exact-index ports are the engine's (``common.engine``).

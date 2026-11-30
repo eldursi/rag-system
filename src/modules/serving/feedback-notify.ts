@@ -1,13 +1,13 @@
 // Feedback notifier: the pure logic between a batch of FeedbackTable stream
 // changes and at most 1 email to the ops topic. AWS-free (AGENTS.md rule 3); the stream parsing,
-// the counter and the SNS call are adapters, wired in `adapters/notify/feedback-notify-entry.ts`.
+// the counter and the SNS call are implementations, wired in `implementations/notify/feedback-notify-entry.ts`.
 //
 // Anti-spam layers: (1) the event source mapping passes only `verdict = down`; (2) its 300 s window
 // turns a burst into 1 batch; (3) `newThumbsDown` skips a change whose old image was already `down`;
 // (4) the daily cap: 1 conditional counter write per email, and 1 closing line on the first refusal.
 import { ok, type Result } from '../../core/result/result.js';
 import type { FeedbackNotifyError } from '../../core/errors/errors.js';
-import type { CapStep, NotifyCapPort, OpsMessage, OpsNotifierPort } from '../ports/feedback-notify-port.js';
+import type { CapStep, NotifyCap, OpsMessage, OpsNotifier } from '../interfaces/feedback-notify.js';
 
 // At most 25 emails per UTC day, an owner decision (env `FEEDBACK_NOTIFY_DAILY_MAX`).
 export const DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX = 25;
@@ -15,7 +15,7 @@ export const DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX = 25;
 export const MAX_LISTED_REPORTS = 5;
 export const RUNBOOK_SECTION = 'docs/RUNBOOK.md, "Feedback emails"';
 
-// 1 stream change, already read from the DynamoDB images by the adapter. `sourceIp` is read too, so
+// 1 stream change, already read from the DynamoDB images by the implementation. `sourceIp` is read too, so
 // the tests can prove it never reaches the message.
 export interface FeedbackChange {
   readonly traceId: string;
@@ -43,8 +43,8 @@ export type NotifyOutcome =
   | { readonly kind: 'silent'; readonly reports: number };
 
 export interface NotifyDeps {
-  readonly cap: NotifyCapPort;
-  readonly notifier: OpsNotifierPort;
+  readonly cap: NotifyCap;
+  readonly notifier: OpsNotifier;
   readonly tableName: string;
   readonly dailyMax: number;
   readonly now?: () => Date;

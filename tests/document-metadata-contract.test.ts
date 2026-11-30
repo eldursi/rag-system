@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
-import { toPassage, vectorSearchConfiguration } from '../src/adapters/bedrock/knowledge-base-retrieval.js';
-import { hybridRetriever } from '../src/adapters/s3vectors/hybrid-retrieval.js';
+import { toPassage, vectorSearchConfiguration } from '../src/implementations/bedrock/knowledge-base-retrieval.js';
+import { hybridRetriever } from '../src/implementations/s3vectors/hybrid-retrieval.js';
 import { IDENTIFIER_KINDS } from '../src/core/entities/entities.js';
 import { synthIngestion } from './support/synth.js';
 

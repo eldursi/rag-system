@@ -48,29 +48,29 @@ Rules: see the root AGENTS.md.
 - Production: `pnpm run deploy:validate`, `deploy:review`, `deploy:production` (see `../DEPLOYER.md` and
   `../deployment/README.md`). The GitLab CI jobs and their gates: `../docs/ci-pipeline.md`.
 
-## Seams
+## Links between stacks
 - Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, the ops topic,
   and for hybrid search the vector index ARN and the KB's embedding model ARN.
 - Infra to the query Lambda: environment variables only. Each one is listed in `../contracts/query-lambda-env.contract.json`;
   `queryLambdaEnvironment` (`constructs/query-api-construct.ts`) writes them from that list.
-  Pinned by `../tests/fitness/env-contract.fitness.test.ts`.
+  Pinned by `../tests/architecture/env-contract.architecture.test.ts`.
 - New env variable on the query Lambda, in this order: (1) a row in the contract JSON; (2) the read in
   `readConfig` (`../src/compose.ts`); (3) the value in the `queryLambdaEnvironment` call
   (`constructs/query-api-construct.ts`); (4) a construct prop there, set from `retrieval-stack.ts`, which
   parses the context key with a parser from `config.ts` (example: `dailyCap` → `DAILY_CAP`); (5) run
-  `../tests/fitness/env-contract.fitness.test.ts`. A production setting also needs a row in the key table of
+  `../tests/architecture/env-contract.architecture.test.ts`. A production setting also needs a row in the key table of
   `deployment-config.ts` and a row in `../deployment/README.md`.
 - Sync machines to exporter: the Lambda payload `action` (`acquire`, `exportBatch`, `summarise`, `release`,
   `commit`), always with `source`; shapes in `../contracts/sync-protocol.contract.json`.
 
 ## Tests that pin the rules
-- `../tests/fitness/`: `region`, `stack-ownership`, `query-api`, `query-api-iam`, `env-contract`,
-  `sync-alarms`, `sync-cadence`, `sync-machines`, `source-record`, `observability`, `cost-controls`, `wiring` (`*.fitness.test.ts`).
+- `../tests/architecture/`: `region`, `stack-ownership`, `query-api`, `query-api-iam`, `env-contract`,
+  `sync-alarms`, `sync-cadence`, `sync-machines`, `source-record`, `observability`, `cost-controls`, `wiring` (`*.architecture.test.ts`).
 - `../tests/static-stacks.test.ts`, `../tests/deployment-config.test.ts`, `../tests/stack-namespace.test.ts`.
 
 ## Gotchas
 - A changed construct ID on a stateful resource changes its logical ID; CloudFormation then replaces the resource.
-- KB chunking, index dimension, metric and non-filterable keys are one-way doors (root `AGENTS.md`). So is context
+- KB chunking, index dimension, metric and non-filterable keys cannot change in place (root `AGENTS.md`). Nor can context
   `embeddingModelArn`: a new embedding model replaces the KB and needs a full re-ingest.
 - The reranker (context `rerankerModelArn`) lives in eu-central-1;
   `model-region-check.ts` allows it there. `bedrock:Rerank` has no resource type, so it is granted on `*`, and only when
@@ -89,14 +89,14 @@ Rules: see the root AGENTS.md.
   timeout too); the shared states are built by `constructs/sync-steps.ts` (`exporterCall`, `releaseLock`, `notify`,
   `exportBranch`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
   Scheduler schedule; `constructs/ingest-all-construct.ts` (`IngestAllConstruct`) is the ingest machine with the
-  freshness alarms. Pinned by `../tests/fitness/sync-machines.fitness.test.ts` and `../tests/ingest-all-construct.test.ts`.
+  freshness alarms. Pinned by `../tests/architecture/sync-machines.architecture.test.ts` and `../tests/ingest-all-construct.test.ts`.
   The batch plan numbers (rate limits, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
   (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package.
 - Each exporter has `reservedConcurrentExecutions: 1`, so a 2nd call to a running exporter is refused: the account needs a Lambda concurrency limit of at
   least 122 (`../DEPLOYER.md`, section 2, check 8).
 - An alarm whose subject is silence must set `TreatMissingData.BREACHING` (`constructs/ops-alarm.ts`).
 - A new alarm on a literal log term: use `logEventAlarm` (`constructs/ops-alarm.ts`), which makes the metric filter
-  and the first-event alarm. Every alarm id needs a row in `../docs/RUNBOOK.md` (`../tests/fitness/alarm-names.fitness.test.ts`).
+  and the first-event alarm. Every alarm id needs a row in `../docs/RUNBOOK.md` (`../tests/architecture/alarm-names.architecture.test.ts`).
 - First-event alarms: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
   (`constructs/observability-construct.ts`), `BudgetWatcherUnrecognisedAlarm` (`constructs/cost-control-construct.ts`),
   and `ExportDurationAlarm` per exporter (`Duration` Maximum at 80 % of the timeout).
@@ -112,11 +112,11 @@ Rules: see the root AGENTS.md.
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the
   only property that makes CloudFormation publish a new `GuardrailVersion`, so never set it by hand.
 - The input-output guardrail has no denied topics (D-155). `converse-generation.ts` reads the blocked-input message by
-  exact text as a fallback signal (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`); do not change it without the adapter constant.
+  exact text as a fallback signal (`IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE`); do not change it without the implementation constant.
 - The query API has a CORS OPTIONS route only when context `allowedOrigins` is set; it then allows
   `x-rag-session-id`.
 - The stage throttle is 3 requests a second, burst 10 (`STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST`), best effort.
   Raise rate and burst together with `QUERY_RESERVED_CONCURRENCY`. A `THROTTLED` gateway response returns a contract body (429, kind `request/rate-limited`);
-  that kind is in `GATEWAY_ERROR_KINDS`, which the contract fitness test reads.
+  that kind is in `GATEWAY_ERROR_KINDS`, which the contract architecture test reads.
 - The cost budget filter works only when the `project` cost-allocation tag is active in Billing.
 - A laptop deploys dev only. Production runs only in GitLab CI.

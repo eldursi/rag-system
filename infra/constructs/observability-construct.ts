@@ -12,7 +12,7 @@ import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { logEventAlarm, opsAlarm } from './ops-alarm.js';
-import type { QueryAuditEvent, QueryAuditOutcome } from '../../src/modules/ports/audit-log-port.js';
+import type { QueryAuditEvent, QueryAuditOutcome } from '../../src/modules/interfaces/audit-log.js';
 import type { AppError } from '../../src/core/errors/errors.js';
 
 export const QUERY_METRICS_NAMESPACE = 'RagSystem/Query';
@@ -79,7 +79,7 @@ export class ObservabilityConstruct extends Construct {
       logGroups: [props.auditLogGroup],
     });
 
-    // The field names and values come from the audit record type (src/modules/ports/audit-log-port.ts):
+    // The field names and values come from the audit record type (src/modules/interfaces/audit-log.ts):
     // a renamed field or outcome fails tsc here, not silently in the deployed filter.
     const field = (name: keyof QueryAuditEvent) => `$.${name}`;
     const outcomeIs = (outcome: QueryAuditOutcome) => FilterPattern.stringValue(field('outcome'), '=', outcome);
@@ -93,9 +93,9 @@ export class ObservabilityConstruct extends Construct {
     const capReached = fromAudit('CapReached', errorKindIs('cost/over-cap'));
     const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', errorKindIs('retrieval/permanent'));
 
-    // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/adapters/serving/lambda-handler.ts;
-    // a fitness test pins the 2 together) when an audit write fails: a best-effort rejected request,
-    // or a fail-closed answered one that then withholds the answer.
+    // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/implementations/serving/lambda-handler.ts;
+    // a architecture test pins the 2 together) when an audit write fails: a best-effort rejected request,
+    // or an answered one whose request is refused and the answer withheld.
     const auditDeliveryFailed = logEventAlarm(this, 'AuditDeliveryFailed', {
       topic: props.opsTopic,
       logGroup: props.queryFn.logGroup,

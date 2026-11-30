@@ -55,7 +55,7 @@ describe('model Region check CLI (called by scripts/deploy-dev.sh)', () => {
     expect(stderr).toContain('us-east-1');
   });
 
-  // deploy-dev.sh is bash with no test seam, so the call order is read from the script.
+  // deploy-dev.sh is bash with no test hook, so the call order is read from the script.
   it('is called by deploy-dev.sh through a function, before cdk diff or deploy', () => {
     const script = readFileSync(join(REPO, 'scripts', 'deploy-dev.sh'), 'utf8');
     expect(script).toMatch(/^check_model_region\(\) \{/m);

@@ -1,7 +1,7 @@
 // Migrating an existing EDGE API (D-169): API Gateway refuses the endpoint type and the enhanced
 // security policy in 1 update. `queryApiMigration=regional-first` is the first of 2 deploys (endpoint
 // type only); the next deploy, without the flag, adds the policy and BASIC. The default end state is
-// pinned in fitness/query-api.
+// pinned in architecture/query-api.
 import { describe, it, expect } from 'vitest';
 import { type Template } from 'aws-cdk-lib/assertions';
 import { synthRetrieval } from './support/synth.js';

@@ -161,7 +161,7 @@ jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
 
 There is no webhook. A push is picked up at the next 03:00 or 12:00 UTC run. To change the cadence,
 edit `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`.
-`tests/fitness/sync-cadence.fitness.test.ts` checks that a missed run and the freshness alarm stay within
+`tests/architecture/sync-cadence.architecture.test.ts` checks that a missed run and the freshness alarm stay within
 the stale-index threshold.
 
 ---

@@ -1,0 +1,25 @@
+// AnswerGeneration: the AWS-free interface every answer-generation engine sits behind.
+import type { Result } from '../../core/result/result.js';
+import type { Draft, Question } from '../../core/entities/entities.js';
+import type { RetrievalError } from '../../core/errors/errors.js';
+
+// A boundary interface since D-203 (ADR-0012): 1 production implementation, wired in `compose.ts`:
+// `ConverseGeneration` (converse-generation.ts): retrieve (hybrid or the KB `Retrieve`), optional
+// Rerank inside the implementation, then Converse. It parses the citation markers; the Answer policy sees
+// only the resulting Draft. `FakeAnswerGeneration` is the test double the Router and module tests
+// run on. Both pass `src/implementations/bedrock/answer-generation-fake-contract.test.ts`.
+//
+// Contract: what "no usable evidence" means (D-37).
+//   - An answer with zero supporting passages -> ok(Draft) with `text: ''`, empty Evidence and a
+//     `no-evidence` step. Refusal-eligible, not an error: the service worked and found
+//     nothing citable. Implementations must drop the text; the Answer policy then refuses on empty text.
+//   - Neither an answer nor any passages -> err('retrieval/backend-unavailable'). A response that
+//     carries nothing at all is malformed, and that is a backend failure.
+// The difference is a 502 ("we are broken") against an honest refusal ("we found nothing to stand
+// behind").
+//
+// Retrieved-sources list: one entry per retrieved source the engine exposes, with `cited` set. Scores are
+// optional: the retrievers return every result with its score; the fake carries none.
+export interface AnswerGeneration {
+  generate(question: Question): Promise<Result<Draft, RetrievalError>>;
+}

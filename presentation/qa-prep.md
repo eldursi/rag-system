@@ -110,7 +110,7 @@ numbers, not these.
     questions, the right page came first in 5, not 4, and recall at 12 was equal. The judges scored
     relevance the same and correctness slightly higher. There is 1 answer path:
     we deleted the `RetrieveAndGenerate` rollback on 27 November (D-203).
-    Backing: D-180; `src/adapters/s3vectors/hybrid-retrieval.ts`; `scripts/retrieval-ab.ts`.
+    Backing: D-180; `src/implementations/s3vectors/hybrid-retrieval.ts`; `scripts/retrieval-ab.ts`.
 
 14. **Is this agentic RAG?**
     No. Every question gets 1 search and 1 answer, and every answer passes `AnswerPolicy.finalise` or
@@ -142,7 +142,7 @@ numbers, not these.
     It is `SYSTEM_PROMPT`: use only the numbered passages and cite them
     as [1], [2]. Our parser refuses a draft with an unknown citation or none.
     There is no other prompt: the `RetrieveAndGenerate` prompt file was deleted (D-203).
-    Backing: `src/adapters/bedrock/converse-generation.ts`.
+    Backing: `src/implementations/bedrock/converse-generation.ts`.
 
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence, so no token belongs to
@@ -156,7 +156,7 @@ numbers, not these.
     a page reload ends it. Each turn costs 1 question of the daily cap, plus 1 small rewrite call. In
     mode `none`, whoever holds a session id can continue that conversation. Proven live in dev on
     27 Nov: "What is its escalation path?" answered in context, with a citation.
-    Backing: `src/adapters/dynamo/dynamo-conversation-store.ts`; `src/modules/serving/session-binding.ts`; D-205.
+    Backing: `src/implementations/dynamo/dynamo-conversation-store.ts`; `src/modules/serving/session-binding.ts`; D-205.
 
 20. **Are our Backstage TechDocs in the index?**
     Only through GitLab. Backstage is where you ask, not a source. TechDocs pages are built from

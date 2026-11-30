@@ -2,9 +2,9 @@
 //
 // `src/**` (backend) and `frontend/**` are separate pnpm workspaces with no build dependency in
 // either direction, so a TypeScript type cannot span them. `contracts/query-response.contract.json`
-// is the seam instead: each side derives its union from a runtime constant and asserts that
+// is the shared point instead: each side derives its union from a runtime constant and asserts that
 // constant against the file, so neither side can move alone. The backend half is
-// `tests/fitness/query-response-contract.fitness.test.ts`.
+// `tests/architecture/query-response-contract.architecture.test.ts`.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
@@ -79,7 +79,7 @@ describe('/query error-kind contract (client side)', () => {
     }
   });
 
-  // An unrecognised kind must degrade to 'broken', not throw: the backend may ship a new kind
+  // An unrecognised kind must become 'broken', not throw: the backend may ship a new kind
   // before this client is redeployed.
   it('an unrecognised kind degrades instead of throwing', () => {
     expect(contract.errorKinds).not.toContain('unknown_error');

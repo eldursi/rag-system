@@ -3,7 +3,7 @@
 //
 // Deliberately uses an explicit LogGroup (passed to the function via `logGroup`), NOT the
 // deprecated `logRetention` prop - the latter provisions a custom-resource Lambda per function,
-// which both adds cost and would perturb the custom-resource fitness counts.
+// which both adds cost and would perturb the custom-resource counts in the architecture tests.
 import { RemovalPolicy } from 'aws-cdk-lib';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';

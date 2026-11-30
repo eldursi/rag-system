@@ -1,6 +1,6 @@
 // Every cross-boundary failure is a tagged union member (AGENTS.md rule 4), so callers switch on
-// `kind` exhaustively instead of catching exceptions. One union per port keeps the failure
-// vocabulary local to the seam it belongs to.
+// `kind` exhaustively instead of catching exceptions. One union per interface keeps the failure
+// vocabulary local to the interface it belongs to.
 
 export type RetrievalError =
   // Transient: the same request may succeed on a retry.
@@ -20,16 +20,16 @@ export type CostGuardError =
   | { kind: 'cost/backend-unavailable'; message: string };
 
 // The Content pause is the only freshness block; a stale index answers and says so. A failed
-// control read fails closed, because it cannot prove the pause is off.
+// control read refuses the request, because it cannot prove the pause is off.
 export type FreshnessError =
   | { kind: 'content/paused'; reason: string }
   | { kind: 'freshness/backend-unavailable'; message: string };
 
-// A guardrail block is not an error: the grounding port returns it as `grounded: false`.
+// A guardrail block is not an error: the grounding interface returns it as `grounded: false`.
 export type GroundingError = { kind: 'grounding/backend-unavailable'; message: string };
 
 // Grounding asks "is the answer faithful to the evidence"; non-answer check asks "does the answer
-// answer the question, or is it a grounded non-answer". The judge fails open, so this error never
+// answer the question, or is it a grounded non-answer". The judge lets the request continue unchecked, so this error never
 // forces a refusal.
 export type NonAnswerCheckError = { kind: 'non-answer-check/backend-unavailable'; message: string };
 
@@ -39,14 +39,14 @@ export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: str
 // The thumbs-down email runs in its own Lambda, off the /feedback path.
 export type FeedbackNotifyError = { kind: 'notify/backend-unavailable'; message: string };
 
-// Not in AppError: a session fault fails soft inside ConverseGeneration (a new session, or the
+// Not in AppError: a session fault lets the answer continue without it inside ConverseGeneration (a new session, or the
 // answer without a saved turn). It reaches the audit record only as a step or
 // `sessionSaveFailed`.
 export type ConversationStoreError = { kind: 'conversation/backend-unavailable'; message: string };
 
 export type AuditLogError = { kind: 'audit/backend-unavailable'; message: string };
 
-// An unexpected exception anywhere below `handleQuery` (an adapter bug, an SDK response shaped
+// An unexpected exception anywhere below `handleQuery` (an implementation bug, an SDK response shaped
 // differently than its types claim). A separate kind so the on-call reader of the audit record
 // does not go looking at AWS for our bug.
 export type ServingError = { kind: 'serving/unexpected'; message: string };
@@ -56,7 +56,7 @@ export const errorMessage = (e: unknown): string => (e as { message?: string } |
 export const errorName = (e: unknown): string => (e as { name?: string } | null)?.name ?? '';
 
 // The union the Router surfaces to the serving layer. NonAnswerCheckError is not in it: the
-// Answer policy consumes it and fails open.
+// Answer policy consumes it and lets the request continue unchecked.
 export type AppError =
   | RetrievalError
   | LookupError

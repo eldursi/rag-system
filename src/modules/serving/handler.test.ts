@@ -3,20 +3,20 @@
 import { describe, it, expect, vi } from 'vitest';
 import { handleQuery, type ErrorBody, type QueryResponse } from './handler.js';
 import { createFakeRouter } from '../../compose.js';
-import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
+import { FakeAuditLog } from '../../implementations/fake/fake-audit-log.js';
 import { Router } from '../router/router.js';
-import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation.js';
-import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
-import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
-import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeFreshnessCheck } from '../../adapters/fake/fake-freshness-check.js';
-import { FakeNonAnswerCheck } from '../../adapters/fake/fake-non-answer-check.js';
+import { FakeAnswerGeneration } from '../../implementations/fake/fake-answer-generation.js';
+import { FakeExactLookup } from '../../implementations/fake/fake-exact-lookup.js';
+import { FakeCostGuard } from '../../implementations/fake/fake-cost-guard.js';
+import { FakeGrounding } from '../../implementations/fake/fake-grounding.js';
+import { FakeFreshnessCheck } from '../../implementations/fake/fake-freshness-check.js';
+import { FakeNonAnswerCheck } from '../../implementations/fake/fake-non-answer-check.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
-import { ConverseGeneration } from '../../adapters/bedrock/converse-generation.js';
-import { FakeConversationStore } from '../../adapters/fake/fake-conversation-store.js';
+import { ConverseGeneration } from '../../implementations/bedrock/converse-generation.js';
+import { FakeConversationStore } from '../../implementations/fake/fake-conversation-store.js';
 import { signSession, sessionHash } from './session-binding.js';
-import type { AuditLogPort } from '../ports/audit-log-port.js';
+import type { AuditLog } from '../interfaces/audit-log.js';
 
 // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
 // response that unexpectedly succeeded fails here, with a readable message, instead of silently
@@ -27,7 +27,7 @@ function errorBody(res: QueryResponse): ErrorBody {
 }
 
 // Groups handler behavior around the serialized response contract, because API Gateway should
-// remain a thin transport adapter.
+// remain a thin transport implementation.
 describe('handleQuery (on fakes)', () => {
   it('returns and audits a typed timeout before the Lambda hard-stop reserve', async () => {
     const router = new Router({
@@ -55,7 +55,7 @@ describe('handleQuery (on fakes)', () => {
   });
 
   // Verifies normal answers are serialized as HTTP-style 200 responses, because the Lambda
-  // adapter should only translate this shape to API Gateway.
+  // implementation should only translate this shape to API Gateway.
   it('returns 200 with an answer for a question', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter(), audit, {
@@ -85,7 +85,7 @@ describe('handleQuery (on fakes)', () => {
     expect(audit.events[0]).toMatchObject({ traceId: 'trace-xyz' });
   });
 
-  // The handler mints a traceId when the adapter did not supply one, so every response is
+  // The handler mints a traceId when the implementation did not supply one, so every response is
   // correlatable even if API Gateway omitted a request id.
   it('mints a traceId when none is supplied', async () => {
     const res = await handleQuery(createFakeRouter(), new FakeAuditLog(), {
@@ -343,9 +343,9 @@ describe('handleQuery (on fakes)', () => {
     expect(res.body.related).toEqual([]);
   });
 
-  // Verifies audit logging fails closed, because an internal no-identity endpoint must not
+  // Verifies audit logging refuses the request, because an internal no-identity endpoint must not
   // answer queries that cannot be recorded.
-  it('fails closed when the audit log cannot be written', async () => {
+  it('refuses the request when the audit log cannot be written', async () => {
     const res = await handleQuery(createFakeRouter(), new FakeAuditLog(true), {
       text: 'how do our services depend on each other?',
     });
@@ -441,7 +441,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 describe('handleQuery survives an unexpected failure below it', () => {
   const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1' };
 
-  // A Router whose adapter rejects the way a real bug would: a TypeError, not a typed Result and
+  // A Router whose implementation rejects the way a real bug would: a TypeError, not a typed Result and
   // not the deadline.
   function throwingRouter(message: string) {
     return new Router({
@@ -644,14 +644,14 @@ describe('one outcome, two projections', () => {
     }
   });
 
-  it('fails closed on a failed audit write for a routed request that ended in an error', async () => {
+  it('refuses the request on a failed audit write for a routed request that ended in an error', async () => {
     const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(true), REQ);
     expect(res.status).toBe(502);
     expect(errorBody(res).kind).toBe('audit/backend-unavailable');
   });
 
-  it('fails closed, without throwing, when the audit write throws', async () => {
-    const throwing: AuditLogPort = { recordQuery: async () => { throw new Error('sink down'); } };
+  it('refuses the request, without throwing, when the audit write throws', async () => {
+    const throwing: AuditLog = { recordQuery: async () => { throw new Error('sink down'); } };
     const res = await handleQuery(createFakeRouter(), throwing, REQ);
     expect(res.status).toBe(502);
     expect('answer' in res.body).toBe(false);
@@ -661,7 +661,7 @@ describe('one outcome, two projections', () => {
 
 // Review L4: an answer shipped while the non-answer check was down is logged. The
 // audit record of the ANSWERED query keeps the `non-answer-check/backend-unavailable` step.
-describe('non-answer check fail-open is audited (L4)', () => {
+describe('non-answer check continuing unchecked is audited (L4)', () => {
   it('records the judge outage in the audit steps of an answered query', async () => {
     const router = new Router({
       freshnessCheck: new FakeFreshnessCheck(),

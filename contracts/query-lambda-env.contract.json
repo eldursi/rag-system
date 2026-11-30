@@ -16,7 +16,7 @@
     "readBy: the adapter or file that consumes the value. contextKey: the CDK context key that sets it",
     "(null = set by the stacks themselves, not by an operator).",
     "",
-    "Pinned by tests/fitness/env-contract.fitness.test.ts: the synthesised key set equals this list."
+    "Pinned by tests/architecture/env-contract.architecture.test.ts: the synthesised key set equals this list."
   ],
 
   "variables": [
@@ -29,7 +29,7 @@
     { "name": "INDEX_WARN_AFTER_HOURS", "presence": "required", "default": null, "readBy": "DynamoFreshnessCheck", "contextKey": "indexWarnAfterHours" },
     { "name": "FEEDBACK_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoFeedback", "contextKey": null },
     { "name": "CONVERSATION_TABLE_NAME", "presence": "required", "default": null, "readBy": "DynamoConversationStore (follow-ups)", "contextKey": null },
-    { "name": "TRUSTED_ORIGINS", "presence": "optional", "default": "", "readBy": "src/adapters/serving/entry.ts (browser origin check)", "contextKey": "allowedOrigins" },
+    { "name": "TRUSTED_ORIGINS", "presence": "optional", "default": "", "readBy": "src/implementations/serving/entry.ts (browser origin check)", "contextKey": "allowedOrigins" },
     { "name": "GUARDRAIL_ID", "presence": "required", "default": null, "readBy": "GuardrailsGrounding", "contextKey": null },
     { "name": "GUARDRAIL_VERSION", "presence": "required", "default": null, "readBy": "GuardrailsGrounding", "contextKey": "groundingThreshold, guardrailTier" },
     { "name": "IO_GUARDRAIL_ID", "presence": "required", "default": null, "readBy": "ConverseGeneration", "contextKey": null },

@@ -7,7 +7,7 @@
 // The caller then never sees Bedrock's raw session id. It gets a signed token: the id plus an HMAC
 // (a keyed hash only the holder of the key can compute) over the owner and the id. A token signed for
 // another owner, a tampered token, a raw id, or a token signed under a replaced secret does not open.
-// The turn then starts a new session (fail soft); the audit record counts it.
+// The turn then starts a new session (the answer continues without it); the audit record counts it.
 //
 // In mode `none` the API is public and anyone can send any `x-rag-user`, so there is no binding
 // and per-user session privacy is impossible there (an accepted risk, ADR-0019).

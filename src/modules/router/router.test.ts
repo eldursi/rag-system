@@ -1,4 +1,4 @@
-// Query pipeline tests: drive the Router through the serving seam, `handleQuery`, on fake adapters.
+// Query pipeline tests: drive the Router through the serving entry, `handleQuery`, on fake implementations.
 // Identifier look-alikes, over-cap 429, graceful refusal and a fresh allowance per retry are in
 // handler.test.ts.
 import { describe, it, expect } from 'vitest';
@@ -7,16 +7,16 @@ import { Router, type RouterDeps } from './router.js';
 import { handleQuery, type QueryResponse } from '../serving/handler.js';
 import type { SessionBinding } from '../serving/session-binding.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
-import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation.js';
-import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
-import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
-import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeFreshnessCheck } from '../../adapters/fake/fake-freshness-check.js';
-import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
+import { FakeAnswerGeneration } from '../../implementations/fake/fake-answer-generation.js';
+import { FakeExactLookup } from '../../implementations/fake/fake-exact-lookup.js';
+import { FakeCostGuard } from '../../implementations/fake/fake-cost-guard.js';
+import { FakeGrounding } from '../../implementations/fake/fake-grounding.js';
+import { FakeFreshnessCheck } from '../../implementations/fake/fake-freshness-check.js';
+import { FakeAuditLog } from '../../implementations/fake/fake-audit-log.js';
 import { ok, err } from '../../core/result/result.js';
-import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
-import type { ExactLookupPort } from '../ports/exact-lookup-port.js';
-import type { CostGuardPort } from '../ports/cost-guard-port.js';
+import type { AnswerGeneration } from '../interfaces/answer-generation.js';
+import type { ExactLookup } from '../interfaces/exact-lookup.js';
+import type { CostGuard } from '../interfaces/cost-guard.js';
 
 const EXACT_CONTRACT_FIXTURE = JSON.parse(
   readFileSync(new URL('../../../ingestion/tests/fixtures/exact_index_contract.json', import.meta.url), 'utf8'),
@@ -38,7 +38,7 @@ function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
   };
 }
 
-// One request through the serving seam.
+// One request through the serving entry.
 function ask(router: Router, text: string): Promise<QueryResponse> {
   return handleQuery(router, new FakeAuditLog(), { text });
 }
@@ -51,7 +51,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // The exact lookup still runs, but its hit is a link, never Evidence (D-98): the answer is
   // generated and grounded only on what retrieval returned.
   it('returns an uncited exact hit under related, not as a citation', async () => {
-    const exactLookup: ExactLookupPort = {
+    const exactLookup: ExactLookup = {
       async lookup() {
         return ok([{
           identifier: EXACT_CONTRACT_FIXTURE.identifier,
@@ -71,7 +71,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
 
   it('does not repeat an exact hit under related when the answer already cites it', async () => {
     const cited = FakeAnswerGeneration.defaultDraft().evidence.passages[0];
-    const exactLookup: ExactLookupPort = {
+    const exactLookup: ExactLookup = {
       async lookup(identifiers) {
         return ok([{ identifier: identifiers[0], title: cited.title, sourceUri: cited.sourceUri }]);
       },
@@ -85,7 +85,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // key; the exact row holds the same page URL, so the cited page is not repeated under related.
   it('does not list a cited page under related when the exact hit has the same page URL', async () => {
     const pageUrl = 'https://gitlab.example.com/meridian/handbook/-/blob/main/engineering/incident-response.md';
-    const generation: AnswerGenerationPort = {
+    const generation: AnswerGeneration = {
       async generate() {
         const draft = FakeAnswerGeneration.defaultDraft();
         return ok({
@@ -98,7 +98,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
         });
       },
     };
-    const exactLookup: ExactLookupPort = {
+    const exactLookup: ExactLookup = {
       async lookup(identifiers) {
         return ok([{ identifier: identifiers[0], sourceUri: pageUrl, title: 'Incident Response Runbook' }]);
       },
@@ -119,7 +119,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
 
   it('blocks before the exact lookup while the Content pause is on', async () => {
     let lookupCalls = 0;
-    const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
+    const exactLookup: ExactLookup = { async lookup() { lookupCalls += 1; return ok([]); } };
     const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('paused'), exactLookup }));
     const res = await ask(router, 'Explain /checkout');
     expect(kindOf(res)).toBe('content/paused');
@@ -131,7 +131,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // own, because an outage is precisely when these run. Each must surface a typed error, never an
   // answer and never a throw.
   // The exact lookup only feeds `related`, which is decorative; the answer never
-  // depends on it. So a lookup fault - a malformed exact-index row or a table outage - fails soft:
+  // depends on it. So a lookup fault - a malformed exact-index row or a table outage - lets the answer continue without it:
   // the question is answered without `related`, and the fault goes on the audit record only.
   for (const [what, message] of [
     ['a malformed exact-index row', 'exact-index row route#/checkout is missing text'],
@@ -139,10 +139,10 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   ] as const) {
     it(`answers without related links on ${what}, and audits the fault`, async () => {
       let generations = 0;
-      const generation: AnswerGenerationPort = {
+      const generation: AnswerGeneration = {
         async generate() { generations += 1; return ok(FakeAnswerGeneration.defaultDraft()); },
       };
-      const exactLookup: ExactLookupPort = {
+      const exactLookup: ExactLookup = {
         async lookup() { return err({ kind: 'lookup/backend-unavailable', message }); },
       };
       const audit = new FakeAuditLog();
@@ -165,10 +165,10 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(audit.events[0]?.lookupFault).toBeUndefined();
   });
 
-  // No fail-soft any more: the answer always comes from generation, so a retrieval failure on an
+  // No continuing without it any more: the answer always comes from generation, so a retrieval failure on an
   // identifier question is surfaced like any other.
   it('surfaces a typed error when the retrieval backend is down, rather than answering', async () => {
-    const generation: AnswerGenerationPort = {
+    const generation: AnswerGeneration = {
       async generate() { return err({ kind: 'retrieval/backend-unavailable', message: 'bedrock down' }); },
     };
     for (const text of ['How does checkout work?', 'status of PROJ-1234']) {
@@ -183,8 +183,8 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   it('refuses when the freshness check itself fails, and starts no paid work', async () => {
     let authorizations = 0;
     let lookupCalls = 0;
-    const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
-    const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
+    const costGuard: CostGuard = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+    const exactLookup: ExactLookup = { async lookup() { lookupCalls += 1; return ok([]); } };
     const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('unavailable'), costGuard, exactLookup }));
 
     const plain = await ask(router, 'How does checkout work?');
@@ -199,7 +199,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // A stale index no longer blocks. It answers through the whole pipeline, cost guard included.
   it('answers from a stale index and still meters the cost guard', async () => {
     let authorizations = 0;
-    const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+    const costGuard: CostGuard = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
     const res = await ask(new Router(deps({ freshnessCheck: new FakeFreshnessCheck('stale'), costGuard })), 'How does checkout work?');
     expect(res.status).toBe(200);
     expect(authorizations).toBe(1);
@@ -210,7 +210,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   it('meters a hybrid answer and a hybrid fallback with exactly 1 cost-guard call each', async () => {
     for (const retrieval of [{ mode: 'hybrid' as const }, { mode: 'hybrid' as const, fallback: true as const }]) {
       let authorizations = 0;
-      const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
+      const costGuard: CostGuard = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
       const generation = new FakeAnswerGeneration({ ...FakeAnswerGeneration.defaultDraft(), retrieval });
       const res = await ask(new Router(deps({ generation, costGuard })), 'What is IDN-412?');
       expect(res.status, JSON.stringify(retrieval)).toBe(200);
@@ -230,12 +230,12 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // typed CostGuard failure: the transaction might have committed and blind work would be unpaid.
   it('does not start retrieval after an ambiguous cost-guard failure', async () => {
     let retrievalCalls = 0;
-    const unavailable: CostGuardPort = {
+    const unavailable: CostGuard = {
       async authorizeAnswer() {
         return err({ kind: 'cost/backend-unavailable', message: 'admission outcome unknown' });
       },
     };
-    const generation: AnswerGenerationPort = {
+    const generation: AnswerGeneration = {
       async generate() {
         retrievalCalls += 1;
         return new FakeAnswerGeneration().generate({ text: 'unused' });
@@ -258,7 +258,7 @@ describe('Query pipeline - conversations', () => {
   // A generation engine that records what it was asked and answers in the given session.
   function sessionEngine(session?: { id: string; restarted: boolean }) {
     const asked: { text: string; sessionId?: string }[] = [];
-    const generation: AnswerGenerationPort = {
+    const generation: AnswerGeneration = {
       async generate(question) {
         asked.push({ text: question.text, ...(question.sessionId !== undefined ? { sessionId: question.sessionId } : {}) });
         return ok({ ...FakeAnswerGeneration.defaultDraft(), ...(session ? { session } : {}) });
@@ -350,7 +350,7 @@ describe('Query pipeline - a session bound to its owner', () => {
 
   function engine() {
     const asked: (string | undefined)[] = [];
-    const generation: AnswerGenerationPort = {
+    const generation: AnswerGeneration = {
       async generate(question) {
         asked.push(question.sessionId);
         return ok({ ...FakeAnswerGeneration.defaultDraft(), session: { id: 'sess-1', restarted: false } });

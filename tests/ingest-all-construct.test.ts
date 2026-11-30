@@ -1,5 +1,5 @@
 // The IngestAll construct (infra/constructs/ingest-all-construct.ts) run in the ASL simulator, in a
-// test stack. The 1 home for IngestAll's paths; its wiring into RagIngestionStack is in fitness/sync-machines.
+// test stack. The 1 home for IngestAll's paths; its wiring into RagIngestionStack is in architecture/sync-machines.
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';

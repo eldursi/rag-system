@@ -30,7 +30,7 @@ export function guardrailProfileDestinations(sourceRegion: string): readonly str
   return documented;
 }
 
-// Resolver port. Contract: GetInferenceProfile returns `type` and `models[].modelArn`; the
+// Resolver interface. Contract: GetInferenceProfile returns `type` and `models[].modelArn`; the
 // destination regions are the region segments of those model ARNs.
 export interface ResolvedInferenceProfile { readonly type: string; readonly modelArns: readonly string[]; }
 export type InferenceProfileResolver = (arn: string) => ResolvedInferenceProfile;
@@ -112,7 +112,7 @@ export function parseGetInferenceProfile(json: string): ResolvedInferenceProfile
   return { type: String(body.type), modelArns: body.models.map((m: { modelArn: string }) => m.modelArn) };
 }
 
-// Production adapter: the AWS CLI, as the other deploy scripts use (no Bedrock control-plane SDK
+// Production implementation: the AWS CLI, as the other deploy scripts use (no Bedrock control-plane SDK
 // dependency). Needs bedrock:GetInferenceProfile on each profile.
 export function awsCliInferenceProfileResolver(region: string): InferenceProfileResolver {
   return (arn) => parseGetInferenceProfile(execFileSync('aws', [

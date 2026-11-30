@@ -119,7 +119,7 @@ export function parseOptionalUnitInterval(value: unknown, name = 'groundingThres
   return n;
 }
 
-// Optional twin of parsePositiveInteger, for knobs that fall back to an adapter default, so "unset"
+// Optional twin of parsePositiveInteger, for knobs that fall back to an implementation default, so "unset"
 // stays undefined. 0, negatives and fractions are refused: `numberOfResults=0` retrieves nothing and
 // every question would refuse.
 export function parseOptionalPositiveInteger(value: unknown, name: string): number | undefined {

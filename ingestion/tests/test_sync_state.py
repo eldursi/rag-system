@@ -1,6 +1,6 @@
 """The persisted sync state: 1 layout for every source (``engine.encode_state``, ``decode_state``).
 
-A state that does not parse stops the run (fail closed): treating it as empty would forget which
+A state that does not parse stops the run (the request is refused): treating it as empty would forget which
 documents to mark removed and which exact rows the source owns.
 """
 from __future__ import annotations

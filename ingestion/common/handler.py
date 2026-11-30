@@ -1,8 +1,8 @@
 """The one export handler body, shared by every source: the sync protocol actions.
 
-Each source's ``handler.lambda_handler`` is only a composition root: it builds its adapter and
+Each source's ``handler.lambda_handler`` is only a wiring file: it builds its adapter and
 ports and calls :func:`run_export`. The deployed handler strings stay per source because the
-fitness tests and the Lambda logical IDs pin them; the source the lock protects is the existing
+architecture tests and the Lambda logical IDs pin them; the source the lock protects is the existing
 ``SOURCE_NAME`` setting, which must match the event's ``source``.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ log.setLevel(logging.INFO)
 
 @dataclass(frozen=True)
 class Wiring:
-    """What a source's composition root builds: its adapter and the engine's ports."""
+    """What a source's wiring file builds: its adapter and the engine's ports."""
 
     adapter: SourceAdapter
     store: ObjectStore

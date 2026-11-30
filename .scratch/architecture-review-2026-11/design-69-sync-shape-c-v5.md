@@ -3,8 +3,8 @@
 Status: built in slices 69a-69e (D-130 to D-133, D-135); deployed to dev 2026-11-25; the failure path ran 2026-11-26; the success path has not run. The code is the truth where it differs.
 
 > **Amendment 2026-11-25 (owner approved; D-136, D-137).** This amendment overrides the sections it
-> names. It is the design record that `tests/fitness/sync-machines.fitness.test.ts` and
-> `tests/fitness/sync-cadence.fitness.test.ts` change with (AGENTS.md rule 9).
+> names. It is the design record that `tests/architecture/sync-machines.architecture.test.ts` and
+> `tests/architecture/sync-cadence.architecture.test.ts` change with (AGENTS.md rule 9).
 >
 > 1. **A batch timeout makes the batch incomplete, not the source failed (ING-1, D-136).** Section 4.2:
 >    `ExportBatch-<s>` gets 1 Catch on `Sandbox.Timedout`, `Lambda.Unknown` and `States.Timeout`
@@ -38,7 +38,7 @@ Inputs (cited, not copied):
 - Serverless review: `docs/research/internal/serverless-best-practices-review-2026-11-19.md` (not built into the site) ("SR", rows such as L6, SF12).
 - AWS patterns: `docs/archive/research/long-export-patterns-aws-2026-11-19.md` ("research").
 - Code read at HEAD `4e39556`: `ingestion/common/lease.py`, `infra/constructs/sync-workflow-construct.ts`,
-  `infra/constructs/python-export-lambda.ts`, `tests/fitness/alarm-names.fitness.test.ts`.
+  `infra/constructs/python-export-lambda.ts`, `tests/architecture/alarm-names.architecture.test.ts`.
 
 Words used here:
 
@@ -68,7 +68,7 @@ Words used here:
 | D7 | Checkpoint every N = 200 documents inside a scope. A Lambda timeout is a normal error. | Section 8. |
 | D8 | v5.3: lock expiry 24 h 30 min (section 6.2). Drop `lastRun`. | Recomputed for 24 h backstops. |
 | D9 | v5.3: 1 **EventBridge Scheduler** schedule, `cron(0 3,12 * * ? *)`, UTC, flexible window off, 2 retries, 1 h event age, the DLQ. It replaces the 2 rules. | AWS: "Scheduled rules are a legacy feature of EventBridge." "We recommend that you use Scheduler to invoke targets on a schedule." (SR E1). |
-| D10 | 4 fitness tests change on purpose (slice 69e). The exporter gets no `dynamodb:UpdateItem`. | Section 11. |
+| D10 | 4 architecture tests change on purpose (slice 69e). The exporter gets no `dynamodb:UpdateItem`. | Section 11. |
 | D12 | Confluence stores rendered HTML (`export_view`, `.html`). Slice 69g, independent. | `docs/archive/research/confluence-rendered-html-vs-markdown-2026-11-19.md`. |
 | D13 | Keep the content-SHA write gate beside the version check. | A new version with the same text is fetched but not written, so not embedded again. |
 | D14 | The watermark time is `$$.Execution.StartTime` of ExportAll. | Fixed for the execution, earlier than every listing. |
@@ -574,7 +574,7 @@ commands (`AGENTS.md`) and records the test counts. No slice deploys to producti
 - What: `infra/constructs/export-all-construct.ts` (section 4.2). States in this construct's
   scope, `-<s>` on every per-source id, so no clash with today's machine.
 - Done when: the simulator passes the cases below; both machines synthesize in 1 stack.
-- Tests (`tests/fitness/sync-machines.fitness.test.ts`): both ok; GitLab batch 3 of 48 times out
+- Tests (`tests/architecture/sync-machines.architecture.test.ts`): both ok; GitLab batch 3 of 48 times out
   (amended, D-136: batches 4 to 48 still run, the batch returns `complete: false`; Confluence ok); lock held -> `Skipped`, no SNS call;
   `AddLock` throttled past the retrier -> `Skipped`; release throttled 3 times, then runs;
   the `Exports` catch (both releases, then `NotifyExportsAborted`); `StartIngestAll` returns
@@ -620,15 +620,15 @@ commands (`AGENTS.md`) and records the test counts. No slice deploys to producti
 - Done when: the green checkpoint passes; the dev deploy runs 1 ExportAll and its IngestAll with
   the same name; a 2nd manual ExportAll during the job skips the source and sends no email; the
   dev history event counts per batch and per poll are recorded (closes the 6.4 `[VERIFY]`).
-- **4 fitness tests change on purpose** (1 decision-log entry, AGENTS.md rule 9):
-  1. `sync-cadence.fitness.test.ts`: 1 Scheduler schedule on ExportAll; no `AWS::Events::Rule`
+- **4 architecture tests change on purpose** (1 decision-log entry, AGENTS.md rule 9):
+  1. `sync-cadence.architecture.test.ts`: 1 Scheduler schedule on ExportAll; no `AWS::Events::Rule`
      targets a machine or an exporter; "gap > timeout" becomes "freshness window < 48 h" and
      "`SOURCE_LOCK` > every machine timeout + 900 s".
-  2. `stack-ownership.fitness.test.ts`: new state names. Invariants: owners are `export#` or
+  2. `stack-ownership.architecture.test.ts`: new state names. Invariants: owners are `export#` or
      `ingest#` plus the execution name; a skipped source neither indexes nor releases; no
      machine writes DynamoDB.
-  3. `env-contract.fitness.test.ts`: `SOURCE_LEASE_SECONDS == SOURCE_LOCK`.
-  4. `alarm-names.fitness.test.ts`: at slice 69e, the list of 30 (`RagIngestionStack` 18, `RagRetrievalStack` 12).
+  3. `env-contract.architecture.test.ts`: `SOURCE_LEASE_SECONDS == SOURCE_LOCK`.
+  4. `alarm-names.architecture.test.ts`: at slice 69e, the list of 30 (`RagIngestionStack` 18, `RagRetrievalStack` 12).
 
 ### 69g: Confluence as rendered HTML (0.75 day, independent)
 

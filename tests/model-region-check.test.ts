@@ -1,6 +1,6 @@
 // Deploy-time model Region check (D-56, extends D-45's assertEuModelArn). Prompts carry
 // retrieved document text, so every region a model call can reach must be an allowed European
-// region. Synth stays AWS-free: the deploy tooling resolves profiles through a resolver port, and
+// region. Synth stays AWS-free: the deploy tooling resolves profiles through a resolver interface, and
 // these tests drive the check with a fake one.
 import { describe, expect, it } from 'vitest';
 import { EU_INFERENCE_REGIONS } from '../infra/config.js';

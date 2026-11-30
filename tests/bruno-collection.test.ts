@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FEEDBACK_CATEGORIES } from '../src/modules/ports/feedback-port.js';
+import { FEEDBACK_CATEGORIES } from '../src/modules/interfaces/feedback.js';
 
 const DIR = join(__dirname, '..', 'bruno', 'rag-system');
 const requestFiles = readdirSync(DIR).filter((f) => f.endsWith('.bru') && f !== 'collection.bru');
@@ -47,7 +47,7 @@ describe('bruno collection', () => {
   });
 
   it('names every public route of the serving handler', () => {
-    const handler = readFileSync(join(__dirname, '..', 'src/adapters/serving/lambda-handler.ts'), 'utf8');
+    const handler = readFileSync(join(__dirname, '..', 'src/implementations/serving/lambda-handler.ts'), 'utf8');
     const collection = readFileSync(join(DIR, 'collection.bru'), 'utf8');
     const urls = texts.map(({ text }) => urlOf(text));
     for (const route of ['/query', '/feedback']) {

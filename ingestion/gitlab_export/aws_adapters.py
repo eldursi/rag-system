@@ -10,7 +10,7 @@ from .models import Identifier, SourceDoc
 
 class DynamoExactIndex:
     """ExactIndex over the DynamoDB exact table. Item shape MUST match what DynamoExactLookup
-    reads (src/adapters/dynamo/dynamo-exact-lookup.ts): partition key 'pk' = ``kind#value``,
+    reads (src/implementations/dynamo/dynamo-exact-lookup.ts): partition key 'pk' = ``kind#value``,
     plus ``sourceUri`` / ``title`` (a hit is a ``related`` link, D-98; D-209 dropped the body).
     The engine hands each row's GitLab doc as origin."""
 

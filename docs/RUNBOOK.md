@@ -96,7 +96,7 @@ The cost guard is the code that limits spending. On every question, it reads a D
 DynamoDB is the AWS key-value database.
 
 - **Off:** the item is absent, its `engaged` field is absent, or `engaged` is exactly `false`
-  (`src/adapters/dynamo/dynamo-cost-guard.ts` `readSpendStop`).
+  (`src/implementations/dynamo/dynamo-cost-guard.ts` `readSpendStop`).
 - **Engaged:** any other value, such as `true` or a string.
 
 ```bash
@@ -437,7 +437,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   the id in the table. An `Ingestion...` alarm is the GitLab exporter; a `ConfluenceIngestion...` alarm is
   the Confluence exporter. Most alarms fire on the first event (a count of 1 or
   more in 5 minutes). The row says so when the trigger is different.
-  `tests/fitness/alarm-names.fitness.test.ts` fails when an alarm has no row here.
+  `tests/architecture/alarm-names.architecture.test.ts` fails when an alarm has no row here.
 
   | Alarm | Meaning | First action |
   |---|---|---|

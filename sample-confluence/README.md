@@ -29,7 +29,7 @@ python3 scripts/gen_confluence_samples.py --check   # exit 1 when corpus/ is sta
 
 ## Load into dev
 
-The CDK seed loads only `sample-corpus/` (`SeedCorpus`, pinned by `tests/fitness/wiring.fitness.test.ts`).
+The CDK seed loads only `sample-corpus/` (`SeedCorpus`, pinned by `tests/architecture/wiring.architecture.test.ts`).
 Load these pages by hand:
 
 1. Copy them under the Confluence prefix:

@@ -18,8 +18,8 @@ Rules: see the root AGENTS.md.
 - `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
   root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
 - `common/aws_adapters.py` - the S3 store.
-- `<source>_export/adapter.py` - 1 adapter per source: `list_changes` and `fetch` (D-77).
-- `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - composition root only.
+- `<source>_export/adapter.py` - 1 implementation per source: `list_changes` and `fetch` (D-77).
+- `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - wiring file only.
 - `<source>_export/content.py` - object keys, the sync state key and the metadata file of that source.
 - `confluence_export/content.py` - stores each page's rendered HTML (`body-format=export_view`) as
   `confluence/<SPACE>/<page id>.html`; the Bedrock default parser reads it. No converter of our own (D-126).
@@ -27,8 +27,8 @@ Rules: see the root AGENTS.md.
 ## Entry points
 - Lambda: `gitlab_export.handler.lambda_handler`, `confluence_export.handler.lambda_handler` (pinned by `../tests/ingestion-engine-synth.test.ts`).
 
-## Seams
-- `SourceAdapter` (`common/engine.py`): a new source is a new adapter; the engine stays unchanged.
+## Replaceable parts
+- `SourceAdapter` (`common/engine.py`): a new source is a new implementation; the engine stays unchanged.
 - `GitLabSource`, `ConfluenceSource` (`ports.py` in each source package): fakes replace the network.
 
 ## Rules for this area
@@ -47,8 +47,8 @@ Rules: see the root AGENTS.md.
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 - Test doubles live only in `tests/support/` (stores, source fakes, the fake GitLab API, HTTP replies,
   control tables, run helpers). A test module never imports another test module (`test_engine.py` checks it).
-- Engine and state: `test_engine.py` (seam, package isolation), `test_plan_sync.py` (write gate, removal markers,
-  exact-row ownership), `test_sync_state.py` (the 1 state format, fail closed), `test_sync.py` (GitLab end to end),
+- Engine and state: `test_engine.py` (adapter contract, package isolation), `test_plan_sync.py` (write gate, removal markers,
+  exact-row ownership), `test_sync_state.py` (the 1 state format, refuse the request), `test_sync.py` (GitLab end to end),
   `test_common.py` (SHA, metadata bytes, timestamps).
 - Behaviour by rule: `test_error_policy.py` and `test_retry.py` (D-61), `test_project_isolation.py` (D-74),
   `test_change_only_sync.py` (D-77), `test_withdrawn_content.py` (D-101), `test_export_completeness.py` (F3),
@@ -66,7 +66,7 @@ Rules: see the root AGENTS.md.
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the last complete sync;
   F4 = lock before the first write.
 - The sync state of a source is `ingestion-state/<source>/state.json`, outside every indexed prefix. Any other
-  format version fails closed: delete the object once and the next run rebuilds it.
+  format version refuses the request: delete the object once and the next run rebuilds it.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.
 - The exporters start no KB ingestion job: IngestAll does (D-133).

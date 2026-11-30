@@ -1,4 +1,4 @@
-"""Lambda entry point for the GitLab export: the composition root that wires the GitLab adapter.
+"""Lambda entry point for the GitLab export: the wiring file that wires the GitLab adapter.
 
 Everything a run does - lock, engine, summary - is the shared ``common.handler.run_export``.
 Building clients here has no network side effects except reading the token secret.

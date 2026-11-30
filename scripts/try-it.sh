@@ -277,7 +277,7 @@ elif (( C2 - C1 == 0 )); then
   pass "Same question twice" "the second call did not spend a question"
 elif (( C1 - C0 >= 1 && C2 - C1 >= 1 )); then
   say "The API does not de-duplicate: nothing replays a call, so each call spends 1 question."
-  note "This matches src/adapters/dynamo/dynamo-cost-guard.ts: \"there is deliberately no idempotency/replay item\"."
+  note "This matches src/implementations/dynamo/dynamo-cost-guard.ts: \"there is deliberately no idempotency/replay item\"."
   pass "Same question twice" "counter +$((C1 - C0)) then +$((C2 - C1)): each call counts, as the code says"
 else
   fail "Same question twice" "the counter did not move ($C0 -> $C1 -> $C2): the cost guard did not count"

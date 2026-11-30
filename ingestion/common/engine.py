@@ -4,7 +4,7 @@ Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operat
 
 1. ``list_changes(state, scopes)`` - given the stored sync state, report which documents to fetch
    (``Changes.refs``) and which object keys the source proved still exist (``Changes.seen_keys``).
-   It MUST raise rather than return a partial listing (fail closed): a key missing from
+   It MUST raise rather than return a partial listing (the request is refused): a key missing from
    ``seen_keys`` is marked removed.
 2. ``fetch(ref)`` - read one document and return it rendered (body, metadata file, exact-index
    identifiers), or ``None`` when it could not be read. An unread document keeps its stored
@@ -131,7 +131,7 @@ class Identifier:
     @property
     def key(self) -> str:
         # Composite key - MUST match DynamoExactLookup.identifierKey in
-        # src/adapters/dynamo/dynamo-exact-lookup.ts (`${kind}#${value}`).
+        # src/implementations/dynamo/dynamo-exact-lookup.ts (`${kind}#${value}`).
         return f"{self.kind}#{self.value}"
 
 
@@ -198,7 +198,7 @@ class HeldBack:
 
     @classmethod
     def from_json(cls, key: str, raw: object) -> "HeldBack":
-        """Raises ValueError on a malformed record, so state decoding fails closed."""
+        """Raises ValueError on a malformed record, so state decoding refuses the request."""
         fields = ("version", "reason", "scope", "path")
         if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in fields):
             raise ValueError(f"invalid held-back record for {key}")
@@ -218,7 +218,7 @@ class StaleScope:
 
     @classmethod
     def from_json(cls, scope: str, raw: object) -> "StaleScope":
-        """Raises ValueError on a malformed record, so state decoding fails closed."""
+        """Raises ValueError on a malformed record, so state decoding refuses the request."""
         if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in ("reason", "lastGoodSync")):
             raise ValueError(f"invalid stale record for {scope}")
         return cls(scope, raw["reason"], raw["lastGoodSync"])
@@ -295,7 +295,7 @@ class ExactIndex(Protocol):
 
 class StateCorruptError(RuntimeError):
     """Stored sync state that cannot safely drive removal markers or exact-row ownership: the run
-    stops before it asks the source anything (fail closed)."""
+    stops before it asks the source anything (the request is refused)."""
 
 
 class SourceUnavailable(RuntimeError):

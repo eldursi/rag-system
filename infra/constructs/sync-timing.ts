@@ -1,7 +1,7 @@
 // Sync timing: every timeout, retrier and lock number of the 2 sync machines (D-133). No state and no
 // Lambda reads a clock: these numbers are
 // fixed timeouts and retry waits, and the bounds below prove they fit together.
-// Tests: tests/sync-timing.test.ts, tests/fitness/sync-cadence.fitness.test.ts. Used by ExportAll
+// Tests: tests/sync-timing.test.ts, tests/architecture/sync-cadence.architecture.test.ts. Used by ExportAll
 // (export-all-construct.ts), IngestAll (ingest-all-construct.ts) and the exporters.
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';

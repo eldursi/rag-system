@@ -115,7 +115,7 @@ Click 2, the blue row: answer. This runs for each question, in seconds.
 The question becomes a vector too, and we find the 12 best chunks.
 The model reads the question and those chunks, and writes an answer with links.
 Click 3: 1 search covers both tools. Keep the colours: green is the sync, blue is the question.
-Sources: infra/constructs/s3-vectors-kb-construct.ts (semantic chunking); `DEFAULT_NUMBER_OF_RESULTS` in src/adapters/bedrock/knowledge-base-retrieval.ts; ADR-0021.
+Sources: infra/constructs/s3-vectors-kb-construct.ts (semantic chunking); `DEFAULT_NUMBER_OF_RESULTS` in src/implementations/bedrock/knowledge-base-retrieval.ts; ADR-0021.
 -->
 
 ---
@@ -176,7 +176,7 @@ At 0.7 or more, the draft passes. Below 0.7, the user gets the refusal.
 Click 7: the recorded answer. The SRE team owns the process. It links to 1 page, the runbook.
 Click 8: steps 2 and 3 are our own search in S3 Vectors. Steps 4 and 5 are 1 call to Amazon Bedrock.
 2 more calls check the answer: the grounding check, and a judge, a small model call that asks whether the draft answers the question.
-Sources: docs/archive/verification-2026-11-18.md (check 2.2); src/adapters/s3vectors/hybrid-retrieval.ts; src/adapters/bedrock/converse-generation.ts; `AnswerPolicy.finalise` in src/modules/answering/answer-policy.ts.
+Sources: docs/archive/verification-2026-11-18.md (check 2.2); src/implementations/s3vectors/hybrid-retrieval.ts; src/implementations/bedrock/converse-generation.ts; `AnswerPolicy.finalise` in src/modules/answering/answer-policy.ts.
 -->
 
 ---
@@ -200,7 +200,7 @@ Every answer links to the pages it used, so you can open a page and check.
 Sometimes no passage supports an answer. Then the service says "I couldn't find a grounded answer in the docs."
 You can trust a linked answer only because the service is also willing to say no.
 And you can ask a follow-up. We keep a conversation for 24 hours. "New conversation" starts again.
-Sources: `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts; src/adapters/dynamo/dynamo-conversation-store.ts (the screenshot is the chat UI against a stub API).
+Sources: `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts; src/implementations/dynamo/dynamo-conversation-store.ts (the screenshot is the chat UI against a stub API).
 -->
 
 ---
@@ -252,7 +252,7 @@ Click 2: 1 Lambda function handles every question.
 Click 3: before any paid call, the Lambda checks 3 things in DynamoDB.
 Did an operator pause answering, to withdraw a page at once? Then the answer is 503. Is the kill switch on? Then it is 429, titled "Service paused".
 Is the daily cap reached? Then the answer is 429 until midnight UTC.
-Sources: src/adapters/dynamo/dynamo-freshness-check.ts; src/adapters/dynamo/dynamo-cost-guard.ts; docs/RUNBOOK.md, "Urgent withdrawal pause".
+Sources: src/implementations/dynamo/dynamo-freshness-check.ts; src/implementations/dynamo/dynamo-cost-guard.ts; docs/RUNBOOK.md, "Urgent withdrawal pause".
 -->
 
 ---
@@ -277,7 +277,7 @@ Then a judge, 1 more small model call, asks whether the draft really answers the
 Click 4, step 7: the answer goes back with its citations and the age of the index.
 We write 1 audit record first. If that write fails, the user gets an error, not the answer.
 The next slide opens up the guardrails.
-Sources: src/adapters/s3vectors/hybrid-retrieval.ts; src/adapters/bedrock/converse-generation.ts; src/modules/answering/answer-policy.ts; docs/system/non-functional-requirements.md (NFR-5).
+Sources: src/implementations/s3vectors/hybrid-retrieval.ts; src/implementations/bedrock/converse-generation.ts; src/modules/answering/answer-policy.ts; docs/system/non-functional-requirements.md (NFR-5).
 -->
 
 ---
@@ -510,7 +510,7 @@ The owner's rule: hybrid, unless the judges rank it lower.
 On 8 exact-code questions, the right page came first 5 times, not 4. IDN-388 moved from rank 10 to 2.
 The judges gave the same relevance and slightly better correctness.
 Faithfulness dipped on 1 question that semantic search always refused. Since 26 November, hybrid is the default.
-Sources: D-180; ADR-0017; scripts/retrieval-ab.ts; src/adapters/s3vectors/hybrid-retrieval.ts.
+Sources: D-180; ADR-0017; scripts/retrieval-ab.ts; src/implementations/s3vectors/hybrid-retrieval.ts.
 -->
 
 ---
@@ -718,7 +718,7 @@ Images are out for now. We looked: serving an image safely, the cost of describi
 3: rewrite and judge the question. A follow-up is already rewritten into a standalone question. Splitting a compound question is next.
 A full agent loop stays closed. A backup slide gives the 4 reasons.
 The golden set decides all 3.
-Sources: D-162 (MCP on AgentCore Gateway); D-207 (dev test gateway); D-142 (no agent loop); `REWRITE_SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts.
+Sources: D-162 (MCP on AgentCore Gateway); D-207 (dev test gateway); D-142 (no agent loop); `REWRITE_SYSTEM_PROMPT` in src/implementations/bedrock/converse-generation.ts.
 -->
 
 ---
@@ -837,7 +837,7 @@ Click 2: RetrieveAndGenerate searches and writes in 1 managed call. It was the d
 Through a Knowledge Base it cannot run hybrid search on S3 Vectors. So we deleted it on 27 November.
 Click 3: our first dev deploy called Sonnet 4.5, and Bedrock said the model was Legacy.
 We moved to Claude Haiku 4.5 through an eu. inference profile. The model is configuration, not code.
-Sources: `SYSTEM_PROMPT` in src/adapters/bedrock/converse-generation.ts; `assertEuModelArn` in infra/config.ts; infra/model-region-check.ts.
+Sources: `SYSTEM_PROMPT` in src/implementations/bedrock/converse-generation.ts; `assertEuModelArn` in infra/config.ts; infra/model-region-check.ts.
 -->
 
 ---

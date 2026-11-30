@@ -165,7 +165,7 @@ stays out because it cannot use S3 Vectors (owner rule). The owner checks this t
 
 | Brake | Values | How it works | Where |
 |---|---|---|---|
-| **Daily question cap** | Production: 125 a UTC day. Dev: 40 by default (`DEFAULT_DAILY_CAP`), or context `dailyCap`. | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent kill-switch read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/adapters/dynamo/dynamo-cost-guard.ts`) |
+| **Daily question cap** | Production: 125 a UTC day. Dev: 40 by default (`DEFAULT_DAILY_CAP`), or context `dailyCap`. | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent kill-switch read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
 | **Kill switch** | 1 DynamoDB item | It closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAnswer` |
 | **Monthly budget that trips the kill switch** | Production: 263 USD a month (125 × 30 × 0.07). Code default: 84 USD (`DEFAULT_MONTHLY_BUDGET_USD`). Daily budget: 20 USD (`DEFAULT_DAILY_BUDGET_USD`), email only. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual trips the circuit breaker, which engages the kill switch. The daily budget and a Cost Anomaly alert at 10 USD only email. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
 
@@ -205,10 +205,10 @@ What keeps the sync going when something fails:
 | 4 | A large first sync | ExportAll splits each list into batches that fit half of 1 15-minute exporter call. It exports them 1 after the other. A batch saves its state every 200 documents, so a timeout loses little. A first GitLab import of about 960 projects is 48 batches: about 6 hours, at most 12 hours. | `failure-modes.md` D3.10; `exportBoundSeconds` (`infra/constructs/sync-timing.ts`) |
 | 5 | 1 batch times out | Only that batch is incomplete. The later batches and the ingest still run. | `infra/constructs/sync-steps.ts` |
 | 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, it is quarantined as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/engine.py`) |
-| 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by a fitness test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
+| 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by a architecture test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
 | 8 | A job ends half-way | The engine writes the watermark and `partial` and removes the lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lock.py` |
 | 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a quarantined newer version stop being cited. A project the token can no longer list stays an operator step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
-| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the operator pause blocks answers. | `src/adapters/dynamo/dynamo-freshness-check.ts` |
+| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the operator pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
 
 No webhook is used:
 

@@ -5,10 +5,10 @@
 // reports the rank of the expected page: recall@1, @5 and @12 per category, and each miss. It calls
 // Retrieve, InvokeModel and QueryVectors only: no /query, so it spends no daily-cap units.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from '../src/adapters/bedrock/client.js';
-import { semanticRetriever, type Retriever } from '../src/adapters/bedrock/knowledge-base-retrieval.js';
-import { hybridRetriever } from '../src/adapters/s3vectors/hybrid-retrieval.js';
-import { makeS3VectorsClient } from '../src/adapters/s3vectors/client.js';
+import { makeBedrockAgentRuntimeClient, makeBedrockRuntimeClient } from '../src/implementations/bedrock/client.js';
+import { semanticRetriever, type Retriever } from '../src/implementations/bedrock/knowledge-base-retrieval.js';
+import { hybridRetriever } from '../src/implementations/s3vectors/hybrid-retrieval.js';
+import { makeS3VectorsClient } from '../src/implementations/s3vectors/client.js';
 import { citesSource } from '../eval/live-runner.mjs';
 
 interface Case { id: string; category: string; query: string; expectSource?: string }

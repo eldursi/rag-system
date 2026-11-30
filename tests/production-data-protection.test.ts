@@ -1,6 +1,6 @@
 // Production must not delete its own evidence: every stateful resource (found by type, so a new one
 // is covered) is Retain on delete and on replacement, and both stacks have termination protection.
-// A replacement after a one-way-door change (D-22) is the realistic path to data loss. Dev stays
+// A replacement after a change that cannot be made in place (D-22) is the realistic path to data loss. Dev stays
 // disposable, which proves the isProd flag drives the setting.
 import { describe, it, expect } from 'vitest';
 import type { Stack } from 'aws-cdk-lib';

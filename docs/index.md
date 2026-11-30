@@ -97,7 +97,7 @@ See the [user journeys](system/journeys.md) for each person step by step, the [A
 
 ## Status
 
-The system runs on a **ports/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and
+The system runs on a **interfaces/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and
 ingestion in **Python**. The 2 stacks run in the dev account. Production is not deployed. What runs now and
 what is open is in 1 place: [Where it runs](system/system-map.md#where-it-runs), on the system map.
 

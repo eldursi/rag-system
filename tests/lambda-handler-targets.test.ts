@@ -68,7 +68,7 @@ describe('every deployed Lambda handler string names a function that exists', ()
     expect(
       unresolved,
       'A handler string naming nothing deploys a Lambda that cannot start, and no other test in ' +
-        'this repository would catch it: the fitness tests compare the template string to their ' +
+        'this repository would catch it: the architecture tests compare the template string to their ' +
         'own copy of it, and the unit tests import the function directly rather than by name.',
     ).toEqual([]);
   });

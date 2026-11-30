@@ -18,7 +18,7 @@ from gitlab_export.models import GitLabFile, ProjectHead, SourceDoc
 from .http_fakes import http_error, no_wait_retry, resp
 
 
-# --- A minimal adapter: the engine seam without a real source --------------------------------------
+# --- A minimal adapter: the engine contract without a real source --------------------------------------
 class FakeAdapter:
     """Lists ``docs`` (key -> body) in scope ``x`` and fetches them; ``unreadable`` keys fetch as None."""
 

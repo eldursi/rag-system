@@ -1,6 +1,6 @@
 // Live documents must state the values the code defines: the sync hours and the CI validate jobs.
 // A failure names the documents to update. The freshness arithmetic itself is pinned in
-// fitness/sync-cadence; dangerous commands in docs are checked by doc-unsafe-commands.
+// architecture/sync-cadence; dangerous commands in docs are checked by doc-unsafe-commands.
 import { describe, it, expect } from 'vitest';
 import { SYNC_SCHEDULE_HOURS_UTC } from '../infra/constructs/sync-timing.js';
 import { LIVE_DOCS, readDoc } from './support/live-docs.js';

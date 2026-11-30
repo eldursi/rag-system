@@ -1,7 +1,7 @@
-// feedback-handler tests: validation + record + backend-failure mapping, with the fake port.
+// feedback-handler tests: validation + record + backend-failure mapping, with the fake feedback store.
 import { describe, it, expect } from 'vitest';
 import { handleFeedback } from './feedback-handler.js';
-import { FakeFeedback } from '../../adapters/fake/fake-feedback.js';
+import { FakeFeedback } from '../../implementations/fake/fake-feedback.js';
 
 describe('handleFeedback', () => {
   it('records a valid up-vote and returns 200', async () => {

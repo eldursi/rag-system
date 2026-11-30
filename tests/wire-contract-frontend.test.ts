@@ -1,6 +1,6 @@
 // Every `body.<field>` the browser client (rag-chat-core) reads must exist on a /query response
 // interface in handler.ts. The two workspaces share no types, so this reads both sources as text:
-// there is no runtime seam. A missing field falls back silently, and `refused` falls back to false.
+// there is no runtime link between them. A missing field falls back silently, and `refused` falls back to false.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

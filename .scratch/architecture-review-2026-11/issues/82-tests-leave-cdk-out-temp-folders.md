@@ -17,7 +17,7 @@ in `os.tmpdir()`, and nothing removes it. `Template.fromStack` triggers that syn
 - `tests/support/synth.ts`: `synthStacks` (no `outdir` unless the caller passes one), `synthRetrieval`,
   `synthIngestion`. Most synth tests use these helpers.
 - `new App()` with no `outdir` in `tests/ingest-all-construct.test.ts`,
-  `tests/fitness/sync-machines.fitness.test.ts` and `tests/query-api-construct-required.test.ts`.
+  `tests/architecture/sync-machines.architecture.test.ts` and `tests/query-api-construct-required.test.ts`.
 - The pattern to copy: `tests/export-allowlist-synth.test.ts` makes each `outdir` with `mkdtempSync`
   and removes them all in `afterAll`.
 
@@ -25,7 +25,7 @@ in `os.tmpdir()`, and nothing removes it. `Template.fromStack` triggers that syn
 Give every test `App` an `outdir` that the run removes. Keep it to 1 place if possible, for example a
 helper in `tests/support/` that makes the `outdir` and registers its removal. Do not share 1 `outdir`
 between parallel vitest workers: 2 synths into the same folder can overwrite each other.
-`*.fitness.test.ts` files change only to use the helper; their assertions stay the same (rule 9).
+`*.architecture.test.ts` files change only to use the helper; their assertions stay the same (rule 9).
 
 ## Done when
 - [ ] A full `pnpm run check` leaves 0 new `cdk.out*` folders in `os.tmpdir()` (count before and after).

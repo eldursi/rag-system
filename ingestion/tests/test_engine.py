@@ -1,6 +1,6 @@
 """The shared ingestion engine driven through a minimal fake adapter.
 
-These tests pin the adapter seam: an adapter lists changes since the stored sync state and fetches
+These tests pin the adapter contract: an adapter lists changes since the stored sync state and fetches
 one document; the engine owns every write, removal marker, exact-index row, completeness and the state.
 """
 from __future__ import annotations

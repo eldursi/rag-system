@@ -1,32 +1,32 @@
-// The composition root of the query Lambda (AGENTS.md rule 3 names 2 roots; the other is
-// adapters/notify/feedback-notify-entry.ts). `createProductionApp` wires production from env;
+// The wiring file of the query Lambda (AGENTS.md rule 3 names 2 roots; the other is
+// implementations/notify/feedback-notify-entry.ts). `createProductionApp` wires production from env;
 // `createFakeRouter` wires fakes, so the whole query path runs with zero AWS.
 import { Router } from './modules/router/router.js';
 import { AnswerPolicy } from './modules/answering/answer-policy.js';
-import { FakeAnswerGeneration } from './adapters/fake/fake-answer-generation.js';
-import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
-import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
-import { FakeGrounding } from './adapters/fake/fake-grounding.js';
-import { FakeFreshnessCheck, type FakeFreshnessState } from './adapters/fake/fake-freshness-check.js';
+import { FakeAnswerGeneration } from './implementations/fake/fake-answer-generation.js';
+import { FakeExactLookup } from './implementations/fake/fake-exact-lookup.js';
+import { FakeCostGuard } from './implementations/fake/fake-cost-guard.js';
+import { FakeGrounding } from './implementations/fake/fake-grounding.js';
+import { FakeFreshnessCheck, type FakeFreshnessState } from './implementations/fake/fake-freshness-check.js';
 import type { Step } from './core/entities/entities.js';
-import type { AuditLogPort } from './modules/ports/audit-log-port.js';
-import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
-import { BedrockNonAnswerCheck } from './adapters/bedrock/bedrock-non-answer-check.js';
-import { ConverseGeneration } from './adapters/bedrock/converse-generation.js';
-import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRuntimeClient } from './adapters/bedrock/client.js';
-import { hybridRetriever } from './adapters/s3vectors/hybrid-retrieval.js';
-import { makeS3VectorsClient } from './adapters/s3vectors/client.js';
-import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
-import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
-import { DynamoFreshnessCheck } from './adapters/dynamo/dynamo-freshness-check.js';
-import { makeDynamoDocumentClient, makeDynamoReadClient } from './adapters/dynamo/client.js';
-import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
-import { DynamoConversationStore } from './adapters/dynamo/dynamo-conversation-store.js';
-import type { FeedbackPort } from './modules/ports/feedback-port.js';
-import { CloudWatchAuditLog } from './adapters/cloudwatch/cloudwatch-audit-log.js';
-import { makeCloudWatchLogsClient } from './adapters/cloudwatch/client.js';
-import { deadlineAwareClient } from './adapters/request-deadline.js';
-import { extensionSecret } from './adapters/secrets/extension-secret.js';
+import type { AuditLog } from './modules/interfaces/audit-log.js';
+import { GuardrailsGrounding } from './implementations/bedrock/guardrails-grounding.js';
+import { BedrockNonAnswerCheck } from './implementations/bedrock/bedrock-non-answer-check.js';
+import { ConverseGeneration } from './implementations/bedrock/converse-generation.js';
+import { makeBedrockAgentRuntimeClient, makeBedrockRerankClient, makeBedrockRuntimeClient } from './implementations/bedrock/client.js';
+import { hybridRetriever } from './implementations/s3vectors/hybrid-retrieval.js';
+import { makeS3VectorsClient } from './implementations/s3vectors/client.js';
+import { DynamoExactLookup } from './implementations/dynamo/dynamo-exact-lookup.js';
+import { DynamoCostGuard } from './implementations/dynamo/dynamo-cost-guard.js';
+import { DynamoFreshnessCheck } from './implementations/dynamo/dynamo-freshness-check.js';
+import { makeDynamoDocumentClient, makeDynamoReadClient } from './implementations/dynamo/client.js';
+import { DynamoFeedback } from './implementations/dynamo/dynamo-feedback.js';
+import { DynamoConversationStore } from './implementations/dynamo/dynamo-conversation-store.js';
+import type { Feedback } from './modules/interfaces/feedback.js';
+import { CloudWatchAuditLog } from './implementations/cloudwatch/cloudwatch-audit-log.js';
+import { makeCloudWatchLogsClient } from './implementations/cloudwatch/client.js';
+import { deadlineAwareClient } from './implementations/request-deadline.js';
+import { extensionSecret } from './implementations/secrets/extension-secret.js';
 import envContract from '../contracts/query-lambda-env.contract.json' with { type: 'json' };
 
 export interface FakeAppOptions {
@@ -50,8 +50,8 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
 // request arrives.
 export interface ProductionApp {
   readonly router: Router;
-  readonly auditLog: AuditLogPort;
-  readonly feedback: FeedbackPort; // the /feedback store
+  readonly auditLog: AuditLog;
+  readonly feedback: Feedback; // the /feedback store
   // secret-header mode only: the expected x-rag-shared-secret value, read once per cold start.
   // Undefined in mode `none`, where the edge checks no header.
   readonly sharedSecret?: () => Promise<string>;
@@ -135,8 +135,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // Reads that spend no model tokens get their own client with 3 SDK attempts: the Spend stop
   // GetItem and the freshness BatchGetItem.
   const dynamoReadClient = deadlineAwareClient(makeDynamoReadClient());
-  // The grounding guardrail serves only the post-answer GroundingPort (ApplyGuardrail): one
-  // grounding check per answer, in AnswerPolicy. The generation adapter attaches only the separate
+  // The grounding guardrail serves only the post-answer Grounding (ApplyGuardrail): one
+  // grounding check per answer, in AnswerPolicy. The generation implementation attaches only the separate
   // input-output guardrail (IO_GUARDRAIL_*) in-call.
   const guardrailId = required('GUARDRAIL_ID');
   const guardrailVersion = required('GUARDRAIL_VERSION');
@@ -202,7 +202,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
         guardrailVersion,
       }),
       // The non-answer check, on unless NON_ANSWER_CHECK='off': it turns a grounded
-      // non-answer into a refusal. It fails open, so a judge outage never refuses a good answer.
+      // non-answer into a refusal. It lets the request continue unchecked, so a judge outage never refuses a good answer.
       config.optional('NON_ANSWER_CHECK') !== 'off'
         ? new BedrockNonAnswerCheck(bedrockRuntime, { modelArn: config.optional('NON_ANSWER_CHECK_MODEL_ARN') ?? modelArn })
         : undefined,

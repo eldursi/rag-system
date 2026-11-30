@@ -13,7 +13,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ACCOUNT_ID, BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT, SPEND_STOP_SET_LOG_EVENT } from '../../config.js';
-import { SPEND_STOP_KEY } from '../../../src/adapters/dynamo/dynamo-cost-guard.js';
+import { SPEND_STOP_KEY } from '../../../src/implementations/dynamo/dynamo-cost-guard.js';
 
 export interface DocClient {
   send(command: unknown): Promise<unknown>;
@@ -113,7 +113,7 @@ export function identifyBudgetNotification(
   event: unknown,
   expected: BudgetNotificationExpectation,
 ): BudgetNotificationCheck {
-  // Misconfiguration must not degrade to "engage on anything": that is the behaviour being removed.
+  // Misconfiguration must not turn into "engage on anything": that is the behaviour being removed.
   if (!ACCOUNT_ID.test(expected.accountId)) return { ok: false, reason: 'expected account id is not configured' };
   if (!expected.topicArn.startsWith('arn:aws:sns:')) return { ok: false, reason: 'expected topic ARN is not configured' };
 

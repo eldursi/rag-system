@@ -1,6 +1,6 @@
 // Feedback handler: transport-agnostic /feedback logic. Validates a user's verdict on an answer and
-// records it through FeedbackPort. The Lambda adapter owns HTTP parsing.
-import { FEEDBACK_CATEGORIES, type FeedbackCategory, type FeedbackPort, type FeedbackVerdict } from '../ports/feedback-port.js';
+// records it through Feedback. The Lambda implementation owns HTTP parsing.
+import { FEEDBACK_CATEGORIES, type FeedbackCategory, type Feedback, type FeedbackVerdict } from '../interfaces/feedback.js';
 
 // Bound on the optional comment on the unauthenticated endpoint. Generous for a real note, well
 // under the DynamoDB 400 KB item limit.
@@ -34,7 +34,7 @@ function isCategory(v: unknown): v is FeedbackCategory {
 // Records one feedback verdict. 400 on a malformed request (no traceId, bad verdict, unknown
 // category, a category on an up-vote, over-long comment); 502 if the store is unavailable; 200 on
 // success. Feedback never blocks or alters an answer, so failures here are isolated to this endpoint.
-export async function handleFeedback(req: FeedbackRequest, feedback: FeedbackPort): Promise<FeedbackResponse> {
+export async function handleFeedback(req: FeedbackRequest, feedback: Feedback): Promise<FeedbackResponse> {
   if (typeof req.traceId !== 'string' || req.traceId.trim() === '') {
     return { status: 400, body: { error: 'traceId is required' } };
   }

@@ -5,7 +5,7 @@ A GitLab project or Confluence space that cannot be listed after retries keeps a
 ``RAG_INGEST_PROJECT_STALE`` log line (alarmed through a metric filter). The other projects sync
 and the run stays complete, so the Last complete sync advances with ``partial = true``. The next run
 tries the project again; once it reads, the stale record goes and the next commit clears
-``partial``. When every allowlisted project fails, the run still fails closed.
+``partial``. When every allowlisted project fails, the run still refuses the request.
 """
 from __future__ import annotations
 

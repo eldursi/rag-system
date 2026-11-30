@@ -1,5 +1,5 @@
 // Hybrid search (D-180): the S3 Vectors index makes the chunk text full-text searchable, and the
-// index ARN and embedding model reach the stack outputs. The one-way-door index keys: fitness/stack-ownership.
+// index ARN and embedding model reach the stack outputs. The index keys that cannot change in place: architecture/stack-ownership.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { synthStacks } from './support/synth.js';

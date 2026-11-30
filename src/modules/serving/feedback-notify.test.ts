@@ -1,6 +1,6 @@
 // Feedback notifier logic: skip, cap, closing line, message text. Fakes only, no AWS.
 import { describe, expect, it } from 'vitest';
-import { FakeNotifyCap, FakeOpsNotifier } from '../../adapters/fake/fake-feedback-notify.js';
+import { FakeNotifyCap, FakeOpsNotifier } from '../../implementations/fake/fake-feedback-notify.js';
 import {
   buildNotice,
   capDecision,

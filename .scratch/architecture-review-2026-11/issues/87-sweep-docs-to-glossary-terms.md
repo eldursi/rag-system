@@ -31,7 +31,7 @@ Spec: ../spec.md
 | pacer | Rate limit |
 | answerability judge | Non-answer check |
 | golden set / Eval Harness / bar / judge (bare) / smoke test | Evaluation set / Evaluation / Pass mark / Eval judge / Quick check |
-| port, adapter, seam, composition root, fitness test, one-way door, blast radius | interface, AWS implementation, (drop), wiring file, architecture test, "cannot change in place", "what it affects" |
+| port, adapter, seam, composition root, architecture test, one-way door, blast radius | interface, AWS implementation, (drop), wiring file, architecture test, "cannot change in place", "what it affects" |
 | fails soft, fails closed, fail open, degraded | say the concrete result (D-215) |
 | user, colleague, client, caller (for the person asking) | User; "caller" only for software (D-217) |
 | owner (meaning the person who approves a project or space), source owner | Content owner |

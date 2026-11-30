@@ -1,0 +1,32 @@
+// Test double (ADR-0012): returns a canned Draft, so Router and AnswerPolicy tests need no Bedrock.
+import { ok, type Result } from '../../core/result/result.js';
+import type { Draft, Question } from '../../core/entities/entities.js';
+import type { RetrievalError } from '../../core/errors/errors.js';
+import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
+
+export class FakeAnswerGeneration implements AnswerGeneration {
+  constructor(private readonly canned: Draft = FakeAnswerGeneration.defaultDraft()) {}
+
+  async generate(_question: Question): Promise<Result<Draft, RetrievalError>> {
+    return ok(this.canned);
+  }
+
+  // A valid cited Draft, so citation checks run even when a test supplies nothing.
+  static defaultDraft(): Draft {
+    return {
+      text: 'Logs are retained for 90 days.',
+      evidence: {
+        passages: [
+          {
+            text: 'Logs are retained for 90 days.',
+            title: 'Logging Policy',
+            sourceUri: 's3://docs/logging.md',
+            key: 'logging.md',
+          },
+        ],
+        citations: [{ startIndex: 0, endIndex: 20, passageRef: 0 }],
+      },
+      retrievedSources: [{ key: 'logging.md', cited: true }],
+    };
+  }
+}

@@ -1,4 +1,4 @@
-"""The Confluence source port - the seam that keeps the adapter testable without network calls.
+"""The Confluence source interface - it keeps the adapter testable without network calls.
 
 The real implementation is ``confluence_client.ConfluenceHttpSource``. The store and exact-index
 ports are the engine's (``common.engine``).

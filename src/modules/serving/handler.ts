@@ -1,4 +1,4 @@
-// Serving handler: transport-agnostic /query logic. The Lambda adapter owns HTTP parsing; this
+// Serving handler: transport-agnostic /query logic. The Lambda implementation owns HTTP parsing; this
 // module projects each request's one outcome into the response and the audit record, and applies
 // the audit failure policy (ADR-0019).
 import { randomUUID } from 'node:crypto';
@@ -7,8 +7,8 @@ import { assertNever } from '../../core/assert.js';
 import type { Answer, Question } from '../../core/entities/entities.js';
 import { errorMessage, type AppError, type AuditLogError } from '../../core/errors/errors.js';
 import type { QueryOutcome, RelatedLink, Router } from '../router/router.js';
-import type { AuditLogPort, QueryAuditEvent } from '../ports/audit-log-port.js';
-import type { IndexStatus } from '../ports/freshness-check-port.js';
+import type { AuditLog, QueryAuditEvent } from '../interfaces/audit-log.js';
+import type { IndexStatus } from '../interfaces/freshness-check.js';
 import { withRequestDeadline } from './request-deadline.js';
 import { openSession, signSession, sessionHash, type SessionBinding } from './session-binding.js';
 
@@ -16,7 +16,7 @@ export interface QueryRequest {
   readonly text: string;
   readonly sourceIp?: string; // for the audit record (ADR-0019)
   // Correlation id echoed back in the response and written into the audit log so a user-visible
-  // answer can be tied to server logs. Supplied by the adapter (API Gateway request id); the
+  // answer can be tied to server logs. Supplied by the implementation (API Gateway request id); the
   // handler mints one if absent so every response still carries a traceId.
   readonly traceId?: string;
   // Set only by the Lambda edge. It leaves time for the required audit write before the hard
@@ -174,7 +174,7 @@ export interface RejectedQuery {
 }
 
 // The audit failure policy, stated once (ADR-0019): a request that reached the Query pipeline
-// fails closed (no audit record, no answer); an edge rejection is logged best effort, so audit
+// refuses the request (no audit record, no answer); an edge rejection is logged best effort, so audit
 // backend trouble cannot turn a flood of 400s into 5xx responses.
 const AUDIT_FAILURE_POLICY = { routed: 'fail-closed', rejected: 'best-effort' } as const;
 
@@ -240,7 +240,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     // failure message / pause reason that `messageForError` deliberately withholds.
     errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
     traceId, // correlate the user-facing response with the audit record
-    steps: answer?.steps, // a refusal's reason, or a fail-open judge outage on an answer
+    steps: answer?.steps, // a refusal's reason, or a judge outage that let the request continue unchecked on an answer
     // What the answer rested on. URIs only - a snippet would copy document text into the audit
     // store. A citation without a sourceUri is dropped rather than recorded as a blank. Absent on
     // an error: "cited nothing" and "never got that far" are different statements.
@@ -260,8 +260,8 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
 }
 
 // Writes the audit record under the failure policy of the request's kind. A thrown write is a
-// failed write: under fail-closed it still withholds the answer rather than escaping as a bare 502.
-async function writeAudit(auditLog: AuditLogPort, served: ServedQuery): Promise<Result<void, AuditLogError>> {
+// failed write: when the request is refused it still withholds the answer rather than escaping as a bare 502.
+async function writeAudit(auditLog: AuditLog, served: ServedQuery): Promise<Result<void, AuditLogError>> {
   let written: Result<void, AuditLogError>;
   try {
     written = await auditLog.recordQuery(toAuditRecord(served));
@@ -272,7 +272,7 @@ async function writeAudit(auditLog: AuditLogPort, served: ServedQuery): Promise<
 }
 
 // Logs a request the edge rejected. Best effort (ADR-0019): it never fails.
-export async function auditRejected(auditLog: AuditLogPort, rejected: Omit<RejectedQuery, 'kind'>): Promise<void> {
+export async function auditRejected(auditLog: AuditLog, rejected: Omit<RejectedQuery, 'kind'>): Promise<void> {
   await writeAudit(auditLog, { kind: 'rejected', ...rejected });
 }
 
@@ -281,11 +281,11 @@ export async function auditRejected(auditLog: AuditLogPort, rejected: Omit<Rejec
 // `binding` is set only in mode `secret-header`: the session is then bound to the caller.
 export async function handleQuery(
   router: Router,
-  auditLog: AuditLogPort,
+  auditLog: AuditLog,
   req: QueryRequest,
   binding?: SessionBinding,
 ): Promise<QueryResponse> {
-  // A token not signed for this caller is not continued: the turn starts a new session (fail soft).
+  // A token not signed for this caller is not continued: the turn starts a new session (the answer continues without it).
   const sessionId = req.sessionId && binding ? openSession(req.sessionId, binding) : req.sessionId;
   const sessionOwnerMismatch = req.sessionId !== undefined && req.sessionId !== '' && sessionId === undefined;
   const question: Question = { text: req.text, sourceIp: req.sourceIp, ...(sessionId ? { sessionId } : {}) };

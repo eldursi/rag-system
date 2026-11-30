@@ -1,7 +1,7 @@
 // S3VectorsKbConstruct: the ADR-0017 production retrieval index - a classic `VECTOR` Bedrock
 // Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda; the
 // legacy custom-resource KB was deleted, D-109). One data source per indexed prefix.
-// One-way doors (D-22): chunking, the index dimension and metric, and nonFilterableMetadataKeys;
+// Cannot change in place (D-22): chunking, the index dimension and metric, and nonFilterableMetadataKeys;
 // changing any replaces the data source or index. Metadata budget: a KB on S3 Vectors caps custom
 // metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits (D-25, D-44).
 // [VERIFY at first dev deploy]: the live create lifecycle and the chunking option set.
@@ -17,12 +17,12 @@ import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { parseEmbeddingModelArn } from '../config.js';
-import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../src/adapters/s3vectors/hybrid-retrieval.js';
+import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../src/implementations/s3vectors/hybrid-retrieval.js';
 
 // The embedding model is configuration (rule 2, D-104): context
 // `embeddingModelArn`, a foundation-model ARN in eu-west-1 (parseEmbeddingModelArn). Default: Titan
 // Text Embeddings V2, doc-confirmed for KB embeddings in eu-west-1.
-// ONE-WAY DOOR (D-22): changing `embeddingModelArn` changes the KB's embedding configuration, which
+// CANNOT CHANGE IN PLACE (D-22): changing `embeddingModelArn` changes the KB's embedding configuration, which
 // replaces the Knowledge Base, and every document must be ingested again. Vectors from two models
 // cannot share an index. The index dimension stays 1024 (Titan V2's default output dimension;
 // float32 is the only S3 Vectors type), so a replacement model must also output 1024 dimensions.
@@ -94,7 +94,7 @@ export class S3VectorsKbConstruct extends Construct {
     // Hybrid search (D-180): the chunk text the KB writes becomes full-text (BM25) searchable, so
     // QueryVectors can fuse keyword and vector rankings. Default analyzer, no `language`: English
     // stemming and stopwords can break identifiers. The key is already non-filterable, so
-    // NonFilterableMetadataKeys (a one-way door, D-22) does not change, and existing vectors are
+    // NonFilterableMetadataKeys (it cannot change in place, D-22) does not change, and existing vectors are
     // backfilled in place.
     // Why a custom resource and not the native property: the CloudFormation update handler for
     // `MetadataConfiguration.TextSearchConfigurations` fails in eu-west-1 with "The security token
@@ -193,7 +193,7 @@ export class S3VectorsKbConstruct extends Construct {
     kb.applyRemovalPolicy(props.removalPolicy);
     kb.node.addDependency(role);
 
-    // Chunking is a ONE-WAY DOOR (D-22): `ChunkingConfiguration` is "Update requires: Replacement",
+    // Chunking is a CANNOT CHANGE IN PLACE (D-22): `ChunkingConfiguration` is "Update requires: Replacement",
     // so a change recreates the data source and re-ingests its prefix. SEMANTIC since D-128
     // (ADR-0021): Bedrock splits between sentences where the meaning changes most, chunks capped at
     // 512 tokens, a 3-sentence window (bufferSize 1) to find breakpoints, breakpoint at the 95th

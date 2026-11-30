@@ -3,8 +3,8 @@
 import { ok, type Result } from '../../core/result/result.js';
 import type { Answer, Evidence, ResponseCitation } from '../../core/entities/entities.js';
 import type { GroundingError } from '../../core/errors/errors.js';
-import type { GroundingPort } from '../ports/grounding-port.js';
-import type { NonAnswerCheckPort } from '../ports/non-answer-check-port.js';
+import type { Grounding } from '../interfaces/grounding.js';
+import type { NonAnswerCheck } from '../interfaces/non-answer-check.js';
 
 // The graceful-refusal message (ADR-0008): an honest refusal over a confident guess.
 export const REFUSAL_TEXT = "I couldn't find an answer to this in the docs.";
@@ -46,14 +46,14 @@ export class AnswerPolicy {
   // `nonAnswerCheck` is optional: when set, a grounded reply that is a non-answer ("I couldn't find
   // it") becomes a refusal.
   constructor(
-    private readonly grounding: GroundingPort,
-    private readonly nonAnswerCheck?: NonAnswerCheckPort,
+    private readonly grounding: Grounding,
+    private readonly nonAnswerCheck?: NonAnswerCheck,
   ) {}
 
   async finalise(question: string, answerText: string, evidence: Evidence): Promise<Result<Answer, GroundingError>> {
     // Nothing to ground or cite: refuse before calling Guardrails. ApplyGuardrail would either fail
     // on empty content or pass vacuously. An answer with no resolvable citation must not ship either.
-    // The adapter's steps (for example `guardrail-intervened/input`) are carried on the refusal, so
+    // The implementation's steps (for example `guardrail-intervened/input`) are carried on the refusal, so
     // the audit record keeps its kind.
     const citations = resolveCitations(evidence);
     if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
@@ -74,13 +74,13 @@ export class AnswerPolicy {
 
     // Grounding confirmed the answer is faithful, but a faithful "I couldn't find this in the docs"
     // is a non-answer that must refuse rather than ship with a weak citation. Refuse only on an
-    // explicit non-answer verdict; a judge outage fails open, because grounding already ran.
+    // explicit non-answer verdict; a judge outage lets the request continue unchecked, because grounding already ran.
     if (this.nonAnswerCheck) {
       const judged = await this.nonAnswerCheck.assess(question, answerText);
       if (judged.ok && !judged.value.answerable) {
         return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: judged.value.steps });
       }
-      // Fail open, but not silently: the audit record keeps the outage.
+      // Let the request continue unchecked, but not silently: the audit record keeps the outage.
       if (!judged.ok) {
         const steps = [{ step: 0, type: judged.error.kind, detail: judged.error.message }];
         return ok({ text: answerText, citations, refused: false, steps });

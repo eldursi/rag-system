@@ -10,7 +10,7 @@ import {
   ACCOUNT_ID, ENV, assertEuModelArn, parseEmbeddingModelArn, parseGenerationMaxTokens, parseGenerationTemperature,
   parseOptionalPositiveInteger, parseOptionalUnitInterval, parseOrigins,
 } from './config.js';
-import { RERANK_REGION } from '../src/adapters/bedrock/client.js';
+import { RERANK_REGION } from '../src/implementations/bedrock/client.js';
 import { parseGuardrailTier, parseRetrievalMode, type GuardrailTier, type RetrievalMode } from './constructs/query-api-construct.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
@@ -54,7 +54,7 @@ export interface DeploymentConfig {
     readonly retrievalMode?: RetrievalMode;
     readonly rerankerModelArn?: string;
     readonly guardrailTier?: GuardrailTier;
-    // One-way door (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
+    // Cannot change in place (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
     readonly embeddingModelArn?: string;
     readonly opsAlertEmail: string;
   };

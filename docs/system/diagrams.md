@@ -25,7 +25,7 @@ the dev account now is on the [system map](system-map.md#where-it-runs).
 | [5. Sequence: query to answer](#5-sequence-query-to-answer) | What happens, step by step, to 1 question? |
 | [6. Data flow: a document becomes a retrievable chunk](#6-data-flow-a-document-becomes-a-retrievable-chunk) | How does 1 GitLab file become a passage that an answer can cite? |
 | [7. Sync machines, state by state](#7-sync-machines-state-by-state) | Which Step Functions states does 1 source pass through? |
-| [8. Answer generation seam](#8-answer-generation-seam) | What does each adapter behind `AnswerGenerationPort` do? |
+| [8. Answer generation implementations](#8-answer-generation-implementations) | What does each implementation behind `AnswerGeneration` do? |
 | [9. Cost control](#9-cost-control) | How do the daily cap, the monthly budget and the kill switch work? |
 | [10. Deploy-time checks](#10-deploy-time-checks) | What do `cdk synth` and the deploy tools check? |
 
@@ -229,7 +229,7 @@ graph TD
     end
 
     subgraph rag["RAG System - this repository"]
-        ING["Scheduled sync - one engine, 2 adapters"]
+        ING["Scheduled sync - one engine, 2 implementations"]
     end
 
     subgraph aws["Managed AWS services - eu-west-1"]
@@ -269,26 +269,26 @@ graph TD
 ## 2. Components and dependency edges
 
 The hexagonal shape of `src/`. Read the arrows as "depends on".
-**`modules/` points only at `ports/`, and only `adapters/` touch AWS**. 2 composition roots name
-adapters (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4) and
+**`modules/` points only at `interfaces/`, and only `implementations/` touch AWS**. 2 wiring files name
+implementations (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4) and
 `notify/feedback-notify-entry.ts` for the feedback email Lambda `FeedbackNotifyFn` (parts 5 and 6).
-`src/modules/ports/` holds 10 port files: 9 for the query Lambda and 1 with the 2 ports of the feedback
-email. `AnswerGenerationPort` hides the answer engine. Its 1 production adapter, Converse with hybrid
+`src/modules/interfaces/` holds 10 interface files: 9 for the query Lambda and 1 with the 2 interfaces of the feedback
+email. `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid
 retrieval, returns a Draft: the answer text, its Evidence and a retrieval trace. A fake returns a
-canned Draft for tests. The `RetrieveAndGenerate` rollback adapter was deleted (D-203). `compose.ts` reads its settings only
+canned Draft for tests. The `RetrieveAndGenerate` rollback implementation was deleted (D-203). `compose.ts` reads its settings only
 through `readConfig`, which is built from `contracts/query-lambda-env.contract.json`.
 
-**Part 1 of 6 - who depends on whom: the edge, the composition root and the application.**
+**Part 1 of 6 - who depends on whom: the edge, the wiring file and the application.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
-    subgraph edge["Edge - src/adapters/serving"]
+    subgraph edge["Edge - src/implementations/serving"]
         ENTRY["entry.ts - Lambda handler"]
         LH["lambda-handler.ts - shared secret, origin, validate, auditRejected"]
     end
 
-    subgraph compose["Composition root"]
+    subgraph compose["Wiring file"]
         CMP["compose.ts - createProductionApp, readConfig"]
         ENVC["contracts/query-lambda-env.contract.json - every env var"]
     end
@@ -315,13 +315,13 @@ graph TD
     RTR --> POL
 ```
 
-**Part 2 of 6 - the application calls 8 of the query Lambda's 9 ports, and everything points at `core/`.**
-The 9th, `ConversationStorePort`, is called only inside `ConverseGeneration` (part 3).
+**Part 2 of 6 - the application calls 8 of the query Lambda's 9 interfaces, and everything points at `core/`.**
+The 9th, `ConversationStore`, is called only inside `ConverseGeneration` (part 3).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
-    subgraph edge["Edge - src/adapters/serving"]
+    subgraph edge["Edge - src/implementations/serving"]
         LH["lambda-handler.ts - shared secret, origin, validate, auditRejected"]
     end
 
@@ -332,15 +332,15 @@ graph LR
         POL["answering/answer-policy.ts - finalise"]
     end
 
-    subgraph ports["Ports - src/modules/ports, no AWS"]
-        PR["AnswerGenerationPort - generate returns Draft"]
-        PFG["FreshnessCheckPort"]
-        PC["CostGuardPort"]
-        PE["ExactLookupPort"]
-        PG["GroundingPort"]
-        PA["NonAnswerCheckPort"]
-        PAU["AuditLogPort"]
-        PF["FeedbackPort"]
+    subgraph interfaces["Interfaces - src/modules/interfaces, no AWS"]
+        PR["AnswerGeneration - generate returns Draft"]
+        PFG["FreshnessCheck"]
+        PC["CostGuard"]
+        PE["ExactLookup"]
+        PG["Grounding"]
+        PA["NonAnswerCheck"]
+        PAU["AuditLog"]
+        PF["Feedback"]
     end
 
     CORE["core/ - Result, entities, errors"]
@@ -356,27 +356,27 @@ graph LR
     POL --> PA
 
     modules --> CORE
-    ports --> CORE
+    interfaces --> CORE
 ```
 
-**Part 3 of 6 - adapters implement the ports.**
+**Part 3 of 6 - implementations implement the interfaces.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
-    subgraph ports["Ports - src/modules/ports, no AWS"]
-        PR["AnswerGenerationPort - generate returns Draft"]
-        PFG["FreshnessCheckPort"]
-        PC["CostGuardPort"]
-        PE["ExactLookupPort"]
-        PG["GroundingPort"]
-        PA["NonAnswerCheckPort"]
-        PAU["AuditLogPort"]
-        PF["FeedbackPort"]
-        PCS["ConversationStorePort"]
+    subgraph interfaces["Interfaces - src/modules/interfaces, no AWS"]
+        PR["AnswerGeneration - generate returns Draft"]
+        PFG["FreshnessCheck"]
+        PC["CostGuard"]
+        PE["ExactLookup"]
+        PG["Grounding"]
+        PA["NonAnswerCheck"]
+        PAU["AuditLog"]
+        PF["Feedback"]
+        PCS["ConversationStore"]
     end
 
-    subgraph adapters["Adapters - src/adapters, AWS confined here"]
+    subgraph implementations["Implementations - src/implementations, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
         AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors"]
         AK["bedrock/knowledge-base-retrieval.ts - semanticRetriever, KB Retrieve"]
@@ -405,19 +405,19 @@ graph LR
     A6 -.implements.-> PA
     A8 -.implements.-> PAU
     A9 -.implements.-> PF
-    AF -.implement.-> ports
+    AF -.implement.-> interfaces
 
-    adapters --> CORE
+    implementations --> CORE
 ```
 
-**Part 4 of 6 - the query Lambda's composition root names the adapters.**
+**Part 4 of 6 - the query Lambda's wiring file names the implementations.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     CMP["compose.ts - createProductionApp, readConfig"]
 
-    subgraph adapters["Adapters - src/adapters, AWS confined here"]
+    subgraph implementations["Implementations - src/implementations, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
         AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
@@ -445,16 +445,16 @@ graph LR
 ```
 
 
-**Part 5 of 6 - the second composition root names its adapters (the feedback email).**
+**Part 5 of 6 - the second wiring file names its implementations (the feedback email).**
 `FeedbackNotifyFn` runs on the `FeedbackTable` stream. Its entry does not import `compose.ts` and does not
 read the query Lambda env contract.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
-    FNE["Composition root 2 - notify/feedback-notify-entry.ts - FeedbackNotifyFn handler, reads 4 env vars"]
+    FNE["Wiring file 2 - notify/feedback-notify-entry.ts - FeedbackNotifyFn handler, reads 4 env vars"]
 
-    subgraph notify["Stream decoder - src/adapters/notify"]
+    subgraph notify["Stream decoder - src/implementations/notify"]
         FST["feedback-stream.ts - toFeedbackChanges"]
     end
 
@@ -462,7 +462,7 @@ graph TD
         FNM["serving/feedback-notify.ts - notifyThumbsDown, skips a repeated down, daily cap"]
     end
 
-    subgraph adapters["Adapters - src/adapters, AWS confined here"]
+    subgraph implementations["Implementations - src/implementations, AWS confined here"]
         ACAP["dynamo/dynamo-notify-cap.ts - 1 counter per UTC day in CostTable"]
         ASNS["sns/sns-ops-notifier.ts - publish to OpsAlerts"]
     end
@@ -473,8 +473,8 @@ graph TD
     FNE --> ASNS
 ```
 
-**Part 6 of 6 - the feedback email calls 2 ports, and 2 adapters implement them.** For tests,
-`fake/fake-feedback-notify.ts` implements both ports.
+**Part 6 of 6 - the feedback email calls 2 interfaces, and 2 implementations implement them.** For tests,
+`fake/fake-feedback-notify.ts` implements both interfaces.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -483,12 +483,12 @@ graph TD
         FNM["serving/feedback-notify.ts - notifyThumbsDown"]
     end
 
-    subgraph ports["Ports - src/modules/ports/feedback-notify-port.ts, no AWS"]
-        PCAP["NotifyCapPort"]
-        POPS["OpsNotifierPort"]
+    subgraph interfaces["Interfaces - src/modules/interfaces/feedback-notify.ts, no AWS"]
+        PCAP["NotifyCap"]
+        POPS["OpsNotifier"]
     end
 
-    subgraph adapters["Adapters - src/adapters, AWS confined here"]
+    subgraph implementations["Implementations - src/implementations, AWS confined here"]
         ACAP["dynamo/dynamo-notify-cap.ts"]
         ASNS["sns/sns-ops-notifier.ts"]
     end
@@ -524,8 +524,8 @@ V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22).
 graph TD
     subgraph ing["RagIngestionStack - owns the evidence"]
         direction TB
-        LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
         SCH["EventBridge Scheduler - 03:00 and 12:00 UTC"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
@@ -554,8 +554,8 @@ graph LR
         VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT"]
         TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
-        LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
         GLT["Secrets Manager GitlabToken - read_api token, filled by hand"]
         CFT["Secrets Manager ConfluenceToken - email and token JSON, filled by hand"]
     end
@@ -580,8 +580,8 @@ graph LR
 graph LR
     subgraph ing["RagIngestionStack - owns the evidence"]
         direction LR
-        LGL["Lambda - GitLab exporter, engine plus GitLab adapter, 15 min, reserved concurrency 1"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence adapter, 15 min, reserved concurrency 1"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
         SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
         SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
         DLQ["1 SQS dead letter queue - the schedule"]
@@ -799,7 +799,7 @@ and sends no email (design 69 D17, D27). No clock decides anything (design 69 D5
 The sources are independent. A failed source ends its own failure path and the other source
 carries on; the machine ends failed after all sources ran.
 
-Withdrawn content stops being cited. The Confluence adapter also lists the pages that
+Withdrawn content stops being cited. The Confluence implementation also lists the pages that
 carry the `deprecated` label in each space. When a stored document's newer version is quarantined,
 the engine sets `deprecated: true` in its stored metadata file. A metadata file is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
@@ -820,7 +820,7 @@ filter then drops that document.
 sequenceDiagram
     participant EB as EventBridge Scheduler
     participant EA as ExportAll
-    participant EX as Exporter Lambda - engine plus adapter
+    participant EX as Exporter Lambda - engine plus implementation
     participant S3 as S3 corpus and sync state
     participant DDB as DynamoDB exact rows and source record
 
@@ -843,7 +843,7 @@ sequenceDiagram
 %%{init: {"sequence": {"wrap": true, "width": 130, "actorMargin": 30, "messageMargin": 25}}}%%
 sequenceDiagram
     participant EA as ExportAll
-    participant EX as Exporter Lambda - engine plus adapter
+    participant EX as Exporter Lambda - engine plus implementation
     participant SRC as GitLab or Confluence API
     participant S3 as S3 corpus and sync state
     participant DDB as DynamoDB exact rows and source record
@@ -867,7 +867,7 @@ sequenceDiagram
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant EX as Exporter Lambda - engine plus adapter
+    participant EX as Exporter Lambda - engine plus implementation
     participant SRC as GitLab or Confluence API
     participant S3 as S3 corpus and sync state
     participant DDB as DynamoDB exact rows and source record
@@ -897,7 +897,7 @@ sequenceDiagram
 sequenceDiagram
     participant EA as ExportAll
     participant IA as IngestAll
-    participant EX as Exporter Lambda - engine plus adapter
+    participant EX as Exporter Lambda - engine plus implementation
     participant SNS as SNS OpsAlerts
 
     Note over EA,EX: the lock is taken and every batch has run
@@ -919,7 +919,7 @@ sequenceDiagram
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
     participant IA as IngestAll
-    participant EX as Exporter Lambda - engine plus adapter
+    participant EX as Exporter Lambda - engine plus implementation
     participant KB as Bedrock Knowledge Base
 
     IA->>EX: AddLock-n - acquire, owner ingest#run
@@ -941,7 +941,7 @@ sequenceDiagram
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
     participant IA as IngestAll
-    participant EX as Exporter Lambda - engine plus adapter
+    participant EX as Exporter Lambda - engine plus implementation
     participant DDB as DynamoDB exact rows and source record
     participant SNS as SNS OpsAlerts
 
@@ -980,7 +980,7 @@ Key behaviours:
   are not masked. Emails, phones and usernames are not masked either (an owner choice: fewer false masks).
   It does no grounding. The grounding check (is the answer supported by the sources?) runs once, in
   `AnswerPolicy`, so every answer path passes the same gate.
-- **Converse with hybrid search, the 1 answer path.** The adapter embeds the question
+- **Converse with hybrid search, the 1 answer path.** The implementation embeds the question
   and calls S3 Vectors `QueryVectors` with a vector and a keyword part. Then it runs an optional Rerank
   in eu-central-1, then Converse. Context `retrievalMode=semantic` uses the KB `Retrieve` instead.
 - **Exact lookup fails soft (D-98).** A lookup fault does not stop the question. The answer
@@ -1395,9 +1395,9 @@ flowchart TD
 
 ---
 
-## 8. Answer generation seam
+## 8. Answer generation implementations
 
-What the 1 adapter behind `AnswerGenerationPort` does. It returns a Draft, as the test fake does. So the
+What the 1 implementation behind `AnswerGeneration` does. It returns a Draft, as the test fake does. So the
 Router and the Answer policy do not change if a second engine is added.
 
 ```mermaid
@@ -1424,7 +1424,7 @@ flowchart TB
 
 **Justification.** Converse with hybrid retrieval is the 1 answer path (ADR-0017, D-203). Bedrock Knowledge Bases have no hybrid search on S3 Vectors, so the Lambda calls the index
 itself. While the full-text field builds, the query runs vector-only and the audit record says
-`hybridFallback`. The adapter
+`hybridFallback`. The implementation
 traces every retrieved result with its score and a `cited` flag. Its prompt numbers the
 passages, and the answer cites them as markers. An unknown marker, or no marker, gives an empty Draft. Then
 the Answer policy refuses. Rerank runs in eu-central-1, the only EU Region that has it. Grounding is checked

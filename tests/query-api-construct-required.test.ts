@@ -1,4 +1,4 @@
-// The query construct has no fail-open defaults: omitting the freshness table, or giving an unknown
+// The query construct has no defaults that let the request continue unchecked: omitting the freshness table, or giving an unknown
 // apiProtection mode, fails at synth. The modes as synthesized: api-protection.test.ts.
 import { describe, it, expect } from 'vitest';
 import { App, Stack } from 'aws-cdk-lib';

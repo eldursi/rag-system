@@ -1,7 +1,7 @@
 // ExportAll: the export sync machine (D-133). 1 Parallel branch per source (`exportBranch`), then 1
 // `StartIngestAll` with the same execution name. It is started by 1 EventBridge Scheduler schedule
-// with its own role, DLQ and DLQ alarm, and has the 3 execution alarms. Tests: tests/fitness/sync-machines.fitness.test.ts,
-// tests/fitness/sync-cadence.fitness.test.ts, tests/fitness/sync-alarms.fitness.test.ts.
+// with its own role, DLQ and DLQ alarm, and has the 3 execution alarms. Tests: tests/architecture/sync-machines.architecture.test.ts,
+// tests/architecture/sync-cadence.architecture.test.ts, tests/architecture/sync-alarms.architecture.test.ts.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';

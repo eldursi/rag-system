@@ -6,7 +6,7 @@ Between attempts it waits ``Retry-After`` (seconds, capped at 60 s) when the ser
 otherwise full-jitter exponential backoff from 1 s, capped at 20 s per wait. One policy object
 serves one run, and its waits never add up to more than 180 s: a call whose next wait would pass
 that budget fails at once. A call that still fails raises its last error; the caller decides what
-that means (a listing fails closed, a document is left unread). Permanent errors are not retried.
+that means (a listing refuses the request, a document is left unread). Permanent errors are not retried.
 
 Request rate limit. Given ``calls_per_minute``, the policy starts requests (each attempt) at most
 that often: before a request it waits until 1 interval after the previous start. It decides when

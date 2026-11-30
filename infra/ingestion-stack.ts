@@ -52,7 +52,7 @@ export class IngestionStack extends Stack {
     const removalPolicy = props.removalPolicy;
     const allowedProjects = parseCsv(this.node.tryGetContext('gitlabProjects'));
 
-    // One ops-alerts topic for the whole system, created here (the lower stack in the one-way
+    // One ops-alerts topic for the whole system, created here (the lower stack in the one-direction
     // dependency) and shared to RetrievalStack. A deployment-configured operator email becomes
     // an SNS subscription; delivery still requires AWS's email confirmation.
     this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });

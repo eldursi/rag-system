@@ -2,7 +2,7 @@
 // ACTUAL publishes to an SNS topic; a Budget watcher Lambda engages the Spend stop (a DynamoDB item
 // in the cost table). The daily budget, the monthly 50/80% ACTUAL and 100% FORECASTED notifications
 // and a Cost Anomaly Detection subscription only alert the ops topic (D-84). The real-time question
-// cap and the Spend stop check live in the DynamoCostGuard adapter: Budgets data updates up to 3
+// cap and the Spend stop check live in the DynamoCostGuard implementation: Budgets data updates up to 3
 // times a day, so this construct is a backstop, not a real-time limit.
 // One org-wide budget and one Spend stop: no per-team logic (ADR-0005).
 import { Duration, Stack } from 'aws-cdk-lib';
@@ -96,7 +96,7 @@ export class CostControlConstruct extends Construct {
     // grant to budgets owned by THIS account.
     // https://docs.aws.amazon.com/cost-management/latest/userguide/cross-service-confused-deputy-prevention.html
     //
-    // Two details that are easy to get wrong, both of which fail CLOSED and SILENTLY:
+    // Two details that are easy to get wrong, both of which refuse the request and SILENTLY:
     //   * The region segment is EMPTY (`arn:aws:budgets::<account>:budget/*`). Budgets is a global
     //     service; inserting eu-west-1 there matches nothing.
     //   * The match is ArnLike over a WILDCARD, never StringEquals on a full budget ARN. AWS does

@@ -2,7 +2,7 @@
 // Constructing the AWS clients makes no network call.
 import { describe, it, expect } from 'vitest';
 import { createFakeRouter, createProductionApp, readConfig } from './compose.js';
-import { ConverseGeneration, type ConverseGenerationConfig } from './adapters/bedrock/converse-generation.js';
+import { ConverseGeneration, type ConverseGenerationConfig } from './implementations/bedrock/converse-generation.js';
 
 const FULL_ENV = {
   KNOWLEDGE_BASE_ID: 'kb-1',
@@ -26,7 +26,7 @@ const FULL_ENV = {
   EMBEDDING_MODEL_ARN: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
 } as NodeJS.ProcessEnv;
 
-describe('composition root', () => {
+describe('wiring file', () => {
   it('builds the fake router graph with zero AWS', () => {
     expect(createFakeRouter()).toBeDefined();
   });
@@ -140,13 +140,13 @@ describe('API protection mode', () => {
   });
 });
 
-// 1 generation adapter since D-203: Converse, with or without a reranker. A leftover
+// 1 generation implementation since D-203: Converse, with or without a reranker. A leftover
 // GENERATION_PATH in the environment is ignored, like any variable the contract does not list.
-describe('the generation adapter', () => {
+describe('the generation implementation', () => {
   const generationOf = (env: NodeJS.ProcessEnv): unknown =>
     (createProductionApp(env).router as unknown as { deps: { generation: unknown } }).deps.generation;
 
-  it('wires the Converse adapter, with or without a reranker', () => {
+  it('wires the Converse implementation, with or without a reranker', () => {
     expect(generationOf(FULL_ENV)).toBeInstanceOf(ConverseGeneration);
     expect(generationOf({ ...FULL_ENV, RERANKER_MODEL_ARN: 'arn:aws:bedrock:eu-central-1::foundation-model/r' })).toBeInstanceOf(ConverseGeneration);
     expect(generationOf({ ...FULL_ENV, GENERATION_PATH: 'retrieve-and-generate' })).toBeInstanceOf(ConverseGeneration);

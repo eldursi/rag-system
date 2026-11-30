@@ -2,11 +2,11 @@
 // Bedrock Guardrails (AGENTS.md rule 5).
 import { describe, it, expect } from 'vitest';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from './answer-policy.js';
-import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeNonAnswerCheck } from '../../adapters/fake/fake-non-answer-check.js';
+import { FakeGrounding } from '../../implementations/fake/fake-grounding.js';
+import { FakeNonAnswerCheck } from '../../implementations/fake/fake-non-answer-check.js';
 import { err, ok } from '../../core/result/result.js';
 import type { Evidence } from '../../core/entities/entities.js';
-import type { GroundingPort } from '../ports/grounding-port.js';
+import type { Grounding } from '../interfaces/grounding.js';
 
 const evidence: Evidence = {
   passages: [{ text: 'Retention is 90 days.' }],
@@ -44,7 +44,7 @@ describe('AnswerPolicy', () => {
   // goes to the check once, in first-seen order.
   it('sends each distinct passage text to the grounding check once', async () => {
     let seen = '';
-    const spy: GroundingPort = {
+    const spy: Grounding = {
       async check(_q, _a, evidenceText) {
         seen = evidenceText;
         return ok({ grounded: true, steps: [] });
@@ -122,7 +122,7 @@ describe('AnswerPolicy', () => {
   // would otherwise 502 ApplyGuardrail or ship vacuously "grounded").
   it('refuses without calling grounding when the answer text is empty', async () => {
     let called = false;
-    const spy: GroundingPort = {
+    const spy: Grounding = {
       async check() {
         called = true;
         return ok({ grounded: true });
@@ -206,7 +206,7 @@ describe('AnswerPolicy', () => {
     if (res.ok) expect(res.value.refused).toBe(false);
   });
 
-  // The GROUNDING backend must fail CLOSED - the opposite of the judge directly below, and the
+  // The GROUNDING backend must refuse the request - the opposite of the judge directly below, and the
   // asymmetry is the whole point. The judge answers "is this a soft refusal?", so losing it costs
   // a nicety and availability wins. Guardrails answers "is this answer supported by the evidence?",
   // which is the question the system exists to answer; losing it means we cannot tell, and shipping
@@ -214,11 +214,11 @@ describe('AnswerPolicy', () => {
   //
   // This had NO test. Deleting `if (!checked.ok) return checked;` left the whole suite green, so a
   // Guardrails outage would have shipped unverified answers as grounded, silently. The risk is not
-  // hypothetical: the two behaviours sit five lines apart in one file, and the fail-OPEN one is the
+  // hypothetical: the two behaviours sit five lines apart in one file, and the one that continues unchecked is the
   // documented one - someone making them "consistent" would flip this with nothing going red.
-  it('fails CLOSED: surfaces the error when the GROUNDING backend fails, never an answer', async () => {
+  it('refuses the request: surfaces the error when the GROUNDING backend fails, never an answer', async () => {
     let checks = 0;
-    const brokenGrounding: GroundingPort = {
+    const brokenGrounding: Grounding = {
       async check() {
         checks += 1;
         return err({ kind: 'grounding/backend-unavailable', message: 'ApplyGuardrail timed out' });
@@ -231,7 +231,7 @@ describe('AnswerPolicy', () => {
     if (!res.ok) expect(res.error.kind).toBe('grounding/backend-unavailable');
   });
 
-  it('fails OPEN: ships the grounded model answer when the judge backend errors (availability > catching soft-refusals)', async () => {
+  it('lets the request continue unchecked: ships the grounded model answer when the judge backend errors (availability > catching soft-refusals)', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], /* fail */ true));
     const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
@@ -243,7 +243,7 @@ describe('AnswerPolicy', () => {
 
   // Review L4: failing open must not be silent. The shipped answer carries an
   // `non-answer-check/backend-unavailable` step, which the audit record keeps.
-  it('fails open with a non-answer-check/backend-unavailable step for the audit record', async () => {
+  it('lets the request continue unchecked with a non-answer-check/backend-unavailable step for the audit record', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], /* fail */ true));
     const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);

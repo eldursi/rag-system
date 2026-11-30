@@ -1,4 +1,4 @@
-"""Lambda entry point for the Confluence export: the composition root that wires the Confluence
+"""Lambda entry point for the Confluence export: the wiring file that wires the Confluence
 adapter. Everything a run does - lock, engine, summary - is the shared
 ``common.handler.run_export``.
 """

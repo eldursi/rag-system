@@ -103,7 +103,7 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
     expect(() => synthRetrieval({ ...SOURCES, numberOfResults: '0' })).toThrow(/positive integer/);
   });
 
-  it('accepts real breadths and leaves unset alone, so the adapter default still applies', () => {
+  it('accepts real breadths and leaves unset alone, so the default of the implementation still applies', () => {
     expect(parseOptionalPositiveInteger(20, 'numberOfResults')).toBe(20);
     expect(parseOptionalPositiveInteger('12', 'numberOfResults')).toBe(12);
     expect(parseOptionalPositiveInteger(undefined, 'numberOfResults')).toBeUndefined();

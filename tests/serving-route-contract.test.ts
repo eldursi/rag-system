@@ -1,14 +1,14 @@
-// src/adapters/serving/entry.ts dispatches on `event.resource === '/feedback'`; the path is created in
+// src/implementations/serving/entry.ts dispatches on `event.resource === '/feedback'`; the path is created in
 // query-api-construct.ts. If they drift, every feedback POST falls through to the query handler with
 // no error. The literal is read from entry.ts, not copied. Also pins the /query CORS OPTIONS headers.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { SESSION_HEADER } from '../src/adapters/serving/lambda-handler.js';
+import { SESSION_HEADER } from '../src/implementations/serving/lambda-handler.js';
 import { PRODUCTION_CONTEXT, synthRetrieval } from './support/synth.js';
 
 /** The resource path `entry.ts` treats as feedback, read from the entrypoint's own source. */
 function feedbackPathFromEntrypoint(): string {
-  const entry = readFileSync(new URL('../src/adapters/serving/entry.ts', import.meta.url), 'utf8');
+  const entry = readFileSync(new URL('../src/implementations/serving/entry.ts', import.meta.url), 'utf8');
   const m = entry.match(/event\.resource\s*===\s*'([^']+)'/);
   expect(m, 'entry.ts no longer dispatches on event.resource — this contract has moved').not.toBeNull();
   return m![1]!;

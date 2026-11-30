@@ -17,15 +17,15 @@ The 4 packages and the standalone app, and the commands: `README.md`. The reason
 - `packages/backstage-plugin-rag-backend/src/router.ts` - sign-in check, per-user limits, and every
   header the plugin sends the API.
 
-## Seams
+## Shared contracts
 - `../contracts/query-response.contract.json` - the wire contract with `../src/`. Change it only
-  together with the backend fitness test and a decision-log entry.
+  together with the backend architecture test and a decision-log entry.
 - The plugin vendors chat-core and chat-ui into its tarball (`packages/backstage-plugin-rag/scripts/vendor-shared.mjs`).
   A new entry point of either package goes in the `packages` list of that script.
 
 ## Tests that pin the rules
 - `packages/rag-chat-core/test/contract.test.ts` - the client half of the contract.
-- `../tests/fitness/query-response-contract.fitness.test.ts` - the backend half.
+- `../tests/architecture/query-response-contract.architecture.test.ts` - the backend half.
 - `../tests/wire-contract-frontend.test.ts` - the field names the client reads.
 - `packages/rag-chat-ui/test/RagChat.test.tsx` - chat behaviour, once for both surfaces.
 - `packages/rag-chat-ui/test/useRagQuery.test.tsx` and `useRagConversation.test.tsx` - the hooks.

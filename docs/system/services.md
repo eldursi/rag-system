@@ -56,7 +56,7 @@ A guardrail is a Bedrock filter that checks text. There are 2, both in
   with a single `contextualGroundingPolicyConfig` filter
   `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`, plus
   `GuardrailVersion` (`CfnGuardrailVersion`). Used only post-answer via `ApplyGuardrail`
-  (`src/adapters/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
+  (`src/implementations/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
   attaches it in-call.
 - **Input-output guardrail**.
   `InputOutputGuardrail` (name `rag-input-output-guardrail-s3-vectors`) plus `InputOutputGuardrailVersion`. It checks the question for prompt
@@ -74,17 +74,17 @@ Each version description names the tier, so a tier change cuts new versions.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
 - `RetrieveAndGenerate` is not used: the rollback path was deleted ([D-203](../decision-log.md#d-203)).
-  The `Retrieve` search settings are in `src/adapters/bedrock/knowledge-base-retrieval.ts` (top-k and a
+  The `Retrieve` search settings are in `src/implementations/bedrock/knowledge-base-retrieval.ts` (top-k and a
   `notEquals` metadata filter on `deprecated` for freshness).
-- `ApplyGuardrail`, `Converse` - `src/adapters/bedrock/{guardrails-grounding,bedrock-non-answer-check}.ts`.
-- `Converse`, `Rerank`, and `Retrieve` with `retrievalMode=semantic` - `src/adapters/bedrock/converse-generation.ts`,
+- `ApplyGuardrail`, `Converse` - `src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check}.ts`.
+- `Converse`, `Rerank`, and `Retrieve` with `retrievalMode=semantic` - `src/implementations/bedrock/converse-generation.ts`,
   the 1 answer path. `Converse`
   carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
   (`NON_ANSWER_CHECK_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
-  `src/adapters/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
+  `src/implementations/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
   type, so the query role gets it on `*`, and only when a reranker is set.
-- `InvokeModel` on the Knowledge Base's embedding model (`EMBEDDING_MODEL_ARN`) - `src/adapters/s3vectors/hybrid-retrieval.ts`,
+- `InvokeModel` on the Knowledge Base's embedding model (`EMBEDDING_MODEL_ARN`) - `src/implementations/s3vectors/hybrid-retrieval.ts`,
   in mode `hybrid` (the default on Converse): 1 embedding of the question per request.
 - `StartIngestionJob`, `GetIngestionJob` - `infra/constructs/ingest-all-construct.ts` (IngestAll). A
   `ConflictException` or `ServiceQuotaExceededException` from `StartIngestionJob` is retried
@@ -100,7 +100,7 @@ Each version description names the tier, so a tier change cuts new versions.
 ### 5. Amazon S3 Vectors
 See §1 - `CfnVectorBucket` + `CfnIndex` in `infra/constructs/s3-vectors-kb-construct.ts`. This is the
 system's vector database. The query Lambda calls `QueryVectors` on the index directly in mode `hybrid`
-(`src/adapters/s3vectors/hybrid-retrieval.ts`): the query vector plus a
+(`src/implementations/s3vectors/hybrid-retrieval.ts`): the query vector plus a
 full-text query on `AMAZON_BEDROCK_TEXT`, fused by S3 Vectors with RRF, with `deprecated` pages filtered out.
 While the full-text field is `BUILDING`, it runs vector-only and the audit record says `hybridFallback: true`.
 `deploy:review` reads the index mode with the SDK (`GetIndex`) and refuses a production index that is not
@@ -111,18 +111,18 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/adapters/dynamo/dynamo-notify-cap.ts`) |
-| `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
+| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/implementations/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/implementations/dynamo/dynamo-notify-cap.ts`) |
+| `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/implementations/dynamo/dynamo-exact-lookup.ts`) |
 | `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index`. |
-| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it after 30 days (`src/adapters/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
-| `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path: 1 item per session (`sessionId`), the last 3 turns, `ttl` 24 h after the last turn (`src/adapters/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
+| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it after 30 days (`src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
+| `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path: 1 item per session (`sessionId`), the last 3 turns, `ttl` 24 h after the last turn (`src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
-| `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
+| `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/implementations/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the kill-switch item |
-| `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/adapters/notify/feedback-notify-entry.ts` | The feedback email. The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
+| `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/implementations/notify/feedback-notify-entry.ts` | The feedback email. The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency 1 | `infra/constructs/source-export-construct.ts` (`SourceExportConstruct`, source `gitlab`) → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by ExportAll and IngestAll with 1 protocol action at a time (`ingestion/common/protocol.py`). Saves the sync state every 200 documents; no time budget ([D-133](../decision-log.md#d-133)) |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency 1 | `infra/constructs/source-export-construct.ts` (source `confluence`) → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
 | `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`): runs the golden set through `/query` and reads the audit records |
@@ -149,7 +149,7 @@ Gateway. A request without the right `x-rag-shared-secret` header gets 403 `requ
 ### 9. Amazon CloudWatch Logs
 - Audit sink: `/rag/audit-retrieval` belongs to
   `RagRetrievalStack`. Target audit and operational logs retain for **one month**. Written by
-  `src/adapters/cloudwatch/cloudwatch-audit-log.ts`.
+  `src/implementations/cloudwatch/cloudwatch-audit-log.ts`.
 - Operational groups: every Lambda and both sync machines get an explicit `ONE_MONTH` group via
   `opsLogGroup()` (`infra/constructs/log-retention.ts`) rather than the deprecated `logRetention` prop.
 - **Vended log delivery from the Knowledge Base**: `KbLogs` (log group), `KbLogSource`
@@ -164,7 +164,7 @@ Gateway. A request without the right `x-rag-shared-secret` header gets 403 `requ
 
 ### 10. Amazon CloudWatch (alarms)
 Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK.
-The ids below are the logical ids pinned in `tests/fitness/alarm-names.fitness.test.ts`.
+The ids below are the logical ids pinned in `tests/architecture/alarm-names.architecture.test.ts`.
 
 - `RagIngestionStack` (18): `S3VectorsKbKbIngestionFailureAlarm`; per exporter, `IngestionExportErrorsAlarm`,
   `IngestionExportDurationAlarm`, `IngestionHeldBackAlarm`, `IngestionStaleProjectAlarm` and the 4
@@ -232,7 +232,7 @@ when at least one exporter is configured.
 `put-secret-value`. Rotation is manual (`docs/13_connecting_data_sources.md`).
 `ProxySecret` in `RagRetrievalStack`, only in `apiProtection` mode `secret-header`: CDK
 generates a value. The query Lambda reads it once per cold start through the Parameters and Secrets
-Lambda Extension (`src/adapters/secrets/extension-secret.ts`). After a rotation, warm Lambdas keep
+Lambda Extension (`src/implementations/secrets/extension-secret.ts`). After a rotation, warm Lambdas keep
 the old value until they recycle.
 
 ### 16. AWS Budgets
@@ -254,8 +254,8 @@ OpsAlerts at once (`IMMEDIATE`).
 `infra/config.ts`. The matching tag is stamped on **every** resource in **every** stack by
 `Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE)` in `buildApp()` (`infra/app.ts`). The filter is
 fixed in code; no context key turns it off. An unfiltered budget silently re-couples this kill-switch to every other
-project in the account. `tests/fitness/cost-controls.fitness.test.ts` asserts the filter on both
-target budgets. `tests/fitness/wiring.fitness.test.ts` asserts it on the 2 target stacks.
+project in the account. `tests/architecture/cost-controls.architecture.test.ts` asserts the filter on both
+target budgets. `tests/architecture/wiring.architecture.test.ts` asserts it on the 2 target stacks.
 
 > **The filter depends on a manual Billing-console step, and it fails *silently*.** You must
 > **activate `project` as a cost-allocation tag** (**Billing → Cost allocation tags → User-defined**). Until you
@@ -302,7 +302,7 @@ anything for it. Not a runtime dependency.
 | Identifier (exact string as found) | Role | Where |
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it; `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index. The query Lambda embeds the question with the same model (`EMBEDDING_MODEL_ARN`, passed from `RagIngestionStack`) | `infra/constructs/s3-vectors-kb-construct.ts` |
-| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/adapters/bedrock/converse-generation.ts`, `infra/model-region-check.ts` |
+| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/implementations/bedrock/converse-generation.ts`, `infra/model-region-check.ts` |
 | `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `nonAnswerCheckModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
 **No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
@@ -311,7 +311,7 @@ anything for it. Not a runtime dependency.
 `rerankerModelArn` is set.
 
 > Strings such as `arn:aws:bedrock:eu-west-1::inference-profile/eu.anthropic.claude-haiku`,
-> `eu.test`, `eu.x` and `eu.test-model` appear in `src/adapters/bedrock/*.test.ts`. These are **test
+> `eu.test`, `eu.x` and `eu.test-model` appear in `src/implementations/bedrock/*.test.ts`. These are **test
 > doubles**, not real model identifiers - do not treat them as configuration.
 
 ---

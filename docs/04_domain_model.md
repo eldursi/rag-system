@@ -18,23 +18,23 @@ The system is 2 stacks. A stack is one group of AWS resources that is deployed t
 The query Lambda runs 1 fixed pipeline (`src/modules/router/router.ts`):
 
 ```
-freshness gate → cost guard → exact lookup → generate (AnswerGenerationPort) → Answer policy
+freshness gate → cost guard → exact lookup → generate (AnswerGeneration) → Answer policy
 ```
 
-## The answer port: `AnswerGenerationPort`
+## The answer port: `AnswerGeneration`
 
-A port is an interface through which our code calls an outside service. `AnswerGenerationPort`
-(`src/modules/ports/answer-generation-port.ts`) hides the answer engine (ADR-0012). The
+A port is an interface through which our code calls an outside service. `AnswerGeneration`
+(`src/modules/interfaces/answer-generation.ts`) hides the answer engine (ADR-0012). The
 engine and its test fake sit behind it and return the same thing: a **Draft**.
 
 | Adapter | When it runs | What it does |
 |---|---|---|
-| `ConverseGeneration` | Always (the 1 production adapter, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStorePort`. |
+| `ConverseGeneration` | Always (the 1 production adapter, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStore`. |
 | `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
 `src/compose.ts` wires the adapter. It is the composition root of the query Lambda; the only other
-composition root is `src/adapters/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
-`answer-generation-seam.test.ts` checks that every adapter returns the same Draft shape.
+composition root is `src/implementations/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
+`answer-generation-fake-contract.test.ts` checks that every adapter returns the same Draft shape.
 
 Neither adapter repeats a search. So the system has no agentic loop: an owner decision on cost and
 control (AGENTS.md rule 5).
@@ -129,7 +129,7 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Spend stop** | The item `pk=spend-stop` in `CostTable`. While set, every Question gets HTTP 429 `cost/spend-stop` ("Paused: spending limit"). It stops answering, not the Sync. Set and clear by hand: `docs/RUNBOOK.md`. |
 | **Budget watcher** | The Lambda in `infra/lambdas/budget-watcher/` reads the AWS Budgets notification and sets the Spend stop at 100 % of the monthly budget. |
 | **Content pause** | The item `pk=content-pause` in `FreshnessTable`, set and cleared with `pnpm run content-pause pause` and `resume`. While set, every Question gets HTTP 503 `content/paused` ("Paused for a content fix"). |
-| **Daily question cap** | 1 atomic counter per UTC day in `src/adapters/dynamo/dynamo-cost-guard.ts` (ADR-0005, ADR-0007). See invariant B1. |
+| **Daily question cap** | 1 atomic counter per UTC day in `src/implementations/dynamo/dynamo-cost-guard.ts` (ADR-0005, ADR-0007). See invariant B1. |
 | **Non-answer check** | `BedrockNonAnswerCheck` asks a model for 1 word, ANSWERED or not, after Grounding passes (ADR-0008). Env `NON_ANSWER_CHECK=off` turns it off; its model is context `nonAnswerCheckModelArn`, else `modelArn`. If the check itself fails, the answer goes through. |
 | **Evaluation** | `eval/`. 3 parts: an Evaluation set, scoring with an optional Eval judge, and a Pass mark per category. It calls only `/query`. The sample set holds 28 starter cases over the sample corpus (`eval/evaluation_set.json`, `eval/pass_marks.json`). The Deployer saves the company set in `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`; the runner and `score.py` use them when they exist (D-226). The scores block nothing (D-213). |
 

@@ -12,7 +12,7 @@ is still in the code as an opt-in switch. No deployment uses it. It is a second 
 document and keep working. The owner asked on 2026-11-30 to remove it, but not yet.
 
 ## Where
-- `src/adapters/bedrock/knowledge-base-retrieval.ts`: `semanticRetriever`, `RetrievalMode`, the `Retrieve`
+- `src/implementations/bedrock/knowledge-base-retrieval.ts`: `semanticRetriever`, `RetrievalMode`, the `Retrieve`
   call and its settings (`suppressDeprecated` filter on the KB path). Keep `toPassage` and `toRetrievalError`:
   the hybrid retriever uses both. Consider moving them next to the hybrid retriever.
 - `src/compose.ts` (lines ~146-175): the `RETRIEVAL_MODE` check and the `semantic` branch.
@@ -20,15 +20,15 @@ document and keep working. The owner asked on 2026-11-30 to remove it, but not y
 - `infra/deployment-config.ts` (`retrievalMode`, `parseRetrievalMode`), `infra/retrieval-stack.ts`,
   `infra/constructs/query-api-construct.ts`: the context key and the env variable. Check whether the
   query Lambda role still needs `bedrock:Retrieve` once the semantic path is gone.
-- `src/modules/ports/audit-log-port.ts`: `retrievalMode?: 'semantic' | 'hybrid'` on the audit record.
+- `src/modules/interfaces/audit-log.ts`: `retrievalMode?: 'semantic' | 'hybrid'` on the audit record.
   Decide: drop the field, or keep it with 1 value for old records. `hybridFallback` stays.
-- `src/adapters/bedrock/client.ts`: the Bedrock Agent Runtime client, if only `Retrieve` used it.
+- `src/implementations/bedrock/client.ts`: the Bedrock Agent Runtime client, if only `Retrieve` used it.
 - `scripts/retrieval-ab.ts` and `tests/retrieval-ab.test.ts`: the Gate A semantic-vs-hybrid comparison
   (D-180). Gate A is done; decide whether the script goes too.
-- Tests: `src/compose.test.ts`, `src/adapters/bedrock/converse-generation.test.ts`,
+- Tests: `src/compose.test.ts`, `src/implementations/bedrock/converse-generation.test.ts`,
   `src/modules/serving/handler.test.ts`, `tests/deployment-config.test.ts`,
   `tests/hybrid-retrieval-wiring.test.ts`, `tests/freshness-control.test.ts`,
-  `tests/fitness/env-contract.fitness.test.ts` (fitness: changes only with a recorded decision, rule 9).
+  `tests/architecture/env-contract.architecture.test.ts` (fitness: changes only with a recorded decision, rule 9).
 - Docs: `src/AGENTS.md`, `infra/AGENTS.md`, `deployment/README.md`, `docs/RUNBOOK.md`,
   `docs/deploy-dev-from-a-laptop.md`, `docs/04_domain_model.md`, the "Answer path" row of the
   "Current decisions" table in `docs/decision-log.md`. Archived research stays as it is.
