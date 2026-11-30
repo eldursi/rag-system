@@ -4,7 +4,7 @@
 >
 > - Deployer for the company account: this page only, from top to bottom.
 > - Developer with a dev account: [docs/deploy-dev-from-a-laptop.md][dev-guide]. Never use it for the company account.
-> - Operator: [docs/RUNBOOK.md][runbook]. Builder: [AGENTS.md][agents].
+> - Owner: [docs/RUNBOOK.md][runbook]. Developer: [AGENTS.md][agents].
 >
 > Dated pages (live proofs, verification, research) are records. If one conflicts with this page, this page wins.
 
@@ -34,7 +34,7 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
 ### Where the AWS commands run
 
 Each `aws` command on this page needs a signed-in session for the account. If you have none, give
-the command to the human. The human runs it in AWS CloudShell, Region eu-west-1, and pastes back the full
+the command to the person with AWS admin rights. The person with AWS admin rights runs it in AWS CloudShell, Region eu-west-1, and pastes back the full
 output. CloudShell is the terminal inside the AWS console.
 
 ---
@@ -63,13 +63,12 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
      type decides `confluenceBaseUrl`.
    - "What is the email address of the Confluence service account?" It goes into the secret in
      section 4, step 9.
-5. **Daily cap and budget** (`dailyCap`, `monthlyBudgetUsd`). "How many questions per day may the
+5. **Daily question cap and budget** (`dailyCap`, `monthlyBudgetUsd`). "How many questions per day may the
    whole company ask? What monthly spend in USD may stop the service?"
 6. **Alert email** (`opsAlertEmail`). "Which email address receives alarms, and who reads it?"
-7. **AWS account** (`expectedAccountId`). "What is the 12-digit account id? Who has administrator
-   access to it? Who can sign in to the AWS Organizations management account?" The administrator
-   does the human-only steps.
-8. **Approval.** "Who reads the deploy diff and gives the written yes (the approver)? Who clicks the
+7. **AWS account** (`expectedAccountId`). "What is the 12-digit account id? Who has AWS admin access to it? Who can sign in to the AWS Organizations management account?" The person with AWS admin rights
+   does the steps that an agent cannot do.
+8. **Approval.** "Who reads the deploy diff and gives the written yes (the Owner)? Who clicks the
    manual `deployment:production` job? Both must be allowed on the `production` environment."
 9. **The GitLab project and the runner.** "Which company GitLab project (full path) will hold this
    repository? Does it exist already?" Then the runner facts, from the person who runs the runners
@@ -95,8 +94,8 @@ Do each check below. Write down every value: section 3 uses them.
    - Check: `aws sts get-caller-identity --query Account --output text`
    - Worked when: it prints the account id from owner answer 7.
 
-2. **Bedrock model access.** A human turns on 2 models in the Bedrock console, Region eu-west-1,
-   page **Model catalog**: **Claude Haiku 4.5** and **Amazon Titan Text Embeddings V2**. The human
+2. **Bedrock model access.** The person with AWS admin rights turns on 2 models in the Bedrock console, Region eu-west-1,
+   page **Model catalog**: **Claude Haiku 4.5** and **Amazon Titan Text Embeddings V2**. The person with AWS admin rights
    also submits the Anthropic use case form once.
    - Check: each command prints `AUTHORIZED AVAILABLE AVAILABLE`.
 
@@ -117,10 +116,10 @@ Do each check below. Write down every value: section 3 uses them.
      profile for this model, you may pass its ARN as `modelArn` instead. CDK then uses it unchanged.
 
 4. **The CDK bootstrap.** Bootstrap is a one-time setup per account and Region that CDK needs. It
-   needs administrator rights, so a human runs it.
+   needs AWS admin rights, so the person who has them runs it.
    - Check: `aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --query "Stacks[0].[StackStatus,Parameters[?ParameterKey=='Qualifier'].ParameterValue | [0]]" --output text`
    - Worked when: it prints `CREATE_COMPLETE hnb659fds` or `UPDATE_COMPLETE hnb659fds`.
-   - If the stack does not exist (`Stack with id CDKToolkit does not exist`), the human runs
+   - If the stack does not exist (`Stack with id CDKToolkit does not exist`), the person with AWS admin rights runs
      `pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1` in a clone of this repository.
    - If it prints another qualifier, stop and report (section 8). Using it needs a `cdk.json` change.
 
@@ -138,7 +137,7 @@ Do each check below. Write down every value: section 3 uses them.
      3. Set `confluenceBaseUrl` to `https://api.atlassian.com/ex/confluence/<uuid>`.
      4. If the call prints no JSON, stop and report (section 8). Do not guess an id.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
-   - Check: the human confirms that the token of each approved source exists.
+   - Check: the person with AWS admin rights confirms that the token of each approved source exists.
    - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost
@@ -160,7 +159,7 @@ Do each check below. Write down every value: section 3 uses them.
      | member or standalone | an ARN | `"anomalyMonitorArn": "<that ARN>"`. Leave out `organizationManagementAccount`. |
      | member or standalone | nothing | Leave out both keys. |
 
-7. **The GitLab project and the CI identity.** A human with the Maintainer role sets these in the
+7. **The GitLab project and the CI identity.** A person with the Maintainer role sets these in the
    company GitLab project. The pipeline file `.gitlab-ci.yml` cannot set them.
    - **A runner.** It is a Docker executor that can reach `docker.io`, `registry.npmjs.org`,
      `awscli.amazonaws.com` and the npm package registry.
@@ -200,7 +199,7 @@ Do each check below. Write down every value: section 3 uses them.
    - A new account can start with 10.
    - Check: `aws lambda get-account-settings --region eu-west-1 --query "AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]" --output text`
    - Worked when: the second number is at least 122 (before the first deploy).
-   - If it is lower, a human requests a quota increase (Service Quotas, AWS Lambda, "Concurrent
+   - If it is lower, the person with AWS admin rights requests a quota increase (Service Quotas, AWS Lambda, "Concurrent
      executions"). Wait for it before the deploy, or the deploy fails.
 
 ---
@@ -299,7 +298,7 @@ flowchart TD
   A["Steps 1 to 3: push, merge,<br/>7 validation jobs green"] --> B["Step 4: run deployment:review"]
   B --> C["Steps 5 and 6: read the diff,<br/>get a written yes within 1 day"]
   C --> D["Step 7: run deployment:production"]
-  D --> E["Steps 9 and 10: human steps<br/>email, tokens, cost tag"]
+  D --> E["Steps 9 and 10: Deployer steps<br/>email, tokens, cost tag"]
   D -.->|"fails"| F["Step 8: read the first<br/>CREATE_FAILED event"]
 ```
 
@@ -309,7 +308,7 @@ flowchart TD
    - Worked when: the pipeline of the pushed branch starts and shows the 7 validation jobs.
 
 2. **Commit the configuration.** Put the filled `deployment/production.json` on a new branch. Open a
-   merge request. A human reviews it and merges it to the protected branch.
+   merge request. The Owner reviews it and merges it to the protected branch.
    - Worked when: the pipeline of your branch shows 7 green jobs.
    - The 2 deploy jobs do not appear on this branch. That is on purpose.
 
@@ -329,7 +328,7 @@ flowchart TD
    - Worked when: it names only `RagIngestionStack` and `RagRetrievalStack`, and every resource is
      an addition. In a new account nothing is replaced or destroyed. If anything is, stop.
 
-6. **Get the approval.** Send the diff to the approver (owner answer 8). Wait for a written "yes".
+6. **Get the approval.** Send the diff to the Owner (owner answer 8). Wait for a written "yes".
    - The review artifact expires 1 day after the review job ran. Get the "yes" and run step 7
      within that day. After that, run step 4 again and send the new diff.
    - Worked when: you have that "yes" for this pipeline.
@@ -360,15 +359,15 @@ flowchart TD
       ```
 
    3. A second deploy fails while the Knowledge Base `rag-s3v-kb` or the log group
-      `/rag/audit-retrieval` exists. Stop and report (section 8) with both outputs. The human cleans
+      `/rag/audit-retrieval` exists. Stop and report (section 8) with both outputs. The person with AWS admin rights cleans
       up by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production deploy". If section 6 names the cause, fix `deployment/production.json` as it says. Then
       start again at step 2.
 
-9. **Human only: confirm the email, fill the tokens and, in `secret-header` mode, the shared secret.**
-   - AWS sends a "Subscription Confirmation" email to `opsAlertEmail`. The human clicks the link.
+9. **AWS admin rights only: confirm the email, fill the tokens and, in `secret-header` mode, the shared secret.**
+   - AWS sends a "Subscription Confirmation" email to `opsAlertEmail`. The person with AWS admin rights clicks the link.
      Worked when this prints an ARN, not `PendingConfirmation`:
      `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
-   - CDK created both token secrets with a random placeholder value. The human replaces the
+   - CDK created both token secrets with a random placeholder value. The person with AWS admin rights replaces the
      value of each approved source with the real token. The secret of an unused source stays a placeholder.
    - The input is hidden. The token goes through a file that only the owner can read. It never
      appears as a command argument:
@@ -399,9 +398,9 @@ flowchart TD
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
      prints the value.
 
-10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
+10. **AWS admin rights only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
-    there. In a standalone account, the administrator does it. **This step blocks launch.** Without
+    there. In a standalone account, the person with AWS admin rights does it. **Do this step before Users get access.** Without
     it the budget sees $0 and the monthly Spend stop can never trip.
     1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
        resource with that tag exists.
@@ -426,7 +425,7 @@ flowchart TD
 
 ## 5. Prove it works
 
-Run these checks after section 4. Each answered `/query` call spends 1 question of the daily cap.
+Run these checks after section 4. Each answered `/query` call spends 1 question of the Daily question cap.
 These commands set 2 names that later checks reuse:
 
 ```bash
@@ -498,7 +497,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - A reply with `"refused":true` and no citations means the index does not hold an answer. Try a
      question copied from an indexed page.
    - Mode `secret-header`. This call sends no secret. Worked when: HTTP 403 with
-     `"kind":"request/forbidden"`. Then the human asks the same question in Backstage. Worked when:
+     `"kind":"request/forbidden"`. Then a User asks the same question in Backstage. Worked when:
      Backstage shows an answer with at least 1 citation.
 
 4. **The alarms exist and the email works.**
@@ -513,10 +512,10 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 
 5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
    `states:RedriveExecution` on both sync machines. A redrive resets the machine
-   timeout, and the source locks rely on that timeout. Step Functions has no resource policy. So a
-   human attaches this policy to every role that operators use.
+   timeout, and the source locks rely on that timeout. Step Functions has no resource policy. So the
+   Deployer attaches this policy to every role that the Owner uses.
    - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
-   - Worked when: the human confirms that the policy is attached to the operator roles.
+   - Worked when: the person with AWS admin rights confirms that the policy is attached to the Owner's roles.
 
 6. **The API accepts only TLS 1.2 or newer.**
 
@@ -530,14 +529,14 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Worked when: `types` is `["REGIONAL"]`, `policy` is `SecurityPolicy_TLS13_1_2_2021_06`, `status` is
      `AVAILABLE`, and the `curl` call fails at the TLS handshake (no HTTP status).
 
-7. **A thumbs-down sends 1 email.** The human gives 1 thumbs-down in Backstage.
+7. **A thumbs-down sends 1 email.** A User gives 1 thumbs-down in Backstage.
    - Worked when: 1 email (its subject gives the report count) arrives at `opsAlertEmail` within about 6 minutes.
 
 8. **The Evaluation over the company pages.** Do this check after check 2 printed `SUCCEEDED`. It
    builds the Evaluation set: questions from the company pages with known good answers, each approved
    by the owner. Its scores measure quality; they block nothing. Mode `none` only: in mode
    `secret-header` the runner sends no secret and gets 403. Then do steps 1 to 4, skip step 5, and report that.
-   Each case asks 1 question of the daily cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
+   Each case asks 1 question of the Daily question cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
    draft model, and `logs:FilterLogEvents` on `/rag/audit-retrieval`.
    1. Copy the indexed pages to your machine. Confluence pages are HTML; the script reads their text.
 
@@ -571,7 +570,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
       ```
 
       - Worked when: both print 1 line per case and 1 line per category. Exit code 2 (`INCONCLUSIVE`)
-        names what was not measured, for example the daily cap. Exit 1 is a score below a pass mark: report it.
+        names what was not measured, for example the Daily question cap. Exit 1 is a score below a pass mark: report it.
       - Report the per-category lines to the owner. The owner sets the pass marks from this first run.
 
 Optional, mode `none` only: the Bruno collection, by `bruno/README.md`, "Against
@@ -609,7 +608,7 @@ Report every command and its output.
 ## 7. Where the details live
 
 - `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the shared secret (section 4, step 9).
-- [docs/manual-cdk-deployment.md][manual-cdk]: the launch gate before trial traffic, and the cleanup after a failed first deploy, for the human.
+- [docs/manual-cdk-deployment.md][manual-cdk]: the checks before access opens, and the cleanup after a failed first deploy, for the person with AWS admin rights.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.
 - `deployment/README.md`: the optional keys of `production.json` and the CI gate.
 - [docs/RUNBOOK.md][runbook]: each alarm and its first action, after the handover.

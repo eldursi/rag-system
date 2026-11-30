@@ -18,7 +18,7 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
   v2 tokens work and which claim names the user `[VERIFY]`.
 - Which MCP clients the company would allow, and how they sign in to Entra ID (Entra does not offer dynamic
   client registration `[VERIFY]`).
-- Passing our `x-rag-proxy-secret` header and the user into `x-rag-user` (interceptor Lambda?) `[VERIFY]`.
+- Passing our `x-rag-shared-secret` header and the user into `x-rag-user` (interceptor Lambda?) `[VERIFY]`.
 - Per-user rate limits on `$.context.jwt.sub` (approximate, fail open; release notes, 2026-08).
 
 ## Done when
@@ -44,7 +44,7 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
     the Gateway sending the secret (and dev too?); the company policy owner confirms the Gateway counts as our own
     MCP (D-152). The option is decided: AgentCore Gateway (D-162).
   - B1, research refresh (subagent, medium effort): API Gateway stage target versus HTTP passthrough for 1 tool
-    `ask_the_docs`; the outbound `API_KEY` header for `x-rag-proxy-secret`; putting the token's `sub` into
+    `ask_the_docs`; the outbound `API_KEY` header for `x-rag-shared-secret`; putting the token's `sub` into
     `x-rag-user` (interceptor Lambda?); MCP client sign-in with the chosen identity provider (OAuth 2.1 with PKCE; Entra
     has no dynamic client registration `[VERIFY]`); `CfnGateway` and `CfnGatewayTarget` in aws-cdk-lib 2.277 or later
     `[VERIFY]`; per-user rate limits; how the tool result carries citations.
@@ -67,7 +67,7 @@ sequenceDiagram
     I-->>A: access token
     A->>G: tools/call ask_the_docs(question) + token
     G->>G: check token, per-user limit
-    G->>Q: POST /query + x-rag-proxy-secret + x-rag-user
+    G->>Q: POST /query + x-rag-shared-secret + x-rag-user
     Q->>L: request
     L-->>G: answer, citations, refused flag
     G-->>A: tool result: answer + source links

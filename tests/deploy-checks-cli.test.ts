@@ -347,7 +347,7 @@ describe('deploy-dev.sh --checks', () => {
 // only from `--context opsAlertEmail`. A run with the variable alone passed the pre-deploy checks, and the CDK diff
 // then deleted the ops alert email subscription. Now the script passes the variable on to CDK, and it fails
 // before CDK when the variable and a --context value differ. The tests never print or log the email to the
-// operator: the script output must not contain it.
+// Owner: the script output must not contain it.
 // A fake `pnpm` records the `exec cdk ...` call and runs every other pnpm call for real (the model Region check).
 describe('deploy-dev.sh passes opsAlertEmail to CDK', () => {
   const REAL_PNPM = execFileSync('sh', ['-c', 'command -v pnpm']).toString().trim();

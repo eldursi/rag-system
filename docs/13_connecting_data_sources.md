@@ -7,8 +7,8 @@
 - **Settings:** CDK context values (non-secret) plus 1 Secrets Manager secret per source (the token).
 - **To add or remove a source scope:** change the setting and redeploy. No code changes.
 
-> **Index only employee-readable, owner-approved content (ADR-0010).** Every source is closed by
-> default: an unset list means that source does not run. Get the source owner's OK before you add a
+> **Index only employee-readable content that its Content owner approved (ADR-0010).** Every source is closed by
+> default: an unset list means that source does not run. Get the Content owner's OK before you add a
 > project or space.
 
 ## Production needs at least 1 source
@@ -31,19 +31,19 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 - Each source has an exporter Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
 - The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
 - 2 Standard Step Functions machines drive the exporters: ExportAll, then IngestAll.
-- Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents are tombstoned
-  (marked as removed, so they are never cited again).
+- Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents get a removal marker,
+  so they are never cited again.
 - Each run reads changes only: GitLab compares commit SHAs, Confluence compares page versions.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
   S["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EA["ExportAll<br/>runs every exporter at the same time, in batches"]
-  EA --> X["Exporters write changed files only<br/>(SHA gate) and tombstone removals"]
+  EA --> X["Exporters write changed files only<br/>(SHA gate) and mark removals"]
   X --> B["S3 corpus bucket<br/>gitlab/ and confluence/"]
   B --> IA["IngestAll<br/>StartIngestionJob, 1 source at a time"]
   IA --> P{"Poll every 60 s:<br/>job in a final state?"}
-  P -->|"COMPLETE, 0 failed,<br/>export complete"| OK["Commit the Source Watermark"]
+  P -->|"COMPLETE, 0 failed,<br/>export complete"| OK["Commit the last complete sync"]
   P -->|"COMPLETE, 0 failed,<br/>export incomplete"| REL["Release the lock, no email<br/>freshness alarm after about 22 h"]
   P -->|"FAILED, STOPPED<br/>or failed documents"| AL["Email to OpsAlerts"]
 
@@ -57,19 +57,19 @@ flowchart TD
 
 Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
 `infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts`. An incomplete export sends
-no email: `IngestAllSourceFreshnessAlarm<source>` fires after about 22 h without a new watermark
+no email: `IngestAllSourceFreshnessAlarm<source>` fires after about 22 h without a new last complete sync
 (`FRESHNESS_ALARM_WINDOW_HOURS`).
 
 ### Sizing: what 1 run covers
 
 - ExportAll splits each source's list into batches. A batch holds the scopes (projects or spaces)
-  whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the pacer rate.
+  whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the rate limit.
 - New scopes come first. The plan has no cap, so a first import ends in 1 run: 960 new GitLab projects
   are 48 batches, about 6 hours.
 - The estimates below (`plan` in `contracts/sync-protocol.contract.json`) are assumptions. The
   `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
 
-| Source | Calls per minute (pacer) | Calls for a new scope | Calls for a known scope |
+| Source | Calls per minute (rate limit) | Calls for a new scope | Calls for a known scope |
 |---|---|---|---|
 | GitLab (1 project) | 80 | 30 | 3 |
 | Confluence (1 space) | 300 | 450 | 6 |
@@ -88,7 +88,7 @@ budget inside the Lambda. The alarm `IngestionExportDurationAlarm` (GitLab) or
 flowchart TD
   T1["1 exporter call times out"] --> T2["Only that batch is incomplete"]
   T2 --> T3["The later batches still run"]
-  T3 --> T4["The source is ingested<br/>without a new watermark"]
+  T3 --> T4["The source is ingested<br/>with no new last complete sync"]
   T4 --> T5["The next run goes on<br/>from the last save"]
 
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
@@ -105,7 +105,7 @@ flowchart TD
   into the exporter package as `allowed-projects.json` or `allowed-spaces.json`. The exporter reads the
   file when it starts.
 - **A change needs a redeploy.** The list is part of the deployed code. The next sync uses the new list
-  and tombstones a removed project or space.
+  and puts a removal marker on the documents of a removed project or space.
 - **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the exporter fail
   when it starts, and `IngestionExportErrorsAlarm` or `ConfluenceIngestionExportErrorsAlarm` fires. The
   exporter never falls back to "index everything".
@@ -182,7 +182,7 @@ the stale-index threshold.
 
 - `confluenceSpaces` is a comma-separated list of space keys (the short key in a space URL, for example `ENG`).
   Empty means Confluence ingestion is off. It does not change the sample-corpus seed.
-- To remove a space, take it out of the list and redeploy. The next sync tombstones its pages.
+- To remove a space, take it out of the list and redeploy. The next sync puts a removal marker on its pages.
 - `confluenceBaseUrl` depends on the token type. The wrong form gives HTTP 401 on every sync:
   - Scoped API token (the default): `https://api.atlassian.com/ex/confluence/<cloudId>`. Read the cloud id
     with `curl -s https://<site>.atlassian.net/_edge/tenant_info` (it prints `{"cloudId":"<uuid>"}`).
@@ -261,6 +261,6 @@ Every query Lambda setting, with the context key that sets it, is in
 - API mode `none` is the owner-accepted default (ADR-0019): `/query` and `/feedback` have no
   authentication, so anyone with the URL can read the corpus. Mode `secret-header` (ADR-0020) accepts only
   requests that carry the shared secret the Backstage backend plugin sends. There is no IP allowlist and no per-user SSO.
-- The org-wide daily cap and the kill switch bound cost (`docs/RUNBOOK.md`).
+- The org-wide daily question cap and the Spend stop bound cost (`docs/RUNBOOK.md`).
 - The deploy needs no OpenSearch and no reranker credential: hybrid search and the optional Rerank step
   run under the query role's IAM grant.

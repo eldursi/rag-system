@@ -14,8 +14,8 @@ Everything is pinned to **`eu-west-1`** (AGENTS.md rule 1, asserted in every sta
 
 | Stack (CFN name) | Built by | Role |
 |---|---|---|
-| `RagIngestionStack` | `infra/ingestion-stack.ts` | Target engine - corpus, exporters, **S3 Vectors KB**, the 2 sync machines and their schedule, shared ops SNS |
-| `RagRetrievalStack` | `infra/retrieval-stack.ts` | Target engine - `/query` + `/feedback`, cost guard, guardrails, audit, the conversation table, the feedback email |
+| `RagIngestionStack` | `infra/ingestion-stack.ts` | Ingestion - corpus, exporters, **S3 Vectors KB**, the 2 sync machines and their schedule, shared ops SNS |
+| `RagRetrievalStack` | `infra/retrieval-stack.ts` | Answering - `/query` + `/feedback`, cost guard, guardrails, audit, the conversation table, the feedback email |
 | `RagDocsStack` | `infra/web-stack.ts` | Published MkDocs site (added only by `--context docsStack=true`; needs `site/`) |
 
 ---
@@ -24,7 +24,7 @@ Everything is pinned to **`eu-west-1`** (AGENTS.md rule 1, asserted in every sta
 
 ### 1. Amazon Bedrock — Knowledge Bases (the vector store)
 
-**Target engine - a classic `VECTOR` Bedrock Knowledge Base backed by Amazon S3 Vectors.**
+**A classic `VECTOR` Bedrock Knowledge Base backed by Amazon S3 Vectors.**
 Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFormation:
 
 | Logical ID | Resource | Detail |
@@ -32,14 +32,14 @@ Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFor
 | `VectorBucket` | `AWS::S3Vectors::VectorBucket` (`CfnVectorBucket`) | The vector store. Deletes only when empty |
 | `VectorIndex` | `AWS::S3Vectors::Index` (`CfnIndex`) | `dataType: float32`, `dimension: 1024`, `distanceMetric: cosine`; `nonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT','AMAZON_BEDROCK_METADATA','url','title','commit']`. Full-text (BM25) search on `AMAZON_BEDROCK_TEXT`, set by `TextSearchConfig` |
 | `TextSearchConfig` | `AwsCustomResource` (CDK-provided Lambda, `installLatestAwsSdk: true`, log group `TextSearchConfigLogs`) | Calls S3 Vectors `UpdateMetadataConfiguration` to add the full-text field on the index. Its role may call only that action, on this index. The CloudFormation update handler for this field fails in eu-west-1, so the custom resource stands in until it works |
-| `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS`; embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2 (a one-way door: a change replaces the KB) |
+| `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS`; embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2 (it cannot change in place: a change replaces the KB) |
 | `KbRole` | IAM role assumed by `bedrock.amazonaws.com` (scoped by `aws:SourceAccount` and `ArnLike aws:SourceArn` on `knowledge-base/*`) | `s3vectors:` Get/List/Put/Query/DeleteVectors + GetVectorBucket/GetIndex on this bucket+index; `bedrock:InvokeModel` on the embedding model; S3 read on the indexed prefixes only |
 | `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab-sem`, inclusion prefix `gitlab/` |
 | `CorpusDataSource-confluence` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-confluence-sem`, inclusion prefix `confluence/` |
 
 One data source **per prefix** because the classic S3 data source accepts at most one inclusion
 prefix. Both use `dataDeletionPolicy: DELETE` and `SEMANTIC` chunking (`maxTokens: 512`,
-`bufferSize: 1`, `breakpointPercentileThreshold: 95`; ADR-0021). Chunking is a one-way door
+`bufferSize: 1`, `breakpointPercentileThreshold: 95`; ADR-0021). Chunking cannot change in place
 after data-source creation; a change must also change the `-sem` name suffix.
 
 > There is **no OpenSearch Serverless collection, no Aurora/pgvector, no Pinecone**. The vector store
@@ -93,15 +93,15 @@ Each version description names the tier, so a tier change cuts new versions.
 ### 4. Amazon S3
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The evidence spine. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (1 sync state per source, `ingestion-state/<source>/state.json`). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev. It is versioned, so a lost or overwritten sync state can be restored; old versions expire after 30 days. Versioning cannot be turned off later, only suspended |
+| `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The Corpus bucket. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (1 sync state per source, `ingestion-state/<source>/state.json`). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev. It is versioned, so a lost or overwritten sync state can be restored; old versions expire after 30 days. Versioning cannot be turned off later, only suspended |
 | `SeedCorpus` | RagIngestionStack, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` - dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
 ### 5. Amazon S3 Vectors
 See §1 - `CfnVectorBucket` + `CfnIndex` in `infra/constructs/s3-vectors-kb-construct.ts`. This is the
 system's vector database. The query Lambda calls `QueryVectors` on the index directly in mode `hybrid`
-(`src/implementations/s3vectors/hybrid-retrieval.ts`): the query vector plus a
-full-text query on `AMAZON_BEDROCK_TEXT`, fused by S3 Vectors with RRF, with `deprecated` pages filtered out.
+(`src/implementations/s3vectors/hybrid-retrieval.ts`): the question vector plus a
+full-text search on `AMAZON_BEDROCK_TEXT`, fused by S3 Vectors with RRF, with `deprecated` pages filtered out.
 While the full-text field is `BUILDING`, it runs vector-only and the audit record says `hybridFallback: true`.
 `deploy:review` reads the index mode with the SDK (`GetIndex`) and refuses a production index that is not
 `ENHANCED` (`indexModeVerdict`, `scripts/deploy-production.ts`).
@@ -111,21 +111,21 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/implementations/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/implementations/dynamo/dynamo-notify-cap.ts`) |
+| `CostTable` | `RagRetrievalStack` | Org-wide question counter + the Spend stop item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each Question increments the counter atomically through `src/implementations/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/implementations/dynamo/dynamo-notify-cap.ts`) |
 | `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/implementations/dynamo/dynamo-exact-lookup.ts`) |
-| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index`. |
-| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it after 30 days (`src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
+| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source last complete sync, the Content pause item and the Source lock (`lock#<source>`). The query Lambda batch-reads it strongly consistently and blocks answering only when the Content pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial last complete sync still answers and shows in `index`. |
+| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it after 30 days (`src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
 | `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path: 1 item per session (`sessionId`), the last 3 turns, `ttl` 24 h after the last turn (`src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/implementations/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
-| `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the kill-switch item |
+| `CostControl/BudgetWatcher` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the Spend stop item |
 | `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/implementations/notify/feedback-notify-entry.ts` | The feedback email. The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency 1 | `infra/constructs/source-export-construct.ts` (`SourceExportConstruct`, source `gitlab`) → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by ExportAll and IngestAll with 1 protocol action at a time (`ingestion/common/protocol.py`). Saves the sync state every 200 documents; no time budget ([D-133](../decision-log.md#d-133)) |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency 1 | `infra/constructs/source-export-construct.ts` (source `confluence`) → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
-| `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`): runs the golden set through `/query` and reads the audit records |
+| `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`): runs the Evaluation set through `/query` and reads the audit records |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 | `AwsCustomResource` provider | CDK-provided | `infra/constructs/invocation-logging-construct.ts` (`aws-cdk-lib/custom-resources`) | Opt-in (context `invocationLogging=on`): calls `PutModelInvocationLoggingConfiguration` |
 | `AwsCustomResource` provider (`TextSearchConfig`) | CDK-provided | `infra/constructs/s3-vectors-kb-construct.ts` | Always: calls S3 Vectors `UpdateMetadataConfiguration` to turn on full-text search on the index |
@@ -138,8 +138,8 @@ logical IDs of the Lambdas, log groups and alarms stay the same.
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` - `RestApi` named
 `rag-query-api-s3-vectors`, stage `prod`,
 throttling 3 req/s steady / 10 burst, below the 20 Lambda slots. Routes: `POST /query` and `POST /feedback` only; there is no `GET` method. CORS is **off by default**. When `allowedOrigins` contains
-exact HTTP(S) origins, API Gateway exposes POST/OPTIONS preflight and the Lambda independently
-enforces the same origin list. The preflight allows the header
+exact HTTP(S) origins, API Gateway exposes a CORS OPTIONS route and the Lambda independently
+enforces the same origin list. The OPTIONS route allows the header
 `x-rag-session-id` (follow-up questions); wildcard origins are rejected.
 There is **no access control** on the API in the default mode `none`, an owner-accepted risk: no resource policy, no IP allowlist (ADR-0019). `AuthorizationType.NONE` on every method - there is no Cognito,
 no authorizer, no WAF. Backstage is the intended route, not an enforced boundary. The optional
@@ -148,7 +148,7 @@ Gateway. A request without the right `x-rag-shared-secret` header gets 403 `requ
 
 ### 9. Amazon CloudWatch Logs
 - Audit sink: `/rag/audit-retrieval` belongs to
-  `RagRetrievalStack`. Target audit and operational logs retain for **one month**. Written by
+  `RagRetrievalStack`. Audit and operational logs retain for **one month**. Written by
   `src/implementations/cloudwatch/cloudwatch-audit-log.ts`.
 - Operational groups: every Lambda and both sync machines get an explicit `ONE_MONTH` group via
   `opsLogGroup()` (`infra/constructs/log-retention.ts`) rather than the deprecated `logRetention` prop.
@@ -182,17 +182,17 @@ These alarms fire on the first event:
 - `ObservabilityCapReachedAlarm` and `ObservabilityPermanentRetrievalErrorsAlarm`
   (`infra/constructs/observability-construct.ts`): metric filters on `/rag/audit-retrieval` for `errorKind`
   `cost/over-cap` and `retrieval/permanent`, Sum >= 1 in 5 min.
-- `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
+- `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the Budget watcher got a
   delivery it cannot read as a Budgets message (`RAG_BUDGET_WATCHER_UNRECOGNISED`).
 - Per exporter (`addLogEventAlarms` in `infra/constructs/python-export-lambda.ts`, through `logEventAlarm` in
-  `ops-alarm.ts`): quarantine (`RAG_INGEST_HELD_BACK`) and stale project or space (`RAG_INGEST_PROJECT_STALE`);
+  `ops-alarm.ts`): held-back document (`RAG_INGEST_HELD_BACK`) and stale project or space (`RAG_INGEST_PROJECT_STALE`);
   and from `addPythonExportLambda` the `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout).
 
 ### 11. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
 | `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. `FeedbackNotifyFn` also publishes the thumbs-down emails here, with the attribute `source = feedback`. |
-| `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → circuit breaker; resource policy allows `budgets.amazonaws.com` to publish |
+| `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → Budget watcher; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 12. Amazon SQS
 The sync machines invoke the exporters synchronously, so the exporters have no DLQ.
@@ -221,10 +221,10 @@ when at least one exporter is configured.
 - `IngestAll/IngestAllMachine` (`infra/constructs/ingest-all-construct.ts`): per source, 1 at a time,
   `AddLock-<s>` → `StartIngestionJob-<s>` (deterministic `ClientToken`) → poll → only a complete export
   with a successful job and zero document failures reaches `CommitSource-<s>` → `PublishLastCompleteSync-<s>`.
-  The commit invokes the exporter: the engine writes the watermark and removes the lock in one
+  The commit invokes the exporter: the engine writes the last complete sync and removes the lock in one
   transaction; no machine writes a DynamoDB item.
 - The managed policy `SyncNoRedrive` (`infra/ingestion-stack.ts`) denies `states:RedriveExecution` on
-  both machines' executions, because a redrive resets the machine timeout and breaks the lock; the deployer attaches it to operator roles.
+  both machines' executions, because a redrive resets the machine timeout and breaks the lock; the deployer attaches it to the Owner's roles.
 
 ### 15. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in `RagIngestionStack`
@@ -237,10 +237,10 @@ the old value until they recycle.
 
 ### 16. AWS Budgets
 `CostControl/MonthlyBudget` (`CfnBudget`) - `budgetType: COST`, `timeUnit: MONTHLY`, default limit
-**84 USD** (context `monthlyBudgetUsd`, `DEFAULT_MONTHLY_BUDGET_USD`; production sets 263), notification `ACTUAL > 100 %` → the breaker SNS topic → the
-circuit-breaker Lambda → kill-switch item in DynamoDB. ACTUAL above 50 % and 80 % and FORECASTED above
+**84 USD** (context `monthlyBudgetUsd`, `DEFAULT_MONTHLY_BUDGET_USD`; production sets 263), notification `ACTUAL > 100 %` → the budget SNS topic → the
+Budget watcher Lambda → Spend stop item in DynamoDB. ACTUAL above 50 % and 80 % and FORECASTED above
 100 % go to OpsAlerts. `CostControl/DailyBudget` - `timeUnit: DAILY`, default limit **20 USD** (context
-`dailyBudgetUsd`), `ACTUAL > 100 %` → OpsAlerts only: it alerts and never trips the kill-switch.
+`dailyBudgetUsd`), `ACTUAL > 100 %` → OpsAlerts only: it alerts and never sets the Spend stop.
 `infra/constructs/cost-control-construct.ts`.
 
 **Cost Anomaly Detection.** `CostControl/AnomalyMonitor` (`CfnAnomalyMonitor`) watches AWS services, or the
@@ -253,17 +253,17 @@ OpsAlerts at once (`IMMEDIATE`).
 `user:<TagKey>$<TagValue>`, built from `COST_TAG_KEY` / `COST_TAG_VALUE` / `COST_TAG_FILTER` in
 `infra/config.ts`. The matching tag is stamped on **every** resource in **every** stack by
 `Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE)` in `buildApp()` (`infra/app.ts`). The filter is
-fixed in code; no context key turns it off. An unfiltered budget silently re-couples this kill-switch to every other
+fixed in code; no context key turns it off. An unfiltered budget silently ties this Spend stop to every other
 project in the account. `tests/architecture/cost-controls.architecture.test.ts` asserts the filter on both
-target budgets. `tests/architecture/wiring.architecture.test.ts` asserts it on the 2 target stacks.
+budgets. `tests/architecture/wiring.architecture.test.ts` asserts it on the 2 stacks.
 
 > **The filter depends on a manual Billing-console step, and it fails *silently*.** You must
 > **activate `project` as a cost-allocation tag** (**Billing → Cost allocation tags → User-defined**). Until you
-> do, the filter matches **no spend at all**. So the budget never reaches 100 %, the circuit
-> breaker never fires, and the money backstop is **inert rather than wrong-but-loud**. Activation
+> do, the filter matches **no spend at all**. So the budget never reaches 100 %, the Budget
+> watcher never fires, and the money backstop is **inert rather than wrong-but-loud**. Activation
 > applies only to usage recorded *after* you switch it on. It does not backfill. It can take up
 > to **48 h** to take effect (24 h to appear, then 24 h to activate; ADR-0018). Verify with a tag-scoped Cost Explorer query before relying on the
-> breaker. See `docs/deploy-dev-from-a-laptop.md` "Account steps that CDK cannot do, and why".
+> Budget watcher. See `docs/deploy-dev-from-a-laptop.md` "Account steps that CDK cannot do, and why".
 
 ### 17. Amazon CloudFront + AWS Certificate-free default domain
 `infra/constructs/static-site-construct.ts`: `Site/Distribution` with
@@ -276,7 +276,7 @@ The stacks use roles and inline policies throughout. The code documents the nota
 The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike aws:SourceArn` condition on `knowledge-base/*` (confused-deputy guard).
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
 S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each exporter gets only its own sync state: `ingestion-state/gitlab/*` or `ingestion-state/confluence/*` (`objectKeyPatterns` in `SOURCE_EXPORTS`, `infra/constructs/source-export-construct.ts`).
-`FeedbackNotifyFn` may call `dynamodb:UpdateItem` on `CostTable` only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the kill switch or the question counter.
+`FeedbackNotifyFn` may call `dynamodb:UpdateItem` on `CostTable` only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the Spend stop or the question counter.
 The query role has `dynamodb:GetItem` and `dynamodb:PutItem` on `ConversationTable` only, and `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN, never a wildcard, and only when hybrid runs.
 The `TextSearchConfig` custom resource may call only `s3vectors:UpdateMetadataConfiguration`, on that index.
 
@@ -292,7 +292,7 @@ on unresolvable credentials. Not a runtime dependency.
 
 ### 21. Amazon Bedrock AgentCore Evaluations (offline, opt-in)
 `eval/score.py --judge agentcore` scores a run's observations document on a laptop. It calls `Evaluate`
-with 4 built-in judges per answered case (`eval/builtin_judges.py`). No stack deploys
+with 4 built-in Eval judges per answered case (`eval/builtin_judges.py`). No stack deploys
 anything for it. Not a runtime dependency.
 
 ---
@@ -303,7 +303,7 @@ anything for it. Not a runtime dependency.
 |---|---|---|
 | `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it; `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index. The query Lambda embeds the question with the same model (`EMBEDDING_MODEL_ARN`, passed from `RagIngestionStack`) | `infra/constructs/s3-vectors-kb-construct.ts` |
 | *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/implementations/bedrock/converse-generation.ts`, `infra/model-region-check.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `nonAnswerCheckModelArn` is set, **and** the answerability judge (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `nonAnswerCheckModelArn` is set, **and** the Non-answer check (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
 
 **No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
 (`retrievalMode=hybrid`, the default), the
@@ -320,7 +320,7 @@ anything for it. Not a runtime dependency.
 
 | Integration | Purpose | Credentials |
 |---|---|---|
-| **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
+| **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, removal markers on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
 | **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up. The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode), `rag.transport` (optional, frontend). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
@@ -334,12 +334,12 @@ anything for it. Not a runtime dependency.
 - **Deploy**: dev with `scripts/deploy-dev.sh` (resolves the model ARN live from Bedrock, diffs by default,
   checks the account read-only with `--checks`, deploys with `--deploy`). Production with
   `pnpm run deploy:validate`, `deploy:review` and `deploy:production` (`scripts/deploy-production.ts`), in CI only.
-- **Smoke / eval**: `scripts/quick-check.mjs` (`pnpm run quick-check`, needs `RAG_BASE_URL`)
+- **Quick check / Evaluation**: `scripts/quick-check.mjs` (`pnpm run quick-check`, needs `RAG_BASE_URL`)
   and `eval/run_live_eval.mjs` (`pnpm run eval:live`).
 - **Docs hosting**: MkDocs Material builds `docs/` → `site/`, published by `RagDocsStack` to a private
   S3 bucket behind CloudFront OAC. Mermaid and fonts are vendored so the site works offline/behind a
   firewall. No GitLab Pages, no GitHub Pages, no external docs SaaS.
-- **App hosting**: none. The standalone chat app is a local dev harness only.
+- **App hosting**: none. The standalone chat UI is a local dev harness only.
 
 ---
 
@@ -353,7 +353,7 @@ context is for non-secret config.
 `GitlabToken`, `ConfluenceToken` - one pair, in `RagIngestionStack`.
 `ProxySecret` (`RagRetrievalStack`, mode `secret-header` only) - generated by CDK, not empty.
 
-**SSM Parameter Store** - not used by the application. The kill-switch substrate is DynamoDB, not SSM
+**SSM Parameter Store** - not used by the application. The Spend stop item lives in DynamoDB, not SSM
 (ADR-0007 update, noted in `infra/lambdas/budget-watcher/index.ts`). CDK bootstrap creates its own
 version parameter, which is infrastructure, not app config.
 
@@ -375,7 +375,7 @@ from it; `readConfig` in `src/compose.ts` reads through it.
 |---|---|
 | `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RETRIEVAL_MODE`, `VECTOR_INDEX_ARN` and `EMBEDDING_MODEL_ARN` (compose requires both in mode `hybrid`), `RERANKER_MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
-**Circuit-breaker Lambda**: `COST_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
+**Budget watcher Lambda**: `COST_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
 
 **GitLab export Lambda** (`ingestion/gitlab_export/config.py`)
 `S3_BUCKET`, `EXACT_TABLE_NAME`, `GITLAB_BASE_URL`,
@@ -392,7 +392,7 @@ The space allowlist is the bundled file `allowed-spaces.json`.
 **Frontend build-time**: `VITE_RAG_API_BASE_URL` (baked into the bundle at `vite build`; defaults to
 `http://localhost:3000` if unset - `frontend/apps/standalone/src/App.tsx` `RAG_API_BASE_URL`).
 
-**Operator / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
+**Owner / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
 `MODEL_ARN`, `MODEL_PROFILE_ID`, `EXPECTED_ACCOUNT_ID`, `OPS_ALERT_EMAIL` (`scripts/deploy-dev.sh`),
 `RAG_BASE_URL`, `RAG_QUICK_CHECK_GROUNDED_Q`, `RAG_QUICK_CHECK_OUT_OF_CORPUS_Q` (`scripts/quick-check.mjs`).
 
@@ -416,7 +416,7 @@ project-agent's live `IngestionStack`**.
 
 **What the cost tag fixes.** A `CfnBudget` with **no `costFilters`** is *account-wide* in AWS
 Budgets. project-agent's spend would then count against this project's monthly budget ceiling (§16).
-At 100 % the notification drives the circuit-breaker Lambda to write the kill-switch item.
+At 100 % the notification drives the Budget watcher Lambda to write the Spend stop item.
 `DynamoCostGuard` then blocks every cost-incurring path. So **project-agent's bill could take
 rag-system's `/query` offline**. The `user:project$rag-system` tag filter plus the app-wide
 `Tags.of(app)` stamp scopes the budget to this project's own resources and closes that path.
@@ -427,10 +427,10 @@ no tag can partition them:
 
 | Shared thing | Why it stays shared | Effect if the co-tenant is busy |
 |---|---|---|
-| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse`, `Retrieve` and the query embedding can be **throttled** by project-agent's Bedrock traffic - surfaced as retrieval errors / raised latency, not as a budget breach |
-| **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the circuit breaker itself; each exporter reserves 1 instance |
+| **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse`, `Retrieve` and the question embedding can be **throttled** by project-agent's Bedrock traffic - seen as retrieval errors / raised latency, not as a budget breach |
+| **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the Budget watcher itself; each exporter reserves 1 instance |
 | **Service quotas generally** (CloudFormation stacks, S3 buckets, Secrets Manager secrets, SNS topics…) | Per account | Quota exhaustion by either project fails the other's deploy |
-| **IAM / blast radius** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |
+| **IAM** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |
 
 Separate AWS accounts are the only real fix for these; the tag filter is deliberately scoped to the
 **money backstop** only.

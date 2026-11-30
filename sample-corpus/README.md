@@ -6,7 +6,7 @@ date: 2024-07-10
 # Meridian Engineering Handbook
 
 A fictional internal knowledge base used as a **sample corpus** for the RAG system: realistic,
-employee-readable docs (the kind GitLab/Confluence would hold) for ingestion tests, the golden set,
+employee-readable docs (the kind GitLab/Confluence would hold) for ingestion tests, the Evaluation set,
 and seeding a Knowledge Base data source in dev. The bake-off is closed. All content here is invented.
 
 ## How this maps to the system

@@ -15,19 +15,19 @@ Chunking is `SEMANTIC` (ADR-0021).
 
 ## Built - the measurement behind it
 
-### R1. Answerability judge (built)
-A **top-1 retrieval-score gate cannot decide answerability** on this corpus. In-corpus and
+### R1. Non-answer check (built)
+A **top-1 retrieval-score gate cannot decide whether the docs hold the answer** on this corpus. In-corpus and
 out-of-corpus scores overlap (in-corpus 0.588-0.882, out-of-corpus 0.516-0.631; "Q3 revenue" = 0.631,
-above a real in-corpus query at 0.588). So no floor separates them without false refusals. The system
-uses a narrow **answerability judge** instead (`NonAnswerCheck` → `BedrockNonAnswerCheck`, a one-word
+above a real in-corpus Question at 0.588). So no floor separates them without false refusals. The system
+uses a narrow **Non-answer check** instead (`NonAnswerCheck` → `BedrockNonAnswerCheck`, a one-word
 ANSWERED/NO_ANSWER Converse call, ADR-0008 amendment). `AnswerPolicy` refuses only on an explicit
-non-answer, after grounding passes. It fails open on a judge outage; env `NON_ANSWER_CHECK=off`
-turns it off. Ticket 42 decides on the golden set whether the judge earns its cost.
+non-answer, after grounding passes. When the check's model call fails, the answer continues unchecked; env `NON_ANSWER_CHECK=off`
+turns it off. Ticket 42 decides on the Evaluation set whether the check earns its cost.
 
 ### Hybrid search (built, default ON)
 S3 Vectors fuses a BM25 keyword ranking with the vector ranking (RRF) in 1 `QueryVectors` call. The
 Knowledge Base still has no `HYBRID` search type on S3 Vectors, so `src/implementations/s3vectors/hybrid-retrieval.ts`
-calls the index itself. Measured in dev over 25 golden cases (`scripts/retrieval-ab.ts`):
+calls the index itself. Measured in dev over 25 Evaluation set cases (`scripts/retrieval-ab.ts`):
 recall@12 equal in every category; exact-identifier recall@1 4 to 5, recall@5 7 to 8. The fallback is
 context `retrievalMode=semantic` (the KB `Retrieve`). The `RetrieveAndGenerate` rollback was deleted (D-203).
 
@@ -37,7 +37,7 @@ context `retrievalMode=semantic` (the KB `Retrieve`). The `RetrieveAndGenerate` 
 Bedrock's native `QUERY_DECOMPOSITION` exists only in `RetrieveAndGenerate`. It went with that path,
 unmeasured (D-203). On Converse it would be 1 extra model call that splits the question; it is not an
 agentic loop if it runs once. *Skip HyDE / aggressive expansion:* limited benefit and can hurt on
-precise identifier/numeric queries - the exact-identifier lookup (shown as `related` links)
+precise identifier/numeric Questions - the exact-identifier lookup (shown as `related` links)
 already covers those (arxiv 2504.08231).
 
 ### R3. Wide retrieve + rerank or reordering  ·  effort S
@@ -49,19 +49,19 @@ set. Ticket 21 decides whether to set it. Watch input-token cost/latency (R9).
 
 ## Medium effort
 
-### R5. Evaluation (golden set as CI gate)  ·  effort M · prerequisite for calibrating R1
-The harness in `eval/` runs every case through `/query`. The golden set has 28 starter cases over the sample corpus. Make it measure the right things,
+### R5. Evaluation (Evaluation set in CI)  ·  effort M · prerequisite for calibrating R1
+The Evaluation in `eval/` runs every case through `/query`. The sample Evaluation set has 28 starter cases over the sample corpus. Make it measure the right things,
 split so regressions are attributable: **retrieval** (Context Precision + **Context Recall**,
 Recall@k/MRR/NDCG where gold chunks exist), **generation** (Faithfulness + Answer Relevancy,
 LLM-as-judge), and **abstention** (refusal precision/recall on out-of-corpus questions - the
 instrument for R1). The managed
 [Bedrock RAG Evaluation](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
-LLM-judge is an alternative to a hand-rolled judge. Wire the golden set as the CI regression gate
-(ADR-0002, ticket 88). Keep a human-reviewed golden subset (LLM-judge faithfulness is imperfect).
+LLM-judge is an alternative to a hand-rolled Eval judge. Run the Evaluation set in CI to catch regressions; it
+blocks no release (D-213, ticket 88). Keep a human-reviewed subset (LLM-judge faithfulness is imperfect).
 
 ### R6. Graded post-generation self-check  ·  effort M
-A cheap Haiku LLM-as-judge over (query, context, draft answer) → supported / partial / unsupported →
-route unsupported to the canonical refusal. It extends R1's one-word judge. Overlaps with R5's
+A cheap Haiku LLM-as-judge over (Question, context, draft answer) → supported / partial / unsupported →
+route unsupported to the canonical refusal. It extends R1's one-word Non-answer check. Overlaps with R5's
 generation metrics.
 
 ## Lower / ongoing
@@ -70,9 +70,9 @@ generation metrics.
   Optionally test Bedrock *implicit* metadata filtering (adds an inference hop).
 - **R8. Multi-turn query rewriting (S, built):** a follow-up is
   rewritten into a standalone question for retrieval (1 `Converse` call, the last 3 turns from
-  `ConversationTable`). Live in dev on 2026-11-27 (D-205). Open: measure follow-up answers on the golden set.
-- **R9. Cost/latency:** each added stage multiplies model calls (decomposition + wide-retrieve + judge can
-  be 3-5 calls). Use **Haiku** for judge/decomposition hops; cap chunks passed after wide retrieve.
+  `ConversationTable`). Live in dev on 2026-11-27 (D-205). Open: measure follow-up answers on the Evaluation set.
+- **R9. Cost/latency:** each added stage multiplies model calls (decomposition + wide-retrieve + check can
+  be 3-5 calls). Use **Haiku** for check and decomposition hops; cap chunks passed after wide retrieve.
 
 ## Blocked in eu-west-1 - deferred
 - **In-region reranker** - not in eu-west-1. The EU-only rule (AGENTS.md rule 1) allows eu-central-1,
@@ -82,5 +82,5 @@ generation metrics.
 
 ## Bottom line
 **R2 + R3** are small-effort and S3-Vectors-compatible; ticket 21 measures both. **R5** (eval) is the
-calibration backbone R1 depends on and the instrument the launch gate needs. Hybrid search is built and on
+calibration backbone R1 depends on. Hybrid search is built and on
 by default.

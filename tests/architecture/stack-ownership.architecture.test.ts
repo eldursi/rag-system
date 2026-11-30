@@ -154,7 +154,7 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
 
   // The control table also holds the Content pause. Each exporter's engine writes only its
   // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
-  // exporter bug clear an operator's pause or write the other source's last complete sync.
+  // exporter bug clear an Owner's pause or write the other source's last complete sync.
   it('exporters can write only their own source record on the control table', () => {
     const policies = Object.values(configuredTemplate().findResources('AWS::IAM::Policy'));
     const lockStatements = policies.flatMap((policy) => {

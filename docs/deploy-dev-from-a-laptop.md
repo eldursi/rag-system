@@ -5,7 +5,7 @@
 This page takes a fresh clone to a working dev deploy in a new dev AWS account. A coding agent or a
 person can follow it from top to bottom.
 
-Every step has a command or a named human action. Every step ends with a **Worked when** line that a
+Every step has a command or a named action by a person. Every step ends with a **Worked when** line that a
 command can check. If a check fails, stop at that step. Do not go on.
 
 The page has 2 parts:
@@ -20,11 +20,11 @@ The page has 2 parts:
 
 | Role | Does | Does not |
 |---|---|---|
-| **Builder** (the builder machine, with dev AWS access) | Implements the tickets, runs measurements, pushes the code. | Deploy to the new account. |
+| **Developer** (the developer machine, with dev AWS access) | Implements the tickets, runs measurements, pushes the code. | Deploy to the new account. |
 | **Deployer** (this guide, dev account only) | Configures and deploys to a dev account from a fresh clone. The company account starts at `DEPLOYER.md`. | Edit code, tests, infrastructure, scripts or docs. |
 
 The deployer **stops and reports** when a step fails and the fix needs a code change. Report the step
-number, the command and its full output. The builder makes the fix.
+number, the command and its full output. The developer makes the fix.
 
 The deployer also stops and reports when the guide leaves it to guess, to ask, or to read code. Each
 such point becomes a fix in this guide.
@@ -36,21 +36,21 @@ The deployer edits **no file in the repository**. It sets these values as enviro
 
 | Setting | Where it goes | Value | Where to get it |
 |---|---|---|---|
-| `expectedAccountId` | `EXPECTED_ACCOUNT_ID`, or `--context expectedAccountId=...` | The 12-digit id of the new account. | The human. |
-| `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The human. |
+| `expectedAccountId` | `EXPECTED_ACCOUNT_ID`, or `--context expectedAccountId=...` | The 12-digit id of the new account. | The person with AWS admin rights. |
+| `opsAlertEmail` | `OPS_ALERT_EMAIL`, or `--context opsAlertEmail=...` | The address that receives alarms. | The person with AWS admin rights. |
 | Model profile id | `MODEL_PROFILE_ID` | Leave unset. The script default is the `eu.` profile of Claude Haiku 4.5. | Do not change it unless the builder says so. |
 | Model ARN | `MODEL_ARN` | Leave unset. The script reads the `eu.` profile ARN from Bedrock; CDK makes the tagged copy. | Nothing to do (Step 7). |
-| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts. Default 40. | Leave unset unless the human gives a number. |
-| AWS profile | `AWS_PROFILE` | The profile for the new account. | The human. |
+| `dailyCap` | `--context dailyCap=N` | Daily limit of questions; every question counts. Default 40. | Leave unset unless the person with AWS admin rights gives a number. |
+| AWS profile | `AWS_PROFILE` | The profile for the new account. | The person with AWS admin rights. |
 | `anomalyMonitorArn` (optional) | `--context anomalyMonitorArn=...` | The ARN of the account's existing AWS-services Cost Anomaly monitor. | Only when the Step 9 pre-deploy checks FAIL on the anomaly check; its `fix:` line prints the value. Effect: the stack subscribes OpsAlerts to that monitor and creates none. |
 
-Optional settings for after this guide, each set only when the human asks:
+Optional settings for after this guide, each set only when the person with AWS admin rights asks:
 
 - `apiProtection=secret-header`: the API refuses requests without the shared secret header.
   Steps under "After this guide".
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query`. Each run asks every evaluation case, so it can spend the
-  whole daily cap. Unset means no schedule. In `secret-header` mode its requests get 403.
+  whole Daily question cap. Unset means no schedule. In `secret-header` mode its requests get 403.
 - `retrievalMode=semantic`: the answer path uses the Knowledge Base `Retrieve` instead of hybrid
   search. Unset means `hybrid`.
 - `rerankerModelArn=<foundation-model ARN in eu-central-1>`: it adds
@@ -60,11 +60,11 @@ Optional settings for after this guide, each set only when the human asks:
   a guardrail check can run in another EU Region. The grounding filter stays Classic,
   because CloudFormation has no tier setting for it. Unset means `classic`.
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
-  Unset means Titan Text Embeddings V2. **One-way door:** a change later replaces the
+  Unset means Titan Text Embeddings V2. **Cannot change in place:** a change later replaces the
   Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
 
 Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
-owner approval, `apiProtection` stays at its default `none` for this guide (the quick check sends no
+Content owner approval, `apiProtection` stays at its default `none` for this guide (the quick check sends no
 secret header), and production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
@@ -73,7 +73,7 @@ permissions boundary for this account. The CDK bootstrap qualifier. For the comp
 
 **DEPLOYER-FILL: alert destination.** Whether alarms go to one email address, a list, or an existing
 SNS topic or chat channel. For the company account, `DEPLOYER.md` section 2 answers this. For a dev
-account, use one email address from the human.
+account, use one email address from the person with AWS admin rights.
 
 **DEPLOYER-FILL: CI.** How other repos deploy to this account. This guide does not use CI. For the
 company account, `DEPLOYER.md` section 2 and section 4 cover CI.
@@ -112,10 +112,10 @@ git clone <REPO-URL>
 cd rag-system
 ```
 
-`<REPO-URL>` comes from the human.
+`<REPO-URL>` comes from the person with AWS admin rights.
 
 **Worked when:** `ls .scratch/architecture-review-2026-11/issues | wc -l` prints the ticket count the
-human gives you, and `ls scripts/deploy-dev.sh scripts/toolchain-check.sh` lists both files.
+Deployer gives you, and `ls scripts/deploy-dev.sh scripts/toolchain-check.sh` lists both files.
 
 ### Step 2: Check the toolchain
 
@@ -161,15 +161,15 @@ If the CDK later says `Unable to resolve AWS account`, run
 
 The deploying principal needs broad create rights (CloudFormation, IAM, S3, Bedrock, DynamoDB,
 Lambda, API Gateway, Step Functions, Secrets Manager, SNS, Budgets). For a dev account an
-administrator role is simplest. A least-privilege deploy policy is a pre-launch item.
+AWS admin role is simplest. A least-privilege deploy policy is an open item.
 
-**Worked when:** the command prints the 12-digit account id that the human gave you.
+**Worked when:** the command prints the 12-digit account id that the person with AWS admin rights gave you.
 
 ### Step 5: Set the deploy inputs
 
 ```bash
-export EXPECTED_ACCOUNT_ID=<12-digit account id from the human>
-export OPS_ALERT_EMAIL=<alert address from the human>
+export EXPECTED_ACCOUNT_ID=<12-digit account id from the person with AWS admin rights>
+export OPS_ALERT_EMAIL=<alert address from the person with AWS admin rights>
 ```
 
 Use the same values in every later command. The script reads these variables when you pass no
@@ -181,7 +181,7 @@ before CDK and names both settings. It never prints the address.
 
 ### Step 6: HUMAN ONLY: Bedrock model access and the Anthropic use case
 
-A human does this in the AWS console. An agent cannot.
+The person with AWS admin rights does this in the AWS console. An agent cannot.
 
 1. Sign in to the new account. Select region **Europe (Ireland) eu-west-1**.
 2. Open **Amazon Bedrock**, then **Model catalog**.
@@ -224,7 +224,7 @@ aws bedrock list-tags-for-resource --region eu-west-1 --resource-arn <the RagRet
 pnpm exec cdk bootstrap aws://$EXPECTED_ACCOUNT_ID/eu-west-1
 ```
 
-Bootstrap creates IAM roles, so it needs administrator rights. Apply the bootstrap qualifier from the
+Bootstrap creates IAM roles, so it needs AWS admin rights. Apply the bootstrap qualifier from the
 account conventions above, if any. Bootstrap is once per account and Region.
 
 **Worked when:** this command prints `CREATE_COMPLETE` or `UPDATE_COMPLETE`:
@@ -257,7 +257,7 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
   is set, the check is a FAIL. The fix line prints the flag to use. If the role cannot call Cost
   Explorer, the line is a `WARN`.
 - The alert check finds the `OpsAlerts` topic. Before the first deploy it is a `PASS` ("first
-  deploy"). After it, the line is a `WARN` until the human confirms the email (Step 12).
+  deploy"). After it, the line is a `WARN` until the person with AWS admin rights confirms the email (Step 12).
 - The query API check (check 4d) reads the live API with `aws apigateway get-rest-api`. Before the
   first deploy it is a `PASS` ("no query API yet"). It is a `FAIL` on an `EDGE` API without
   `--context queryApiMigration=regional-first`, and on that flag when the API already has the new TLS policy.
@@ -291,11 +291,11 @@ or destroys. In a new account there is nothing to replace.
 ```
 
 The script runs the pre-deploy checks again and stops on a FAIL. Then it runs `cdk deploy` with
-`--require-approval any-change`. CDK pauses and asks before it creates IAM or security changes. A
-human reads the change and answers `y`. An agent must not answer for the human.
+`--require-approval any-change`. CDK pauses and asks before it creates IAM or security changes. The
+Deployer reads the change and answers `y`. An agent must not answer for the Deployer.
 
 With no terminal attached (an agent session), CDK cannot ask and the deploy stops at the prompt. The
-human who has read the Step 10 diff then adds `--yes`: `./scripts/deploy-dev.sh --deploy --yes`.
+Deployer who has read the Step 10 diff then adds `--yes`: `./scripts/deploy-dev.sh --deploy --yes`.
 
 The deploy takes 15 to 30 minutes. If it fails part way, read the first error in the output, fix that
 cause, and run the same command again. Running it again is safe.
@@ -309,7 +309,7 @@ aws cloudformation describe-stacks --stack-name RagRetrievalStack --region eu-we
 
 ### Step 12: HUMAN ONLY: confirm the alert email
 
-AWS sends a subscription confirmation to `OPS_ALERT_EMAIL`. A human opens the email and clicks the
+AWS sends a subscription confirmation to `OPS_ALERT_EMAIL`. The person with AWS admin rights opens the email and clicks the
 link. Until then the alarms have nowhere to go.
 
 **Worked when:** this command prints a subscription ARN and not `PendingConfirmation`:
@@ -345,7 +345,7 @@ Run the last command again until the status is `COMPLETE`.
 
 Then run the quick check.
 
-Each run asks 2 questions that count against the daily cap, which defaults to 40. Run it once.
+Each run asks 2 questions that count against the Daily question cap, which defaults to 40. Run it once.
 
 ```bash
 RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
@@ -369,14 +369,14 @@ Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
 QUICK CHECK OK
 ```
 
-With a source configured (for example `--context gitlabProjects=<group>/<project>`, after owner
+With a source configured (for example `--context gitlabProjects=<group>/<project>`, after Content owner
 approval), the deploy does not upload the sample corpus, and it deletes a sample corpus it uploaded
 before. The grounded checks then pass only after the first completed sync of that source `[VERIFY]`.
 
 Any other result means a real fault. Common ones:
 
 - A transport error or a `status=404`: the URL is wrong or the stack is not ready.
-- A `status=429`: the daily cap is spent. Wait for the next UTC day.
+- A `status=429`: the Daily question cap is spent. Wait for the next UTC day.
 - A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
   has no IP allowlist (ADR-0019), so a 403 with no body comes from a proxy in front of it.
 - `grounded answer is NOT refused` fails with "the endpoint ANSWERED and chose to refuse": the ingestion
@@ -418,7 +418,7 @@ aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "
 
 ### Step 15: Record the result
 
-Report to the builder, for each of Steps 1 to 14: the date, the command and its output. List every
+Report to the developer, for each of Steps 1 to 14: the date, the command and its output. List every
 point where you had to guess, ask a question or read code. Write "none" if there was no such point.
 
 **Worked when:** the report has an entry for every step and the guess list.
@@ -429,7 +429,7 @@ point where you had to guess, ask a question or read code. Write "none" if there
 
 | What you see | Meaning | Action |
 |---|---|---|
-| Pre-deploy checks `FAIL` | An account input is missing. | Run the `fix:` line, or report if it needs the human. |
+| Pre-deploy checks `FAIL` | An account input is missing. | Run the `fix:` line, or report if it needs the person with AWS admin rights. |
 | `Unable to resolve AWS account` | No usable credentials. | Step 4. |
 | `Environment ... has not been bootstrapped` | Step 8 ran against another account. | Run Step 8 again. |
 | The diff shows a replace or destroy | You are not in an empty account. | Stop. Check Step 4. |
@@ -443,8 +443,8 @@ If the account, the region, the stack list or the diff is not what you expect, s
 
 ## What it costs
 
-The guards (budgets, daily cap, kill switch) are described in [RUNBOOK.md](RUNBOOK.md), "Cost cap".
-The monthly budget works only after Step 14. Until the tag is active, nothing trips the kill switch.
+The guards (budgets, Daily question cap, Spend stop) are described in [RUNBOOK.md](RUNBOOK.md), "Cost cap".
+The monthly budget works only after Step 14. Until the tag is active, nothing sets the Spend stop.
 
 ## Tear down
 
@@ -474,21 +474,21 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   stack output `QueryApiEndpoint...` (the command in Step 13). If it differs from the URL that Backstage
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
-- **Optional: the secret header (ADR-0020).** Do this only when the human asks for it. The
+- **Optional: the secret header (ADR-0020).** Do this only when the person with AWS admin rights asks for it. The
   steps, the 403 effect on the quick check and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
-- **Sources and tokens.** A human decides which sources to connect, after the source owner approves.
+- **Sources and tokens.** The Owner decides which sources to connect, after the Content owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
   "Deploy with real sources" below has the deploy command.
 - **Production.** Follow `DEPLOYER.md`.
-- **Launch.** A green deploy is not a launch decision. The launch checks are in
-  [manual-cdk-deployment.md](manual-cdk-deployment.md), "Launch gate".
+- **Access.** A green deploy is not a decision to open access. The checks before access opens are in
+  [manual-cdk-deployment.md](manual-cdk-deployment.md), "Checks before access opens".
 
 ---
 
 # Reference
 
-The sections below are for the builder and for a reader who wants the reasons. The deployer needs
+The sections below are for the developer and for a reader who wants the reasons. The deployer needs
 none of them to finish Steps 1 to 15.
 
 ## Test MCP gateway (optional)
@@ -510,9 +510,9 @@ it, is in `contracts/query-lambda-env.contract.json`. The stacks and what each h
 [services.md](system/services.md).
 
 The cost tag (Step 14) matters because until it is active the budget filter matches no spend and the
-circuit breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
+Budget watcher never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
 
-## Deploy with real sources (builder, after owner approval)
+## Deploy with real sources (developer, after Content owner approval)
 
 1. Deploy with the sources set, so the token secrets exist. The 2 Step Functions sync machines (ExportAll, IngestAll) turn on once any
    source is configured, and the seed corpus turns off.
@@ -527,7 +527,7 @@ circuit breaker never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-p
    in [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
 3. Start 1 sync and check it, as [13_connecting_data_sources.md](13_connecting_data_sources.md) describes.
 
-The manual equivalent of the script, for the builder only, is a diff and a deploy with the same
+The manual equivalent of the script, for the developer only, is a diff and a deploy with the same
 context values:
 
 ```bash
@@ -545,7 +545,7 @@ mkdocs build
 pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never
 ```
 
-It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat app.
+It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat UI.
 The standalone Vite app in `frontend/apps/standalone` is a local dev harness only.
 
 ## The quick check against a real corpus

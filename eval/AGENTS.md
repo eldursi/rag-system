@@ -7,7 +7,7 @@ scores describe what users get (D-83). Rules: see the root AGENTS.md.
 
 ## What it scores
 - **Citation recall**: does the answer cite the expected source document?
-- **Refusal correctness**: does an out-of-corpus query refuse (our `refused` flag)? The flag misses an inline
+- **Refusal correctness**: does an out-of-corpus Question refuse (our `refused` flag)? The flag misses an inline
   "I don't have that" answer, so the refusal score is a lower bound.
 - **Eval judges** (optional, `--judge agentcore`, D-155): 4 AgentCore built-in judges per answered case.
   Faithfulness gates the case (0.75 or lower fails). Correctness (against `expectAnswerContains`) and relevance are
@@ -16,7 +16,7 @@ scores describe what users get (D-83). Rules: see the root AGENTS.md.
   label is information only.
 
 The runner reads each request's audit record by `traceId` from CloudWatch Logs (needs IAM credentials). The record
-holds the retrieval trace, which the public API never returns (D-76).
+holds the steps and the retrieved sources (`steps`, `retrievedSources`), which the public API never returns (D-76).
 
 ## What lives here
 - `evaluation_set.json`: the sample cases by category (28 today). `pass_marks.json`: per-category pass marks (placeholders).
@@ -92,4 +92,4 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_
 - In API protection mode `secret-header` the runner sends no header and gets 403 (ADR-0020). Run it against a `none` deployment.
 - The `exact-identifier` label does not measure the exact lookup alone: a case can pass through the semantic fallback.
   Read the overall rate until the owner curates the set (D-226).
-- Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). A judge error makes the run inconclusive (exit 2).
+- Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). An Eval judge error makes the run inconclusive (exit 2).

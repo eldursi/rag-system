@@ -40,7 +40,7 @@ const refusalBoxes: Box[] = [
   { x: 600, y: Y1, w: 650, h: H1, title: '12 best chunks', lines: [{ t: 'from the sample pages' }] },
   { x: 1320, y: Y1, w: 470, h: H1, title: 'Draft', lines: [{ t: 'Haiku 4.5 writes' }, { t: 'a reply, but it' }, { t: 'cites 0 passages', b: true, c: AMBER }] },
   { x: x2(0), y: Y2, w: W2, h: H2, title: 'Grounding', lines: [{ t: 'not run', b: true, c: AMBER }, { t: 'no citation,' }, { t: 'so nothing' }, { t: 'to score' }] },
-  { x: x2(1), y: Y2, w: W2, h: H2, title: 'User sees', base: AMBER, lines: [{ t: '"I couldn\'t find a' }, { t: 'grounded answer' }, { t: 'in the docs."' }, { t: 'no links', b: true, c: AMBER }] },
+  { x: x2(1), y: Y2, w: W2, h: H2, title: 'User sees', base: AMBER, lines: [{ t: '"I couldn\'t find an' }, { t: 'answer to this' }, { t: 'in the docs."' }, { t: 'no links', b: true, c: AMBER }] },
   { x: x2(2), y: Y2, w: W2, h: H2, title: 'Audit record', lines: [{ t: 'outcome: refused', mono: true }, { t: 'no-evidence', mono: true }, { t: 'kept 1 month' }] },
   { x: x2(3), y: Y2, w: W2, h: H2, title: 'RefusalRate', lines: [{ t: '50 % or more' }, { t: 'refused in 1 hour:' }, { t: 'an email to' }, { t: 'OpsAlerts' }] },
 ]
@@ -100,7 +100,7 @@ const refusalSay = [
 ]
 const say = computed(() => (refusal ? refusalSay : answerSay)[Math.min(props.step, 8)])
 const ariaAnswer = "7 steps. The question 'What is the incident response process and who owns it?' becomes 1024 numbers with Titan Text Embeddings V2. The search finds the 12 best chunks; an old runbook that names another team is deprecated, so it is dropped. Haiku 4.5 gets the question, the passages and the rule to cite them, and writes a draft. The grounding check passes a score of 0.7 or more; below that the user gets the refusal. The answer says the SRE team owns it and links to the Incident Response Runbook."
-const ariaRefusal = "7 steps. The question 'What is the office Wi-Fi password policy for guests at the Lisbon site?' goes to the search, which returns the 12 best chunks from the sample pages; no page mentions Wi-Fi or Lisbon. Haiku 4.5 writes a reply that cites 0 passages. With no citation there is nothing to score, so the grounding check does not run. The user sees 'I couldn't find a grounded answer in the docs.' with no links. The audit record keeps outcome refused and the reason no-evidence, kept 1 month. 50 % or more refused in 1 hour starts the RefusalRate alarm, an email to OpsAlerts."
+const ariaRefusal = "7 steps. The question 'What is the office Wi-Fi password policy for guests at the Lisbon site?' goes to the search, which returns the 12 best chunks from the sample pages; no page mentions Wi-Fi or Lisbon. Haiku 4.5 writes a reply that cites 0 passages. With no citation there is nothing to score, so the grounding check does not run. The user sees 'I couldn't find an answer to this in the docs.' with no links. The audit record keeps outcome refused and the reason no-evidence, kept 1 month. 50 % or more refused in 1 hour starts the RefusalRate alarm, an email to OpsAlerts."
 const aria = refusal ? ariaRefusal : ariaAnswer
 // 1 filter id per variant: slides 6 and 12 both mount this component, and a hidden slide's filter cannot paint the other.
 const shadowId = `we-shadow-${props.variant}`

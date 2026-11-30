@@ -14,7 +14,7 @@ Owner-run steps: choose where CI runs (the pipeline is GitLab CI; the repo's rem
 - [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 
 ## Test seam
-Manual, with `pnpm run smoke` and the live eval runner.
+Manual, with `pnpm run quick-check` and the live eval runner.
 
 ## Notes
 Sources: GitLab service accounts https://docs.gitlab.com/user/profile/service_accounts/ ; Confluence scoped tokens and service accounts https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/ (verify the exact page at go-live). Full checklist: `DEPLOYER.md` and `docs/owner-checklist.md`.

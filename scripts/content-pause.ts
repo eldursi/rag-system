@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Operator-only control for the Content pause (D-26, D-42). It is not an HTTP endpoint:
-// the destination account's operator identity performs the mutation, and resume records all three
+// Owner-only control for the Content pause (D-26, D-42). It is not an HTTP endpoint:
+// the destination account's Owner identity performs the mutation, and resume records all three
 // removal checks. Since D-75 the Content pause is the only freshness-based block (the cost cap and the Spend stop also return 429).
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ export type ContentPauseAction = 'pause' | 'resume';
 export interface ContentPauseRequest {
   readonly action: ContentPauseAction;
   readonly tableName: string;
-  readonly operator: string;
+  readonly by: string;
   readonly reason?: string;
   readonly verificationReference?: string;
 }
@@ -37,15 +37,15 @@ export function parseContentPause(args: readonly string[]): ContentPauseRequest 
   if (action !== 'pause' && action !== 'resume') {
     throw new Error(
       'Usage:\n'
-      + '  content-pause.ts pause  --table <name> --operator <name> --reason <text>\n'
-      + '  content-pause.ts resume --table <name> --operator <name> '
+      + '  content-pause.ts pause  --table <name> --by <name> --reason <text>\n'
+      + '  content-pause.ts resume --table <name> --by <name> '
       + '--s3-verified --exact-verified --semantic-verified --verification-reference <reference>',
     );
   }
   const request = {
     action,
     tableName: required(args, '--table'),
-    operator: required(args, '--operator'),
+    by: required(args, '--by'),
   } as const;
   if (action === 'pause') return { ...request, reason: required(args, '--reason') };
   for (const flag of ['--s3-verified', '--exact-verified', '--semantic-verified']) {
@@ -60,8 +60,6 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
     return new UpdateCommand({
       TableName: request.tableName,
       Key: { pk: CONTENT_PAUSE_KEY },
-      // OPERATOR is reserved by DynamoDB, so it must be expressed through an attribute-name alias.
-      //
       // The REMOVE clause clears the PREVIOUS cycle's resume evidence, and it is not tidiness.
       // Without it a second removal produced an item that read, simultaneously:
       //
@@ -69,7 +67,7 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
       //   s3Verified: true, exactVerified: true, semanticVerified: true
       //   resumeVerification: "<reference from the LAST removal>", resumedAt: <last month>
       //
-      // An operator or auditor opening that item mid-incident sees an active pause that appears to
+      // An Owner or auditor opening that item mid-incident sees an active pause that appears to
       // have already been verified as removed - the exact inverse of what it means. D-26 pauses
       // answering *until removal is verified*, so stale verification flags are the one thing this
       // record must not carry into a new removal.
@@ -77,10 +75,9 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
       // The pause fields are deliberately NOT cleared by `resume` (see below): who paused, when
       // and why is the history worth keeping. Evidence of a COMPLETED check is not.
       UpdateExpression:
-        'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator '
+        'SET engaged = :engaged, reason = :reason, engagedAt = :now, pausedBy = :by '
         + 'REMOVE resumedAt, resumedBy, resumeVerification, s3Verified, exactVerified, semanticVerified',
-      ExpressionAttributeNames: { '#operator': 'operator' },
-      ExpressionAttributeValues: { ':engaged': true, ':reason': request.reason, ':now': now, ':operator': request.operator },
+      ExpressionAttributeValues: { ':engaged': true, ':reason': request.reason, ':now': now, ':by': request.by },
     });
   }
   if (!request.verificationReference?.trim()) throw new Error('resume requires a verification reference');
@@ -88,11 +85,11 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
     TableName: request.tableName,
     Key: { pk: CONTENT_PAUSE_KEY },
     // Keep the original pause reason intact while recording explicit, source-projection checks.
-    UpdateExpression: 'SET engaged = :engaged, resumedAt = :now, resumedBy = :operator, resumeVerification = :verification, s3Verified = :verified, exactVerified = :verified, semanticVerified = :verified',
+    UpdateExpression: 'SET engaged = :engaged, resumedAt = :now, resumedBy = :by, resumeVerification = :verification, s3Verified = :verified, exactVerified = :verified, semanticVerified = :verified',
     ExpressionAttributeValues: {
       ':engaged': false,
       ':now': now,
-      ':operator': request.operator,
+      ':by': request.by,
       ':verification': request.verificationReference,
       ':verified': true,
     },

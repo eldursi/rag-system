@@ -143,7 +143,7 @@ class Document:
     body: str  # Markdown (GitLab) or HTML (Confluence) text; encoded as UTF-8 when written
     metadata_json: str  # serialized ``<key>.metadata.json``
     identifiers: tuple[Identifier, ...] = ()  # exact-index rows this document claims
-    exact_eligible: bool = True  # False drops its identifiers (deprecated or empty evidence)
+    exact_eligible: bool = True  # False drops its identifiers (deprecated or empty content)
     origin: object = None  # the adapter's own record, handed to the exact index to build a row
     version: str = ""  # the source's change token, kept in the sync state
     label: str = ""  # the source's own name for the document, kept in the sync state

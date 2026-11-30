@@ -28,7 +28,7 @@ class TestExportBatch(unittest.TestCase):
         self.assertEqual(result.written, 1)
 
     def test_renamed_doc_writes_new_evidence_and_marks_old_evidence_removed(self):
-        # A rename is a new key plus a deletion. The old evidence must not linger.
+        # A rename is a new key plus a deletion. The old document must not linger.
         store, exact = Store(), Exact()
         ident = Identifier("route", "/checkout")
         sync([doc("old-name.md", ids=(ident,))], store=store, exact=exact)
@@ -69,8 +69,8 @@ class TestExportBatch(unittest.TestCase):
         self.assertNotIn(ident.key, exact.rows)
 
     def test_corrupt_state_aborts_before_deleting_prior_evidence_or_exact_rows(self):
-        # A source listing that no longer contains the document must not remove its S3 evidence
-        # or exact row until an operator restores or deletes the state.
+        # A source listing that no longer contains the document must not remove its S3 object
+        # or exact row until an Owner restores or deletes the state.
         store, exact = Store(), Exact()
         ident = Identifier("route", "/checkout")
         sync([doc("gone.md", ids=(ident,))], store=store, exact=exact)

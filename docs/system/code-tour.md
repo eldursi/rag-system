@@ -6,17 +6,16 @@ find the line: names stay correct after a refactor, line numbers do not
 ([architecture.md](architecture.md) explains this rule).
 
 If a symbol is not found, the code moved: search for it and trust the code. Which languages the code
-uses and why, and every dependency, are in [dependencies.md](dependencies.md). The full list of ports
-and the seam vocabulary are in [architecture.md](architecture.md), section 2 and section 7.
+uses and why, and every dependency, are in [dependencies.md](dependencies.md). The full list of interfaces
+and the words for them are in [architecture.md](architecture.md), section 2 and section 7.
 
 Some words used below:
 
-- A **port** is an interface in `src/modules/interfaces/`. The core code calls the port and does not know
+- An **interface** is a type in `src/modules/interfaces/`. The core code calls the interface and does not know
   which AWS service is behind it.
-- An **adapter** is a class in `src/implementations/` that implements a port with a real AWS service, or a
-  fake for tests.
-- A **seam** is a place where you can plug in a new adapter without editing the code that calls it.
-- A **Draft** is the generated text, its evidence and the retrieval trace, before the answer gate
+- An **implementation** is a class in `src/implementations/` that implements an interface with a real AWS
+  service, or a fake for tests.
+- A **Draft** is the generated text, its Evidence and the retrieved sources, before the answer gate
   checks it.
 
 ## The path, layer by layer
@@ -26,26 +25,26 @@ Some words used below:
 | 1 | Browser | The chat widget in Backstage sends `{text}`. A follow-up also sends the last answer's `sessionId` in the `x-rag-session-id` header. The view-model turns the reply into what the screen shows, including the index age and the "Related pages" list. | `frontend/packages/rag-chat-core/src/client.ts` `RagClient.query`; `frontend/packages/rag-chat-core/src/conversation.ts` `addTurn`; `frontend/packages/rag-chat-core/src/answer-view.ts` `toAnswerView` | `RagClient` never throws. It returns a result value. |
 | 2 | Backstage backend | The backend plugin forwards the body. It adds `x-rag-user` (a SHA-256 hash of the user) and, when `rag.sharedSecret` is set, the shared secret header. On `/query` it also forwards `x-rag-session-id`, and applies the per-user and total limits. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter` | No answer in 35 s (`DEFAULT_TIMEOUT_MS`): 504. API unreachable: 502. Over a limit: 429. |
 | 3 | API Gateway | A public REST API. Mode `none` (the default, owner-accepted, ADR-0019) checks nothing; mode `secret-header` adds a secret the Lambda checks (ADR-0020). | `infra/api-protection.ts` `MODES`; `infra/constructs/query-api-construct.ts` `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` | 3 requests per second, burst 10: 429. |
-| 4 | Edge (the Lambda entry) | Checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort. | `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000) | Wrong secret or origin: 403. Bad body: 400. Not JSON: 415. |
-| 5 | Serving | In mode `secret-header` it opens the caller's session token and seals the returned id for the same user. Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `signSession` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
-| 6 | Query pipeline | Classifies the question once, then runs the 1 answer lane: freshness gate, cost guard, exact lookup, generation, answer policy. | `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `detectIdentifiers`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering` | Operator pause: 503. A stale index still answers and warns. A lookup fault only drops the related links. |
-| 7 | Cost guard | 1 strongly consistent read checks the kill switch; 1 conditional update counts the question. | `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer` | Over the daily cap (context `dailyCap`; `DEFAULT_DAILY_CAP` 40 in `infra/config.ts` when unset, production 125) or kill switch on: 429. |
-| 8 | Generation | `AnswerGeneration.generate` returns a Draft. The 1 production adapter is `ConverseGeneration`. It reads the session's last turns, and a follow-up is first rewritten into a standalone question. The hybrid retriever embeds the question and calls S3 Vectors `QueryVectors` (vector plus keyword): top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`). Then `Converse` runs with the input-output guardrail inside the call, and the turn is saved. | `src/modules/interfaces/answer-generation.ts` `AnswerGeneration`; `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` | Timeout: 504. Empty text, an unknown citation marker or a blocked question: an empty Draft, so the answer policy refuses. A conversation-store fault fails soft (`sessionSaveFailed`). |
-| 9 | Answer policy | Resolves the citations, runs the 1 grounding check, then the answerability judge. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise` | No support: 200 with `refused: true` (a graceful refusal). |
-| 10 | Audit | Writes the audit record with the retrieval trace and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. The Converse path adds `retrievalMode`, `hybridFallback` and `sessionSaveFailed`. An answered question fails closed: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
+| 4 | API entry (the Lambda entry) | Checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort. | `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000) | Wrong secret or origin: 403. Bad body: 400. Not JSON: 415. |
+| 5 | Serving | In mode `secret-header` it opens the caller's signed session id and signs the returned id for the same user. Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record. | `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `signSession` | Each typed error becomes 429, 503, 504 or 502 in `statusForError`. |
+| 6 | Answer path | Classifies the question once, then runs the 1 answer path: freshness check, cost guard, exact lookup, generation, answer policy. | `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `detectIdentifiers`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering` | Content pause: 503. A stale index still answers and warns. A lookup fault only drops the related links. |
+| 7 | Cost guard | 1 strongly consistent read checks the Spend stop; 1 conditional update counts the question. | `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer` | Over the daily cap (context `dailyCap`; `DEFAULT_DAILY_CAP` 40 in `infra/config.ts` when unset, production 125) or Spend stop set: 429. |
+| 8 | Generation | `AnswerGeneration.generate` returns a Draft. The 1 production implementation is `ConverseGeneration`. It reads the session's last turns, and a follow-up is first rewritten into a standalone question. The hybrid retriever embeds the question and calls S3 Vectors `QueryVectors` (vector plus keyword): top 12 passages (`DEFAULT_NUMBER_OF_RESULTS`). Then `Converse` runs with the input-output guardrail inside the call, and the turn is saved. | `src/modules/interfaces/answer-generation.ts` `AnswerGeneration`; `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` | Timeout: 504. Empty text, an unknown citation marker or a blocked question: an empty Draft, so the answer policy refuses. A conversation-store fault lets the answer continue without a saved turn (`sessionSaveFailed`). |
+| 9 | Answer policy | Resolves the citations, runs the 1 grounding check, then the Non-answer check. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise` | No support: 200 with `refused: true` (a graceful refusal). |
+| 10 | Audit | Writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. The Converse path adds `retrievalMode`, `hybridFallback` and `sessionSaveFailed`. An answered question needs its audit record: no audit record, no answer. | `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery` | Write fails: 502 and the answer is withheld. |
 
 The wiring for all of this is in 1 file: `src/compose.ts` (`createProductionApp`). It is 1 of the 2
-composition roots that name adapters; the other is `src/implementations/notify/feedback-notify-entry.ts`, for
+wiring files that name implementations; the other is `src/implementations/notify/feedback-notify-entry.ts`, for
 the feedback email (AGENTS.md rule 3).
 
-## 3 seams
+## 3 extension points
 
 ### AnswerGeneration: how an answer is generated
 
-The port has 1 method: `generate(query)` returns a Draft (text, Evidence, retrieval trace).
-It has 2 adapters:
+The interface has 1 method: `generate(question)` returns a Draft (text, Evidence, retrieved sources).
+It has 2 implementations:
 
-- `ConverseGeneration` (`src/implementations/bedrock/converse-generation.ts`): the 1 production adapter (D-203). It retrieves, runs an optional Rerank in eu-central-1, then
+- `ConverseGeneration` (`src/implementations/bedrock/converse-generation.ts`): the 1 production implementation (D-203). It retrieves, runs an optional Rerank in eu-central-1, then
   calls `Converse`. `parseCitationMarkers` turns `[n]` markers outside code into citations. An unknown marker gives
   an empty Draft, so the answer policy refuses. The retrieval step is a `Retriever` function:
   `hybridRetriever` (`src/implementations/s3vectors/hybrid-retrieval.ts`, the default) or `semanticRetriever`
@@ -53,7 +52,7 @@ It has 2 adapters:
   Follow-up turns live in `ConversationTable` behind `ConversationStore`.
 - `FakeAnswerGeneration` (`src/implementations/fake/fake-answer-generation.ts`): the test double.
 
-`src/compose.ts` wires the adapter. The adapter and the fake pass 1 shared test:
+`src/compose.ts` wires the implementation. The implementation and the fake pass 1 shared test:
 `src/implementations/bedrock/answer-generation-fake-contract.test.ts`.
 
 ### The env contract: every query Lambda setting in 1 file
@@ -81,10 +80,10 @@ A guardrail is a Bedrock filter that checks text. The system has 2:
   as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
   `IO_GUARDRAIL_ID`.
 
-On an input block, the adapter returns an empty Draft with `guardrailBlocked`. `AnswerPolicy` then
+On an input block, `ConverseGeneration` returns an empty Draft with `guardrailBlocked`. `AnswerPolicy` then
 refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not `REFUSAL_TEXT`
 (`src/implementations/bedrock/converse-generation.ts` `toDraft`,
-`src/modules/answering/answer-policy.ts`). The trace says
+`src/modules/answering/answer-policy.ts`). The audit record's steps say
 `guardrail-intervened/input` or `guardrail-intervened/output`. An output intervention (a masked answer) goes on to the grounding check.
 
 ## Where to change what
@@ -98,11 +97,11 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 | Change refusal or grounding rules | `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`) | `src/modules/answering/answer-policy.test.ts`, `tests/architecture/guardrail-version.architecture.test.ts` |
 | Add an error or change a status code | `src/core/errors/errors.ts`, then `statusForError` in `src/modules/serving/handler.ts` | `src/modules/serving/handler.test.ts`, `tests/architecture/query-response-contract.architecture.test.ts` |
 | Add a response or audit field | `QueryOutcome` in `src/modules/router/router.ts`, then `toResponse` or `toAuditRecord` in `handler.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts` |
-| Change what an answer shows | `frontend/packages/rag-chat-core/src/answer-view.ts` (both surfaces render it) | `frontend/packages/rag-chat-core/test/answer-view.test.ts` |
+| Change what an answer shows | `frontend/packages/rag-chat-core/src/answer-view.ts` (both chat UIs render it) | `frontend/packages/rag-chat-core/test/answer-view.test.ts` |
 | Add an AWS resource | `infra/constructs/` | A new or extended test in `tests/architecture/` (rule 9) |
-| Add a document source | 1 adapter in `ingestion/<source>_export/adapter.py` (`list_changes`, `fetch`), 1 entry in `SOURCE_EXPORTS` (`infra/constructs/source-export-construct.ts`) and a `SourceExportConstruct`, a `branches` entry in `infra/ingestion-stack.ts`, its numbers under `plan.sources` in `contracts/sync-protocol.contract.json` (AGENTS.md, "A third source needs") | `ingestion/tests/test_engine.py`, `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`, `tests/ingestion-engine-synth.test.ts` |
+| Add a document source | 1 source adapter in `ingestion/<source>_export/adapter.py` (`list_changes`, `fetch`), 1 entry in `SOURCE_EXPORTS` (`infra/constructs/source-export-construct.ts`) and a `SourceExportConstruct`, a `branches` entry in `infra/ingestion-stack.ts`, its numbers under `plan.sources` in `contracts/sync-protocol.contract.json` (AGENTS.md, "A third source needs") | `ingestion/tests/test_engine.py`, `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`, `tests/ingestion-engine-synth.test.ts` |
 | Add a kind of identifier for related links | `src/modules/router/classifier.ts` (`detectIdentifiers`) | `src/modules/router/classifier.test.ts` |
-| Add an API protection mode | `infra/api-protection.ts` (`MODES`), the edge check in `src/implementations/serving/lambda-handler.ts` (`hasSharedSecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`). A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/architecture/query-api.architecture.test.ts` |
+| Add an API protection mode | `infra/api-protection.ts` (`MODES`), the API entry check in `src/implementations/serving/lambda-handler.ts` (`hasSharedSecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`). A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/architecture/query-api.architecture.test.ts` |
 | Add a query Lambda setting | 1 row in `contracts/query-lambda-env.contract.json`; written by `queryLambdaEnvironment`, read by `readConfig` | `tests/architecture/env-contract.architecture.test.ts` |
 | Change a sync timeout, retrier, lock duration or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts` (there is no in-Lambda time budget, [D-133](../decision-log.md#d-133)); the batch plan numbers in `contracts/sync-protocol.contract.json` (`plan`) | `tests/sync-timing.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `ingestion/tests/test_batch_plan.py` |
 | Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/architecture/guardrail-version.architecture.test.ts` (block "output PII list and its version fingerprint (D-118)") |

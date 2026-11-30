@@ -13,8 +13,8 @@ Pick your row. Each row gives a reading path. Open the steps in order.
 | **Owner** (decides scope, cost and risk) | 1. [System map](system/system-map.md) (what runs now, what is open) → 2. [Requirements](system/functional-requirements.md) ([non-functional](system/non-functional-requirements.md)) → 3. [User journeys](system/journeys.md) → 4. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
 | **Content owner** (writes the pages in GitLab or Confluence) | 1. [Journey 2: a content owner edits](system/journey-content-owner.md) → 2. [Connect data sources](13_connecting_data_sources.md) |
 | **New team member** | 1. [System map](system/system-map.md) → 2. [User journeys](system/journeys.md) → 3. [The system on AWS](system/diagrams.md#the-system-on-aws)<br>Then: [System diagrams](system/diagrams.md), [Glossary](glossary.md) |
-| **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
-| **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [Builder rules (`AGENTS.md`)](agent-rules.md) |
+| **Owner** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
+| **Developer** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [Builder rules (`AGENTS.md`)](agent-rules.md) |
 | **Deployer** (configures and deploys) | 1. [Deployer guide (`DEPLOYER.md`)](deployer-guide.md) → 2. [Secrets and tokens](13_connecting_data_sources.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
 
 Need a page that is not in a path? Use the site navigation. It lists every document.
@@ -31,7 +31,7 @@ Need a page that is not in a path? Use the site navigation. It lists every docum
 <div class="rag-status-callout" role="note" aria-label="What you can do right now">
   <div class="rag-status-item">
     <strong>🔎 Ask the docs</strong>
-    <span>A chat UI that queries the live <code>/query</code> API and renders answers, numbered citation links, related links, and the index age. Follow-up questions continue the same conversation; "New conversation" starts over.</span>
+    <span>A chat UI that calls the live <code>/query</code> API and renders answers, numbered citation links, related links, and the index age. Follow-up questions continue the same conversation; "New conversation" starts over.</span>
   </div>
   <div class="rag-status-item">
     <strong>🧩 Drop-in or Backstage</strong>
@@ -39,11 +39,11 @@ Need a page that is not in a path? Use the site navigation. It lists every docum
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a trace ID (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category. A new 👎 sends an email to the alarm inbox, at most 25 a day, with no SMS.</span>
+    <span>Every answer carries a Trace id (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category. A new 👎 sends an email to the alarm inbox, at most 25 a day, with no SMS.</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>
-    <span>Org-wide daily question cap, a monthly budget that trips a kill switch, and an alert-only daily budget - no runaway spend.</span>
+    <span>Org-wide daily question cap, a monthly budget that sets the Spend stop, and an alert-only daily budget - no runaway spend.</span>
   </div>
 </div>
 
@@ -93,11 +93,11 @@ flowchart TD
   DEPLOY -.->|"sets the cap, the model<br/>and the protection mode"| API
 ```
 
-See the [user journeys](system/journeys.md) for each person step by step, the [AWS picture](system/diagrams.md#the-system-on-aws) for the services, and the [system map](system/system-map.md#the-4-planes) for the 4 planes.
+See the [user journeys](system/journeys.md) for each person step by step, the [AWS picture](system/diagrams.md#the-system-on-aws) for the services, and the [system map](system/system-map.md) for the 2 parts, Ingestion and Answering.
 
 ## Status
 
-The system runs on a **interfaces/adapters** core (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and
+The system runs on a core of **interfaces and implementations** (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and
 ingestion in **Python**. The 2 stacks run in the dev account. Production is not deployed. What runs now and
 what is open is in 1 place: [Where it runs](system/system-map.md#where-it-runs), on the system map.
 

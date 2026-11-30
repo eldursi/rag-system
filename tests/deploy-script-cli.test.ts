@@ -1,4 +1,4 @@
-// The production deploy script's refusals as an operator reads them: each refusal prints its fix
+// The production deploy script's refusals as an Owner reads them: each refusal prints its fix
 // line with no stack trace. deploy-production.test.ts covers what the gate refuses; this file spawns
 // the real script, because the output only exists at the process boundary.
 import { describe, it, expect } from 'vitest';

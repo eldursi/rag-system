@@ -96,7 +96,7 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     // A budget, not a fault. The user needs to know it resets, not that something failed.
     case 'cost/over-cap':
       return 'budget';
-    // Temporary and deliberate. The Spend stop is an operator stop: it does not reset by itself,
+    // Temporary and deliberate. The Spend stop is an Owner stop: it does not reset by itself,
     // so it is a pause, not a daily allowance.
     case 'cost/spend-stop':
     // Temporary and deliberate: the evidence safety gate. Coming back is the useful fact.
@@ -151,7 +151,7 @@ export const BUSY_TITLE = 'Ask the docs is busy';
 export function errorTitle(kind: RagErrorKind): string {
   // Same tone as a pause, but the reader must not think answering was switched off.
   if (kind === 'request/rate-limited') return BUSY_TITLE;
-  // The Spend stop stays on until an operator resets it (it is not the daily cap).
+  // The Spend stop stays on until an Owner resets it (it is not the daily cap).
   if (kind === 'cost/spend-stop') return 'Paused: spending limit';
   // A person set the Content pause while a page is removed.
   if (kind === 'content/paused') return 'Paused for a content fix';

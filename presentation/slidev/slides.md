@@ -98,7 +98,7 @@ clicks: 3
 <div class="terms">
   <div><b>Chunk</b><span>A passage of 1 page</span></div>
   <div><b>Vector</b><span>Close means similar</span></div>
-  <div><b>Vector store</b><span>Finds the closest fast</span></div>
+  <div><b>Index</b><span>Finds the closest fast</span></div>
   <div><b>12 nearest</b><span>What the model reads</span></div>
 </div>
 
@@ -110,7 +110,7 @@ Click 1, the green row: index. This runs ahead of time, and again after each syn
 We cut each GitLab and Confluence page into chunks, short passages of up to 512 tokens.
 A token is a short piece of a word. The cut falls between sentences, where the meaning changes.
 An embedding model turns each chunk into a list of numbers that stands for its meaning.
-That list of numbers is a vector. The vectors of both tools go into 1 vector store, S3 Vectors.
+That list of numbers is a vector. The vectors of both tools go into 1 index, S3 Vectors.
 Click 2, the blue row: answer. This runs for each question, in seconds.
 The question becomes a vector too, and we find the 12 best chunks.
 The model reads the question and those chunks, and writes an answer with links.
@@ -175,7 +175,7 @@ Click 6: the grounding check scores how well the passages support the draft.
 At 0.7 or more, the draft passes. Below 0.7, the user gets the refusal.
 Click 7: the recorded answer. The SRE team owns the process. It links to 1 page, the runbook.
 Click 8: steps 2 and 3 are our own search in S3 Vectors. Steps 4 and 5 are 1 call to Amazon Bedrock.
-2 more calls check the answer: the grounding check, and a judge, a small model call that asks whether the draft answers the question.
+2 more calls check the answer: the grounding check, and the non-answer check, a small model call that asks whether the draft answers the question.
 Sources: docs/archive/verification-2026-11-18.md (check 2.2); src/implementations/s3vectors/hybrid-retrieval.ts; src/implementations/bedrock/converse-generation.ts; `AnswerPolicy.finalise` in src/modules/answering/answer-policy.ts.
 -->
 
@@ -197,7 +197,7 @@ Sources: docs/archive/verification-2026-11-18.md (check 2.2); src/implementation
 Say:
 This is the part that solves the linking problem.
 Every answer links to the pages it used, so you can open a page and check.
-Sometimes no passage supports an answer. Then the service says "I couldn't find a grounded answer in the docs."
+Sometimes no passage supports an answer. Then the service says "I couldn't find an answer to this in the docs."
 You can trust a linked answer only because the service is also willing to say no.
 And you can ask a follow-up. We keep a conversation for 24 hours. "New conversation" starts again.
 Sources: `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts; src/implementations/dynamo/dynamo-conversation-store.ts (the screenshot is the chat UI against a stub API).
@@ -220,7 +220,7 @@ clicks: 1
 Say:
 Here is the whole system, in 2 steps.
 First the question path, the blue arrows 1 to 7. It answers in a few seconds.
-This is the blue row of slide 4: our Lambda searches S3 Vectors, our vector store, and Haiku writes the answer.
+This is the blue row of slide 4: our Lambda searches S3 Vectors, our index, and Haiku writes the answer.
 On the left, outside AWS: Backstage, our developer portal, where an employee asks.
 Inside AWS, our stacks are in 1 Region, eu-west-1. The model call can run in another EU Region.
 2 words on screen are new. A Knowledge Base is the Bedrock part that indexes our pages.
@@ -250,9 +250,9 @@ Click 1: an employee asks in Backstage. The Backstage backend sends the question
 It sends only a hash of the user, not the name. Bad input gets an error before any paid work.
 Click 2: 1 Lambda function handles every question.
 Click 3: before any paid call, the Lambda checks 3 things in DynamoDB.
-Did an operator pause answering, to withdraw a page at once? Then the answer is 503. Is the kill switch on? Then it is 429, titled "Service paused".
+Is the Content pause on, to withdraw a page at once? Then the answer is 503, titled "Paused for a content fix". Is the Spend stop on? Then it is 429, titled "Paused: spending limit".
 Is the daily cap reached? Then the answer is 429 until midnight UTC.
-Sources: src/implementations/dynamo/dynamo-freshness-check.ts; src/implementations/dynamo/dynamo-cost-guard.ts; docs/RUNBOOK.md, "Urgent withdrawal pause".
+Sources: src/implementations/dynamo/dynamo-freshness-check.ts; src/implementations/dynamo/dynamo-cost-guard.ts; docs/RUNBOOK.md, "Content pause".
 -->
 
 ---
@@ -273,7 +273,7 @@ Click 1, step 4: our Lambda searches S3 Vectors itself. Titan turns the question
 Click 2, step 5: 1 Bedrock call, Converse. Guardrail 1 screens the question inside this call, and Haiku writes a draft.
 Click 3, step 6: the Lambda sends the passages, the question and the draft to the second guardrail.
 It scores how well the passages support the answer. Below 0.7, the user gets the refusal.
-Then a judge, 1 more small model call, asks whether the draft really answers the question.
+Then the non-answer check, 1 more small model call, asks whether the draft really answers the question.
 Click 4, step 7: the answer goes back with its citations and the age of the index.
 We write 1 audit record first. If that write fails, the user gets an error, not the answer.
 The next slide opens up the guardrails.
@@ -302,11 +302,11 @@ clicks: 4
   { name: 'Guardrail 2', icon: 'guardrails', lines: ['grounding check', 'score 0.7 or more'] },
 ]" />
 
-<p class="refusal">Grounding stops it? <b>"I couldn't find a grounded answer in the docs."</b><br>Guardrail 1 blocks the question? <b>"I can't help with this request."</b></p>
+<p class="refusal">Grounding stops it? <b>"I couldn't find an answer to this in the docs."</b><br>Guardrail 1 blocks the question? <b>"I can't help with this request."</b></p>
 
 <p class="small center">Names, email, phone and username are not masked. 5 content filters, 3 of them at MEDIUM.</p>
 
-<p class="def tight first-value"><b>0.7 is a first value.</b> A golden set, test questions with approved answers, will set it.</p>
+<p class="def tight first-value"><b>0.7 is a first value.</b> An Evaluation set, test questions with approved answers, will set it.</p>
 
 <!--
 [min 12.75] 4 clicks.
@@ -317,7 +317,7 @@ Click 2: the same guardrail masks 6 types of data in Haiku's draft, such as pass
 It does not mask names, email, phone or username. People ask the docs who to contact.
 Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets the refusal.
 Click 4: the user sees 1 of 2 texts, and no citations.
-0.7 is a first value, not yet calibrated. A golden set will set it: test questions with approved answers.
+0.7 is a first value, not yet calibrated. An Evaluation set will set it: test questions with approved answers.
 Sources: `INPUT_CONTENT_FILTERS` and `OUTPUT_PII_ENTITIES` in infra/constructs/query-api-construct.ts; `GUARDRAIL_BLOCK_TEXT` in src/modules/answering/answer-policy.ts; ADR-0008.
 -->
 
@@ -351,12 +351,12 @@ Sources: src/modules/answering/answer-policy.ts (0 citations means refusal); `Re
 # Every employee may read every page we index
 
 <div class="areas access">
-  <div class="area"><h3>Approved sources only</h3><p>Each source owner confirms that every employee may read it.</p><p class="need">So no answer needs a check per user.</p></div>
+  <div class="area"><h3>Approved sources only</h3><p>Each content owner confirms that every employee may read it.</p><p class="need">So no answer needs a check per user.</p></div>
   <div class="area risk"><h3>Today: no sign-in</h3><p>Mode <b>none</b>: anyone with the URL can read what we index.</p><p class="need">An accepted risk. In effect, the corpus is public.</p></div>
   <div class="area"><h3>Secret header: built</h3><p>Mode <b>secret-header</b>: only the Backstage backend can call the API.</p><p class="need">The owner decides it for production.</p></div>
 </div>
 
-<div class="audit"><img src="/icons/logs.svg" alt="" /><p>The audit log keeps each question and IP for 1 month. <b>No audit record, no answer.</b></p></div>
+<div class="audit"><img src="/icons/logs.svg" alt="" /><p>The audit record keeps each question and IP for 1 month. <b>No audit record, no answer.</b></p></div>
 
 <div class="mini-gap tight"><AccessRoutes /></div>
 
@@ -364,7 +364,7 @@ Sources: src/modules/answering/answer-policy.ts (0 citations means refusal); `Re
 [min 14.25]
 Say:
 Who may ask, and what can they read?
-Left: we index only sources whose owner confirms that every employee may read them. So no answer needs a check per user.
+Left: we index only sources whose content owner confirms that every employee may read them. So no answer needs a check per user.
 Middle: today the API has no sign-in. Anyone with the URL can read what we index. The owner accepted that risk.
 Right: a shared-secret mode is built. Then only the Backstage backend can call the API. The owner decides it for production.
 Bottom: each answer first writes 1 audit record, with the question and the IP, kept 1 month. No record, no answer.
@@ -426,10 +426,10 @@ transition: fade
 clicks: 4
 ---
 
-# Index, then record the watermark
+# Index, then record the last complete sync
 
 <ArchDiagram scene="sync2" :step="$clicks">
-  <p class="def arch-def">The watermark records when a source last synced completely.</p>
+  <p class="def arch-def">The last complete sync is when a source was last captured completely.</p>
 </ArchDiagram>
 
 <!--
@@ -438,8 +438,8 @@ Say:
 Click 1, step D: when ExportAll ends, it starts the second workflow, IngestAll.
 IngestAll starts 1 ingestion job per source. The job cuts each new page into chunks and embeds them.
 Click 2, step E: the vectors go into S3 Vectors. In dev we indexed 21 sample pages this way: 11 GitLab pages and 10 Confluence pages, 0 failed.
-Click 3, step F: after a complete job, IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock.
-The watermark is the record in DynamoDB of the last complete sync of a source.
+Click 3, step F: after a complete job, IngestAll has the exporter record the last complete sync in DynamoDB and remove the DynamoDB lock.
+That record in DynamoDB is the time the source was last captured completely.
 Answers show stale if it is older than 48 hours.
 Click 4: the 2 paths meet in DynamoDB and in S3 Vectors. The sync writes the vectors; the question path searches them.
 Sources: infra/constructs/ingest-all-construct.ts; ingestion/common/lock.py; docs/archive/live-proof-2026-11-26.md.
@@ -630,7 +630,7 @@ Say:
 The demo did not work, so here are the same 3 questions, from 26 November.
 1: the answer and 1 card that links to the runbook in GitLab.
 Click 1: an error code. 2 cited pages, and under them a related page found by the code.
-Click 2: a question that is not in our docs. The answer is "I couldn't find a grounded answer in the docs."
+Click 2: a question that is not in our docs. The answer is "I couldn't find an answer to this in the docs."
 Sources: public/ui-dev-*.png, dev answers of 26 Nov, before hybrid search went live; presentation/slidev/README.md says how to retake them.
 -->
 
@@ -646,10 +646,10 @@ Sources: public/ui-dev-*.png, dev answers of 26 Nov, before hybrid search went l
 </div>
 
 <div class="now compact single">
-  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, pause, audit log</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p><p>Hybrid search ranks exact codes higher</p><p>A follow-up keeps the context</p></div>
+  <div class="col yes"><h3>Proven live</h3><p>Cited answers in 3 to 5 s, and refusals</p><p>The old runbook filtered out</p><p>Daily cap, 2 stops, audit record</p><p>A new page: indexed, found, deleted</p><p>Failed sync cleans up</p><p>"comms" found for "communications"</p><p>Hybrid search ranks exact codes higher</p><p>A follow-up keeps the context</p></div>
 </div>
 
-<p class="quality">Answer quality: judged on sample pages only. The golden set needs approved answers.</p>
+<p class="quality">Answer quality: judged on sample pages only. The Evaluation set needs approved answers.</p>
 <p class="def agentcore">AgentCore is an AWS service for building and running agents; we use only its Evaluations judges, offline.</p>
 
 <!--
@@ -662,7 +662,7 @@ All 21 sample pages were indexed: 11 from GitLab and 10 from Confluence.
 On 27 November a follow-up kept the context: "What is its escalation path?" got the right answer, with a citation.
 On the Confluence pages, Bedrock kept the tables but lost the indentation of code.
 This is a dev account with sample pages, not company pages. The next slide lists what is missing.
-And 1 honest line: we have judged answer quality only on sample pages. The golden set needs approved answers first.
+And 1 honest line: we have judged answer quality only on sample pages. The Evaluation set needs approved answers first.
 We use AgentCore only for that: its built-in judges grade answers offline, on a laptop. They are not in the answer path.
 Sources: AGENTS.md, green checkpoint (on 27 Nov: vitest 1,085, ingestion 277, eval 72, frontend 135); docs/system/failure-modes.md; docs/archive/live-proof-2026-11-26.md; docs/decision-log.md D-205; eval/score.py.
 -->
@@ -674,10 +674,10 @@ Sources: AGENTS.md, green checkpoint (on 27 Nov: vitest 1,085, ingestion 277, ev
 <div class="road tight">
   <div class="ritem"><span class="n">1</span><span>A real GitLab sync</span><span class="tag">token 401</span></div>
   <div class="ritem"><span class="n">2</span><span>Confluence</span><span class="tag">no spaces set</span></div>
-  <div class="ritem"><span class="n">3</span><span>The ticket-code lookup table, a fresh watermark</span><span class="tag">need a real sync</span></div>
+  <div class="ritem"><span class="n">3</span><span>The ticket-code lookup table, a fresh last complete sync</span><span class="tag">need a real sync</span></div>
   <div class="ritem"><span class="n">4</span><span>Anyone with the URL can ask</span><span class="tag">built, off</span></div>
   <div class="ritem"><span class="n">5</span><span>A real Backstage host</span><span class="tag">needs a host</span></div>
-  <div class="ritem"><span class="n">6</span><span>A golden set of approved answers</span><span class="tag">needs answers</span></div>
+  <div class="ritem"><span class="n">6</span><span>An Evaluation set of approved answers</span><span class="tag">needs answers</span></div>
   <div class="ritem"><span class="n">7</span><span>A production account</span><span class="tag">platform team</span></div>
   <div class="ritem"><span class="n">8</span><span>Attachments and draw.io files</span><span class="tag">future work</span></div>
 </div>
@@ -690,7 +690,7 @@ Here is what is missing, with what unblocks each item.
 So the lookup table for ticket codes is empty, and the index shows as stale.
 4: today anyone with the URL can ask, as slide 13 showed. A shared-secret mode is built. The owner decides whether production turns it on.
 5: no Backstage host runs our plugins yet.
-6: the golden set. We have 28 starter cases on sample pages and a script that drafts more. The approved answers from page owners do not exist yet.
+6: the Evaluation set. We have 28 starter cases on sample pages and a script that drafts more. The approved answers from content owners do not exist yet.
 7: today the tokens and the AWS account are personal, and I leave at the end of the year.
 8: the index holds page text only. Attachments such as PDF, Word, Excel and draw.io files are future work. Images are out for now.
 Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval/evaluation_set.json; eval/draft_evaluation_set.py.
@@ -703,7 +703,7 @@ Sources: docs/system/system-map.md; DEPLOYER.md, "Questions for the owner"; eval
 <div class="areas">
   <div class="area"><h3>MCP for coding agents</h3><p>Coding agents ask the docs as a tool, through AgentCore Gateway.</p><p class="need">A dev test works today. Production waits for the company gateway.</p></div>
   <div class="area"><h3>Attachments</h3><p>Index the PDF, Word, Excel and draw.io files on a page, not only its text.</p><p class="need">Needs a path for binary files. Images are out for now.</p></div>
-  <div class="area"><h3>Rewrite and judge</h3><p>Follow-ups are rewritten today. Next: split compound questions, judge offline.</p><p class="need">Needs the golden set. An agent loop stays closed.</p></div>
+  <div class="area"><h3>Rewrite and judge</h3><p>Follow-ups are rewritten today. Next: split compound questions, judge offline.</p><p class="need">Needs the Evaluation set. An agent loop stays closed.</p></div>
 </div>
 
 <!--
@@ -717,7 +717,7 @@ A dev test gateway works today (slide 14). Production waits for the platform tea
 Images are out for now. We looked: serving an image safely, the cost of describing it, and EU model choices are still open.
 3: rewrite and judge the question. A follow-up is already rewritten into a standalone question. Splitting a compound question is next.
 A full agent loop stays closed. A backup slide gives the 4 reasons.
-The golden set decides all 3.
+The Evaluation set decides all 3.
 Sources: D-162 (MCP on AgentCore Gateway); D-207 (dev test gateway); D-142 (no agent loop); `REWRITE_SYSTEM_PROMPT` in src/implementations/bedrock/converse-generation.ts.
 -->
 
@@ -729,7 +729,7 @@ layout: center
 
 <div class="sum">
   <p><span class="pi">1</span>1 question gets an answer with links to its pages, or a refusal.</p>
-  <p><span class="pi">2</span>No paid call runs before the pause switch and the daily cap say yes.</p>
+  <p><span class="pi">2</span>No paid call runs before the 2 stops and the daily cap say yes.</p>
   <p><span class="pi">3</span>It all runs in the EU on managed services, for tens of USD a month.</p>
 </div>
 
@@ -742,7 +742,7 @@ layout: center
 Say:
 3 points to keep.
 1: you ask 1 question, and you get an answer with links, or an honest refusal.
-2: nothing costs money before the pause switch and the cap say yes.
+2: nothing costs money before the 2 stops and the cap say yes.
 3: it runs in the EU, on managed services only, for tens of USD a month.
 And 1 ask. Today the tokens and the AWS account are personal, and I leave at the end of the year.
 We need service accounts for GitLab and Confluence, and a company AWS account, from the platform team.
@@ -881,7 +881,7 @@ Say:
 IngestAll is the second workflow. It indexes 1 source at a time: GitLab, then Confluence.
 Click 1: it starts the ingestion job and polls it every 60 seconds. A failed read retries 4 times.
 The 24 hour workflow timeout is the only other bound.
-Click 2: a complete job and a complete export record the watermark. After an incomplete export, the old watermark stays.
+Click 2: a complete job and a complete export record the last complete sync. After an incomplete export, the old record stays.
 A failed job sends an email. So does an unknown outcome, and it keeps the lock until it expires.
 Every other path removes the lock, and the next source runs.
 Click 3: GitLab pages are Markdown. Confluence pages are rendered HTML.
@@ -909,7 +909,7 @@ Click 2: the table stream starts a second function, FeedbackNotifyFn. Only thumb
 It waits up to 5 minutes and sends 1 email per batch. A repeat on the same answer sends nothing.
 Click 3: a counter in CostTable allows 25 emails a UTC day. Then 1 closing line, then silence until midnight UTC.
 Click 4: the email goes to OpsAlerts, our alarm inbox. It has the traceId, the category and the comment.
-It never has the IP address or the question. To read the question, search the audit log by traceId.
+It never has the IP address or the question. To read the question, search the audit records by traceId.
 A batch that fails 3 times goes to a failure queue, and an alarm fires.
 Sources: infra/constructs/feedback-notify-construct.ts; docs/RUNBOOK.md, "Feedback emails".
 -->
@@ -922,10 +922,10 @@ Sources: infra/constructs/feedback-notify-construct.ts; docs/RUNBOOK.md, "Feedba
   <div class="ritem"><span class="n">1</span><span>Bedrock's agentic retrieval needs a Managed KB; we keep our own store</span><span class="tag">ADR-0017</span></div>
   <div class="ritem"><span class="n">2</span><span>Its guardrails can block, but cannot mask personal data</span><span class="tag">masking</span></div>
   <div class="ritem"><span class="n">3</span><span>Estimate: a loop costs 1.6 to 3.5 times as much, and the cost varies</span><span class="tag">cost</span></div>
-  <div class="ritem"><span class="n">4</span><span>No evidence yet that multi-part questions fail</span><span class="tag">golden set</span></div>
+  <div class="ritem"><span class="n">4</span><span>No proof yet that multi-part questions fail</span><span class="tag">Evaluation set</span></div>
 </div>
 
-<p class="refusal">It reopens with evidence and a new ADR. It keeps the cap and the grounding check.</p>
+<p class="refusal">It reopens with proof and a new ADR. It keeps the cap and the grounding check.</p>
 
 <div class="mini-gap"><PassVsLoop /></div>
 
@@ -933,11 +933,11 @@ Sources: infra/constructs/feedback-notify-construct.ts; docs/RUNBOOK.md, "Feedba
 [backup] Show only on request.
 Say:
 Every question gets 1 search and 1 answer. The model chooses no tools. 4 reasons.
-1: Bedrock's own agentic retrieval needs a Managed Knowledge Base. We keep our own vector store.
+1: Bedrock's own agentic retrieval needs a Managed Knowledge Base. We keep our own index.
 2: its guardrails can block, but they cannot mask personal data. Our answer guardrail masks 6 types.
 3: we estimate that a loop costs 1.6 to 3.5 times as much per question. This is a price model, not a measurement. The cost also changes from question to question.
-4: we have no evidence that we need one. The golden set can show it: multi-part questions that fail.
+4: we have no proof that we need one. The Evaluation set can show it: multi-part questions that fail.
 Cost alone is no longer the reason. At our size the difference is a few USD a month.
-If the evidence comes, a new ADR picks the loop. It must keep the 1 grounding check, the cap and the masking.
+If the proof comes, a new ADR picks the loop. It must keep the 1 grounding check, the cap and the masking.
 Sources: D-142; docs/research/why-not-native-aws-2026-11-25.md, "Cost at 25 users"; AGENTS.md rule 5.
 -->

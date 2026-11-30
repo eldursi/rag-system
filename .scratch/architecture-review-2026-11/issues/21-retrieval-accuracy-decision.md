@@ -18,7 +18,7 @@ to ADR-0017.
 ## Done when
 - [ ] Golden-set results for Converse plus hybrid, with and without the reranker, with cost and p95 latency.
 - [ ] A lever that does not beat the baseline stays off or is removed.
-- [ ] Reranker calls stay in the EU (`infra/model-residency.ts` passes for the reranker ARN).
+- [ ] Reranker calls stay in the EU (`infra/model-region-check.ts` passes for the reranker ARN).
 - [ ] ADR amendment recorded.
 - [ ] Green checkpoint: `pnpm run check`, both Python suites and `mkdocs build --strict` exit 0, with test counts recorded.
 

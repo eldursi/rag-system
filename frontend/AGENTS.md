@@ -8,7 +8,7 @@ The 4 packages and the standalone app, and the commands: `README.md`. The reason
 ## Entry points
 - `packages/rag-chat-core/src/client.ts` `RagClient` - calls `/query` and `/feedback`; it never rejects.
 - `packages/rag-chat-core/src/answer-view.ts` `toAnswerView`, `toErrorView` - every display decision.
-  A new display field goes here, not in a surface.
+  A new display field goes here, not in a chat UI.
 - `packages/rag-chat-core/src/react.ts` `useRagQuery` - timeout, cancel and request state.
   `useRagConversation` builds the thread on it: turns, the session id sent as `x-rag-session-id`, and
   "New conversation" (the model is `conversation.ts`).
@@ -27,16 +27,16 @@ The 4 packages and the standalone app, and the commands: `README.md`. The reason
 - `packages/rag-chat-core/test/contract.test.ts` - the client half of the contract.
 - `../tests/architecture/query-response-contract.architecture.test.ts` - the backend half.
 - `../tests/wire-contract-frontend.test.ts` - the field names the client reads.
-- `packages/rag-chat-ui/test/RagChat.test.tsx` - chat behaviour, once for both surfaces.
+- `packages/rag-chat-ui/test/RagChat.test.tsx` - chat behaviour, once for both chat UIs.
 - `packages/rag-chat-ui/test/useRagQuery.test.tsx` and `useRagConversation.test.tsx` - the hooks.
-- `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, proxy secret, per-user limits and abort on client close.
+- `packages/backstage-plugin-rag-backend/test/router.test.ts` - pass-through, error copy, `x-rag-user` hash, shared secret, per-user limits and abort on client close.
 - `scripts/verify-plugin-portability.mjs` - both plugin tarballs install alone.
 
 ## Rules
-- Surfaces only draw: wording and tones come from `answer-view.ts`.
-- The client keeps only the wire fields a surface draws or sends back (`toRagAnswer` in `client.ts`).
+- Chat UIs only draw: wording and tones come from `answer-view.ts`.
+- The client keeps only the wire fields a chat UI draws or sends back (`toRagAnswer` in `client.ts`).
 - `typecheck` in each package also checks its tests (`tsconfig.test.json`).
-- Copy and comments name no Jira tier and no IP allowlist.
+- Copy and comments name no Jira source and no IP allowlist.
 
 ## Gotchas
 - Run `pnpm run backstage:install` once before `pnpm run backstage:check`. The 2 Backstage plugins are their own

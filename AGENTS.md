@@ -5,7 +5,7 @@ Internal question-answering over approved GitLab Markdown and Confluence pages, 
 Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
 ## Two roles
-- The **builder** implements tickets on this repo, tests them, and commits.
+- The **developer** implements tickets on this repo, tests them, and commits.
 - The **deployer** only configures and deploys. Start at `DEPLOYER.md` (what you deploy,
   what to have first, the settings you may change, the GitLab CI steps, how to prove it works).
   Change only the settings that page lists (`deployment/production.json` and the CI variables)
@@ -44,13 +44,13 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
   Per-source Lambdas and alarms: `SourceExportConstruct` in `infra/constructs/source-export-construct.ts`; the
   per-source values (handler, allowlist file, S3 keys) are its `SOURCE_EXPORTS` entries. The 2 sync machines: `infra/constructs/export-all-construct.ts` (ExportAll,
   its schedule) and `ingest-all-construct.ts` (IngestAll); their numbers: `infra/constructs/sync-timing.ts`.
-  A third source needs: an implementation; its pacer rate and scope weights under `plan.sources` in
+  A third source needs: an implementation; its rate limit and scope weights under `plan.sources` in
   `contracts/sync-protocol.contract.json` (that entry adds it to `SyncSource` in `sync-timing.ts`, which
   `SOURCE_EXPORTS` and `grantSourceLock` use); a `SOURCE_EXPORTS` entry; in `infra/ingestion-stack.ts`, a
   `SourceExportConstruct`, a `branches` entry (`SyncBranch[]`, from `ingest-all-construct.ts`) and a data source id;
   its prefix in `INDEXED_PREFIXES` (`infra/config.ts`).
   Tests to extend: `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`,
-  `tests/architecture/sync-machines.architecture.test.ts`, `tests/architecture/alarm-names.architecture.test.ts` (+5 alarms per source: ExportErrors, ExportDuration, Quarantine, StaleProject and `IngestAllSourceFreshnessAlarm<source>`),
+  `tests/architecture/sync-machines.architecture.test.ts`, `tests/architecture/alarm-names.architecture.test.ts` (+5 alarms per source: ExportErrors, ExportDuration, HeldBack, StaleProject and `IngestAllSourceFreshnessAlarm<source>`),
   `tests/ingest-all-construct.test.ts`, `tests/ingestion-engine-synth.test.ts`, `ingestion/tests/test_engine.py`.
 - **Alarms** → defined in 9 files in `infra/constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
   `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`,
@@ -91,9 +91,9 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    1 conditional counter `UpdateItem`; no transaction, D-138). `statusForError`
    (`src/modules/serving/handler.ts`) maps `cost/over-cap` and `cost/spend-stop` to 429. The cap
    value: context `dailyCap` → env `DAILY_CAP` (default `DEFAULT_DAILY_CAP`, `infra/config.ts`).
-7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
-   content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
-   `ingestion/common/engine.py`; a new source is an implementation (D-50). No document-level ACL, no Jira tier.
+7. **Corpus.** Index only employee-readable sources that their Content owner approved. Ingestion writes only changed
+   content (SHA gate) and puts a removal marker on removed documents. GitLab and Confluence share one engine,
+   `ingestion/common/engine.py`; a new source is an implementation (D-50). No document-level ACL, no Jira source.
 8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` has 2 modes
    (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019, re-confirmed 2026-11-27) and
    `secret-header` (the API accepts only requests with the shared `x-rag-shared-secret`, ADR-0020). Answered requests refuse the request on the audit write;
@@ -119,7 +119,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - Metadata budget: a Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per
   vector, not the raw S3 Vectors 2 KB filterable and 50 keys (D-25, D-44). Live in dev (2026-11-26, D-163):
   36 keys fail that 1 document (the job completes, `KbIngestionFailure` alarms); a metadata file over
-  1 KB is skipped silently (0 failed, no alarm). The exporter quarantines at 921 bytes and 30 keys.
+  1 KB is skipped silently (0 failed, no alarm). The exporter holds back a document at 921 bytes and 30 keys.
 
 ## Workflow for a plan row
 1. Write a failing test that encodes the row's **Done when**. Done: it fails for the intended reason.

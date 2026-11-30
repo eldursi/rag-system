@@ -8,15 +8,15 @@
 
 - **No webhook.** The sync reads the source on a schedule. The page becomes answerable only after the next run.
 - **Schedule.** 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`, step 2).
-- **Emails.** The content owner gets no message from the system. The operator gets the alert emails.
+- **Emails.** The content owner gets no message from the system. The Owner gets the alert emails.
 
 [![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
 
 *Animation, part 1 of 2, 4 steps (talk slide 14): A to C copy the changed pages to S3.*
 
-[![Animation of the sync path, part 2: steps D to F, from IngestAll to the watermark in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
+[![Animation of the sync path, part 2: steps D to F, from IngestAll to the last complete sync in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
 
-*Animation, part 2 of 2, 5 steps (talk slide 15): D to F index the pages and record the watermark; the last step shows where both paths meet.*
+*Animation, part 2 of 2, 5 steps (talk slide 15): D to F index the pages and record the last complete sync; the last step shows where both paths meet.*
 
 **Part 1 of 7 - from the save to the next sync.**
 
@@ -27,7 +27,7 @@ flowchart TD
   B -->|"no"| NOP["Nothing happens<br/>the page is never read"]
   B -->|"yes"| C["Waits for the next sync<br/>03:00 or 12:00 UTC"]
   C --> D["EventBridge Scheduler starts ExportAll"]
-  D --> E{"Another run holds<br/>the Source Lock?"}
+  D --> E{"Another run has<br/>the Source lock?"}
   E -->|"yes"| SKIP["Skip: this source waits<br/>for the next sync, no email"]
   E -->|"no"| F["Exporter lists what changed<br/>since the Sync State"]
 
@@ -75,7 +75,7 @@ flowchart TD
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
   H{"What happened<br/>to the page?"}
-  H -->|"deleted or renamed away"| TOMB["Tombstone: delete the S3 object<br/>and its exact rows (GitLab only)"]
+  H -->|"deleted or renamed away"| TOMB["Removal marker: delete the S3 object<br/>and its exact rows (GitLab only)"]
   H -->|"marked deprecated"| DEP["Metadata file gets deprecated true<br/>retrieval filter drops the page"]
   TOMB --> I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"]
   DEP --> I
@@ -88,8 +88,8 @@ flowchart TD
 flowchart TD
   H{"What happened<br/>to the page?"}
   H -->|"cannot be read"| Q{"Why?"}
-  Q -->|"temporary fault"| INC["Old copy kept, run incomplete<br/>Source Watermark withheld"]
-  Q -->|"over 1 MB, not UTF-8,<br/>or metadata file over cap"| QUAR["Quarantine: old copy kept,<br/>marked deprecated,<br/>exact rows deleted (GitLab only)"]
+  Q -->|"temporary fault"| INC["Old copy kept, run incomplete<br/>last complete sync not moved"]
+  Q -->|"over 1 MB, not UTF-8,<br/>or metadata file over cap"| QUAR["Held back: old copy kept,<br/>marked deprecated,<br/>exact rows deleted (GitLab only)"]
   INC --> I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"]
   QUAR --> I
 
@@ -103,13 +103,13 @@ flowchart TD
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
   I["IngestAll starts 1 Knowledge Base job<br/>and checks it every 60 s"] --> J{"Job COMPLETE<br/>with 0 failed documents?"}
-  J -->|"no: FAILED, STOPPED<br/>or failed documents"| ALERT["Operator gets a failure email<br/>watermark stays old"]
+  J -->|"no: FAILED, STOPPED<br/>or failed documents"| ALERT["Owner gets a failure email<br/>last complete sync stays old"]
   J -->|"yes"| E{"Was the export<br/>complete?"}
-  E -->|"yes"| WM["Source Watermark written<br/>the change is answerable"]
-  E -->|"no"| INC["No email, lock released<br/>watermark stays old"]
-  ALERT --> AGE{"No new watermark<br/>for about 22 h?"}
+  E -->|"yes"| WM["Last complete sync written<br/>the change is answerable"]
+  E -->|"no"| INC["No email, lock released<br/>last complete sync stays old"]
+  ALERT --> AGE{"No new last complete sync<br/>for about 22 h?"}
   INC --> AGE
-  AGE -->|"yes"| FA["Freshness alarm email<br/>to the operator"]
+  AGE -->|"yes"| FA["Freshness alarm email<br/>to the Owner"]
   FA --> WARNUI["After 48 h employees see:<br/>The index may be out of date."]
   AGE -->|"no"| WAIT["Next sync tries again"]
 
@@ -124,11 +124,11 @@ flowchart TD
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-  U["Content must disappear now"] --> U1["Operator runs the pause command"]
-  U1 --> U2["Every question shows<br/>Answering is paused"]
+  U["Content must disappear now"] --> U1["Owner sets the Content pause"]
+  U1 --> U2["Every question shows<br/>Paused for a content fix"]
   U2 --> U3["Remove project or space from the Allowlist<br/>and deploy, then run a sync"]
-  U3 --> U4{"Tombstones written and<br/>Knowledge Base job COMPLETE?"}
-  U4 -->|"yes"| U5["Operator runs resume<br/>with the 3 verification flags"]
+  U3 --> U4{"Removal markers written and<br/>Knowledge Base job COMPLETE?"}
+  U4 -->|"yes"| U5["Owner runs resume<br/>with the 3 verification flags"]
   U4 -->|"no"| U6["Pause stays on<br/>fix the sync and run it again"]
 
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
@@ -141,19 +141,19 @@ flowchart TD
 |---|---|---|---|---|
 | 1. Approve | Nothing. A project or space is read only if it is on the Allowlist. | Two bundled files, `allowed-projects.json` and `allowed-spaces.json`, hold the Allowlist. A missing, empty or bad file stops the exporter at start. GitLab reads only files that end in `.md`. | A change needs a redeploy ([Journey 3](journey-deployer-owner.md)). | `ingestion/common/allowlist.py` (`load_allowlist`); `infra/constructs/source-export-construct.ts` (`SOURCE_EXPORTS`, `bundledFiles` in `SourceExportConstruct`); `ingestion/gitlab_export/gitlab_client.py` (`MARKDOWN_EXTENSIONS`, `_is_markdown`) |
 | 2. Wait for the schedule | Nothing. | EventBridge Scheduler starts ExportAll at 03:00 and 12:00 UTC. 2 retries inside 1 h, then a dead-letter queue. | Gaps of 9 h and 15 h. | `infra/constructs/sync-timing.ts` (`SYNC_SCHEDULE_HOURS_UTC`); `infra/constructs/export-all-construct.ts` (`ExportAll`: the schedule and `ScheduleDlq`) |
-| 3. Take the lock | Nothing. | For each source, ExportAll takes the Source Lock (`acquire`). If another run holds it, the source is skipped. A skip writes nothing and sends no email. | Seconds (estimate). A skipped source waits for the next sync, up to 15 h more. | `infra/constructs/sync-steps.ts` (`exportBranch`: `AddLock-n`, `Acquired?-n`); `infra/constructs/sync-timing.ts` (`HEALTHY_RUN_HOURS`) |
+| 3. Take the lock | Nothing. | For each source, ExportAll takes the Source lock (`acquire`). If another run has it, the source is skipped. A skip writes nothing and sends no email. | Seconds (estimate). A skipped source waits for the next sync, up to 15 h more. | `infra/constructs/sync-steps.ts` (`exportBranch`: `AddLock-n`, `Acquired?-n`); `infra/constructs/sync-timing.ts` (`HEALTHY_RUN_HOURS`) |
 | 4. List the changes | Nothing. | GitLab: compare the stored HEAD SHA with the new one (a tree walk if there is none or the compare is over 500 paths). Confluence: list the pages whose version, parent, title or `deprecated` label changed. Only changed documents are fetched. | A batch holds at most half of 1 exporter call (the Lambda timeout is 15 min). A first import of about 960 projects takes about 6 hours (DEPLOYER estimate). | `ingestion/gitlab_export/adapter.py` (module docstring, `COMPARE_MAX_PATHS`, `GitLabAdapter.list_changes`); `ingestion/confluence_export/adapter.py` (`ConfluenceAdapter.list_changes`); `ingestion/common/engine.py` (`export_batch`); `DEPLOYER.md`, "Long project and space lists" |
 | 5. New page | The page becomes answerable after step 9. | The engine writes the body and the metadata file to S3 under `gitlab/` or `confluence/`. It adds the exact-index rows for the identifiers. | Seconds per page (estimate). The state is saved every 200 documents. | `ingestion/common/engine.py` (`CHECKPOINT_EVERY_DOCUMENTS`, `plan_sync`) |
 | 6. Changed page | Same wait as a new page. | The SHA gate: bytes that did not change are never rewritten. Changed bytes overwrite the body and the metadata file. | Same as step 5. | `ingestion/common/engine.py` (`content_sha`, `plan_sync`) |
-| 7. Deleted page | The page stops answering after the Knowledge Base job ends. | A key that the listing no longer reports is Tombstoned: the S3 object and its exact rows go. A confirmed deletion is Tombstoned even in an incomplete run. The vectors stay until 1 Knowledge Base job ends `COMPLETE`. | Same delay as step 5, plus the job. | `ingestion/common/engine.py` (module docstring, "Confirmed deletions"; `plan_sync`); `docs/RUNBOOK.md`, "Withdrawn content" |
-| 8. Page that cannot be read | Nothing on screen. A permanent fault (quarantine) sends the operator an alarm email. A temporary fault sends none at once; the freshness alarm fires if the source stays stale for about 22 h. | A temporary fault: the old copy stays, the run is incomplete and the Source Watermark is withheld. A permanent fault (over 1 MB, not UTF-8, metadata file over cap) puts the page in quarantine. It is not fetched again until its change token changes. Its old copy gets `deprecated: true` and its exact rows go. Alarm `IngestionHeldBackAlarm` (GitLab) or `ConfluenceIngestionHeldBackAlarm`. | Quarantine lasts until the page changes. | `ingestion/common/engine.py` (module docstring; `MAX_DOCUMENT_BYTES`, `check_metadata_cap`); `docs/RUNBOOK.md`, "Withdrawn content" and "Alarms & audit" |
-| 9. Project or space that cannot be listed | Nothing on screen. The operator gets an alarm email. | The scope is marked stale and keeps every document. The run still completes, and the Source Watermark moves on with `partial` true. Employees see "Some sources could not be updated." If every scope is stale, the exporter fails. Alarm `IngestionStaleProjectAlarm` (GitLab) or `ConfluenceIngestionStaleProjectAlarm`. | Until the cause is fixed. | `ingestion/common/engine.py` (module docstring; `fail_closed_when_every_scope_is_stale`); `docs/RUNBOOK.md`, "Alarms & audit"; `frontend/packages/rag-chat-core/src/answer-view.ts` (`toIndexView`) |
+| 7. Deleted page | The page stops answering after the Knowledge Base job ends. | A key that the listing no longer reports gets a removal marker: the S3 object and its exact rows go. A confirmed deletion gets a removal marker even in an incomplete run. The vectors stay until 1 Knowledge Base job ends `COMPLETE`. | Same delay as step 5, plus the job. | `ingestion/common/engine.py` (module docstring, "Confirmed deletions"; `plan_sync`); `docs/RUNBOOK.md`, "Withdrawn content" |
+| 8. Page that cannot be read | Nothing on screen. A permanent fault (held-back document) sends the Owner an alarm email. A temporary fault sends none at once; the freshness alarm fires if the source stays stale for about 22 h. | A temporary fault: the old copy stays, the run is incomplete and the last complete sync does not move. A permanent fault (over 1 MB, not UTF-8, metadata file over cap) holds the page back. It is not fetched again until its change token changes. Its old copy gets `deprecated: true` and its exact rows go. Alarm `IngestionHeldBackAlarm` (GitLab) or `ConfluenceIngestionHeldBackAlarm`. | The page stays held back until it changes. | `ingestion/common/engine.py` (module docstring; `MAX_DOCUMENT_BYTES`, `check_metadata_cap`); `docs/RUNBOOK.md`, "Withdrawn content" and "Alarms & audit" |
+| 9. Project or space that cannot be listed | Nothing on screen. The Owner gets an alarm email. | The scope is marked stale and keeps every document. The run still completes, and the last complete sync moves on with `partial` true. Employees see "Some sources could not be updated." If every scope is stale, the exporter fails. Alarm `IngestionStaleProjectAlarm` (GitLab) or `ConfluenceIngestionStaleProjectAlarm`. | Until the cause is fixed. | `ingestion/common/engine.py` (module docstring; `fail_closed_when_every_scope_is_stale`); `docs/RUNBOOK.md`, "Alarms & audit"; `frontend/packages/rag-chat-core/src/answer-view.ts` (`toIndexView`) |
 | 10. Deprecated page | The page stops answering. GitLab: front matter `deprecated: true` or `status: deprecated`. Confluence: the label `deprecated`. | The metadata file gets `deprecated: true`. Retrieval drops the page while context `suppressDeprecated` is true (the default, and `true` in `deployment/production.json`). A deprecated page also loses its exact identifiers. | Same as step 5. | `ingestion/gitlab_export/content.py` (`_DEPRECATED_TRUE`, `_front_matter_deprecated`, `is_exact_eligible`); `ingestion/confluence_export/adapter.py` (`ConfluenceAdapter.list_changes`); `src/implementations/bedrock/knowledge-base-retrieval.ts` (`vectorSearchConfiguration`); `deployment/production.json` (`suppressDeprecated`) |
 | 11. Index the change | Nothing. | IngestAll starts 1 Knowledge Base job for each source, one after the other, and polls it every 60 s. It has no time budget. | Polls every 60 s. The job time is not fixed in code (estimate: minutes for a small corpus). | `infra/constructs/ingest-all-construct.ts` (`IngestAllConstruct`: `StartIngestionJob-n`, `WaitIngestion-n`, `GetIngestionJob-n`); `infra/constructs/sync-timing.ts` (`SYNC_TIMING.pollInterval`) |
-| 12. Commit | The page is answerable. | If the job ends `COMPLETE` with no document failures, and the export was complete, `commit` writes the Source Watermark and releases the lock. | Seconds (estimate). | `infra/constructs/ingest-all-construct.ts` (`IngestAllConstruct`: `CommitSource-n`) |
-| 13. Something fails | Nothing. The operator reads the email. | 1 of 6 email subjects (see "The 6 failure emails" below the table). The watermark stays old. The freshness alarm fires after 22 h of silence. | Alarm window: 22 h. | `infra/constructs/sync-steps.ts` (`exportBranch`: `NotifyFailure-n`); `infra/constructs/ingest-all-construct.ts` (`NotifyInputRejected`, `NotifyFailure-n`, `NotifyHold-n`); `infra/constructs/export-all-construct.ts` (`NotifyIngestNotStarted`, `NotifyExportsAborted`); `infra/constructs/sync-timing.ts` (`FRESHNESS_ALARM_WINDOW_HOURS`) |
+| 12. Commit | The page is answerable. | If the job ends `COMPLETE` with no document failures, and the export was complete, `commit` writes the last complete sync and releases the lock. | Seconds (estimate). | `infra/constructs/ingest-all-construct.ts` (`IngestAllConstruct`: `CommitSource-n`) |
+| 13. Something fails | Nothing. The Owner reads the email. | 1 of 6 email subjects (see "The 6 failure emails" below the table). The last complete sync stays old. The freshness alarm fires after 22 h of silence. | Alarm window: 22 h. | `infra/constructs/sync-steps.ts` (`exportBranch`: `NotifyFailure-n`); `infra/constructs/ingest-all-construct.ts` (`NotifyInputRejected`, `NotifyFailure-n`, `NotifyHold-n`); `infra/constructs/export-all-construct.ts` (`NotifyIngestNotStarted`, `NotifyExportsAborted`); `infra/constructs/sync-timing.ts` (`FRESHNESS_ALARM_WINDOW_HOURS`) |
 | 14. Exact lookup by identifier (GitLab) | The author writes `identifiers: service-repo:payments-api, route:/checkout` in the front matter. Kinds: `jira-key`, `feature-flag`, `route`, `service-repo`. | The engine indexes an identifier only when exactly 1 current document claims it. When an employee question holds the identifier, the Router looks it up and adds a `related` link. It never answers from it. The chat shows the link under "Related pages". | Same as step 5. | `ingestion/README.md`, "Front-matter contract"; `ingestion/gitlab_export/content.py` (`parse_front_matter`, `parse_identifiers`); `ingestion/common/engine.py` (`_plan_identifiers`); `src/modules/router/classifier.ts` (`IDENTIFIER_PATTERNS`); `src/modules/router/router.ts` (`relatedLinks`); `frontend/packages/rag-chat-ui/src/AnswerView.tsx` (`AnswerView`: "Related pages") |
-| 15. Urgent withdrawal | Employees see "Paused for a content fix". | The operator runs the steps in "Urgent withdrawal, step by step" below the table. The pause is a script, not an HTTP endpoint. | The pause takes effect on the next question (strongly consistent read). The rest takes at least 1 sync. | `docs/RUNBOOK.md`, "Urgent withdrawal pause"; `scripts/content-pause.ts` (header comment); `src/implementations/dynamo/dynamo-freshness-check.ts` (`DynamoFreshnessCheck.authorizeAnswering`) |
+| 15. Content that must disappear now | Employees see "Paused for a content fix". | The Owner runs the steps in "Content pause, step by step" below the table. The pause is a script, not an HTTP endpoint. | The pause takes effect on the next question (strongly consistent read). The rest takes at least 1 sync. | `docs/RUNBOOK.md`, "Content pause"; `scripts/content-pause.ts` (header comment); `src/implementations/dynamo/dynamo-freshness-check.ts` (`DynamoFreshnessCheck.authorizeAnswering`) |
 
 **The 6 failure emails** (step 13). `SOURCE` is `gitlab` or `confluence`.
 
@@ -161,14 +161,14 @@ flowchart TD
 |---|---|---|
 | "RAG sync: export failed (SOURCE)" | The export of that source failed. | `sync-steps.ts` (`exportBranch`: `NotifyFailure-n`) |
 | "RAG sync: ingest failed (SOURCE)" | The Knowledge Base job failed, or gave an unexpected result. | `ingest-all-construct.ts` (`NotifyFailure-n`) |
-| "RAG sync: ingest outcome unknown (SOURCE) - lock held until it expires" | The job may still run. The lock is not released; its expiry ends the hold. | `ingest-all-construct.ts` (`NotifyHold-n`) |
+| "RAG sync: ingest outcome unknown (SOURCE) - lock held until it expires" | The job may still run. The lock is not released; it ends when it expires. | `ingest-all-construct.ts` (`NotifyHold-n`) |
 | "RAG sync: export aborted" | ExportAll failed outside every source branch, for example a result over the state size limit. | `export-all-construct.ts` (`NotifyExportsAborted`) |
 | "RAG sync: IngestAll did not start" | ExportAll could not start IngestAll. | `export-all-construct.ts` (`NotifyIngestNotStarted`) |
 | "RAG sync: ingest input rejected" | The IngestAll input is not version 2 for the configured sources. | `ingest-all-construct.ts` (`NotifyInputRejected`) |
 
-**Urgent withdrawal, step by step** (step 15; Part 7 draws it; source: `docs/RUNBOOK.md`, "Urgent withdrawal pause").
+**Content pause, step by step** (step 15; Part 7 draws it; source: `docs/RUNBOOK.md`, "Content pause").
 
-1. Run `pnpm run content-pause pause`. It sets the `pause` item. Every question gets 503 `content/paused`.
+1. Run `pnpm run content-pause pause`. It sets the Content pause item (`pk=content-pause`). Every question gets 503 `content/paused`.
 2. Remove the project or space from the Allowlist, and deploy.
 3. Run a sync.
 4. Check S3, the exact index and the Knowledge Base job.

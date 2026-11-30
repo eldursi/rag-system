@@ -3,12 +3,12 @@
 Internal, org-wide question answering over approved GitLab Markdown and Confluence pages, on AWS
 **eu-west-1**.
 
-- **Ask:** colleagues ask questions in Backstage (a chat widget plus a backend plugin). They get grounded answers with citations, or a refusal.
+- **Ask:** Users ask questions in Backstage (a chat widget plus a backend plugin). They get grounded answers with citations, or a refusal.
 - **Follow-ups:** a follow-up question continues the same conversation.
 - **Engine:** hybrid (vector plus keyword) search on the S3 Vectors index that a Bedrock Knowledge Base fills, then a Bedrock `Converse` call with an `eu.` Claude profile and a guardrail.
 - **Sync:** a twice-daily sync exports changed Markdown and page text. A large first sync resumes across runs.
-- **Limits:** an org-wide daily question cap, a monthly budget kill switch and OpsAlerts alarms limit cost and failure.
-- **Code:** ports and adapters in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in Python.
+- **Limits:** an org-wide daily question cap, a monthly budget that sets the Spend stop, and OpsAlerts alarms limit cost and failure.
+- **Code:** interfaces and their AWS implementations in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in Python.
 
 > **API access.** The default API mode is `none` (ADR-0019, accepted by the owner): the API has no
 > authentication, so anyone with the URL can read the indexed corpus. Backstage is the intended route,
@@ -25,7 +25,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | Path | What |
 |---|---|
 | `infra/` | AWS CDK app: `RagIngestionStack`, `RagRetrievalStack` (`infra/app.ts`) and their constructs |
-| `src/` | The query Lambda (`POST /query`, `POST /feedback`) and the feedback-email Lambda: core, modules, adapters. Unit tests sit next to the code |
+| `src/` | The query Lambda (`POST /query`, `POST /feedback`) and the feedback-email Lambda: core, modules, implementations. Unit tests sit next to the code |
 | `ingestion/` | Python exporters (GitLab, Confluence) on 1 shared engine |
 | `eval/` | Answer and refusal regression harness through `/query` |
 | `frontend/` | Headless chat core, chat UI, Backstage frontend and backend plugins, standalone app (local dev harness only) |
@@ -35,7 +35,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | `presentation/` | The conference talk (Slidev deck, presented from its HTML) and the Q&A preparation |
 | `sample-corpus/`, `sample-confluence/` | Seed documents for dev deploys and the eval cases |
 | `docs/` | Documentation (start at [`docs/index.md`](docs/index.md)) |
-| `scripts/` | Toolchain check, dev deploy and pre-deploy checks, production deploy, quick check, operator pause, dev wizard, generators (`infra/AGENTS.md` lists each) |
+| `scripts/` | Toolchain check, dev deploy and pre-deploy checks, production deploy, quick check, Content pause, dev wizard, generators (`infra/AGENTS.md` lists each) |
 | `tests/` | Tests that span folders: CDK synth tests, architecture tests (architecture rules), script and doc tests (`tests/AGENTS.md`) |
 | `.scratch/` | The issue tracker: specs and tickets as Markdown |
 
@@ -44,7 +44,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 ```bash
 ./scripts/toolchain-check.sh                                            # toolchain check, 1 PASS or FAIL per tool
 pnpm install --frozen-lockfile
-pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + fitness) -> cdk synth
+pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + architecture) -> cdk synth
 (cd ingestion && python3 -m unittest discover -s tests -t .)
 (cd eval      && python3 -m unittest discover -s tests -t .)
 mkdocs build --strict                                          # the only check on documentation links
@@ -61,8 +61,8 @@ mkdocs build --strict                                          # the only check 
 - **Company account:** [`DEPLOYER.md`](DEPLOYER.md). Production deploys run only in GitLab CI, behind a manual approval.
 - **Dev account from a laptop:** [`docs/deploy-dev-from-a-laptop.md`](docs/deploy-dev-from-a-laptop.md). `./scripts/deploy-dev.sh` is the only laptop deploy path.
 - **Sources and tokens:** [`docs/13_connecting_data_sources.md`](docs/13_connecting_data_sources.md).
-- **Launch gate and rollback:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md).
-- **Operations (alarms, kill switch, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+- **Checks before access opens, and rollback:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md).
+- **Operations (alarms, Spend stop, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 - **Backstage install:** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
 - **What the first dev deploy proved (dated record):** [`docs/archive/live-proof-2026-11-18.md`](docs/archive/live-proof-2026-11-18.md).
 

@@ -27,7 +27,7 @@ const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegEx
     ].join('|')),
   },
   {
-    // The IP allowlist (ADR-0019): a context key nobody reads would let an operator believe the API is gated.
+    // The IP allowlist (ADR-0019): a context key nobody reads would let an Owner believe the API is gated.
     feature: 'IP allowlist',
     roots: ['infra', 'src', 'scripts', 'deployment'],
     files: /\.(ts|mjs|js|json|sh|html)$/,

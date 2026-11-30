@@ -1,0 +1,69 @@
+// No live document uses a retired word (D-212, D-215, D-229). Each word here has no other meaning
+// in this repo, so a hit is always the old term; GLOSSARY.md names the word to use instead.
+// Words that are fine in another meaning (user, owner, query, trace, edge, drift, execution) are not
+// checked here: a sentence must be read to judge them.
+import { describe, it, expect } from 'vitest';
+import { LIVE_DOCS, readDoc } from './support/live-docs.js';
+
+/** Retired word → the regular expression that finds it (case-insensitive). */
+const RETIRED: Record<string, RegExp> = {
+  watermark: /watermark/i,
+  tombstone: /tombstone/i,
+  'kill switch': /kill[- ]?switch/i,
+  'circuit breaker': /circuit[- ]breaker|\bbreaker\b/i,
+  lease: /\blease[sd]?\b/i,
+  spine: /\bspine\b/i,
+  'golden set': /golden[ _-]set/i,
+  answerability: /answerability/i,
+  'fitness test': /fitness/i,
+  quarantine: /quarantin/i,
+  pacer: /\bpacer\b/i,
+  'launch gate': /launch gate/i,
+  'gate 2': /\bgate 2\b/i,
+  'answer lane': /answer lane/i,
+  QueryClassification: /QueryClassification/,
+  'proxy secret': /proxy[ -]secret/i,
+  approver: /\bapprovers?\b/i,
+  'operator pause': /operator pause|withdrawal pause|freshness pause|freshness gate/i,
+  'emergency stop': /emergency stop/i,
+  'eval harness': /eval harness/i,
+  'smoke test': /smoke[ -]test/i,
+  'composition root': /composition root/i,
+  'one-way door': /one-way door/i,
+  'blast radius': /blast radius/i,
+  'sealed token': /sealed (session|token)/i,
+  'model residency': /model residency/i,
+  'retrieval trace': /retrieval trace|TraceEvent/i,
+  'source owner': /source owner/i,
+  'four planes': /four planes|target stack/i,
+  'incremental sync': /incremental sync/i,
+};
+
+/** These files hold the _Avoid_ lists, so they name every retired word on purpose. */
+const SKIP = ['GLOSSARY.md', 'docs/glossary.md'];
+
+/** `file:word` → why the old word stays there. Keep this short: each entry quotes history. */
+const ALLOWED: Record<string, string> = {
+  'eval/AGENTS.md:golden set': 'names the reviewed draft `golden-set-draft.md`, a record whose name D-227 keeps',
+};
+
+describe('live docs use the glossary words', () => {
+  it('has no retired word outside the glossary', () => {
+    const hits: string[] = [];
+    for (const doc of LIVE_DOCS) {
+      if (SKIP.includes(doc)) continue;
+      readDoc(doc)
+        .split('\n')
+        .forEach((line, i) => {
+          for (const [word, re] of Object.entries(RETIRED)) {
+            if (re.test(line) && !ALLOWED[`${doc}:${word}`]) hits.push(`${doc}:${i + 1} "${word}": ${line.trim().slice(0, 90)}`);
+          }
+        });
+    }
+    expect(hits, 'Use the GLOSSARY.md word, or add a `file:word` entry with its reason to ALLOWED.').toEqual([]);
+  });
+
+  it('checks the docs that hold the most terms', () => {
+    for (const doc of ['AGENTS.md', 'docs/RUNBOOK.md', 'docs/system/architecture.md', 'presentation/slidev/slides.md']) expect(LIVE_DOCS).toContain(doc);
+  });
+});

@@ -65,23 +65,23 @@ Business.
 | **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run. So the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
 | **KB on OpenSearch Serverless** | Hybrid search through the KB. AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. Our code calls the S3 Vectors hybrid query itself instead. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
 | **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users. AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)) |
-| **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | No cite-or-refuse gate, no freshness gate and no hard query cap.<br>By default, anyone with the URL can sign up.<br>It defaults Bedrock to us-east-1.<br>AWS support for the Application Builder ends 2027-02-28; AWS points to native Bedrock KB.<br>`aws-genai-llm-chatbot` is archived.<br>VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds. |
+| **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | No cite-or-refuse gate, no Content pause and no hard Daily question cap.<br>By default, anyone with the URL can sign up.<br>It defaults Bedrock to us-east-1.<br>AWS support for the Application Builder ends 2027-02-28; AWS points to native Bedrock KB.<br>`aws-genai-llm-chatbot` is archived.<br>VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds. |
 
 Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
 **What would change the decision.** Only the owner reopens a closed option.
 
 - The Managed KB reopens only if the owner drops the "own S3 vector bucket" rule ([D-149](../decision-log.md#d-149)).
-- An agent loop reopens only with golden-set evidence and a new ADR ([D-142](../decision-log.md#d-142)).
+- An agent loop reopens only with Evaluation set evidence and a new ADR ([D-142](../decision-log.md#d-142)).
 
 ### Accuracy evidence
 
 - Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search.
   With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
 - Our exact-ID lookup covers their example failure ("Error code TS-999") for known ID formats. REPO
-- Semantic against hybrid on our index, in dev: over 25 golden cases recall@12 is equal in every category.
+- Semantic against hybrid on our index, in dev: over 25 Evaluation set cases recall@12 is equal in every category.
   Exact-identifier recall@1 goes from 4 to 5, recall@5 from 7 to 8 (`scripts/retrieval-ab.ts`). REPO
-- We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The owner golden set
+- We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The owner's Evaluation set
   (ticket 88) and the comparison tickets (14, 21) close it. REPO
 
 ## The cost model
@@ -165,15 +165,15 @@ stays out because it cannot use S3 Vectors (owner rule). The owner checks this t
 
 | Brake | Values | How it works | Where |
 |---|---|---|---|
-| **Daily question cap** | Production: 125 a UTC day. Dev: 40 by default (`DEFAULT_DAILY_CAP`), or context `dailyCap`. | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent kill-switch read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
-| **Kill switch** | 1 DynamoDB item | It closes `/query`. A manual engage always works (`docs/RUNBOOK.md`, Emergency stop). | `DynamoCostGuard.authorizeAnswer` |
-| **Monthly budget that trips the kill switch** | Production: 263 USD a month (125 × 30 × 0.07). Code default: 84 USD (`DEFAULT_MONTHLY_BUDGET_USD`). Daily budget: 20 USD (`DEFAULT_DAILY_BUDGET_USD`), email only. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual trips the circuit breaker, which engages the kill switch. The daily budget and a Cost Anomaly alert at 10 USD only email. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
+| **Daily question cap** | Production: 125 a UTC day. Dev: 40 by default (`DEFAULT_DAILY_CAP`), or context `dailyCap`. | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
+| **Spend stop** | 1 DynamoDB item | It closes `/query`. Setting it by hand always works (`docs/RUNBOOK.md`, "Spend stop"). | `DynamoCostGuard.authorizeAnswer` |
+| **Monthly budget that sets the Spend stop** | Production: 263 USD a month (125 × 30 × 0.07). Code default: 84 USD (`DEFAULT_MONTHLY_BUDGET_USD`). Daily budget: 20 USD (`DEFAULT_DAILY_BUDGET_USD`), email only. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual starts the Budget watcher, which sets the Spend stop. The daily budget and a Cost Anomaly alert at 10 USD only email. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
 
 Other guards:
 
 - API Gateway allows 3 requests per second (burst 10).
 - The query Lambda runs at most 20 at once.
-- The Backstage backend allows each user 1 question in flight and 10 per minute.
+- The Backstage backend allows each User 1 question in flight and 10 per minute.
 - A question has at most 4,000 characters.
 - Generation uses temperature 0.2 and at most 800 output tokens (`DEFAULT_GENERATION_TEMPERATURE`, `DEFAULT_GENERATION_MAX_TOKENS`).
 - Model spend is tagged. CDK copies the `eu.` profile into a tagged application inference profile.
@@ -182,16 +182,16 @@ What is still missing:
 
 | Gap | Detail | Next step |
 |---|---|---|
-| **Anonymous callers can spend the cap** | In mode `none` (the owner-accepted default, ADR-0019), anyone with the URL can use the org-wide cap. Mode `secret-header` is the control (ADR-0020). | Ticket 55 (caller fairness) |
+| **Anonymous Users can spend the cap** | In mode `none` (the owner-accepted default, ADR-0019), anyone with the URL can use the org-wide cap. Mode `secret-header` is the control (ADR-0020). | Ticket 55 (caller fairness) |
 | **Rejected requests still cost a little** | They read the freshness record and write an audit event. | Ticket 55 (caller fairness) |
 | **Tagged spend not yet proven** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. | Ticket 02; `[VERIFY]` that it shows |
-| **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The query cap is the real-time brake. | INFERRED |
+| **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The Daily question cap is the real-time brake. | INFERRED |
 | **Ingestion is not capped** | Only the budget limits a large first sync. | none |
 
 ## Sync resilience
 
 The sync runs twice a day, at 03:00 and 12:00 UTC (`SYNC_SCHEDULE_HOURS_UTC`). 2 Step Functions state
-machines own it: ExportAll, then IngestAll. Each takes its own hold on the source's lock (1 item per
+machines own it: ExportAll, then IngestAll. Each takes the Source lock in turn (1 item per
 source). The limits at company size are in the picture
 [sync path at company size](non-functional-requirements.md#sync-path-at-company-size).
 
@@ -200,15 +200,15 @@ What keeps the sync going when something fails:
 | # | Failure | What happens | Source |
 |---|---|---|---|
 | 1 | Nothing changed | Only changes are fetched. GitLab compares the stored commit with the new HEAD; Confluence compares page versions. An unchanged GitLab project costs 2 API calls. | `ingestion/gitlab_export/adapter.py` |
-| 2 | 1 bad file | Transient errors are retried: 4 attempts, 180 s wait budget per run. A permanently bad file is quarantined until its content changes. The source goes on. | `ingestion/common/retry.py` |
+| 2 | 1 bad file | Transient errors are retried: 4 attempts, 180 s wait budget per run. A permanently bad file is held back until its content changes. The source goes on. | `ingestion/common/retry.py` |
 | 3 | 1 project the token cannot read | The project goes stale and keeps its documents. The answer carries `index.partial: true`. The other projects go on. | `ingestion/common/engine.py` |
 | 4 | A large first sync | ExportAll splits each list into batches that fit half of 1 15-minute exporter call. It exports them 1 after the other. A batch saves its state every 200 documents, so a timeout loses little. A first GitLab import of about 960 projects is 48 batches: about 6 hours, at most 12 hours. | `failure-modes.md` D3.10; `exportBoundSeconds` (`infra/constructs/sync-timing.ts`) |
 | 5 | 1 batch times out | Only that batch is incomplete. The later batches and the ingest still run. | `infra/constructs/sync-steps.ts` |
-| 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, it is quarantined as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/engine.py`) |
-| 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by a architecture test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
-| 8 | A job ends half-way | The engine writes the watermark and `partial` and removes the lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lock.py` |
-| 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a quarantined newer version stop being cited. A project the token can no longer list stays an operator step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
-| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the operator pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
+| 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, its document is held back as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/engine.py`) |
+| 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by an architecture test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
+| 8 | A job ends half-way | The engine writes the last complete sync and `partial` and releases the Source lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lock.py` |
+| 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a held-back newer version stop being cited. A project the token can no longer list stays an Owner step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
+| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the Content pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
 
 No webhook is used:
 

@@ -4,12 +4,12 @@ Rules: see the root AGENTS.md.
 
 ## What lives here
 - `architecture/*.architecture.test.ts` - architecture rules. They change only with an ADR or a decision-log entry (rule 9).
-- `*.test.ts` - repo guards: CDK synth checks, deploy scripts, documentation drift, toolchain, contracts.
+- `*.test.ts` - repo guards: CDK synth checks, deploy scripts, docs that must match the code, toolchain, contracts.
 - Unit tests do not live here: they sit next to their code in `../src/` (`../vitest.config.ts` includes both).
   The ingestion tests are in `../ingestion/tests/`; the frontend tests are in `../frontend/packages/*/test/`.
 
 ## Shared helpers (`support/`)
-- `synth.ts` - `synthIngestion`, `synthRetrieval`, `synthStacks` build the target stacks; `queryLambda` and
+- `synth.ts` - `synthIngestion`, `synthRetrieval`, `synthStacks` build the 2 stacks; `queryLambda` and
   `queryLambdaEnv` find the 1 query Lambda (the function with `KNOWLEDGE_BASE_ID`); `policyStatements`,
   `asDeployedEnv`, `grantCovers`, `PRODUCTION_CONTEXT`. A new synth test uses these, not its own copy.
 - `repo.ts` - `repoPath` and `walkFiles`, the 1 directory walk for tests that scan the repo.
@@ -30,7 +30,7 @@ Rules: see the root AGENTS.md.
 - Query Lambda env (D-104): `architecture/env-contract`; hybrid search: `hybrid-retrieval-wiring`, `hybrid-search-index`.
 - Wire contract: `architecture/query-response-contract` (backend half), `wire-contract-frontend`, `serving-route-contract`.
 - Cost (rule 6): `architecture/cost-controls`, `budget-watcher`, `silent-limits` (stage throttle, concurrency).
-- Access (rule 8): `architecture/query-api` (edge shape, modes list), `api-protection` (what each mode synthesizes).
+- Access (rule 8): `architecture/query-api` (API entry shape, modes list), `api-protection` (what each mode synthesizes).
 - Stacks: `architecture/stack-ownership`, `architecture/wiring`, `stack-namespace`, `static-stacks`, `production-data-protection`.
 - Sync machines, 1 home per fact: ExportAll paths and wiring in `architecture/sync-machines`; IngestAll paths in
   `ingest-all-construct`; the commit and release graph in `architecture/source-record`; timing numbers in

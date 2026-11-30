@@ -12,11 +12,11 @@ for a new dependency. For the path a question takes through the code, read the [
 
 ### Why these 2 languages
 
-| Language | Reason | Evidence |
+| Language | Reason | Proof |
 |---|---|---|
-| TypeScript | **Typed contracts.** The API reply, the errors and the ports are TypeScript types. An error is a value of a closed union (AGENTS.md rule 4), so the compiler finds every place that must handle a new error kind. | `src/core/errors/errors.ts`; `statusForError` ends with `assertNever` (`src/modules/serving/handler.ts`) |
+| TypeScript | **Typed contracts.** The API reply, the errors and the interfaces are TypeScript types. An error is a value of a closed union (AGENTS.md rule 4), so the compiler finds every place that must handle a new error kind. | `src/core/errors/errors.ts`; `statusForError` ends with `assertNever` (`src/modules/serving/handler.ts`) |
 | TypeScript | **1 env contract.** The infrastructure and the Lambda share 1 language, so both read 1 file. CDK writes the variables and the Lambda reads them. | `contracts/query-lambda-env.contract.json`; `queryLambdaEnvironment`; `readConfig` |
-| TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. A architecture test blocks the modules from importing adapters (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/architecture/no-aws-in-core.architecture.test.ts` |
+| TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. An architecture test blocks the modules from importing implementations (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/architecture/no-aws-in-core.architecture.test.ts` |
 | TypeScript | **CDK is TypeScript first.** Other languages reach CDK through a translation layer (jsii). The CDK tests synthesize the stacks in the same run as the Lambda tests. | `tests/architecture/` |
 | TypeScript | **Backstage plugins are TypeScript.** Backstage is a TypeScript and React platform. | `frontend/packages/backstage-plugin-rag*` |
 | Python | **No packaging step.** The exporters only read web APIs and write to S3 and DynamoDB. They use only the standard library (`urllib` for HTTP) and `boto3`, which the Lambda runtime includes. The source is zipped as it is, with no pip and no Docker. | `Code.fromAsset` in `infra/constructs/python-export-lambda.ts`; `ingestion/requirements.txt` |
@@ -28,7 +28,7 @@ for a new dependency. For the path a question takes through the code, read the [
 |---|---|
 | 2 toolchains: Node.js with pnpm, and Python | `./scripts/toolchain-check.sh` checks both and prints the fix for each failure. It reads `.nvmrc`, `packageManager` in `package.json`, `.python-version` and `requirements-docs.txt`. |
 | 2 test runners: vitest for TypeScript, `unittest` for Python | The green checkpoint in `AGENTS.md` runs both, 1 at a time. |
-| 1 contract crosses the language line: the source record | The Python engine writes it and the TypeScript freshness gate reads it. `contracts/source-record.contract.json` pins it for both sides. |
+| 1 contract crosses the language line: the source record | The Python engine writes it and the TypeScript freshness check reads it. `contracts/source-record.contract.json` pins it for both sides. |
 
 ### The rule for a new dependency
 
@@ -64,7 +64,7 @@ flowchart TD
 | `frontend/packages/backstage-plugin-rag/package.json` | its own `pnpm-lock.yaml` | Backstage frontend plugin (**not** in the frontend workspace list) |
 | `frontend/packages/backstage-plugin-rag-backend/package.json` | its own `pnpm-lock.yaml` | Backstage backend plugin (**not** in the frontend workspace list) |
 
-`pnpm run backstage:install` installs the 2 plugin surfaces.
+`pnpm run backstage:install` installs the 2 plugins.
 
 The repo also has **2 Python requirements files**. They are **pip inputs, not pnpm roots**:
 
@@ -106,10 +106,10 @@ pinned SDK version ships, not the runtime's.
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Retrieve`, `Rerank` (`src/implementations/bedrock/{converse-generation,knowledge-base-retrieval}.ts`) |
-| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answerability judge, Converse path) and `InvokeModel` (the hybrid query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
+| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (Non-answer check, Converse path) and `InvokeModel` (the hybrid query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`) |
-| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness gate / feedback / the feedback email's daily counter / conversation turns |
-| `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so adapters never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
+| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness check / feedback / the feedback email's daily counter / conversation turns |
+| `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so implementations never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
 | `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/implementations/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`) |
 | `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). `scripts/retrieval-ab.ts` uses it through `makeS3VectorsClient` |
 
@@ -138,7 +138,7 @@ dev-deps `typescript ^5.5.4` (→ 5.9.3), `vitest ^2.1.9` (→ 2.1.9), `eslint ^
 (`pnpm run lint`, `frontend/eslint.config.mjs`).
 
 ### `@rag/chat-core` (`frontend/packages/rag-chat-core`)
-Headless client + types for `/query` and `/feedback`; the single source of truth for the API contract.
+Headless API client + types for `/query` and `/feedback`; the single source of truth for the API contract.
 
 | Package | Range | Resolved | Why |
 |---|---|---|---|
@@ -150,7 +150,7 @@ Headless client + types for `/query` and `/feedback`; the single source of truth
 No runtime dependencies - it is deliberately dependency-free.
 
 ### `@rag/chat-ui` (`frontend/packages/rag-chat-ui`)
-The `<RagChat>` component library (query box, markdown answer, citation cards, refusal surface, feedback control).
+The `<RagChat>` component library (question box, markdown answer, citation cards, refusal view, feedback control).
 
 | Package | Range | Resolved | Why |
 |---|---|---|---|
@@ -196,7 +196,7 @@ forwards to the RAG API with a hashed `x-rag-user` and, when configured, the sha
 | Package | Range | Why |
 |---|---|---|
 | `@backstage/backend-plugin-api` | `^1.9.1` | Backend plugin registration and the sign-in check |
-| `express` | `4.22.3` (exact) | The proxy router |
+| `express` | `4.22.3` (exact) | The Backstage backend router |
 | `typescript`, `vitest`, `@types/node`, `@types/express` (dev) | `5.9.3`, `2.1.9`, `22.20.5`, `4.17.25` | Build + test |
 
 ---
@@ -235,18 +235,18 @@ Tests use stdlib `unittest` + in-memory fakes - no extra test dependencies.
 ## Risk notes
 
 Severity is the reviewer's judgement (INFERRED): High = a change can lose data or break production;
-Medium = a version drift can break a build; Low = upkeep only.
+Medium = a version mismatch can break a build; Low = upkeep only.
 
 | # | Risk | Package | Severity | Mitigation today |
 |---|---|---|---|---|
-| 1 | **S3 Vectors is L1-only and is the production vector store.**<br>It uses raw CloudFormation (`CfnVectorBucket`, `CfnIndex`): no L2 construct, no CDK-level checks.<br>The file still carries `[VERIFY]` marks.<br>Chunking cannot change after the data source exists.<br>A change to `nonFilterableMetadataKeys` **replaces the index**.<br>This is the highest-impact dependency in the repo. | `aws-cdk-lib` (`infra/constructs/s3-vectors-kb-construct.ts`) | High | The one-way doors in root `AGENTS.md` |
+| 1 | **S3 Vectors is L1-only and is the production vector store.**<br>It uses raw CloudFormation (`CfnVectorBucket`, `CfnIndex`): no L2 construct, no CDK-level checks.<br>The file still carries `[VERIFY]` marks.<br>Chunking cannot change after the data source exists.<br>A change to `nonFilterableMetadataKeys` **replaces the index**.<br>This is the highest-impact dependency in the repo. | `aws-cdk-lib` (`infra/constructs/s3-vectors-kb-construct.ts`) | High | The settings that cannot change in place, in root `AGENTS.md` |
 | 2 | **Material-UI v4 in the Backstage plugin.**<br>It is the legacy v4 line; `@mui/*` v5+ replaces it.<br>The `lab` package is a **pinned pre-1.0 alpha**.<br>The targeted Backstage version forces this choice.<br>So that part of the frontend is on an unmaintained UI toolkit. | `@material-ui/core 4.12.4`, `@material-ui/icons 4.11.3`, `@material-ui/lab 4.0.0-alpha.61` | Medium | Review row FE-10 (replace after FE-4) |
 | 3 | **The Backstage plugins are outside the frontend workspaces.**<br>`frontend/pnpm-workspace.yaml` lists `packages/rag-chat-core`, `packages/rag-chat-ui`, `apps/*`.<br>So `pnpm run build/test/typecheck` at `frontend/` skips the 2 plugins.<br>Each keeps a **separate lock file**.<br>The frontend plugin links `@rag/chat-core` and `@rag/chat-ui` by `file:` path: a second copy, not a workspace symlink. | Both Backstage plugins | Medium | `pnpm run backstage:check` covers them |
 | 4 | **2 Vite majors in 1 tree.**<br>`apps/standalone` declares `vite ^8.1.5` and `@vitejs/plugin-react ^6.0.4`, both nested.<br>`@rag/chat-ui`'s `@vitejs/plugin-react ^4.3.4` hoists **vite 5.4.21** to `frontend/node_modules`.<br>2 Vite installs, 3 majors apart, share 1 workspace.<br>This can cause "works in the package, breaks in the app" transform mismatches. | `vite` 5.4.21 and 8.1.5 | Medium | Review rows FE-8, FE-11 |
 | 5 | **Pre-1.0 packages on the delivery path.**<br>Backstage pre-1.0 packages can break in minor bumps.<br>`@backstage/theme` is the sharper risk: the plugin does **not** declare it.<br>It arrives through `core-components`, so a minor bump there can move it.<br>Nothing in this repo pins it.<br>The internal packages `@rag/chat-core` and `@rag/chat-ui` are `0.1.0`.<br>The `/query` and `/feedback` contract types live in this 0.x package, used by 2 UIs. | `@backstage/core-components 0.18.10`, `@backstage/theme 0.7.3` | Medium | The lock file of each plugin |
 | 6 | **Node 24 for build and run.**<br>CI builds and tests on `node:24`.<br>The frontend floor is `>=24`.<br>Every Node Lambda is pinned to `NODEJS_24_X`.<br>Bundling runs on the CI or laptop Node.<br>So a Node API missing from the Lambda runtime fails only at cold start, not in `pnpm run check`. | Node.js | Low | Same major on all 3 |
 | 7 | **The frontend has older tooling than the root.**<br>The root has `vitest 5.1.1` and TypeScript 6.0.3.<br>The frontend roots have `vitest 2.1.9` and TypeScript 5.9.3.<br>The standalone app builds with Vite 8 and runs on Node 24.<br>The frontend upgrade is not done. | `vitest`, `typescript` | Low | Review row FE-8 |
-| 8 | **Every Node Lambda bundles its own AWS SDK.**<br>`bundling: { externalModules: [] }` is set on the query Lambda, the circuit breaker, the eval runner and `FeedbackNotifyFn`.<br>The pinned `@aws-sdk/*` clients go *into* each artifact.<br>Effects: larger cold-start artifacts.<br>An AWS SDK CVE needs a **redeploy of every function**, not only a runtime rollover. | `@aws-sdk/*` | Low | Deliberate: the pinned SDK version ships |
+| 8 | **Every Node Lambda bundles its own AWS SDK.**<br>`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and `FeedbackNotifyFn`.<br>The pinned `@aws-sdk/*` clients go *into* each artifact.<br>Effects: larger cold-start artifacts.<br>An AWS SDK CVE needs a **redeploy of every function**, not only a runtime rollover. | `@aws-sdk/*` | Low | Deliberate: the pinned SDK version ships |
 | 9 | **`boto3==1.44.5` is a pin that nothing deploys.**<br>It is for local parity only.<br>The deployed Python Lambdas use the boto3 of the `PYTHON_3_14` runtime.<br>So local tests and production use different SDK versions, by design.<br>This is safe while the calls are long-stable S3, DynamoDB and Secrets Manager operations.<br>A newer API can break it. | `boto3` | Low | Use only long-stable APIs |
 | 10 | **Vendored Mermaid has no dependency tracking.**<br>A 3.4 MB minified bundle sits in `docs/javascripts/`.<br>`pnpm audit` and Dependabot-style tools cannot see it.<br>A refresh is a manual re-vendor.<br>The vendored woff2 fonts are the same.<br>It is real third-party code with no update path except memory. | `mermaid.min.js` 11.16.0, fonts | Low | Acceptable for an internal docs site |
 | 11 | **The root lint is thin.**<br>`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`.<br>The only enforced rule is the no-AWS-imports-in-core ban.<br>Root lint excludes `frontend/**`.<br>`frontend/` has its own ESLint 9 config, with the `jsx-a11y` and `react-hooks` plugins. | `eslint`, `typescript-eslint` | Low | `tests/architecture/no-aws-in-core.architecture.test.ts` |

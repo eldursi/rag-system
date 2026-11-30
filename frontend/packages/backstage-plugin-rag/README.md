@@ -212,10 +212,10 @@ See "What a no-source deploy gives you" in `docs/deploy-dev-from-a-laptop.md`.
 | 401 or 403, "Access refused" | No Backstage user sign-in, or a service-only credential. | Sign in as a user. Check the backend auth setup. |
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
-| 429, "Daily limit reached" | The daily cost cap is reached. | Wait for the next UTC day, or ask the RAG owner. |
-| 429, "Paused: spending limit" | The RAG owner, or the Budget watcher at 100 % of the monthly budget, set the Spend stop. It stays on until an operator resets it. | Ask the RAG owner. |
+| 429, "Daily limit reached" | The Daily question cap is reached. | Wait for the next UTC day, or ask the Owner. |
+| 429, "Paused: spending limit" | The Owner, or the Budget watcher at 100 % of the monthly budget, set the Spend stop. It stays on until the Owner clears it. | Ask the Owner. |
 | 429 with `Retry-After: 5`, title "Ask the docs is busy", then "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy. Try again in a few seconds." (kind `request/rate-limited`) | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total. The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
-| 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s. | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
-| 503, "Paused for a content fix" | The RAG owner set the Content pause while a page is removed. | Ask the RAG owner. |
+| 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s. | Wait 5 seconds and ask again. If it repeats, tell the Owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
+| 503, "Paused for a content fix" | The Owner set the Content pause while a page is removed. | Ask the Owner. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
 | 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.sharedSecret` to the current `ProxySecret` value. |

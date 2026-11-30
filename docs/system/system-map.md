@@ -3,7 +3,7 @@
 The system answers employees' questions from approved GitLab Markdown and Confluence pages. Each answer
 has cited sources, or it is an honest refusal. It runs serverless on AWS in `eu-west-1`.
 
-This page is the overview and the 1 home of the current status. It has 3 paths: query, sync and ops. Each
+This page is the overview and the 1 home of the current status. It has 3 paths: question, sync and ops. Each
 box names its code entry point as a file and a symbol. Paths in backticks are repo-relative (the
 convention of [architecture.md](architecture.md): code is cited by path, not by link). Pages under `docs/`
 are links. Files named like `engine 2.py` are iCloud copies; ignore them.
@@ -54,8 +54,8 @@ Live, read 2026-11-27. This is the only dev status block. Other pages link here 
 - Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email
   function `FeedbackNotifyFn`. 1 email per thumbs-down is not yet proven `[VERIFY]`.
 - Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 GitLab sample pages and
-  10 Confluence sample pages under `confluence/`, loaded by hand. It has 0 exact-lookup rows. The index
-  watermark is 2026-11-18, so answers show "stale".
+  10 Confluence sample pages under `confluence/`, loaded by hand. It has 0 exact-lookup rows. The last
+  complete sync is 2026-11-18, so answers show "stale".
 - Dev sync: the GitLab token gets HTTP 401. Only the ExportAll failure path ran (2026-11-26). IngestAll
   has not run.
 - Not yet proven in dev: a delivered test alarm (the email subscription is confirmed), and tagged spend in
@@ -63,47 +63,41 @@ Live, read 2026-11-27. This is the only dev status block. Other pages link here 
 - Dev daily cap: 40 questions, the code default (`DEFAULT_DAILY_CAP`, `infra/config.ts`). A plain
   redeploy keeps 40. Production cap: 125 (`deployment/production.json`).
 
-## The 4 planes
+## The 2 parts
 
-A plane is a major part of the system with 1 job (glossary: "Four planes"). Content comes in at plane 1,
-and a question comes in at plane 4.
+The system has 2 parts. **Ingestion** copies approved documents into the Corpus bucket and keeps the index
+up to date. **Answering** takes a question and returns an answer or a Refusal.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 50, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    subgraph P1["1 · Source sync"]
+    subgraph P1["Ingestion"]
         SRC[GitLab · Confluence<br/>changed documents only]
-    end
-
-    subgraph P2["2 · Document processing and indexing"]
-        SPINE[(One engine · S3 evidence + metadata files<br/>+ DynamoDB exact rows, source record)]
+        BUCKET[(One engine · Corpus bucket + metadata files<br/>+ DynamoDB exact rows, source record)]
         KB[(Knowledge Base · S3 Vectors)]
     end
 
-    subgraph P3["3 · Query pipeline"]
-        ROUTER[freshness gate · cost guard · exact lookup<br/>generate · Answer policy]
-    end
-
-    subgraph P4["4 · Serving and interaction"]
+    subgraph P2["Answering"]
         API[REST /query<br/>audit record · error to HTTP status]
+        ROUTER[freshness check · cost guard · exact lookup<br/>generate · Answer policy]
     end
 
-    SRC --> SPINE --> KB --> ROUTER
-    SPINE -.exact rows, freshness.-> ROUTER
-    API -->|query| ROUTER
+    SRC --> BUCKET --> KB --> ROUTER
+    BUCKET -.exact rows, freshness.-> ROUTER
+    API -->|question| ROUTER
     ROUTER -->|one QueryOutcome -<br/>answer or Refusal +<br/>index| API
 ```
 
-| Plane | Its job | Main code | Stack | Path on this page |
-|---|---|---|---|---|
-| 1. Source sync | Reads only the changed documents of approved GitLab projects and Confluence spaces. | `ingestion/<source>_export/adapter.py` | `RagIngestionStack` | Path 2 (scheduler, ExportAll, exporters) |
-| 2. Document processing and indexing | 1 engine writes S3 evidence, metadata files, exact rows and Tombstones. The Knowledge Base indexes them. | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` | Path 2 (IngestAll, Knowledge Base) |
-| 3. Query pipeline | Freshness gate, cost guard, exact lookup, generation and the Answer policy give 1 outcome per question. | `src/modules/router/router.ts`, `src/modules/answering/answer-policy.ts` | `RagRetrievalStack` | Path 1 |
-| 4. Serving and interaction | The `/query` API writes the audit record and the response. The chat screens draw the answer. | `src/modules/serving/handler.ts`, `frontend/` | `RagRetrievalStack`, Backstage plugins | Path 1 |
-| Cross-cutting controls | Alarms, budgets, kill switch, evaluation, audit, source eligibility | `infra/constructs/` | both | Path 3 |
+| Part | Step | Its job | Main code | Stack | Path on this page |
+|---|---|---|---|---|---|
+| Ingestion | Export | Reads only the changed documents of approved GitLab projects and Confluence spaces. | `ingestion/<source>_export/adapter.py` | `RagIngestionStack` | Path 2 (scheduler, ExportAll, exporters) |
+| Ingestion | Indexing | 1 engine writes the documents to the Corpus bucket, with metadata files, exact rows and removal markers. The Knowledge Base indexes them. | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` | Path 2 (IngestAll, Knowledge Base) |
+| Answering | Answer path | Freshness check, cost guard, exact lookup, generation and the Answer policy give 1 outcome per question. | `src/modules/router/router.ts`, `src/modules/answering/answer-policy.ts` | `RagRetrievalStack` | Path 1 |
+| Answering | API and chat UIs | The `/query` API writes the audit record and the response. The chat UIs draw the answer. | `src/modules/serving/handler.ts`, `frontend/` | `RagRetrievalStack`, Backstage plugins | Path 1 |
+| Both | Controls | Alarms, budgets, Spend stop, Evaluation, audit, source eligibility | `infra/constructs/` | both | Path 3 |
 
-**Why 4 planes.** Source sync is not retrieval. Processing is not serving. The query pipeline is
-application code behind ports, not 1 Bedrock SDK call. The frontends call 1 API. They never call the
+**Why 2 parts.** Ingestion is not answering: the 2 parts fail and deploy apart. The answer path is
+application code behind interfaces, not 1 Bedrock SDK call. The chat UIs call 1 API. They never call the
 vector store or Bedrock. The RAG stages (retrieval, reranking, generation, answer policy) are in
 [architecture.md](architecture.md) section 4.
 
@@ -114,24 +108,24 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 | Stack | Owns | Entry point |
 |---|---|---|
 | `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the source lock items), Knowledge Base on S3 Vectors with full-text search on the chunk text (custom resource `TextSearchConfig`), 2 exporter Lambdas (`SourceExportConstruct`), ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
-| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost, feedback and conversation tables, audit log group, dashboard and alarms, Budgets and circuit breaker, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn`), optional eval schedule, optional Bedrock invocation logging (context `invocationLogging`) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
+| `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost, feedback and conversation tables, audit log group, dashboard and alarms, Budgets and the Budget watcher, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn`), optional eval schedule, optional Bedrock invocation logging (context `invocationLogging`) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
 | `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` | `infra/web-stack.ts` `buildDocsStack` |
 
 `RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
 table, the freshness table and its sources, the ops topic, and for hybrid search the vector index ARN and
-the embedding model ARN. Source writes, deletes and indexing deploy together. Query traffic and spend
-controls deploy apart from them. There is no chat-app stack: the standalone app in `frontend/apps/standalone/`
+the embedding model ARN. Source writes, deletes and indexing deploy together. Question traffic and spend
+controls deploy apart from them. There is no chat UI stack: the standalone app in `frontend/apps/standalone/`
 is a local dev harness.
 
 ## Flow
 
-The query path and the ops path. The query Lambda reads 2 DynamoDB tables, reads and writes the
+The question path and the ops path. The query Lambda reads 2 DynamoDB tables, reads and writes the
 conversation table, and writes 3 stores. A new thumbs-down in the feedback table starts
 `FeedbackNotifyFn`, which emails `OpsAlerts`.
 
 ```mermaid
 flowchart TD
-  subgraph Query path
+  subgraph Question path
     FP["Backstage frontend plugin"] --> BP["Backstage backend plugin<br/>per-user limits"]
     BP --> AG["API Gateway<br/>POST /query"]
     AG --> QL["Query Lambda<br/>freshness, cost guard, exact lookup,<br/>generate, answer policy, audit"]
@@ -143,8 +137,8 @@ flowchart TD
   QL -->|"writes"| WR["Cost table, feedback table,<br/>audit log group"]
   subgraph Ops path
     AL["CloudWatch alarms"] --> SNS["SNS OpsAlerts"]
-    BU["AWS Budgets"] --> CB["Circuit breaker"]
-    CB --> KS["Kill switch item"]
+    BU["AWS Budgets"] --> CB["Budget watcher"]
+    CB --> KS["Spend stop item"]
   end
   subgraph Feedback email
     FN["FeedbackNotifyFn<br/>at most 25 emails a day"]
@@ -154,7 +148,7 @@ flowchart TD
   FN --> SNS
 ```
 
-The sync path. IngestAll calls the exporters too: `commit` writes the source watermark.
+The sync path. IngestAll calls the exporters too: `commit` writes the last complete sync.
 
 ```mermaid
 flowchart TD
@@ -169,7 +163,7 @@ flowchart TD
   S3 -.-> KB
 ```
 
-## Path 1: Query
+## Path 1: Question
 
 **Purpose.** Show the chat inside Backstage, answer each question from the Knowledge Base, and pass
 every answer through the single answer gate.
@@ -180,17 +174,17 @@ every answer through the single answer gate.
 | Backstage backend plugin | Adds the hashed `x-rag-user` and, when `rag.sharedSecret` is set, `x-rag-shared-secret`. Forwards `x-rag-session-id`. On `/query`: 1 question in flight per user, 10 per minute with burst 5 per user, 18 in flight in total ([D-139](../decision-log.md#d-139) sizes them). Retries once when API Gateway answers 500 with its throttle body. | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` `createRouter`, `createQueryLimiter`, `callApi` |
 | API Gateway (REST) | `POST /query` and `POST /feedback`. REGIONAL endpoint, TLS 1.2 or 1.3. Stage throttle 3 rps, burst 10, best effort. A `THROTTLED` gateway response returns 429 with a contract body, kind `request/rate-limited`. No authorizer: mode `none` or `secret-header` (see the top of this page). | `infra/constructs/query-api-construct.ts` `QueryApiConstruct`; `infra/api-protection.ts` |
 | Query Lambda | Node 24, 512 MB, timeout 25 s, reserved concurrency 20. Reads its env only through `contracts/query-lambda-env.contract.json` ([D-104](../decision-log.md#d-104) is the contract). | `src/implementations/serving/entry.ts` `handler`; `src/compose.ts` `createProductionApp`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `handleQuery`, `statusForError` |
-| Router, the 1 answer lane | Every question takes the lane `answer`. Runs the steps in this order: freshness gate, cost guard, exact lookup, generation, answer policy. | `src/modules/router/router.ts` `Router.run` |
-| Freshness gate | Reads the source watermarks. A watermark older than 48 h adds a stale warning to the answer; it does not refuse. Only the operator pause blocks every answer. | `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck` |
-| Cost guard | 1 strongly consistent read of the kill switch, then 1 conditional update of the day counter, no transaction ([D-138](../decision-log.md#d-138)). Over the cap or kill switch on: 429. Cap: context `dailyCap`, default 40, production 125. | `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` (`authorizeAnswer`) |
-| Exact lookup | Finds exact identifiers. A hit becomes a `related` link. A failed lookup fails soft: the answer ships without links ([D-98](../decision-log.md#d-98)). | `src/implementations/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
+| Router, the 1 answer path | Every question takes the same path. Runs the steps in this order: freshness check, cost guard, exact lookup, generation, answer policy. | `src/modules/router/router.ts` `Router.run` |
+| Freshness check | Reads the last complete sync of each source. One older than 48 h adds a stale warning to the answer; it does not refuse. Only the Content pause blocks every answer. | `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck` |
+| Cost guard | 1 strongly consistent read of the Spend stop, then 1 conditional update of the day counter, no transaction ([D-138](../decision-log.md#d-138)). Over the cap or Spend stop set: 429. Cap: context `dailyCap`, default 40, production 125. | `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard` (`authorizeAnswer`) |
+| Exact lookup | Finds exact identifiers. A hit becomes a `related` link. When the lookup fails, the answer continues without links ([D-98](../decision-log.md#d-98)). | `src/implementations/dynamo/dynamo-exact-lookup.ts` `DynamoExactLookup` |
 | Generation | Default: hybrid search on the S3 Vectors index (1 embedding, 1 `QueryVectors` with a vector and a keyword part), optional rerank in eu-central-1, then `Converse` with the tagged `eu.` model profile and the input-output guardrail. Follow-ups: the last 3 turns in `ConversationTable`, 24 h. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve`. No second answer path (D-203). | `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore` |
-| Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Answerability judge, on unless context `nonAnswerCheck=off`; it fails open. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/implementations/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/implementations/bedrock/bedrock-non-answer-check.ts` `BedrockNonAnswerCheck` |
-| Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). It holds the question text and the source IP. An answer fails closed when the audit write fails. | `src/modules/serving/handler.ts` `writeAudit`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
+| Answer policy, the 1 grounding gate | Contextual grounding through the grounding guardrail. An ungrounded draft becomes a Refusal (ADR-0008). Non-answer check, on unless context `nonAnswerCheck=off`; when it fails, the answer continues unchecked. | `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`; `src/implementations/bedrock/guardrails-grounding.ts` `GuardrailsGrounding`; `src/implementations/bedrock/bedrock-non-answer-check.ts` `BedrockNonAnswerCheck` |
+| Audit log | 1 record per request in log group `/rag/audit-retrieval` (1 month). It holds the question text and the source IP. When the audit write fails, the answer is refused. | `src/modules/serving/handler.ts` `writeAudit`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog` |
 | Feedback | `POST /feedback` stores 1 verdict per answer in the feedback table. | `src/modules/serving/feedback-handler.ts` `handleFeedback`; `src/implementations/dynamo/dynamo-feedback.ts` `DynamoFeedback` |
-| Feedback email | A second Lambda, `FeedbackNotifyFn`, with its own composition root. The feedback table stream starts it only for `verdict = down`. It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day: counter item `notify-cap#<date>` in the cost table. A failed batch goes to `FeedbackNotifyFailureQueue` (14 days). | `src/implementations/notify/feedback-notify-entry.ts` `handler`; `src/modules/serving/feedback-notify.ts` `notifyThumbsDown`; `src/implementations/dynamo/dynamo-notify-cap.ts` `DynamoNotifyCap`; `src/implementations/sns/sns-ops-notifier.ts` `SnsOpsNotifier`; CDK `infra/constructs/feedback-notify-construct.ts` `FeedbackNotifyConstruct` |
+| Feedback email | A second Lambda, `FeedbackNotifyFn`, with its own wiring file. The feedback table stream starts it only for `verdict = down`. It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day: counter item `notify-cap#<date>` in the cost table. A failed batch goes to `FeedbackNotifyFailureQueue` (14 days). | `src/implementations/notify/feedback-notify-entry.ts` `handler`; `src/modules/serving/feedback-notify.ts` `notifyThumbsDown`; `src/implementations/dynamo/dynamo-notify-cap.ts` `DynamoNotifyCap`; `src/implementations/sns/sns-ops-notifier.ts` `SnsOpsNotifier`; CDK `infra/constructs/feedback-notify-construct.ts` `FeedbackNotifyConstruct` |
 
-**Other files.** `src/modules/interfaces/` (10 AWS-free port files); `contracts/query-response.contract.json`
+**Other files.** `src/modules/interfaces/` (10 AWS-free interface files); `contracts/query-response.contract.json`
 (the wire contract); `frontend/apps/standalone/` (local dev harness, not deployed).
 
 **Docs.** `src/AGENTS.md`; `frontend/AGENTS.md`; `frontend/packages/backstage-plugin-rag/README.md`;
@@ -209,12 +203,12 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 | EventBridge Scheduler | Starts ExportAll at 03:00 and 12:00 UTC. 1 missed run still leaves the index younger than the 48 h stale warning. | `infra/constructs/export-all-construct.ts` `ExportAll` (`CfnSchedule`); times `infra/constructs/sync-timing.ts` `SYNC_SCHEDULE_HOURS_UTC` |
 | ExportAll | 1 parallel branch per source: acquire the source lock, export the batches, summarise. A timed-out batch makes the export incomplete, and the later batches still run. Then it starts IngestAll. No time budget ([D-133](../decision-log.md#d-133)). | `infra/constructs/export-all-construct.ts` `ExportAll`; steps `infra/constructs/sync-steps.ts` `exportBranch` |
 | Exporters (2 Python Lambdas) | 1 per source, Python 3.14, 15 min, reserved concurrency 1. 5 protocol actions: `acquire`, `exportBatch`, `summarise`, `release`, `commit`. The project and space allowlists ship as files in the package. Each exporter reads and writes only its own corpus prefix and its own state key `ingestion-state/<source>/state.json`. | `ingestion/gitlab_export/handler.py` and `ingestion/confluence_export/handler.py` `lambda_handler`; `ingestion/common/handler.py` `run_export`; `ingestion/common/protocol.py` `run_action`; CDK `infra/constructs/source-export-construct.ts` `SOURCE_EXPORTS`, `SourceExportConstruct`; `infra/constructs/python-export-lambda.ts` |
-| Engine and adapters | 1 engine for every source. SHA-gated writes, Tombstones, a checkpoint every 200 documents. | `ingestion/common/engine.py` `export_batch` (read its docstring first); `ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py` |
+| Engine and source adapters | 1 engine for every source. SHA-gated writes, removal markers, a checkpoint every 200 documents. | `ingestion/common/engine.py` `export_batch` (read its docstring first); `ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py` |
 | S3 corpus and exact table | Corpus bucket with prefixes `gitlab/` and `confluence/` and the sync state under `ingestion-state/`; the exact-lookup table. The source lock and the last complete sync live in the freshness table. | `infra/ingestion-stack.ts` `IngestionStack`; lock `ingestion/common/lock.py` `DynamoSourceLock` (the only writer) |
-| IngestAll | Runs 1 Knowledge Base ingestion job at a time, commits the source watermark and releases the lock. `GetIngestionJob` retries transient errors 4 times. An unknown job outcome keeps the lock until it expires ([D-134](../decision-log.md#d-134)). | `infra/constructs/ingest-all-construct.ts` `IngestAllConstruct` |
+| IngestAll | Runs 1 Knowledge Base ingestion job at a time, commits the last complete sync and releases the lock. `GetIngestionJob` retries transient errors 4 times. An unknown job outcome keeps the lock until it expires ([D-134](../decision-log.md#d-134)). | `infra/constructs/ingest-all-construct.ts` `IngestAllConstruct` |
 | Knowledge Base on S3 Vectors | 2 data sources with `SEMANTIC` chunking and the name suffix `-sem`. Embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2, 1024 dimensions. | `infra/constructs/s3-vectors-kb-construct.ts` `S3VectorsKbConstruct` |
 
-**Contracts.** `contracts/sync-protocol.contract.json` (actions, batch plan, pacer rates);
+**Contracts.** `contracts/sync-protocol.contract.json` (actions, batch plan, rate limits);
 `contracts/source-record.contract.json`.
 
 **Docs.** `ingestion/AGENTS.md`; [architecture.md](architecture.md) section 5;
@@ -223,16 +217,16 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 
 ## Path 3: Ops
 
-**Purpose.** Tell the operator when something breaks, and stop spend when the money limit is reached.
+**Purpose.** Tell the Owner when something breaks, and stop spend when the money limit is reached.
 
 | Box | What it does | Entry point |
 |---|---|---|
 | CloudWatch alarms | Defined in 9 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event. The freshness alarm fires after 22 h without a heartbeat. | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
 | SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. It also carries the thumbs-down emails, with the attribute `source = feedback`. | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
 | Dashboard | 1 dashboard: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price. 1 saved Logs Insights query lists the refused questions the corpus cannot answer; the RAG service owner runs it every Monday (`docs/RUNBOOK.md`). | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
-| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 84 USD, production 263 USD) at 100 % actual trips the kill switch. Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
-| Circuit breaker and kill switch | Writes the kill-switch item in the cost table. The cost guard then returns 429 `cost/spend-stop`. The chat shows the title "Paused: spending limit". A person must reset the switch. | `infra/lambdas/budget-watcher/index.ts` `handler`, `setSpendStop` |
-| Eval schedule (optional) | Runs the golden set (28 cases) through `/query` on a schedule; only with context `evalSchedule`. Each run spends daily-cap questions. Scoring can use the AgentCore Evaluations built-in judges, opt-in and offline: `eval/score.py --judge agentcore`. | `infra/constructs/evaluation-schedule-construct.ts`; `infra/lambdas/eval-runner/index.ts` |
+| AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget (default 84 USD, production 263 USD) at 100 % actual sets the Spend stop. Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |
+| Budget watcher and Spend stop | Writes the Spend stop item in the cost table. The cost guard then returns 429 `cost/spend-stop`. The chat shows the title "Paused: spending limit". A person must clear the Spend stop. | `infra/lambdas/budget-watcher/index.ts` `handler`, `setSpendStop` |
+| Eval schedule (optional) | Runs the Evaluation set (28 cases) through `/query` on a schedule; only with context `evalSchedule`. Each run spends daily-cap questions. Scoring can use the AgentCore Evaluations built-in judges, opt-in and offline: `eval/score.py --judge agentcore`. | `infra/constructs/evaluation-schedule-construct.ts`; `infra/lambdas/eval-runner/index.ts` |
 
 **Docs.** [RUNBOOK.md](../RUNBOOK.md) (1 row per alarm); [failure-modes.md](failure-modes.md);
 [architecture.md](architecture.md), "CloudWatch alarms"; [diagrams.md](diagrams.md) section 9.
@@ -241,13 +235,13 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 
 | Concern | Current design | Why |
 |---|---|---|
-| CDK shape | 2 stacks (ADR-0016). | Ingestion and query fail and deploy apart. |
+| CDK shape | 2 stacks (ADR-0016). | Ingestion and Answering fail and deploy apart. |
 | Chunking, embedding, vector store | Bedrock KB on S3 Vectors (ADR-0017), `SEMANTIC` chunking (ADR-0021). | No vector cluster to operate; OpenSearch is excluded on cost. |
 | Hybrid search and reranking | Hybrid search on S3 Vectors through `QueryVectors`, the default. Rerank is optional, in eu-central-1. | A KB on S3 Vectors has no hybrid search type, so the Lambda calls the index itself. eu-west-1 has no Bedrock reranker. |
-| Answer generation | Behind `AnswerGeneration`. `ConverseGeneration` is the 1 production adapter; `FakeAnswerGeneration` is its test double. | 1 production adapter: a boundary port, not a real seam (ADR-0012, D-203). |
-| Sources | Custom export to S3 through 1 Python engine, 1 adapter per source. Confluence as rendered page HTML. No Jira, no attachments. | Bedrock KB has no GitLab connector; the S3 evidence spine can be re-indexed. |
-| Exact identifiers | DynamoDB exact index. Hits become `related` links, not evidence. | Vector search is weak on exact IDs, flags, routes and error codes. |
-| Cost | Org-wide daily cap, kill switch, monthly budget breaker (ADR-0005, ADR-0007). | No per-team cost logic (AGENTS.md rule 6). |
+| Answer generation | Behind `AnswerGeneration`. `ConverseGeneration` is the 1 production implementation; `FakeAnswerGeneration` is its test double. | 1 production implementation: a boundary interface, not a real choice of 2 (ADR-0012, D-203). |
+| Sources | Custom export to S3 through 1 Python engine, 1 source adapter (`adapter.py`) per source. Confluence as rendered page HTML. No Jira, no attachments. | Bedrock KB has no GitLab connector; the Corpus bucket can be re-indexed. |
+| Exact identifiers | DynamoDB exact index. Hits become `related` links, not Evidence. | Vector search is weak on exact IDs, flags, routes and error codes. |
+| Cost | Org-wide daily cap, Spend stop, Budget watcher on the monthly budget (ADR-0005, ADR-0007). | No per-team cost logic (AGENTS.md rule 6). |
 | Grounding | 1 `AnswerPolicy` on every path. The in-call guardrail does no grounding. | 1 refusal gate on every answer path (AGENTS.md rule 5). |
 | Access control | API mode `none` by default; no document-level ACL (ADR-0010, ADR-0019). | Corpus is employee-readable only. See the top of this page. |
 | KB resources | Every Bedrock KB is a native CloudFormation resource. | No custom resource for a KB (AGENTS.md rule 12). |
@@ -256,7 +250,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 vector, not the raw S3 Vectors 2 KB and 50 keys. It has no `startsWith` or `stringContains` filter. Amazon
 Rerank and Cohere Rerank do not list eu-west-1. Titan Text Embeddings V2 is supported for KB embeddings in
 eu-west-1. The `eu.` inference profiles route only across EU Regions. `ApplyGuardrail` contextual grounding
-needs the source, the query and the content to check. Model calls are metered by token; the budget still
+needs the source, the query (the question) and the content to check. Model calls are metered by token; the budget still
 needs a real bill to confirm the estimate.
 
 ## Risks and open items
@@ -264,23 +258,23 @@ needs a real bill to confirm the estimate.
 - **Access.** Mode `none`, as stated at the top of this page.
 - **Data governance.** The audit log keeps the raw question and the source IP. Deletion rules, access roles
   and source recertification have no owner yet ([data-flow-inventory.md](data-flow-inventory.md)).
-- **Accuracy on the real corpus is unproven.** The golden set has 28 starter cases over the sample corpus.
-  The owner golden set and the quality bars are open (ticket 88). The reranker decision is open (ticket 21).
+- **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus.
+  The real-corpus Evaluation set and the pass marks are open (ticket 88). The reranker decision is open (ticket 21).
 - **Cost.** Model token rates are estimates until the first real bill (ticket 02).
 - **Production.** The destination account needs model access, approved sources, a protected GitLab CI run,
   Backstage-host proof and the operational drills. The live KB lifecycle must be proven again there
   (ticket 00f).
-- **Lock-in and black-box tuning.** The managed service owns chunking, embedding and indexing. The S3
-  evidence spine and the generation port reduce the lock-in. Exact lookup, the guardrails and the
-  retrieval trace give control around the box.
+- **Lock-in and black-box tuning.** The managed service owns chunking, embedding and indexing. The Corpus
+  bucket and the generation interface reduce the lock-in. Exact lookup, the guardrails and the
+  steps in the Audit record give control around the box.
 
 ## Support
 
 | Area | Purpose | Start here |
 |---|---|---|
 | Infra and deploy | CDK stacks, deploy scripts, production config | `infra/AGENTS.md`, `infra/app.ts`, `scripts/deploy-dev.sh`, `deployment/production.json`, `DEPLOYER.md`, [ci-pipeline.md](../ci-pipeline.md) |
-| Tests and fitness | Unit tests and architecture rules that change only with an ADR | `tests/AGENTS.md`, `tests/architecture/` |
-| Eval harness | Golden set (28 cases) and quality bars; opt-in scoring with the AgentCore built-in judges; a script drafts golden-set candidates for the owner to approve (`eval/draft_evaluation_set.py`) | `eval/AGENTS.md`, `eval/evaluation_set.json`, `eval/pass_marks.json` |
+| Tests and architecture tests | Unit tests and architecture rules that change only with an ADR | `tests/AGENTS.md`, `tests/architecture/` |
+| Evaluation | Evaluation set (28 cases) and pass marks; opt-in scoring with the AgentCore built-in judges; a script drafts Evaluation set candidates for the owner to approve (`eval/draft_evaluation_set.py`) | `eval/AGENTS.md`, `eval/evaluation_set.json`, `eval/pass_marks.json` |
 | Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `GLOSSARY.md` |
 | Data and privacy | Personal data and retention | [data-flow-inventory.md](data-flow-inventory.md) |
 | Presentation | Talk slides and Q and A prep | `presentation/README.md`, `presentation/qa-prep.md`, `presentation/slidev/` |

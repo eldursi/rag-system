@@ -3,7 +3,7 @@
 > **Company account deploy steps: [`DEPLOYER.md`](../DEPLOYER.md).** It says how to fill
 > `production.json`. This page lists only what `DEPLOYER.md` does not: the optional keys and how the CI gate works.
 
-`production.json` is the checked-in, non-secret configuration for the 2 target stacks,
+`production.json` is the checked-in, non-secret configuration for the 2 stacks,
 `RagIngestionStack` and `RagRetrievalStack`. It holds placeholders until the destination account and
 the approved sources exist. `deploy:validate` accepts it (structure only). `deploy:review` and
 `deploy:production` refuse every placeholder before they call CDK. Never put a credential in this directory.
@@ -18,14 +18,14 @@ Unset keeps the stack default. Validation refuses an unknown value.
 | Key | Default | What it does |
 |---|---|---|
 | `apiProtection` | `none` | `none`: no authentication, anyone with the URL can read the corpus (ADR-0019, owner-accepted). `secret-header`: the query Lambda accepts a request only with the header `x-rag-shared-secret` equal to the `ProxySecret` secret that `RagRetrievalStack` creates; other callers get 403 `request/forbidden` before the cost guard (ADR-0020). Set the secret value after the deploy, and the same value as `rag.sharedSecret` in Backstage (`frontend/packages/backstage-plugin-rag/README.md`). There is no third mode. |
-| `monthlyBudgetUsd` | 84 | The tag-scoped monthly budget. It alerts OpsAlerts at 50 % and 80 % actual and 100 % forecast, and trips the kill switch at 100 % actual. |
+| `monthlyBudgetUsd` | 84 | The tag-scoped monthly budget. It alerts OpsAlerts at 50 % and 80 % actual and 100 % forecast, and sets the Spend stop at 100 % actual. |
 | `dailyBudgetUsd` | 20 | The tag-scoped daily budget. Alert only. |
 | `organizationManagementAccount` | `false` | `true` only in the AWS Organizations management account: the anomaly monitor then watches the `project` tag. Otherwise it watches AWS services. |
 | `anomalyMonitorArn` | unset | The account's existing AWS-services Cost Anomaly monitor (`arn:aws:ce::<12 digits>:anomalymonitor/<uuid>`). An account holds only 1; without this key the deploy fails with "Limit exceeded". |
 | `retrievalMode` | `hybrid` | `semantic` uses the Knowledge Base `Retrieve` instead of S3 Vectors hybrid search. |
 | `rerankerModelArn` | unset | A foundation-model ARN in eu-central-1 (the only EU Region with Rerank). Set, it adds a Rerank step. The production model Region check does not resolve this ARN yet. |
 | `guardrailTier` | `classic` | `standard` routes both guardrails through the EU guardrail profile `eu.guardrail.v1:0`. The grounding filter stays Classic. |
-| `embeddingModelArn` | Titan Text Embeddings V2 | A foundation-model ARN in eu-west-1 with 1024 dimensions. **One-way door:** a change replaces the Knowledge Base, and every document must be ingested again. |
+| `embeddingModelArn` | Titan Text Embeddings V2 | A foundation-model ARN in eu-west-1 with 1024 dimensions. **Cannot change in place:** a change replaces the Knowledge Base, and every document must be ingested again. |
 
 Both budgets see spend only after the `project` cost-allocation tag is active (up to 48 h). Budget
 data updates up to 3 times a day, so the daily question cap stays the real-time limit.
@@ -51,7 +51,7 @@ pnpm run deploy:production --config deployment/production.json --review-input de
 
 - `review` checks the live STS account before `cdk diff`, then records the revision, the configuration
   hash and a hash of the synthesized templates. `deploy` accepts only that same revision, hash, account
-  and 2-stack target.
+  and the same 2 stacks.
 - Both deploy jobs exist only when the CI/CD variable `DEPLOYMENT_ENABLED` is `true`, and never in a
   merge-request pipeline. The variable must be **protected**, so only protected branches see it.
   `deploy-production.ts` checks only `GITLAB_CI === 'true'`, which every runner sets on every branch, so an

@@ -222,7 +222,7 @@ describe('contextual-grounding input limits', () => {
   });
 
   it('reports truncation even when the guardrail intervenes', async () => {
-    // The refusal path is exactly where an operator asks "why?" - the steps must say the query
+    // The refusal path is exactly where an Owner asks "why?" - the steps must say the query
     // the check actually saw was shortened.
     const client = mockClient(() => ({
       action: 'GUARDRAIL_INTERVENED',

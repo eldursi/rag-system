@@ -150,7 +150,7 @@ export class S3VectorsKbConstruct extends Construct {
     });
     role.applyRemovalPolicy(props.removalPolicy); // shares the KB's policy - no orphaned role under RETAIN
     // Read ONLY the indexed prefixes - not the sync state (ingestion-state/), which is
-    // outside the KB's evidence surface.
+    // outside what the KB reads.
     for (const prefix of props.inclusionPrefixes) {
       props.corpusBucket.grantRead(role, `${prefix}*`);
     }

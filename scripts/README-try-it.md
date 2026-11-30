@@ -42,7 +42,7 @@ Stage 8 adds 2 more calls if you choose it.
 | 5 | Reads the audit log (`/rag/audit-retrieval`, the record kept of every question) for the questions of stages 2 and 3. | Both records exist. It shows each record's `traceId`, `citedUris` and a short summary of `retrievedSources` (the passages the search found). |
 | 6 | Runs the Bruno collection (`bru run --env dev`, see `bruno/README.md`). | All requests passed. The run spends 4 questions. |
 | 7 | Lists every alarm whose name starts with `Rag`, with its state. | The alarms exist. The table shows which alarms fire (`ALARM`). `docs/RUNBOOK.md` says what each alarm means. |
-| 8 | Optional, asks y/N first. Sets the Content pause (an operator switch that stops all answers), asks 1 question, lifts the pause and asks again. | The question got 503 `content/paused` while paused and 200 after. The wizard does nothing if someone else already set a pause. If you stop the wizard while its pause is set, it lifts the pause on exit. |
+| 8 | Optional, asks y/N first. Sets the Content pause (an Owner switch that stops all answers), asks 1 question, lifts the pause and asks again. | The question got 503 `content/paused` while paused and 200 after. The wizard does nothing if someone else already set a pause. If you stop the wizard while its pause is set, it lifts the pause on exit. |
 | 9 | Optional, asks y/N first. Starts 1 ExportAll run (the sync that copies the docs into S3; it then starts IngestAll, which indexes them) and checks it every 10 seconds for up to 3 minutes. | ExportAll ended `SUCCEEDED`. The wizard prints the list of states the run went through. On a failure it also prints the error. |
 
 ## Changes it makes

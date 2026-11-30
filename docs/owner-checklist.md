@@ -1,6 +1,6 @@
 # Owner checklist
 
-The open decisions and actions that only the system owner can take.
+The open decisions and actions that only the Owner can take.
 Fill the **Decided on** and **Decision** columns. When a row is settled, record it in
 `docs/decision-log.md` and delete the row. Renumber the rows after a delete.
 
@@ -8,7 +8,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 1.1 | Recertification period for source-owner attestations (ADR-0010) | "Employee-readable" is checked once at onboarding; without a period it is never checked again | | |
+| 1.1 | Recertification period for Content owner attestations (ADR-0010) | "Employee-readable" is checked once at onboarding; without a period it is never checked again | | |
 | 1.2 | Who approves a new source in the company (a role) and where the attestation is recorded | The docs describe the mechanism (project paths, Confluence spaces); the company process does not exist yet | | |
 
 ## 2. Access and security
@@ -43,8 +43,8 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named on-call owner for the 31 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
-| 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, quality drifts silently. A new thumbs-down emails the alarm inbox, at most 25 a day | | |
+| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named Owner for the 31 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
+| 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, nobody sees when answers get worse. A new thumbs-down emails the alarm inbox, at most 25 a day | | |
 | 5.3 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
 | 5.4 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync (03:00 and 12:00 UTC) fails with HTTP 401 and emails the failure and freshness alarms | | |
 
@@ -61,7 +61,7 @@ The code is tested, but these facts need a live deploy. Record the date, the com
 
 | # | Check | What proves it | Checked on | Result |
 |---|---|---|---|---|
-| 7.1 | Mode `secret-header` only: another user's session token starts a new session | Send user A's `sessionId` with user B's `x-rag-user`. Worked when: status 200 and `sessionOwnerMismatch: true` in the audit record | | Not run: dev runs mode `none`. Covered by unit tests |
+| 7.1 | Mode `secret-header` only: another user's signed session id starts a new session | Send user A's `sessionId` with user B's `x-rag-user`. Worked when: status 200 and `sessionOwnerMismatch: true` in the audit record | | Not run: dev runs mode `none`. Covered by unit tests |
 | 7.2 | A sync reads the bundled allowlist | Start 1 sync with a real token. Worked when: the exporter log shows the scopes from `allowed-projects.json` (and `allowed-spaces.json` when Confluence is on) | | The package and the environment were checked on 2026-11-19; no sync with a real token has run |
 
 Related pages: `DEPLOYER.md` (its questions overlap rows 2.1, 2.2, 2.4, 4.1, 4.2 and 5.1),

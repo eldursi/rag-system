@@ -122,7 +122,7 @@ describe('production deployment configuration', () => {
   });
 
   // ADR-0019 removed the IP allowlist. A reviewed config that still carries the key must fail,
-  // not be ignored: a silent ignore would let an operator believe the API is still gated.
+  // not be ignored: a silent ignore would let an Owner believe the API is still gated.
   it('rejects the removed generationPromptTemplate key (D-129)', () => {
     expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, generationPromptTemplate: 'off' } })).toThrow(/generationPromptTemplate/);
   });
@@ -239,7 +239,7 @@ describe('production deployment configuration', () => {
     const template = () =>
       parseDeploymentConfig({ ...valid, expectedAccountId: '000000000000', context: { ...valid.context, ...templateContext } });
 
-    it('reports all five, so one CI run tells the operator the whole list', () => {
+    it('reports all five, so one CI run tells the Owner the whole list', () => {
       let message = '';
       try { assertDeployableProductionConfig(template()); } catch (error) { message = (error as Error).message; }
 

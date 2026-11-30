@@ -1,4 +1,4 @@
-// IngestionStack, synthesized as `RagIngestionStack`: owns the evidence - corpus bucket, the 2 source
+// IngestionStack, synthesized as `RagIngestionStack`: owns the Corpus - the Corpus bucket, the 2 source
 // exporters, exact-lookup table, the S3 Vectors Knowledge Base and its data sources, and the 2 Step
 // Functions sync machines: ExportAll exports every source in parallel, then starts IngestAll, which
 // runs 1 ingestion job at a time.
@@ -53,7 +53,7 @@ export class IngestionStack extends Stack {
     const allowedProjects = parseCsv(this.node.tryGetContext('gitlabProjects'));
 
     // One ops-alerts topic for the whole system, created here (the lower stack in the one-direction
-    // dependency) and shared to RetrievalStack. A deployment-configured operator email becomes
+    // dependency) and shared to RetrievalStack. A deployment-configured Owner email becomes
     // an SNS subscription; delivery still requires AWS's email confirmation.
     this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });
     const opsAlertEmail = this.node.tryGetContext('opsAlertEmail');
@@ -64,7 +64,7 @@ export class IngestionStack extends Stack {
       this.opsTopic.addSubscription(new EmailSubscription(opsAlertEmail));
     }
 
-    // The S3 corpus spine: ingestion writes here, the KB's S3 data source reads here.
+    // The Corpus bucket: ingestion writes here, the KB's S3 data source reads here.
     const corpusBucket = new Bucket(this, 'CorpusBucket', {
       encryption: BucketEncryption.S3_MANAGED,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -83,7 +83,7 @@ export class IngestionStack extends Stack {
       billingMode: BillingMode.PAY_PER_REQUEST,
       removalPolicy,
     });
-    // Source freshness and the latched all-query Content pause are evidence controls, so they
+    // Source freshness and the latched all-query Content pause are Corpus controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
     // Point-in-time recovery in production only (RETAIN): the pause and the last complete syncs cannot be
@@ -199,7 +199,7 @@ export class IngestionStack extends Stack {
 
 // A redrive resets the machine timeout to 0 (AWS, `redrive-executions.html`), which breaks the lock
 // guarantee (a hold lasts at most 1 machine timeout). Step Functions has no resource-based policy, so
-// the deny is a managed policy that the deployer attaches to operator roles (DEPLOYER.md).
+// the deny is a managed policy that the deployer attaches to Owner roles (DEPLOYER.md).
 // RedriveExecution is authorized on the execution ARN.
 function denyRedrive(stack: Stack, machines: readonly StateMachine[]): void {
   new ManagedPolicy(stack, 'SyncNoRedrive', {

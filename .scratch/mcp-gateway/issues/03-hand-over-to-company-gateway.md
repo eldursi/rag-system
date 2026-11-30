@@ -7,7 +7,7 @@ Spec: ../spec.md
 ## What to do
 1. Give the platform team the target settings: type API Gateway, the API id, stage `prod`, tool filter
    `/query` `POST`, tool override name `ask_the_docs` and its description, outbound auth per API mode (none in
-   mode `none`; an API key credential provider sending `x-rag-proxy-secret` in mode `secret-header`).
+   mode `none`; an API key credential provider sending `x-rag-shared-secret` in mode `secret-header`).
    AgentCore calls `GetExport` with the creating caller's credentials: the identity that creates the target
    needs `apigateway:GET` on the API export. In dev the CDK deploy role has `AdministratorAccess` (checked
    2026-11-27); confirm it in the company account.

@@ -32,7 +32,7 @@ describe('apiProtection secret-header (ADR-0020)', () => {
   const secrets = t.findResources('AWS::SecretsManager::Secret');
   const [secretId] = Object.keys(secrets);
 
-  it('creates one shared secret the operator sets', () => {
+  it('creates one shared secret the Owner sets', () => {
     expect(Object.keys(secrets)).toHaveLength(1);
     expect(secretId).toMatch(/ProxySecret/);
   });

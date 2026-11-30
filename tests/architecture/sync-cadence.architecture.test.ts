@@ -89,7 +89,7 @@ describe('architecture: the sync cadence survives one missed run', () => {
   });
 });
 
-// The freshness alarm is the only thing that tells an operator the index is going stale, and it
+// The freshness alarm is the only thing that tells an Owner the index is going stale, and it
 // has to sit in a window bounded on BOTH sides. Too early and it pages on a slow but correct run,
 // which trains people to ignore it. Too late and users already see a stale index (D-75).
 describe('architecture: the freshness alarm warns before users see a stale index', () => {

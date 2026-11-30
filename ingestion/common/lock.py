@@ -1,7 +1,7 @@
 """Exclusive source ownership for the ingestion sync (F4).
 
 Two overlapping executions must never both write, or an older snapshot can overwrite newer
-evidence. There is 1 lock item per source, and each workflow takes its own lock on it and releases it:
+documents in the Corpus bucket. There is 1 lock item per source, and each workflow takes its own lock on it and releases it:
 
 * ExportAll takes an ``export#<run>`` lock (the ``acquire`` action) before its first write and
   removes it at the end of that source's branch. ``exportBatch`` re-reads the lock before its first

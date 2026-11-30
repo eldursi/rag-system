@@ -18,13 +18,13 @@ export interface QueryAuditEvent {
   // Free-text reason for a 'rejected' request (the edge validation kind isn't an AppError kind).
   readonly note?: string;
   // The internal failure detail withheld from the caller: the raw AWS SDK message, or the
-  // operator's free-text pause reason. The response body carries only caller-safe copy, so this
+  // Owner's free-text pause reason. The response body carries only caller-safe copy, so this
   // is the only place the actual cause survives.
   readonly errorDetail?: string;
   // Correlation id returned to the caller, so a reported answer can be found in the audit trail. Absent on edge-rejected requests logged before the id is minted.
   readonly traceId?: string;
   readonly steps?: readonly Step[];
-  // Which documents the answer cited, so an operator can tell wrong retrieval from a misread
+  // Which documents the answer cited, so an Owner can tell wrong retrieval from a misread
   // source. URIs only: a snippet would copy document text into a second store with its own retention.
   readonly citedUris?: readonly string[];
   // cited passages / retrieved passages, 0-100. Mirrors the value the caller receives, so a
@@ -38,7 +38,7 @@ export interface QueryAuditEvent {
   // Why the exact lookup failed, when it did. The answer went out without `related` links,
   // so this is the only record that the links were withheld rather than absent.
   readonly lookupFault?: string;
-  // The lowercase hex SHA-256 of the session id this turn ended in, so an operator can read a
+  // The lowercase hex SHA-256 of the session id this turn ended in, so an Owner can read a
   // conversation turn by turn. Never the raw id or the caller's header: whoever holds a raw id
   // could continue the conversation.
   readonly sessionHash?: string;

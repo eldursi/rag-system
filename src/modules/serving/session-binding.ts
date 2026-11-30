@@ -48,7 +48,7 @@ export function openSession(token: string, binding: SessionBinding): string | un
 
 // The audit value for a session: the lowercase hex SHA-256 of Bedrock's id. It groups the turns of
 // one conversation, and it cannot be sent back to continue it. Unkeyed on purpose: the engine
-// creates the id, so it is not a guessable value, and an operator can hash an id a user reports.
+// creates the id, so it is not a guessable value, and an Owner can hash an id a user reports.
 export function sessionHash(sessionId: string): string {
   return createHash('sha256').update(sessionId, 'utf8').digest('hex');
 }

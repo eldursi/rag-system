@@ -14,7 +14,7 @@ numbers, not these.
    Backing: `docs/system/data-flow-inventory.md`; `infra/model-region-check.ts`; `EU_INFERENCE_REGIONS` and `assertEuModelArn` in `infra/config.ts` (D-204).
 
 2. **Why is there no per-user authorisation?**
-   The corpus rule replaces it: we index only sources whose owner confirms that every employee may
+   The corpus rule replaces it: we index only sources whose content owner confirms that every employee may
    read them. The API has 2 modes. Mode `none` is the default: anyone who learns the URL can read the
    corpus, and the owner accepts that risk. Mode `secret-header` is built: then only the Backstage
    backend can call the API. Production stays in mode `none` until the owner decides. Every answer
@@ -24,9 +24,9 @@ numbers, not these.
 
 3. **How do you stop hallucinations?**
    Every answer passes 1 grounding check. Guardrail 2 checks the answer against the passages and the
-   question. Below the threshold, the user gets a refusal with no citations. A small judge call then
-   refuses a grounded answer that does not answer the question. Guardrail 1 blocks prompt attacks on
-   the way in and masks personal data on the way out. The audit record keeps the trace.
+   question. Below the threshold, the user gets a refusal with no citations. A small non-answer check
+   then refuses a grounded answer that does not answer the question. Guardrail 1 blocks prompt attacks on
+   the way in and masks personal data on the way out. The audit record keeps the steps.
    Backing: `AnswerPolicy.finalise` in `src/modules/answering/answer-policy.ts`; `docs/system/architecture.md`.
 
 4. **What does a question cost, and what limits the spending?**
@@ -39,7 +39,7 @@ numbers, not these.
    Backing: ADR-0007; `DEFAULT_DAILY_CAP` in `infra/config.ts`; `deployment/production.json`; `docs/system/alternatives-and-cost.md`.
 
 5. **What happens when GitLab or Confluence is down?**
-   The sync runs twice a day. A failed source releases its lock and keeps its last good watermark,
+   The sync runs twice a day. A failed source releases its lock and keeps its last complete sync,
    and the other source still runs. Answers keep coming from the last index and show it as stale
    after 48 hours. An alarm emails `OpsAlerts` (no pager, no on-call). A listing error stops the run
    before anything is marked deleted. A batch that times out is marked incomplete, and the later
@@ -64,7 +64,7 @@ numbers, not these.
 
 8. **Why write your own exporters instead of the native connectors?**
    AWS no longer allows new Confluence connectors on our Knowledge Base type, and GitLab has no
-   connector at all. Our exporters are 1 engine with 1 adapter per source. They sync only what
+   connector at all. Our exporters are 1 engine with 1 `adapter.py` per source. They sync only what
    changed, delete removed pages and honour the `deprecated` label. No connector does all of that.
    Backing: `ingestion/common/engine.py`; `docs/archive/research/managed-services-review-2026-11-18.md`.
 
@@ -74,9 +74,9 @@ numbers, not these.
    That covers deleted, archived, restricted and moved pages. Confluence has no activity feed for
    deletions, and webhooks need a Forge app (D-211). A page labelled `deprecated` is re-read, and the
    search filter hides it.
-   For an urgent case, the operator pauses answering: every question gets 503 until the operator
+   For an urgent case, the Owner sets the Content pause: every question gets 503 until the Owner
    resumes.
-   Backing: `docs/RUNBOOK.md`, "Urgent withdrawal pause"; `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`; D-211.
+   Backing: `docs/RUNBOOK.md`, "Content pause"; `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`; D-211.
 
 10. **What is not proven yet?**
     A sync of real company pages: the dev GitLab token gets 401, and no Confluence space is set. So
@@ -89,7 +89,7 @@ numbers, not these.
 
 11. **What comes next?**
     Soon: the first real sync of GitLab and Confluence, an owner decision on the `secret-header`
-    mode for production, and the first month of real cost under the cost tag. The MCP server is
+    mode for production, and the first month of real cost under the cost tag. The company MCP gateway is
     decided: AgentCore Gateway in front of `POST /query`, first clients Cursor and Kiro; it is not
     built and not in the first release. Later: attachments (PDF, Word, Excel and draw.io files),
     more sources, and team opt-in with 1 line in `catalog-info.yaml` (a proposal). Images are out
@@ -97,7 +97,7 @@ numbers, not these.
     Backing: deck slides 23 and 24; `docs/decision-log.md` ("Current decisions").
 
 12. **How does my team get its docs in?**
-    Today the source owner confirms that every employee may read the repo or space. Then the deployer
+    Today the content owner confirms that every employee may read the repo or space. Then the deployer
     adds the project path or space key to the allowlist file, and the next sync indexes it. The lists
     ship as files in the deploy package, because 960 project paths do not fit the 4 KB limit on Lambda
     environment variables. Next: 1 annotation line in the repo's `catalog-info.yaml` (a proposal).
@@ -114,11 +114,10 @@ numbers, not these.
 
 14. **Is this agentic RAG?**
     No. Every question gets 1 search and 1 answer, and every answer passes `AnswerPolicy.finalise` or
-    becomes a refusal. The code fixes the order of steps; the model chooses no tools. The only lane is
-    `answer`. It is an owner decision, not a technical limit. Bedrock's agentic retrieval needs a
+    becomes a refusal. The code fixes the order of steps; the model chooses no tools. It is an owner decision, not a technical limit. Bedrock's agentic retrieval needs a
     Managed Knowledge Base, its guardrails cannot mask personal data, and a loop costs an estimated
-    1.6 to 3.5 times as much per question. No evidence shows that we need one. It reopens only with
-    evidence that multi-part questions fail, and a new ADR.
+    1.6 to 3.5 times as much per question. Nothing shows that we need one. It reopens only with
+    proof that multi-part questions fail, and a new ADR.
     Backing: D-142; `AGENTS.md` rule 5; backup slide 33.
 
 15. **I am new to RAG. Is this the same as training the model on our docs?**
@@ -134,7 +133,7 @@ numbers, not these.
     card number and UK national insurance number. It does not mask names, email, phone or username,
     because people ask the docs who to contact. Guardrail 2 refuses below a grounding score of 0.7.
     A blocked question shows "I can't help with this request." A grounding stop shows "I couldn't
-    find a grounded answer in the docs." Neither has citations. 0.7 is a first value; the golden set
+    find an answer to this in the docs." Neither has citations. 0.7 is a first value; the Evaluation set
     will calibrate it.
     Backing: `INPUT_CONTENT_FILTERS` and `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `src/modules/answering/answer-policy.ts`; ADR-0008.
 
@@ -166,12 +165,12 @@ numbers, not these.
 
 21. **Why not use the native AWS services, such as AgentCore?**
     Most of the path is native already: a Bedrock Knowledge Base for indexing, S3 Vectors hybrid
-    search, Converse, Guardrails, AWS Budgets and the API Gateway throttle. Our own code is the pause
-    switch, the daily cap, the exact lookup, the audit record, the exporters and the Backstage per-user
+    search, Converse, Guardrails, AWS Budgets and the API Gateway throttle. Our own code is the Spend stop
+    and the Content pause, the daily cap, the exact lookup, the audit record, the exporters and the Backstage per-user
     limits. AgentCore Harness would put an agent loop in front of our 1 pass, at an estimated 1.6 to
-    3.5 times the cost. AgentCore Gateway limits are approximate and fail open, so they cannot hold
+    3.5 times the cost. AgentCore Gateway limits are approximate and let some requests through, so they cannot hold
     "1 question at a time per user". We use AgentCore Evaluations, offline, to judge answers. Our MCP
-    server will run on AgentCore Gateway. Whether the company counts a Gateway-hosted MCP server as
+    gateway will run on AgentCore Gateway. Whether the company counts a Gateway-hosted MCP gateway as
     our own is not yet confirmed.
     Backing: `docs/research/why-not-native-aws-2026-11-25.md`; `docs/research/why-not-x-and-aws-samples-2026-11-25.md`; D-162.
 
@@ -190,7 +189,7 @@ numbers, not these.
    14, 15 and 23 in 1 sentence each. The summary slide must start by minute 25.
 3. Run-through 3, the morning of the talk, from the built `dist/` on the laptop, so you know the
    backup works without the network.
-4. Breaths: stop for 1 after the architecture slide and after the evidence slide. Before the choice
+4. Breaths: stop for 1 after the architecture slide and after the "Proven live in dev" slide. Before the choice
    slides (16 to 19), ask "what would you have done differently?".
 5. Backup: the built HTML in `presentation/slidev/dist/` on the laptop. The demo is live (slide 20,
    under 60 seconds); if it fails, the next slide shows the same 3 questions as screenshots.

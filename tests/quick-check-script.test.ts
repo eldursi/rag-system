@@ -1,4 +1,4 @@
-// The deploy quick check against a stub API. It asserts what an operator sees: a verdict, usage when
+// The deploy quick check against a stub API. It asserts what an Owner sees: a verdict, usage when
 // RAG_BASE_URL is missing, and whether a failure is the deployment or the daily budget.
 import { describe, it, expect } from 'vitest';
 import { createServer, type Server } from 'node:http';
@@ -169,7 +169,7 @@ describe('quick check script: a corpus mismatch is not a deploy failure', () => 
     );
   });
 
-  it('asks the question the operator supplied, and names both in the output', async () => {
+  it('asks the question the Owner supplied, and names both in the output', async () => {
     const asked: string[] = [];
     await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], latencyMs: 10, traceId: 't-2' } } },
       async (baseUrl) => {

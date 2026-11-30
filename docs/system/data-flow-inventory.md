@@ -2,7 +2,7 @@
 
 **Status: draft (ticket 33).** This page lists every kind of data the
 system stores, where it lives and how long it stays. The owner has not yet filled the 4 items marked `OWNER:`
-(rows "Query text", "Feedback comments", "Audit records" and "Bedrock model invocation logs"; see
+(rows "Question text", "Feedback comments", "Audit records" and "Bedrock model invocation logs"; see
 [Owner placeholders](#owner-placeholders)).
 
 - Every other cell comes from the code and infrastructure files of this repo: `infra/ingestion-stack.ts`,
@@ -41,12 +41,12 @@ Region for a call. A reranker is a model that puts the found passages in a bette
 |---|---|---|---|
 | Both stacks (groups of AWS resources) | eu-west-1 | Always | `assertEuWest1`, rule 1 of `AGENTS.md` |
 | Model calls | Any EU Region of the `eu.` profile; not strictly eu-west-1 | Always: `eu.` inference profiles, or application profiles whose destination Regions the deploy check accepts | `assertEuModelArn`, `infra/model-region-check.ts`; ADR-0017 accepted risk 5 |
-| Query embedding and `QueryVectors` (question text) | eu-west-1: the Knowledge Base's own embedding model and the S3 Vectors index | Default: `retrievalMode=hybrid` | `infra/retrieval-stack.ts` |
-| Rerank (query text and retrieved passages) | eu-central-1: the only EU Region with Rerank | Only with context `rerankerModelArn` set (no default) | Rerank is not in eu-west-1 (note 1) |
+| Question embedding and `QueryVectors` (question text) | eu-west-1: the Knowledge Base's own embedding model and the S3 Vectors index | Default: `retrievalMode=hybrid` | `infra/retrieval-stack.ts` |
+| Rerank (Question text and retrieved passages) | eu-central-1: the only EU Region with Rerank | Only with context `rerankerModelArn` set (no default) | Rerank is not in eu-west-1 (note 1) |
 | Both guardrails | Another EU Region is possible | Context `guardrailTier=standard`: the EU guardrail profile `eu.guardrail.v1:0` | The default `classic` keeps it in eu-west-1 |
 | Bedrock model invocation logging | eu-west-1, log group `/rag/bedrock-invocations` | Only with context `invocationLogging=on` (opt-in; off by default) | Opt-in (note 2) |
 
-1. The production config accepts the reranker settings, but the production residency check does not
+1. The production config accepts the reranker settings, but the production model Region check does not
    yet resolve the reranker ARN (`infra/model-region-check.ts`).
 2. `InvocationLoggingConstruct` (`infra/constructs/invocation-logging-construct.ts`, wired in
    `infra/retrieval-stack.ts`) writes the log group. See the row "Bedrock model invocation logs" below.
@@ -58,30 +58,30 @@ Each cell holds 1 line. The numbered notes under the table hold the detail.
 
 | Data class | Where it lives (construct, Region) | Retention as configured | Writes | Reads |
 |---|---|---|---|---|
-| Query text | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Humans with CloudWatch Logs read access. `OWNER:` access role for humans. |
-| Answers | Returned to the caller. The audit record holds no answer text (note 1). The answer text is also kept in `ConversationTable` (next row). | Not stored apart from `ConversationTable`; the audit fields follow the 1-month rule | Query Lambda | The caller |
+| Question text (`queryText`) | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Humans with CloudWatch Logs read access. `OWNER:` access role for humans. |
+| Answers | Returned to the User. The audit record holds no answer text (note 1). The answer text is also kept in `ConversationTable` (next row). | Not stored apart from `ConversationTable`; the audit fields follow the 1-month rule | Query Lambda | The User |
 | Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 3 turns, each with the question text and the answer text (citation markers removed). The answer is empty when generation produced none or the guardrail blocked the question; when the answer gate refused the draft, the draft text is kept (owner-accepted) (note 15) | `ttl` 24 hours after the last turn (`DynamoConversationStore`). TTL deletion is asynchronous, usually within a few days; until then the item stays and a returning user continues that conversation (owner-accepted). No point-in-time recovery. Removal policy follows the stack. | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
-| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Operator through the console or the eval harvest. `OWNER:` access role for humans. `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
-| Citation snippets | Returned in the response only; the text lives in the corpus bucket and the vector index (note 4) | Not stored outside the corpus | Query Lambda | The caller |
+| Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`feedbackTable.grantWriteData`) | Owner through the console, or when collecting new Evaluation set cases. `OWNER:` access role for humans. `FeedbackNotifyFn` reads the table stream and emails thumbs-down reports (note 3). |
+| Citation snippets | Returned in the response only; the text lives in the corpus bucket and the vector index (note 4) | Not stored outside the corpus | Query Lambda | The User |
 | Source exports in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`; SSE-S3, public access blocked, SSL enforced (note 5) | Versioned; old versions 30 days (note 6) | GitLab and Confluence export Lambdas (`Ingestion`, `ConfluenceIngestion`, both `SourceExportConstruct`) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
 | Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1) | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `QueryVectors` (default, `retrievalMode=hybrid`), or `Retrieve` (`retrievalMode=semantic`) |
 | Metadata files | Metadata objects beside each document under `gitlab/` and `confluence/` in `CorpusBucket` (`ingestion/common/metadata.py`) | Same as source exports; deleted with their document | Export Lambdas | Knowledge Base role |
-| Exact-lookup rows | DynamoDB `ExactIndexTable` (`IngestionStack`) | No TTL; the engine rewrites and tombstones rows | Export Lambdas | Query Lambda (`exactTable.grantReadData`) |
-| Sync state | Objects under `ingestion-state/` in `CorpusBucket`, outside every indexed prefix: `ingestion-state/<source>/state.json` (`STATE_KEY` in `ingestion/<source>_export/content.py`); each exporter can read and write only its own state; locks and freshness records in DynamoDB `FreshnessTable` | No TTL on the state objects; the 30-day rule for old versions applies; leases carry `lockExpiresAt` | Export Lambdas, through the protocol actions of the 2 sync machines (`acquire`, `commit`, `release`) | Export Lambdas; the query Lambda reads `FreshnessTable` before each answer |
-| Audit records | Log group `/rag/audit-retrieval` (note 7) | 1 month | Query Lambda | Humans with CloudWatch Logs read access; the metric filters and dashboard in `ObservabilityConstruct`; the RAG service owner's weekly saved query "RAG unanswered questions", read in the console only. `OWNER:` access role for humans. |
-| Cost counter and kill switch | DynamoDB `CostTable` (`RetrievalStack`) | `ttl`; daily counters expire after 2 days (`COUNTER_TTL_DAYS`, `src/implementations/dynamo/dynamo-cost-guard.ts`; the `notify-cap#<date>` counter also 2 days, `dynamo-notify-cap.ts`) | Query Lambda; circuit-breaker Lambda (`CostControl`); `FeedbackNotifyFn`, only keys `notify-cap#*` (note 3) | Query Lambda; `FeedbackNotifyFn` (its own counter) |
+| Exact-lookup rows | DynamoDB `ExactIndexTable` (`IngestionStack`) | No TTL; the engine rewrites rows and deletes the rows of removed documents | Export Lambdas | Query Lambda (`exactTable.grantReadData`) |
+| Sync state | Objects under `ingestion-state/` in `CorpusBucket`, outside every indexed prefix: `ingestion-state/<source>/state.json` (`STATE_KEY` in `ingestion/<source>_export/content.py`); each exporter can read and write only its own state; locks and freshness records in DynamoDB `FreshnessTable` | No TTL on the state objects; the 30-day rule for old versions applies; Source locks carry `lockExpiresAt` | Export Lambdas, through the protocol actions of the 2 sync machines (`acquire`, `commit`, `release`) | Export Lambdas; the query Lambda reads `FreshnessTable` before each answer |
+| Audit records | Log group `/rag/audit-retrieval` (note 7) | 1 month | Query Lambda | Humans with CloudWatch Logs read access; the metric filters and dashboard in `ObservabilityConstruct`; the Owner's weekly saved query "RAG unanswered questions", read in the console only. `OWNER:` access role for humans. |
+| Cost counter and Spend stop | DynamoDB `CostTable` (`RetrievalStack`) | `ttl`; daily counters expire after 2 days (`COUNTER_TTL_DAYS`, `src/implementations/dynamo/dynamo-cost-guard.ts`; the `notify-cap#<date>` counter also 2 days, `dynamo-notify-cap.ts`) | Query Lambda; Budget watcher Lambda (`CostControl`); `FeedbackNotifyFn`, only keys `notify-cap#*` (note 3) | Query Lambda; `FeedbackNotifyFn` (its own counter) |
 | Model prompts and completions at Bedrock | Sent from the query Lambda to Bedrock; the model call runs in an EU Region through the `eu.` profile (note 8) | Not stored by this repo unless `invocationLogging=on`; Bedrock keeps no invocation log unless the account enables one | Query Lambda role | Bedrock service |
 | Bedrock model invocation logs | **Off by default, and off in dev.** Only with `invocationLogging=on`: log group `/rag/bedrock-invocations` (`InvocationLoggingConstruct`, `RetrievalStack`, eu-west-1) (note 9) | 1 month (`RetentionDays.ONE_MONTH`); KMS key with rotation; a data protection policy masks (note 10) | Bedrock, through the `DeliveryRole` (only Bedrock in this account can assume it) | Humans with CloudWatch Logs read access (masked unless they hold `logs:Unmask`). `OWNER:` who may hold `logs:Unmask`. |
-| Answer-quality judge data | Only when an operator runs `python3 eval/score.py --judge agentcore` (note 11) | Not stored by this repo. AWS retention of on-demand `Evaluate` input `[VERIFY]`. | `eval/score.py` with operator credentials (`bedrock-agentcore:Evaluate`) | Operator |
-| CloudWatch logs (operational) | 1 log group per Lambda and state machine, built by `opsLogGroup` (`infra/constructs/log-retention.ts`): query, exporters, circuit breaker, `FeedbackNotifyFn` (counts only: no `traceId`, comment or IP), the 2 sync machines (level ERROR), API access logs, KB logs | 1 month, `DESTROY` | The function or service itself | Humans with CloudWatch Logs read access |
-| Scheduled evaluation results | Only with `--context evalSchedule` (dev): log group `RunnerLogs` (`EvaluationScheduleConstruct`, `RetrievalStack`, eu-west-1). Each run logs 1 `eval-run` line with every golden question's answer text, citation snippets and audit record (`infra/lambdas/eval-runner/index.ts`) | 1 month, `DESTROY` (`opsLogGroup`) | The eval runner Lambda | Humans with CloudWatch Logs read access |
-| Dead-letter queues | 2 SQS queues: `ExportAll/ScheduleDlq` (`export-all-construct.ts`), failed schedule events; `FeedbackNotifyFailureQueue` (`feedback-notify-construct.ts`), shard and sequence numbers of a failed stream batch (note 3). No corpus text, no feedback text. | 14 days each (`retentionPeriod`) | EventBridge Scheduler, after its retries fail; the `FeedbackNotifyFn` event source mapping, after 2 retries | Operator |
-| Secrets | Secrets Manager: `GitlabToken`, `ConfluenceToken`, and `ProxySecret` in `secret-header` mode | Until replaced; `removalPolicy` follows the stack | Operator by `put-secret-value`; CDK for the first `ProxySecret` value | Export Lambdas; the query Lambda for `ProxySecret` |
+| Answer-quality Eval judge data | Only when an Owner runs `python3 eval/score.py --judge agentcore` (note 11) | Not stored by this repo. AWS retention of on-demand `Evaluate` input `[VERIFY]`. | `eval/score.py` with Owner credentials (`bedrock-agentcore:Evaluate`) | Owner |
+| CloudWatch logs (operational) | 1 log group per Lambda and state machine, built by `opsLogGroup` (`infra/constructs/log-retention.ts`): query, exporters, Budget watcher, `FeedbackNotifyFn` (counts only: no `traceId`, comment or IP), the 2 sync machines (level ERROR), API access logs, KB logs | 1 month, `DESTROY` | The function or service itself | Humans with CloudWatch Logs read access |
+| Scheduled evaluation results | Only with `--context evalSchedule` (dev): log group `RunnerLogs` (`EvaluationScheduleConstruct`, `RetrievalStack`, eu-west-1). Each run logs 1 `eval-run` line with every Evaluation set Question's answer text, citation snippets and audit record (`infra/lambdas/eval-runner/index.ts`) | 1 month, `DESTROY` (`opsLogGroup`) | The eval runner Lambda | Humans with CloudWatch Logs read access |
+| Dead-letter queues | 2 SQS queues: `ExportAll/ScheduleDlq` (`export-all-construct.ts`), failed schedule events; `FeedbackNotifyFailureQueue` (`feedback-notify-construct.ts`), shard and sequence numbers of a failed stream batch (note 3). No corpus text, no feedback text. | 14 days each (`retentionPeriod`) | EventBridge Scheduler, after its retries fail; the `FeedbackNotifyFn` event source mapping, after 2 retries | Owner |
+| Secrets | Secrets Manager: `GitlabToken`, `ConfluenceToken`, and `ProxySecret` in `secret-header` mode | Until replaced; `removalPolicy` follows the stack | Owner by `put-secret-value`; CDK for the first `ProxySecret` value | Export Lambdas; the query Lambda for `ProxySecret` |
 
 Notes on the table:
 
-1. **Answers.** The audit record holds the outcome, `citedUris` (the page URLs, or the S3 URI when a page has no `url`), context usage, the retrieval trace, the
-   `trace` events and any `lookupFault`, not the answer text. On the default path the
+1. **Answers.** The audit record holds the outcome, `citedUris` (the page URLs, or the S3 URI when a page has no `url`), context usage, `retrievedSources` (the retrieved keys), the
+   `steps` and any `lookupFault`, not the answer text. On the default path the
    input-output guardrail masks 6 types of personal data in the answer before it is returned. Names, emails, phone numbers
    and usernames are not masked, so those values from the corpus appear in answers (owner decision,
    [D-125](../decision-log.md#d-125)).
@@ -106,20 +106,20 @@ Notes on the table:
 
     *Animation, part 2, 3 steps: 2 the stream starts FeedbackNotifyFn; 3 the daily cap; 4 the email to OpsAlerts.*
 4. **Citation snippets.** The audit record stores source URIs, because "a snippet would copy document text
-   into a second store" (`audit-log-port.ts`).
+   into a second store" (`src/modules/interfaces/audit-log.ts`).
 5. **Confluence pages** are stored as rendered HTML, so a user mention is the person's display name.
-6. **S3 retention.** The current object stays until the SHA-gated sync tombstones it. An overwritten or
+6. **S3 retention.** The current object stays until the SHA-gated sync deletes it and leaves a removal marker. An overwritten or
    deleted object stays as an old (noncurrent) version for 30 days (`noncurrentVersionExpiration`). So a
-   withdrawn document is fully gone from S3 only 30 days after its Tombstone. `RETAIN` in production,
+   withdrawn document is fully gone from S3 only 30 days after its removal marker. `RETAIN` in production,
    `DESTROY` with `autoDeleteObjects` in dev.
-7. **Audit fields.** Timestamp, source IP, query text, outcome, status, trace id, cited URIs, retrieval trace,
-   `trace` events, `lookupFault`. For a conversation turn also `sessionHash`, `sessionRestarted` and
+7. **Audit fields.** Timestamp, source IP, Question text, outcome, status, Trace id, cited URIs, `retrievedSources`,
+   `steps`, `lookupFault`. For a conversation turn also `sessionHash`, `sessionRestarted` and
    `sessionOwnerMismatch`. `sessionHash` is a SHA-256 of the session id. The raw id is never stored.
    Also `retrievalMode`, `hybridFallback` and `sessionSaveFailed`. They hold no text.
 8. **Bedrock calls.** The Converse path: 1 `InvokeModel` to embed the question, then `Converse`
    with the input-output guardrail in the same call, and optionally `Rerank` in eu-central-1. A follow-up adds
    1 `Converse` call that rewrites the question, with the earlier turns. With `retrievalMode=semantic`,
-   `Retrieve` replaces the embedding. Every answer sends `ApplyGuardrail` (the grounding check). The answerability judge sends the
+   `Retrieve` replaces the embedding. Every answer sends `ApplyGuardrail` (the grounding check). The Non-answer check sends the
    question and the answer to `Converse` (`BedrockNonAnswerCheck`).
 9. **Invocation log content.** Off in dev because the owner found it cannot be limited to this app. Each
    record holds the full prompt (question and retrieved passages) and the answer, **before** the guardrail
@@ -128,53 +128,53 @@ Notes on the table:
 10. **Invocation log masking.** The policy masks names, emails, addresses, IP addresses, UK phone and national
     insurance numbers, card numbers and keys for readers without `logs:Unmask`. Masking starts at ingestion
     and is not retroactive.
-11. **Judge data.** Off by default; CI does not run it. Per answered golden-set case,
+11. **Eval judge data.** Off by default; CI does not run it. Per answered Evaluation set case,
     `eval/builtin_judges.py` sends the question, our answer and the cited passages (sample corpus today) to
     AgentCore `Evaluate` as 3 hand-built spans, 4 calls per case (Faithfulness, Correctness,
-    ResponseRelevance, Refusal). The client calls eu-west-1; the built-in judges run in 6 EU Regions
+    ResponseRelevance, Refusal). The scorer calls eu-west-1; the built-in Eval judges run in 6 EU Regions
     (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-cross-region-inference.html).
     `Evaluate` returns the scores, labels and explanations in its response; the scorer prints them and writes
     no file. The results page says online evaluation results go to CloudWatch Logs and metrics
     (`/aws/bedrock-agentcore/evaluations/results/<online-evaluation-config-id>`). It does not say what AWS
     keeps after an on-demand `Evaluate`
     (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/results-and-output.html, read 2026-11-25)
-    `[VERIFY]`. The 2-judge trial resources are removed.
+    `[VERIFY]`. The resources of the earlier test with 2 Eval judges are removed.
 12. **Session storage in the browser.** The browser keeps the session value and the turns it shows in memory
     only. Nothing goes into browser storage. No conversation is stored at Bedrock: the `RetrieveAndGenerate`
     sessions went with the rollback path (D-203).
 13. **"New conversation"** in the widget only stops using the session. It does not delete the item in
     `ConversationTable`. The item expires by TTL.
-14. **Session readers.** In mode `secret-header` the session belongs to 1 signed-in user ([D-122](../decision-log.md#d-122)). The caller
-    gets a sealed token, not the raw id. A token that another user sends starts a new session. In mode `none`
+14. **Session readers.** In mode `secret-header` the session belongs to 1 signed-in User ([D-122](../decision-log.md#d-122)). The User
+    gets a signed session id, not the raw id. A signed session id that another User sends starts a new session. In mode `none`
     the identity header can be forged. There, per-user session privacy is impossible: whoever holds the id can
     continue the conversation (ADR-0019). The backend plugin never logs the session value. The rules apply
     to the `ConversationTable` session id.
-15. **Conversation turns.** Turn text is personal data: a caller can type personal data into a question. The
+15. **Conversation turns.** Turn text is personal data: a User can type personal data into a question. The
     stored question is the original text, not the rewritten one. The table uses the default DynamoDB
     encryption. A failed save serves the answer and sets `sessionSaveFailed` on the audit record.
 
 Other notes:
 
 - `ConversationTable` keeps question and answer text for 24 hours after the last turn.
-- The audit log keeps the raw source IP and the query text. The query text is the most sensitive
-  field (`audit-log-port.ts`). A caller can type personal data into a question, and the API is public
+- The audit log keeps the raw source IP and the Question text. The Question text is the most sensitive
+  field (`src/modules/interfaces/audit-log.ts`). A User can type personal data into a question, and the API is public
   (ADR-0019). So treat the audit log group as personal data.
 - Feedback keeps `sourceIp` and the free-text `comment` for 30 days.
 - No record holds the identity of a single user. The `x-rag-user` header from the Backstage plugin is a SHA-256 hash
   of the user entity ref. A hash is a one-way scramble of the real value.
-- In mode `secret-header` the query Lambda reads `x-rag-user` to seal a session token. It
-  stores neither the header nor the token.
+- In mode `secret-header` the query Lambda reads `x-rag-user` to sign the session id. It
+  stores neither the header nor the signed session id.
 
 ## Owner placeholders
 
 These 4 values are not in the code. Ticket 33 stays `needs-info` until the owner fills them in.
 
-1. **Deletion SLA.** `OWNER:` how long after a request the system must delete a person's query text,
-   feedback comment or audit record, and a source document when its owner withdraws it. The code
-   offers 1 month by log expiry, 30 days by TTL (24 hours for conversation turns), and an operator pause for urgent withdrawal.
+1. **Deletion SLA.** `OWNER:` how long after a request the system must delete a person's Question text,
+   feedback comment or audit record, and a source document when its Content owner withdraws it. The code
+   offers 1 month by log expiry, 30 days by TTL (24 hours for conversation turns), and the Content pause while a page must disappear at once.
 2. **Access role for humans.** `OWNER:` the IAM or SSO role that may read the audit log group, the
    feedback table and the corpus bucket. No such role exists in this repo.
-3. **Source-owner recertification period.** `OWNER:` how often each source owner must re-attest that the
-   source is approved for org-wide retrieval (ADR-0010). The attestation gate exists; the period does not.
+3. **Content owner recertification period.** `OWNER:` how often each Content owner must approve the
+   source again for org-wide retrieval (ADR-0010). The approval check exists; the period does not.
 4. **Who may hold `logs:Unmask`.** `OWNER:` the role that may read the Bedrock invocation logs unmasked
    (row "Bedrock model invocation logs"; only when `invocationLogging=on`).

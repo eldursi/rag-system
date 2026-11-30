@@ -1,6 +1,6 @@
 // The one SDK error -> RetrievalError mapping, used by the generation implementation, the Knowledge Base
 // retrieval module and the hybrid retriever. The split names the failure for the audit record and
-// the operator; no path degrades on it:
+// the Owner; no path degrades on it:
 //  - transient (timeout, throttling, internal, dependency, bad-gateway, network);
 //  - permanent (access denied or a Legacy model = IAM/config, a missing KB or index, quota);
 //  - invalid-query (ValidationException = our query shaping).
@@ -14,7 +14,7 @@ const PROVIDER_REFUSAL = /marked by provider as legacy/i;
 export function toRetrievalError(e: unknown): RetrievalError {
   const name = errorName(e);
   const message = errorMessage(e);
-  // Permanent (config/permission/quota): the operator must change config. Quota exhaustion is
+  // Permanent (config/permission/quota): the Owner must change config. Quota exhaustion is
   // persistent under load, not a transient blip, so it is permanent too.
   if (
     /AccessDenied/i.test(name) ||

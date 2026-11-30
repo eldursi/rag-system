@@ -32,7 +32,7 @@ It has 8 requests.
    empty. Do not commit the copy.
 2. From the `bruno/rag-system` folder, run `bru run --env prod`.
 3. Worked when: `Query - out of corpus`, `Query - empty text`, `Feedback - thumbs up`
-   and `Query - prompt attack blocked` pass. The run spends 4 questions of the daily cap.
+   and `Query - prompt attack blocked` pass. The run spends 4 questions of the Daily question cap.
    `Feedback - thumbs down` also sends 1 email to the production alarm inbox.
 4. Expected in production: `Query - wrong shared secret` is skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
    they can fail on company pages.
@@ -52,14 +52,14 @@ variable, so Bruno keeps it out of the file. Do not write the value into any fil
 
 ## What each request proves
 
-Each query with real text spends 1 question of the org-wide daily cap (dev 40, the default; production 125).
+Each request with real text spends 1 question of the org-wide Daily question cap (dev 40, the default; production 125).
 
 | seq | Request | What it proves | Spends a question |
 | --- | --- | --- | --- |
 | 1 | `Query - grounded question` | A normal question gets status 200, `refused: false`, at least 1 citation, a `traceId`, the `index` fields and a `related` list (it can be empty). `lookupFault` and `trace` are not in the body. It captures `sessionId` for request 3. | yes |
 | 2 | `Query - out of corpus` | A question the docs cannot answer gets status 200, `refused: true` and no citations. | yes |
 | 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. It is a follow-up: it sends request 1's `sessionId` in the `x-rag-session-id` header. | yes |
-| 4 | `Query - empty text` | A body with empty text gets 400 `request/malformed` at the edge. | no |
+| 4 | `Query - empty text` | A body with empty text gets 400 `request/malformed` at the API entry. | no |
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
 | 7 | `Query - wrong shared secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `sharedSecret` is empty (mode `none`) Bruno skips this request. | no |
 | 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find an answer to this in the docs."). | yes |
@@ -87,14 +87,14 @@ For a guardrail block (the guardrail cause below) the sentence is "I can't help 
 - The grounding check failed: the answer was not supported by the passages.
 - The non-answer check said the answer is a non-answer.
 - The input guardrail blocked the question as a prompt attack or harmful content. The audit
-  record keeps the trace `guardrail-intervened/input`. The body does not carry it.
+  record keeps the step `guardrail-intervened/input`. The body does not carry it.
 - The answer was very long. The grounding check reads only the first 5,000 characters of an
   answer. If the answer is longer, the service refuses instead of shipping an unchecked tail. The audit
-  record keeps the trace `grounding:input-truncated`.
+  record keeps the step `grounding:input-truncated`.
 
 ## Fields that are not in the body
 
 - `related` is a list of links to documents found by the exact lookup. It can be `[]`. A failure of the
   lookup does not change the status: the service answers without `related` links.
 - `lookupFault` (the lookup failure message) is written to the audit record only. It never appears in the body.
-- `trace` (the reason for a refusal) is written to the audit record only. It never appears in the body.
+- `steps` (the reason for a refusal) is written to the audit record only. It never appears in the body.

@@ -16,7 +16,7 @@ that sets the kill switch) cannot fire until the tag is active.
 1. Human step: in the account that pays the bill (the Organizations management account, or the
    account itself if it stands alone), open Billing, Cost allocation tags, User-defined, and
    activate `project`. AWS needs up to 24 hours to show it.
-2. Code step, after the human step: make the preflight (`./scripts/deploy-dev.sh --preflight` and
+2. Code step, after the human step: make the preflight (`./scripts/deploy-dev.sh --checks` and
    `pnpm run deploy:review`) fail, not warn, while the tag is inactive. Today it only warns
    (`docs/system/failure-modes.md` row C1).
 
@@ -26,7 +26,7 @@ Owner checklist row 4.2 names who activates it in the company account.
 ## Done when
 - [x] `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` shows `Status: Active` in the dev account (recorded with the date): Active, `LastUpdatedDate` 2026-11-25T11:48:46Z, account <dev-account-id>.
 - [ ] The same in the company account, or owner checklist row 4.2 names who does it.
-- [x] The preflight fails while the tag is inactive, with a test; decision-log entry. Done 2026-11-25 (D-145): `deploy-dev.sh --preflight` FAILs when the tag is not Active and `RagIngestionStack` or `RagRetrievalStack` exists, and WARNs on a first deploy. Tests: `tests/deploy-preflight-cli.test.ts`.
+- [x] The preflight fails while the tag is inactive, with a test; decision-log entry. Done 2026-11-25 (D-145): `deploy-dev.sh --checks` FAILs when the tag is not Active and `RagIngestionStack` or `RagRetrievalStack` exists, and WARNs on a first deploy. Tests: `tests/deploy-checks-cli.test.ts`.
 
 ## Comments
 - 2026-11-18: filed from the best-practices check. The daily question cap still bounds spend until this is done.

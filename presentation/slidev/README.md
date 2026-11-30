@@ -55,7 +55,7 @@ backup slides follow a divider; show them only on request.
 | 13 | Every employee may read every page we index | min 14.25 |
 | 14 | Until the company gateway, ask from your coding tool | min 14.75 |
 | 15 | Copy only what changed | min 15.5 |
-| 16 | Index, then record the watermark | min 16.5 |
+| 16 | Index, then record the last complete sync | min 16.5 |
 | 17 | Our own Knowledge Base, our own exporters | min 17.75 |
 | 18 | We gave up keyword search, then S3 Vectors added it | min 19 |
 | 19 | A count cap acts at once; budgets come hours late | min 20.25 |
@@ -83,15 +83,15 @@ Slide 21 asks 3 questions to the dev account; slide 22 shows the same 3 as scree
 steps the day before and 30 minutes before the talk:
 
 1. Check that the dev corpus still holds the sample pages and that no ingestion job failed. A sync
-   state reset (`docs/RUNBOOK.md`, "A sync state that does not parse fails closed") empties the
+   state reset (`docs/RUNBOOK.md`, the entry on a sync state that does not parse) empties the
    `gitlab/` and `confluence/` prefixes. After it, load the sample pages again, or the demo has
    nothing to cite.
-2. Check that the daily cap is not spent (40 a day in dev) and that the kill switch is off.
+2. Check that the daily cap is not spent (40 a day in dev) and that the Spend stop is off.
 3. Get the API endpoint:
    `aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text`.
 4. Start the chat page: `cd frontend/apps/standalone && VITE_RAG_API_BASE_URL=<endpoint> pnpm run dev`.
    Dev accepts only browser origins in its `allowedOrigins` context, so add the local origin there or
-   run the page behind a local proxy.
+   run the page behind a local web server that adds the origin.
 5. Ask the 3 questions once. The slide tags ("1 link", "2 links", "refusal") come from the answers
    of 26 November, before hybrid search went live. Nobody has checked them on the current answer
    path. If an answer differs, change the tag or retake the screenshots.

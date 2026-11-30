@@ -1,11 +1,11 @@
 # RAG System - Domain Model
 
-> The glossary, with the full definition of every term, is `GLOSSARY.md`. This page adds who owns
+> The glossary, with the full definition of every term, is `GLOSSARY.md`. This page adds who builds
 > each concept and the rules (invariants) the tests check.
 
 ## What the system does today
 
-A colleague asks a question. The system finds passages in approved GitLab and Confluence pages,
+A User asks a Question. The system finds passages in approved GitLab and Confluence pages,
 writes an answer from them, and checks the answer before it returns it.
 
 The system is 2 stacks. A stack is one group of AWS resources that is deployed together (ADR-0016).
@@ -18,31 +18,31 @@ The system is 2 stacks. A stack is one group of AWS resources that is deployed t
 The query Lambda runs 1 fixed pipeline (`src/modules/router/router.ts`):
 
 ```
-freshness gate → cost guard → exact lookup → generate (AnswerGeneration) → Answer policy
+freshness check → cost guard → exact lookup → generate (AnswerGeneration) → Answer policy
 ```
 
-## The answer port: `AnswerGeneration`
+## The answer interface: `AnswerGeneration`
 
-A port is an interface through which our code calls an outside service. `AnswerGeneration`
+An interface is the type through which our code calls an outside service. `AnswerGeneration`
 (`src/modules/interfaces/answer-generation.ts`) hides the answer engine (ADR-0012). The
 engine and its test fake sit behind it and return the same thing: a **Draft**.
 
-| Adapter | When it runs | What it does |
+| Implementation | When it runs | What it does |
 |---|---|---|
-| `ConverseGeneration` | Always (the 1 production adapter, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStore`. |
+| `ConverseGeneration` | Always (the 1 production implementation, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword) or, with `RETRIEVAL_MODE=semantic`, the KB `Retrieve`. Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It keeps follow-up turns in `ConversationTable` through `ConversationStore`. |
 | `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
-`src/compose.ts` wires the adapter. It is the composition root of the query Lambda; the only other
-composition root is `src/implementations/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
-`answer-generation-fake-contract.test.ts` checks that every adapter returns the same Draft shape.
+`src/compose.ts` wires the implementation. It is the wiring file of the query Lambda; the only other
+wiring file is `src/implementations/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
+`answer-generation-fake-contract.test.ts` checks that every implementation returns the same Draft shape.
 
-Neither adapter repeats a search. So the system has no agentic loop: an owner decision on cost and
+Neither implementation repeats a search. So the system has no agentic loop: an owner decision on cost and
 control (AGENTS.md rule 5).
 
 ## The chain from question to answer
 
 ```
-Question → Identifiers → Draft (text + Evidence + retrieval trace) → Answer (+ ResponseCitations)
+Question → Identifiers → Draft (text + Evidence + steps) → Answer (+ ResponseCitations)
 ```
 
 The Knowledge Base owns chunking and ranking. Our domain is about routing, evidence handling and
@@ -52,22 +52,22 @@ the answer policy.
 
 The definitions are short here. `GLOSSARY.md` holds the words to avoid.
 
-| Concept | Definition | Owner |
+| Concept | Definition | Built by |
 |---|---|---|
-| **Question** | What a colleague asks: text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
+| **Question** | What a User asks: text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
 | **Identifiers** | The Identifiers that the classifier finds in the Question. | ours (classifier) |
 | **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | Knowledge Base result, wrapped by us |
 | **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | Knowledge Base result, wrapped by us |
-| **Draft** | What an adapter hands the Answer policy: the generated text, its Evidence and the retrieval trace. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each adapter) |
-| **Step** | 1 diagnostic step in a Draft or Answer (code type `Step`, field `steps`), for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never to the caller. | ours |
+| **Draft** | What an implementation hands the Answer policy: the generated text, its Evidence and its steps. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each implementation) |
+| **Step** | 1 diagnostic step in a Draft or Answer (code type `Step`, field `steps`), for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never into the response. | ours |
 | **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it now: an answer with no cited passage is refused, and the non-answer check checks the rest (ADR-0008 amendment). | ours (Answer policy) |
 | **ExactMatch** | A fixed link from an Identifier to a document, found in the exact index. It is returned as a `related` link, never as the answer. | ours (DynamoDB) |
 | **Answer** | The response the Answer policy releases: text, ResponseCitations, and a `refused` flag. | ours (Answer policy) |
 | **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | Knowledge Base shape, surfaced by us |
-| **ResponseCitation** | The citation the caller sees: a title and a URL (the wire also carries a snippet and a date; the chat shows only the link). The caller can check C1 with it. | ours (Answer policy) |
+| **ResponseCitation** | The citation the User sees: a title and a URL (the wire also carries a snippet and a date; the chat shows only the link). The User can check C1 with it. | ours (Answer policy) |
 | **Daily question cap** | The org-wide count of Questions per UTC day. Each guarded generation attempt counts once, retries included (ADR-0005/0007). | ours (cost guard) |
-| **Tombstone** | A marker for a document the source no longer lists. It keeps the document out of the index. | ours (ingestion engine) |
-| **Source Watermark** | The record that 1 source was captured and indexed fully. Every answer reports the oldest one as `index.updatedAt`. | ours (ingestion engine) |
+| **Removal marker** | A marker for a document the source no longer lists. It keeps the document out of the index. | ours (ingestion engine) |
+| **Last complete sync** | The record that 1 source was captured and indexed fully. Every answer reports the oldest one as `index.updatedAt`. | ours (ingestion engine) |
 
 ## Invariants (the rules tests check)
 
@@ -80,8 +80,8 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
   input and PII only; it is not a grounding check. The threshold is provisional (ADR-0008).
 - **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer
   to this in the docs." instead of guessing. It writes the reason to the audit log as a Step.
-- **F1 - Freshness:** the system never cites a tombstoned document. A stale index still answers,
-  but the answer says `stale` or `partial`. Only the operator pause stops answering.
+- **F1 - Freshness:** the system never cites a document with a removal marker. A stale index still answers,
+  but the answer says `stale` or `partial`. Only the Content pause stops answering.
 - **I1 - Incremental ingestion:** the exporters write an S3 object only when its content really
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
@@ -96,21 +96,20 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 
 | Term | Implementation |
 |---|---|
-| **Builder, Deployer** | AGENTS.md "Two roles". The Deployer starts at `DEPLOYER.md` and may change only the settings it lists. |
-| **Operator** | Works from `docs/RUNBOOK.md`; alarms go to `opsAlertEmail`. |
-| **Approver** | Allowed on the GitLab `production` environment; reads the `deployment:review` diff (`DEPLOYER.md` section 4). |
+| **Developer, Deployer** | AGENTS.md "Two roles". The Deployer starts at `DEPLOYER.md` and may change only the settings it lists. |
+| **Owner** | Works from `docs/RUNBOOK.md`; alarms go to `opsAlertEmail`. Allowed on the GitLab `production` environment; reads the `deployment:review` diff (`DEPLOYER.md` section 4). |
 | **Run** | 1 Step Functions execution of ExportAll or IngestAll (`infra/constructs/export-all-construct.ts`, `ingest-all-construct.ts`). |
 | **Index age, Stale, Partial** | The `/query` response field `index: { updatedAt, stale, partial }`. `updatedAt` is the oldest Last complete sync, or `null` if a Source never synced. `stale` is true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48) (D-75). |
 | **Ingestion** | `RagIngestionStack` (ADR-0016): the exporters, the 2 Sync machines, the Corpus bucket and the Knowledge Base. |
 | **Answering** | `RagRetrievalStack` (ADR-0016): the query Lambda, the guardrails, the cost guard and the audit log. |
-| **Metadata file** | `<file>.metadata.json`, the AWS term. The Knowledge Base on S3 Vectors caps it at 1 KB and 35 keys (AGENTS.md, one-way doors). |
+| **Metadata file** | `<file>.metadata.json`, the AWS term. The Knowledge Base on S3 Vectors caps it at 1 KB and 35 keys (AGENTS.md, "Cannot change in place"). |
 | **Allowlist** | CDK context `gitlabProjects` and `confluenceSpaces`. They ship as `allowed-projects.json` and `allowed-spaces.json` in the exporter's deployment package, not as environment variables, so a change needs a redeploy. A missing, empty or malformed file stops the exporter at start. |
 | **Sync State** | 1 file per Source: `ingestion-state/<source>/state.json` (`STATE_KEY` in `ingestion/<source>_export/content.py`). Each exporter reads and writes only its own file. Per GitLab project: default branch and HEAD SHA. Per Confluence page: version, space, parent and title. Per document: change token, content fingerprints and indexed Identifiers. |
 | **Removal marker** | Written by the ingestion engine (`ingestion/common/engine.py`) for stored documents that the Source no longer lists. |
-| **Export Completeness** | A file that was listed but could not be fetched is kept, not tombstoned, and makes the Export incomplete. |
-| **Last complete sync** | Written only when the Ingestion job that the run started ended in success with no document failures, and the Export was complete. Answering reads it before every Question. Every Answer and Refusal reports the oldest one as `index.updatedAt`. It never pauses answering: the response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a Source could not update some content (D-75). Only the operator pause stops answering. |
-| **Source lock** | 1 DynamoDB item per Source, `lock#<source>`. The owner field names the machine and run: `export#<run>` or `ingest#<run>`. ExportAll holds it while it exports, IngestAll while the Ingestion job reads (D-133). It lasts 24 h 30 min, longer than each machine's 24 h timeout plus 1 exporter call, so a lapsed lock means the holder stopped (D-28). IngestAll releases it in the same transaction that writes the Last complete sync. Code: `ingestion/common/lock.py`, `DynamoSourceLock`, `lockOwner`, `LockLost`. |
-| **Held-back document** | The exporter holds back a document whose metadata file is over 921 bytes or 30 keys (AGENTS.md, one-way doors). Alarm `IngestionHeldBackAlarm`. |
+| **Export Completeness** | A file that was listed but could not be fetched is kept, with no removal marker, and makes the Export incomplete. |
+| **Last complete sync** | Written only when the Ingestion job that the run started ended in success with no document failures, and the Export was complete. Answering reads it before every Question. Every Answer and Refusal reports the oldest one as `index.updatedAt`. It never pauses answering: the response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a Source could not update some content (D-75). Only the Content pause stops answering. |
+| **Source lock** | 1 DynamoDB item per Source, `lock#<source>`. The `lockOwner` field names the machine and run: `export#<run>` or `ingest#<run>`. ExportAll holds it while it exports, IngestAll while the Ingestion job reads (D-133). It lasts 24 h 30 min, longer than each machine's 24 h timeout plus 1 exporter call, so a lapsed lock means the holder stopped (D-28). IngestAll releases it in the same transaction that writes the Last complete sync. Code: `ingestion/common/lock.py`, `DynamoSourceLock`, `lockOwner`, `LockLost`. |
+| **Held-back document** | The exporter holds back a document whose metadata file is over 921 bytes or 30 keys (AGENTS.md, "Cannot change in place"). Alarm `IngestionHeldBackAlarm`. |
 | **Rate limit** | The calls-per-minute rate per source under `plan.sources` in `contracts/sync-protocol.contract.json`. |
 | **Skip** | The exporter logs `RAG_SYNC_SOURCE_SKIPPED`, writes nothing for that Source and sends no email. A busy Knowledge Base also causes a Skip. |
 | **Batch plan** | A batch holds the scopes whose estimated calls fit half of 1 exporter call. New scopes come first. The plan has no cap, so the first import of a large list ends in 1 run. |
@@ -138,4 +137,4 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 - **Identifier extraction** - it finds Identifiers for the exact lookup. It picks no path: there is only 1.
 - **ExactMatch** - meaning-based search is weak on exact strings such as error codes and keys.
 - **The Answer policy** - the 1 place that decides whether an answer leaves the system.
-- **Daily question cap, Tombstone, Source Watermark** - the cost and freshness guarantees.
+- **Daily question cap, Removal marker, Last complete sync** - the cost and freshness guarantees.

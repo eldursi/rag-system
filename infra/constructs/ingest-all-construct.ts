@@ -120,7 +120,7 @@ export class IngestAllConstruct extends Construct {
     // a skipped source SUCCEEDS, and a schedule that never fired has no execution at all; each
     // withholds the heartbeat. BREACHING is the load-bearing argument: the metric is published only
     // on success, so NOT_BREACHING would sit in OK through total silence. Before the first commit
-    // the alarm is in ALARM, which is the correct reading: there is no fresh evidence yet.
+    // the alarm is in ALARM, which is the correct reading: nothing shows yet that the index is fresh.
     for (const { name } of props.branches) {
       opsAlarm(this, `SourceFreshnessAlarm-${name}`, {
         topic: props.opsTopic,

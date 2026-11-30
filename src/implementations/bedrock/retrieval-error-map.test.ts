@@ -1,5 +1,5 @@
 // The one failure vocabulary every retrieval and generation path shares. `toRetrievalError` is a
-// pure classification; the split names the failure for the audit record and the operator.
+// pure classification; the split names the failure for the audit record and the Owner.
 import { describe, it, expect } from 'vitest';
 import { toRetrievalError } from './retrieval-error-map.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
@@ -33,7 +33,7 @@ describe('the individual mappings', () => {
 
   it('classifies by name and does not read the message', () => {
     // A message that mentions a different failure must not move the classification: message text
-    // is operator-facing detail. The one exception is the provider-refusal test below.
+    // is Owner-facing detail. The one exception is the provider-refusal test below.
     expect(toRetrievalError(awsError('ThrottlingException', 'AccessDenied for role X')).kind).toBe(
       'retrieval/backend-unavailable',
     );

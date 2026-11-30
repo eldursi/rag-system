@@ -79,7 +79,7 @@ skip() { printf '  %sSKIP%s %s\n' "$DIM$BOLD" "$RESET" "$2"; record "$1" SKIP "$
 cleanup() {
   if (( PAUSE_SET )); then
     warn "the script stopped while the test pause was set: lifting it now"
-    (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
+    (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --by "${USER:-try-it}" \
       --s3-verified --exact-verified --semantic-verified \
       --verification-reference "$RUN_ID test pause, no removal") || warn "could not lift the pause: run the resume command in docs/RUNBOOK.md"
   fi
@@ -406,14 +406,14 @@ else
   PAUSE_OK=1
   say "setting the pause on $PAUSE_TABLE ..."
   PAUSE_SET=1
-  (cd "$REPO_ROOT" && pnpm run --silent content-pause pause --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
+  (cd "$REPO_ROOT" && pnpm run --silent content-pause pause --table "$PAUSE_TABLE" --by "${USER:-try-it}" \
     --reason "$RUN_ID test of the pause from scripts/try-it.sh") | sed 's/^/  /' || PAUSE_OK=0
   post_query "$OUT_OF_CORPUS_QUESTION" q8a
   KIND="$(field "$WORK_DIR/q8a.json" kind)"
   say "while paused: HTTP $HTTP, kind $KIND"
   [[ "$HTTP" == 503 && "$KIND" == content/paused ]] || PAUSE_OK=0
   say "lifting the pause ..."
-  (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
+  (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --by "${USER:-try-it}" \
     --s3-verified --exact-verified --semantic-verified \
     --verification-reference "$RUN_ID test pause, no removal") | sed 's/^/  /' && PAUSE_SET=0
   post_query "$OUT_OF_CORPUS_QUESTION" q8b

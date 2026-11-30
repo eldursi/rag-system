@@ -59,8 +59,8 @@ const ingestBoxes: Box[] = [
   { x: 50, y: 140, w: 380, h: 160, kind: 'task', icon: 'kb', part: 'start', lines: [{ t: 'Start ingestion job', b: true }, { t: 'busy: retry 6 times, skip source' }] },
   { x: 480, y: 140, w: 380, h: 160, kind: 'wait', part: 'start', lines: [{ t: 'Poll the job', b: true }, { t: 'every 60 s' }, { t: 'until it ends' }] },
   { x: 960, y: 140, w: 300, h: 160, kind: 'choice', part: 'result', lines: [{ t: 'Job result?', b: true }] },
-  { x: 50, y: 420, w: 320, h: 186, kind: 'green', part: 'result', lines: [{ t: '✓ job complete, export ok', i: true, c: '#1E3A5F' }, { t: 'Record the watermark', b: true }, { t: 'in DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
-  { x: 400, y: 420, w: 320, h: 186, kind: 'task', part: 'result', lines: [{ t: 'export incomplete', i: true, c: '#1E3A5F' }, { t: 'Keep the old watermark', b: true }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
+  { x: 50, y: 420, w: 320, h: 186, kind: 'green', part: 'result', lines: [{ t: '✓ job complete, export ok', i: true, c: '#1E3A5F' }, { t: 'Record the last', b: true }, { t: 'complete sync in', b: true }, { t: 'DynamoDB; remove' }, { t: 'the DynamoDB lock' }] },
+  { x: 400, y: 420, w: 320, h: 186, kind: 'task', part: 'result', lines: [{ t: 'export incomplete', i: true, c: '#1E3A5F' }, { t: 'Keep the old', b: true }, { t: 'last complete sync', b: true }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
   { x: 750, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: '✕ job failed or stopped', i: true, c: '#1E3A5F' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'remove the' }, { t: 'DynamoDB lock' }] },
   { x: 1100, y: 420, w: 320, h: 186, kind: 'red', icon: undefined, part: 'result', lines: [{ t: '✕ job outcome unknown', i: true, c: '#1E3A5F' }, { t: 'Publish to SNS', b: true }, { t: 'OpsAlerts (email);' }, { t: 'keep the lock until' }, { t: 'it expires' }] },
   { x: 480, y: 686, w: 460, h: 100, kind: 'wait', part: 'result', lines: [{ t: 'Next source, even after a failure', b: true }, { t: 'at the end: fail if any failed' }] },
@@ -95,7 +95,7 @@ const say: Record<string, string[]> = {
   ingest: [
     'IngestAll indexes 1 source at a time',
     'Start the ingestion job, poll every 60 s; a failed read retries 4 times',
-    'Only a complete job and export record the watermark; an unknown outcome holds the lock',
+    'Only a complete job and export record the last complete sync; an unknown outcome holds the lock',
     'Confluence pages are stored as rendered HTML; Bedrock parses them',
     'The DynamoDB lock lasts 24 h 30 min: the 24 h timeout plus a 30 min margin',
   ],
@@ -143,7 +143,7 @@ const diamond = (b: Box) => `${b.x},${b.y + b.h / 2} ${b.x + b.w / 2},${b.y} ${b
 
 <template>
   <div class="sv-wrap">
-    <svg class="sv" :viewBox="`0 0 1840 ${VH}`" role="img" :aria-label="part === 'export' ? 'ExportAll: twice a day, a GitLab branch and a Confluence branch run at the same time. Each adds a DynamoDB lock, plans batches sized by API calls, runs 1 batch at a time with a checkpoint every 200 documents, and summarises. A batch that times out counts as incomplete and the later batches run. Any other batch error stops that source, removes its DynamoDB lock and publishes to SNS OpsAlerts. If any source is usable, IngestAll starts.' : 'IngestAll: 1 source at a time, start the ingestion job, poll it every 60 seconds until it ends (a failed read retries 4 times), then record the watermark, keep the old watermark, or publish to SNS OpsAlerts. Each path removes the DynamoDB lock, except an unknown job outcome, which alerts and keeps the lock until it expires. The data: the S3 bucket holds GitLab Markdown and Confluence rendered HTML; the Knowledge Base parses and embeds them into S3 Vectors.'" font-family="Inter, Helvetica, Arial, sans-serif">
+    <svg class="sv" :viewBox="`0 0 1840 ${VH}`" role="img" :aria-label="part === 'export' ? 'ExportAll: twice a day, a GitLab branch and a Confluence branch run at the same time. Each adds a DynamoDB lock, plans batches sized by API calls, runs 1 batch at a time with a checkpoint every 200 documents, and summarises. A batch that times out counts as incomplete and the later batches run. Any other batch error stops that source, removes its DynamoDB lock and publishes to SNS OpsAlerts. If any source is usable, IngestAll starts.' : 'IngestAll: 1 source at a time, start the ingestion job, poll it every 60 seconds until it ends (a failed read retries 4 times), then record the last complete sync, keep the old last complete sync, or publish to SNS OpsAlerts. Each path removes the DynamoDB lock, except an unknown job outcome, which alerts and keeps the lock until it expires. The data: the S3 bucket holds GitLab Markdown and Confluence rendered HTML; the Knowledge Base parses and embeds them into S3 Vectors.'" font-family="Inter, Helvetica, Arial, sans-serif">
       <rect x="0" y="0" width="1840" :height="VH" fill="#ffffff" />
 
       <!-- groups: the workflow (solid, Step Functions icon) and the branches or the data (dashed) -->

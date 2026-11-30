@@ -44,6 +44,6 @@ cold, then deleted" with 1 citation.
 - The test gateway is temporary. When the company gateway exists, we hand over and remove it
   (ticket `03-hand-over-to-company-gateway`).
 
-## Deploy and remove (builder)
+## Deploy and remove (developer)
 
 See [Dev account from a laptop](deploy-dev-from-a-laptop.md#test-mcp-gateway-optional).

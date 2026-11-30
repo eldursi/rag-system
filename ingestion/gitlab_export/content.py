@@ -1,4 +1,4 @@
-"""Markdown normalization, front matter, S3 keys, exact evidence and the GitLab metadata file.
+"""Markdown normalization, front matter, S3 keys, exact-index rows and the GitLab metadata file.
 
 Everything here is deterministic and free of AWS imports: identical input gives identical bytes,
 so the engine's SHA gate (I1) sees only real content changes.
@@ -10,12 +10,12 @@ from common.metadata import parse_epoch, serialize_metadata
 
 from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
 
-# Object-key prefix in the S3 spine; the KB's S3 connector is scoped to this prefix.
+# Object-key prefix in the Corpus bucket; the KB's S3 connector is scoped to this prefix.
 S3_PREFIX = "gitlab"
 # The sync state lives outside every indexed prefix, so the connector never crawls it. The
 # exporter's IAM grant is scoped to this folder (infra/constructs/ingestion-construct.ts).
 STATE_KEY = "ingestion-state/gitlab/state.json"
-# DynamoDB has a 400 KiB item ceiling. Exact evidence is an excerpt, not a second unbounded
+# DynamoDB has a 400 KiB item ceiling. An exact-index row is an excerpt, not a second unbounded
 # document store; 64 KiB leaves ample room for identifiers and provenance.
 # A metadata `stringListValue` holds 1 to 10 items (Bedrock MetadataAttributeValue).
 MAX_METADATA_IDENTIFIERS = 10

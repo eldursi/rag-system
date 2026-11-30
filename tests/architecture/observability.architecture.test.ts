@@ -30,7 +30,7 @@ describe('architecture: observability - alarms + log retention (D-76)', () => {
     ingestionT.resourceCountIs('AWS::SNS::Topic', 1);
   });
 
-  it('subscribes the configured operator email to the shared ops topic', () => {
+  it('subscribes the configured Owner email to the shared ops topic', () => {
     const configured = synthIngestion({ opsAlertEmail: 'ops@example.test' });
     configured.hasResourceProperties('AWS::SNS::Subscription', {
       Protocol: 'email',

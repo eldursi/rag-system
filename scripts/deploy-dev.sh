@@ -290,7 +290,7 @@ pre_deploy_checks() {
   printf 'pre-deploy checks: all checks passed\n'
 }
 
-# The operator email must reach CDK as --context opsAlertEmail (CDK ignores the variable). Fail on a
+# The Owner email must reach CDK as --context opsAlertEmail (CDK ignores the variable). Fail on a
 # conflict before any AWS call. The message names the settings, never the values.
 ctx_email="$(pf_context opsAlertEmail "" "$@")"
 if [[ -n "${OPS_ALERT_EMAIL:-}" && -n "$ctx_email" && "$ctx_email" != "$OPS_ALERT_EMAIL" ]]; then

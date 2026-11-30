@@ -354,18 +354,18 @@ describe('handleQuery (on fakes)', () => {
   });
 });
 
-// The response body is PUBLIC. Two internal strings used to travel in it: the operator's
+// The response body is PUBLIC. Two internal strings used to travel in it: the Owner's
 // free-text pause reason, and the raw AWS SDK failure message. Both reached the browser because
 // `messageForError` returned `error.reason` / `error.message` untouched.
 //
 // These tests pin the sanitised boundary from both sides - the caller must not see the detail,
 // and the audit record must still have it. Asserting only the first would let someone "fix" a
-// future leak by dropping the detail entirely, trading a privacy bug for a blind operator.
+// future leak by dropping the detail entirely, trading a privacy bug for a blind Owner.
 describe('handleQuery does not leak internal detail to the caller', () => {
   const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1' };
 
 
-  // A router whose freshness check blocks with an operator-authored reason, as the real
+  // A router whose freshness check blocks with an Owner-authored reason, as the real
   // DynamoFreshnessCheck does when someone engages the Content pause from the CLI.
   function routerBlockedWith(error: { kind: string; reason?: string; message?: string }) {
     return new Router({
@@ -434,7 +434,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 // the Router rejected for a reason that was not the deadline - and `makeApiGatewayHandler` does
 // not wrap the call, so that propagated out of the Lambda as a bare API Gateway 502: no body, no
 // traceId, and NO AUDIT RECORD. ADR-0019 requires every /query request to be logged, and this was
-// the one path where an operator most needs the record.
+// the one path where an Owner most needs the record.
 //
 // Both branches are covered because both awaited the Router unguarded - the deadline branch and
 // the no-deadline branch.
@@ -471,7 +471,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
       errorKind: 'serving/unexpected',
       traceId: body.traceId,
     });
-    // The operator keeps what the caller does not.
+    // The Owner keeps what the caller does not.
     expect(audit.events[0]?.errorDetail).toContain('cannot read properties');
   });
 
@@ -506,7 +506,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
 
 
 // A flagged answer has to be diagnosable. The feedback control sends {traceId, verdict, comment}
-// (ADR-0002 harvesting); an operator then looks the traceId up in the audit trail, which under
+// (ADR-0002 harvesting); an Owner then looks the traceId up in the audit trail, which under
 // ADR-0019 is the ONLY record - there is no per-user audit in the no-SSO MVP.
 //
 // It used to say "answered" and nothing about the evidence. That cannot distinguish "retrieval

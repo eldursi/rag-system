@@ -17,7 +17,7 @@ jobs need no AWS credentials, and they run at the same time.
 | `backend` | validate | `node:24` | `pnpm install --frozen-lockfile`, then `pnpm run check` (typecheck, lint, mermaid lint, vitest, `cdk synth`) | every branch pipeline |
 | `ingestion` | validate | `python:3.14` | `python -m unittest discover -s tests -t .` in `ingestion/` | every branch pipeline |
 | `eval-harness` | validate | `python:3.14` | the same unittest command in `eval/` | every branch pipeline |
-| `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-bar fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below bar | every branch pipeline |
+| `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-pass-mark fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below a pass mark | every branch pipeline |
 | `documentation` | validate | `python:3.14` | `pip install -r requirements-docs.txt`, then `mkdocs build --clean --strict` | every branch pipeline |
 | `frontend` | validate | `node:24` | in `frontend/`: install, `build`, `lint`, `typecheck`, `test` (build first: `dist/` is gitignored) | every branch pipeline |
 | `backstage-plugin` | validate | `node:24` | in `frontend/`: install, `backstage:install`, `backstage:check` (own lockfiles, pack and portability check) | every branch pipeline |

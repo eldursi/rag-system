@@ -76,7 +76,7 @@ function statusForError(error: AppError): number {
       return 429; // ADR-0007
     case 'content/paused':
     case 'freshness/backend-unavailable':
-      return 503; // Content pause (or its state cannot be read): retry after the operator resumes
+      return 503; // Content pause (or its state cannot be read): retry after the Owner resumes
     case 'retrieval/timeout':
       return 504;
     case 'retrieval/invalid-query': // our query-shaping/backend-contract bug, NOT a caller error
@@ -94,7 +94,7 @@ function statusForError(error: AppError): number {
 }
 
 // The caller-facing sentence for a typed domain error. It never echoes `reason` or
-// `message`: those hold the operator's free-text pause reason and raw AWS messages (account id,
+// `message`: those hold the Owner's free-text pause reason and raw AWS messages (account id,
 // role ARN, KB id). The boundary that owes the caller a safe string is this one, not the frontend.
 // Exhaustive like `statusForError`; `operatorDetailForError` keeps the detail for the audit record.
 function messageForError(error: AppError): string {
@@ -105,7 +105,7 @@ function messageForError(error: AppError): string {
     case 'cost/spend-stop':
       return 'Ask the docs has reached its spending limit and is not answering right now.';
 
-    // Deliberately NOT the operator's reason. "Please try again later" is all a colleague can act
+    // Deliberately NOT the Owner's reason. "Please try again later" is all a colleague can act
     // on, and the reason itself is often the sensitive part (see the header comment).
     case 'content/paused':
       return 'Ask the docs is paused while a page is removed. Please try again later.';
@@ -132,8 +132,8 @@ function messageForError(error: AppError): string {
 }
 
 // The internal detail the caller must NOT see, preserved for the audit record. Sanitising the
-// response without this would have traded a privacy leak for a diagnosability hole: the operator
-// pause reason and the AWS failure message are exactly what an operator needs, they just belong in
+// response without this would have traded a privacy leak for a diagnosability hole: the Owner
+// pause reason and the AWS failure message are exactly what an Owner needs, they just belong in
 // the audit trail rather than in a colleague's browser.
 function operatorDetailForError(error: AppError): string {
   if ('reason' in error) return error.reason;
@@ -236,7 +236,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     outcome: answer ? (answer.refused ? 'refused' : 'answered') : 'error',
     status: result.ok ? 200 : statusForError(result.error),
     errorKind: result.ok ? undefined : result.error.kind,
-    // The internal string the response does not carry. Kept here so an operator keeps the AWS
+    // The internal string the response does not carry. Kept here so an Owner keeps the AWS
     // failure message / pause reason that `messageForError` deliberately withholds.
     errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
     traceId, // correlate the user-facing response with the audit record

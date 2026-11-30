@@ -9,7 +9,7 @@ Rules: see the root AGENTS.md.
 - `modules/router/` - the Query pipeline: `Router.run` returns one `QueryOutcome`.
 - `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5).
 - `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
-- `implementations/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP edge), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
+- `implementations/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP API entry), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
   `fake/` holds test doubles; a fake is not a production implementation (ADR-0012). `test-support/clients.ts` holds the shared mock SDK clients and SDK-shaped errors for implementation tests.
 - `implementations/aws-send-client.ts` - `AwsSendClient`, the one narrow client type every implementation takes.
 - `implementations/aws-client-config.ts` - the one region and every retry budget: 1 attempt for writes and model calls, 3 for
@@ -42,7 +42,7 @@ Rules: see the root AGENTS.md.
 ## Tests that pin the rules
 - `implementations/bedrock/answer-generation-fake-contract.test.ts` - the implementation and the fake return the same Draft; the implementation maps every SDK error to the same kinds.
 - `modules/answering/answer-policy.test.ts` - grounding refuses the request; the non-answer check lets the request continue unchecked (rule 5).
-- `modules/serving/handler.test.ts` - no internal detail reaches the caller; the audit write refuses the request (ADR-0019).
+- `modules/serving/handler.test.ts` - no internal detail reaches the User; the audit write refuses the request (ADR-0019).
 - `implementations/dynamo/source-record.contract.test.ts` - `../contracts/source-record.contract.json`.
 - `implementations/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes.
 - `implementations/aws-client-retry-policy.test.ts` - the retry budget of every client factory.
@@ -59,8 +59,8 @@ Rules: see the root AGENTS.md.
   `ConverseGeneration` guards only the question as guard content; an output intervention goes on to grounding.
   A guardrail block is an empty Draft with `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT`.
 - Module tests can import `implementations/fake/`; production module code cannot.
-- The query Lambda times out at 25 s; the edge keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
-- Conversations: the edge carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
+- The query Lambda times out at 25 s; the API entry keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
+- Conversations: the API entry carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
   (`modules/serving/session-binding.ts`, D-122): the answer returns a signed token, and a token signed for someone else starts a new session.
   `ConverseGeneration` keeps its own sessions in `ConversationTable`; a follow-up is rewritten into a standalone question for retrieval only.
   A session fault never errors: a read fault starts a new session; a save fault sets `sessionSaveFailed`. The audit record keeps

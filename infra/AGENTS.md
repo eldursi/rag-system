@@ -5,10 +5,10 @@ Rules: see the root AGENTS.md.
 ## What lives here
 - `app.ts` - the CDK entry point. `buildApp(context)` builds `RagIngestionStack` and `RagRetrievalStack`.
   `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true`.
-- `ingestion-stack.ts` - the evidence: corpus bucket, S3 Vectors KB, exporters (1 `SourceExportConstruct` per
+- `ingestion-stack.ts` - Ingestion: the Corpus bucket, S3 Vectors KB, exporters (1 `SourceExportConstruct` per
   configured source, `constructs/source-export-construct.ts`, configs in `SOURCE_EXPORTS`), the 2 sync machines
   (ExportAll, IngestAll), the `SyncNoRedrive` managed policy, ops topic.
-- `retrieval-stack.ts` - the judgment: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
+- `retrieval-stack.ts` - Answering: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`), cost guard, audit log, dashboard, the `ConversationTable` (Converse-path follow-ups:
   pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream,
   `FeedbackNotifyFn` and its alarm (`constructs/feedback-notify-construct.ts`, always created; the ops topic is a

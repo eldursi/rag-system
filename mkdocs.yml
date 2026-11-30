@@ -84,7 +84,7 @@ nav:
       - Ask the docs from an AI coding tool (test gateway): connect-ai-coding-tool.md
       - Release checks after a deploy: release-checks.md
       - Sources and tokens: 13_connecting_data_sources.md
-      - Launch gate and rollback: manual-cdk-deployment.md
+      - Checks before access opens: manual-cdk-deployment.md
       - GitLab CI pipeline: ci-pipeline.md
   - Operate:
       - Runbook, each alarm and first action: RUNBOOK.md

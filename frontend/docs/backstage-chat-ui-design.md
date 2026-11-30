@@ -6,13 +6,13 @@ This page describes the built behaviour. Section 6 lists what is not built or no
 
 This document says how the RAG chat looks and behaves inside the company Backstage app.
 RAG means retrieval-augmented generation: the system finds passages in company documents, then writes an answer from them.
-The design covers 2 surfaces (places where the chat appears). Both show the same `<RagChat>` from `@rag/chat-ui`.
+The design covers 2 chat UIs (places where the chat appears). Both show the same `<RagChat>` from `@rag/chat-ui`.
 
-- **Global widget** (the main surface): `RagChatWidget`. It is a floating button and a slide-in panel on every page.
+- **Global widget** (the main chat UI): `RagChatWidget`. It is a floating button and a slide-in panel on every page.
 - **Full page** (optional): `RagPage`. It is a page with its own address, and it can have a sidebar item.
 
 The view-model (`toAnswerView`, `toErrorView` in `@rag/chat-core`) turns an API reply into the text the reader sees. It owns all wording.
-The surfaces only draw what it gives them. This design adds no field that the view-model does not already offer.
+The chat UIs only draw what it gives them. This design adds no field that the view-model does not already offer.
 
 ## 2. Layout
 
@@ -161,10 +161,10 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 ### 3.7 Daily cap reached, or service paused
 
 - Daily cap: `toErrorView(error)`, tone `budget` (`cost/over-cap`, HTTP 429). Title: "Daily limit reached".
-- Kill switch: tone `paused` (`cost/spend-stop`, HTTP 429). Title: "Paused: spending limit". It stays on until an operator resets it.
+- Spend stop: tone `paused` (`cost/spend-stop`, HTTP 429). Title: "Paused: spending limit". It stays on until an Owner resets it.
 - Message: the API's sentence, shown as sent.
 
-### 3.8 Paused by operator
+### 3.8 Content pause
 
 - Driven by: `toErrorView(error)`, tone `paused` (`content/paused`, HTTP 503; also `freshness/backend-unavailable`).
 - Title: "Paused for a content fix" (`content/paused`) or "Answering is paused" (`freshness/backend-unavailable`). Message: the API's sentence.
@@ -195,8 +195,7 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 - A 401 or 403 with no `{error: string}` body maps here. Backstage's own 401 body fits this case.
 - The API's own 403 `request/forbidden` (mode `secret-header`, ADR-0020) also has tone `blocked` (`errorTone` in `@rag/chat-core` `src/types.ts`).
 - Title: "Access refused".
-- Message: "A proxy in front of the docs service refused this request. If you use Backstage, sign in
-  again and retry. If it still fails, ask your Backstage administrators to check access to Ask the docs."
+- Message: "Ask the docs refused this request. If you use Backstage, sign in again." (`ragErrorMessage`, D-223).
 
 ### 3.12 Feedback
 

@@ -1,13 +1,13 @@
 # Source export (`ingestion/`)
 
-GitLab Markdown and Confluence page text are exported into the S3 spine, and the Knowledge Base's
+GitLab Markdown and Confluence page text are exported into the Corpus bucket, and the Knowledge Base's
 S3 connector indexes them. There is no chunking, embedding or vector store here: that is managed.
-One shared engine runs every source; each source is an adapter (D-50).
+One shared engine runs every source; each source adds only its source adapter (D-50).
 
-- Start with `AGENTS.md` in this folder: what lives here, entry points, seams, rules and the tests
+- Start with `AGENTS.md` in this folder: what lives here, entry points, rules and the tests
   that pin them.
-- The seam is the docstring at the top of `common/engine.py`.
-- One adapter per source: `gitlab_export/adapter.py`, `confluence_export/adapter.py` (D-77).
+- The engine's entry point is the docstring at the top of `common/engine.py`.
+- One source adapter per source: `gitlab_export/adapter.py`, `confluence_export/adapter.py` (D-77).
 - The architecture map is `docs/system/architecture.md` §3.2.
 
 ## What a run does
@@ -15,7 +15,7 @@ The 2 sync machines (D-133) invoke the exporter Lambda with 1 action at a time
 (`common/protocol.py`; shapes in `contracts/sync-protocol.contract.json`). Each action checks the
 event `source` against `SOURCE_NAME`.
 
-1. ExportAll sends `acquire` with `plan: true`: the exporter adds the `export#<run>` hold on
+1. ExportAll sends `acquire` with `plan: true`: the exporter takes the Source lock (`export#<run>`) on
    `lock#<source>` and returns the batch plan (new scopes first, no cap). Held by another run: it
    returns `acquired: false` and logs `RAG_SYNC_SOURCE_SKIPPED`; the source is skipped.
 2. ExportAll sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
@@ -26,7 +26,7 @@ event `source` against `SOURCE_NAME`.
    the lock before each save (`LockLost` when another run took it). GitLab only: exact-lookup rows
    go to DynamoDB for author-declared identifiers. 1 `RAG_INGEST_SCOPE_DONE` line per scope gives
    its calls, HTTP 429s and time.
-3. ExportAll sends `summarise` (1 outcome) and `release` (removes its hold), then starts IngestAll.
+3. ExportAll sends `summarise` (1 outcome) and `release` (releases its Source lock), then starts IngestAll.
 4. IngestAll sends `acquire` (`ingest#<run>`), starts the Knowledge Base job itself, and then
    `commit` (last complete sync plus lock removal in 1 transaction) or `release`.
 

@@ -20,7 +20,7 @@ const rows: { y: number, w: number, gap: number, colour: string, dash?: string, 
       { name: 'Our docs', sub: 'GitLab, Confluence', glyph: 'doc', ...AMBER },
       { name: 'Chunks', sub: 'cut by meaning', glyph: 'chunks', ...AMBER },
       { name: 'Embedding model', sub: 'meaning as numbers', glyph: 'vector', ...BLUE_T },
-      { name: 'Vector store', sub: 'S3 Vectors', glyph: 'store', ...GREEN_T },
+      { name: 'Index', sub: 'S3 Vectors', glyph: 'store', ...GREEN_T },
     ],
   },
   {
@@ -62,7 +62,7 @@ const ly = rows[0].y + BH + 36
 </script>
 
 <template>
-  <svg class="rp" viewBox="0 0 1800 630" role="img" aria-label="Row 1, index, ahead of time: GitLab and Confluence pages are cut into chunks, an embedding model turns each chunk into numbers, and the vectors go into 1 vector store, S3 Vectors. Row 2, answer, for each question: the question becomes a vector of 1024 numbers, finds the 12 closest chunks in the same store, the language model reads the question and the chunks, and the answer comes back with links to the pages." font-family="Inter, Helvetica, Arial, sans-serif">
+  <svg class="rp" viewBox="0 0 1800 630" role="img" aria-label="Row 1, index, ahead of time: GitLab and Confluence pages are cut into chunks, an embedding model turns each chunk into numbers, and the vectors go into 1 index, S3 Vectors. Row 2, answer, for each question: the question becomes a vector of 1024 numbers, finds the 12 closest chunks in the same store, the language model reads the question and the chunks, and the answer comes back with links to the pages." font-family="Inter, Helvetica, Arial, sans-serif">
     <defs>
       <filter id="rp-shadow" x="-10%" y="-10%" width="120%" height="130%">
         <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#1E3A5F" flood-opacity="0.12" />

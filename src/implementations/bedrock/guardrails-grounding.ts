@@ -94,7 +94,7 @@ export class GuardrailsGrounding implements Grounding {
         resp.assessments?.flatMap((a) => a.contextualGroundingPolicy?.filters ?? []) ?? [];
       const steps = filters.map((f, i) => filterToStep(f, i));
       // A check run on shortened input must never look like a check run on the whole thing - the
-      // refusal path is exactly where an operator asks what the guardrail actually saw.
+      // refusal path is exactly where an Owner asks what the guardrail actually saw.
       if (truncated.length > 0) {
         steps.push({
           step: steps.length,
@@ -109,8 +109,8 @@ export class GuardrailsGrounding implements Grounding {
       }
       // REFUSE THE REQUEST: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. The
       // guardrail configures no RELEVANCE filter, so a RELEVANCE-only response proves nothing.
-      // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every query -
-      // the safe failure mode for the honest-refusal launch gate (grounding never lets the answer continue without it).
+      // A misprovisioned guardrail (wrong id/version, GROUNDING disabled) thus 502s every Question -
+      // the safe result: no answer goes out unchecked, so grounding is never skipped.
       const groundingFilters = filters.filter((f) => f.type === 'GROUNDING');
       if (groundingFilters.length === 0) {
         return err({

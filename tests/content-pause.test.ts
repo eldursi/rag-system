@@ -1,20 +1,19 @@
-// Tests the operator CLI `scripts/content-pause.ts`: the pause and resume commands it builds
+// Tests the Owner CLI `scripts/content-pause.ts`: the pause and resume commands it builds
 // for the freshness item item (D-75).
 import { describe, expect, it } from 'vitest';
 import { controlCommand, parseContentPause } from '../scripts/content-pause.js';
 
-describe('freshness operator control', () => {
-  it('latches pause with an operator and reason', () => {
-    const request = parseContentPause(['pause', '--table', 'freshness', '--operator', 'Hiba', '--reason', 'withdraw document']);
+describe('freshness Owner control', () => {
+  it('latches pause with a pausedBy and reason', () => {
+    const request = parseContentPause(['pause', '--table', 'freshness', '--by', 'Hiba', '--reason', 'withdraw document']);
     const command = controlCommand(request, '2026-09-23T12:00:00Z');
     expect(command.input).toMatchObject({
       Key: { pk: 'content-pause' },
-      ExpressionAttributeNames: { '#operator': 'operator' },
       ExpressionAttributeValues: expect.objectContaining({ ':engaged': true, ':reason': 'withdraw document' }),
     });
     // The SET clause and the REMOVE list are asserted separately, so an added clause does not break the other.
     expect(command.input.UpdateExpression).toContain(
-      'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator',
+      'SET engaged = :engaged, reason = :reason, engagedAt = :now, pausedBy = :by',
     );
     // And a new removal must not inherit the last one's verification - see the cycle test below.
     for (const stale of ['resumedAt', 'resumedBy', 'resumeVerification', 's3Verified', 'exactVerified', 'semanticVerified']) {
@@ -24,9 +23,9 @@ describe('freshness operator control', () => {
   });
 
   it('refuses resume unless every evidence projection was verified and recorded', () => {
-    expect(() => parseContentPause(['resume', '--table', 'freshness', '--operator', 'Hiba'])).toThrow('--s3-verified');
+    expect(() => parseContentPause(['resume', '--table', 'freshness', '--by', 'Hiba'])).toThrow('--s3-verified');
     const request = parseContentPause([
-      'resume', '--table', 'freshness', '--operator', 'Hiba',
+      'resume', '--table', 'freshness', '--by', 'Hiba',
       '--s3-verified', '--exact-verified', '--semantic-verified',
       '--verification-reference', 'incident-42',
     ]);
@@ -43,7 +42,7 @@ describe('freshness operator control', () => {
 // present during a new pause.
 describe('the pause record does not carry a previous removal forward', () => {
   // Applies a command's SET/REMOVE the way DynamoDB would, so the assertions are about the ITEM an
-  // operator sees rather than about expression syntax.
+  // Owner sees rather than about expression syntax.
   function apply(item: Record<string, unknown>, command: ReturnType<typeof controlCommand>): Record<string, unknown> {
     const out = { ...item };
     const input = command.input as {
@@ -66,9 +65,9 @@ describe('the pause record does not carry a previous removal forward', () => {
   }
 
   const pause = (reason: string, at: string) =>
-    controlCommand({ action: 'pause', tableName: 't', operator: 'ops', reason }, at);
+    controlCommand({ action: 'pause', tableName: 't', by: 'ops', reason }, at);
   const resume = (reference: string, at: string) =>
-    controlCommand({ action: 'resume', tableName: 't', operator: 'ops', verificationReference: reference }, at);
+    controlCommand({ action: 'resume', tableName: 't', by: 'ops', verificationReference: reference }, at);
 
   it('shows no verification evidence during a second, unverified removal', () => {
     let item: Record<string, unknown> = { pk: 'content-pause' };
@@ -100,7 +99,7 @@ describe('the pause record does not carry a previous removal forward', () => {
   });
 });
 
-// The usage line is read by an operator mid-incident, so it has to describe the command they will
+// The usage line is read by an Owner mid-incident, so it has to describe the command they will
 // actually be allowed to run. It did not: `resume` REQUIRES --s3-verified, --exact-verified and
 // --semantic-verified (the parser throws without each), and the usage mentioned none of them while
 // presenting --reason and --verification-reference as one optional either/or group. Following it
@@ -119,8 +118,8 @@ describe('the usage line names every flag the parser demands', () => {
   };
 
   const COMPLETE: Record<string, readonly string[]> = {
-    pause: ['pause', '--table', 't', '--operator', 'op', '--reason', 'why'],
-    resume: ['resume', '--table', 't', '--operator', 'op', '--s3-verified', '--exact-verified',
+    pause: ['pause', '--table', 't', '--by', 'op', '--reason', 'why'],
+    resume: ['resume', '--table', 't', '--by', 'op', '--s3-verified', '--exact-verified',
       '--semantic-verified', '--verification-reference', 'ref'],
   };
 
@@ -137,7 +136,7 @@ describe('the usage line names every flag the parser demands', () => {
 
       expect(
         undocumented,
-        `An operator reading the usage line builds a command the parser then refuses. These flags ` +
+        `An Owner reading the usage line builds a command the parser then refuses. These flags ` +
           `are required for \`${action}\` but the usage does not mention them.`,
       ).toEqual([]);
     });

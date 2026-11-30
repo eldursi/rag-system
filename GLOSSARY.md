@@ -23,32 +23,20 @@ Software that sends Questions to the system for a User: the Backstage backend, t
 _Avoid_: client, user (for software)
 
 **Owner**:
-The person who makes the decisions for this project: scope, cost limits, accepted risks and terms.
-_Avoid_: project owner, product owner, stakeholder
+The person who makes the decisions for this project: scope, cost limits, accepted risks and terms. The Owner also reads a production deploy diff and gives the written yes, reads the alarm emails, and acts on the runbook (for example clears the Spend stop).
+_Avoid_: project owner, product owner, stakeholder, operator, approver, on-call, support, reviewer
 
 **Content owner**:
 The person responsible for 1 GitLab project or Confluence space, who approves it for the Corpus.
 _Avoid_: source owner, page owner, owner (bare)
 
-**Builder**:
+**Developer**:
 The role that changes this repository: code, tests and docs.
-_Avoid_: developer (for the role), chief of staff
+_Avoid_: builder (for the role), chief of staff
 
 **Deployer**:
-The role that configures and deploys the system in the company account. Normally the Builder also deploys; the 2 roles are separate only for now.
-_Avoid_: release manager, ops agent
-
-**Operator**:
-The person who reads the alarm emails and acts on the runbook, for example clears the Spend stop.
-_Avoid_: on-call, support
-
-**Approver**:
-The person who reads a production deploy diff and gives the written yes.
-_Avoid_: reviewer
-
-**Administrator**:
-The person with AWS admin rights who does the steps an agent cannot do, such as filling secrets or attaching policies.
-_Avoid_: the human, admin
+The role that configures and deploys the system in the company account. It includes the AWS admin steps that an agent cannot do, such as filling secrets or attaching policies. Normally the Developer also deploys; the 2 roles are separate only for now.
+_Avoid_: release manager, ops agent, administrator, admin, the human
 
 1 person may hold several of these roles.
 
@@ -233,7 +221,7 @@ A thumbs up or down, with an optional comment, that a user gives on 1 Answer.
 _Avoid_: rating, review, vote
 
 **Audit record**:
-The record of 1 Question that operators can read: what was asked, what the system did, and why. It holds no answer text.
+The record of 1 Question that the Owner can read: what was asked, what the system did, and why. It holds no answer text.
 _Avoid_: audit log (that is where the records are kept), trace, log line
 
 **Trace id**:

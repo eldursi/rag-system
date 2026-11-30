@@ -11,15 +11,15 @@ const nodes: Node[] = [
   { id: 'apigw', x: 376, y: 180, name: 'API Gateway', sub: 'POST /query', icon: 'apigw', w: 204 },
   { id: 'lambda', x: 650, y: 180, name: 'Query Lambda', sub: 'each question', icon: 'lambda', w: 233 },
   { id: 'bedrock', x: 1186, y: 180, name: 'Bedrock', name2: 'Knowledge Base', sub: 'indexes our pages', above: 'Haiku 4.5 writes', icon: 'kb', w: 279 },
-  { id: 'vectors', x: 1469, y: 180, name: 'S3 Vectors', sub: 'vector store', icon: 's3vectors', w: 174 },
-  { id: 'dynamo', x: 819, y: 395, name: 'DynamoDB', sub: 'cap, pause, locks', icon: 'dynamodb', w: 248 },
+  { id: 'vectors', x: 1469, y: 180, name: 'S3 Vectors', sub: 'index', icon: 's3vectors', w: 174 },
+  { id: 'dynamo', x: 819, y: 395, name: 'DynamoDB', sub: 'cap, stops, locks', icon: 'dynamodb', w: 248 },
   { id: 'guard', x: 1040, y: 395, name: 'Guardrails', sub: '2 guardrails', icon: 'guardrails', w: 173 },
   { id: 'sfn', x: 577, y: 395, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', w: 216 },
   { id: 'ingest', x: 1420, y: 395, name: 'IngestAll', sub: 'Step Functions', icon: 'stepfunctions', w: 216 },
   { id: 'sources', x: 110, y: 578, name: 'GitLab,', sub: 'Confluence', w: 179, ext: true },
   { id: 'export', x: 450, y: 578, name: 'Exporters', sub: 'Python Lambdas', icon: 'lambda', w: 241 },
   { id: 'sched', x: 333, y: 395, name: 'Scheduler', sub: '', icon: 'eventbridge', w: 161, small: true },
-  { id: 'cw', x: 880, y: 242, name: 'CloudWatch', sub: 'audit log', icon: 'logs', w: 190, small: true },
+  { id: 'cw', x: 880, y: 242, name: 'CloudWatch', sub: 'audit record', icon: 'logs', w: 190, small: true },
   { id: 'secrets', x: 720, y: 626, name: 'Secrets Manager', sub: '', w: 256, small: true, lock: true },
   { id: 'corpus', x: 1150, y: 578, name: 'S3 bucket', sub: 'pages + metadata', icon: 's3', w: 257 },
 ]
@@ -74,13 +74,13 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['backstage', 'apigw', 'lambda', 'dynamo'], edges: ['q1', 'q2', 'q3'], path: 'q', say: 'Steps 1 to 3: the question reaches the Lambda, which checks 3 things first' },
     { nodes: ['backstage', 'apigw'], edges: ['q1'], n: '1', path: 'q', say: 'Backstage sends the question to POST /query' },
     { nodes: ['lambda'], edges: ['q2'], n: '2', path: 'q', say: 'One Lambda function handles every question' },
-    { nodes: ['dynamo'], edges: ['q3'], n: '3', path: 'q', say: 'Paused? Kill switch on? Daily cap reached? If so, stop here' },
+    { nodes: ['dynamo'], edges: ['q3'], n: '3', path: 'q', say: 'Content pause on? Spend stop on? Daily cap reached? If so, stop here' },
   ],
   ask2: [
     { nodes: ['lambda', 'bedrock', 'vectors', 'guard', 'backstage', 'cw'], edges: ['q4', 'q5', 'q6', 'q7', 'qA'], path: 'q', say: 'Steps 4 to 7: find the passages, write the answer, check it, reply' },
     { nodes: ['vectors'], edges: ['q4'], n: '4', path: 'q', say: 'The Lambda searches S3 Vectors itself: 12 passages, by meaning and by keyword' },
     { nodes: ['bedrock', 'guard'], edges: ['q5'], n: '5', path: 'q', say: 'One Bedrock call: a guardrail screens the question, Haiku 4.5 writes a draft' },
-    { nodes: ['guard'], edges: ['q6'], n: '6', path: 'q', say: 'Grounding: below 0.7 means a refusal. Then a judge asks: does it answer the question?' },
+    { nodes: ['guard'], edges: ['q6'], n: '6', path: 'q', say: 'Grounding: below 0.7 means a refusal. Then the non-answer check asks: does it answer the question?' },
     { nodes: ['backstage', 'cw'], edges: ['q7', 'qA'], n: '7', path: 'q', say: 'The answer goes back with its citations; the audit goes to CloudWatch' },
   ],
   sync1: [
@@ -93,7 +93,7 @@ const scenes: Record<string, Step[]> = {
     { nodes: ['sfn', 'ingest', 'corpus', 'bedrock', 'vectors', 'dynamo', 'export'], edges: ['sStart', 'sD', 'sDjob', 'sE', 'sF'], path: 's', say: 'Steps D to F: ExportAll starts IngestAll, which indexes the pages and records the progress' },
     { nodes: ['sfn', 'ingest', 'corpus', 'bedrock'], edges: ['sStart', 'sD', 'sDjob'], n: 'D', path: 's', say: 'ExportAll starts IngestAll, which starts 1 ingestion job per source' },
     { nodes: ['vectors'], edges: ['sE'], n: 'E', path: 's', say: 'The vectors are stored in the S3 Vectors index' },
-    { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'IngestAll has the exporter record the watermark in DynamoDB and remove the DynamoDB lock' },
+    { nodes: ['dynamo', 'export'], edges: ['sF'], n: 'F', path: 's', say: 'IngestAll has the exporter record the last complete sync in DynamoDB and remove the DynamoDB lock' },
     { all: true, say: 'Both paths meet in 2 places: DynamoDB and S3 Vectors' },
   ],
 }
@@ -109,11 +109,11 @@ const nodeClass = (id: string) => (hidden(SYNC_NODES.has(id)) ? 'gone' : dimmed.
 const edgeClass = (id: string) => (hidden(id.startsWith('s')) ? 'gone' : dimmed.value && !focusEdges.value.has(id) ? 'dim' : '')
 const syncShown = computed(() => current.value.only !== 'q')
 const labels: Record<string, string> = {
-  full: 'The architecture: our stacks run in 1 Region, eu-west-1, and the model call stays in the EU. Question path, steps 1 to 7: Backstage, API Gateway, the Query Lambda, which checks DynamoDB and searches S3 Vectors, our vector store, by meaning and by keyword, then Bedrock, where Haiku 4.5 writes the answer, the guardrails, and the audit log in CloudWatch. Sync path, steps A to F: Scheduler, ExportAll, the exporters with tokens in Secrets Manager, the S3 bucket, IngestAll, the Bedrock Knowledge Base, which indexes the pages into S3 Vectors, and DynamoDB.',
-  ask1: 'The question path, steps 1 to 3: Backstage, API Gateway and the Query Lambda, which checks the pause switch and the daily cap in DynamoDB before any paid call.',
+  full: 'The architecture: our stacks run in 1 Region, eu-west-1, and the model call stays in the EU. Question path, steps 1 to 7: Backstage, API Gateway, the Query Lambda, which checks DynamoDB and searches S3 Vectors, our index, by meaning and by keyword, then Bedrock, where Haiku 4.5 writes the answer, the guardrails, and the audit record in CloudWatch. Sync path, steps A to F: Scheduler, ExportAll, the exporters with tokens in Secrets Manager, the S3 bucket, IngestAll, the Bedrock Knowledge Base, which indexes the pages into S3 Vectors, and DynamoDB.',
+  ask1: 'The question path, steps 1 to 3: Backstage, API Gateway and the Query Lambda, which checks the Content pause, the Spend stop and the daily cap in DynamoDB before any paid call.',
   ask2: 'The question path, steps 4 to 7: the Lambda searches S3 Vectors, 1 Bedrock call writes a draft, the grounding guardrail checks it, and the answer goes back with citations; the audit goes to CloudWatch.',
   sync1: 'The sync path, steps A to C: Scheduler starts ExportAll, the exporters read only changed pages from GitLab and Confluence with tokens from Secrets Manager, and write them to the S3 bucket.',
-  sync2: 'The sync path, steps D to F: IngestAll starts 1 ingestion job per source, the vectors go into S3 Vectors, and the watermark goes into DynamoDB.',
+  sync2: 'The sync path, steps D to F: IngestAll starts 1 ingestion job per source, the vectors go into S3 Vectors, and the last complete sync goes into DynamoDB.',
 }
 const label = computed(() => labels[props.scene] ?? labels.full)
 const focusColour = computed(() => (current.value.path === 's' ? '#1D8102' : '#0972D3'))

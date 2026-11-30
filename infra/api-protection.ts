@@ -3,7 +3,7 @@
 // derive from it. Two modes exist (ADR-0020, D-95):
 //   - `none` (default): the public API of ADR-0019;
 //   - `secret-header`: the query Lambda accepts a request only when `x-rag-shared-secret` equals a
-//     Secrets Manager secret this mode creates; the operator sets the value in AWS and in the
+//     Secrets Manager secret this mode creates; the Owner sets the value in AWS and in the
 //     Backstage backend plugin (`rag.sharedSecret`). It is the control for anonymous cap exhaustion.
 import type { RestApiProps } from 'aws-cdk-lib/aws-apigateway';
 import { Secret, type ISecret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -21,7 +21,7 @@ const MODES = {
   none: () => ({ restApi: {} }), // no policy, no authorizer: public by owner decision (ADR-0019)
   'secret-header': (scope: Construct) => ({
     restApi: {},
-    // Logical id `ProxySecret`. CDK fills it with a random value; the operator may keep that value
+    // Logical id `ProxySecret`. CDK fills it with a random value; the Owner may keep that value
     // or replace it with put-secret-value, then sets the same value as `rag.sharedSecret` in Backstage.
     sharedSecret: new Secret(scope, 'ProxySecret', {
       description: 'RAG API shared secret: the x-rag-shared-secret header value (apiProtection secret-header, ADR-0020)',

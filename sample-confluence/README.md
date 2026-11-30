@@ -23,7 +23,7 @@ python3 scripts/gen_confluence_samples.py           # rewrite corpus/
 python3 scripts/gen_confluence_samples.py --check   # exit 1 when corpus/ is stale
 ```
 
-`ingestion/tests/test_confluence_samples.py` fails when `corpus/` drifts or a page loses its feature.
+`ingestion/tests/test_confluence_samples.py` fails when `corpus/` differs from what the generator writes, or a page loses its feature.
 `tests/evaluation-set-corpus.test.ts` checks the Confluence cases in `eval/evaluation_set.json` (ids `c1` to
 `c13`, `r3`) against these pages.
 
@@ -38,5 +38,5 @@ Load these pages by hand:
    `aws bedrock-agent start-ingestion-job --knowledge-base-id <kb id> --data-source-id <confluence data source id> --region eu-west-1`
 
 Remove them before you configure a real Confluence space in dev. The exporter does not track these
-keys in its sync state, so it never tombstones them:
+keys in its sync state, so it never puts a removal marker on them:
 `aws s3 rm s3://<corpus bucket>/confluence/ --recursive --exclude "*" --include "ENG/98*" --include "OPS/99*"`

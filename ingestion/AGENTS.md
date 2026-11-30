@@ -72,5 +72,5 @@ Rules: see the root AGENTS.md.
 - The exporters start no KB ingestion job: IngestAll does (D-133).
 - `RAG_INGEST_SCOPE_DONE` gives the real calls, HTTP 429s and time per scope of a batch; `RAG_SYNC_SOURCE_SKIPPED`
   means another run holds the source's lock (normal, no email).
-- `acquire` takes a lock that is free, expired, or already held by the same owner (a retried call). This is safe
+- `acquire` takes a lock that is free, expired, or already held by the same run (a retried call). This is safe
   only because each exporter runs with reserved concurrency 1.

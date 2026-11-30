@@ -20,7 +20,7 @@ export interface IndexStatus {
 
 export type FreshnessAdmission =
   | { readonly decision: 'available'; readonly index: IndexStatus }
-  // The Content pause. `reason` is operator text: the audit record keeps it, the response does not.
+  // The Content pause. `reason` is Owner text: the audit record keeps it, the response does not.
   | { readonly decision: 'blocked'; readonly index: IndexStatus; readonly reason: string };
 
 export interface FreshnessCheck {
