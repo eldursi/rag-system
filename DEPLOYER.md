@@ -138,6 +138,10 @@ Do each check below. Write down every value: section 3 uses them.
      4. If the call prints no JSON, stop and report (section 8). Do not guess an id.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
    - Check: the person with AWS admin rights confirms that the token of each approved source exists.
+   - **Record each approval.** For every GitLab project and Confluence space you will list, get from the
+     Owner the Content owner's name and the date of the approval. Put the list in your report. The
+     Developer copies it into `docs/decision-log.md`. A project or space with no recorded approval is not
+     listed: stop and report (section 8).
    - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost

@@ -2552,3 +2552,9 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Fix.** `tests/support/test-app.ts` has `testApp(props)`: each call makes its own `mkdtemp` folder, and an `afterAll` removes them when the test file ends. Parallel workers never share a folder. `synthStacks`, `synthRetrieval`, `synthIngestion` and the 3 direct `new App()` calls use it. `buildApp` (`infra/app.ts`) takes an optional `outdir` as its 2nd argument; 3 tests pass `testOutdir()` (the CLI passes none). Importing `infra/app.ts` no longer calls `buildApp()` itself: it runs only when the file is the entry point (`cdk synth`), because each import made 1 more `cdk.out` folder. The `sync-machines` and `region` architecture tests changed only to use the helper; their assertions are the same.
 - **Guard.** `tests/test-app-outdir.test.ts` fails when a test file has `new App(` without an `outdir`, or `buildApp(` without `testOutdir()`. Planted case: it failed and named the file; the plant is removed.
 - **Result.** A full `pnpm run check` adds 0 folders to `os.tmpdir()` (counts in the ticket commit message).
+
+<a id="d-233"></a>
+### D-233 🟢 Each source approval is recorded per deploy; no approvals file *(2026-11-30, owner decision)*
+- **Decision.** Before a deploy, the Deployer gets from the Owner the Content owner's name and the approval date for every GitLab project and Confluence space it lists, and puts the list in the deploy report. The Developer copies it into this log. A project or space with no recorded approval is not listed (`DEPLOYER.md` section 2, step 5).
+- **Why not a file with a validator.** An approvals JSON file checked by `infra/deployment-config.ts` was proposed. This is an internal tool with few sources: a recorded list gives the same evidence with no new code.
+- **Changed.** FR-ING-11 now names this step; it stays Partial until the first list is recorded.

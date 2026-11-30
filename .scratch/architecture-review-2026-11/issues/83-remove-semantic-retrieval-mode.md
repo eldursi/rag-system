@@ -1,6 +1,6 @@
 # 83 — Remove the `semantic` retrieval mode; hybrid is the only retriever
 
-Status: needs-triage
+Status: ready-for-agent
 Blocked by: none
 Plan row: none (owner request, 2026-11-30)
 Spec: ../spec.md
