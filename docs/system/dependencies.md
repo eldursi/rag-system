@@ -191,7 +191,7 @@ not a member of the `frontend` workspaces array.**
 
 ### Backstage backend plugin (`frontend/packages/backstage-plugin-rag-backend`)
 `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in. It
-forwards to the RAG API with a hashed `x-rag-user` and, when configured, the proxy secret. The header logic is in `frontend/packages/backstage-plugin-rag-backend/src/router.ts`. **Installed from its own lockfile.**
+forwards to the RAG API with a hashed `x-rag-user` and, when configured, the shared secret. The header logic is in `frontend/packages/backstage-plugin-rag-backend/src/router.ts`. **Installed from its own lockfile.**
 
 | Package | Range | Why |
 |---|---|---|

@@ -1,8 +1,8 @@
 // Session binding: a conversation session belongs to the user who started it.
 //
-// In API mode `secret-header` only the Backstage backend plugin holds the proxy secret, so only it
+// In API mode `secret-header` only the Backstage backend plugin holds the shared secret, so only it
 // can call the API. The plugin sets `x-rag-user` from the signed-in Backstage user. So in that mode
-// the edge can trust `x-rag-user` and builds a SessionBinding from it and the proxy secret.
+// the edge can trust `x-rag-user` and builds a SessionBinding from it and the shared secret.
 //
 // The caller then never sees Bedrock's raw session id. It gets a sealed token: the id plus an HMAC
 // (a keyed hash only the holder of the key can compute) over the owner and the id. A token sealed for
@@ -16,7 +16,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 export interface SessionBinding {
   // Who asks: the `x-rag-user` value (a SHA-256 of the Backstage user entity ref), or '' when absent.
   readonly owner: string;
-  // The proxy secret value. The sealing key is derived from it with a fixed label, so the secret
+  // The shared secret value. The sealing key is derived from it with a fixed label, so the secret
   // itself never signs anything directly.
   readonly secret: string;
 }

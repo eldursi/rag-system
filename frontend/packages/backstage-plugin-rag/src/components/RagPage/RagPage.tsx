@@ -12,13 +12,13 @@ export function RagPage(): React.JSX.Element {
     <Page themeId="tool">
       <Header
         title="Ask the docs"
-        subtitle="Ask questions answered from the indexed internal corpus (GitLab and Confluence)."
+        subtitle="Ask questions and get answers from the internal docs (GitLab and Confluence)."
       />
       <Content>
         <ContentHeader title="Ask a question">
           <SupportButton>
-            Answers are grounded in the indexed corpus and cite their sources. A refusal means no
-            grounded answer was found — it is never a normal answer. Use the report control under an
+            Answers come from the docs and cite their sources. A refusal means no answer was found
+            in the docs — it is never a normal answer. Use the report control under an
             answer to flag a problem.
           </SupportButton>
         </ContentHeader>

@@ -7,7 +7,7 @@
 // It is not a port: nothing varies behind it.
 import { RetrieveCommand, type KnowledgeBaseRetrievalResult } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { Passage, Query } from '../../core/entities/entities.js';
+import type { Passage, Question } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import { toRetrievalError } from './retrieval-error-map.js';
 import type { AwsSendClient } from '../aws-send-client.js';
@@ -46,7 +46,7 @@ export function objectKey(uri: string): string {
 //   - `sourceUri`, the reader's link: the page URL the exporter writes to the metadata `url`, else the
 //     S3 location. The chat links only http(s), and the related-links dedupe compares it with the
 //     exact row's page URL.
-//   - `key`, the internal id (retrieval trace): the S3 object key from `location`, else the metadata file
+//   - `key`, the internal id (retrieved-sources list): the S3 object key from `location`, else the metadata file
 //     source URI, else the `url` itself.
 export function toPassage(result: KnowledgeBaseResult): Passage {
   const meta = (result.metadata ?? {}) as Record<string, unknown>;
@@ -70,13 +70,13 @@ export function toPassage(result: KnowledgeBaseResult): Passage {
 export async function retrieve(
   client: AwsSendClient,
   settings: KnowledgeBaseSettings,
-  query: Query,
+  question: Question,
 ): Promise<Result<Passage[], RetrievalError>> {
   try {
     const out = (await client.send(
       new RetrieveCommand({
         knowledgeBaseId: settings.knowledgeBaseId,
-        retrievalQuery: { text: query.text },
+        retrievalQuery: { text: question.text },
         retrievalConfiguration: { vectorSearchConfiguration: vectorSearchConfiguration(settings) },
       }),
     )) as { retrievalResults?: KnowledgeBaseRetrievalResult[] };
@@ -95,11 +95,11 @@ export interface Retrieved {
   readonly mode: RetrievalMode;
   readonly fallback?: true;
 }
-export type Retriever = (query: Query) => Promise<Result<Retrieved, RetrievalError>>;
+export type Retriever = (question: Question) => Promise<Result<Retrieved, RetrievalError>>;
 
 export function semanticRetriever(client: AwsSendClient, settings: KnowledgeBaseSettings): Retriever {
-  return async (query) => {
-    const out = await retrieve(client, settings, query);
+  return async (question) => {
+    const out = await retrieve(client, settings, question);
     return out.ok ? ok({ passages: out.value, mode: 'semantic' }) : out;
   };
 }

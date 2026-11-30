@@ -86,16 +86,16 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
    evidence and a new ADR (why and how: D-142).
 6. **Cost.** The cost cap is org-wide (this project); the budget keeps its `user:project$rag-system`
    filter, and no per-team cost logic exists. Cost-reducing options win ties. The daily question cap
-   lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 strongly consistent kill-switch `GetItem`, then
+   lives in `src/adapters/dynamo/dynamo-cost-guard.ts` (1 strongly consistent Spend stop `GetItem`, then
    1 conditional counter `UpdateItem`; no transaction, D-138). `statusForError`
-   (`src/modules/serving/handler.ts`) maps `cost/over-cap` and `cost/kill-switch` to 429. The cap
+   (`src/modules/serving/handler.ts`) maps `cost/over-cap` and `cost/spend-stop` to 429. The cap
    value: context `dailyCap` → env `DAILY_CAP` (default `DEFAULT_DAILY_CAP`, `infra/config.ts`).
 7. **Corpus.** Index only employee-readable, owner-approved sources. Ingestion writes only changed
    content (SHA gate) and tombstones removed documents. GitLab and Confluence share one engine,
    `ingestion/common/engine.py`; a new source is an adapter (D-50). No document-level ACL, no Jira tier.
 8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` has 2 modes
    (`infra/api-protection.ts`): `none` (default, no authentication, owner-accepted risk, ADR-0019, re-confirmed 2026-11-27) and
-   `secret-header` (the API accepts only requests with the shared `x-rag-proxy-secret`, ADR-0020). Answered requests fail closed on the audit write;
+   `secret-header` (the API accepts only requests with the shared `x-rag-shared-secret`, ADR-0020). Answered requests fail closed on the audit write;
    rejected requests log best effort. There is no IP allowlist. In mode `none`, Backstage is the
    intended route, not an enforced boundary: anyone with the URL can read the corpus. A follow-up
    session is bound to `x-rag-user` only in mode `secret-header` (`src/modules/serving/session-binding.ts`,

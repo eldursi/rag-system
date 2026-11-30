@@ -4,11 +4,11 @@
 import { randomUUID } from 'node:crypto';
 import { err, match, ok, type Result } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
-import type { Answer, Query, Tier } from '../../core/entities/entities.js';
+import type { Answer, Question } from '../../core/entities/entities.js';
 import { errorMessage, type AppError, type AuditLogError } from '../../core/errors/errors.js';
 import type { QueryOutcome, RelatedLink, Router } from '../router/router.js';
 import type { AuditLogPort, QueryAuditEvent } from '../ports/audit-log-port.js';
-import type { IndexStatus } from '../ports/freshness-gate-port.js';
+import type { IndexStatus } from '../ports/freshness-check-port.js';
 import { withRequestDeadline } from './request-deadline.js';
 import { openSession, sealSession, sessionHash, type SessionBinding } from './session-binding.js';
 
@@ -30,7 +30,6 @@ export interface QueryRequest {
 
 // Diagnostics on every /query response, answer or error.
 export interface ResponseDiagnostics {
-  readonly lane: Tier;
   readonly latencyMs: number; // server-measured routing time
   readonly traceId: string; // correlation id for support / log lookup
 }
@@ -54,12 +53,12 @@ export interface AnswerBody extends ResponseDiagnostics {
 export interface ErrorBody extends ResponseDiagnostics {
   readonly error: string;
   readonly kind: AppError['kind'];
-  // Present whenever the freshness gate read the index (the operator pause included); absent when
+  // Present whenever the freshness check read the index (the Content pause included); absent when
   // that read failed, the run timed out, or the request was refused at the edge.
   readonly index?: IndexStatus;
 }
 
-// An answer always passes the freshness gate, so `outcome.index` is set. If it were not, the index
+// An answer always passes the freshness check, so `outcome.index` is set. If it were not, the index
 // age is unknown, and unknown reads as stale.
 const UNKNOWN_INDEX: IndexStatus = { updatedAt: null, stale: true, partial: false };
 
@@ -73,11 +72,11 @@ export interface QueryResponse {
 function statusForError(error: AppError): number {
   switch (error.kind) {
     case 'cost/over-cap':
-    case 'cost/kill-switch':
+    case 'cost/spend-stop':
       return 429; // ADR-0007
-    case 'freshness/paused':
+    case 'content/paused':
     case 'freshness/backend-unavailable':
-      return 503; // operator pause (or its state cannot be read): retry after the operator resumes
+      return 503; // Content pause (or its state cannot be read): retry after the operator resumes
     case 'retrieval/timeout':
       return 504;
     case 'retrieval/invalid-query': // our query-shaping/backend-contract bug, NOT a caller error
@@ -103,13 +102,13 @@ function messageForError(error: AppError): string {
     // Caller-actionable: they need to know it is a budget, not a fault, and when it clears.
     case 'cost/over-cap':
       return 'The daily query allowance for this service has been used up. It resets tomorrow.';
-    case 'cost/kill-switch':
-      return 'This service has been paused by an operator and is not answering questions right now.';
+    case 'cost/spend-stop':
+      return 'Ask the docs has reached its spending limit and is not answering right now.';
 
     // Deliberately NOT the operator's reason. "Please try again later" is all a colleague can act
     // on, and the reason itself is often the sensitive part (see the header comment).
-    case 'freshness/paused':
-      return 'Answering is paused while the document index is being updated. Please try again later.';
+    case 'content/paused':
+      return 'Ask the docs is paused while a page is removed. Please try again later.';
 
     // Our problem, not theirs: say so, and say it is being seen.
     case 'retrieval/timeout':
@@ -165,7 +164,7 @@ interface ConversationTurn {
   readonly restarted: boolean;
 }
 
-// A request the edge refused (bad origin, content type or body). It has no tier and no traceId.
+// A request the edge refused (bad origin, content type or body). It has no traceId.
 export interface RejectedQuery {
   readonly kind: 'rejected';
   readonly status: number;
@@ -188,7 +187,7 @@ function contextUsagePercent({ result, retrievedPassages }: QueryOutcome): numbe
 }
 
 function diagnosticsOf(served: RoutedQuery): ResponseDiagnostics {
-  return { lane: served.outcome.tier, latencyMs: served.latencyMs, traceId: served.traceId };
+  return { latencyMs: served.latencyMs, traceId: served.traceId };
 }
 
 function errorResponse(diagnostics: ResponseDiagnostics, error: AppError, index?: IndexStatus): QueryResponse {
@@ -234,7 +233,6 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     timestamp,
     sourceIp: request.sourceIp,
     queryText: request.text,
-    tier: outcome.tier,
     outcome: answer ? (answer.refused ? 'refused' : 'answered') : 'error',
     status: result.ok ? 200 : statusForError(result.error),
     errorKind: result.ok ? undefined : result.error.kind,
@@ -242,14 +240,14 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     // failure message / pause reason that `messageForError` deliberately withholds.
     errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
     traceId, // correlate the user-facing response with the audit record
-    trace: answer?.trace, // a refusal's reason, or a fail-open judge outage on an answer
+    steps: answer?.steps, // a refusal's reason, or a fail-open judge outage on an answer
     // What the answer rested on. URIs only - a snippet would copy document text into the audit
     // store. A citation without a sourceUri is dropped rather than recorded as a blank. Absent on
     // an error: "cited nothing" and "never got that far" are different statements.
     citedUris: answer?.citations.map((c) => c.sourceUri).filter((u): u is string => typeof u === 'string'),
     contextUsagePercent: answer ? contextUsagePercent(outcome) : undefined,
     latencyMs,
-    retrievalTrace: outcome.retrievalTrace,
+    retrievedSources: outcome.retrievedSources,
     lookupFault: outcome.lookupFault,
     // A hash of the engine's session id, never the raw id or token.
     sessionHash: conversation?.hash,
@@ -290,18 +288,18 @@ export async function handleQuery(
   // A token not sealed for this caller is not continued: the turn starts a new session (fail soft).
   const sessionId = req.sessionId && binding ? openSession(req.sessionId, binding) : req.sessionId;
   const sessionOwnerMismatch = req.sessionId !== undefined && req.sessionId !== '' && sessionId === undefined;
-  const query: Query = { text: req.text, sourceIp: req.sourceIp, ...(sessionId ? { sessionId } : {}) };
+  const question: Question = { text: req.text, sourceIp: req.sourceIp, ...(sessionId ? { sessionId } : {}) };
   const traceId = req.traceId ?? randomUUID();
   const start = Date.now();
   let outcome: QueryOutcome;
   if (req.deadlineMs === undefined) {
-    outcome = await router.run(query);
+    outcome = await router.run(question);
   } else {
     // Only the answer-producing work runs under the deadline; the audit write below runs outside it.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error('query request deadline exceeded')), req.deadlineMs);
     try {
-      outcome = await withRequestDeadline(controller.signal, () => router.run(query, controller.signal));
+      outcome = await withRequestDeadline(controller.signal, () => router.run(question, controller.signal));
     } finally {
       clearTimeout(timer);
     }

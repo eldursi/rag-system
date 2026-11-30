@@ -1,13 +1,13 @@
 // Test double (ADR-0012): returns a canned Draft, so Router and AnswerPolicy tests need no Bedrock.
 import { ok, type Result } from '../../core/result/result.js';
-import type { Draft, Query } from '../../core/entities/entities.js';
+import type { Draft, Question } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
 
 export class FakeAnswerGeneration implements AnswerGenerationPort {
   constructor(private readonly canned: Draft = FakeAnswerGeneration.defaultDraft()) {}
 
-  async generate(_query: Query): Promise<Result<Draft, RetrievalError>> {
+  async generate(_question: Question): Promise<Result<Draft, RetrievalError>> {
     return ok(this.canned);
   }
 
@@ -26,7 +26,7 @@ export class FakeAnswerGeneration implements AnswerGenerationPort {
         ],
         citations: [{ startIndex: 0, endIndex: 20, passageRef: 0 }],
       },
-      retrievalTrace: [{ key: 'logging.md', cited: true }],
+      retrievedSources: [{ key: 'logging.md', cited: true }],
     };
   }
 }

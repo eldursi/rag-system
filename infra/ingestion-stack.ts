@@ -83,7 +83,7 @@ export class IngestionStack extends Stack {
       billingMode: BillingMode.PAY_PER_REQUEST,
       removalPolicy,
     });
-    // Source freshness and the latched all-query withdrawal pause are evidence controls, so they
+    // Source freshness and the latched all-query Content pause are evidence controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
     // Point-in-time recovery in production only (RETAIN): the pause and the watermarks cannot be

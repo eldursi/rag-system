@@ -22,7 +22,7 @@ export function extensionSecret(
     });
     if (!res.ok) throw new Error(`secrets extension returned HTTP ${res.status}`);
     const { SecretString } = (await res.json()) as { SecretString?: unknown };
-    if (typeof SecretString !== 'string' || SecretString === '') throw new Error('proxy secret is empty');
+    if (typeof SecretString !== 'string' || SecretString === '') throw new Error('shared secret is empty');
     return SecretString;
   };
   return () => {

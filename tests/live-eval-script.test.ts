@@ -128,7 +128,7 @@ describe('live eval: an outage is not an answer-quality result', () => {
     );
   });
 
-  it('names a 503 as the freshness pause', async () => {
+  it('names a 503 as the Content pause', async () => {
     await withStub(
       () => ({ status: 503 }),
       async (baseUrl) => {
@@ -212,9 +212,9 @@ describe('live eval: the audit record is read by traceId', () => {
     return new Response(JSON.stringify(replies[text]), { status: 200 });
   }) as unknown as typeof fetch;
 
-  it('attaches each request\'s audit record, with its retrieval trace, to the observations', async () => {
+  it('attaches each request\'s audit record, with its retrieved-sources list, to the observations', async () => {
     const asked: string[] = [];
-    const record = (traceId: string) => ({ traceId, retrievalTrace: [{ key: 'gitlab/security/data-classification.md', cited: true }] });
+    const record = (traceId: string) => ({ traceId, retrievedSources: [{ key: 'gitlab/security/data-classification.md', cited: true }] });
     const { exitCode, observations } = await runLiveEval({
       baseUrl: 'https://api.test/',
       cases,
@@ -278,13 +278,13 @@ describe('live eval: the audit record is read by traceId', () => {
 // The 1 copy of the helpers that scripts/smoke.mjs, eval/run_live_eval.mjs and scripts/retrieval-ab.ts
 // import (audit #8).
 describe('shared helpers', () => {
-  it('diagnose names each 429 kind: cost cap, kill switch, stage throttle, or unknown', () => {
+  it('diagnose names each 429 kind: cost cap, Spend stop, stage throttle, or unknown', () => {
     expect(diagnose(429, 'cost/over-cap')).toContain('DAILY CAP');
-    expect(diagnose(429, 'cost/kill-switch')).toContain('kill switch');
+    expect(diagnose(429, 'cost/spend-stop')).toContain('Spend stop');
     expect(diagnose(429, 'request/rate-limited')).toContain('stage throttle');
     expect(diagnose(429, 'request/rate-limited')).not.toContain('DAILY CAP');
     const unknown = diagnose(429);
-    for (const cause of ['DAILY CAP', 'kill switch', 'stage throttle']) expect(unknown).toContain(cause);
+    for (const cause of ['DAILY CAP', 'Spend stop', 'stage throttle']) expect(unknown).toContain(cause);
   });
 
   it('diagnose treats every 5xx other than 503 as a backend failure, and says nothing for a 2xx or 400', () => {

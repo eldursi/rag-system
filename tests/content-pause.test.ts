@@ -1,14 +1,14 @@
-// Tests the operator CLI `scripts/freshness-control.ts`: the pause and resume commands it builds
-// for the freshness control item (D-75).
+// Tests the operator CLI `scripts/content-pause.ts`: the pause and resume commands it builds
+// for the freshness item item (D-75).
 import { describe, expect, it } from 'vitest';
-import { controlCommand, parseFreshnessControl } from '../scripts/freshness-control.js';
+import { controlCommand, parseContentPause } from '../scripts/content-pause.js';
 
 describe('freshness operator control', () => {
   it('latches pause with an operator and reason', () => {
-    const request = parseFreshnessControl(['pause', '--table', 'freshness', '--operator', 'Hiba', '--reason', 'withdraw document']);
+    const request = parseContentPause(['pause', '--table', 'freshness', '--operator', 'Hiba', '--reason', 'withdraw document']);
     const command = controlCommand(request, '2026-09-23T12:00:00Z');
     expect(command.input).toMatchObject({
-      Key: { pk: 'pause' },
+      Key: { pk: 'content-pause' },
       ExpressionAttributeNames: { '#operator': 'operator' },
       ExpressionAttributeValues: expect.objectContaining({ ':engaged': true, ':reason': 'withdraw document' }),
     });
@@ -16,7 +16,7 @@ describe('freshness operator control', () => {
     expect(command.input.UpdateExpression).toContain(
       'SET engaged = :engaged, reason = :reason, engagedAt = :now, #operator = :operator',
     );
-    // And a new withdrawal must not inherit the last one's verification - see the cycle test below.
+    // And a new removal must not inherit the last one's verification - see the cycle test below.
     for (const stale of ['resumedAt', 'resumedBy', 'resumeVerification', 's3Verified', 'exactVerified', 'semanticVerified']) {
       expect(command.input.UpdateExpression, `pause must REMOVE ${stale}`).toContain(stale);
     }
@@ -24,24 +24,24 @@ describe('freshness operator control', () => {
   });
 
   it('refuses resume unless every evidence projection was verified and recorded', () => {
-    expect(() => parseFreshnessControl(['resume', '--table', 'freshness', '--operator', 'Hiba'])).toThrow('--s3-verified');
-    const request = parseFreshnessControl([
+    expect(() => parseContentPause(['resume', '--table', 'freshness', '--operator', 'Hiba'])).toThrow('--s3-verified');
+    const request = parseContentPause([
       'resume', '--table', 'freshness', '--operator', 'Hiba',
       '--s3-verified', '--exact-verified', '--semantic-verified',
       '--verification-reference', 'incident-42',
     ]);
     const command = controlCommand(request, '2026-09-23T12:00:00Z');
     expect(command.input).toMatchObject({
-      Key: { pk: 'pause' },
+      Key: { pk: 'content-pause' },
       ExpressionAttributeValues: expect.objectContaining({ ':engaged': false, ':verification': 'incident-42', ':verified': true }),
     });
   });
 });
 
-// A withdrawal is an incident, and this item is what someone reads during one. Its job is to say
+// A removal is an incident, and this item is what someone reads during one. Its job is to say
 // truthfully whether removal has been verified - so evidence from a PREVIOUS cycle must not be
 // present during a new pause.
-describe('the pause record does not carry a previous withdrawal forward', () => {
+describe('the pause record does not carry a previous removal forward', () => {
   // Applies a command's SET/REMOVE the way DynamoDB would, so the assertions are about the ITEM an
   // operator sees rather than about expression syntax.
   function apply(item: Record<string, unknown>, command: ReturnType<typeof controlCommand>): Record<string, unknown> {
@@ -70,22 +70,22 @@ describe('the pause record does not carry a previous withdrawal forward', () => 
   const resume = (reference: string, at: string) =>
     controlCommand({ action: 'resume', tableName: 't', operator: 'ops', verificationReference: reference }, at);
 
-  it('shows no verification evidence during a second, unverified withdrawal', () => {
-    let item: Record<string, unknown> = { pk: 'pause' };
+  it('shows no verification evidence during a second, unverified removal', () => {
+    let item: Record<string, unknown> = { pk: 'content-pause' };
     item = apply(item, pause('withdraw runbook A', '2026-09-01T00:00:00Z'));
     item = apply(item, resume('evidence://verified-removal-A', '2026-09-02T00:00:00Z'));
     item = apply(item, pause('withdraw runbook B', '2026-09-10T00:00:00Z'));
 
-    expect(item.engaged, 'the second withdrawal is active').toBe(true);
+    expect(item.engaged, 'the second removal is active').toBe(true);
     expect(item.reason).toBe('withdraw runbook B');
-    // The whole point: nothing here may suggest THIS withdrawal has been checked.
+    // The whole point: nothing here may suggest THIS removal has been checked.
     for (const stale of ['s3Verified', 'exactVerified', 'semanticVerified', 'resumeVerification', 'resumedAt', 'resumedBy']) {
-      expect(item, `${stale} is evidence from the PREVIOUS withdrawal`).not.toHaveProperty(stale);
+      expect(item, `${stale} is evidence from the PREVIOUS removal`).not.toHaveProperty(stale);
     }
   });
 
   it('still records the verification when a resume actually happens', () => {
-    let item: Record<string, unknown> = { pk: 'pause' };
+    let item: Record<string, unknown> = { pk: 'content-pause' };
     item = apply(item, pause('withdraw runbook A', '2026-09-01T00:00:00Z'));
     item = apply(item, resume('evidence://verified-removal-A', '2026-09-02T00:00:00Z'));
 
@@ -112,10 +112,10 @@ describe('the pause record does not carry a previous withdrawal forward', () => 
 // the parser the same way the usage line did.
 describe('the usage line names every flag the parser demands', () => {
   const usage = (): string => {
-    try { parseFreshnessControl([]); return ''; } catch (e) { return (e as Error).message; }
+    try { parseContentPause([]); return ''; } catch (e) { return (e as Error).message; }
   };
   const rejects = (argv: readonly string[]): boolean => {
-    try { parseFreshnessControl(argv); return false; } catch { return true; }
+    try { parseContentPause(argv); return false; } catch { return true; }
   };
 
   const COMPLETE: Record<string, readonly string[]> = {

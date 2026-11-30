@@ -26,9 +26,9 @@ const EXPECTED = [
   'IngestionStaleProjectAlarm',
   'S3VectorsKbKbIngestionFailureAlarm',
   // RagRetrievalStack
-  'CostControlBreakerUnrecognisedAlarm',
-  'CostControlCircuitBreakerErrorsAlarm',
-  'CostControlKillSwitchEngagedAlarm',
+  'CostControlBudgetWatcherUnrecognisedAlarm',
+  'CostControlBudgetWatcherErrorsAlarm',
+  'CostControlSpendStopSetAlarm',
   'FeedbackNotifyErrorsAlarm',
   'ObservabilityAuditDeliveryFailedAlarm',
   'ObservabilityBedrockThrottlesAlarm',

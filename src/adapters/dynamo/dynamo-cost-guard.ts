@@ -1,6 +1,6 @@
 // DynamoCostGuard: the production CostGuardPort adapter. The org-wide daily question cap and the
-// kill switch (ADR-0007, AGENTS.md rule 6), in 2 calls with no transaction:
-//   1. GetItem the kill-switch item, strongly consistent       -> engaged => blocked (kill-switch)
+// Spend stop (ADR-0007, AGENTS.md rule 6), in 2 calls with no transaction:
+//   1. GetItem the Spend stop item, strongly consistent       -> engaged => blocked (Spend stop)
 //   2. UpdateItem today's counter ADD 1, condition count < cap  -> fails   => blocked (over cap)
 // Concurrent conditional updates on one item serialize, so the cap stays exact. The 1 round trip
 // between the read and the update is an accepted gap (D-138).
@@ -11,9 +11,9 @@ import type { Authorization, CostGuardPort } from '../../modules/ports/cost-guar
 import type { AwsSendClient } from '../aws-send-client.js';
 import { SECONDS_PER_DAY, epochSeconds } from './time.js';
 
-// The kill-switch item's key in the cost table. The circuit breaker writes this item and
+// The Spend stop item's key in the cost table. The Budget watcher writes this item and
 // CostControlConstruct imports this constant.
-export const KILL_SWITCH_KEY = 'killswitch';
+export const SPEND_STOP_KEY = 'spend-stop';
 const COUNTER_TTL_DAYS = 2;
 // The counter update is not idempotent: the write client makes 1 SDK attempt, and this code
 // retries only a throttled request, which DynamoDB rejected before it wrote. A 500 or a timeout
@@ -42,7 +42,7 @@ export class DynamoCostGuard implements CostGuardPort {
   private readonly random: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
 
-  // `client` sends the counter update (1 SDK attempt). `readClient` sends the kill-switch read
+  // `client` sends the counter update (1 SDK attempt). `readClient` sends the Spend stop read
   // (3 SDK attempts in production, `makeDynamoReadClient`); it defaults to `client`.
   constructor(
     private readonly client: AwsSendClient,
@@ -61,20 +61,20 @@ export class DynamoCostGuard implements CostGuardPort {
     if (this.config.dailyCap <= 0) {
       return ok({ decision: 'blocked', reason: 'org-wide daily cap reached', cause: 'cap' });
     }
-    const killSwitch = await this.readKillSwitch();
-    if (!killSwitch.ok) return killSwitch;
-    if (killSwitch.value === 'engaged') {
-      return ok({ decision: 'blocked', reason: 'kill-switch engaged', cause: 'kill-switch' });
+    const spendStop = await this.readSpendStop();
+    if (!spendStop.ok) return spendStop;
+    if (spendStop.value === 'engaged') {
+      return ok({ decision: 'blocked', reason: 'Spend stop set', cause: 'spend-stop' });
     }
     return this.countOne();
   }
 
   // The switch is off only when `engaged` is absent or exactly false. Any other value cannot prove
   // it is off, so the guard fails closed.
-  private async readKillSwitch(): Promise<Result<'engaged' | 'off', CostGuardError>> {
+  private async readSpendStop(): Promise<Result<'engaged' | 'off', CostGuardError>> {
     try {
       const out = (await this.readClient.send(
-        new GetCommand({ TableName: this.config.tableName, Key: { pk: KILL_SWITCH_KEY }, ConsistentRead: true }),
+        new GetCommand({ TableName: this.config.tableName, Key: { pk: SPEND_STOP_KEY }, ConsistentRead: true }),
       )) as { Item?: Record<string, unknown> } | undefined;
       const engaged = out?.Item?.engaged;
       return ok(engaged === undefined || engaged === false ? 'off' : 'engaged');

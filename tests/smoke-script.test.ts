@@ -59,7 +59,7 @@ function runSmoke(baseUrl: string | undefined, extraEnv: Record<string, string> 
 const GROUNDED = {
   status: 200,
   body: { answer: 'The on-call engineer owns it.', citations: [{ snippet: 'x' }], refused: false,
-          contextUsagePercent: 50, lane: 'answer', latencyMs: 120, traceId: 't-1' },
+          contextUsagePercent: 50, latencyMs: 120, traceId: 't-1' },
 };
 
 describe('smoke script: it tells you how to run it', () => {
@@ -157,7 +157,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
   it('says the deploy works when the endpoint answered and chose to refuse', async () => {
     await withStub(
       // 200 with refused:true - the grounding gate declined, which means everything upstream worked.
-      { query: { status: 200, body: { refused: true, citations: [], lane: 'answer', latencyMs: 90, traceId: 't-9' } } },
+      { query: { status: 200, body: { refused: true, citations: [], latencyMs: 90, traceId: 't-9' } } },
       async (baseUrl) => {
         const { code, out } = await runSmoke(baseUrl);
 
@@ -171,7 +171,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
 
   it('asks the question the operator supplied, and names both in the output', async () => {
     const asked: string[] = [];
-    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'answer', latencyMs: 10, traceId: 't-2' } } },
+    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], latencyMs: 10, traceId: 't-2' } } },
       async (baseUrl) => {
         const { out } = await runSmoke(baseUrl, {
           RAG_SMOKE_GROUNDED_Q: 'What is our VPN split-tunnel policy?',
@@ -188,7 +188,7 @@ describe('smoke script: a corpus mismatch is not a deploy failure', () => {
   });
 
   it('falls back to the dev-seed default when the override is blank, not to an empty question', async () => {
-    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], lane: 'answer', latencyMs: 10, traceId: 't-3' } } },
+    await withStub({ query: { status: 200, body: { refused: false, citations: [{ snippet: 'x' }], latencyMs: 10, traceId: 't-3' } } },
       async (baseUrl) => {
         const { out } = await runSmoke(baseUrl, { RAG_SMOKE_GROUNDED_Q: '   ' });
 

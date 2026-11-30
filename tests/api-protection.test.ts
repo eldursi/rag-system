@@ -1,5 +1,5 @@
 // Context apiProtection: `none` leaves the API public (ADR-0019: no resource policy, authorization
-// NONE); `secret-header` (ADR-0020) adds the proxy secret and wires the query Lambda to read it.
+// NONE); `secret-header` (ADR-0020) adds the shared secret and wires the query Lambda to read it.
 // An unknown value fails synth with the allowed list.
 import { describe, it, expect } from 'vitest';
 import { queryLambda as queryFn, synthRetrieval as synth } from './support/synth.js';
@@ -18,7 +18,7 @@ describe('apiProtection context on the retrieval stack', () => {
     expect(() => synth({ apiProtection: 'iam' })).toThrow(/allowed: none, secret-header/);
   });
 
-  it.each([{}, { apiProtection: 'none' }])('creates no proxy secret and sets no protection env with %j', (context) => {
+  it.each([{}, { apiProtection: 'none' }])('creates no shared secret and sets no protection env with %j', (context) => {
     const t = synth(context);
     t.resourceCountIs('AWS::SecretsManager::Secret', 0);
     const vars = queryFn(t).Properties.Environment.Variables;
@@ -32,7 +32,7 @@ describe('apiProtection secret-header (ADR-0020)', () => {
   const secrets = t.findResources('AWS::SecretsManager::Secret');
   const [secretId] = Object.keys(secrets);
 
-  it('creates one proxy secret the operator sets', () => {
+  it('creates one shared secret the operator sets', () => {
     expect(Object.keys(secrets)).toHaveLength(1);
     expect(secretId).toMatch(/ProxySecret/);
   });

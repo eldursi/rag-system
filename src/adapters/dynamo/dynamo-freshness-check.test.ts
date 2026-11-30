@@ -1,7 +1,7 @@
-// DynamoFreshnessGate against a mock client: the operator pause blocks, a failed control read
+// DynamoFreshnessCheck against a mock client: the Content pause blocks, a failed control read
 // fails closed, and a stale index answers with its age.
 import { describe, expect, it } from 'vitest';
-import { DynamoFreshnessGate } from './dynamo-freshness-gate.js';
+import { DynamoFreshnessCheck } from './dynamo-freshness-check.js';
 import { failingClient, recordingClient } from '../test-support/clients.js';
 
 const NOW = Date.parse('2026-09-23T12:00:00.000Z');
@@ -19,14 +19,14 @@ function watermark(source: string, capturedAt = '2026-09-23T11:00:00.000Z'): Rec
 }
 
 async function admit(items: Record<string, unknown>[], cfg: Partial<typeof CFG> = {}) {
-  return new DynamoFreshnessGate(clientWith(items), { ...CFG, ...cfg }).authorizeAnswering();
+  return new DynamoFreshnessCheck(clientWith(items), { ...CFG, ...cfg }).authorizeAnswering();
 }
 
-// Only the operator pause blocks. Every other state answers and reports `index`.
-describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
+// Only the Content pause blocks. Every other state answers and reports `index`.
+describe('DynamoFreshnessCheck (mock client, no AWS calls)', () => {
   it('reads the pause and every source in one consistent read, and reports a current index', async () => {
     const client = clientWith([watermark('gitlab'), watermark('confluence')]);
-    const result = await new DynamoFreshnessGate(client, CFG).authorizeAnswering();
+    const result = await new DynamoFreshnessCheck(client, CFG).authorizeAnswering();
 
     expect(result).toEqual({
       ok: true,
@@ -34,7 +34,7 @@ describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
     });
     expect(client.inputs).toHaveLength(1);
     expect((client.inputs[0] as any).RequestItems.freshness.Keys).toEqual([
-      { pk: 'pause' }, { pk: 'source#gitlab' }, { pk: 'source#confluence' },
+      { pk: 'content-pause' }, { pk: 'source#gitlab' }, { pk: 'source#confluence' },
     ]);
     expect((client.inputs[0] as any).RequestItems.freshness.ConsistentRead).toBe(true);
   });
@@ -88,9 +88,9 @@ describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
     });
   });
 
-  it('blocks a latched urgent withdrawal even when every source is current, and still reports the index', async () => {
+  it('blocks a latched urgent page removal even when every source is current, and still reports the index', async () => {
     const result = await admit([
-      { pk: 'pause', engaged: true, reason: 'remove confidential runbook' },
+      { pk: 'content-pause', engaged: true, reason: 'remove confidential runbook' },
       watermark('gitlab'), watermark('confluence'),
     ]);
     expect(result).toEqual({
@@ -104,28 +104,28 @@ describe('DynamoFreshnessGate (mock client, no AWS calls)', () => {
   });
 
   it('fails closed on a malformed pause record: the hard stop cannot be proven off', async () => {
-    const result = await admit([{ pk: 'pause', engaged: 'true' }, watermark('gitlab'), watermark('confluence')]);
+    const result = await admit([{ pk: 'content-pause', engaged: 'true' }, watermark('gitlab'), watermark('confluence')]);
     expect(result).toEqual({ ok: true, value: expect.objectContaining({ decision: 'blocked' }) });
   });
 
   it('fails closed when DynamoDB cannot prove the pause is off', async () => {
-    const result = await new DynamoFreshnessGate(failingClient(), CFG).authorizeAnswering();
+    const result = await new DynamoFreshnessCheck(failingClient(), CFG).authorizeAnswering();
     expect(result).toEqual({ ok: false, error: { kind: 'freshness/backend-unavailable', message: 'DynamoDB unavailable' } });
   });
 
   it('reads only the pause when no source is configured, and reports the index age as unknown', async () => {
     const client = clientWith([]);
-    const result = await new DynamoFreshnessGate(client, { ...CFG, requiredSources: [] }).authorizeAnswering();
+    const result = await new DynamoFreshnessCheck(client, { ...CFG, requiredSources: [] }).authorizeAnswering();
     expect(result).toEqual({
       ok: true,
       value: { decision: 'available', index: { updatedAt: null, stale: true, partial: false } },
     });
-    expect((client.inputs[0] as any).RequestItems.freshness.Keys).toEqual([{ pk: 'pause' }]);
+    expect((client.inputs[0] as any).RequestItems.freshness.Keys).toEqual([{ pk: 'content-pause' }]);
   });
 
   it('refuses a threshold that is not a positive whole number of hours', () => {
     for (const indexWarnAfterHours of [0, -1, 1.5]) {
-      expect(() => new DynamoFreshnessGate(clientWith([]), { ...CFG, indexWarnAfterHours })).toThrow(/indexWarnAfterHours/);
+      expect(() => new DynamoFreshnessCheck(clientWith([]), { ...CFG, indexWarnAfterHours })).toThrow(/indexWarnAfterHours/);
     }
   });
 });

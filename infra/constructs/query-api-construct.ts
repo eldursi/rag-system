@@ -272,7 +272,7 @@ export class QueryApiConstruct extends Construct {
     // `secret-header` (ADR-0020) adds a secret the Lambda reads at cold start.
     const protectionMode = parseApiProtection(props.apiProtection);
     const protection = apiProtection(protectionMode, this);
-    const proxySecret = protection.proxySecret;
+    const sharedSecret = protection.sharedSecret;
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_24_X,
       tracing: Tracing.ACTIVE,
@@ -289,9 +289,9 @@ export class QueryApiConstruct extends Construct {
       logGroup: opsLogGroup(this, 'QueryFnLogs'), // bounded retention
       // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
       // localhost, so the bundle needs no Secrets Manager SDK client (src/adapters/secrets).
-      ...(proxySecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
+      ...(sharedSecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
       environment: queryLambdaEnvironment({
-        ...(proxySecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: proxySecret.secretArn } : {}),
+        ...(sharedSecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: sharedSecret.secretArn } : {}),
         KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
         EXACT_TABLE_NAME: props.exactTable.tableName,
         COST_TABLE_NAME: props.costTable.tableName,
@@ -323,7 +323,7 @@ export class QueryApiConstruct extends Construct {
     });
 
     // Least-privilege data access.
-    // The code only calls BatchGetCommand on these 2 tables (exact lookup, freshness gate), so grant
+    // The code only calls BatchGetCommand on these 2 tables (exact lookup, freshness check), so grant
     // BatchGetItem alone: no Scan, no Query (D-164).
     queryFn.addToRolePolicy(
       new PolicyStatement({
@@ -332,7 +332,7 @@ export class QueryApiConstruct extends Construct {
         resources: [props.exactTable.tableArn, freshnessTable.tableArn],
       }),
     );
-    // GetItem (kill switch, strongly consistent) + UpdateItem (day counter); no transaction (D-138).
+    // GetItem (Spend stop, strongly consistent) + UpdateItem (day counter); no transaction (D-138).
     queryFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -348,7 +348,7 @@ export class QueryApiConstruct extends Construct {
       actions: ['dynamodb:GetItem', 'dynamodb:PutItem'],
       resources: [props.conversationTable.tableArn],
     }));
-    proxySecret?.grantRead(queryFn); // GetSecretValue on the proxy secret only (secret-header mode)
+    sharedSecret?.grantRead(queryFn); // GetSecretValue on the shared secret only (secret-header mode)
 
     // Bedrock grants: Retrieve on the KB (mode semantic), ApplyGuardrail (grounding, and the in-call
     // guardrail on Converse), and model invocation (Converse, the query embedding, the judge). The eu.

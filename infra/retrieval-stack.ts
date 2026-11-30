@@ -1,5 +1,5 @@
 // RetrievalStack: owns the judgment - the /query REST API, the query Lambda, the guardrails and
-// Answer policy grounding, the cost guard, kill switch and Budgets circuit breaker, and the audit log.
+// Answer policy grounding, the cost guard, Spend stop and the Budget watcher, and the audit log.
 // One-way dependency on IngestionStack: only the props below.
 import { Annotations, App, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
@@ -70,7 +70,7 @@ export class RetrievalStack extends Stack {
     const generationTemperature = parseGenerationTemperature(this.node.tryGetContext('generationTemperature'));
     const generationMaxTokens = parseGenerationMaxTokens(this.node.tryGetContext('generationMaxTokens'));
 
-    // Org-wide daily question counter and kill switch (DynamoCostGuard, ADR-0007).
+    // Org-wide daily question counter and Spend stop (DynamoCostGuard, ADR-0007).
     const costTable = new Table(this, 'CostTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
@@ -157,7 +157,7 @@ export class RetrievalStack extends Stack {
       guardrails: queryApi.guardrails,
     });
 
-    // Money backstop: monthly Budgets alarm → circuit breaker → kill-switch item (D-84); the daily
+    // Money backstop: monthly Budgets alarm → Budget watcher → Spend stop item (D-84); the daily
     // budget and the anomaly monitor only alert the ops topic.
     new CostControlConstruct(this, 'CostControl', {
       costTable,

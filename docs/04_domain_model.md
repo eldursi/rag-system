@@ -54,12 +54,12 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
 
 | Concept | Definition | Owner |
 |---|---|---|
-| **Question** | What a colleague asks: text and optional filters. The code type is still `Query` until the rename ticket. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
-| **Identifiers** | The Identifiers that the classifier finds in the Question. The code still wraps them in `QueryClassification` with a 1-value `Tier` until the removal ticket. | ours (classifier) |
+| **Question** | What a colleague asks: text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
+| **Identifiers** | The Identifiers that the classifier finds in the Question. | ours (classifier) |
 | **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | Knowledge Base result, wrapped by us |
 | **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | Knowledge Base result, wrapped by us |
 | **Draft** | What an adapter hands the Answer policy: the generated text, its Evidence and the retrieval trace. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each adapter) |
-| **TraceEvent** | 1 diagnostic step in a Draft or Answer, for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never to the caller. | ours |
+| **Step** | 1 diagnostic step in a Draft or Answer (code type `Step`, field `steps`), for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never to the caller. | ours |
 | **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it now: an answer with no cited passage is refused, and the answerability judge checks the rest (ADR-0008 amendment). | ours (Answer policy) |
 | **ExactMatch** | A fixed link from an Identifier to a document, found in the exact index. It is returned as a `related` link, never as the answer. | ours (DynamoDB) |
 | **Answer** | The response the Answer policy releases: text, ResponseCitations, and a `refused` flag. | ours (Answer policy) |
@@ -78,8 +78,8 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
   `AnswerPolicy.finalise` through `ApplyGuardrail`, with all 3 inputs: source, query and answer
   (AGENTS.md rule 5). The in-call guardrail on `ConverseGeneration` checks
   input and PII only; it is not a grounding check. The threshold is provisional (ADR-0008).
-- **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find a grounded
-  answer in the docs" instead of guessing. It writes the reason to the audit log as a TraceEvent.
+- **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer
+  to this in the docs." instead of guessing. It writes the reason to the audit log as a Step.
 - **F1 - Freshness:** the system never cites a tombstoned document. A stale index still answers,
   but the answer says `stale` or `partial`. Only the operator pause stops answering.
 - **I1 - Incremental ingestion:** the exporters write an S3 object only when its content really
@@ -120,15 +120,15 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Conversation** | `ConversationTable` keeps the last 3 turns for 24 hours. A follow-up is rewritten into a standalone Question for retrieval. |
 | **Session id** | The API returns it as `sessionId`; the chat UI sends it back in the header `x-rag-session-id`. In mode `secret-header` it is a sealed token that only the same signed-in user can use; in mode `none` it is the raw id (D-122). The audit record keeps only its SHA-256 (`sessionHash`). "New conversation" in the chat UI drops it. |
 | **Guardrail** | The input-output Bedrock guardrail, sent in the `Converse` call by `ConverseGeneration`: 3 content filters at MEDIUM and an output PII mask (not NAME, EMAIL, PHONE, USERNAME) (D-118, D-125). A block becomes an empty Draft with `Evidence.guardrailBlocked`, refused with `GUARDRAIL_BLOCK_TEXT`. Grounding runs on a second Bedrock guardrail through `ApplyGuardrail`; it is not part of this term. |
-| **Audit record** | 1 JSON line per request in the log group `/rag/audit-retrieval`, kept 1 month (`docs/system/data-flow-inventory.md`). Its steps are the retrieval trace and the `TraceEvent` list; the code keeps those names until the rename ticket. |
+| **Audit record** | 1 JSON line per request in the log group `/rag/audit-retrieval`, kept 1 month (`docs/system/data-flow-inventory.md`). It holds the `steps` list (code type `Step`) and `retrievedSources`, the retrieved keys with scores and a `cited` flag (code type `RetrievedSource`). |
 | **Trace id** | `traceId` in the `/query` response and in `POST /feedback`. |
 | **Feedback** | `POST /feedback` (`src/modules/serving/feedback-handler.ts`). A thumbs-down sends an email through `FeedbackNotifyFn` (D-167). |
-| **Backstage backend** | `frontend/packages/backstage-plugin-rag-backend`. In mode `secret-header` it sends the header `x-rag-proxy-secret` (ADR-0020); the header keeps that name until the rename ticket. |
+| **Backstage backend** | `frontend/packages/backstage-plugin-rag-backend`. In mode `secret-header` it sends the header `x-rag-shared-secret` (ADR-0020). |
 | **Chat UI** | Each chat UI builds its screen from the answer view-model in `rag-chat-core`. |
 | **Test MCP gateway** | An Amazon Bedrock AgentCore Gateway in front of `POST /query` in dev. It offers the MCP tool `ask_the_docs`, has no sign-in, and stays until the company gateway exists (D-207). How to connect: `docs/connect-ai-coding-tool.md`. |
-| **Spend stop** | The item `pk=killswitch` in `CostTable`. While set, every Question gets HTTP 429 `cost/kill-switch` ("Service paused"). It stops answering, not the Sync. Set and clear by hand: `docs/RUNBOOK.md`. The code says "kill switch" until the rename ticket. |
-| **Budget watcher** | The Lambda in `infra/lambdas/circuit-breaker/` reads the AWS Budgets notification and sets the Spend stop at 100 % of the monthly budget. The code says "circuit breaker" until the rename ticket. |
-| **Content pause** | The item `pk=pause` in `FreshnessTable`, set and cleared with `pnpm run freshness:control pause` and `resume`. While set, every Question gets HTTP 503 `freshness/paused`. The code and runbook say "urgent withdrawal pause" or "operator pause" until the rename ticket. |
+| **Spend stop** | The item `pk=spend-stop` in `CostTable`. While set, every Question gets HTTP 429 `cost/spend-stop` ("Paused: spending limit"). It stops answering, not the Sync. Set and clear by hand: `docs/RUNBOOK.md`. |
+| **Budget watcher** | The Lambda in `infra/lambdas/budget-watcher/` reads the AWS Budgets notification and sets the Spend stop at 100 % of the monthly budget. |
+| **Content pause** | The item `pk=content-pause` in `FreshnessTable`, set and cleared with `pnpm run content-pause pause` and `resume`. While set, every Question gets HTTP 503 `content/paused` ("Paused for a content fix"). |
 | **Daily question cap** | 1 atomic counter per UTC day in `src/adapters/dynamo/dynamo-cost-guard.ts` (ADR-0005, ADR-0007). See invariant B1. |
 | **Non-answer check** | `BedrockAnswerability` asks a model for 1 word, ANSWERED or not, after Grounding passes (ADR-0008). Env `ANSWERABILITY_CHECK=off` turns it off; its model is context `answerabilityModelArn`, else `modelArn`. If the check itself fails, the answer goes through. The code says "answerability" until the rename ticket. |
 | **Evaluation** | `eval/`. The code says "golden set", "bars" and "judge" until the rename ticket. 4 parts: a golden set, scoring by a judge, a minimum score per category, and a CI regression gate. It calls only `/query`. The golden set holds 28 starter cases over the sample corpus (`eval/golden_set.json`). The owner golden set and calibrated bars do not exist yet, so the harness gates nothing today. |

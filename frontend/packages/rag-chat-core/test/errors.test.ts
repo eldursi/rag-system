@@ -17,9 +17,10 @@ describe('ragErrorMessage', () => {
     expect(cancelled).toMatch(/cancel/i);
   });
 
-  it('asks the Backstage administrators to check access to Ask the docs on a proxy refusal', () => {
+  // D-218: the owner-approved text for a refused request.
+  it('asks the reader to sign in again on a refused request', () => {
     const message = ragErrorMessage({ error: 'refused (HTTP 401)', kind: RAG_ERROR_KIND.notAllowed });
-    expect(message).toContain('check access to Ask the docs');
+    expect(message).toBe('Ask the docs refused this request. If you use Backstage, sign in again.');
   });
 
   it('passes a backend error message through untouched', () => {

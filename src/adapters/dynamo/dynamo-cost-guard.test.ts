@@ -1,4 +1,4 @@
-// DynamoCostGuard against mock clients: 1 strongly consistent GetItem on the kill switch, then 1
+// DynamoCostGuard against mock clients: 1 strongly consistent GetItem on the Spend stop, then 1
 // conditional UpdateItem on the day counter, with no transaction.
 import { describe, it, expect } from 'vitest';
 import { DynamoCostGuard } from './dynamo-cost-guard.js';
@@ -17,7 +17,7 @@ const CFG = {
 type Input = Record<string, any>;
 const isGet = (input: Input): boolean => input.UpdateExpression === undefined;
 
-// A mock doc client: `onGet` answers the kill-switch read, `onUpdate` the counter update.
+// A mock doc client: `onGet` answers the Spend stop read, `onUpdate` the counter update.
 function mockClient(
   onGet: (input: Input) => unknown = () => ({}),
   onUpdate: (input: Input) => unknown = () => ({}),
@@ -41,15 +41,15 @@ function mockClient(
   };
 }
 
-const engaged = (value: unknown) => () => ({ Item: { pk: 'killswitch', engaged: value } });
+const engaged = (value: unknown) => () => ({ Item: { pk: 'spend-stop', engaged: value } });
 
 describe('DynamoCostGuard (mock client, no AWS calls)', () => {
-  it('reads the kill switch with a strongly consistent GetItem, then updates the counter', async () => {
+  it('reads the Spend stop with a strongly consistent GetItem, then updates the counter', async () => {
     const client = mockClient();
     const res = await new DynamoCostGuard(client, CFG).authorizeAnswer();
     expect(res.ok && res.value.decision).toBe('allowed');
     expect(client.inputs).toHaveLength(2);
-    expect(client.gets[0]).toEqual({ TableName: 'cost', Key: { pk: 'killswitch' }, ConsistentRead: true });
+    expect(client.gets[0]).toEqual({ TableName: 'cost', Key: { pk: 'spend-stop' }, ConsistentRead: true });
     const update = client.updates[0]!;
     expect(update.Key.pk).toBe('count#2026-06-22');
     expect(update.UpdateExpression).toBe('ADD #c :one SET #ttl = :ttl');
@@ -58,7 +58,7 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
     expect(update.ExpressionAttributeValues[':ttl']).toBe(1_000_000 + 2 * 86_400);
   });
 
-  it('sends the kill-switch read to the read client and the counter update to the write client', async () => {
+  it('sends the Spend stop read to the read client and the counter update to the write client', async () => {
     const write = mockClient();
     const read = mockClient();
     await new DynamoCostGuard(write, CFG, read).authorizeAnswer();
@@ -68,13 +68,22 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
     expect(write.updates).toHaveLength(1);
   });
 
-  it('blocks when the kill switch is engaged and does not touch the counter', async () => {
+  it('blocks when the Spend stop is engaged and does not touch the counter', async () => {
     const client = mockClient(engaged(true));
     const res = await new DynamoCostGuard(client, CFG).authorizeAnswer();
     if (res.ok && res.value.decision === 'blocked') {
-      expect(res.value.cause).toBe('kill-switch');
-      expect(res.value.reason).toMatch(/kill-switch/);
+      expect(res.value.cause).toBe('spend-stop');
+      expect(res.value.reason).toMatch(/Spend stop/);
     } else expect.fail('expected blocked');
+    expect(client.updates).toHaveLength(0);
+  });
+
+  // The stored key was renamed in 1 step, with no read of the old key (D-222): an item under
+  // pk=spend-stop stops answering.
+  it('blocks on a Spend stop item stored under pk=spend-stop', async () => {
+    const client = mockClient((input) => (input.Key.pk === 'spend-stop' ? { Item: { pk: 'spend-stop', engaged: true } } : {}));
+    const res = await new DynamoCostGuard(client, CFG).authorizeAnswer();
+    expect(res.ok && res.value.decision === 'blocked' && res.value.cause).toBe('spend-stop');
     expect(client.updates).toHaveLength(0);
   });
 
@@ -83,17 +92,17 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
   it('blocks on a non-boolean engaged value (fail closed)', async () => {
     const client = mockClient(engaged('yes'));
     const res = await new DynamoCostGuard(client, CFG).authorizeAnswer();
-    expect(res.ok && res.value.decision === 'blocked' && res.value.cause).toBe('kill-switch');
+    expect(res.ok && res.value.decision === 'blocked' && res.value.cause).toBe('spend-stop');
     expect(client.updates).toHaveLength(0);
   });
 
-  it('allows when the kill-switch item exists with engaged=false', async () => {
+  it('allows when the Spend stop item exists with engaged=false', async () => {
     const client = mockClient(engaged(false));
     const res = await new DynamoCostGuard(client, CFG).authorizeAnswer();
     expect(res.ok && res.value.decision).toBe('allowed');
   });
 
-  it('maps a failed kill-switch read to cost/backend-unavailable and does not touch the counter', async () => {
+  it('maps a failed Spend stop read to cost/backend-unavailable and does not touch the counter', async () => {
     const client = mockClient(() => { throw awsError('InternalServerError'); });
     const res = await new DynamoCostGuard(client, CFG).authorizeAnswer();
     expect(!res.ok && res.error.kind).toBe('cost/backend-unavailable');
@@ -165,7 +174,7 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
       const res = await guard.authorizeAnswer();
       expect(res.ok && res.value.decision).toBe('allowed');
       expect(calls).toBe(3);
-      expect(client.gets).toHaveLength(1); // the kill switch is read once
+      expect(client.gets).toHaveLength(1); // the Spend stop is read once
       // Full jitter: random(0,1) x base x 2^retry, base 50 ms.
       expect(delays).toEqual([25, 50]);
     },

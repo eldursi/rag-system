@@ -42,7 +42,7 @@ describe('toAnswerView: Refusal', () => {
     const view = toAnswerView(answer({ refused: true, answer: 'No source covers this.', citations: [{ title: 'x' }] }));
     expect(view).toEqual({
       kind: 'refusal',
-      title: "Couldn't find a grounded answer",
+      title: "Couldn't find an answer",
       body: 'No source covers this.',
       traceId: 'trace-1',
     });
@@ -52,7 +52,7 @@ describe('toAnswerView: Refusal', () => {
     const view = toAnswerView(answer({ refused: true, answer: '' }));
     expect(view).toMatchObject({
       kind: 'refusal',
-      body: 'This question could not be answered from the indexed corpus.',
+      body: 'This question could not be answered from the docs.',
     });
   });
 });
@@ -69,9 +69,9 @@ describe('toAnswerView: guardrail block', () => {
   });
 
   it('keeps the old title for the normal refusal text and for other text', () => {
-    for (const text of ["I couldn't find a grounded answer in the docs.", `${GUARDRAIL_BLOCK_TEXT} Extra.`]) {
+    for (const text of ["I couldn't find an answer to this in the docs.", `${GUARDRAIL_BLOCK_TEXT} Extra.`]) {
       expect(toAnswerView(answer({ refused: true, answer: text }))).toMatchObject({
-        title: "Couldn't find a grounded answer",
+        title: "Couldn't find an answer",
       });
     }
   });
@@ -109,16 +109,16 @@ describe('toErrorView', () => {
     });
   });
 
-  it('the kill switch has its own title, not the daily-limit one', () => {
-    expect(toErrorView(err('cost/kill-switch', 'Paused by an operator.'))).toEqual({
+  it('the Spend stop has its own title, not the daily-limit one', () => {
+    expect(toErrorView(err('cost/spend-stop', 'Paused by an operator.'))).toEqual({
       tone: 'paused',
-      title: 'Service paused',
+      title: 'Paused: spending limit',
       message: 'Paused by an operator.',
     });
   });
 
-  it('a freshness pause reads as paused, not as a failure', () => {
-    expect(toErrorView(err('freshness/paused'))).toMatchObject({ tone: 'paused', title: 'Answering is paused' });
+  it('a Content pause reads as paused, not as a failure', () => {
+    expect(toErrorView(err('content/paused'))).toMatchObject({ tone: 'paused', title: 'Paused for a content fix' });
   });
 
   it('client abort kinds get purpose-written copy', () => {
@@ -138,8 +138,19 @@ describe('toErrorView', () => {
     });
   });
 
-  it('a request refused by a proxy reads as refused access, not as a fault', () => {
+  it('a request refused before the API reads as refused access, not as a fault', () => {
     expect(toErrorView(err('not_allowed'))).toMatchObject({ tone: 'blocked', title: 'Access refused' });
+  });
+
+  // D-218: the owner-approved text, for both a bodiless 401/403 and the API's shared-secret 403.
+  it('a refused request says what to do, without naming a proxy', () => {
+    for (const kind of ['not_allowed', 'request/forbidden'] as const) {
+      expect(toErrorView(err(kind))).toMatchObject({
+        tone: 'blocked',
+        title: 'Access refused',
+        message: 'Ask the docs refused this request. If you use Backstage, sign in again.',
+      });
+    }
   });
 
   it('an unexpected backend error reads as something went wrong', () => {
@@ -196,7 +207,7 @@ describe('index view', () => {
   it('carries the index on a refusal and on an error', () => {
     const refusal = toAnswerView(answer({ refused: true, index: index() }), NOW);
     expect(refusal.index?.age).toBe('Index updated 3 hours ago');
-    const err: RagError = { error: 'Answering is paused.', kind: 'freshness/paused', index: index({ stale: true }) };
+    const err: RagError = { error: 'Answering is paused.', kind: 'content/paused', index: index({ stale: true }) };
     expect(toErrorView(err, NOW).index?.warnings).toHaveLength(1);
   });
 

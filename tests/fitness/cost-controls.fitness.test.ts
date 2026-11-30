@@ -1,15 +1,15 @@
 // Fitness (AGENTS.md rule 6, ADR-0007, ADR-0018): the cost backstop. The Budgets topic accepts only
-// this account's budgets; the circuit breaker validates a message before engaging and fails safe;
+// this account's budgets; the Budget watcher validates a message before engaging and fails safe;
 // engaging alerts the ops topic; the daily cap, the budgets and anomaly detection keep their values.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { Template } from 'aws-cdk-lib/assertions';
-import { BREAKER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../infra/config.js';
+import { BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT, DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, SPEND_STOP_SET_LOG_EVENT } from '../../infra/config.js';
 import {
   handleBudgetEvent,
   identifyBudgetNotification,
   type DocClient,
-} from '../../infra/lambdas/circuit-breaker/index.js';
+} from '../../infra/lambdas/budget-watcher/index.js';
 import { synthRetrieval, synthStacks } from '../support/synth.js';
 
 const ACCOUNT = '123456789012';
@@ -46,7 +46,7 @@ function fakeDoc(): DocClient & { puts: unknown[] } {
   return { puts, async send(command: unknown) { puts.push(command); return {}; } };
 }
 
-const killSwitch = { tableName: 't', partitionKeyName: 'pk', killSwitchKey: 'killswitch', nowIso: '2026-09-23T00:00:00.000Z' };
+const spendStop = { tableName: 't', partitionKeyName: 'pk', spendStopKey: 'spend-stop', nowIso: '2026-09-23T00:00:00.000Z' };
 
 // One synthesized pair reused across the CDK assertions (synth is the slow part).
 const retrievalT = synthRetrieval();
@@ -66,7 +66,7 @@ function budgetsPublishStatement(): Record<string, unknown> {
 
 describe('fitness: cost controls - Budgets topic policy is confined to this account (#14)', () => {
   // GUARD 1a. Without `aws:SourceAccount`, ANY AWS account that learns the topic ARN can point a
-  // $0.01 budget at it and trip our kill-switch - a remote, unauthenticated full outage.
+  // $0.01 budget at it and trip our Spend stop - a remote, unauthenticated full outage.
   it('restricts SNS:Publish to budget notifications originating in THIS account', () => {
     const conditions = budgetsPublishStatement().Condition as Record<string, Record<string, unknown>> | undefined;
     expect(conditions, 'budgets publish statement is unconditioned').toBeTruthy();
@@ -75,7 +75,7 @@ describe('fitness: cost controls - Budgets topic policy is confined to this acco
 
   // GUARD 1b. `aws:SourceArn` must be an ArnLike WILDCARD over this account's budgets. AWS never
   // documents the exact budget ARN Budgets emits, so a StringEquals on a full ARN silently drops
-  // every notification and takes the kill-switch offline with no error anywhere. And Budgets is
+  // every notification and takes the Spend stop offline with no error anywhere. And Budgets is
   // GLOBAL: the region segment is empty (`arn:aws:budgets::<account>:budget/*`).
   it('matches this account budget ARNs by wildcard, with the empty (global) region segment', () => {
     const conditions = budgetsPublishStatement().Condition as Record<string, Record<string, unknown>> | undefined;
@@ -109,7 +109,7 @@ describe('fitness: cost controls - Budgets topic policy is confined to this acco
   });
 });
 
-describe('fitness: cost controls - the breaker validates before engaging (#14)', () => {
+describe('fitness: cost controls - the Budget watcher validates before engaging (#14)', () => {
   afterEach(() => vi.restoreAllMocks());
 
   // GUARD 2a. The whole point: a genuine Budgets notification for this account still engages.
@@ -117,26 +117,26 @@ describe('fitness: cost controls - the breaker validates before engaging (#14)',
   it('engages on a genuine Budgets notification for this account', async () => {
     const doc = fakeDoc();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const outcome = await handleBudgetEvent(doc, { killSwitch, expected }, snsEvent());
+    const outcome = await handleBudgetEvent(doc, { spendStop, expected }, snsEvent());
     expect(outcome.engaged).toBe(true);
     expect(doc.puts).toHaveLength(1);
   });
 
   // GUARD 2b. Receipt used to MEAN "over budget" - the handler took no argument at all. Anything
-  // that reached the function engaged the kill-switch.
+  // that reached the function engaged the Spend stop.
   it('does NOT engage on a message that is not a Budgets notification', async () => {
     const doc = fakeDoc();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const outcome = await handleBudgetEvent(doc, { killSwitch, expected }, snsEvent({ message: 'hello there' }));
+    const outcome = await handleBudgetEvent(doc, { spendStop, expected }, snsEvent({ message: 'hello there' }));
     expect(outcome.engaged).toBe(false);
-    expect(doc.puts, 'a non-budget message engaged the kill-switch').toHaveLength(0);
+    expect(doc.puts, 'a non-budget message engaged the Spend stop').toHaveLength(0);
   });
 
   // GUARD 2c. The account check is the half of the defence that survives a topic-policy mistake.
   it('does NOT engage on a Budgets notification for a DIFFERENT account', async () => {
     const doc = fakeDoc();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const outcome = await handleBudgetEvent(doc, { killSwitch, expected }, snsEvent({ message: budgetMessage('999988887777') }));
+    const outcome = await handleBudgetEvent(doc, { spendStop, expected }, snsEvent({ message: budgetMessage('999988887777') }));
     expect(outcome.engaged).toBe(false);
     expect(doc.puts).toHaveLength(0);
   });
@@ -152,7 +152,7 @@ describe('fitness: cost controls - the breaker validates before engaging (#14)',
   ])('does NOT engage on %s', async (_label, event) => {
     const doc = fakeDoc();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const outcome = await handleBudgetEvent(doc, { killSwitch, expected }, event);
+    const outcome = await handleBudgetEvent(doc, { spendStop, expected }, event);
     expect(outcome.engaged).toBe(false);
     expect(doc.puts).toHaveLength(0);
   });
@@ -163,7 +163,7 @@ describe('fitness: cost controls - the breaker validates before engaging (#14)',
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const result = identifyBudgetNotification(snsEvent({ message: 'hello there' }), expected);
     expect(result.ok).toBe(false);
-    await handleBudgetEvent(fakeDoc(), { killSwitch, expected }, snsEvent({ message: 'hello there' }));
+    await handleBudgetEvent(fakeDoc(), { spendStop, expected }, snsEvent({ message: 'hello there' }));
     expect(warn).toHaveBeenCalled();
     expect(JSON.stringify(warn.mock.calls)).toContain('not-engaged');
   });
@@ -174,30 +174,30 @@ describe('fitness: cost controls - the breaker validates before engaging (#14)',
     const doc = fakeDoc();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (const bad of [{ topicArn: TOPIC_ARN, accountId: '' }, { topicArn: '', accountId: ACCOUNT }]) {
-      const outcome = await handleBudgetEvent(doc, { killSwitch, expected: bad }, snsEvent());
+      const outcome = await handleBudgetEvent(doc, { spendStop, expected: bad }, snsEvent());
       expect(outcome.engaged).toBe(false);
     }
     expect(doc.puts).toHaveLength(0);
   });
 });
 
-describe('fitness: cost controls - engaging the kill-switch is not silent (#14)', () => {
-  // GUARD 3a. The breaker must actually emit the token the metric filter greps for. Compile-time
+describe('fitness: cost controls - engaging the Spend stop is not silent (#14)', () => {
+  // GUARD 3a. The Budget watcher must actually emit the token the metric filter greps for. Compile-time
   // coupling (both sides import the same constant) plus this runtime assertion.
-  it('the breaker logs the engage token the alarm greps for', async () => {
+  it('the Budget watcher logs the engage token the alarm greps for', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await handleBudgetEvent(fakeDoc(), { killSwitch, expected }, snsEvent());
-    expect(JSON.stringify(warn.mock.calls)).toContain(KILL_SWITCH_ENGAGED_LOG_EVENT);
+    await handleBudgetEvent(fakeDoc(), { spendStop, expected }, snsEvent());
+    expect(JSON.stringify(warn.mock.calls)).toContain(SPEND_STOP_SET_LOG_EVENT);
     vi.restoreAllMocks();
   });
 
-  // GUARD 3b. The existing circuit-breaker alarm only fires when the breaker ERRORS. A clean
+  // GUARD 3b. The existing Budget watcher alarm only fires when the Budget watcher ERRORS. A clean
   // engage - the system going completely dark - used to notify nobody at all.
   it('an engage raises an ops alarm wired to SNS', () => {
     const filters = retrievalT.findResources('AWS::Logs::MetricFilter');
     const engageFilters = Object.entries(filters).filter(([, f]) =>
-      JSON.stringify((f.Properties as { FilterPattern?: unknown }).FilterPattern).includes(KILL_SWITCH_ENGAGED_LOG_EVENT));
-    expect(engageFilters, 'no metric filter watches for a kill-switch engage').toHaveLength(1);
+      JSON.stringify((f.Properties as { FilterPattern?: unknown }).FilterPattern).includes(SPEND_STOP_SET_LOG_EVENT));
+    expect(engageFilters, 'no metric filter watches for a Spend stop engage').toHaveLength(1);
     const metricName = (engageFilters[0][1].Properties as { MetricTransformations: { MetricName: string }[] })
       .MetricTransformations[0].MetricName;
 
@@ -209,12 +209,12 @@ describe('fitness: cost controls - engaging the kill-switch is not silent (#14)'
     expect(actions && actions.length > 0, 'the engage alarm notifies nobody').toBe(true);
   });
 
-  // GUARD 3d (D-97). A message the breaker cannot parse returns success, so the errors alarm stays
-  // OK and the kill-switch silently never trips. It logs BREAKER_UNRECOGNISED_LOG_EVENT, and a
+  // GUARD 3d (D-97). A message the Budget watcher cannot parse returns success, so the errors alarm stays
+  // OK and the Spend stop silently never trips. It logs BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT, and a
   // metric filter plus an alarm to OpsAlerts must watch for it.
   it('an unrecognised Budgets message raises an ops alarm wired to SNS', () => {
     const filters = Object.values(retrievalT.findResources('AWS::Logs::MetricFilter')).filter((f) =>
-      JSON.stringify((f.Properties as { FilterPattern?: unknown }).FilterPattern).includes(BREAKER_UNRECOGNISED_LOG_EVENT));
+      JSON.stringify((f.Properties as { FilterPattern?: unknown }).FilterPattern).includes(BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT));
     expect(filters, 'no metric filter watches for an unrecognised Budgets message').toHaveLength(1);
     const metricName = (filters[0].Properties as { MetricTransformations: { MetricName: string }[] })
       .MetricTransformations[0].MetricName;
@@ -238,7 +238,7 @@ describe('fitness: cost controls - the day-one daily cap (#14)', () => {
 
   // D-147: the owner set the production cap from the expected users (25 × 5 = 125, 2026-11-25), so
   // production no longer equals the code default. The guard now pins what keeps that safe: the monthly
-  // budget, whose 100 % ACTUAL trips the kill switch, must cover a month at the cap, or the kill switch
+  // budget, whose 100 % ACTUAL trips the Spend stop, must cover a month at the cap, or the Spend stop
   // stops answers before the cap is reached. The rule is DEPLOYER.md's: dailyCap × 30 × 0.07, rounded up.
   it('the checked-in production cap is covered by its monthly budget (D-147)', () => {
     const config = JSON.parse(readFileSync(new URL('../../deployment/production.json', import.meta.url), 'utf8'));
@@ -275,8 +275,8 @@ function budget(timeUnit: 'DAILY' | 'MONTHLY', t: Template = retrievalT): Budget
   return matches[0];
 }
 
-// The logical id of the topic the circuit-breaker Lambda subscribes to.
-function breakerTopicId(): string {
+// The logical id of the topic the Budget watcher Lambda subscribes to.
+function watcherTopicId(): string {
   const subs = Object.values(retrievalT.findResources('AWS::SNS::Subscription'))
     .filter((s) => (s as Resource).Properties?.Protocol === 'lambda')
     .map((s) => (s as Resource).Properties?.TopicArn as { Ref?: string });
@@ -285,7 +285,7 @@ function breakerTopicId(): string {
   return budgetTopic?.Ref as string;
 }
 
-const isBreakerTopic = (address: unknown): boolean => JSON.stringify(address) === JSON.stringify({ Ref: breakerTopicId() });
+const isWatcherTopic = (address: unknown): boolean => JSON.stringify(address) === JSON.stringify({ Ref: watcherTopicId() });
 const isOpsTopic = (address: unknown): boolean => JSON.stringify(address).includes('OpsAlerts');
 
 describe('fitness: cost controls - the monthly budget owns the automatic stop (D-84)', () => {
@@ -302,26 +302,26 @@ describe('fitness: cost controls - the monthly budget owns the automatic stop (D
     expect(shapes).toEqual(['ACTUAL:100:PERCENTAGE', 'ACTUAL:50:PERCENTAGE', 'ACTUAL:80:PERCENTAGE', 'FORECASTED:100:PERCENTAGE']);
   });
 
-  // A Budgets notification takes 1 SNS subscriber, so ACTUAL 100% goes to the breaker topic; the
-  // ops topic hears about the trip through the KillSwitchEngaged alarm (guard 3b).
-  it('ACTUAL 100% trips the circuit breaker; the 3 early warnings go to OpsAlerts', () => {
+  // A Budgets notification takes 1 SNS subscriber, so ACTUAL 100% goes to the Budget watcher topic; the
+  // ops topic hears about the trip through the SpendStopSet alarm (guard 3b).
+  it('ACTUAL 100% trips the Budget watcher; the 3 early warnings go to OpsAlerts', () => {
     for (const n of budget('MONTHLY').NotificationsWithSubscribers ?? []) {
       const addresses = n.Subscribers.map((s) => s.Address);
       if (n.Notification.NotificationType === 'ACTUAL' && n.Notification.Threshold === 100) {
-        expect(addresses.some(isBreakerTopic), 'monthly ACTUAL 100% does not reach the breaker').toBe(true);
+        expect(addresses.some(isWatcherTopic), 'monthly ACTUAL 100% does not reach the Budget watcher').toBe(true);
       } else {
         expect(addresses.every(isOpsTopic), `${n.Notification.NotificationType} ${n.Notification.Threshold}% must go to OpsAlerts only`).toBe(true);
       }
     }
   });
 
-  it('the daily budget is alert-only: tag-scoped, default 20 USD, never wired to the breaker', () => {
+  it('the daily budget is alert-only: tag-scoped, default 20 USD, never wired to the Budget watcher', () => {
     const daily = budget('DAILY');
     expect(daily.Budget.CostFilters?.TagKeyValue).toEqual(['user:project$rag-system']);
     expect(daily.Budget.BudgetLimit.Amount).toBe(20);
     const addresses = (daily.NotificationsWithSubscribers ?? []).flatMap((n) => n.Subscribers.map((s) => s.Address));
     expect(addresses.length).toBeGreaterThan(0);
-    expect(addresses.some(isBreakerTopic), 'the daily budget must not trip the breaker').toBe(false);
+    expect(addresses.some(isWatcherTopic), 'the daily budget must not trip the Budget watcher').toBe(false);
     expect(addresses.every(isOpsTopic)).toBe(true);
   });
 

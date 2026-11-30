@@ -6,7 +6,7 @@
 // side fails one of the two tests instead of silently closing (or opening) answering.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { DynamoFreshnessGate } from './dynamo-freshness-gate.js';
+import { DynamoFreshnessCheck } from './dynamo-freshness-check.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
 const CONTRACT = JSON.parse(
@@ -25,13 +25,13 @@ const SOURCE = example.commit.source;
 // One hour after the example run was indexed: inside the 48-hour warning threshold.
 const NOW = Date.parse(example.commit.indexedAt) + 60 * 60 * 1_000;
 
-function gateOver(item: Record<string, unknown>): DynamoFreshnessGate {
+function gateOver(item: Record<string, unknown>): DynamoFreshnessCheck {
   const client: AwsSendClient = {
     async send() {
       return { Responses: { control: [item] } };
     },
   };
-  return new DynamoFreshnessGate(client, {
+  return new DynamoFreshnessCheck(client, {
     tableName: 'control',
     requiredSources: [SOURCE],
     indexWarnAfterHours: 48,

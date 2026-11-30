@@ -151,7 +151,7 @@ flowchart TD
 Who and what the system talks to. The only inbound path is the public `/query` and `/feedback` API. It has
 no IP allowlist, no resource policy and no authentication: `apiProtection` mode `none` is the
 owner-accepted default (ADR-0019). The optional mode `secret-header` (ADR-0020) admits only callers that
-send the `x-rag-proxy-secret` header. In practice that is the Backstage backend plugin. Backstage is the
+send the `x-rag-shared-secret` header. In practice that is the Backstage backend plugin. Backstage is the
 intended route. Only mode `secret-header` enforces it.
 
 [![Animation of the architecture diagram from the talk: the question path 1 to 7, then the sync path A to F added](../assets/animations/architecture-full.gif)](../assets/animations/architecture-full.gif)
@@ -168,7 +168,7 @@ graph TD
     end
 
     subgraph bs["Backstage host"]
-        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional proxy secret, forwards x-rag-session-id. Limits: 1 in flight per user, 10 per minute with burst 5, 18 in flight in total, 1 retry of a gateway 500"]
+        BSB["plugin-rag-backend - sign-in, hashed x-rag-user, optional shared secret, forwards x-rag-session-id. Limits: 1 in flight per user, 10 per minute with burst 5, 18 in flight in total, 1 retry of a gateway 500"]
     end
 
     subgraph rag["RAG System - this repository"]
@@ -285,7 +285,7 @@ through `readConfig`, which is built from `contracts/query-lambda-env.contract.j
 graph TD
     subgraph edge["Edge - src/adapters/serving"]
         ENTRY["entry.ts - Lambda handler"]
-        LH["lambda-handler.ts - proxy secret, origin, validate, auditRejected"]
+        LH["lambda-handler.ts - shared secret, origin, validate, auditRejected"]
     end
 
     subgraph compose["Composition root"]
@@ -322,7 +322,7 @@ The 9th, `ConversationStorePort`, is called only inside `ConverseGeneration` (pa
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     subgraph edge["Edge - src/adapters/serving"]
-        LH["lambda-handler.ts - proxy secret, origin, validate, auditRejected"]
+        LH["lambda-handler.ts - shared secret, origin, validate, auditRejected"]
     end
 
     subgraph modules["Application - src/modules, no AWS"]
@@ -334,7 +334,7 @@ graph LR
 
     subgraph ports["Ports - src/modules/ports, no AWS"]
         PR["AnswerGenerationPort - generate returns Draft"]
-        PFG["FreshnessGatePort"]
+        PFG["FreshnessCheckPort"]
         PC["CostGuardPort"]
         PE["ExactLookupPort"]
         PG["GroundingPort"]
@@ -366,7 +366,7 @@ graph LR
 graph LR
     subgraph ports["Ports - src/modules/ports, no AWS"]
         PR["AnswerGenerationPort - generate returns Draft"]
-        PFG["FreshnessGatePort"]
+        PFG["FreshnessCheckPort"]
         PC["CostGuardPort"]
         PE["ExactLookupPort"]
         PG["GroundingPort"]
@@ -381,7 +381,7 @@ graph LR
         AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors"]
         AK["bedrock/knowledge-base-retrieval.ts - semanticRetriever, KB Retrieve"]
         ACS["dynamo/dynamo-conversation-store.ts - GetItem and PutItem"]
-        AFG["dynamo/dynamo-freshness-gate.ts"]
+        AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
         A3["dynamo/dynamo-exact-lookup.ts"]
         A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
@@ -419,7 +419,7 @@ graph LR
 
     subgraph adapters["Adapters - src/adapters, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
-        AFG["dynamo/dynamo-freshness-gate.ts"]
+        AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
         A3["dynamo/dynamo-exact-lookup.ts"]
         A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
@@ -1011,9 +1011,9 @@ sequenceDiagram
 
     U->>GW: POST /query with text and, for a follow-up, x-rag-session-id
     GW->>L: proxy event
-    L->>L: secret-header mode only - check x-rag-proxy-secret
+    L->>L: secret-header mode only - check x-rag-shared-secret
     L->>L: decode, validate origin, body, text and key
-    alt missing or wrong proxy secret
+    alt missing or wrong shared secret
         L->>A: auditRejected - best effort
         L-->>U: 403 request/forbidden
     else browser origin not allowed
@@ -1044,17 +1044,16 @@ sequenceDiagram
         L->>L: openSession - a token sealed for another user starts a new session
     end
     L->>R: run with the request deadline
-    R->>R: classify once - tier and identifiers
     R->>DF: freshness gate - strongly consistent read of pause and watermarks
     alt operator pause engaged or pause record invalid
         DF-->>R: blocked
-        Note over R: outcome is freshness/paused with index
+        Note over R: outcome is content/paused with index
     else not paused
         DF-->>R: available with index updatedAt, stale, partial
         R->>DC: cost guard - strong read of the kill switch, then 1 conditional counter update
         alt over cap or kill switch
             DC-->>R: blocked
-            Note over R: outcome is cost/over-cap or cost/kill-switch with index
+            Note over R: outcome is cost/over-cap or cost/spend-stop with index
         else allowed - one unit used
             Note over R,DC: lookup and generation follow in part 3
         end
@@ -1110,13 +1109,13 @@ sequenceDiagram
         R->>B: does the answer answer the question - fails open with a trace event -
     end
     R->>R: uncited exact hits become related links
-    R-->>L: one QueryOutcome - tier, result, index, related, retrievalTrace, lookupFault
-    L->>A: toAuditRecord - outcome, status, citedUris, retrievalTrace, trace, lookupFault, latencyMs, sessionHash, retrievalMode, hybridFallback, sessionSaveFailed
+    R-->>L: one QueryOutcome - result, index, related, retrievedSources, lookupFault
+    L->>A: toAuditRecord - outcome, status, citedUris, retrievedSources, steps, lookupFault, latencyMs, sessionHash, retrievalMode, hybridFallback, sessionSaveFailed
     alt audit write fails
         L->>L: log audit-delivery-failed - AuditDeliveryFailedAlarm -
         L-->>U: 502 - the routed path fails closed
     else audit written
-        L-->>U: toResponse - answer or Refusal, citations, related, index, lane, traceId, sessionId
+        L-->>U: toResponse - answer or Refusal, citations, related, index, traceId, sessionId
     end
 ```
 
@@ -1472,8 +1471,8 @@ flowchart TB
 - Model spend reaches the tag-scoped budget, because each model is called through an application inference
   profile. CDK creates that profile with the tag `project=rag-system` (ADR-0018).
 - The monthly budget trips the kill switch. The daily budget and the anomaly monitor only alert.
-- `CapReachedAlarm` pages on the first over-cap question. `BreakerUnrecognisedAlarm` pages when the
-  breaker gets a message it cannot read. `CircuitBreakerErrorsAlarm` pages when the breaker Lambda
+- `CapReachedAlarm` pages on the first over-cap question. `BudgetWatcherUnrecognisedAlarm` pages when the
+  breaker gets a message it cannot read. `BudgetWatcherErrorsAlarm` pages when the breaker Lambda
   itself fails.
 - The monthly budget also notifies OpsAlerts at 50 % and 80 % of actual spend, and at 100 % of forecast spend
   (`infra/constructs/cost-control-construct.ts`). Only the 100 % actual notice trips the kill switch.

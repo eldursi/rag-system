@@ -208,7 +208,7 @@ What keeps the sync going when something fails:
 | 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by a fitness test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
 | 8 | A job ends half-way | The engine writes the watermark and `partial` and removes the lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lease.py` |
 | 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a quarantined newer version stop being cited. A project the token can no longer list stays an operator step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
-| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the operator pause blocks answers. | `src/adapters/dynamo/dynamo-freshness-gate.ts` |
+| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the operator pause blocks answers. | `src/adapters/dynamo/dynamo-freshness-check.ts` |
 
 No webhook is used:
 

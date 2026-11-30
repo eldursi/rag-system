@@ -111,7 +111,7 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='killswitch'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/adapters/dynamo/dynamo-notify-cap.ts`) |
+| `CostTable` | `RagRetrievalStack` | Org-wide query counter + the kill-switch item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each fresh guarded execution increments atomically through `src/adapters/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/adapters/dynamo/dynamo-notify-cap.ts`) |
 | `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index, key value `kind#value` (`src/adapters/dynamo/dynamo-exact-lookup.ts`) |
 | `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source complete-index watermark, latched urgent-withdrawal pause and source lock (`lock#<source>`). Query admission batch-reads it strongly consistently and blocks answering only when the operator pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial watermark answers and reports itself in `index`. |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the eval golden set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it after 30 days (`src/adapters/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
@@ -121,7 +121,7 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 | Logical ID | Runtime | File | Purpose |
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/adapters/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
-| `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/circuit-breaker/index.ts` | Validated Budgets notification → writes the kill-switch item |
+| `CostControl/CircuitBreaker` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the kill-switch item |
 | `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/adapters/notify/feedback-notify-entry.ts` | The feedback email. The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
 | `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency 1 | `infra/constructs/source-export-construct.ts` (`SourceExportConstruct`, source `gitlab`) → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by ExportAll and IngestAll with 1 protocol action at a time (`ingestion/common/protocol.py`). Saves the sync state every 200 documents; no time budget ([D-133](../decision-log.md#d-133)) |
 | `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency 1 | `infra/constructs/source-export-construct.ts` (source `confluence`) → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
@@ -144,7 +144,7 @@ enforces the same origin list. The preflight allows the header
 There is **no access control** on the API in the default mode `none`, an owner-accepted risk: no resource policy, no IP allowlist (ADR-0019). `AuthorizationType.NONE` on every method - there is no Cognito,
 no authorizer, no WAF. Backstage is the intended route, not an enforced boundary. The optional
 `apiProtection` mode `secret-header` (ADR-0020) adds a check in the Lambda, not in API
-Gateway. A request without the right `x-rag-proxy-secret` header gets 403 `request/forbidden`.
+Gateway. A request without the right `x-rag-shared-secret` header gets 403 `request/forbidden`.
 
 ### 9. Amazon CloudWatch Logs
 - Audit sink: `/rag/audit-retrieval` belongs to
@@ -173,8 +173,8 @@ The ids below are the logical ids pinned in `tests/fitness/alarm-names.fitness.t
   `ExportAllScheduleDlqAlarm`; `IngestAllSourceFreshnessAlarmgitlab` and `IngestAllSourceFreshnessAlarmconfluence`.
 - `RagRetrievalStack` (13): `QueryApiApi5xxAlarm`, `QueryApiQueryFnErrorsAlarm`, `QueryApiQueryFnThrottlesAlarm`,
   `QueryApiQueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `ObservabilityBedrockThrottlesAlarm`,
-  `ObservabilityRefusalRateAlarm`, `ObservabilityAuditDeliveryFailedAlarm`, `CostControlCircuitBreakerErrorsAlarm`,
-  `CostControlKillSwitchEngagedAlarm`, `FeedbackNotifyErrorsAlarm` (`FeedbackNotifyFn` `Errors` >= 1 in 5 min,
+  `ObservabilityRefusalRateAlarm`, `ObservabilityAuditDeliveryFailedAlarm`, `CostControlBudgetWatcherErrorsAlarm`,
+  `CostControlSpendStopSetAlarm`, `FeedbackNotifyErrorsAlarm` (`FeedbackNotifyFn` `Errors` >= 1 in 5 min,
   `infra/constructs/feedback-notify-construct.ts`) and the 3 alarms below.
 
 These alarms fire on the first event:
@@ -182,8 +182,8 @@ These alarms fire on the first event:
 - `ObservabilityCapReachedAlarm` and `ObservabilityPermanentRetrievalErrorsAlarm`
   (`infra/constructs/observability-construct.ts`): metric filters on `/rag/audit-retrieval` for `errorKind`
   `cost/over-cap` and `retrieval/permanent`, Sum >= 1 in 5 min.
-- `CostControlBreakerUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
-  delivery it cannot read as a Budgets message (`RAG_BREAKER_UNRECOGNISED`).
+- `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the circuit breaker got a
+  delivery it cannot read as a Budgets message (`RAG_BUDGET_WATCHER_UNRECOGNISED`).
 - Per exporter (`addLogEventAlarms` in `infra/constructs/python-export-lambda.ts`, through `logEventAlarm` in
   `ops-alarm.ts`): quarantine (`RAG_INGEST_QUARANTINE`) and stale project or space (`RAG_INGEST_PROJECT_STALE`);
   and from `addPythonExportLambda` the `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout).
@@ -322,7 +322,7 @@ anything for it. Not a runtime dependency.
 |---|---|---|
 | **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, tombstones on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
-| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up. The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.proxySecret` (optional, a Backstage secret; sent as `x-rag-proxy-secret` for the API's secret-header mode), `rag.transport` (optional, frontend). See the plugin README |
+| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget and an optional page. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up. The Backstage proxy is only a fallback (`rag.transport: proxy`). The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.apiProtection.mode` (optional, only `none`), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode), `rag.transport` (optional, frontend). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
 
 ---
@@ -354,7 +354,7 @@ context is for non-secret config.
 `ProxySecret` (`RagRetrievalStack`, mode `secret-header` only) - generated by CDK, not empty.
 
 **SSM Parameter Store** - not used by the application. The kill-switch substrate is DynamoDB, not SSM
-(ADR-0007 update, noted in `infra/lambdas/circuit-breaker/index.ts`). CDK bootstrap creates its own
+(ADR-0007 update, noted in `infra/lambdas/budget-watcher/index.ts`). CDK bootstrap creates its own
 version parameter, which is infrastructure, not app config.
 
 **CDK context keys** (`--context k=v`, re-supplied on every deploy; parsed in `infra/config.ts`)

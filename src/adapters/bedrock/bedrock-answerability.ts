@@ -3,7 +3,7 @@
 // error is returned as a typed error, and AnswerPolicy fails open on it.
 import { ConverseCommand, type ConverseCommandOutput } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { TraceEvent } from '../../core/entities/entities.js';
+import type { Step } from '../../core/entities/entities.js';
 import { errorMessage, type AnswerabilityError } from '../../core/errors/errors.js';
 import type { AnswerabilityDecision, AnswerabilityPort } from '../../modules/ports/answerability-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
@@ -29,13 +29,13 @@ export class BedrockAnswerability implements AnswerabilityPort {
     private readonly config: BedrockAnswerabilityConfig,
   ) {}
 
-  async assess(query: string, answerText: string): Promise<Result<AnswerabilityDecision, AnswerabilityError>> {
+  async assess(question: string, answerText: string): Promise<Result<AnswerabilityDecision, AnswerabilityError>> {
     try {
       const out = (await this.client.send(
         new ConverseCommand({
           modelId: this.config.modelArn,
           system: [{ text: SYSTEM_PROMPT }],
-          messages: [{ role: 'user', content: [{ text: `QUESTION:\n${query}\n\nREPLY:\n${answerText}\n\nVerdict:` }] }],
+          messages: [{ role: 'user', content: [{ text: `QUESTION:\n${question}\n\nREPLY:\n${answerText}\n\nVerdict:` }] }],
           inferenceConfig: { maxTokens: 8, temperature: 0 },
         }),
       )) as ConverseCommandOutput;
@@ -44,8 +44,8 @@ export class BedrockAnswerability implements AnswerabilityPort {
       // Default toward ANSWERED on an ambiguous verdict: the grounding gate already passed, so we
       // only refuse on an EXPLICIT non-answer signal - never on judge uncertainty (never over-refuse).
       const answerable = !verdict.includes('NO_ANSWER');
-      const trace: TraceEvent[] = [{ step: 0, type: 'answerability', detail: verdict || 'empty' }];
-      return ok({ answerable, trace });
+      const steps: Step[] = [{ step: 0, type: 'answerability', detail: verdict || 'empty' }];
+      return ok({ answerable, steps });
     } catch (e) {
       return err({ kind: 'answerability/backend-unavailable', message: errorMessage(e) });
     }

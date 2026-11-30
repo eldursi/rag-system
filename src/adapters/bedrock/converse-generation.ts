@@ -5,8 +5,8 @@
 //   4. the Citation contract: every marker must name a numbered passage. An unknown marker, or no
 //      valid marker at all, makes the Draft refusal-eligible (empty text). The Draft's Evidence is
 //      the cited subset only, so the Answer policy receives only resolved Evidence.
-// The retrieval trace lists EVERY retrieved result with its Retrieve score and `cited`, in Retrieve
-// order: the per-question trace the eval runner reads for retrieval recall@k.
+// The retrieved-sources list lists EVERY retrieved result with its Retrieve score and `cited`, in Retrieve
+// order: the per-question list the eval runner reads for retrieval recall@k.
 //
 // Conversations, only with `conversations` configured: a well-formed caller session id with stored
 // turns continues; any other id starts a new session (`restarted`). With history, 1 extra Converse
@@ -20,7 +20,7 @@ import { RerankCommand, type RerankResult } from '@aws-sdk/client-bedrock-agent-
 import { randomUUID } from 'node:crypto';
 import { ConverseCommand, type ContentBlock, type ConverseCommandOutput, type Message } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { Citation, Draft, Passage, Query, RetrievalInfo, TraceEvent } from '../../core/entities/entities.js';
+import type { Citation, Draft, Passage, Question, RetrievalInfo, Step } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGenerationPort } from '../../modules/ports/answer-generation-port.js';
 import type { ConversationStorePort, RecordedTurn } from '../../modules/ports/conversation-store-port.js';
@@ -56,9 +56,9 @@ const SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
 // tests/fitness/guardrail-version.fitness.test.ts pins the 2 strings equal.
 export const IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE = 'This request cannot be processed.';
 
-// The refusal-eligible Draft: no text, no Evidence, and a trace that names the reason.
-function emptyDraft(trace: TraceEvent[], retrievalTrace: Draft['retrievalTrace'] = [], guardrailBlocked = false): Draft {
-  return { text: '', evidence: { passages: [], citations: [], trace, ...(guardrailBlocked ? { guardrailBlocked } : {}) }, retrievalTrace };
+// The refusal-eligible Draft: no text, no Evidence, and steps that name the reason.
+function emptyDraft(steps: Step[], retrievedSources: Draft['retrievedSources'] = [], guardrailBlocked = false): Draft {
+  return { text: '', evidence: { passages: [], citations: [], steps, ...(guardrailBlocked ? { guardrailBlocked } : {}) }, retrievedSources };
 }
 
 // The Rerank step: a client in eu-central-1 and the reranker model ARN from configuration.
@@ -131,20 +131,20 @@ export class ConverseGeneration implements AnswerGenerationPort {
     private readonly reranker?: Reranker,
   ) {}
 
-  async generate(query: Query): Promise<Result<Draft, RetrievalError>> {
+  async generate(question: Question): Promise<Result<Draft, RetrievalError>> {
     const store = this.config.conversations;
-    if (!store) return this.answer(query, query.text, []);
-    const events: TraceEvent[] = [];
-    const { id, restarted, turns } = await this.openConversation(store, query.sessionId, events);
+    if (!store) return this.answer(question, question.text, []);
+    const events: Step[] = [];
+    const { id, restarted, turns } = await this.openConversation(store, question.sessionId, events);
     // A refused or blocked turn (empty answer) keeps the session alive but is never fed back to the model.
     const history = turns.filter((t) => t.answer !== '');
-    const searchText = history.length > 0 ? await this.rewrite(query.text, history, events) : query.text;
-    const drafted = await this.answer(query, searchText, history);
+    const searchText = history.length > 0 ? await this.rewrite(question.text, history, events) : question.text;
+    const drafted = await this.answer(question, searchText, history);
     if (!drafted.ok) return drafted;
     let draft: Draft = { ...drafted.value, session: { id, restarted } };
     // Every Draft saves its turn, an empty one with `answer: ''`, so the next follow-up continues.
     // The store keeps 1 window per session: the last HISTORY_TURNS turns, written whole.
-    const turn = { turnNumber: (turns.at(-1)?.turnNumber ?? 0) + 1, question: query.text, answer: draft.text, createdAt: new Date().toISOString() };
+    const turn = { turnNumber: (turns.at(-1)?.turnNumber ?? 0) + 1, question: question.text, answer: draft.text, createdAt: new Date().toISOString() };
     const saved = await store.save(id, [...turns, turn].slice(-HISTORY_TURNS));
     if (!saved.ok) {
       events.push({ step: 0, type: 'session-save-failed' });
@@ -154,11 +154,11 @@ export class ConverseGeneration implements AnswerGenerationPort {
   }
 
   // A well-formed id with stored turns continues. Anything else is a new session, restarted when the
-  // caller sent an id. A failed read is a new session too, with a trace event (fail soft).
+  // caller sent an id. A failed read is a new session too, with a step (fail soft).
   private async openConversation(
     store: ConversationStorePort,
     asked: string | undefined,
-    events: TraceEvent[],
+    events: Step[],
   ): Promise<{ id: string; restarted: boolean; turns: readonly RecordedTurn[] }> {
     if (asked !== undefined && SESSION_ID.test(asked)) {
       const read = await store.recent(asked);
@@ -169,8 +169,8 @@ export class ConverseGeneration implements AnswerGenerationPort {
   }
 
   // 1 Converse call, temperature 0, no guardrail: the rewrite only shapes the search. A failed or
-  // empty rewrite searches with the original question, with a trace event (fail soft).
-  private async rewrite(question: string, history: readonly RecordedTurn[], events: TraceEvent[]): Promise<string> {
+  // empty rewrite searches with the original question, with a step (fail soft).
+  private async rewrite(question: string, history: readonly RecordedTurn[], events: Step[]): Promise<string> {
     try {
       const out = (await this.model.send(
         new ConverseCommand({
@@ -189,11 +189,11 @@ export class ConverseGeneration implements AnswerGenerationPort {
     return question;
   }
 
-  // Retrieve (with `searchText`), optional Rerank, Converse. `query.text` stays the question the
+  // Retrieve (with `searchText`), optional Rerank, Converse. `question.text` stays the question the
   // guardrail and the answer prompt see; `history` goes before it as earlier messages.
-  private async answer(query: Query, searchText: string, history: readonly RecordedTurn[]): Promise<Result<Draft, RetrievalError>> {
+  private async answer(question: Question, searchText: string, history: readonly RecordedTurn[]): Promise<Result<Draft, RetrievalError>> {
     const retriever = this.config.retriever ?? semanticRetriever(this.knowledgeBase, this.config);
-    const retrieved = await retriever({ ...query, text: searchText });
+    const retrieved = await retriever({ ...question, text: searchText });
     if (!retrieved.ok) return retrieved;
     const { passages } = retrieved.value;
     const retrieval: RetrievalInfo = { mode: retrieved.value.mode, ...(retrieved.value.fallback ? { fallback: true as const } : {}) };
@@ -211,7 +211,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
         new ConverseCommand({
           modelId: this.config.modelArn,
           system: [{ text: SYSTEM_PROMPT }],
-          messages: [...historyMessages(history), { role: 'user', content: userContent(query, order.map((i) => passages[i]!), guardrail !== undefined) }],
+          messages: [...historyMessages(history), { role: 'user', content: userContent(question, order.map((i) => passages[i]!), guardrail !== undefined) }],
           ...this.inferenceConfig(),
           ...(guardrail
             ? { guardrailConfig: { guardrailIdentifier: guardrail.guardrailId, guardrailVersion: guardrail.guardrailVersion, trace: 'enabled' as const } }
@@ -255,24 +255,24 @@ export class ConverseGeneration implements AnswerGenerationPort {
     // An input block becomes the empty Draft with `guardrailBlocked`.
     // The trace's input assessment
     // tells it apart from an output intervention; the blocked-input message is the fallback signal.
-    // An output intervention (PII masked, or the blocked-output message) goes on, with a trace event:
+    // An output intervention (PII masked, or the blocked-output message) goes on, with a step:
     // a masked answer passes to grounding, a blocked one carries no marker and refuses.
     const intervened = out.stopReason === 'guardrail_intervened';
     if (intervened && (inputBlocked(out) || raw === IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE)) {
       return ok(emptyDraft([{ step: 0, type: 'guardrail-intervened/input', detail: 'BLOCKED' }], [], true));
     }
-    const guard: TraceEvent[] = intervened ? [{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }] : [];
+    const guard: Step[] = intervened ? [{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }] : [];
     if (raw.trim() === '') {
       // Evidence but no answer at all: a malformed response, a backend failure.
       return err({ kind: 'retrieval/backend-unavailable', message: 'Converse returned no answer text' });
     }
     const parsed = parseCitationMarkers(raw, order.length);
     if (parsed.kind === 'unknown-marker') {
-      return ok(emptyDraft([...guard, { step: guard.length, type: 'converse-unknown-marker', detail: parsed.markers.join(',') }], trace(passages, new Set())));
+      return ok(emptyDraft([...guard, { step: guard.length, type: 'converse-unknown-marker', detail: parsed.markers.join(',') }], listRetrieved(passages, new Set())));
     }
-    if (parsed.kind === 'no-marker') return ok(emptyDraft([...guard, { step: guard.length, type: 'no-evidence' }], trace(passages, new Set())));
+    if (parsed.kind === 'no-marker') return ok(emptyDraft([...guard, { step: guard.length, type: 'no-evidence' }], listRetrieved(passages, new Set())));
 
-    // Evidence = the cited passages, in order of first citation; trace = every retrieved result.
+    // Evidence = the cited passages, in order of first citation; retrieved sources = every retrieved result.
     const cited: number[] = []; // Retrieve indexes
     const citations: Citation[] = parsed.citations.map(({ startIndex, endIndex, marker }) => {
       const retrieveIndex = order[marker - 1]!;
@@ -282,7 +282,7 @@ export class ConverseGeneration implements AnswerGenerationPort {
     return ok({
       text: parsed.text,
       evidence: { passages: cited.map((i) => passages[i]!), citations },
-      retrievalTrace: trace(passages, new Set(cited)),
+      retrievedSources: listRetrieved(passages, new Set(cited)),
     });
   }
 }
@@ -306,11 +306,11 @@ function historyMessages(history: readonly RecordedTurn[]): Message[] {
   ]);
 }
 
-// Session trace events go first; every step is renumbered from 0.
-function withEvents(draft: Draft, events: readonly TraceEvent[]): Draft {
+// Session steps go first; every step is renumbered from 0.
+function withEvents(draft: Draft, events: readonly Step[]): Draft {
   if (events.length === 0) return draft;
-  const trace = [...events, ...(draft.evidence.trace ?? [])].map((e, step) => ({ ...e, step }));
-  return { ...draft, evidence: { ...draft.evidence, trace } };
+  const steps = [...events, ...(draft.evidence.steps ?? [])].map((e, step) => ({ ...e, step }));
+  return { ...draft, evidence: { ...draft.evidence, steps } };
 }
 
 function passagesPrompt(numbered: readonly Passage[]): string {
@@ -322,9 +322,9 @@ function passagesPrompt(numbered: readonly Passage[]): string {
 
 // With a guardrail, only the question is guard content: the passages are trusted corpus text, and an
 // input filter on them (PII in a runbook) would block a fair question.
-function userContent(query: Query, numbered: readonly Passage[], guarded: boolean): ContentBlock[] {
-  if (!guarded) return [{ text: `${passagesPrompt(numbered)}${query.text}` }];
-  return [{ text: passagesPrompt(numbered) }, { guardContent: { text: { text: query.text } } }];
+function userContent(question: Question, numbered: readonly Passage[], guarded: boolean): ContentBlock[] {
+  if (!guarded) return [{ text: `${passagesPrompt(numbered)}${question.text}` }];
+  return [{ text: passagesPrompt(numbered) }, { guardContent: { text: { text: question.text } } }];
 }
 
 // True when the guardrail trace shows a BLOCKED action on the input (any policy).
@@ -333,7 +333,7 @@ function inputBlocked(out: ConverseCommandOutput): boolean {
   return input !== undefined && /"action":"BLOCKED"/.test(JSON.stringify(input));
 }
 
-function trace(passages: readonly Passage[], cited: ReadonlySet<number>): Draft['retrievalTrace'] {
+function listRetrieved(passages: readonly Passage[], cited: ReadonlySet<number>): Draft['retrievedSources'] {
   return passages.map((p, i) => ({ key: p.key ?? '', ...(p.score !== undefined ? { score: p.score } : {}), cited: cited.has(i) }));
 }
 

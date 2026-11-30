@@ -20,7 +20,7 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Models | Model ARNs are CDK context, never code. CDK creates the tagged application inference profile copy. | [D-45](#d-45), [D-107](#d-107) |
 | Answer path | 1 path: Converse generation with hybrid search on S3 Vectors (`retrievalMode=semantic` uses the KB `Retrieve`). No `RetrieveAndGenerate` rollback, no `degraded` field. | [D-180](#d-180), [D-203](#d-203) |
 | Follow-up questions | The `ConversationTable` keeps the turns for 24 h. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-180](#d-180), [D-122](#d-122), [D-203](#d-203) |
-| Lanes | Every question is generated, grounded and capped. The only lane is `answer`. | [D-53](#d-53), [D-189](#d-189) |
+| Question path | Every Question takes the same steps: it is generated, grounded and capped. No `Tier`, no `lane` field in the API. | [D-53](#d-53), [D-189](#d-189), [D-219](#d-219) |
 | Grounding | 1 check per answer, in `AnswerPolicy.finalise`. It gets each distinct passage text once. | [D-49](#d-49), [D-156](#d-156) |
 | Agentic loop | No answer path runs an agentic loop. It reopens only with evidence and a new ADR. | [D-142](#d-142) |
 | Guardrail | The output PII mask excludes NAME, EMAIL, PHONE and USERNAME; 3 content filters at MEDIUM. No denied topics; 1 block text with its own title. | [D-118](#d-118), [D-125](#d-125), [D-155](#d-155) |
@@ -30,10 +30,10 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | API endpoint | REGIONAL REST API, TLS 1.2 or 1.3. No `GET` method. Only allowlisted browser origins pass. | [D-169](#d-169), [D-186](#d-186) |
 | Backstage limits | Per-user limits in the Backstage backend; stage throttle 3 requests a second, burst 10. Plugin versions pinned to Backstage 1.51.0. | [D-139](#d-139), [D-141](#d-141), [D-140](#d-140) |
 | Daily cap | 1 org-wide daily question cap; no per-team cost logic. Default 40 (`DEFAULT_DAILY_CAP`); production 125. | [ADR-0007](adr/0007-cost-control-mechanism-query-count-cap.md), [D-177](#d-177), [D-147](#d-147) |
-| Cost guard | 1 strongly consistent kill-switch read, then 1 conditional counter update. Retry budgets live in `aws-client-config.ts`. | [D-138](#d-138), [D-192](#d-192) |
+| Cost guard | 1 strongly consistent Spend stop read (`pk=spend-stop`), then 1 conditional counter update. Retry budgets live in `aws-client-config.ts`. | [D-138](#d-138), [D-192](#d-192), [D-222](#d-222) |
 | Budget | A monthly budget filtered on the project tag owns the automatic stop. Default 84 USD; production 263 USD. | [D-84](#d-84), [D-178](#d-178), [D-147](#d-147) |
-| Errors users see | The kill switch shows "Service paused". A busy service is `request/rate-limited`. | [D-159](#d-159), [D-143](#d-143) |
-| Freshness | A stale index answers and warns; only the operator pause blocks. Every answer shows the index age, unknown with no source. | [D-75](#d-75), [D-78](#d-78), [D-206](#d-206) |
+| Errors users see | The Spend stop (`cost/spend-stop`) shows "Paused: spending limit"; the Content pause (`content/paused`) shows "Paused for a content fix". A busy service is `request/rate-limited`. | [D-159](#d-159), [D-143](#d-143), [D-222](#d-222), [D-223](#d-223) |
+| Freshness | A stale index answers and warns; only the Content pause (`pk=content-pause`) blocks. Every answer shows the index age, unknown with no source. | [D-75](#d-75), [D-78](#d-78), [D-206](#d-206), [D-222](#d-222) |
 | Sync machines | ExportAll then IngestAll (Shape C, no time budget), at 03:00 and 12:00 UTC. The freshness alarm fires after 22 h. | [D-133](#d-133), [D-137](#d-137) |
 | Sync failures | A failed sync branch hands on to the next source. A batch timeout makes only that batch incomplete. | [D-98](#d-98), [D-136](#d-136) |
 | Sync state | 1 engine-owned format at `ingestion-state/<source>/state.json`. Each exporter can read and write only its own state. | [D-194](#d-194), [D-175](#d-175) |
@@ -2438,3 +2438,36 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 ### D-218 🟢 The product name is "Ask the docs"; user-facing messages say what is true *(2026-11-30, owner decision)*
 - **Decision.** "Ask the docs" is the name Users see, now a glossary term. The messages change (ticket 94): Spend stop: title "Paused: spending limit", text "Ask the docs has reached its spending limit and is not answering right now." Content pause: title "Paused for a content fix", text "Ask the docs is paused while a page is removed. Please try again later." Shared-secret refusal: "Ask the docs refused this request. If you use Backstage, sign in again." Refusal: "I couldn't find an answer to this in the docs."
 - **Why.** The old Content pause text said the index was being updated, which never pauses answering. The old Spend stop text said an operator paused the service, but the Budget watcher usually sets it. "Proxy", "indexed corpus" and "grounded" are jargon for Users.
+
+<a id="d-219"></a>
+### D-219 🟢 Tier, lane and QueryClassification are gone; the API has no `lane` *(2026-11-30, ticket 84)*
+- **Decision.** Every Question takes 1 path (D-212), so the 1-value `Tier`, the `QueryClassification` wrapper and the API field `lane` go. The classifier returns only the Identifiers (`detectIdentifiers`).
+- **Changed.** `/query` responses no longer carry `lane`; the audit record has no `tier`; the metric filter `QueriesByTier` and its dashboard widget are removed (the "Outcomes" widget already counts every Question). `contracts/query-response.contract.json` drops `lanes`; its fitness test drops the Tier check (rule 9: D-212 is the record).
+- **Tests removed.** The fitness check "Tier is exactly the contract lane set" and the handler test "classifies a request once": both pinned only the removed classification.
+- **Deploy.** The Backstage backend passes the body through and reads no `lane`, so the API can deploy on its own.
+
+<a id="d-220"></a>
+### D-220 🟢 The domain type `Query` is now `Question` *(2026-11-30, ticket 86)*
+- **Decision.** The glossary word is Question (D-212). The type in `src/core/entities/entities.ts` and every parameter that holds the User's Question are renamed.
+- **Names chosen.** `Query` → `Question`; parameters `query` → `question` (`AnswerGenerationPort.generate`, `Router.run`, the retrievers, `AnswerPolicy.finalise`, `GroundingPort.check`, `AnswerabilityPort.assess`).
+- **Kept.** Technical names: `POST /query`, the request field `text`, the query Lambda, `QueryVectors`, the Bedrock grounding qualifier `query`, `QueryOutcome`, `handleQuery`.
+
+<a id="d-221"></a>
+### D-221 🟢 The header is `x-rag-shared-secret`; the audit record says `steps` and `retrievedSources` *(2026-11-30, ticket 93)*
+- **Decision.** Rename in 1 step, with no compatibility code (owner, 2026-11-30: production is not live). The API accepts only `x-rag-shared-secret`; a request with the old header name gets 403 `request/forbidden`.
+- **Names chosen.** Header `x-rag-proxy-secret` → `x-rag-shared-secret`; Backstage config `rag.proxySecret` → `rag.sharedSecret`; environment variable `RAG_PROXY_SECRET` → `RAG_SHARED_SECRET`; code `proxySecret` → `sharedSecret`, `PROXY_SECRET_HEADER` → `SHARED_SECRET_HEADER`; Bruno variable `proxySecret` → `sharedSecret`. Audit record: `TraceEvent` → `Step`, field `trace` → `steps`; `RetrievalTraceEntry` → `RetrievedSource`, field `retrievalTrace` → `retrievedSources` (a list of retrieved keys, not steps, so it gets its own plain name). The saved query "RAG unanswered questions" reads `steps.0.type`.
+- **Kept.** The Secrets Manager secret keeps its logical id `ProxySecret`, so its generated name still contains "ProxySecret": a new id would replace the secret and its value. `traceId` and "Trace id" stay.
+- **Deploy.** The Backstage backend and the API must deploy together: an old backend sends the old header and gets 403 in mode `secret-header`. Audit records written before the deploy keep `trace` and `retrievalTrace`.
+
+<a id="d-222"></a>
+### D-222 🟢 The stops are renamed in code: Spend stop, Budget watcher, Content pause *(2026-11-30, ticket 89)*
+- **Decision.** Rename in 1 step, with no compatibility code (owner, 2026-11-30: production is not live). The code reads and writes only the new stored keys, the API sends only the new error codes, and the chat UIs accept only the new codes.
+- **Names chosen.** Stored keys `pk=killswitch` → `pk=spend-stop` (`SPEND_STOP_KEY`, `CostTable`) and `pk=pause` → `pk=content-pause` (`CONTENT_PAUSE_KEY`, `FreshnessTable`). Error codes `cost/kill-switch` → `cost/spend-stop` and `freshness/paused` → `content/paused` (`freshness/backend-unavailable` stays: freshness is the topic). Folder `infra/lambdas/circuit-breaker/` → `infra/lambdas/budget-watcher/`; script `pnpm run freshness:control` → `pnpm run content-pause` (`scripts/content-pause.ts`); `FreshnessGatePort`, `DynamoFreshnessGate`, `FakeFreshnessGate` → `FreshnessCheckPort`, `DynamoFreshnessCheck`, `FakeFreshnessCheck`. Log events `RAG_KILL_SWITCH_ENGAGED` → `RAG_SPEND_STOP_SET` and `RAG_BREAKER_UNRECOGNISED` → `RAG_BUDGET_WATCHER_UNRECOGNISED`. Alarms `CostControlKillSwitchEngagedAlarm` → `CostControlSpendStopSetAlarm`, `CostControlCircuitBreakerErrorsAlarm` → `CostControlBudgetWatcherErrorsAlarm`, `CostControlBreakerUnrecognisedAlarm` → `CostControlBudgetWatcherUnrecognisedAlarm`, with their metric filters and metrics (`SpendStopSet`, `BudgetWatcherUnrecognisedMessage`). The Lambda `CostControlCircuitBreaker` → `CostControlBudgetWatcher`.
+- **Kept.** Table logical ids and names. The Budget watcher's log group keeps its logical id `CircuitBreakerLogs`: a new id would replace the group and drop its logs.
+- **Deploy.** The Backstage backend (with the chat UI) and the API must deploy together. No Spend stop or Content pause item may be set before the first deploy with the new keys: the new code does not read `pk=killswitch` or `pk=pause`, so an old item would stop nothing.
+
+<a id="d-223"></a>
+### D-223 🟢 The texts Users see are true and plain *(2026-11-30, ticket 94)*
+- **Decision.** The owner-approved texts of D-218, copied exactly.
+- **Changed.** `REFUSAL_TEXT` is "I couldn't find an answer to this in the docs." The API sends the new Spend stop and Content pause texts (`messageForError`). The chat UI shows the titles "Paused: spending limit" and "Paused for a content fix" (`errorTitle`), and "Ask the docs refused this request. If you use Backstage, sign in again." for a 403 `request/forbidden` and a bodiless 401 or 403 (`ragErrorMessage`). The refusal title is "Couldn't find an answer"; the Backstage page names no corpus. `docs/RUNBOOK.md` lists every text in its error table.
+- **Kept.** The grounding guardrail's `blockedOutputsMessaging` still says "grounded": Users never see it (the Answer policy replaces a block with `REFUSAL_TEXT`), and a change cuts a new guardrail version.

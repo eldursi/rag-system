@@ -15,7 +15,7 @@ rag:
   apiBaseUrl: https://replace-me.execute-api.eu-west-1.amazonaws.com/prod
   # Only when the API is deployed with apiProtection secret-header (ADR-0020): the value of its
   # ProxySecret, from the environment. Never commit the value.
-  # proxySecret: ${RAG_PROXY_SECRET}
+  # sharedSecret: ${RAG_SHARED_SECRET}
   # Frontend: how the browser reaches Ask the docs. `backend` (the default) or `proxy`.
   # transport: backend
 
@@ -33,4 +33,4 @@ rag:
 #       allowedMethods: [POST]
 #       # Only with apiProtection secret-header (ADR-0020):
 #       # headers:
-#       #   x-rag-proxy-secret: ${RAG_PROXY_SECRET}
+#       #   x-rag-shared-secret: ${RAG_SHARED_SECRET}

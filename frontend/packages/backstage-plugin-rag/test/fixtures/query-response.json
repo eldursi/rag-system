@@ -15,7 +15,6 @@
   },
   "refused": false,
   "contextUsagePercent": 42,
-  "lane": "answer",
   "latencyMs": 120,
   "traceId": "trace-fixture-1"
 }

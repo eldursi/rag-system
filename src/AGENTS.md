@@ -13,7 +13,7 @@ Rules: see the root AGENTS.md.
   `fake/` holds test doubles; a fake is not a production adapter (ADR-0012). `test-support/clients.ts` holds the shared mock SDK clients and SDK-shaped errors for adapter tests.
 - `adapters/aws-send-client.ts` - `AwsSendClient`, the one narrow client type every adapter takes.
 - `adapters/aws-client-config.ts` - the one region and every retry budget: 1 attempt for writes and model calls, 3 for
-  the DynamoDB read client (kill switch, freshness), the audit log and the ops email.
+  the DynamoDB read client (Spend stop, freshness), the audit log and the ops email.
   `adapters/bedrock/client.ts` pins the Rerank client to eu-central-1.
 - `adapters/bedrock/converse-generation.ts` - `ConverseGeneration`, the 1 answer path (D-203): retrieve, optional Rerank, Converse with the
   input-output guardrail, and follow-ups from the conversation store.
@@ -29,8 +29,8 @@ Rules: see the root AGENTS.md.
 ## Entry points
 - Lambda: `adapters/serving/entry.ts` → `adapters/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
 - `FeedbackNotifyFn`: `adapters/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own composition root and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query Lambda contract.
-- Edge order (`edgeGate` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-proxy-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
-- Pipeline (`modules/router/router.ts`): freshness gate → cost guard → exact lookup → generate → Answer policy.
+- Edge order (`edgeGate` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
+- Pipeline (`modules/router/router.ts`): freshness check → cost guard → exact lookup → generate → Answer policy.
 
 ## Seams
 - `AnswerGenerationPort` hides the answer engine: 1 production adapter, `ConverseGeneration`, and the fake `FakeAnswerGeneration`.

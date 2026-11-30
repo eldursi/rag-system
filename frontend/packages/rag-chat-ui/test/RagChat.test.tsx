@@ -118,7 +118,7 @@ describe('<RagChat>', () => {
 
     expect(await screen.findByText('Outside what I can answer')).toBeInTheDocument();
     expect(screen.getByText(GUARDRAIL_BLOCK_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(/couldn.t find a grounded answer/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/couldn.t find an answer/i)).not.toBeInTheDocument();
     expect(document.querySelector('.rag-chat__refusal')).toBeInTheDocument();
   });
 
@@ -130,7 +130,7 @@ describe('<RagChat>', () => {
     render(<RagChat client={client} />);
     await askQuestion('something totally ungrounded');
 
-    expect(await screen.findByText(/couldn.t find a grounded answer/i)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn.t find an answer/i)).toBeInTheDocument();
     // The refusal surface is a distinct container, not the normal answer bubble.
     expect(document.querySelector('.rag-chat__refusal')).toBeInTheDocument();
     expect(document.querySelector('.rag-chat__answer')).not.toBeInTheDocument();
@@ -417,7 +417,7 @@ describe('<RagChat> index age', () => {
   });
 
   it('shows the age under a paused error', async () => {
-    await askWith({ error: 'Answering is paused.', kind: 'freshness/paused', index: index() }, 503);
+    await askWith({ error: 'Answering is paused.', kind: 'content/paused', index: index() }, 503);
     expect(await screen.findByText('Answering is paused.')).toBeTruthy();
     expect(screen.getByText('Index updated 3 hours ago')).toBeTruthy();
   });

@@ -39,9 +39,9 @@ const QUERY_TEXT_LIMIT = 1024; // S3 Vectors: "Query text length per queryTexts 
 const TEXT_FIELD_NOT_READY = /BUILDING|not (yet )?active|text search configuration/i;
 
 export function hybridRetriever(embedder: AwsSendClient, vectors: AwsSendClient, settings: HybridSettings): Retriever {
-  return async (query) => {
+  return async (question) => {
     try {
-      const queryVector = await embed(embedder, settings.embeddingModelArn, query.text);
+      const queryVector = await embed(embedder, settings.embeddingModelArn, question.text);
       const base: QueryVectorsCommandInput = {
         indexArn: settings.indexArn,
         topK: settings.numberOfResults ?? DEFAULT_NUMBER_OF_RESULTS,
@@ -52,7 +52,7 @@ export function hybridRetriever(embedder: AwsSendClient, vectors: AwsSendClient,
       try {
         const out = await search(vectors, {
           ...base,
-          queryTexts: [{ text: query.text.slice(0, QUERY_TEXT_LIMIT), metadataKey: TEXT_KEY }],
+          queryTexts: [{ text: question.text.slice(0, QUERY_TEXT_LIMIT), metadataKey: TEXT_KEY }],
           returnScores: true,
         });
         return ok(retrieved(out));

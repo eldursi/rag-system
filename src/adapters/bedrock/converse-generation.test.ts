@@ -1,5 +1,5 @@
 // ConverseGeneration's own API mapping: the Converse request, the Rerank step,
-// the Citation-marker contract and the retrieval trace. Shared Draft behaviour is in
+// the Citation-marker contract and the retrieved-sources list. Shared Draft behaviour is in
 // answer-generation-seam.test.ts. The 3 SDK calls are faked by command type: no AWS.
 import { describe, it, expect } from 'vitest';
 import { RetrieveCommand, RerankCommand } from '@aws-sdk/client-bedrock-agent-runtime';
@@ -76,9 +76,9 @@ describe('ConverseGeneration: the request', () => {
     expect(rerank.rerankingConfiguration?.bedrockRerankingConfiguration?.modelConfiguration?.modelArn).toBe(RERANKER);
     expect(rerank.sources?.map((s) => s.inlineDocumentSource?.textDocument?.text)).toEqual(['Alpha text', 'Beta text', 'Gamma text']);
     expect(of(ConverseCommand)[0]!.input.messages![0]!.content![0]!.text).toMatch(/\[1\]\nGamma text[\s\S]*\[2\]\nAlpha text/);
-    // [1] is now Gamma: the cited Evidence and the trace follow the Retrieve index, not the prompt number.
+    // [1] is now Gamma: the cited Evidence and the retrieved sources follow the Retrieve index, not the prompt number.
     expect(res.ok && res.value.evidence.passages.map((p) => p.key)).toEqual(['c.md']);
-    expect(res.ok && res.value.retrievalTrace.map((t) => t.cited)).toEqual([false, false, true]);
+    expect(res.ok && res.value.retrievedSources.map((t) => t.cited)).toEqual([false, false, true]);
   });
 
   it('a Rerank with no results is a backend failure, not a silent fallback', async () => {
@@ -132,16 +132,16 @@ describe('ConverseGeneration: the Citation contract', () => {
       if (!res.ok) return;
       expect(res.value.text).toBe('');
       expect(res.value.evidence.passages).toEqual([]);
-      expect(res.value.evidence.trace?.[0]?.type).toBe('converse-unknown-marker');
+      expect(res.value.evidence.steps?.[0]?.type).toBe('converse-unknown-marker');
     });
   }
 
-  it('an answer with no marker is refusal-eligible, and the trace still lists every result', async () => {
+  it('an answer with no marker is refusal-eligible, and the steps still lists every result', async () => {
     const { generation } = adapter('The passages do not say.');
     const res = await generation.generate({ text: 'q' });
     expect(res.ok && res.value.text).toBe('');
-    expect(res.ok && res.value.evidence.trace?.[0]?.type).toBe('no-evidence');
-    expect(res.ok && res.value.retrievalTrace).toEqual([
+    expect(res.ok && res.value.evidence.steps?.[0]?.type).toBe('no-evidence');
+    expect(res.ok && res.value.retrievedSources).toEqual([
       { key: 'a.md', score: 0.9, cited: false },
       { key: 'b.md', score: 0.7, cited: false },
       { key: 'c.md', score: 0.5, cited: false },
@@ -149,13 +149,13 @@ describe('ConverseGeneration: the Citation contract', () => {
   });
 });
 
-// Retrieval recall@k (spec "Evaluation"): the trace carries EVERY Retrieve result with its score, in
+// Retrieval recall@k (spec "Evaluation"): the retrieved-sources list carries EVERY Retrieve result with its score, in
 // Retrieve order, with `cited` set - not only the cited subset that the Evidence carries.
-describe('ConverseGeneration: the retrieval trace for recall@k', () => {
+describe('ConverseGeneration: the retrieved-sources list for recall@k', () => {
   it('lists every retrieved key with its score and cited flag', async () => {
     const { generation } = adapter('Beta. [2]');
     const res = await generation.generate({ text: 'q' });
-    expect(res.ok && res.value.retrievalTrace).toEqual([
+    expect(res.ok && res.value.retrievedSources).toEqual([
       { key: 'a.md', score: 0.9, cited: false },
       { key: 'b.md', score: 0.7, cited: true },
       { key: 'c.md', score: 0.5, cited: false },
@@ -266,7 +266,7 @@ describe('ConverseGeneration: retriever and guardrail', () => {
     if (!out.ok) throw new Error('expected a Draft');
     expect(out.value.text).toBe('');
     expect(out.value.evidence.guardrailBlocked).toBe(true);
-    expect(out.value.evidence.trace).toEqual([{ step: 0, type: 'guardrail-intervened/input', detail: 'BLOCKED' }]);
+    expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'guardrail-intervened/input', detail: 'BLOCKED' }]);
     expect(out.value.retrieval).toEqual({ mode: 'hybrid', fallback: true });
   });
 
@@ -295,7 +295,7 @@ describe('ConverseGeneration: retriever and guardrail', () => {
     if (!out.ok) throw new Error('expected a Draft');
     expect(out.value.text).toBe('');
     expect(out.value.evidence.guardrailBlocked).toBeUndefined();
-    expect(out.value.evidence.trace).toEqual([
+    expect(out.value.evidence.steps).toEqual([
       { step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' },
       { step: 1, type: 'no-evidence' },
     ]);
@@ -425,35 +425,35 @@ describe('ConverseGeneration: follow-up conversations', () => {
     expect(out.ok && out.value.session?.id).toMatch(UUID);
   });
 
-  it('a failed read fails soft: a new session, restarted, a trace event, and the answer', async () => {
+  it('a failed read fails soft: a new session, restarted, a step, and the answer', async () => {
     const { generation } = conversation({ fail: { recent: true } });
     const out = await generation.generate({ text: 'q', sessionId: 'sess-1' });
     if (!out.ok) throw new Error('expected a Draft');
     expect(out.value.text).toBe('Team A.');
     expect(out.value.session?.restarted).toBe(true);
     expect(out.value.session?.id).not.toBe('sess-1');
-    expect(out.value.evidence.trace).toEqual([{ step: 0, type: 'session-read-failed' }]);
+    expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'session-read-failed' }]);
   });
 
   for (const [label, rewrite] of [['a thrown rewrite', new Error('throttled')], ['an empty rewrite', '  ']] as const) {
-    it(`${label} falls back to the original question, with a trace event`, async () => {
+    it(`${label} falls back to the original question, with a step`, async () => {
       const { generation, searched } = conversation({ turns: { 'sess-1': HISTORY }, rewrite });
       const out = await generation.generate({ text: 'and for production?', sessionId: 'sess-1' });
       if (!out.ok) throw new Error('expected a Draft');
       expect(searched).toEqual(['and for production?']);
       expect(out.value.text).toBe('Team A.');
-      expect(out.value.evidence.trace).toEqual([{ step: 0, type: 'rewrite-failed' }]);
+      expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'rewrite-failed' }]);
       expect(out.value.session).toEqual({ id: 'sess-1', restarted: false });
     });
   }
 
-  it('a failed save keeps the answer, flags the Draft and adds a trace event', async () => {
+  it('a failed save keeps the answer, flags the Draft and adds a step', async () => {
     const { generation } = conversation({ fail: { save: true } });
     const out = await generation.generate({ text: 'q' });
     if (!out.ok) throw new Error('expected a Draft');
     expect(out.value.text).toBe('Team A.');
     expect(out.value.sessionSaveFailed).toBe(true);
-    expect(out.value.evidence.trace).toEqual([{ step: 0, type: 'session-save-failed' }]);
+    expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'session-save-failed' }]);
     expect(out.value.session?.restarted).toBe(false);
   });
 

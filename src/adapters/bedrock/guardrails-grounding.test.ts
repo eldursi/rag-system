@@ -45,8 +45,8 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // GUARDRAIL_INTERVENED => grounded=false (AnswerPolicy turns this into a graceful refusal),
-  // and the contextual-grounding filters are surfaced as trace for tuning/audit (ADR-0008).
-  it('returns grounded=false with trace when the guardrail intervenes', async () => {
+  // and the contextual-grounding filters are surfaced as steps for tuning/audit (ADR-0008).
+  it('returns grounded=false with steps when the guardrail intervenes', async () => {
     const client = mockClient(() => ({
       action: 'GUARDRAIL_INTERVENED',
       assessments: [
@@ -63,8 +63,8 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.grounded).toBe(false);
-      expect(res.value.trace?.length).toBe(1);
-      expect(res.value.trace?.[0].type).toBe('grounding:GROUNDING');
+      expect(res.value.steps?.length).toBe(1);
+      expect(res.value.steps?.[0].type).toBe('grounding:GROUNDING');
     }
   });
 
@@ -199,7 +199,7 @@ describe('contextual-grounding input limits', () => {
     expect(sent(client).evidence).toHaveLength(50000);
     expect(res.ok).toBe(true);
     if (res.ok) {
-      const truncation = (res.value.trace ?? []).find((t) => t.type === 'grounding:input-truncated');
+      const truncation = (res.value.steps ?? []).find((t) => t.type === 'grounding:input-truncated');
       expect(truncation?.detail).toContain('grounding_source');
     }
   });
@@ -210,19 +210,19 @@ describe('contextual-grounding input limits', () => {
     expect(sent(client)).toEqual({ evidence: 'evidence', query: 'question', answer: 'answer' });
   });
 
-  it('records the truncation in the trace so a weakened check is never silent', async () => {
+  it('records the truncation in the steps so a weakened check is never silent', async () => {
     const client = mockClient(okResponse);
     const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    const trace = res.value.trace ?? [];
-    const truncation = trace.find((t) => t.type === 'grounding:input-truncated');
+    const steps = res.value.steps ?? [];
+    const truncation = steps.find((t) => t.type === 'grounding:input-truncated');
     expect(truncation).toBeDefined();
     expect(truncation?.detail).toContain('query');
   });
 
   it('reports truncation even when the guardrail intervenes', async () => {
-    // The refusal path is exactly where an operator asks "why?" - the trace must say the query
+    // The refusal path is exactly where an operator asks "why?" - the steps must say the query
     // the check actually saw was shortened.
     const client = mockClient(() => ({
       action: 'GUARDRAIL_INTERVENED',
@@ -233,23 +233,23 @@ describe('contextual-grounding input limits', () => {
     const res = await new GuardrailsGrounding(client, CFG).check('q'.repeat(4000), 'answer', 'evidence');
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
+    expect((res.value.steps ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
   });
 
   // Review M2: the guardrail saw only the first 5,000 characters of the answer, so the rest was
   // never checked. A partly checked answer must not ship: it refuses, and the refusal keeps the
-  // input-truncated trace for the audit record.
+  // input-truncated steps for the audit record.
   it('refuses an answer longer than the checked 5,000 characters even when the checked part is grounded', async () => {
     const client = mockClient(okResponse);
     const res = await new GuardrailsGrounding(client, CFG).check('q', 'a'.repeat(5001), 'evidence');
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.value.grounded).toBe(false);
-    const truncation = (res.value.trace ?? []).find((t) => t.type === 'grounding:input-truncated');
+    const truncation = (res.value.steps ?? []).find((t) => t.type === 'grounding:input-truncated');
     expect(truncation?.detail).toContain('guard_content');
   });
 
-  it('AnswerPolicy refuses guard content over 5,000 characters and keeps the truncation trace', async () => {
+  it('AnswerPolicy refuses guard content over 5,000 characters and keeps the truncation step', async () => {
     const policy = new AnswerPolicy(new GuardrailsGrounding(mockClient(okResponse), CFG));
     const evidence = {
       passages: [{ text: 'evidence', sourceUri: 's3://b/doc.md' }],
@@ -260,6 +260,6 @@ describe('contextual-grounding input limits', () => {
     if (!res.ok) return;
     expect(res.value.refused).toBe(true);
     expect(res.value.text).toBe(REFUSAL_TEXT);
-    expect((res.value.trace ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
+    expect((res.value.steps ?? []).some((t) => t.type === 'grounding:input-truncated')).toBe(true);
   });
 });

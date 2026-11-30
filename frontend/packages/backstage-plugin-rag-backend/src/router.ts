@@ -8,8 +8,8 @@ import type {
 } from '@backstage/backend-plugin-api';
 
 // The outgoing headers. Every change to what the plugin sends the API happens in this file.
-/** Sent with the value of `rag.proxySecret` when it is set: the API's `secret-header` mode checks it. */
-const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
+/** Sent with the value of `rag.sharedSecret` when it is set: the API's `secret-header` mode checks it. */
+const SHARED_SECRET_HEADER = 'x-rag-shared-secret';
 /**
  * The session id the last answer returned, copied from the browser request on `/query` only and
  * never logged. In API mode `secret-header` the API binds the session to `x-rag-user`, so another
@@ -157,7 +157,7 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
     throw new Error(`rag.apiProtection.mode "${mode}" is not supported (allowed: none)`);
   }
   // For the API's secret-header mode (ADR-0020). A Backstage secret: never logged.
-  const proxySecret = config.getOptionalString('rag.proxySecret');
+  const sharedSecret = config.getOptionalString('rag.sharedSecret');
   const doFetch = options.fetch ?? fetch;
   const limiter = createQueryLimiter();
 
@@ -186,7 +186,7 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
       const sessionId = req.header(SESSION_HEADER);
       if (sessionId) headers[SESSION_HEADER] = sessionId;
     }
-    if (proxySecret) headers[PROXY_SECRET_HEADER] = proxySecret;
+    if (sharedSecret) headers[SHARED_SECRET_HEADER] = sharedSecret;
 
     // Closed during the sign-in check: nothing was sent, so take no slot.
     if (clientGone.signal.aborted) return;

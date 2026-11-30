@@ -60,13 +60,11 @@ export function ragErrorMessage(error: RagError): string {
       );
     case RAG_ERROR_KIND.cancelled:
       return 'Request cancelled.';
-    // Purpose-written: there is no backend sentence to relay, and the reader can act on the real
-    // cause, a proxy (in practice Backstage) that refused the request before the API saw it.
+    // Purpose-written (D-218): a 401 or 403 with no backend sentence (in practice from Backstage),
+    // and the API's own shared-secret refusal, whose body says only "forbidden".
     case RAG_ERROR_KIND.notAllowed:
-      return (
-        'A proxy in front of the docs service refused this request. If you use Backstage, sign in ' +
-        'again and retry. If it still fails, ask your Backstage administrators to check access to Ask the docs.'
-      );
+    case 'request/forbidden':
+      return 'Ask the docs refused this request. If you use Backstage, sign in again.';
     default:
       return error.error;
   }

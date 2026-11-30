@@ -3,11 +3,10 @@
 // runtime lists against that file; the client half is frontend/packages/rag-chat-core/test/contract.test.ts.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { TIERS } from '../../src/core/entities/entities.js';
 import { APP_ERROR_KINDS } from '../../src/core/errors/errors.js';
 import { REQUEST_ERROR_KINDS } from '../../src/adapters/serving/lambda-handler.js';
 import { RELATED_LINK_FIELDS } from '../../src/modules/router/router.js';
-import { INDEX_STATUS_FIELDS } from '../../src/modules/ports/freshness-gate-port.js';
+import { INDEX_STATUS_FIELDS } from '../../src/modules/ports/freshness-check-port.js';
 import { GATEWAY_ERROR_KINDS } from '../../infra/constructs/query-api-construct.js';
 import { FEEDBACK_CATEGORIES } from '../../src/modules/ports/feedback-port.js';
 import { GUARDRAIL_BLOCK_TEXT } from '../../src/modules/answering/answer-policy.js';
@@ -15,15 +14,11 @@ import { GUARDRAIL_BLOCK_TEXT } from '../../src/modules/answering/answer-policy.
 const contract = JSON.parse(
   readFileSync(new URL('../../contracts/query-response.contract.json', import.meta.url), 'utf8'),
 ) as {
-  lanes: string[]; errorKinds: string[]; relatedLinkFields: string[]; indexFields: string[];
+  errorKinds: string[]; relatedLinkFields: string[]; indexFields: string[];
   feedbackCategories: string[]; guardrailBlockText: string;
 };
 
 describe('fitness: /query response contract (backend side)', () => {
-  it('Tier is exactly the contract lane set', () => {
-    expect([...TIERS].sort()).toEqual([...contract.lanes].sort());
-  });
-
   // Every producer, because each reaches `body.kind`. The edge kinds were the ones nobody noticed:
   // a request rejected before it reaches the Router is not an AppError, but on the wire it is
   // indistinguishable from one. D-143: API Gateway itself is a producer too - its `THROTTLED`

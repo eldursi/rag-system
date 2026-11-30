@@ -180,7 +180,7 @@ async function withApi(reply: (seen: Seen) => Reply, extraConfig: Record<string,
 const USER_REF = 'user:default/jane.doe';
 const USER_HASH = createHash('sha256').update(USER_REF).digest('hex');
 const QUESTION = 'How do I rotate the payments-api TLS certificate?';
-const ANSWER = JSON.stringify({ answer: 'Use the runbook.', citations: [], lane: 'answer', traceId: 'trace-123' });
+const ANSWER = JSON.stringify({ answer: 'Use the runbook.', citations: [], traceId: 'trace-123' });
 
 function post(host: Host, path: string, body: unknown, headers: Record<string, string>) {
   return fetch(`${host.url}${path}`, {
@@ -311,9 +311,9 @@ describe('API errors pass through unchanged', () => {
       body: '{"error":"The daily question limit is reached. Try again tomorrow.",  "kind":"cost/over-cap"}',
     },
     {
-      name: '503 freshness/paused with index',
+      name: '503 content/paused with index',
       status: 503,
-      body: '{"error":"Answering is paused while the index is repaired.","kind":"freshness/paused","index":{"updatedAt":"2026-11-17T08:00:00Z","stale":false,"partial":true}}',
+      body: '{"error":"Answering is paused while the index is repaired.","kind":"content/paused","index":{"updatedAt":"2026-11-17T08:00:00Z","stale":false,"partial":true}}',
     },
   ];
   for (const c of cases) {
@@ -473,18 +473,18 @@ describe('rag.apiProtection.mode', () => {
 });
 
 // The API's secret-header mode (ADR-0020): the plugin is the trusted proxy, so it sends the
-// secret from `rag.proxySecret` (a Backstage secret) on every call, and never logs it.
-describe('rag.proxySecret', () => {
-  const SECRET = 'proxy-secret-from-app-config';
+// secret from `rag.sharedSecret` (a Backstage secret) on every call, and never logs it.
+describe('rag.sharedSecret', () => {
+  const SECRET = 'shared-secret-from-app-config';
 
-  it('sends x-rag-proxy-secret on /query and /feedback when set, and never logs it', async () => {
-    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }), { 'rag.proxySecret': SECRET });
+  it('sends x-rag-shared-secret on /query and /feedback when set, and never logs it', async () => {
+    const { api, host } = await withApi(() => ({ status: 200, body: ANSWER }), { 'rag.sharedSecret': SECRET });
     const headers = { 'x-test-principal': `user:${USER_REF}` };
 
     await post(host, '/query', { text: QUESTION }, headers);
     await post(host, '/feedback', { traceId: 'trace-123', verdict: 'up' }, headers);
 
-    expect(api.seen.map((s) => s.headers['x-rag-proxy-secret'])).toEqual([SECRET, SECRET]);
+    expect(api.seen.map((s) => s.headers['x-rag-shared-secret'])).toEqual([SECRET, SECRET]);
     expect(JSON.stringify(host.logs)).not.toContain(SECRET);
   });
 
@@ -493,10 +493,10 @@ describe('rag.proxySecret', () => {
 
     await post(host, '/query', { text: QUESTION }, {
       'x-test-principal': `user:${USER_REF}`,
-      'x-rag-proxy-secret': 'from-the-browser',
+      'x-rag-shared-secret': 'from-the-browser',
     });
 
-    expect(api.seen[0]!.headers).not.toHaveProperty('x-rag-proxy-secret');
+    expect(api.seen[0]!.headers).not.toHaveProperty('x-rag-shared-secret');
   });
 });
 

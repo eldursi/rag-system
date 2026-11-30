@@ -1,17 +1,17 @@
-// DynamoFreshnessGate: the operator pause (a fail-closed hard stop) and the index age. The
+// DynamoFreshnessCheck: the Content pause (a fail-closed hard stop) and the index age. The
 // ingestion engine writes a source watermark only after that source's data-source job completes.
 // Only the pause blocks; a stale, unknown or unreadable watermark answers and reports itself in
 // `index`.
 import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { err, ok, type Result } from '../../core/result/result.js';
 import { errorMessage, type FreshnessError } from '../../core/errors/errors.js';
-import type { FreshnessAdmission, FreshnessGatePort, IndexStatus } from '../../modules/ports/freshness-gate-port.js';
+import type { FreshnessAdmission, FreshnessCheckPort, IndexStatus } from '../../modules/ports/freshness-check-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
-// The operator pause item's key in the control table. scripts/freshness-control.ts writes it.
-export const PAUSE_KEY = 'pause';
+// The Content pause item's key in the control table. scripts/content-pause.ts writes it.
+export const CONTENT_PAUSE_KEY = 'content-pause';
 
-export interface DynamoFreshnessGateConfig {
+export interface DynamoFreshnessCheckConfig {
   readonly tableName: string;
   // Source names are CDK-derived from the enabled exporter branches, never request input.
   readonly requiredSources: readonly string[];
@@ -22,14 +22,14 @@ export interface DynamoFreshnessGateConfig {
 
 type FreshnessItem = Readonly<Record<string, unknown>>;
 
-export class DynamoFreshnessGate implements FreshnessGatePort {
+export class DynamoFreshnessCheck implements FreshnessCheckPort {
   private readonly warnAfterMs: number;
   private readonly now: () => number;
   private readonly sources: readonly string[];
 
   constructor(
     private readonly client: AwsSendClient,
-    private readonly config: DynamoFreshnessGateConfig,
+    private readonly config: DynamoFreshnessCheckConfig,
   ) {
     if (!Number.isInteger(config.indexWarnAfterHours) || config.indexWarnAfterHours <= 0) {
       throw new Error('indexWarnAfterHours must be a positive integer');
@@ -41,7 +41,7 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
   }
 
   async authorizeAnswering(): Promise<Result<FreshnessAdmission, FreshnessError>> {
-    const keys = [{ pk: PAUSE_KEY }, ...this.sources.map((source) => ({ pk: `source#${source}` }))];
+    const keys = [{ pk: CONTENT_PAUSE_KEY }, ...this.sources.map((source) => ({ pk: `source#${source}` }))];
     try {
       const response = (await this.client.send(new BatchGetCommand({
         // Strongly consistent: a committed pause must be visible to the very next request.
@@ -51,7 +51,7 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
         UnprocessedKeys?: Record<string, { Keys?: unknown[] }>;
       };
       if (response.UnprocessedKeys?.[this.config.tableName]?.Keys?.length) {
-        return err({ kind: 'freshness/backend-unavailable', message: 'DynamoDB returned unprocessed freshness controls' });
+        return err({ kind: 'freshness/backend-unavailable', message: 'DynamoDB returned unprocessed freshness items' });
       }
       const items = response.Responses?.[this.config.tableName] ?? [];
       const byKey = new Map<string, FreshnessItem>();
@@ -62,14 +62,14 @@ export class DynamoFreshnessGate implements FreshnessGatePort {
 
       const index = this.indexStatus(byKey);
       // An invalid pause record cannot prove the pause is off, so it blocks too.
-      const pause = byKey.get(PAUSE_KEY);
+      const pause = byKey.get(CONTENT_PAUSE_KEY);
       if (pause && typeof pause.engaged !== 'boolean') {
-        return ok({ decision: 'blocked', index, reason: 'urgent-pause control has an invalid state' });
+        return ok({ decision: 'blocked', index, reason: 'Content pause item has an invalid state' });
       }
       if (pause?.engaged === true) {
         const reason = typeof pause.reason === 'string' && pause.reason.trim()
           ? pause.reason
-          : 'urgent withdrawal is being verified';
+          : 'a page is being removed';
         return ok({ decision: 'blocked', index, reason: `answering is paused: ${reason}` });
       }
       return ok({ decision: 'available', index });

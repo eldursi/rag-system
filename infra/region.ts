@@ -1,7 +1,7 @@
 // assertEuWest1: the one stack-level region check (AGENTS.md rule 1). Each stack calls it in its
 // constructor, so a stack built outside buildApp() still fails fast in another region. A token
 // region means an env-agnostic synth, which is skipped. Kept out of config.ts because that file is
-// bundled into the circuit-breaker Lambda and must not import aws-cdk-lib.
+// bundled into the Budget watcher Lambda and must not import aws-cdk-lib.
 import { Token, type Stack } from 'aws-cdk-lib';
 
 export function assertEuWest1(stack: Stack): void {

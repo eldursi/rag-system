@@ -7,8 +7,8 @@ import { FakeAnswerGeneration } from './adapters/fake/fake-answer-generation.js'
 import { FakeExactLookup } from './adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from './adapters/fake/fake-grounding.js';
-import { FakeFreshnessGate, type FakeFreshnessState } from './adapters/fake/fake-freshness-gate.js';
-import type { TraceEvent } from './core/entities/entities.js';
+import { FakeFreshnessCheck, type FakeFreshnessState } from './adapters/fake/fake-freshness-check.js';
+import type { Step } from './core/entities/entities.js';
 import type { AuditLogPort } from './modules/ports/audit-log-port.js';
 import { GuardrailsGrounding } from './adapters/bedrock/guardrails-grounding.js';
 import { BedrockAnswerability } from './adapters/bedrock/bedrock-answerability.js';
@@ -18,7 +18,7 @@ import { hybridRetriever } from './adapters/s3vectors/hybrid-retrieval.js';
 import { makeS3VectorsClient } from './adapters/s3vectors/client.js';
 import { DynamoExactLookup } from './adapters/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './adapters/dynamo/dynamo-cost-guard.js';
-import { DynamoFreshnessGate } from './adapters/dynamo/dynamo-freshness-gate.js';
+import { DynamoFreshnessCheck } from './adapters/dynamo/dynamo-freshness-check.js';
 import { makeDynamoDocumentClient, makeDynamoReadClient } from './adapters/dynamo/client.js';
 import { DynamoFeedback } from './adapters/dynamo/dynamo-feedback.js';
 import { DynamoConversationStore } from './adapters/dynamo/dynamo-conversation-store.js';
@@ -31,7 +31,7 @@ import envContract from '../contracts/query-lambda-env.contract.json' with { typ
 
 export interface FakeAppOptions {
   readonly grounded?: boolean; // false -> exercise the graceful-refusal path
-  readonly groundingTrace?: readonly TraceEvent[]; // carried into refusal audit events
+  readonly groundingSteps?: readonly Step[]; // carried into refusal audit events
   readonly dailyCap?: number; // 0 -> exercise the org-wide cost-cap block
   readonly freshnessState?: FakeFreshnessState;
 }
@@ -41,8 +41,8 @@ export function createFakeRouter(opts: FakeAppOptions = {}): Router {
     generation: new FakeAnswerGeneration(),
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(opts.dailyCap),
-    freshnessGate: new FakeFreshnessGate(opts.freshnessState),
-    answerPolicy: new AnswerPolicy(new FakeGrounding(opts.grounded ?? true, opts.groundingTrace)),
+    freshnessCheck: new FakeFreshnessCheck(opts.freshnessState),
+    answerPolicy: new AnswerPolicy(new FakeGrounding(opts.grounded ?? true, opts.groundingSteps)),
   });
 }
 
@@ -52,9 +52,9 @@ export interface ProductionApp {
   readonly router: Router;
   readonly auditLog: AuditLogPort;
   readonly feedback: FeedbackPort; // the /feedback store
-  // secret-header mode only: the expected x-rag-proxy-secret value, read once per cold start.
+  // secret-header mode only: the expected x-rag-shared-secret value, read once per cold start.
   // Undefined in mode `none`, where the edge checks no header.
-  readonly proxySecret?: () => Promise<string>;
+  readonly sharedSecret?: () => Promise<string>;
 }
 
 // The one reader of the query Lambda environment, built from
@@ -132,7 +132,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   const agentRuntime = deadlineAwareClient(makeBedrockAgentRuntimeClient());
   const docClient = deadlineAwareClient(makeDynamoDocumentClient());
-  // Reads that spend no model tokens get their own client with 3 SDK attempts: the kill-switch
+  // Reads that spend no model tokens get their own client with 3 SDK attempts: the Spend stop
   // GetItem and the freshness BatchGetItem.
   const dynamoReadClient = deadlineAwareClient(makeDynamoReadClient());
   // The grounding guardrail serves only the post-answer GroundingPort (ApplyGuardrail): one
@@ -191,7 +191,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       { tableName: required('COST_TABLE_NAME'), dailyCap: requiredPositiveInt('DAILY_CAP') },
       dynamoReadClient,
     ),
-    freshnessGate: new DynamoFreshnessGate(dynamoReadClient, {
+    freshnessCheck: new DynamoFreshnessCheck(dynamoReadClient, {
       tableName: required('FRESHNESS_TABLE_NAME'),
       requiredSources: requiredFreshnessSources,
       indexWarnAfterHours: requiredPositiveInt('INDEX_WARN_AFTER_HOURS'),
@@ -221,8 +221,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   if (apiProtection !== 'none' && apiProtection !== 'secret-header') {
     throw new Error(`API_PROTECTION must be 'none' or 'secret-header' (got ${JSON.stringify(apiProtection)})`);
   }
-  const proxySecret =
+  const sharedSecret =
     apiProtection === 'secret-header' ? extensionSecret(required('API_PROTECTION_SECRET_ARN'), env) : undefined;
 
-  return { router, auditLog, feedback, ...(proxySecret ? { proxySecret } : {}) };
+  return { router, auditLog, feedback, ...(sharedSecret ? { sharedSecret } : {}) };
 }

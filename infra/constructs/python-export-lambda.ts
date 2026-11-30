@@ -144,7 +144,7 @@ export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic
 // grantSourceLease: the source lock. Each exporter gets only its OWN keys, `lock#<source>` and
 // `source#<source>` (the engine is the only writer of both: the commit puts the watermark and deletes
 // the lock in 1 TransactWriteItems, which DynamoDB authorizes per action as PutItem and DeleteItem).
-// Never a `lock#*` wildcard, never the whole control table: it also holds the operator's withdrawal
+// Never a `lock#*` wildcard, never the whole control table: it also holds the operator's removal
 // `pause` item and the other source's record, which an exporter bug must not be able to clear.
 export function grantSourceLease(
   fn: LambdaFunction,

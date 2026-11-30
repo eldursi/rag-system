@@ -1,8 +1,8 @@
-// Unit test for the budget circuit-breaker (infra/lambdas/circuit-breaker). Exercises the
-// client-injected core (engageKillSwitch) with a fake doc client - zero live AWS (ADR-0013).
+// Unit test for the Budget watcher (infra/lambdas/budget-watcher). Exercises the
+// client-injected core (setSpendStop) with a fake doc client - zero live AWS (ADR-0013).
 import { describe, it, expect, vi } from 'vitest';
-import { engageKillSwitch, handleBudgetEvent, type DocClient } from '../infra/lambdas/circuit-breaker/index.js';
-import { BREAKER_UNRECOGNISED_LOG_EVENT } from '../infra/config.js';
+import { setSpendStop, handleBudgetEvent, type DocClient } from '../infra/lambdas/budget-watcher/index.js';
+import { BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT } from '../infra/config.js';
 
 function fakeDoc(): DocClient & { puts: Record<string, unknown>[] } {
   const puts: Record<string, unknown>[] = [];
@@ -15,34 +15,34 @@ function fakeDoc(): DocClient & { puts: Record<string, unknown>[] } {
   };
 }
 
-describe('circuit-breaker engageKillSwitch', () => {
-  it('writes the kill-switch item the cost guard checks (pk=killswitch, engaged=true)', async () => {
+describe('Budget watcher setSpendStop', () => {
+  it('writes the Spend stop item the cost guard checks (pk=spend-stop, engaged=true)', async () => {
     const doc = fakeDoc();
-    await engageKillSwitch(doc, {
+    await setSpendStop(doc, {
       tableName: 'cost-table',
       partitionKeyName: 'pk',
-      killSwitchKey: 'killswitch',
+      spendStopKey: 'spend-stop',
       nowIso: '2026-06-22T03:00:00.000Z',
     });
     expect(doc.puts).toHaveLength(1);
     const put = doc.puts[0] as { TableName: string; Item: Record<string, unknown> };
     expect(put.TableName).toBe('cost-table');
-    // Must match what DynamoCostGuard reads: pk='killswitch', engaged=true (its strongly consistent
+    // Must match what DynamoCostGuard reads: pk='spend-stop', engaged=true (its strongly consistent
     // GetItem allows a call only when `engaged` is absent or exactly false, D-138).
-    expect(put.Item).toMatchObject({ pk: 'killswitch', engaged: true, engagedBy: 'budget-circuit-breaker' });
+    expect(put.Item).toMatchObject({ pk: 'spend-stop', engaged: true, engagedBy: 'budget-watcher' });
     expect(put.Item.engagedAt).toBe('2026-06-22T03:00:00.000Z');
   });
 
-  it('honors a custom partition key / kill-switch key', async () => {
+  it('honors a custom partition key / Spend stop key', async () => {
     const doc = fakeDoc();
-    await engageKillSwitch(doc, { tableName: 't', partitionKeyName: 'id', killSwitchKey: 'KILL', nowIso: 'x' });
+    await setSpendStop(doc, { tableName: 't', partitionKeyName: 'id', spendStopKey: 'KILL', nowIso: 'x' });
     expect((doc.puts[0] as { Item: Record<string, unknown> }).Item).toMatchObject({ id: 'KILL', engaged: true });
   });
 });
 
-describe('circuit-breaker handleBudgetEvent with an unrecognised message', () => {
+describe('Budget watcher handleBudgetEvent with an unrecognised message', () => {
   const config = {
-    killSwitch: { tableName: 't', partitionKeyName: 'pk', killSwitchKey: 'killswitch', nowIso: '2026-11-18T00:00:00.000Z' },
+    spendStop: { tableName: 't', partitionKeyName: 'pk', spendStopKey: 'spend-stop', nowIso: '2026-11-18T00:00:00.000Z' },
     expected: { topicArn: 'arn:aws:sns:eu-west-1:123456789012:budget-topic', accountId: '123456789012' },
   };
   const event = {
@@ -51,11 +51,11 @@ describe('circuit-breaker handleBudgetEvent with an unrecognised message', () =>
     ],
   };
 
-  it('does not engage, and logs one RAG_BREAKER_UNRECOGNISED line with the reason', async () => {
+  it('does not engage, and logs one RAG_BUDGET_WATCHER_UNRECOGNISED line with the reason', async () => {
     const doc = fakeDoc();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const outcome = await handleBudgetEvent(doc, config, event);
-    const logged = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes(BREAKER_UNRECOGNISED_LOG_EVENT));
+    const logged = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes(BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT));
     warn.mockRestore();
     expect(outcome.engaged).toBe(false);
     expect(doc.puts).toHaveLength(0);

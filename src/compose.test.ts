@@ -123,15 +123,15 @@ describe('answerability judge model selection', () => {
 // API protection (ADR-0020): API_PROTECTION selects the edge mode. Unset is `none` (no proxy
 // secret); `secret-header` needs the secret's ARN; anything else fails at cold start.
 describe('API protection mode', () => {
-  it('has no proxy secret by default', () => {
-    expect(createProductionApp(FULL_ENV).proxySecret).toBeUndefined();
-    expect(createProductionApp({ ...FULL_ENV, API_PROTECTION: 'none' }).proxySecret).toBeUndefined();
+  it('has no shared secret by default', () => {
+    expect(createProductionApp(FULL_ENV).sharedSecret).toBeUndefined();
+    expect(createProductionApp({ ...FULL_ENV, API_PROTECTION: 'none' }).sharedSecret).toBeUndefined();
   });
 
-  it('wires a proxy secret reader in secret-header mode, and needs the secret ARN', () => {
+  it('wires a shared secret reader in secret-header mode, and needs the secret ARN', () => {
     const arn = 'arn:aws:secretsmanager:eu-west-1:111122223333:secret:x';
     const app = createProductionApp({ ...FULL_ENV, API_PROTECTION: 'secret-header', API_PROTECTION_SECRET_ARN: arn });
-    expect(app.proxySecret).toBeTypeOf('function');
+    expect(app.sharedSecret).toBeTypeOf('function');
     expect(() => createProductionApp({ ...FULL_ENV, API_PROTECTION: 'secret-header' })).toThrow(/API_PROTECTION_SECRET_ARN/);
   });
 

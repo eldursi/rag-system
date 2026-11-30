@@ -16,13 +16,13 @@ export type LookupError = { kind: 'lookup/backend-unavailable'; message: string 
 
 export type CostGuardError =
   | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit (ADR-0007)
-  | { kind: 'cost/kill-switch'; reason: string } // the kill-switch item is engaged
+  | { kind: 'cost/spend-stop'; reason: string } // the Spend stop item is engaged
   | { kind: 'cost/backend-unavailable'; message: string };
 
-// The operator pause is the only freshness block; a stale index answers and says so. A failed
+// The Content pause is the only freshness block; a stale index answers and says so. A failed
 // control read fails closed, because it cannot prove the pause is off.
 export type FreshnessError =
-  | { kind: 'freshness/paused'; reason: string }
+  | { kind: 'content/paused'; reason: string }
   | { kind: 'freshness/backend-unavailable'; message: string };
 
 // A guardrail block is not an error: the grounding port returns it as `grounded: false`.
@@ -40,7 +40,7 @@ export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: str
 export type FeedbackNotifyError = { kind: 'notify/backend-unavailable'; message: string };
 
 // Not in AppError: a session fault fails soft inside ConverseGeneration (a new session, or the
-// answer without a saved turn). It reaches the audit record only as a trace event or
+// answer without a saved turn). It reaches the audit record only as a step or
 // `sessionSaveFailed`.
 export type ConversationStoreError = { kind: 'conversation/backend-unavailable'; message: string };
 
@@ -75,9 +75,9 @@ export const APP_ERROR_KINDS = [
   'retrieval/permanent',
   'lookup/backend-unavailable',
   'cost/over-cap',
-  'cost/kill-switch',
+  'cost/spend-stop',
   'cost/backend-unavailable',
-  'freshness/paused',
+  'content/paused',
   'freshness/backend-unavailable',
   'grounding/backend-unavailable',
   'audit/backend-unavailable',

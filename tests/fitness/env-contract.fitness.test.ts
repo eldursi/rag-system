@@ -24,9 +24,9 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
 
   // ADR-0020 (D-95): secret-header mode adds API_PROTECTION and API_PROTECTION_SECRET_ARN. Both
   // halves must agree on the names, or the Lambda fails at cold start (or, worse, serves openly).
-  it('composes the production app in secret-header mode, with the proxy secret wired', () => {
+  it('composes the production app in secret-header mode, with the shared secret wired', () => {
     const env = asDeployedEnv(queryLambdaEnv({ apiProtection: 'secret-header' }));
-    expect(createProductionApp(env).proxySecret).toBeTypeOf('function');
+    expect(createProductionApp(env).sharedSecret).toBeTypeOf('function');
   });
 
   // `compose.ts` requires MODEL_ARN in TWO places (the generation adapter and the answerability
@@ -52,8 +52,8 @@ describe('fitness: the query Lambda env contract satisfies the composition root'
   // their absence, so a drop is invisible: no throw, no alarm, a healthy-looking deployment.
   it('deploys every variable whose ABSENCE would silently change behaviour', () => {
     const vars = queryLambdaEnv();
-    // Absent => the freshness gate has nothing to check and admits every query.
-    expect(vars.FRESHNESS_REQUIRED_SOURCES, 'freshness gate needs its source list').toBeDefined();
+    // Absent => the freshness check has nothing to check and admits every query.
+    expect(vars.FRESHNESS_REQUIRED_SOURCES, 'freshness check needs its source list').toBeDefined();
     // Absent => requiredPositiveInt throws; present but wrong => the stale-index warning moves
     // silently. D-75 replaced the 28-hour refusal (MAX_FRESHNESS_SECONDS) with this threshold.
     expect(vars.INDEX_WARN_AFTER_HOURS, 'context indexWarnAfterHours, default 48').toBe('48');

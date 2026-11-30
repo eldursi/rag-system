@@ -252,7 +252,7 @@ Click 2: 1 Lambda function handles every question.
 Click 3: before any paid call, the Lambda checks 3 things in DynamoDB.
 Did an operator pause answering, to withdraw a page at once? Then the answer is 503. Is the kill switch on? Then it is 429, titled "Service paused".
 Is the daily cap reached? Then the answer is 429 until midnight UTC.
-Sources: src/adapters/dynamo/dynamo-freshness-gate.ts; src/adapters/dynamo/dynamo-cost-guard.ts; docs/RUNBOOK.md, "Urgent withdrawal pause".
+Sources: src/adapters/dynamo/dynamo-freshness-check.ts; src/adapters/dynamo/dynamo-cost-guard.ts; docs/RUNBOOK.md, "Urgent withdrawal pause".
 -->
 
 ---

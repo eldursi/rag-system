@@ -47,7 +47,7 @@ Four styles compose, each with concrete evidence in the tree:
 
 **a. Hexagonal (ports and adapters), strictly enforced.** 10 port files live in
 `src/modules/ports/` (`answer-generation-port.ts`, `exact-lookup-port.ts`, `cost-guard-port.ts`,
-`freshness-gate-port.ts`, `grounding-port.ts`, `answerability-port.ts`, `audit-log-port.ts`,
+`freshness-check-port.ts`, `grounding-port.ts`, `answerability-port.ts`, `audit-log-port.ts`,
 `conversation-store-port.ts`, `feedback-port.ts`, `feedback-notify-port.ts`). The last one holds the 2 ports of the feedback email,
 `NotifyCapPort` and `OpsNotifierPort`. Every one is AWS-free: it speaks only in domain types from
 `src/core/entities/entities.ts` and `Result` from `src/core/result/result.ts`. All AWS SDK use is
@@ -78,7 +78,7 @@ rule 3):
   environment variables. It does not import `compose.ts` and does not read the query Lambda env contract.
 
 `createProductionApp` reads configuration from environment variables. It returns
-`{ router, auditLog, feedback }`, plus `proxySecret` in mode `secret-header`. The same file declares the `ProductionApp` shape.
+`{ router, auditLog, feedback }`, plus `sharedSecret` in mode `secret-header`. The same file declares the `ProductionApp` shape.
 `createFakeRouter()` in the same file builds the same object graph entirely on fakes, so the whole query path runs
 with zero AWS.
 
@@ -259,7 +259,7 @@ stacks cheaply without a full synth.
   `POST /feedback` behind Backstage sign-in. Everything is in 1 file,
   `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`, `createQueryLimiter`).
   It forwards the body unchanged. It adds `x-rag-user` (SHA-256 of the user entity ref). When
-  `rag.proxySecret` is set, it also adds `x-rag-proxy-secret` for the API's `secret-header` mode.
+  `rag.sharedSecret` is set, it also adds `x-rag-shared-secret` for the API's `secret-header` mode.
   `rag.apiProtection.mode` stays readable for existing config files; only `none` is accepted.
   On `/query` only it forwards `x-rag-session-id`.
   In mode `secret-header` the API binds a conversation session to `x-rag-user`.
@@ -435,7 +435,7 @@ vector-only. The audit record then has `hybridFallback: true`, so the fallback i
 query decomposition: Bedrock's native one went with the `RetrieveAndGenerate` rollback (D-203).
 
 The Router runs one lane for every question (`src/modules/router/router.ts`
-`Router.run`, private `steps`). `TIERS` in `src/core/entities/entities.ts` is `['answer']`. The steps are: freshness gate, cost guard, exact lookup (only when the classifier detects
+`Router.run`, private `steps`). The steps are: freshness gate, cost guard, exact lookup (only when the classifier detects
 identifiers), retrieve and generate, Answer policy. An exact-lookup fault (a malformed exact-index
 row or a table outage) fails soft ([D-98](../decision-log.md#d-98) says why). The answer goes out without
 `related`. The fault message goes to `lookupFault` on the audit record, never to the response.
@@ -540,7 +540,7 @@ Four checks, in order:
    `src/adapters/bedrock/bedrock-answerability.ts`).
 
 Refusal is a `200` with `refused: true` and 1 of 2 texts. `REFUSAL_TEXT` is
-`"I couldn't find a grounded answer in the docs."`. `GUARDRAIL_BLOCK_TEXT` is
+`"I couldn't find an answer to this in the docs."`. `GUARDRAIL_BLOCK_TEXT` is
 `"I can't help with this request."`: it replaces the first text when an input guardrail blocks the question
 (`src/modules/answering/answer-policy.ts`, `src/modules/serving/handler.ts`).
 
@@ -558,12 +558,12 @@ Step Functions or a browser.
 |---|---|---|
 | **Browser (local dev only)** | Standalone Vite SPA, run with `vite` on a laptop; not hosted | `frontend/apps/standalone/` |
 | **Browser** | Backstage plugin inside the host portal | `frontend/packages/backstage-plugin-rag/README.md` |
-| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-proxy-secret` when `rag.proxySecret` is set; limits `/query` per user and in total | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
+| **Backstage backend (host)** | `@internal/plugin-rag-backend`: `POST /query` and `POST /feedback` behind Backstage sign-in; forwards to the API with a hashed `x-rag-user`, and `x-rag-shared-secret` when `rag.sharedSecret` is set; limits `/query` per user and in total | `frontend/packages/backstage-plugin-rag-backend/src/router.ts` |
 | **API Gateway (REST)** | `POST /query` and `POST /feedback` only (no `GET` method), stage `prod`, REGIONAL endpoint, TLS 1.2 or 1.3 (an existing EDGE API needs 2 deploys, [D-169](../decision-log.md#d-169)), throttle 3 rps / 10 burst, below the 20 Lambda slots. CORS is absent by default and opt-in for exact trusted origins only. | `infra/constructs/query-api-construct.ts` |
 | **Test MCP gateway (dev only)** | An Amazon Bedrock AgentCore Gateway with no sign-in, created only with `--context mcpGateway=true`; a production build throws. 1 target: the API Gateway stage, `POST /query` only. Tool `ask_the_docs` with 1 input, `text`. MCP version 2025-03-26. Temporary until the company gateway ([D-207](../decision-log.md#d-207); [how to connect](../connect-ai-coding-tool.md)) | `infra/constructs/mcp-gateway-construct.ts` |
-| **API Gateway resource policy** | None. In the default mode `none` the API is public and unauthenticated, an owner-accepted risk (ADR-0019); there is no IP allowlist. `apiProtection` context has 2 modes: `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-proxy-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
+| **API Gateway resource policy** | None. In the default mode `none` the API is public and unauthenticated, an owner-accepted risk (ADR-0019); there is no IP allowlist. `apiProtection` context has 2 modes: `none` (default) and `secret-header`, where the query Lambda refuses a request without the `x-rag-shared-secret` header with 403 `request/forbidden` before the cost guard (ADR-0020) | `infra/constructs/query-api-construct.ts`, `infra/api-protection.ts` |
 | **Lambda (Node 24)** | `QueryFn` - composed application, 25 s timeout, 512 MB, reserved concurrency 20; application deadline reserves four seconds to audit a typed 504 | `infra/constructs/query-api-construct.ts`, `src/adapters/serving/lambda-handler.ts` |
-| **Lambda (Node 24)** | Budgets circuit breaker - validates its notification then flips the kill-switch item | `infra/lambdas/circuit-breaker/index.ts` |
+| **Lambda (Node 24)** | Budgets circuit breaker - validates its notification then flips the kill-switch item | `infra/lambdas/budget-watcher/index.ts` |
 | **Lambda (Node 24)** | `FeedbackNotifyFn` - the feedback email, 30 s, 256 MB. The `FeedbackTable` stream starts it only for `verdict = down` (batch 25, window 300 s, 2 retries). It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day (counter item `notify-cap#<date>` in `CostTable`; its role may update only those keys). A batch that still fails goes to the SQS queue `FeedbackNotifyFailureQueue` (14 days, shard and sequence numbers only) | `infra/constructs/feedback-notify-construct.ts`, `src/adapters/notify/feedback-notify-entry.ts` |
 | **Lambda (Node 24, opt-in)** | `eval-runner` - a scheduled evaluation run through `/query`, 15 minutes; it also reads `/rag/audit-retrieval`. An EventBridge `Rule` starts it. Only with context `evalSchedule` | `infra/constructs/evaluation-schedule-construct.ts` |
 | **Lambda (Python 3.14)** | GitLab and Confluence exporters, 15-minute timeout (`SYNC_TIMING.exporterLambdaTimeout`, the Lambda maximum), reserved concurrency 1 each, so 2 calls for 1 source never overlap; each has a bounded-retention log group and no DLQ, because the sync machines call it synchronously | `infra/constructs/source-export-construct.ts`, `infra/constructs/python-export-lambda.ts` |
@@ -574,7 +574,7 @@ Step Functions or a browser.
 | **CloudWatch Logs** | `/rag/audit-retrieval` (one-month retention) - audit trail compensating for the MVP's lack of per-user identity | `infra/retrieval-stack.ts` |
 | **CloudWatch Logs + KMS (opt-in)** | `/rag/bedrock-invocations` (30 days, KMS key, data-protection policy), a Bedrock delivery role and 1 `AwsCustomResource` that sets model invocation logging. Only with context `invocationLogging=on` | `infra/constructs/invocation-logging-construct.ts` |
 | **CloudWatch dashboard** | 1 `Dashboard`: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price. 1 saved Logs Insights query, `RAG unanswered questions (run for 7 days)`, lists refused questions with no evidence | `infra/constructs/observability-construct.ts` |
-| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event. Cost: `KillSwitchEngagedAlarm`, `CircuitBreakerErrorsAlarm`, `BreakerUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message). Feedback: `FeedbackNotifyErrorsAlarm` (the thumbs-down email Lambda failed). Ingestion, per exporter (`addLogEventAlarms` and `addPythonExportLambda`): `ExportErrorsAlarm`, `QuarantineAlarm`, `StaleProjectAlarm` and `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout); per sync machine: `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm`, `AbortedExecutionsAlarm`; plus `ExportAllScheduleDlqAlarm`, `SourceFreshnessAlarm-<source>` (IngestAll) and `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` |
+| **CloudWatch alarms** | All publish to `OpsAlerts`. Query side: `Api5xxAlarm`, `QueryFn{Errors,Throttles,Duration}Alarm`, `BedrockThrottlesAlarm`, `RefusalRateAlarm`, `AuditDeliveryFailedAlarm`, and from the audit record `CapReachedAlarm` (`cost/over-cap`) and `PermanentRetrievalErrorsAlarm` (`retrieval/permanent`), each on the first event. Cost: `SpendStopSetAlarm`, `BudgetWatcherErrorsAlarm`, `BudgetWatcherUnrecognisedAlarm` (a delivery the breaker cannot read as a Budgets message). Feedback: `FeedbackNotifyErrorsAlarm` (the thumbs-down email Lambda failed). Ingestion, per exporter (`addLogEventAlarms` and `addPythonExportLambda`): `ExportErrorsAlarm`, `QuarantineAlarm`, `StaleProjectAlarm` and `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout); per sync machine: `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm`, `AbortedExecutionsAlarm`; plus `ExportAllScheduleDlqAlarm`, `SourceFreshnessAlarm-<source>` (IngestAll) and `KbIngestionFailureAlarm` | `infra/constructs/observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` |
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Monthly ACTUAL-cost budget whose 100 % notification trips the kill-switch. It also notifies OpsAlerts at 50 % and 80 % ACTUAL and at 100 % FORECASTED. A daily budget only alerts OpsAlerts. The code defaults are 84 USD monthly (`DEFAULT_MONTHLY_BUDGET_USD`) and 20 USD daily; production sets `monthlyBudgetUsd` 263 in `deployment/production.json`. Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot trip our kill-switch (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Cost Anomaly Detection (global)** | A `CfnAnomalyMonitor` (or the existing one from context `anomalyMonitorArn`) and a `CfnAnomalySubscription`: IMMEDIATE, total impact 10 USD or more, to OpsAlerts | `infra/constructs/cost-control-construct.ts` |
@@ -601,7 +601,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 2. API Gateway has no resource policy (ADR-0019): any caller reaches the Lambda. Stage throttling,
    reserved concurrency and the daily cap limit cost, not confidentiality
    (`src/adapters/serving/lambda-handler.ts`). In `apiProtection` mode `secret-header`, the edge
-   checks `x-rag-proxy-secret` first, before the origin check and the cost guard. A missing or
+   checks `x-rag-shared-secret` first, before the origin check and the cost guard. A missing or
    wrong header gets 403 `request/forbidden` (ADR-0020). A browser `Origin` that is not in
    `TRUSTED_ORIGINS` gets 403 `request/disallowed-origin`; a request with no `Origin` (a server, such
    as the Backstage backend) passes.
@@ -614,13 +614,13 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
    (`src/adapters/serving/lambda-handler.ts`).
 5. `handleQuery` mints/echoes a `traceId`, starts the latency clock, and calls `router.run` under
    the request deadline (`src/modules/serving/handler.ts`). In mode `secret-header`, the edge passes a
-   `SessionBinding` built from `x-rag-user` and the proxy secret. `handleQuery` opens the caller's token
+   `SessionBinding` built from `x-rag-user` and the shared secret. `handleQuery` opens the caller's token
    with `openSession`. A token sealed for anyone else starts a new session with status 200
    (`src/modules/serving/session-binding.ts`, [D-122](../decision-log.md#d-122)). In mode `none` the
    header goes to generation as it is, so whoever holds a session id can continue that conversation.
    `ConverseGeneration` reads the session's last turns from `ConversationTable`.
    An unknown or expired id starts a new session.
-6. The Router is the **Query pipeline**: `classify()` runs once, then freshness gate → cost
+6. The Router is the **Query pipeline**: freshness gate → cost
    guard → exact lookup → generate → Answer policy. Every question takes the answer lane;
    detected identifiers only drive the exact lookup, whose hits come back as `related` links. The
    run never throws. A deadline becomes `retrieval/timeout`. An unexpected rejection becomes
@@ -637,7 +637,7 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
    guardrail. A follow-up adds 1 rewrite call first. All calls use the 1 cap unit of this question. The Budgets circuit breaker writes the same kill-switch item. That is why the budget is tag-scoped to this project (§6, decision 6).
 8. `AnswerPolicy.finalise` applies the four checks of §4 stage 8.
 9. The pipeline returns one outcome (`QueryOutcome`). The serving module projects it twice:
-   `toResponse` shapes **response v2**. Every response has `lane` (always `answer`), `latencyMs` and `traceId`. Answers add
+   `toResponse` shapes **response v2**. Every response has `latencyMs` and `traceId`. Answers add
    `related` and `contextUsagePercent` (cited passages ÷ retrieved passages). A turn in a session
    (`ConversationTable`) adds `sessionId` (the sealed token from `sealSession` in mode
    `secret-header`). `toAuditRecord` builds the audit record (`src/modules/serving/handler.ts`).
@@ -794,7 +794,7 @@ in `src/adapters/bedrock/` and a switch in `compose.ts`. Nothing in `modules/` o
 
 **Boundary ports (one production adapter + one fake each).** Substituting any of these is a
 one-file change plus one line in a composition root: `ExactLookupPort`, `CostGuardPort`,
-`FreshnessGatePort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`,
+`FreshnessCheckPort`, `GroundingPort`, `AnswerabilityPort`, `AuditLogPort`, `FeedbackPort`,
 `ConversationStorePort` (root `src/compose.ts`); `NotifyCapPort` and `OpsNotifierPort` (root
 `src/adapters/notify/feedback-notify-entry.ts`).
 
@@ -805,7 +805,7 @@ one-file change plus one line in a composition root: `ExactLookupPort`, `CostGua
 | `AnswerGenerationPort` | `generate(query)` → `Draft` (text, Evidence, retrieval trace) | `ConverseGeneration` |
 | `ExactLookupPort` | `lookup(identifiers)` → exact matches | `DynamoExactLookup` |
 | `CostGuardPort` | `authorizeAnswer()` → `Authorization`: checks the kill switch and counts 1 question against the org-wide daily cap. It is not reserve-and-reconcile: every fresh execution, a client retry too, uses 1 allowance | `DynamoCostGuard` |
-| `FreshnessGatePort` | `authorizeAnswering()` → the operator pause and the index age | `DynamoFreshnessGate` |
+| `FreshnessCheckPort` | `authorizeAnswering()` → the operator pause and the index age | `DynamoFreshnessCheck` |
 | `GroundingPort` | `check(query, answerText, evidenceText)` | `GuardrailsGrounding` |
 | `AnswerabilityPort` | the yes/no judge on a grounded answer | `BedrockAnswerability` |
 | `AuditLogPort` | `recordQuery(event)`: source IP, time, query text, tier, outcome, status, error kind | `CloudWatchAuditLog` |
@@ -843,9 +843,7 @@ fetch one document, encode its state) plus a composition root that calls
 `common.handler.run_export`. No source package imports another (`ingestion/tests/test_engine.py`).
 
 **Router seams.** `IDENTIFIER_PATTERNS` (`src/modules/router/classifier.ts`) is the
-extension point for new deterministic identifier kinds. There is one lane. A second lane needs a new
-entry in `TIERS` (`src/core/entities/entities.ts`), a new classifier rule and a contract change (`lanes`
-in `contracts/query-response.contract.json`).
+extension point for new deterministic identifier kinds. Every question takes the same steps (D-212).
 
 **Deliberate non-seams.** Chunking (one-way door at data-source creation),
 `nonFilterableMetadataKeys` (changing it replaces the index), and the region

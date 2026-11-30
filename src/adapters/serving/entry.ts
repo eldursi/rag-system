@@ -6,9 +6,9 @@ import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent, 
 
 const app = createProductionApp();
 const browserPolicy = { trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean) };
-// In secret-header mode both routes require the proxy's header; in mode `none` proxySecret is undefined.
-const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy, app.proxySecret);
-const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy, app.proxySecret);
+// In secret-header mode both routes require the proxy's header; in mode `none` sharedSecret is undefined.
+const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy, app.sharedSecret);
+const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy, app.sharedSecret);
 
 export const handler = (event: ApiGatewayProxyEvent, context: LambdaInvocationContext) =>
   event.resource === '/feedback' ? feedbackHandler(event) : queryHandler(event, context);

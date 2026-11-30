@@ -2,10 +2,6 @@
 // chunking and ranking, so this models routing, evidence handling and answer policy, not
 // retrieval internals.
 
-// Every question takes the answer lane. A runtime list, so `contracts/query-response.contract.json`
-// can pin it against the client's copy.
-export const TIERS = ['answer'] as const;
-export type Tier = (typeof TIERS)[number];
 // Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
 // becomes a `related` link on the answer. `contracts/document-metadata.contract.json` pins the list
 // against the ingestion copy.
@@ -16,7 +12,7 @@ export interface Identifier {
   readonly value: string;
 }
 
-export interface Query {
+export interface Question {
   readonly text: string;
   readonly sourceIp?: string; // for the audit record (ADR-0019)
   // The conversation this question continues. In mode `secret-header` the serving module has
@@ -30,11 +26,6 @@ export interface Query {
 export interface Session {
   readonly id: string;
   readonly restarted: boolean;
-}
-
-export interface QueryClassification {
-  readonly tier: Tier;
-  readonly identifiers: readonly Identifier[];
 }
 
 // A retrieved passage backing an answer.
@@ -69,7 +60,7 @@ export interface ResponseCitation {
 }
 
 // Per-step record of answer generation (for example `no-evidence`), kept for diagnosis.
-export interface TraceEvent {
+export interface Step {
   readonly step: number;
   readonly type: string;
   readonly detail?: string;
@@ -78,7 +69,7 @@ export interface TraceEvent {
 export interface Evidence {
   readonly passages: readonly Passage[];
   readonly citations: readonly Citation[];
-  readonly trace?: readonly TraceEvent[];
+  readonly steps?: readonly Step[];
   // True when the input-output guardrail blocked the question or the answer. The Answer policy
   // refuses it with its own user text. A masked answer is not a block.
   readonly guardrailBlocked?: boolean;
@@ -86,7 +77,7 @@ export interface Evidence {
 
 // One retrieved source as the audit record keeps it: its key, its score where the generation path
 // has one, and whether the answer cited it.
-export interface RetrievalTraceEntry {
+export interface RetrievedSource {
   readonly key: string;
   readonly score?: number;
   readonly cited: boolean;
@@ -104,7 +95,7 @@ export interface RetrievalInfo {
 export interface Draft {
   readonly text: string;
   readonly evidence: Evidence;
-  readonly retrievalTrace: readonly RetrievalTraceEntry[];
+  readonly retrievedSources: readonly RetrievedSource[];
   // Set when the engine keeps conversations (the conversation store on Converse). Absent
   // otherwise: each turn stands alone.
   readonly session?: Session;
@@ -118,7 +109,7 @@ export interface Answer {
   readonly citations: readonly ResponseCitation[];
   readonly refused: boolean; // graceful refusal (AGENTS.md rule 5, ADR-0008)
   // Why it refused, or a fail-open judge outage on an answer. Audit record only, never the response.
-  readonly trace?: readonly TraceEvent[];
+  readonly steps?: readonly Step[];
 }
 
 // An exact-index hit: a `related` link, never Evidence (D-98).

@@ -11,7 +11,7 @@ import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
+import { FakeFreshnessCheck } from '../../adapters/fake/fake-freshness-check.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { ok, err } from '../../core/result/result.js';
 import type { AnswerGenerationPort } from '../ports/answer-generation-port.js';
@@ -32,7 +32,7 @@ function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
     generation: new FakeAnswerGeneration(),
     exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(),
-    freshnessGate: new FakeFreshnessGate(),
+    freshnessCheck: new FakeFreshnessCheck(),
     answerPolicy: new AnswerPolicy(new FakeGrounding(true)),
     ...overrides,
   };
@@ -117,16 +117,16 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     expect(kindOf(second)).toBe('cost/over-cap');
   });
 
-  it('blocks before the exact lookup while the operator pause is on', async () => {
+  it('blocks before the exact lookup while the Content pause is on', async () => {
     let lookupCalls = 0;
     const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
-    const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('paused'), exactLookup }));
+    const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('paused'), exactLookup }));
     const res = await ask(router, 'Explain /checkout');
-    expect(kindOf(res)).toBe('freshness/paused');
+    expect(kindOf(res)).toBe('content/paused');
     expect(lookupCalls).toBe(0);
   });
 
-  // The dependency-OUTAGE paths. Every "the dependency SAID NO" path (over-cap, kill-switch,
+  // The dependency-OUTAGE paths. Every "the dependency SAID NO" path (over-cap, Spend stop,
   // paused, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
   // own, because an outage is precisely when these run. Each must surface a typed error, never an
   // answer and never a throw.
@@ -180,12 +180,12 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   // A DynamoDB outage returns `freshness/backend-unavailable`, and the safe reading of "I cannot
   // tell you whether the corpus is current" is the same as "it is not" - an unreadable
   // pause record or a failed control read still blocks (503), because neither proves the pause is off.
-  it('refuses when the freshness gate itself fails, and starts no paid work', async () => {
+  it('refuses when the freshness check itself fails, and starts no paid work', async () => {
     let authorizations = 0;
     let lookupCalls = 0;
     const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
     const exactLookup: ExactLookupPort = { async lookup() { lookupCalls += 1; return ok([]); } };
-    const router = new Router(deps({ freshnessGate: new FakeFreshnessGate('unavailable'), costGuard, exactLookup }));
+    const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('unavailable'), costGuard, exactLookup }));
 
     const plain = await ask(router, 'How does checkout work?');
     const identifier = await ask(router, 'Explain /checkout');
@@ -200,7 +200,7 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
   it('answers from a stale index and still meters the cost guard', async () => {
     let authorizations = 0;
     const costGuard: CostGuardPort = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
-    const res = await ask(new Router(deps({ freshnessGate: new FakeFreshnessGate('stale'), costGuard })), 'How does checkout work?');
+    const res = await ask(new Router(deps({ freshnessCheck: new FakeFreshnessCheck('stale'), costGuard })), 'How does checkout work?');
     expect(res.status).toBe(200);
     expect(authorizations).toBe(1);
   });
@@ -218,12 +218,12 @@ describe('Query pipeline (at handleQuery, on fakes)', () => {
     }
   });
 
-  // A kill-switch block surfaces as cost/kill-switch (not cost/over-cap), so the audit log
+  // A Spend stop block surfaces as cost/spend-stop (not cost/over-cap), so the audit log
   // records the right cause.
-  it('maps a kill-switch block to cost/kill-switch', async () => {
+  it('maps a Spend stop block to cost/spend-stop', async () => {
     const res = await ask(new Router(deps({ costGuard: new FakeCostGuard(2000, true) })), 'how does billing work end to end?');
     expect(res.status).toBe(429);
-    expect(kindOf(res)).toBe('cost/kill-switch');
+    expect(kindOf(res)).toBe('cost/spend-stop');
   });
 
   // An admission result can be ambiguous at the network boundary. Do not try retrieval after a
@@ -259,8 +259,8 @@ describe('Query pipeline - conversations', () => {
   function sessionEngine(session?: { id: string; restarted: boolean }) {
     const asked: { text: string; sessionId?: string }[] = [];
     const generation: AnswerGenerationPort = {
-      async generate(query) {
-        asked.push({ text: query.text, ...(query.sessionId !== undefined ? { sessionId: query.sessionId } : {}) });
+      async generate(question) {
+        asked.push({ text: question.text, ...(question.sessionId !== undefined ? { sessionId: question.sessionId } : {}) });
         return ok({ ...FakeAnswerGeneration.defaultDraft(), ...(session ? { session } : {}) });
       },
     };
@@ -296,9 +296,9 @@ describe('Query pipeline - conversations', () => {
     const { generation } = sessionEngine({ id: 'sess-1', restarted: false });
     const checked: string[] = [];
     const grounding = {
-      async check(query: string) {
-        checked.push(query);
-        return ok({ grounded: false, trace: [] });
+      async check(question: string) {
+        checked.push(question);
+        return ok({ grounded: false, steps: [] });
       },
     };
     const res = await askIn(new Router(deps({ generation, answerPolicy: new AnswerPolicy(grounding) })), new FakeAuditLog(), 'and the other one?', 'sess-1');
@@ -321,7 +321,7 @@ describe('Query pipeline - conversations', () => {
 
   it('an error before generation returns no sessionId, so the caller keeps its own', async () => {
     const { generation, asked } = sessionEngine({ id: 'sess-1', restarted: false });
-    const res = await askIn(new Router(deps({ generation, freshnessGate: new FakeFreshnessGate('paused') })), new FakeAuditLog(), 'q', 'sess-1');
+    const res = await askIn(new Router(deps({ generation, freshnessCheck: new FakeFreshnessCheck('paused') })), new FakeAuditLog(), 'q', 'sess-1');
 
     expect(res.status).toBe(503);
     expect(res.body).not.toHaveProperty('sessionId');
@@ -341,18 +341,18 @@ describe('Query pipeline - conversations', () => {
 
 // In mode `secret-header` the session is bound to the signed-in user. The
 // edge passes a SessionBinding: the caller (`x-rag-user`, set by the trusted Backstage plugin) and
-// the proxy secret. The caller then gets a sealed session token, not Bedrock's raw id, and a token
+// the shared secret. The caller then gets a sealed session token, not Bedrock's raw id, and a token
 // sealed for someone else starts a new session instead of continuing theirs.
 describe('Query pipeline - a session bound to its owner', () => {
-  const SECRET = 'proxy-secret-value';
+  const SECRET = 'shared-secret-value';
   const alice: SessionBinding = { owner: 'hash-of-alice', secret: SECRET };
   const bob: SessionBinding = { owner: 'hash-of-bob', secret: SECRET };
 
   function engine() {
     const asked: (string | undefined)[] = [];
     const generation: AnswerGenerationPort = {
-      async generate(query) {
-        asked.push(query.sessionId);
+      async generate(question) {
+        asked.push(question.sessionId);
         return ok({ ...FakeAnswerGeneration.defaultDraft(), session: { id: 'sess-1', restarted: false } });
       },
     };
@@ -400,7 +400,7 @@ describe('Query pipeline - a session bound to its owner', () => {
     expect(audit.events[0]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
   });
 
-  it('a token sealed with another secret (a replaced proxy secret) starts a new session', async () => {
+  it('a token sealed with another secret (a replaced shared secret) starts a new session', async () => {
     const { generation, asked } = engine();
     const router = new Router(deps({ generation }));
     const oldToken = await turn(router, new FakeAuditLog(), { owner: alice.owner, secret: 'old-secret' });

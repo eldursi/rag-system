@@ -144,11 +144,11 @@ rag:
   # A value below 1 stops the backend at start.
   # timeoutMs: 35000
   # Optional. rag.apiProtection is the plugin's own setting and has only `none`. Any other
-  # value stops the backend at start. For the API's secret-header mode, set rag.proxySecret only.
+  # value stops the backend at start. For the API's secret-header mode, set rag.sharedSecret only.
   # apiProtection:
   #   mode: none
   # Only when the API runs in secret-header mode (see below). A Backstage secret.
-  # proxySecret: ${RAG_PROXY_SECRET}
+  # sharedSecret: ${RAG_SHARED_SECRET}
 ```
 
 The backend reads `rag.apiBaseUrl`. The browser never sees it.
@@ -156,19 +156,19 @@ The backend reads `rag.apiBaseUrl`. The browser never sees it.
 ### The API's secret-header mode (optional)
 
 You can deploy the RAG API with `apiProtection: secret-header` (ADR-0020). In this mode the API refuses
-a request that lacks the header `x-rag-proxy-secret`. It answers 403 `request/forbidden`. Do these 2 steps:
+a request that lacks the header `x-rag-shared-secret`. It answers 403 `request/forbidden`. Do these 2 steps:
 
 1. In AWS, set the secret. `RagRetrievalStack` creates it, and its logical ID contains `ProxySecret`.
    You can keep the random value that CDK generated. Or you can set your own value through a file.
    Never pass the value as a command argument: `aws secretsmanager put-secret-value --secret-id <secret ARN> --secret-string file://<file>`.
    `docs/RUNBOOK.md` ("API protection secret") has the command that reads the secret ARN.
    Do not print the generated value on screen. Give Backstage the same secret through its
-   environment. Let your deployment system read it from Secrets Manager and set `RAG_PROXY_SECRET`.
+   environment. Let your deployment system read it from Secrets Manager and set `RAG_SHARED_SECRET`.
    For example, use a CI job that pipes `aws secretsmanager get-secret-value --secret-id <secret ARN> --query SecretString --output text`
    straight into the Backstage secret store, never into a terminal or a log.
    The file must hold only the value, with no newline at the end. Delete the file afterwards.
-2. In Backstage, give the backend the same value as `rag.proxySecret`. Read it from the environment
-   (`proxySecret: ${RAG_PROXY_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
+2. In Backstage, give the backend the same value as `rag.sharedSecret`. Read it from the environment
+   (`sharedSecret: ${RAG_SHARED_SECRET}`). `config.d.ts` marks it `visibility: secret`. The plugin then
    sends the header on every call. Never commit the value.
 
 The query Lambda (the AWS function that answers questions) reads the secret once each time it starts from cold.
@@ -186,7 +186,7 @@ Use this only if you cannot add the backend plugin.
 Set `rag.transport: proxy` in `app-config.yaml`. The widget then calls `/api/proxy/rag`.
 Add the proxy block from `app-config.rag.example.yaml`. It is an endpoint `/rag` with
 `credentials: require`, `allowedMethods: [POST]` and `proxy.reviveConsumedRequestBodies: true`.
-If the API runs in secret-header mode, also give that endpoint `headers: { x-rag-proxy-secret: ${RAG_PROXY_SECRET} }`.
+If the API runs in secret-header mode, also give that endpoint `headers: { x-rag-shared-secret: ${RAG_SHARED_SECRET} }`.
 
 ## 5. Smoke test
 
@@ -200,7 +200,7 @@ Do this test in the real Backstage, after you sign in.
    "New conversation" button.
 
 The question comes from `sample-corpus/runbooks/deployment-and-rollback.md`.
-A source can be connected but not hold that page. Then you get a refusal, "Couldn't find a grounded answer", instead.
+A source can be connected but not hold that page. Then you get a refusal, "Couldn't find an answer", instead.
 That result still proves the route works, because sign-in, the backend plugin and the API all answered.
 With no source connected, the API answers from the sample corpus once it is indexed.
 See "What a no-source deploy gives you" in `docs/deploy-dev-from-a-laptop.md`.
@@ -213,9 +213,9 @@ See "What a no-source deploy gives you" in `docs/deploy-dev-from-a-laptop.md`.
 | 502, "Backstage could not reach Ask the docs" | The backend cannot reach the API, or the API sent a body that is not JSON. | Check `rag.apiBaseUrl` (including `/prod`) and the network path from the backend. |
 | 504, "Ask the docs did not answer in time" | No answer within `rag.timeoutMs`. | Try again. Raise `rag.timeoutMs` only if it repeats. |
 | 429, "Daily limit reached" | The daily cost cap is reached. | Wait for the next UTC day, or ask the RAG owner. |
-| 429, "Service paused" | The RAG owner, or the budget breaker at 100 % of the monthly budget, engaged the cost kill switch. It stays on until an operator resets it. | Ask the RAG owner. |
+| 429, "Paused: spending limit" | The RAG owner, or the Budget watcher at 100 % of the monthly budget, set the Spend stop. It stays on until an operator resets it. | Ask the RAG owner. |
 | 429 with `Retry-After: 5`, title "Ask the docs is busy", then "You already have a question in progress", "You asked many questions in a short time" or "Ask the docs is busy. Try again in a few seconds." (kind `request/rate-limited`) | The backend plugin limits `/query`: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total. The counts live in memory in each backend process, so with R replicas a user can have R questions in flight. | Wait 5 seconds and ask again. `/feedback` is not limited. |
 | 503 with `Retry-After: 5`, title "Ask the docs is busy" (kind `request/rate-limited`) | The API Gateway answered twice with its own 500 for a throttled query Lambda (all 20 instances busy). The backend plugin retried once after 1 to 2 s. | Wait 5 seconds and ask again. If it repeats, tell the RAG owner: the `QueryApiQueryFnThrottlesAlarm` shows it. |
-| 503, "Answering is paused" | The RAG owner paused answering (urgent withdrawal). | Ask the RAG owner. The message names the cause. |
+| 503, "Paused for a content fix" | The RAG owner set the Content pause while a page is removed. | Ask the RAG owner. |
 | Backend fails to start, names `rag.apiProtection.mode` | The mode is not `none`. | Remove the key or set `mode: none`. |
-| 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.proxySecret` to the current `ProxySecret` value. |
+| 403, "Access refused", API kind `request/forbidden` | The API runs in secret-header mode and the backend sent no secret or a different one. | Set `rag.sharedSecret` to the current `ProxySecret` value. |

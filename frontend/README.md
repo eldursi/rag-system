@@ -8,9 +8,9 @@ The rules and entry points are in `frontend/AGENTS.md`.
   and the answer view-model (`src/answer-view.ts`). The view-model turns an API answer into the text the page shows. The base entry has no React; the hooks are in `@rag/chat-core/react`.
 - `packages/rag-chat-ui` (`@rag/chat-ui`) - the `<RagChat>` React component and its scoped CSS. The standalone page and the Backstage plugin both render it.
 - `packages/backstage-plugin-rag` (`@internal/plugin-rag`) - the Backstage frontend plugin (Material UI v4): the floating widget `RagChatWidget` and the optional page `RagPage`. Both render `<RagChat>` through `ThemedRagChat`, which copies the host theme into the chat.
-- `packages/backstage-plugin-rag-backend` (`@internal/plugin-rag-backend`) - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API. With `rag.proxySecret` set it sends `x-rag-proxy-secret` (API mode `secret-header`). On `/query` it also forwards the `x-rag-session-id` header of a follow-up and never logs it. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
+- `packages/backstage-plugin-rag-backend` (`@internal/plugin-rag-backend`) - the Backstage backend plugin. It checks the Backstage sign-in and forwards `/query` and `/feedback` to the API. With `rag.sharedSecret` set it sends `x-rag-shared-secret` (API mode `secret-header`). On `/query` it also forwards the `x-rag-session-id` header of a follow-up and never logs it. The install guide for both plugins is `packages/backstage-plugin-rag/README.md`.
 - `apps/standalone` - a Vite page that shows `<RagChat>`. You use it to test the chat on your own computer.
-  It runs in a browser and sends no `x-rag-proxy-secret`. So it works only against a stub, or against an API in mode `none`
+  It runs in a browser and sends no `x-rag-shared-secret`. So it works only against a stub, or against an API in mode `none`
   whose `allowedOrigins` lists the page's origin. Otherwise the API returns 403.
 
 ## Prerequisites

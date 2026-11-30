@@ -66,7 +66,7 @@ export class FeedbackNotifyConstruct extends Construct {
 
     // Publish to the ops topic only.
     props.opsTopic.grantPublish(this.fn);
-    // UpdateItem on the counter items only: the role cannot touch `killswitch` or `count#<date>`.
+    // UpdateItem on the counter items only: the role cannot touch `spend-stop` or `count#<date>`.
     this.fn.addToRolePolicy(new PolicyStatement({
       actions: ['dynamodb:UpdateItem'],
       resources: [props.capTable.tableArn],

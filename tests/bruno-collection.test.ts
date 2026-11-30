@@ -57,11 +57,11 @@ describe('bruno collection', () => {
     }
   });
 
-  it('sends the proxy secret header from an environment variable that is empty by default (D-95)', () => {
+  it('sends the shared secret header from an environment variable that is empty by default (D-95)', () => {
     const collection = readFileSync(join(DIR, 'collection.bru'), 'utf8');
-    expect(collection).toContain('x-rag-proxy-secret: {{proxySecret}}');
+    expect(collection).toContain('x-rag-shared-secret: {{sharedSecret}}');
     const env = readFileSync(join(DIR, 'environments', 'dev.bru'), 'utf8');
-    expect(env).toMatch(/^\s*proxySecret:\s*$/m);
+    expect(env).toMatch(/^\s*sharedSecret:\s*$/m);
   });
 
   it('commits no live URL: the dev base URL is empty and the template shows the shape with a trailing slash', () => {

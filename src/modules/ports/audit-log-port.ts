@@ -1,19 +1,17 @@
 // AuditLogPort: the per-request audit record ADR-0019 requires. The sink (CloudWatch) stays
 // outside core and modules.
-import type { RetrievalTraceEntry, Tier, TraceEvent } from '../../core/entities/entities.js';
+import type { RetrievedSource, Step } from '../../core/entities/entities.js';
 import type { AppError, AuditLogError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
 // 'rejected' = the request failed edge validation (bad JSON/body/missing key and request id) before
-// it reached the Router, so it has no Tier. Every request is logged.
+// it reached the Router. Every request is logged.
 export type QueryAuditOutcome = 'answered' | 'refused' | 'error' | 'rejected';
 
 export interface QueryAuditEvent {
   readonly timestamp: string;
   readonly sourceIp?: string;
   readonly queryText: string;
-  // Optional: a 'rejected' edge request never got classified, so it has no Tier.
-  readonly tier?: Tier;
   readonly outcome: QueryAuditOutcome;
   readonly status: number;
   readonly errorKind?: AppError['kind'];
@@ -25,7 +23,7 @@ export interface QueryAuditEvent {
   readonly errorDetail?: string;
   // Correlation id returned to the caller, so a reported answer can be found in the audit trail. Absent on edge-rejected requests logged before the id is minted.
   readonly traceId?: string;
-  readonly trace?: readonly TraceEvent[];
+  readonly steps?: readonly Step[];
   // Which documents the answer cited, so an operator can tell wrong retrieval from a misread
   // source. URIs only: a snippet would copy document text into a second store with its own retention.
   readonly citedUris?: readonly string[];
@@ -36,7 +34,7 @@ export interface QueryAuditEvent {
   readonly latencyMs?: number;
   // What retrieval returned, so a retrieval failure can be told apart from a generation failure:
   // keys, scores where the generation path has them, cited flags. Absent when generation never ran.
-  readonly retrievalTrace?: readonly RetrievalTraceEntry[];
+  readonly retrievedSources?: readonly RetrievedSource[];
   // Why the exact lookup failed, when it did. The answer went out without `related` links,
   // so this is the only record that the links were withheld rather than absent.
   readonly lookupFault?: string;

@@ -2,7 +2,6 @@
 // and its failure policy (ADR-0019).
 import { describe, it, expect, vi } from 'vitest';
 import { handleQuery, type ErrorBody, type QueryResponse } from './handler.js';
-import { classify } from '../router/classifier.js';
 import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../../adapters/fake/fake-audit-log.js';
 import { Router } from '../router/router.js';
@@ -10,7 +9,7 @@ import { FakeAnswerGeneration } from '../../adapters/fake/fake-answer-generation
 import { FakeExactLookup } from '../../adapters/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from '../../adapters/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../adapters/fake/fake-grounding.js';
-import { FakeFreshnessGate } from '../../adapters/fake/fake-freshness-gate.js';
+import { FakeFreshnessCheck } from '../../adapters/fake/fake-freshness-check.js';
 import { FakeAnswerability } from '../../adapters/fake/fake-answerability.js';
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
@@ -18,12 +17,6 @@ import { ConverseGeneration } from '../../adapters/bedrock/converse-generation.j
 import { FakeConversationStore } from '../../adapters/fake/fake-conversation-store.js';
 import { sealSession, sessionHash } from './session-binding.js';
 import type { AuditLogPort } from '../ports/audit-log-port.js';
-
-// The real classifier, wrapped in a spy so a test can count how often a request is classified.
-vi.mock('../router/classifier.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../router/classifier.js')>();
-  return { ...actual, classify: vi.fn(actual.classify) };
-});
 
 // `body` is AnswerBody | ErrorBody. Narrowing through an assertion rather than a bare cast means a
 // response that unexpectedly succeeded fails here, with a readable message, instead of silently
@@ -40,7 +33,7 @@ describe('handleQuery (on fakes)', () => {
     const router = new Router({
       // An unresponsive first boundary is enough to prove the serving deadline, rather than
       // relying on a Bedrock mock whose transport behaviour may hide the failure mode.
-      freshnessGate: { authorizeAnswering: () => new Promise(() => {}) },
+      freshnessCheck: { authorizeAnswering: () => new Promise(() => {}) },
       generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -72,8 +65,8 @@ describe('handleQuery (on fakes)', () => {
     expect('answer' in res.body && res.body.refused).toBe(false);
   });
 
-  // Response v2: every answered response carries the routed lane, a context-usage
-  // percentage, a server-measured latency, and the echoed correlation id. No `degraded` flag (D-203).
+  // Response v2: every answered response carries a context-usage percentage, a server-measured
+  // latency, and the echoed correlation id. No `degraded` flag (D-203), no `lane` (D-212).
   it('returns the v2 diagnostics on an answered response', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter(), audit, {
@@ -82,7 +75,7 @@ describe('handleQuery (on fakes)', () => {
     });
     expect(res.status).toBe(200);
     if (!('answer' in res.body)) throw new Error('expected an answer body');
-    expect(res.body.lane).toBe('answer');
+    expect(res.body).not.toHaveProperty('lane');
     expect(res.body).not.toHaveProperty('degraded');
     expect(res.body.traceId).toBe('trace-xyz'); // echoed for log correlation
     expect(typeof res.body.latencyMs).toBe('number');
@@ -102,7 +95,7 @@ describe('handleQuery (on fakes)', () => {
     expect(res.body.traceId).toMatch(/[0-9a-f-]{36}/);
   });
 
-  // A refusal cites nothing, so context usage is 0% but the lane/traceId diagnostics still ship.
+  // A refusal cites nothing, so context usage is 0% but the traceId diagnostics still ship.
   it('reports 0% context usage on a graceful refusal', async () => {
     const res = await handleQuery(createFakeRouter({ grounded: false }), new FakeAuditLog(), {
       text: 'how does billing work end to end?',
@@ -123,7 +116,6 @@ describe('handleQuery (on fakes)', () => {
     expect(res.status).toBe(429);
     if (!('kind' in res.body)) throw new Error('expected an error body');
     expect(res.body.traceId).toBe('t-err');
-    expect(res.body.lane).toBe('answer');
     expect(typeof res.body.latencyMs).toBe('number');
   });
 
@@ -145,13 +137,13 @@ describe('handleQuery (on fakes)', () => {
   // policy outcome rather than an infrastructure failure.
   it('returns 200 with refused=true when ungrounded (graceful refusal is not an error)', async () => {
     const audit = new FakeAuditLog();
-    const trace = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
-    const res = await handleQuery(createFakeRouter({ grounded: false, groundingTrace: trace }), audit, {
+    const steps = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
+    const res = await handleQuery(createFakeRouter({ grounded: false, groundingSteps: steps }), audit, {
       text: 'how does billing work end to end?',
     });
     expect(res.status).toBe(200);
     expect('answer' in res.body && res.body.refused).toBe(true);
-    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace });
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', steps });
   });
 
   // The retrieval call carries no in-call guardrail, so a generated, cited answer reaches the
@@ -159,7 +151,7 @@ describe('handleQuery (on fakes)', () => {
   it('refuses an ungrounded generated answer through one Answer policy grounding check', async () => {
     const checks: string[] = [];
     const router = new Router({
-      freshnessGate: new FakeFreshnessGate(),
+      freshnessCheck: new FakeFreshnessCheck(),
       generation: new FakeAnswerGeneration({
         ...FakeAnswerGeneration.defaultDraft(),
         text: 'Logs are kept forever.',
@@ -169,7 +161,7 @@ describe('handleQuery (on fakes)', () => {
       answerPolicy: new AnswerPolicy({
         async check(_query, answerText) {
           checks.push(answerText);
-          return ok({ grounded: false, trace: [{ step: 1, type: 'grounding-block' }] });
+          return ok({ grounded: false, steps: [{ step: 1, type: 'grounding-block' }] });
         },
       }),
     });
@@ -197,7 +189,7 @@ describe('handleQuery (on fakes)', () => {
   it('refuses a question the input guardrail blocked, and audits the guardrail kind', async () => {
     const checks: string[] = [];
     const router = new Router({
-      freshnessGate: new FakeFreshnessGate(),
+      freshnessCheck: new FakeFreshnessCheck(),
       generation: new ConverseGeneration(oneResult, converseReply('This request cannot be processed.'), {
         knowledgeBaseId: 'kb', modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
@@ -218,14 +210,14 @@ describe('handleQuery (on fakes)', () => {
     expect('answer' in res.body && res.body.refused).toBe(true);
     expect('answer' in res.body && res.body.answer).toBe(GUARDRAIL_BLOCK_TEXT);
     expect(checks).toEqual([]);
-    expect(audit.events[0]).toMatchObject({ outcome: 'refused', trace: [{ type: 'guardrail-intervened/input', detail: 'BLOCKED' }] });
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', steps: [{ type: 'guardrail-intervened/input', detail: 'BLOCKED' }] });
   });
 
   // An off-topic question whose uncited reply the PII filter masked is not an input block.
-  // The audit record names both reasons; the response body stays the plain refusal, with no trace.
+  // The audit record names both reasons; the response body stays the plain refusal, with no steps.
   it('audits an output intervention on an uncited answer as guardrail-intervened/output + no-evidence, body unchanged', async () => {
     const router = new Router({
-      freshnessGate: new FakeFreshnessGate(),
+      freshnessCheck: new FakeFreshnessCheck(),
       generation: new ConverseGeneration(oneResult, converseReply('The passages do not say what the capital of {ADDRESS} is.'), {
         knowledgeBaseId: 'kb', modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
@@ -239,11 +231,11 @@ describe('handleQuery (on fakes)', () => {
 
     expect(res.status).toBe(200);
     expect('answer' in res.body && res.body.answer).toBe(REFUSAL_TEXT);
-    expect(res.body).not.toHaveProperty('trace');
+    expect(res.body).not.toHaveProperty('steps');
     expect(JSON.stringify(res.body)).not.toMatch(/guardrail|no-evidence/);
     expect(audit.events[0]).toMatchObject({
       outcome: 'refused',
-      trace: [
+      steps: [
         { step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' },
         { step: 1, type: 'no-evidence' },
       ],
@@ -261,13 +253,13 @@ describe('handleQuery (on fakes)', () => {
     expect('kind' in res.body && res.body.kind).toBe('cost/over-cap');
   });
 
-  // Only the operator pause blocks. It is a fixed hard stop (owner decision) and stays a 503.
-  it('returns 503 while an urgent withdrawal is paused', async () => {
+  // Only the Content pause blocks. It is a fixed hard stop (owner decision) and stays a 503.
+  it('returns 503 while an urgent page removal is paused', async () => {
     const res = await handleQuery(createFakeRouter({ freshnessState: 'paused' }), new FakeAuditLog(), {
       text: 'status of PROJ-1234',
     });
     expect(res.status).toBe(503);
-    expect('kind' in res.body && res.body.kind).toBe('freshness/paused');
+    expect('kind' in res.body && res.body.kind).toBe('content/paused');
   });
 
   // A stale, never-synced or partial index answers and says so in `index`; it never refuses.
@@ -303,22 +295,20 @@ describe('handleQuery (on fakes)', () => {
     expect(res.body).toMatchObject({ refused: true, index: { updatedAt: '2026-11-18T03:00:00.000Z', stale: false, partial: false } });
   });
 
-  // Verifies identifier requests are logged with IP, timestamp, query, tier, and outcome,
+  // Verifies identifier requests are logged with IP, timestamp, query and outcome,
   // because this audit trail is the accepted no-SSO MVP substitute. They take the
-  // answer lane like every other question.
-  it('answers an identifier query in the answer lane and audits it', async () => {
+  // same path as every other question.
+  it('answers an identifier question and audits it', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter(), audit, {
       text: 'status of PROJ-1234',
       sourceIp: '203.0.113.10',
     });
     expect(res.status).toBe(200);
-    expect(res.body.lane).toBe('answer');
     expect(audit.events).toHaveLength(1);
     expect(audit.events[0]).toMatchObject({
       sourceIp: '203.0.113.10',
       queryText: 'status of PROJ-1234',
-      tier: 'answer',
       outcome: 'answered',
       status: 200,
     });
@@ -337,7 +327,7 @@ describe('handleQuery (on fakes)', () => {
     for (const text of questions) {
       const res = await handleQuery(router, new FakeAuditLog(), { text });
       expect(res.status, text).toBe(200);
-      expect(res.body, text).toMatchObject({ lane: 'answer', refused: false });
+      expect(res.body, text).toMatchObject({ refused: false });
     }
     // Each answered question took one unit, so the cap is now spent.
     const over = await handleQuery(router, new FakeAuditLog(), { text: 'status of PROJ-1234' });
@@ -375,11 +365,11 @@ describe('handleQuery does not leak internal detail to the caller', () => {
   const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1' };
 
 
-  // A router whose freshness gate blocks with an operator-authored reason, as the real
-  // DynamoFreshnessGate does when someone engages the urgent pause from the CLI.
+  // A router whose freshness check blocks with an operator-authored reason, as the real
+  // DynamoFreshnessCheck does when someone engages the Content pause from the CLI.
   function routerBlockedWith(error: { kind: string; reason?: string; message?: string }) {
     return new Router({
-      freshnessGate: { authorizeAnswering: async () => ({ ok: false as const, error: error as never }) },
+      freshnessCheck: { authorizeAnswering: async () => ({ ok: false as const, error: error as never }) },
       generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -387,11 +377,11 @@ describe('handleQuery does not leak internal detail to the caller', () => {
     });
   }
 
-  it('withholds the operator pause reason but keeps it in the audit record', async () => {
+  it('withholds the Content pause reason but keeps it in the audit record', async () => {
     const SECRET = 'remove confidential runbook before legal review';
     const audit = new FakeAuditLog();
     const res = await handleQuery(
-      routerBlockedWith({ kind: 'freshness/paused', reason: `answering is paused: ${SECRET}` }),
+      routerBlockedWith({ kind: 'content/paused', reason: `answering is paused: ${SECRET}` }),
       audit,
       REQ,
     );
@@ -401,12 +391,12 @@ describe('handleQuery does not leak internal detail to the caller', () => {
     expect(body.error).not.toContain(SECRET);
     expect(body.error).not.toContain('confidential');
     expect(body.error).toBe(
-      'Answering is paused while the document index is being updated. Please try again later.',
+      'Ask the docs is paused while a page is removed. Please try again later.',
     );
     // The traceId is what a user reports, and what support uses to find the record below.
     expect(body.traceId).toBeTruthy();
     expect(audit.events[0]).toMatchObject({
-      errorKind: 'freshness/paused',
+      errorKind: 'content/paused',
       errorDetail: `answering is paused: ${SECRET}`,
       traceId: body.traceId,
     });
@@ -455,7 +445,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
   // not the deadline.
   function throwingRouter(message: string) {
     return new Router({
-      freshnessGate: { authorizeAnswering: async () => { throw new TypeError(message); } },
+      freshnessCheck: { authorizeAnswering: async () => { throw new TypeError(message); } },
       generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -500,7 +490,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
   it('still reports a real deadline as a timeout, not as an unexpected failure', async () => {
     const audit = new FakeAuditLog();
     const never = new Router({
-      freshnessGate: { authorizeAnswering: () => new Promise(() => {}) },
+      freshnessCheck: { authorizeAnswering: () => new Promise(() => {}) },
       generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -553,14 +543,14 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(typeof event.contextUsagePercent).toBe('number');
   });
 
-  // The retrieval trace tells a retrieval failure apart from a generation
+  // The retrieved-sources list tells a retrieval failure apart from a generation
   // failure. The fake engine reports cited references without scores.
-  it('records the retrieval trace in the audit record, never in the response', async () => {
+  it('records the retrieved-sources list in the audit record, never in the response', async () => {
     const { res, event } = await ask();
-    expect(event.retrievalTrace).toEqual([{ key: 'logging.md', cited: true }]);
-    expect(event.retrievalTrace!.every((entry) => !('score' in entry))).toBe(true);
-    // The trace stays in the audit log: the public response does not carry it.
-    expect(JSON.stringify(res.body)).not.toContain('retrievalTrace');
+    expect(event.retrievedSources).toEqual([{ key: 'logging.md', cited: true }]);
+    expect(event.retrievedSources!.every((entry) => !('score' in entry))).toBe(true);
+    // The retrieved-sources list stays in the audit log: the public response does not carry it.
+    expect(JSON.stringify(res.body)).not.toContain('retrievedSources');
   });
 
   // Which retriever ran, and whether hybrid fell back to vector-only, reach
@@ -571,7 +561,7 @@ describe('the audit record can explain the answer it recorded', () => {
       generation: new FakeAnswerGeneration(draft),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
-      freshnessGate: new FakeFreshnessGate(),
+      freshnessCheck: new FakeFreshnessCheck(),
       answerPolicy: new AnswerPolicy(new FakeGrounding(grounded)),
     });
     for (const grounded of [true, false]) {
@@ -595,7 +585,7 @@ describe('the audit record can explain the answer it recorded', () => {
         generation: new FakeAnswerGeneration(draft),
         exactLookup: new FakeExactLookup(),
         costGuard: new FakeCostGuard(),
-        freshnessGate: new FakeFreshnessGate(),
+        freshnessCheck: new FakeFreshnessCheck(),
         answerPolicy: new AnswerPolicy(new FakeGrounding(grounded)),
       });
       const audit = new FakeAuditLog();
@@ -608,10 +598,10 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(plain.events[0]!.sessionSaveFailed).toBeUndefined();
   });
 
-  it('records the trace on a refusal too, where it matters most', async () => {
+  it('records the steps on a refusal too, where it matters most', async () => {
     const audit = new FakeAuditLog();
     await handleQuery(createFakeRouter({ grounded: false }), audit, { text: 'how long are logs retained?' });
-    expect(audit.events[0]).toMatchObject({ outcome: 'refused', retrievalTrace: [{ key: 'logging.md', cited: true }] });
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused', retrievedSources: [{ key: 'logging.md', cited: true }] });
   });
 
   it('records the server-measured latency the response reports', async () => {
@@ -630,7 +620,7 @@ describe('the audit record can explain the answer it recorded', () => {
     expect(event.outcome).not.toBe('answered');
     expect(event.citedUris).toBeUndefined();
     expect(event.contextUsagePercent).toBeUndefined();
-    expect(event.retrievalTrace).toBeUndefined();
+    expect(event.retrievedSources).toBeUndefined();
   });
 });
 
@@ -639,31 +629,7 @@ describe('the audit record can explain the answer it recorded', () => {
 describe('one outcome, two projections', () => {
   const REQ = { text: 'how long are logs retained?', sourceIp: '10.0.0.2', traceId: 't48' };
 
-  function routerWithGate(authorizeAnswering: () => Promise<never>) {
-    return new Router({
-      freshnessGate: { authorizeAnswering },
-      generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup(),
-      costGuard: new FakeCostGuard(),
-      answerPolicy: new AnswerPolicy(new FakeGrounding()),
-    });
-  }
-
-  it('classifies a request once on the answer, timeout and unexpected-error paths', async () => {
-    const cases = [
-      { router: createFakeRouter(), deadlineMs: undefined, status: 200 },
-      { router: routerWithGate(() => new Promise(() => {})), deadlineMs: 5, status: 504 },
-      { router: routerWithGate(async () => { throw new TypeError('bug'); }), deadlineMs: 5_000, status: 502 },
-    ];
-    for (const { router, deadlineMs, status } of cases) {
-      vi.mocked(classify).mockClear();
-      const res = await handleQuery(router, new FakeAuditLog(), { ...REQ, deadlineMs });
-      expect(res.status).toBe(status);
-      expect(vi.mocked(classify), `status ${status}`).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it('gives the response and the audit record the same status, lane and traceId', async () => {
+  it('gives the response and the audit record the same status and traceId', async () => {
     const routers = [createFakeRouter(), createFakeRouter({ grounded: false }), createFakeRouter({ dailyCap: 0 })];
     for (const router of routers) {
       const audit = new FakeAuditLog();
@@ -671,7 +637,6 @@ describe('one outcome, two projections', () => {
       expect(audit.events).toHaveLength(1);
       expect(audit.events[0]).toMatchObject({
         status: res.status,
-        tier: res.body.lane,
         traceId: res.body.traceId,
         sourceIp: REQ.sourceIp,
         queryText: REQ.text,
@@ -695,11 +660,11 @@ describe('one outcome, two projections', () => {
 });
 
 // Review L4: an answer shipped while the answerability judge was down is logged. The
-// audit record of the ANSWERED query keeps the `answerability/backend-unavailable` trace event.
+// audit record of the ANSWERED query keeps the `answerability/backend-unavailable` step.
 describe('answerability fail-open is audited (L4)', () => {
-  it('records the judge outage in the audit trace of an answered query', async () => {
+  it('records the judge outage in the audit steps of an answered query', async () => {
     const router = new Router({
-      freshnessGate: new FakeFreshnessGate(),
+      freshnessCheck: new FakeFreshnessCheck(),
       generation: new FakeAnswerGeneration(),
       exactLookup: new FakeExactLookup(),
       costGuard: new FakeCostGuard(),
@@ -710,7 +675,7 @@ describe('answerability fail-open is audited (L4)', () => {
     expect(res.status).toBe(200);
     expect(audit.events[0]).toMatchObject({
       outcome: 'answered',
-      trace: [{ type: 'answerability/backend-unavailable' }],
+      steps: [{ type: 'answerability/backend-unavailable' }],
     });
   });
 });
@@ -719,7 +684,7 @@ describe('answerability fail-open is audited (L4)', () => {
 // The Converse path keeps conversations in its own store. The handler seals
 // its session ids (D-122), and a follow-up with a rewrite still takes 1 cost-guard unit.
 describe('conversations on the Converse path', () => {
-  const binding = (owner: string) => ({ owner, secret: 'the-shared-proxy-secret' });
+  const binding = (owner: string) => ({ owner, secret: 'the-shared-secret' });
   function converseRouter() {
     const store = new FakeConversationStore();
     const model = {
@@ -736,7 +701,7 @@ describe('conversations on the Converse path', () => {
       generation: new ConverseGeneration(kb, model, { knowledgeBaseId: 'kb', modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test', conversations: store }),
       exactLookup: new FakeExactLookup(),
       costGuard,
-      freshnessGate: new FakeFreshnessGate(),
+      freshnessCheck: new FakeFreshnessCheck(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
     return { router, store, charged };

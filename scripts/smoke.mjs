@@ -95,9 +95,9 @@ check('grounded answer is NOT refused', grounded.body.refused === false,
     : ''}`);
 check('grounded answer has >=1 citation', Array.isArray(grounded.body.citations) && grounded.body.citations.length >= 1,
   `citations=${grounded.body.citations?.length}`);
-check('response v2 envelope present (lane/latencyMs/traceId)',
-  typeof grounded.body.lane === 'string' && typeof grounded.body.latencyMs === 'number' && typeof grounded.body.traceId === 'string',
-  `lane=${grounded.body.lane} latencyMs=${grounded.body.latencyMs}`);
+check('response v2 envelope present (latencyMs/traceId)',
+  typeof grounded.body.latencyMs === 'number' && typeof grounded.body.traceId === 'string',
+  `latencyMs=${grounded.body.latencyMs} traceId=${grounded.body.traceId}`);
 
 // 2. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
 const refused = await post(OUT_OF_CORPUS_Q);

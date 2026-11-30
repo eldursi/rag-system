@@ -5,8 +5,8 @@
 > **Alarm fired? Start here.**
 >
 > 1. Find the alarm name in the table under [Alarms & audit](#alarms-audit). Do the first action in its row.
-> 2. Spend is out of control? Use the [kill switch](#emergency-stop-kill-switch-blocks-all-query-spend).
-> 3. A source page must disappear now? Use the [urgent withdrawal pause](#urgent-withdrawal-pause-blocks-every-answer).
+> 2. Spend is out of control? Use the [Spend stop](#emergency-stop-spend-stop-blocks-all-query-spend).
+> 3. A source page must disappear now? Use the [Content pause](#content-pause-blocks-every-answer).
 > 4. A source token was rejected (HTTP 401)? Replace it: `DEPLOYER.md` section 4, step 9 (repo root). The export errors row in the alarm table names it.
 > 5. A user reports an error title or status? Find it in the [error overview](system/failure-modes.md#error-overview).
 
@@ -31,7 +31,7 @@ This table lists the stacks and what each one owns. The ids change when a stack 
 | Stack | Owns | Key IDs (read live - they change on recreate) |
 |---|---|---|
 | `RagIngestionStack` | corpus bucket, S3 Vectors KB (full-text search on the index, set by the `TextSearchConfig` custom resource), exact table, exporters, the ExportAll and IngestAll state machines | KB id, gitlab/confluence data-source ids |
-| `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and kill switch, 2 guardrails, audit, `ConversationTable` for follow-ups | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
+| `RagRetrievalStack` | `/query` REST API (public in mode `none`), cost guard and Spend stop, 2 guardrails, audit, `ConversationTable` for follow-ups | `QueryApiEndpoint` output, `CostTable`, `GUARDRAIL_ID` |
 
 To read the live ids, run `aws bedrock-agent list-knowledge-bases` and `aws cloudformation describe-stacks --stack-name RagRetrievalStack --query 'Stacks[0].Outputs'`.
 KB means Knowledge Base: the Amazon Bedrock service that reads the documents and finds the passages that answer a question.
@@ -62,7 +62,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --stack-name RagRetrievalStac
 ## Verify (smoke test)
 A smoke test is a short check that the main paths of the system work. Run it with `RAG_BASE_URL=".../prod/" pnpm run smoke`.
 It runs 7 checks (`scripts/smoke.mjs`). A grounded question returns HTTP 200, is not refused and has at least 1 citation.
-The response carries `lane`, `latencyMs` and `traceId`. An unanswerable question gets an honest
+The response carries `latencyMs` and `traceId`. An unanswerable question gets an honest
 refusal. A request with empty text gets 400. `POST /feedback` accepts a verdict. The command exits with a non-zero code when a check fails.
 
 A Bruno collection holds ready-made manual calls to `/query` and `/feedback`. Find it in `bruno/rag-system/` (see `bruno/README.md`).
@@ -82,21 +82,21 @@ the automatic checks that the pipeline defines for every change. The pipeline is
 
 Repeat this test the same way if `smoke.mjs` changes.
 
-## Emergency stop - kill switch (blocks all `/query` spend)
+## Emergency stop - Spend stop (blocks all `/query` spend)
 **Which control stops what.** 4 controls exist. None of them stops everything.
 
 | Control | Stops | Does not stop | Set | Reset | User sees |
 |---|---|---|---|---|---|
-| Kill switch (`CostTable`, `pk=killswitch`) | Every `/query` before paid work | Ingestion (the sync, its embeddings and ingestion jobs) | `put-item` below, or the breaker at 100 % of the monthly budget | `delete-item` below, by hand only | 429 `cost/kill-switch`, title "Service paused" |
-| Urgent withdrawal pause (`FreshnessTable`, `pk=pause`) | Every answer path | Ingestion; answers already delivered | `freshness:control pause` ([next section](#urgent-withdrawal-pause-blocks-every-answer)) | `freshness:control resume` with 3 verified flags | 503 `freshness/paused`, title "Answering is paused" |
+| Spend stop (`CostTable`, `pk=spend-stop`) | Every `/query` before paid work | Ingestion (the sync, its embeddings and ingestion jobs) | `put-item` below, or the Budget watcher at 100 % of the monthly budget | `delete-item` below, by hand only | 429 `cost/spend-stop`, title "Paused: spending limit" |
+| Content pause (`FreshnessTable`, `pk=content-pause`) | Every answer path | Ingestion; answers already delivered | `content-pause pause` ([next section](#content-pause-blocks-every-answer)) | `content-pause resume` with 3 verified flags | 503 `content/paused`, title "Answering is paused" |
 | Disable the sync schedule | New ExportAll runs at 03:00 and 12:00 UTC | A run already in progress; answering | `update-schedule --state DISABLED` below | The same command with `--state ENABLED` | Nothing at once; `index.stale: true` after 48 h |
 | Stop an execution | 1 running ExportAll or IngestAll run | Its Knowledge Base ingestion job | `stop-execution` below | Start a new run | As for the schedule |
 
-The cost guard is the code that limits spending. On every question, it reads a DynamoDB item with `pk=killswitch`.
+The cost guard is the code that limits spending. On every question, it reads a DynamoDB item with `pk=spend-stop`.
 DynamoDB is the AWS key-value database.
 
 - **Off:** the item is absent, its `engaged` field is absent, or `engaged` is exactly `false`
-  (`src/adapters/dynamo/dynamo-cost-guard.ts` `readKillSwitch`).
+  (`src/adapters/dynamo/dynamo-cost-guard.ts` `readSpendStop`).
 - **Engaged:** any other value, such as `true` or a string.
 
 ```bash
@@ -104,20 +104,20 @@ COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetriev
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
 # ENGAGE (stops /query spend - NOT ingestion, see below):
 aws dynamodb put-item --table-name "$COST_TABLE" \
-  --item '{"pk":{"S":"killswitch"},"engaged":{"BOOL":true},"engagedBy":{"S":"<you> - <reason>"}}'
+  --item '{"pk":{"S":"spend-stop"},"engaged":{"BOOL":true},"engagedBy":{"S":"<you> - <reason>"}}'
 # RESET (resume):
-aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"killswitch"}}'
+aws dynamodb delete-item --table-name "$COST_TABLE" --key '{"pk":{"S":"spend-stop"}}'
 # CHECK (is it engaged right now?) - no output at all means NOT engaged, which is also what a
 # replaced table looks like. --consistent-read because the guard reads it that way.
 aws dynamodb get-item --table-name "$COST_TABLE" \
-  --key '{"pk":{"S":"killswitch"}}' --consistent-read --query 'Item.engaged.BOOL'
+  --key '{"pk":{"S":"spend-stop"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
 
-While the switch is engaged, `/query` returns **HTTP 429 `cost/kill-switch`**.
-The chat shows the title "Service paused". Two budgets watch the spending:
+While the switch is engaged, `/query` returns **HTTP 429 `cost/spend-stop`**.
+The chat shows the title "Paused: spending limit". Two budgets watch the spending:
 
 - The monthly budget (ACTUAL 100 % of `monthlyBudgetUsd`: default 84 USD, production 263 USD)
-  engages the switch by itself. It does this through the circuit-breaker Lambda.
+  engages the switch by itself. It does this through the Budget watcher Lambda.
 - The daily budget (`dailyBudgetUsd`, default 20 USD) and the Cost Anomaly subscription only send an
   alert to OpsAlerts, the shared notification topic for operators.
 - You must reset the switch by hand to resume.
@@ -126,11 +126,11 @@ The chat shows the title "Service paused". Two budgets watch the spending:
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 26}}}%%
 flowchart TD
   S(["AWS spend"]) --> T["Is the project cost-allocation tag active?"]
-  T -- no --> N["The budgets see 0 USD: nothing fires, the breaker never runs"]
+  T -- no --> N["The budgets see 0 USD: nothing fires, the Budget watcher never runs"]
   T -- yes --> M["Monthly budget at 100 % ACTUAL?"]
-  M -- yes --> BR["Budgets SNS topic, then the circuit-breaker Lambda"]
-  BR --> KS["Kill switch item engaged"]
-  KS --> U["429 Service paused until an operator resets it"]
+  M -- yes --> BR["Budgets SNS topic, then the Budget watcher Lambda"]
+  BR --> KS["Spend stop item engaged"]
+  KS --> U["429 Paused: spending limit, until an operator resets it"]
   T -- yes --> D["Daily budget or Cost Anomaly"]
   D --> E["Email to OpsAlerts only: nothing stops"]
   classDef broken stroke:#c53030,stroke-width:3px
@@ -139,15 +139,15 @@ flowchart TD
   class U paused
 ```
 
-> **The kill switch does not stop ingestion, and ingestion is the more expensive half.**
+> **The Spend stop does not stop ingestion, and ingestion is the more expensive half.**
 
 - The cost guard checks the switch on each question, so the switch stops answering only.
 - The sync workflow keeps running on its schedule. It keeps paying for embeddings and ingestion jobs.
   (An embedding is a list of numbers that stands for the meaning of a text. An ingestion job reads the
   documents into the Knowledge Base.)
-- The urgent-withdrawal pause does not stop the sync either. It blocks every answer path, and the word
+- The Content pause does not stop the sync either. It blocks every answer path, and the word
   "pause" appears nowhere in the sync code.
-- So in a runaway-cost incident, the kill switch alone leaves the larger spend running until the next
+- So in a runaway-cost incident, the Spend stop alone leaves the larger spend running until the next
   scheduled sync finishes.
 
 **To stop ingestion.** There is no single switch. Do these steps:
@@ -191,18 +191,18 @@ aws stepfunctions stop-execution --execution-arn "<execution-arn>"
 - The command above always works, because it writes to a table that this stack owns.
 - The automatic path does not work at first. The budget filters on the tag `user:project$rag-system`.
   Until someone **activates** the `project` cost-allocation tag in Billing, that filter matches **no spend**.
-  Then the alarm never fires, and the breaker never runs
+  Then the alarm never fires, and the Budget watcher never runs
   ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md),
   `docs/deploy-dev-from-a-laptop.md` Step 14).
 - Activation is not retroactive and takes up to 48 hours. You cannot activate the tag before the
   first deploy, because the tag key appears only after a tagged resource exists.
 - Step 3 of the operational-readiness drill below proves that the automatic path is live. **Until that
-  drill has passed, assume the automatic breaker does not exist, and stop spending with the command above.**
+  drill has passed, assume the automatic Budget watcher does not exist, and stop spending with the command above.**
 
-## Urgent withdrawal pause (blocks every answer)
+## Content pause (blocks every answer)
 
-- This pause is separate from the cost kill switch. It blocks every answer while an urgent removal is pending.
-- Only this operator pause blocks answering. A missing, partial or old watermark does not block answering.
+- This pause is separate from the Spend stop. It blocks every answer while an urgent removal is pending.
+- Only this Content pause blocks answering. A missing, partial or old watermark does not block answering.
   Instead, the answer carries `index: { updatedAt, stale, partial }`, and the user interface warns the reader.
 - The pause does not retract answers that were already delivered. It does not promise to cancel a
   request that is already running.
@@ -248,7 +248,7 @@ its metadata.
 | **A project or space cannot be listed:** private, archived or unreadable to the token | **No:** it goes stale and keeps its text, and answers look normal. | `IngestionStaleProjectAlarm` (`StaleProjects-<source>`), `index.partial` | The procedure below |
 | **A Tombstone deleted the S3 object** | **Not yet:** the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | The job status | Confirm `COMPLETE`. The next scheduled run starts a new job even when the source has not changed. |
 
-**Urgent withdrawal of a project, space or file:**
+**Urgent removal of a project, space or file:**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 26}}}%%
@@ -295,11 +295,11 @@ FRESHNESS_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIn
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
 
 # Latch first, before investigating/removing sensitive evidence.
-pnpm run freshness:control pause --table "$FRESHNESS_TABLE" --operator <your-name> --reason "<withdrawal or incident reason>"
+pnpm run content-pause pause --table "$FRESHNESS_TABLE" --operator <your-name> --reason "<removal or incident reason>"
 
 # Only after S3, exact index and semantic retrieval have EACH been checked and the evidence is
 # recorded. The reference identifies that verification; these flags are intentionally explicit.
-pnpm run freshness:control resume --table "$FRESHNESS_TABLE" --operator <your-name> \
+pnpm run content-pause resume --table "$FRESHNESS_TABLE" --operator <your-name> \
   --s3-verified --exact-verified --semantic-verified \
   --verification-reference "<incident/evidence reference>"
 ```
@@ -321,26 +321,27 @@ FRESHNESS_TABLE="${FRESHNESS_TABLE:-$(aws cloudformation describe-stack-resource
   --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)}"
 
 aws dynamodb get-item --table-name "$FRESHNESS_TABLE" \
-  --key '{"pk":{"S":"pause"}}' --consistent-read --query 'Item.engaged.BOOL'
+  --key '{"pk":{"S":"content-pause"}}' --consistent-read --query 'Item.engaged.BOOL'
 ```
 
 **Confirm that the pause took effect.** While the pause is set, `/query` returns **HTTP 503
-`freshness/paused`** on every request. Check for the right code: if you check for the wrong one during an
+`content/paused`** on every request. Check for the right code: if you check for the wrong one during an
 incident, you wrongly decide that a working control has failed.
 
-| What is on | HTTP | `kind` | UI title |
-|---|---|---|---|
-| Urgent withdrawal pause | 503 | `freshness/paused` | Answering is paused |
-| Kill switch | 429 | `cost/kill-switch` | Service paused |
-| Daily cap reached | 429 | `cost/over-cap` | Daily limit reached |
-| Busy: a Backstage limit or the stage throttle (not an operator control) | 429 (Backstage: 503 after a second gateway 500) | `request/rate-limited` | Ask the docs is busy |
-| An ageing watermark (not a control) | 200 | none | The answer, with `index.stale: true` |
+| What is on | HTTP | `kind` | UI title | Text the user reads |
+|---|---|---|---|---|
+| Content pause | 503 | `content/paused` | Paused for a content fix | Ask the docs is paused while a page is removed. Please try again later. |
+| Spend stop | 429 | `cost/spend-stop` | Paused: spending limit | Ask the docs has reached its spending limit and is not answering right now. |
+| Daily cap reached | 429 | `cost/over-cap` | Daily limit reached | The daily query allowance for this service has been used up. It resets tomorrow. |
+| Shared-secret refusal (mode `secret-header`) | 403 | `request/forbidden` | Access refused | Ask the docs refused this request. If you use Backstage, sign in again. |
+| Busy: a Backstage limit or the stage throttle (not an operator control) | 429 (Backstage: 503 after a second gateway 500) | `request/rate-limited` | Ask the docs is busy | Ask the docs is busy. Try again in a few seconds. |
+| An ageing watermark (not a control) | 200 | none | The answer, with `index.stale: true` | The answer |
 
 - The pause deliberately does not use the 429 code of the daily cap.
-- Titles: `errorTitle` (`frontend/packages/rag-chat-core/src/types.ts`).
+- Titles: `errorTitle` (`frontend/packages/rag-chat-core/src/types.ts`). Texts: `messageForError` (`src/modules/serving/handler.ts`) and `ragErrorMessage` (`frontend/packages/rag-chat-core/src/errors.ts`, for `request/forbidden`). A Refusal reads "I couldn't find an answer to this in the docs." (`REFUSAL_TEXT`).
 - The full list of errors and titles: [failure modes, error overview](system/failure-modes.md#error-overview).
 
-> **A second withdrawal does NOT inherit the verification of the first one.**
+> **A second removal does NOT inherit the verification of the first one.**
 > The `pause` command clears `resumedAt`, `resumedBy`, `resumeVerification`, `s3Verified`,
 > `exactVerified` and `semanticVerified` from the item. Every time, re-check S3, the exact index and
 > semantic retrieval, and supply a fresh `--verification-reference`.
@@ -354,7 +355,7 @@ incident, you wrongly decide that a working control has failed.
   documents. `IngestionStaleProjectAlarm` (`StaleProjects-<source>`) names it.
 - A Tombstone deletes the S3 object, but the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`.
 
-For both, use the urgent withdrawal procedure above. The sync handles the quarantined edit and the
+For both, use the urgent page removal procedure above. The sync handles the quarantined edit and the
 label-only `deprecated` change by itself.
 
 ## Cost cap
@@ -376,7 +377,7 @@ The system limits the number of questions for the whole organisation each day (U
 ## API protection secret (`secret-header` mode only)
 The default API mode is `none` (ADR-0019, owner-accepted): no authentication, so anyone with the URL can
 read the corpus. You can protect the API with the setting `--context apiProtection=secret-header` (ADR-0020).
-In this mode, the query Lambda accepts only requests whose `x-rag-proxy-secret` header equals the
+In this mode, the query Lambda accepts only requests whose `x-rag-shared-secret` header equals the
 `ProxySecret` secret in `RagRetrievalStack`. All other requests get 403 `request/forbidden`.
 `scripts/smoke.mjs`, the live evaluation and the opt-in scheduled evaluation send no header, so they get
 403 in this mode.
@@ -386,7 +387,7 @@ keeps that value until the environment is recycled. After `put-secret-value`, th
 (the ones that are already running) still accept only the old value. New environments accept only
 the new value. Expect 403 errors until every warm environment has recycled and Backstage holds the
 new value. (Backstage is the developer portal that shows the chat.) AWS states no maximum life for a
-warm environment [VERIFY]. Right after `put-secret-value`, set the new `rag.proxySecret` in
+warm environment [VERIFY]. Right after `put-secret-value`, set the new `rag.sharedSecret` in
 Backstage and restart its backend. Plan a rotation as a short outage of the chat.
 
 Session tokens are sealed with a key derived from this secret. Until a warm environment recycles,
@@ -404,7 +405,7 @@ sequenceDiagram
   participant C as Cold Lambda
   Op->>SM: put-secret-value (new value)
   Note over W: keeps the old value until it recycles
-  Op->>BS: set rag.proxySecret, restart the backend
+  Op->>BS: set rag.sharedSecret, restart the backend
   BS->>W: request with the new value
   W-->>BS: 403 request/forbidden
   BS->>C: request with the new value
@@ -443,15 +444,15 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `ObservabilityCapReachedAlarm` | An audit record has `errorKind = cost/over-cap`: the daily cap is spent and every user gets 429 until 00:00 UTC. | Check `/rag/audit-retrieval` for the callers (`sourceIp`). Anonymous traffic in mode `none` points to `secret-header` (ADR-0020). Raise `dailyCap` only after a cost review. |
   | `ObservabilityPermanentRetrievalErrorsAlarm` | An audit record has `errorKind = retrieval/permanent`: every question fails with 502, for example a Legacy or revoked model or a wrong KB id. | Read `errorDetail` in the audit record. Fix `modelArn` or the KB id and redeploy `RagRetrievalStack`. |
   | `ObservabilityAuditDeliveryFailedAlarm` | The query Lambda could not write an audit record and logged `audit-delivery-failed`. For an answered question, the user got the audit error instead of the answer (fail closed). For a rejected request, nothing changed for the user. | Read the log line in the query Lambda's log group. Check that `/rag/audit-retrieval` exists. Many lines in a row mean every answer fails: treat it as an outage. |
-  | `ObservabilityRefusalRateAlarm` | Over 1 hour, 50 % or more of the questions were refused. It needs at least 5 questions in the hour. A stale or broken index, a changed prompt or a changed guardrail can cause it. | Check the source freshness alarms and the last sync. Read `trace` in the audit records of refused questions: it holds the refusal reason (`guardrail-intervened/input`, `no-evidence`, `answerability`, `grounding:*`; `handler.ts` `toAuditRecord`). `retrievalTrace` holds only the retrieved keys, scores and a `cited` flag. If a deploy came just before, see "Rollback". |
+  | `ObservabilityRefusalRateAlarm` | Over 1 hour, 50 % or more of the questions were refused. It needs at least 5 questions in the hour. A stale or broken index, a changed prompt or a changed guardrail can cause it. | Check the source freshness alarms and the last sync. Read `steps` in the audit records of refused questions: it holds the refusal reason (`guardrail-intervened/input`, `no-evidence`, `answerability`, `grounding:*`; `handler.ts` `toAuditRecord`). `retrievedSources` holds only the retrieved keys, scores and a `cited` flag. If a deploy came just before, see "Rollback". |
   | `ObservabilityBedrockThrottlesAlarm` | Bedrock refused 5 or more model calls in 5 minutes because of a rate limit. It counts every model in the Region, so the other project in a shared account can trigger it. | Check `QueryApiApi5xxAlarm` to see whether users are affected. If they are, compare the load with the Bedrock quotas in Service Quotas. |
   | `QueryApiApi5xxAlarm` | The API returned 5 or more server errors (5xx) in 5 minutes. Users see failed answers. | Read the audit records for `status` 500 to 504 and their `errorKind`. No record means the Lambda did not run or did not finish start-up: a Lambda throttle (500) or a cold-start failure (502) writes none. Then read the query Lambda's log and check `QueryApiQueryFnThrottlesAlarm`. If a deploy came just before, see "Rollback". |
   | `QueryApiQueryFnErrorsAlarm` | The query Lambda failed 5 or more times in 5 minutes (a crash, a timeout, or a configuration error at start-up). | Read the query Lambda's log. A start-up error names the missing setting: fix the context value and redeploy `RagRetrievalStack`. Otherwise see "Rollback". |
   | `QueryApiQueryFnThrottlesAlarm` | The query Lambda refused a request because all 20 reserved instances were busy. API Gateway returns HTTP 500 `{"message": "Internal server error"}`, so `QueryApiApi5xxAlarm` usually fires with it (note 1). | Check `/rag/audit-retrieval` for the callers (`sourceIp`). One heavy caller in mode `none` points to `secret-header` (ADR-0020). Real demand: report it, because more concurrency is a code change. |
   | `QueryApiQueryFnDurationAlarm` | The slowest 5 % of questions took 20 s or more over 5 minutes (80 % of the 25 s Lambda timeout). Timeouts come next. | Check `ObservabilityBedrockThrottlesAlarm`. Open an X-Ray trace of a slow request to see which call was slow. |
-  | `CostControlKillSwitchEngagedAlarm` | The circuit breaker set the kill switch after the monthly budget reached 100 %. Every question gets 429 `cost/kill-switch` until someone resets it. | Confirm the spend in the Billing console. Reset only after a cost review: see "Emergency stop - kill switch" above. |
-  | `CostControlCircuitBreakerErrorsAlarm` | The circuit breaker Lambda failed. A budget breach may then not engage the kill switch. | Read the breaker's log. If a budget breach is happening, engage the kill switch by hand ("Emergency stop", above). Report the error to the builder. |
-  | `CostControlBreakerUnrecognisedAlarm` | The circuit breaker got a message it could not identify as a Budgets notification. It logged `RAG_BREAKER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the kill switch did **not** engage. | Read the breaker's log line. If the message was a real budget breach, engage the kill switch by hand (Emergency stop, above). Report the new message shape to the builder. |
+  | `CostControlSpendStopSetAlarm` | The Budget watcher set the Spend stop after the monthly budget reached 100 %. Every question gets 429 `cost/spend-stop` until someone resets it. | Confirm the spend in the Billing console. Reset only after a cost review: see "Emergency stop - Spend stop" above. |
+  | `CostControlBudgetWatcherErrorsAlarm` | The Budget watcher Lambda failed. A budget breach may then not engage the Spend stop. | Read the Budget watcher's log. If a budget breach is happening, engage the Spend stop by hand ("Emergency stop", above). Report the error to the builder. |
+  | `CostControlBudgetWatcherUnrecognisedAlarm` | The Budget watcher got a message it could not identify as a Budgets notification. It logged `RAG_BUDGET_WATCHER_UNRECOGNISED` (`event: budget-notification-not-engaged`, with a `reason`) and the Spend stop did **not** engage. | Read the Budget watcher's log line. If the message was a real budget breach, engage the Spend stop by hand (Emergency stop, above). Report the new message shape to the builder. |
   | `FeedbackNotifyErrorsAlarm` | The function that emails thumbs-down reports (`FeedbackNotifyFn`) failed at least once in 5 minutes. Users are not affected, but the owner may miss complaints. | Open the log group of `FeedbackNotifyFn`. An SNS `AuthorizationError` or `NotFound` points to the topic permission or the `OPS_TOPIC_ARN` env var. A DynamoDB error points to the cost table and its `notify-cap#<date>` item. Missed reports stay in `FeedbackTable` for 30 days: look for items with `verdict = down` by `timestamp`. See "Feedback emails" below. |
   | `IngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
   | `ConfluenceIngestionExportErrorsAlarm` | The export Lambda failed. A common cause is a rejected token (HTTP 401): the sync then fails for that source. | Read the exporter's log. For a 401, replace the token: `DEPLOYER.md` section 4, step 9 has the command. Then start a sync ("Re-ingest / refresh the corpus" below). |
@@ -544,11 +545,11 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
       `FEEDBACK_NOTIFY_DAILY_MAX` to `0` still sends the 1 closing line a day. A redeploy restores both.
 
   **Diagnosing a 👎 report.** A 👎 report is negative feedback from a user. The audit record carries
-  `sourceIp`, `queryText`, `tier`, `outcome`, `status`, `traceId` and `errorDetail`. (`errorDetail`
+  `sourceIp`, `queryText`, `outcome`, `status`, `traceId` and `errorDetail`. (`errorDetail`
   holds the AWS message or the pause reason, which the response deliberately withholds.) For an
   answer, the record also carries `citedUris` and `contextUsagePercent`. `citedUris` are page URLs
-  (the S3 URI only when a page has no `url`); match a cited page to the retrieval trace by
-  `retrievalTrace[].key`, not by comparing strings with `citedUris`. These 2 fields let you
+  (the S3 URI only when a page has no `url`); match a cited page to the retrieved sources by
+  `retrievedSources[].key`, not by comparing strings with `citedUris`. These 2 fields let you
   tell the 2 failure modes apart:
 
   | what you see | what it means |
@@ -580,7 +581,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
     - `sessionRestarted: true` means the turn did not continue the earlier conversation (an expired id, or
       a token that does not belong to the caller).
-    - `sessionOwnerMismatch: true` means the token was sealed for another user or under an old proxy secret.
+    - `sessionOwnerMismatch: true` means the token was sealed for another user or under an old shared secret.
       The reader sees no message (failure mode Q7.14).
     - `sessionSaveFailed: true` means the answer was served, but the turn was not saved. The next follow-up
       lacks it (Converse path, failure mode Q7.17).
@@ -631,9 +632,9 @@ any failed step for each item. This does not promise any response time or out-of
    its owner has approved (a canary). First, save a snapshot of the manifest and evidence. Then test
    the restore and the re-index. Then verify S3, the exact index and semantic retrieval before you
    resume. `RETAIN` is not a backup or a restore procedure.
-5. Test the budget breaker and the freshness pause separately. Record what each one cannot do.
+5. Test the Budget watcher and the Content pause separately. Record what each one cannot do.
    Neither cancels work that the system has already accepted. Neither retracts an answer that was
-   already delivered. The query breaker does not stop ingestion.
+   already delivered. Neither stops ingestion.
 
 Keep pilot traffic paused if you cannot show evidence for any drill. The production configuration
 deliberately rejects the checked-in recipient `replace-me@example.invalid` before review or deploy.
@@ -699,7 +700,7 @@ flowchart TD
 
 ```bash
 # Derived here too: this section is an entry point in its own right ("read before any manual
-# ingestion"), and FRESHNESS_TABLE is otherwise only set by the urgent-withdrawal procedure four
+# ingestion"), and FRESHNESS_TABLE is otherwise only set by the urgent page removal procedure four
 # sections above - so an operator who starts here would pass an EMPTY --table-name and get an AWS
 # validation error while trying to find out whether a sync is safe to start. Reuses an existing
 # value if you already have one, exactly as $SM is derived inline above.
@@ -762,7 +763,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   `rag.transport: proxy`, change `proxy.endpoints` -> `/rag` -> `target` instead. Change the one in force.
   See `frontend/packages/backstage-plugin-rag/README.md`.
 - **Corpus and ingestion state.** The next sync brings the S3 objects, the exact index and the sync state
-  forward to the correct state. If you doubt the integrity of the corpus, set the urgent-withdrawal pause
+  forward to the correct state. If you doubt the integrity of the corpus, set the Content pause
   first (it blocks every answer, see above). Then investigate. Answering stays closed until you resume it
   on purpose. Test the snapshot and rebuild procedure that you really plan to rely on.
 - **How to recover each table.** Production uses point-in-time recovery (PITR: a
@@ -773,7 +774,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | --- | --- |
   | `ExactIndexTable` | Derived from the corpus - a re-sync rebuilds it. |
   | `FreshnessTable` | PITR restores the pause, watermarks and locks to a new table. A re-sync rebuilds only the watermarks. **See the warning below.** |
-  | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **kill switch** (`pk='killswitch'`, deliberately no TTL). **See the warning below.** |
+  | `CostTable` | Daily counters carry a TTL and self-correct at the next reset - but this table ALSO holds the latched **Spend stop** (`pk='spend-stop'`, deliberately no TTL). **See the warning below.** |
   | `FeedbackTable` | PITR restores verdicts that still exist within its 35-day window. Raw verdicts carry a 30-day TTL by design, so nothing older exists to restore. |
   | `ConversationTable` | Open conversations restart. Each item expires 24 h after its last turn anyway. |
 
@@ -782,8 +783,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
   | Latch | Row | Absent means |
   | --- | --- | --- |
-  | Urgent withdrawal pause | `FreshnessTable`, `pk='pause'` | answering allowed |
-  | Cost kill switch | `CostTable`, `pk='killswitch'` | `/query` spend allowed |
+  | Content pause | `FreshnessTable`, `pk='content-pause'` | answering allowed |
+  | Spend stop | `CostTable`, `pk='spend-stop'` | `/query` spend allowed |
 
   This default is correct. A fresh deploy has never written either row, and both latches fail
   CLOSED (they block) on a malformed row. But this is why a missing row after a REBUILD is
@@ -818,7 +819,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   the index use names that CloudFormation generates, so they do not collide.
   **Production sequence:**
 
-    1. Pause answering (urgent withdrawal, above).
+    1. Pause answering (urgent page removal, above).
     2. Disable termination protection on the stack.
     3. Delete the vector index as above.
     4. Run `cdk destroy`.

@@ -16,7 +16,7 @@ Before trial traffic, prove each of these points and keep the evidence (date, pe
   with the URL can read the corpus. In mode `secret-header` (ADR-0020) a direct call gets 403.
 - A grounded answer has usable citations. A question that the documents cannot support gets an
   honest refusal. Feedback is recorded.
-- An urgent withdrawal pause blocks every answer with a 503 (`freshness/paused`). A stale or
+- An urgent withdrawal pause blocks every answer with a 503 (`content/paused`). A stale or
   missing source watermark does not block: answers still come back, marked `index.stale: true`.
   Verified removal plus an explicit resume lifts the pause.
 - A source sync handles a partial failure or an overlap safely. You also have evidence for these

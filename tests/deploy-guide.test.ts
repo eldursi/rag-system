@@ -91,7 +91,7 @@ describe('deploy guide: the expected smoke result is the real one', () => {
         const body = JSON.parse(raw || '{}') as { text?: string };
         if (!body.text?.trim()) return send(400, { kind: 'request/malformed' });
         const refused = String(body.text).includes('France');
-        return send(200, { refused, citations: refused ? [] : [{}], lane: 'answer', latencyMs: 4547, traceId: 't-1' });
+        return send(200, { refused, citations: refused ? [] : [{}], latencyMs: 4547, traceId: 't-1' });
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

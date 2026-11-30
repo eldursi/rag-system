@@ -53,7 +53,7 @@ export interface ErrorView {
   tone: RagErrorTone;
   title: string;
   message: string;
-  /** Set only when the backend sent `index` with the error (the freshness gate read it). */
+  /** Set only when the backend sent `index` with the error (the freshness check read it). */
   index?: IndexView;
 }
 
@@ -107,8 +107,8 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
     return {
       kind: 'refusal',
       // A guardrail block has no wire flag; its fixed text is the signal (contract `guardrailBlockText`).
-      title: answer.answer === GUARDRAIL_BLOCK_TEXT ? 'Outside what I can answer' : "Couldn't find a grounded answer",
-      body: answer.answer || 'This question could not be answered from the indexed corpus.',
+      title: answer.answer === GUARDRAIL_BLOCK_TEXT ? 'Outside what I can answer' : "Couldn't find an answer",
+      body: answer.answer || 'This question could not be answered from the docs.',
       ...indexField(answer.index, now),
       traceId: answer.traceId,
     };
@@ -127,7 +127,7 @@ export function toAnswerView(answer: RagAnswer, now: number = Date.now()): Answe
   };
 }
 
-/** Cap, pause, broken backend, client abort and a proxy refusal all come through here. */
+/** Cap, pause, broken backend, client abort and an access refusal all come through here. */
 export function toErrorView(error: RagError, now: number = Date.now()): ErrorView {
   return {
     tone: errorTone(error.kind),

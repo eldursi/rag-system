@@ -153,7 +153,7 @@ flowchart TD
 | 12. Commit | The page is answerable. | If the job ends `COMPLETE` with no document failures, and the export was complete, `commit` writes the Source Watermark and releases the lock. | Seconds (estimate). | `infra/constructs/ingest-all-construct.ts` (`IngestAllConstruct`: `CommitSource-n`) |
 | 13. Something fails | Nothing. The operator reads the email. | 1 of 6 email subjects (see "The 6 failure emails" below the table). The watermark stays old. The freshness alarm fires after 22 h of silence. | Alarm window: 22 h. | `infra/constructs/sync-steps.ts` (`exportBranch`: `NotifyFailure-n`); `infra/constructs/ingest-all-construct.ts` (`NotifyInputRejected`, `NotifyFailure-n`, `NotifyHold-n`); `infra/constructs/export-all-construct.ts` (`NotifyIngestNotStarted`, `NotifyExportsAborted`); `infra/constructs/sync-timing.ts` (`FRESHNESS_ALARM_WINDOW_HOURS`) |
 | 14. Exact lookup by identifier (GitLab) | The author writes `identifiers: service-repo:payments-api, route:/checkout` in the front matter. Kinds: `jira-key`, `feature-flag`, `route`, `service-repo`. | The engine indexes an identifier only when exactly 1 current document claims it. When an employee question holds the identifier, the Router looks it up and adds a `related` link. It never answers from it. The chat shows the link under "Related pages". | Same as step 5. | `ingestion/README.md`, "Front-matter contract"; `ingestion/gitlab_export/content.py` (`parse_front_matter`, `parse_identifiers`); `ingestion/common/engine.py` (`_plan_identifiers`); `src/modules/router/classifier.ts` (`IDENTIFIER_PATTERNS`); `src/modules/router/router.ts` (`relatedLinks`); `frontend/packages/rag-chat-ui/src/AnswerView.tsx` (`AnswerView`: "Related pages") |
-| 15. Urgent withdrawal | Employees see "Answering is paused". | The operator runs the steps in "Urgent withdrawal, step by step" below the table. The pause is a script, not an HTTP endpoint. | The pause takes effect on the next question (strongly consistent read). The rest takes at least 1 sync. | `docs/RUNBOOK.md`, "Urgent withdrawal pause"; `scripts/freshness-control.ts` (header comment); `src/adapters/dynamo/dynamo-freshness-gate.ts` (`DynamoFreshnessGate.authorizeAnswering`) |
+| 15. Urgent withdrawal | Employees see "Paused for a content fix". | The operator runs the steps in "Urgent withdrawal, step by step" below the table. The pause is a script, not an HTTP endpoint. | The pause takes effect on the next question (strongly consistent read). The rest takes at least 1 sync. | `docs/RUNBOOK.md`, "Urgent withdrawal pause"; `scripts/content-pause.ts` (header comment); `src/adapters/dynamo/dynamo-freshness-check.ts` (`DynamoFreshnessCheck.authorizeAnswering`) |
 
 **The 6 failure emails** (step 13). `SOURCE` is `gitlab` or `confluence`.
 
@@ -168,7 +168,7 @@ flowchart TD
 
 **Urgent withdrawal, step by step** (step 15; Part 7 draws it; source: `docs/RUNBOOK.md`, "Urgent withdrawal pause").
 
-1. Run `pnpm run freshness:control pause`. It sets the `pause` item. Every question gets 503 `freshness/paused`.
+1. Run `pnpm run content-pause pause`. It sets the `pause` item. Every question gets 503 `content/paused`.
 2. Remove the project or space from the Allowlist, and deploy.
 3. Run a sync.
 4. Check S3, the exact index and the Knowledge Base job.

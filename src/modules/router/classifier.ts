@@ -1,6 +1,6 @@
-// Classifier: maps the query text to its lane and identifiers. Deterministic regexes, kept small on
+// Classifier: finds the identifiers in the question text. Deterministic regexes, kept small on
 // purpose: identifiers only feed the exact lookup for `related` links.
-import type { Identifier, Query, QueryClassification } from '../../core/entities/entities.js';
+import type { Identifier } from '../../core/entities/entities.js';
 
 // Each pattern that matches contributes one Identifier. Error codes are left out: a bare CODE-1234
 // cannot be told apart from a Jira key by regex.
@@ -11,6 +11,8 @@ const IDENTIFIER_PATTERNS: ReadonlyArray<{ kind: Identifier['kind']; re: RegExp 
   { kind: 'service-repo', re: /\b[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*\b/ }, // group/repo
 ];
 
+// Loose patterns ("read/write" matches as a repo) are harmless: a false match costs one exact
+// lookup that misses.
 export function detectIdentifiers(text: string): Identifier[] {
   const found: Identifier[] = [];
   for (const { kind, re } of IDENTIFIER_PATTERNS) {
@@ -18,10 +20,4 @@ export function detectIdentifiers(text: string): Identifier[] {
     if (m) found.push({ kind, value: (m[1] ?? m[0]).trim() });
   }
   return found;
-}
-
-// Every question takes the answer lane. Loose patterns ("read/write" matches as a repo) are
-// harmless: a false match costs one exact lookup that misses.
-export function classify(query: Query): QueryClassification {
-  return { tier: 'answer', identifiers: detectIdentifiers(query.text) };
 }

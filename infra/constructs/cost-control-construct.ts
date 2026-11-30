@@ -1,10 +1,10 @@
 // CostControlConstruct: the money backstop (ADR-0007 layer 3). The MONTHLY AWS Budget at 100%
-// ACTUAL publishes to an SNS topic; a circuit-breaker Lambda engages the kill switch (a DynamoDB item
+// ACTUAL publishes to an SNS topic; a Budget watcher Lambda engages the Spend stop (a DynamoDB item
 // in the cost table). The daily budget, the monthly 50/80% ACTUAL and 100% FORECASTED notifications
 // and a Cost Anomaly Detection subscription only alert the ops topic (D-84). The real-time question
-// cap and the kill-switch check live in the DynamoCostGuard adapter: Budgets data updates up to 3
+// cap and the Spend stop check live in the DynamoCostGuard adapter: Budgets data updates up to 3
 // times a day, so this construct is a backstop, not a real-time limit.
-// One org-wide budget and one kill switch: no per-team logic (ADR-0005).
+// One org-wide budget and one Spend stop: no per-team logic (ADR-0005).
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -17,26 +17,26 @@ import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import {
-  BREAKER_UNRECOGNISED_LOG_EVENT,
+  BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT,
   COST_TAG_FILTER,
   COST_TAG_KEY,
   COST_TAG_VALUE,
   DEFAULT_DAILY_BUDGET_USD,
   DEFAULT_MONTHLY_BUDGET_USD,
-  KILL_SWITCH_ENGAGED_LOG_EVENT,
+  SPEND_STOP_SET_LOG_EVENT,
 } from '../config.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { logEventAlarm, opsAlarm } from './ops-alarm.js';
 
-const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'circuit-breaker', 'index.ts');
+const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'budget-watcher', 'index.ts');
 
 export interface CostControlConstructProps {
   readonly costTable: ITable;
-  // Daily cost alert (USD, context `dailyBudgetUsd`). Alert only: it never trips the kill switch.
+  // Daily cost alert (USD, context `dailyBudgetUsd`). Alert only: it never trips the Spend stop.
   readonly dailyBudgetUsd?: number;
-  // Monthly cost ceiling (USD, context `monthlyBudgetUsd`). 100% ACTUAL trips the kill switch.
+  // Monthly cost ceiling (USD, context `monthlyBudgetUsd`). 100% ACTUAL trips the Spend stop.
   readonly monthlyBudgetUsd?: number;
   // Context `organizationManagementAccount`. AWS allows a cost-allocation-tag anomaly monitor only
   // in the management account; a member account gets the AWS-services monitor instead (default).
@@ -53,7 +53,7 @@ export class CostControlConstruct extends Construct {
     super(scope, id);
     const account = Stack.of(this).account;
 
-    // The topic is created FIRST so its ARN can be handed to the breaker: the breaker refuses to
+    // The topic is created FIRST so its ARN can be handed to the Budget watcher: the Budget watcher refuses to
     // engage on a delivery that did not come from this exact topic (see below).
     //
     // Deliberately NOT encrypted. AWS documents that a Budgets notification target topic with
@@ -65,17 +65,18 @@ export class CostControlConstruct extends Construct {
     // aws:SourceAccount to this account with no legitimate cross-account case to accommodate.
     const topic = new Topic(this, 'BudgetAlarmTopic');
 
-    const breakerLogs = opsLogGroup(this, 'CircuitBreakerLogs');
-    const breaker = new NodejsFunction(this, 'CircuitBreaker', {
+    // The log group keeps its old logical id: a new id would replace the group and drop its logs (D-222).
+    const watcherLogs = opsLogGroup(this, 'CircuitBreakerLogs');
+    const watcher = new NodejsFunction(this, 'BudgetWatcher', {
       runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'handler',
       timeout: Duration.seconds(30),
       bundling: { externalModules: [] }, // bundle the pinned DynamoDB SDK
-      logGroup: breakerLogs,
+      logGroup: watcherLogs,
       environment: {
         COST_TABLE_NAME: props.costTable.tableName,
-        // The breaker VALIDATES before engaging: the delivery must arrive from this topic and carry
+        // The Budget watcher VALIDATES before engaging: the delivery must arrive from this topic and carry
         // an AWS Budgets notification naming this account. Conditioning the topic policy narrows
         // who can deliver; this is the check that decides whether to trip, and it is the half that
         // survives a future loosening of the policy.
@@ -83,14 +84,14 @@ export class CostControlConstruct extends Construct {
         EXPECTED_ACCOUNT_ID: account,
       },
     });
-    props.costTable.grant(breaker, 'dynamodb:PutItem'); // it only writes the kill-switch item
-    topic.addSubscription(new LambdaSubscription(breaker));
+    props.costTable.grant(watcher, 'dynamodb:PutItem'); // it only writes the Spend stop item
+    topic.addSubscription(new LambdaSubscription(watcher));
 
     // AWS Budgets must be allowed to publish to the topic (the service, not an account principal).
     //
     // CONFUSED-DEPUTY PREVENTION. Unconditioned, this statement lets budgets.amazonaws.com publish
     // here on behalf of ANY AWS account: anyone who learns the topic ARN creates a $0.01 budget in
-    // their own account, points it at this ARN, and trips our kill-switch - a remote, unauthenticated
+    // their own account, points it at this ARN, and trips our Spend stop - a remote, unauthenticated
     // full outage of /query requiring a manual reset. aws:SourceAccount + aws:SourceArn confine the
     // grant to budgets owned by THIS account.
     // https://docs.aws.amazon.com/cost-management/latest/userguide/cross-service-confused-deputy-prevention.html
@@ -100,7 +101,7 @@ export class CostControlConstruct extends Construct {
     //     service; inserting eu-west-1 there matches nothing.
     //   * The match is ArnLike over a WILDCARD, never StringEquals on a full budget ARN. AWS does
     //     not document the exact ARN Budgets stamps on a notification, so a pinned value that turns
-    //     out to be wrong drops every notification - the kill-switch goes offline with no error,
+    //     out to be wrong drops every notification - the Spend stop goes offline with no error,
     //     no alarm and no log anywhere. The wildcard is as tight as it can be made safely.
     topic.addToResourcePolicy(
       new PolicyStatement({
@@ -115,43 +116,43 @@ export class CostControlConstruct extends Construct {
       }),
     );
 
-    // An engaged kill switch takes every answer offline until someone resets it by hand, so the
-    // engage is an alarm, not only a log line. The breaker logs KILL_SWITCH_ENGAGED_LOG_EVENT; both
+    // An engaged Spend stop takes every answer offline until someone resets it by hand, so the
+    // engage is an alarm, not only a log line. The Budget watcher logs SPEND_STOP_SET_LOG_EVENT; both
     // sides import the constant, so a rename cannot unhook the alarm. A metric filter (not an SNS
-    // publish from the Lambda) keeps the breaker's dependencies and IAM small.
-    const breakerEvent = {
+    // publish from the Lambda) keeps the Budget watcher's dependencies and IAM small.
+    const watcherEvent = {
       topic: props.opsTopic,
-      logGroup: breakerLogs,
+      logGroup: watcherLogs,
       metricNamespace: 'RagCostControl',
       period: Duration.minutes(1),
       defaultValue: 0,
     };
-    logEventAlarm(this, 'KillSwitchEngaged', {
-      ...breakerEvent,
-      event: KILL_SWITCH_ENGAGED_LOG_EVENT,
-      metricName: 'KillSwitchEngaged',
+    logEventAlarm(this, 'SpendStopSet', {
+      ...watcherEvent,
+      event: SPEND_STOP_SET_LOG_EVENT,
+      metricName: 'SpendStopSet',
       alarmDescription:
-        'Cost kill-switch ENGAGED - every answer-lane /query call is now refused until it is manually reset',
+        'Spend stop SET - every /query call is now refused until it is manually reset',
     });
-    // A delivery the breaker cannot parse returns success: the errors alarm below stays OK and the
-    // kill switch never trips (D-97). The breaker logs BREAKER_UNRECOGNISED_LOG_EVENT instead.
-    logEventAlarm(this, 'BreakerUnrecognised', {
-      ...breakerEvent,
-      event: BREAKER_UNRECOGNISED_LOG_EVENT,
-      metricName: 'BreakerUnrecognisedMessage',
+    // A delivery the Budget watcher cannot parse returns success: the errors alarm below stays OK and the
+    // Spend stop never trips (D-97). The Budget watcher logs BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT instead.
+    logEventAlarm(this, 'BudgetWatcherUnrecognised', {
+      ...watcherEvent,
+      event: BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT,
+      metricName: 'BudgetWatcherUnrecognisedMessage',
       alarmDescription:
-        'Cost circuit-breaker got a message it could not identify as a Budgets notification - the kill-switch did NOT engage',
+        'Budget watcher got a message it could not identify as a Budgets notification - the Spend stop did NOT engage',
     });
-    // If the breaker itself errors, the kill switch may not trip on a budget breach.
-    opsAlarm(this, 'CircuitBreakerErrorsAlarm', {
+    // If the Budget watcher itself errors, the Spend stop may not trip on a budget breach.
+    opsAlarm(this, 'BudgetWatcherErrorsAlarm', {
       topic: props.opsTopic,
-      metric: breaker.metricErrors({ period: Duration.minutes(5) }),
+      metric: watcher.metricErrors({ period: Duration.minutes(5) }),
       threshold: 1,
-      alarmDescription: 'Cost circuit-breaker Lambda erroring - the kill-switch may not trip on a budget breach',
+      alarmDescription: 'Budget watcher Lambda erroring - the Spend stop may not trip on a budget breach',
     });
 
     // Both budgets are scoped to this project's cost-allocation tag. Without the filter a budget is
-    // account-wide, and another project in the same account could trip this kill switch. See
+    // account-wide, and another project in the same account could trip this Spend stop. See
     // COST_TAG_FILTER in infra/config.ts for the Billing activation step this depends on.
     const costFilters = { TagKeyValue: [COST_TAG_FILTER] };
     const notify = (notificationType: 'ACTUAL' | 'FORECASTED', threshold: number, address: string) => ({
@@ -160,8 +161,8 @@ export class CostControlConstruct extends Construct {
       subscribers: [{ subscriptionType: 'SNS', address }],
     });
 
-    // Monthly ACTUAL 100% → the breaker topic → kill-switch. The ops topic hears about the trip from
-    // KillSwitchEngagedAlarm above. The early warnings go straight to the ops topic. FORECASTED stays
+    // Monthly ACTUAL 100% → the Budget watcher topic → Spend stop. The ops topic hears about the trip from
+    // SpendStopSetAlarm above. The early warnings go straight to the ops topic. FORECASTED stays
     // silent until AWS has about 5 weeks of usage data for a new account.
     const ops = props.opsTopic.topicArn;
     new CfnBudget(this, 'MonthlyBudget', {
@@ -177,7 +178,7 @@ export class CostControlConstruct extends Construct {
       ],
     });
 
-    // Alert-only daily budget: it never reaches the breaker topic.
+    // Alert-only daily budget: it never reaches the Budget watcher topic.
     new CfnBudget(this, 'DailyBudget', {
       budget: {
         budgetType: 'COST',
@@ -192,7 +193,7 @@ export class CostControlConstruct extends Construct {
     const opsAccount = Stack.of(opsTopic).account;
 
     // Budgets and Cost Anomaly Detection must be allowed to publish to the ops topic, for THIS
-    // account only (confused-deputy prevention, as on the breaker topic above). The policy lands in
+    // account only (confused-deputy prevention, as on the Budget watcher topic above). The policy lands in
     // the stack that owns the topic. The ops topic must stay unencrypted for the same reason.
     // https://docs.aws.amazon.com/cost-management/latest/userguide/ad-SNS.html
     opsTopic.addToResourcePolicy(new PolicyStatement({

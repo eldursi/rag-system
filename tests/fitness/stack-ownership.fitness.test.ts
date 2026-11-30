@@ -152,7 +152,7 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
     expect(Object.keys(definitions(t)).map((id) => /^(ExportAll|IngestAll)/.exec(id)?.[1]).sort()).toEqual(['ExportAll', 'IngestAll']);
   });
 
-  // The control table also holds the urgent-withdrawal pause. Each exporter's engine writes only its
+  // The control table also holds the Content pause. Each exporter's engine writes only its
   // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
   // exporter bug clear an operator's pause or write the other source's watermark.
   it('exporters can write only their own source record on the control table', () => {
@@ -181,8 +181,8 @@ describe('fitness: stack ownership (ADR-0016/0017)', () => {
       expect(text).not.toContain('source#*');
       // ForAllValues is true when the request carries no values at all; Null closes that on Allow.
       expect(text).toContain('Null');
-      // Never the pause item.
-      expect(text).not.toContain('"pause"');
+      // Never the Content pause item.
+      expect(text).not.toContain('"content-pause"');
     }
   });
 });

@@ -77,9 +77,9 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_golden_set.
 - `../tests/retrieval-ab.test.ts`: the A/B script's rank and recall summary (D-180).
 
 ## Gotchas
-- A live run spends real model calls and the org-wide daily cap. A 429 is the cap, the kill switch or the stage
+- A live run spends real model calls and the org-wide daily cap. A 429 is the cap, the Spend stop or the stage
   throttle (body `kind` `request/rate-limited`, D-143), not a regression; the runner names which from the `kind`.
 - In API protection mode `secret-header` the runner sends no header and gets 403 (ADR-0020). Run it against a `none` deployment.
-- The `exact-identifier` label does not measure the exact lane alone: a case can pass through the semantic fallback.
+- The `exact-identifier` label does not measure the exact lookup alone: a case can pass through the semantic fallback.
   Read the overall rate until the owner curates the set (ticket 88).
 - Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). A judge error makes the run inconclusive (exit 2).

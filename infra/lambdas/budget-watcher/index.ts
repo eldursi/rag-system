@@ -1,6 +1,6 @@
-// Circuit-breaker Lambda (ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic; when the
-// MONTHLY cost budget reaches 100% ACTUAL it engages the kill switch by writing the kill-switch item
-// in the cost table (pk=KILL_SWITCH_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
+// Budget watcher Lambda (ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic; when the
+// MONTHLY cost budget reaches 100% ACTUAL it engages the Spend stop by writing the Spend stop item
+// in the cost table (pk=SPEND_STOP_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
 // on that item then blocks every later answer (D-138).
 //
 // It validates the message before it engages. The topic policy narrows who can deliver; this check
@@ -8,21 +8,21 @@
 // full outage with a manual reset, so it fails safe: a message that is not clearly an AWS Budgets
 // notification for this account is logged and does not engage.
 //
-// The core logic takes the client as a parameter (engageKillSwitch, handleBudgetEvent), so it is
+// The core logic takes the client as a parameter (setSpendStop, handleBudgetEvent), so it is
 // unit-testable without AWS; the Lambda export is a thin wrapper.
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
-import { ACCOUNT_ID, BREAKER_UNRECOGNISED_LOG_EVENT, KILL_SWITCH_ENGAGED_LOG_EVENT } from '../../config.js';
-import { KILL_SWITCH_KEY } from '../../../src/adapters/dynamo/dynamo-cost-guard.js';
+import { ACCOUNT_ID, BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT, SPEND_STOP_SET_LOG_EVENT } from '../../config.js';
+import { SPEND_STOP_KEY } from '../../../src/adapters/dynamo/dynamo-cost-guard.js';
 
 export interface DocClient {
   send(command: unknown): Promise<unknown>;
 }
 
-export interface KillSwitchConfig {
+export interface SpendStopConfig {
   readonly tableName: string;
   readonly partitionKeyName: string;
-  readonly killSwitchKey: string;
+  readonly spendStopKey: string;
   readonly nowIso: string; // injected for deterministic tests
 }
 
@@ -36,26 +36,26 @@ export type BudgetNotificationCheck =
   | { readonly ok: true; readonly budgetName: string }
   | { readonly ok: false; readonly reason: string };
 
-export interface BreakerConfig {
-  readonly killSwitch: KillSwitchConfig;
+export interface BudgetWatcherConfig {
+  readonly spendStop: SpendStopConfig;
   readonly expected: BudgetNotificationExpectation;
 }
 
-export type BreakerOutcome =
+export type BudgetWatcherOutcome =
   | { readonly engaged: true; readonly budgetName: string }
   | { readonly engaged: false; readonly reason: string };
 
 // Idempotent: engaging an already-engaged switch is a harmless overwrite. Records who/when for the
-// audit trail and the kill-switch runbook (manual reset clears `engaged`).
-export async function engageKillSwitch(client: DocClient, config: KillSwitchConfig): Promise<void> {
+// audit trail and the Spend stop runbook (manual reset clears `engaged`).
+export async function setSpendStop(client: DocClient, config: SpendStopConfig): Promise<void> {
   await client.send(
     new PutCommand({
       TableName: config.tableName,
       Item: {
-        [config.partitionKeyName]: config.killSwitchKey,
+        [config.partitionKeyName]: config.spendStopKey,
         engaged: true,
         engagedAt: config.nowIso,
-        engagedBy: 'budget-circuit-breaker',
+        engagedBy: 'budget-watcher',
       },
     }),
   );
@@ -83,7 +83,7 @@ function asString(value: unknown): string | undefined {
 //
 // The text form is NOT a documented, versioned contract, which is exactly why the account id is
 // matched as a substring rather than by pinning the surrounding wording. If AWS ever changes the
-// wording, this returns undefined and the breaker declines to engage (see the fail-safe note at the
+// wording, this returns undefined and the Budget watcher declines to engage (see the fail-safe note at the
 // top of the file) - a missed trip is recoverable from the cost dashboards; a spurious trip is an
 // outage. The budget's own CloudWatch/Budgets alerting remains the backstop's backstop.
 function identifyBudgetMessage(message: string, accountId: string): string | undefined {
@@ -139,25 +139,25 @@ export function identifyBudgetNotification(
 }
 
 // Validate-then-engage. Exported (client-injected) so the decision is unit-testable without AWS.
-// The engage path logs KILL_SWITCH_ENGAGED_LOG_EVENT: CostControlConstruct alarms on that term, so a
+// The engage path logs SPEND_STOP_SET_LOG_EVENT: CostControlConstruct alarms on that term, so a
 // trip is never silent.
 export async function handleBudgetEvent(
   client: DocClient,
-  config: BreakerConfig,
+  config: BudgetWatcherConfig,
   event: unknown,
-): Promise<BreakerOutcome> {
+): Promise<BudgetWatcherOutcome> {
   const check = identifyBudgetNotification(event, config.expected);
   if (!check.ok) {
-    console.warn(`${BREAKER_UNRECOGNISED_LOG_EVENT} ${JSON.stringify({ event: 'budget-notification-not-engaged', reason: check.reason })}`);
+    console.warn(`${BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT} ${JSON.stringify({ event: 'budget-notification-not-engaged', reason: check.reason })}`);
     return { engaged: false, reason: check.reason };
   }
-  await engageKillSwitch(client, config.killSwitch);
+  await setSpendStop(client, config.spendStop);
   console.warn(
-    `${KILL_SWITCH_ENGAGED_LOG_EVENT} ${JSON.stringify({
+    `${SPEND_STOP_SET_LOG_EVENT} ${JSON.stringify({
       budgetName: check.budgetName,
       accountId: config.expected.accountId,
-      engagedAt: config.killSwitch.nowIso,
-      note: 'all answer-lane calls are now refused until the kill-switch item is manually reset',
+      engagedAt: config.spendStop.nowIso,
+      note: 'all questions are now refused until the Spend stop item is manually reset',
     })}`,
   );
   return { engaged: true, budgetName: check.budgetName };
@@ -175,10 +175,10 @@ export async function handler(event: unknown): Promise<void> {
   await handleBudgetEvent(
     doc,
     {
-      killSwitch: {
+      spendStop: {
         tableName: TABLE,
         partitionKeyName: PK,
-        killSwitchKey: KILL_SWITCH_KEY,
+        spendStopKey: SPEND_STOP_KEY,
         nowIso: new Date().toISOString(),
       },
       expected: { topicArn: BUDGET_TOPIC_ARN, accountId: EXPECTED_ACCOUNT_ID },

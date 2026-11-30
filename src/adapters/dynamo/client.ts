@@ -12,7 +12,7 @@ export function makeDynamoDocumentClient(): DynamoDBDocumentClient {
   }));
 }
 
-// The read client: the kill-switch GetItem and the freshness BatchGetItem. A read is safe to
+// The read client: the Spend stop GetItem and the freshness BatchGetItem. A read is safe to
 // retry, so it makes 3 SDK attempts. Send no write through it.
 export function makeDynamoReadClient(): DynamoDBDocumentClient {
   return DynamoDBDocumentClient.from(new DynamoDBClient({

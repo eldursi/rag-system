@@ -2,7 +2,7 @@
 // (handler.ts owns the logic) and the QueryResponse back to a proxy result.
 //
 // Access (ADR-0019, ADR-0020): in mode `none` the API is public and unauthenticated, with no IP
-// allowlist. In mode `secret-header` the edge accepts a request only when `x-rag-proxy-secret`
+// allowlist. In mode `secret-header` the edge accepts a request only when `x-rag-shared-secret`
 // equals the deployed secret. The Lambda event types are a minimal local interface, so no
 // dependency is needed for a few fields.
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -50,8 +50,8 @@ type RequestErrorKind = (typeof REQUEST_ERROR_KINDS)[number];
 
 // secret-header mode: the header the trusted proxy (the Backstage backend plugin) sets, and the
 // source of the expected value (read once per cold start by the composition root).
-export const PROXY_SECRET_HEADER = 'x-rag-proxy-secret';
-export type ProxySecret = () => Promise<string>;
+export const SHARED_SECRET_HEADER = 'x-rag-shared-secret';
+export type SharedSecret = () => Promise<string>;
 
 // The session id an earlier answer returned. The Backstage backend plugin forwards it on /query;
 // CORS allows it.
@@ -64,11 +64,11 @@ export const USER_HEADER = 'x-rag-user';
 
 // Constant-time comparison. Hashing first gives both sides the same length, so neither the
 // comparison nor a length check leaks how much of the secret a guess got right.
-async function hasProxySecret(event: ApiGatewayProxyEvent, proxySecret: ProxySecret): Promise<boolean> {
-  const given = header(event, PROXY_SECRET_HEADER);
+async function hasSharedSecret(event: ApiGatewayProxyEvent, sharedSecret: SharedSecret): Promise<boolean> {
+  const given = header(event, SHARED_SECRET_HEADER);
   if (!given) return false;
   const digest = (v: string) => createHash('sha256').update(v, 'utf8').digest();
-  return timingSafeEqual(digest(given), digest(await proxySecret()));
+  return timingSafeEqual(digest(given), digest(await sharedSecret()));
 }
 
 // The hard Lambda timeout is 25 s. Keep 4 s for serialisation and the required audit write after
@@ -118,7 +118,7 @@ interface EdgeRejection {
   readonly kind: RequestErrorKind;
 }
 
-// The checks both routes run, in order: the proxy secret first (so an anonymous caller cannot spend
+// The checks both routes run, in order: the shared secret first (so an anonymous caller cannot spend
 // the org-wide cap), then the browser origin, then the content type, then the body parse.
 // CORS only stops an untrusted page from reading a response, not from starting paid work, so a
 // browser Origin is rejected before routing. A request without Origin is kept for the Backstage
@@ -126,10 +126,10 @@ interface EdgeRejection {
 async function edgeGate(
   event: ApiGatewayProxyEvent,
   browserPolicy: BrowserRequestPolicy,
-  proxySecret: ProxySecret | undefined,
+  sharedSecret: SharedSecret | undefined,
 ): Promise<Result<object, EdgeRejection>> {
-  if (proxySecret && !(await hasProxySecret(event, proxySecret))) {
-    return err({ status: 403, error: 'forbidden', note: 'missing or wrong proxy secret', kind: 'request/forbidden' });
+  if (sharedSecret && !(await hasSharedSecret(event, sharedSecret))) {
+    return err({ status: 403, error: 'forbidden', note: 'missing or wrong shared secret', kind: 'request/forbidden' });
   }
   const origin = header(event, 'origin');
   if (origin && !browserPolicy.trustedOrigins.includes(origin)) {
@@ -149,7 +149,7 @@ export function makeApiGatewayHandler(
   router: Router,
   auditLog: AuditLogPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
-  proxySecret?: ProxySecret, // set only in secret-header mode
+  sharedSecret?: SharedSecret, // set only in secret-header mode
 ): (event: ApiGatewayProxyEvent, context?: LambdaInvocationContext) => Promise<ApiGatewayProxyResult> {
   const reportedAuditLog = reportingDeliveryFailure(auditLog);
   return async (event, context) => {
@@ -165,7 +165,7 @@ export function makeApiGatewayHandler(
     };
     const malformed = (error: string, note = error): EdgeRejection => ({ status: 400, error, note, kind: 'request/malformed' });
 
-    const body = await edgeGate(event, browserPolicy, proxySecret);
+    const body = await edgeGate(event, browserPolicy, sharedSecret);
     if (!body.ok) return reject(body.error);
     const fields = body.value as { text?: unknown };
     const text = typeof fields.text === 'string' ? fields.text : '';
@@ -180,7 +180,7 @@ export function makeApiGatewayHandler(
     // cannot continue starts a new session, never a 4xx. In secret-header mode the session is bound
     // to the caller (`session-binding.ts`).
     const sessionId = header(event, SESSION_HEADER)?.trim();
-    const binding = proxySecret ? { owner: header(event, USER_HEADER)?.trim() ?? '', secret: await proxySecret() } : undefined;
+    const binding = sharedSecret ? { owner: header(event, USER_HEADER)?.trim() ?? '', secret: await sharedSecret() } : undefined;
 
     const req: QueryRequest = {
       text,
@@ -199,12 +199,12 @@ export function makeApiGatewayHandler(
 export function makeFeedbackHandler(
   feedback: FeedbackPort,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
-  proxySecret?: ProxySecret, // set only in secret-header mode
+  sharedSecret?: SharedSecret, // set only in secret-header mode
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
-    const body = await edgeGate(event, browserPolicy, proxySecret);
+    const body = await edgeGate(event, browserPolicy, sharedSecret);
     if (!body.ok) return json(body.error.status, { error: body.error.error, kind: body.error.kind }, origin, browserPolicy);
     const f = body.value as { traceId?: unknown; verdict?: unknown; category?: unknown; comment?: unknown };
     const response = await handleFeedback(

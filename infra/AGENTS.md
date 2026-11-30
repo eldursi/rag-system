@@ -15,7 +15,7 @@ Rules: see the root AGENTS.md.
   required prop).
 - `constructs/mcp-gateway-construct.ts` - the dev-only test MCP gateway (AgentCore Gateway in front of `POST /query`),
   created only with context `mcpGateway=true`; a production build throws (D-207).
-- `constructs/` - one construct per concern. `lambdas/` - the circuit breaker, the opt-in scheduled answer-quality run
+- `constructs/` - one construct per concern. `lambdas/` - the Budget watcher, the opt-in scheduled answer-quality run
   (`eval-runner`, context `evalSchedule`). Every KB is native CloudFormation (rule 12). The 1 custom
   resource for Bedrock is `InvocationLoggingConstruct` (context `invocationLogging=on`): CloudFormation has no type for
   that setting. `S3VectorsKbConstruct` has 1 `AwsCustomResource`, `TextSearchConfig`: it calls the S3 Vectors
@@ -26,7 +26,7 @@ Rules: see the root AGENTS.md.
   gets no cost widgets and a synth warning.
 - `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
 - `api-protection.ts` - the `apiProtection` registry: `none` (default, ADR-0019) and `secret-header`
-  (a `ProxySecret` secret and the `x-rag-proxy-secret` check, ADR-0020). An unknown mode fails synth.
+  (a `ProxySecret` secret and the `x-rag-shared-secret` check, ADR-0020). An unknown mode fails synth.
 - `region.ts` - `assertEuWest1`, the one region check for every stack.
 - `model-residency.ts` - the deploy-time model region check. Synth makes no AWS call.
 - `../scripts/`:
@@ -35,7 +35,7 @@ Rules: see the root AGENTS.md.
   - `deploy-production.ts` - `validate`, `review`, `deploy` (deploy runs in GitLab CI only).
   - `smoke.mjs` - 7-check smoke test of a deployed API (`pnpm run smoke`).
   - `try-it.sh` - 9-stage manual wizard for the dev stack; needs `EXPECTED_ACCOUNT_ID` (`README-try-it.md`).
-  - `freshness-control.ts` - operator pause and resume (`pnpm run freshness:control`).
+  - `content-pause.ts` - Content pause and resume (`pnpm run content-pause`).
   - `retrieval-ab.ts` - semantic versus hybrid recall report.
   - `gen_seed_metadata.py`, `gen_confluence_samples.py` - build the sample metadata files through the real exporters.
   - `lint-mermaid.mjs` - Mermaid lint in `pnpm run check`. `vendor-fonts.mjs` - downloads the docs fonts.
@@ -98,7 +98,7 @@ Rules: see the root AGENTS.md.
 - A new alarm on a literal log term: use `logEventAlarm` (`constructs/ops-alarm.ts`), which makes the metric filter
   and the first-event alarm. Every alarm id needs a row in `../docs/RUNBOOK.md` (`../tests/fitness/alarm-names.fitness.test.ts`).
 - First-event alarms: `CapReachedAlarm` and `PermanentRetrievalErrorsAlarm`
-  (`constructs/observability-construct.ts`), `BreakerUnrecognisedAlarm` (`constructs/cost-control-construct.ts`),
+  (`constructs/observability-construct.ts`), `BudgetWatcherUnrecognisedAlarm` (`constructs/cost-control-construct.ts`),
   and `ExportDurationAlarm` per exporter (`Duration` Maximum at 80 % of the timeout).
 - The exporter allowlists are bundled files, not env vars (Lambda env vars hold 4 KB in total, 960
   GitLab paths are about 47 KB). Pass them as `bundledFiles` (`allowlistJson(...)`) to `addPythonExportLambda`:

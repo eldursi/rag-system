@@ -87,12 +87,12 @@ describe('RagChatWidget: Backstage refusals', () => {
   it.each([
     [401, { error: { name: 'AuthenticationError', message: 'Missing credentials' } }],
     [403, { error: { name: 'NotAllowedError', message: 'Forbidden' } }],
-  ])('shows a refused %i as "Access refused" with sign-in and access advice', async (status, body) => {
+  ])('shows a refused %i as "Access refused" with sign-in advice', async (status, body) => {
     const { panel } = await ask(() => json(status, body));
 
     const alert = within(panel).getByRole('alert');
     expect(within(alert).getByText('Access refused')).toBeTruthy();
-    expect(alert.textContent).toContain('sign in again and retry');
-    expect(alert.textContent).toContain('check access to Ask the docs');
+    // D-218: the owner-approved text.
+    expect(alert.textContent).toContain('Ask the docs refused this request. If you use Backstage, sign in again.');
   });
 });

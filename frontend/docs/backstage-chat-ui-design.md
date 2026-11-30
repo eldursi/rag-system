@@ -143,7 +143,7 @@ They look like plain links, not numbered cards. A related link is never a citati
 ### 3.5 Refusal
 
 - Driven by: `toAnswerView(answer)` with `kind: 'refusal'`.
-- Title: "Couldn't find a grounded answer". When the answer equals `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."), the title is "Outside what I can answer" (`answer-view.ts`).
+- Title: "Couldn't find an answer". When the answer equals `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."), the title is "Outside what I can answer" (`answer-view.ts`).
 - Body: the API's sentence, or "This question could not be answered from the indexed corpus."
 - The box uses the `refusal-*` tokens and a dashed border. It shows no citations.
 - It shows the index line when present, and the feedback control.
@@ -161,13 +161,13 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 ### 3.7 Daily cap reached, or service paused
 
 - Daily cap: `toErrorView(error)`, tone `budget` (`cost/over-cap`, HTTP 429). Title: "Daily limit reached".
-- Kill switch: tone `paused` (`cost/kill-switch`, HTTP 429). Title: "Service paused". It stays on until an operator resets it.
+- Kill switch: tone `paused` (`cost/spend-stop`, HTTP 429). Title: "Paused: spending limit". It stays on until an operator resets it.
 - Message: the API's sentence, shown as sent.
 
 ### 3.8 Paused by operator
 
-- Driven by: `toErrorView(error)`, tone `paused` (`freshness/paused`, HTTP 503; also `freshness/backend-unavailable`).
-- Title: "Answering is paused". Message: the API's sentence.
+- Driven by: `toErrorView(error)`, tone `paused` (`content/paused`, HTTP 503; also `freshness/backend-unavailable`).
+- Title: "Paused for a content fix" (`content/paused`) or "Answering is paused" (`freshness/backend-unavailable`). Message: the API's sentence.
 - Busy: kind `request/rate-limited` has tone `paused` too, but the title "Ask the docs is busy". It comes from
   a limit of the backend plugin (429 with `Retry-After: 5`), a second gateway 500 (503), the API
   Gateway stage throttle (429), or any 429, 502, 503 or 504 whose JSON body has no `error` field. Message: the

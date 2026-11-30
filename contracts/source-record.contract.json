@@ -7,7 +7,7 @@
     "Put the watermark and Delete the lease on the condition that this run still owns it) or to",
     "RELEASE (delete the lease only if still owned). The workflow writes no DynamoDB item itself.",
     "",
-    "One reader of the watermark: src/adapters/dynamo/dynamo-freshness-gate.ts (query admission).",
+    "One reader of the watermark: src/adapters/dynamo/dynamo-freshness-check.ts (query admission).",
     "",
     "Both sides test against `watermark.example`: ingestion/tests/test_source_record.py builds the",
     "item from `watermark.example.commit` and must produce `watermark.example.item`;",

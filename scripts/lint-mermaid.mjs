@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Guards the docs' Mermaid diagrams against known silent syntax breakers.
+// Guards the docs' Mermaid diagrams against known silent syntax faults.
 //
 // Why this exists: Mermaid treats `;` as a statement separator, so a semicolon inside a
 // sequence-diagram message or a node label throws a parse error, and mermaid.run() halts

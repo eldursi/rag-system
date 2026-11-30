@@ -29,7 +29,7 @@ Rules: see the root AGENTS.md.
 - Answer gate (rule 5): `fitness/guardrail-version`, `fitness/query-api-iam`.
 - Query Lambda env (D-104): `fitness/env-contract`; hybrid search: `hybrid-retrieval-wiring`, `hybrid-search-index`.
 - Wire contract: `fitness/query-response-contract` (backend half), `wire-contract-frontend`, `serving-route-contract`.
-- Cost (rule 6): `fitness/cost-controls`, `circuit-breaker`, `silent-limits` (stage throttle, concurrency).
+- Cost (rule 6): `fitness/cost-controls`, `budget-watcher`, `silent-limits` (stage throttle, concurrency).
 - Access (rule 8): `fitness/query-api` (edge shape, modes list), `api-protection` (what each mode synthesizes).
 - Stacks: `fitness/stack-ownership`, `fitness/wiring`, `stack-namespace`, `static-stacks`, `production-data-protection`.
 - Sync machines, 1 home per fact: ExportAll paths and wiring in `fitness/sync-machines`; IngestAll paths in

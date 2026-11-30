@@ -1,7 +1,7 @@
 // The live evaluation runner (D-83): the ONLY evaluation path. It sends each golden case to the
 // deployed /query API (router + the configured answer path + Answer policy - what a user gets), then reads
-// that request's audit record by traceId from CloudWatch Logs with IAM credentials. The retrieval
-// trace lives only in the audit record; the public API never returns it.
+// that request's audit record by traceId from CloudWatch Logs with IAM credentials. The
+// retrieved-sources list lives only in the audit record; the public API never returns it.
 //
 // Per case it scores Citation recall (the expected source is cited) or Refusal correctness, and
 // reports both per category against the bars. It also returns an observations document, which the
@@ -41,12 +41,12 @@ export function diagnose(status, kind) {
   if (status === 403) return 'the API refused the request (access denied; API mode `secret-header` refuses a client without the header, ADR-0020)';
   if (status === 429) {
     if (kind === 'cost/over-cap') return 'the org-wide DAILY CAP is exhausted (cost/over-cap)';
-    if (kind === 'cost/kill-switch') return 'the kill switch is engaged (cost/kill-switch)';
+    if (kind === 'cost/spend-stop') return 'the Spend stop is engaged (cost/spend-stop)';
     // The API Gateway stage throttle answers 429 before the Lambda runs (D-139, D-143).
     if (kind === 'request/rate-limited') return 'the API stage throttle limited the request (request/rate-limited) - slow down and retry';
-    return 'the org-wide DAILY CAP is exhausted, the kill switch is engaged, or the API stage throttle limited the request';
+    return 'the org-wide DAILY CAP is exhausted, the Spend stop is engaged, or the API stage throttle limited the request';
   }
-  if (status === 503) return 'answering is PAUSED: an operator pause is set, or its state could not be read (freshness/paused or freshness/backend-unavailable; a stale index still answers, D-75)';
+  if (status === 503) return 'answering is PAUSED: a Content pause is set, or its state could not be read (content/paused or freshness/backend-unavailable; a stale index still answers, D-75)';
   if (status >= 500) return 'a backend failure - check the query Lambda logs and the traceId';
   return '';
 }
@@ -163,7 +163,7 @@ export async function runLiveEval({
     }
     log(`\nAUDIT RECORDS: read ${observations.filter((o) => o.auditRecord).length}, not found ${missing}`);
   } else {
-    log('\nAUDIT RECORDS: not read (no audit log group configured) - the retrieval trace is unavailable');
+    log('\nAUDIT RECORDS: not read (no audit log group configured) - the retrieved-sources list is unavailable');
   }
 
   log('\nBY CATEGORY (Citation recall for answerable cases, Refusal correctness for refusal cases):');

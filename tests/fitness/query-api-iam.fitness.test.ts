@@ -1,5 +1,5 @@
 // Fitness (D-107, D-138, ADR-0008): the query role's security-critical grants, synth-level. It reads
-// the kill switch (GetItem) and updates the counter (UpdateItem) with no transaction, and the
+// the Spend stop (GetItem) and updates the counter (UpdateItem) with no transaction, and the
 // contextual grounding filter must BLOCK.
 import { describe, it, expect } from 'vitest';
 import { Match, type Template } from 'aws-cdk-lib/assertions';

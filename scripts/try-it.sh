@@ -3,7 +3,7 @@
 # Dev account only: do not point it at production.
 # Usage: AWS_PROFILE=<dev profile> EXPECTED_ACCOUNT_ID=<dev account id> ./scripts/try-it.sh [--yes]
 #   --yes  do not wait for Enter, use the suggested questions, and skip the 2 optional steps.
-# Read-only, except stage 8 (operator pause) and stage 9 (start a sync), both behind a y/N question.
+# Read-only, except stage 8 (Content pause) and stage 9 (start a sync), both behind a y/N question.
 # Plain-words guide: scripts/README-try-it.md.
 
 set -euo pipefail
@@ -79,9 +79,9 @@ skip() { printf '  %sSKIP%s %s\n' "$DIM$BOLD" "$RESET" "$2"; record "$1" SKIP "$
 cleanup() {
   if (( PAUSE_SET )); then
     warn "the script stopped while the test pause was set: lifting it now"
-    (cd "$REPO_ROOT" && pnpm run --silent freshness:control resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
+    (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
       --s3-verified --exact-verified --semantic-verified \
-      --verification-reference "$RUN_ID test pause, no withdrawal") || warn "could not lift the pause: run the resume command in docs/RUNBOOK.md"
+      --verification-reference "$RUN_ID test pause, no removal") || warn "could not lift the pause: run the resume command in docs/RUNBOOK.md"
   fi
   rm -rf "$WORK_DIR"
 }
@@ -333,12 +333,12 @@ for key in sys.argv[2:]:
             rec = r
     if rec is None:
         print("  traceId %s: no record found" % key); continue
-    rt = rec.get("retrievalTrace") or []
+    rt = rec.get("retrievedSources") or []
     scores = [x.get("score") for x in rt if isinstance(x.get("score"), (int, float))]
     print("  traceId:        %s" % rec.get("traceId"))
     print("  outcome:        %s (refused=%s)" % (rec.get("outcome"), str(rec.get("outcome") == "refused").lower()))
     print("  citedUris:      %s" % (", ".join(rec.get("citedUris") or []) or "none"))
-    print("  retrievalTrace: %d passage(s), %d cited%s" % (len(rt), sum(1 for x in rt if x.get("cited")), (", top score %.3f" % max(scores)) if scores else ""))
+    print("  retrievedSources: %d passage(s), %d cited%s" % (len(rt), sum(1 for x in rt if x.get("cited")), (", top score %.3f" % max(scores)) if scores else ""))
     print("")
 ' "$WORK_DIR/audit.json" "$TRACE_Q2" "$TRACE_Q3"
 if [[ "$FOUND" == 2 ]]; then pass "Audit records" "2 of 2 records found in $AUDIT_LOG_GROUP"
@@ -389,42 +389,42 @@ fi
 pause
 
 # ── 8 ───────────────────────────────────────────────────────────────────────
-stage "Optional: the operator pause"
-say "This step sets the urgent withdrawal pause, checks that a question gets 503, then lifts it."
+stage "Optional: the Content pause"
+say "This step sets the Content pause, checks that a question gets 503, then lifts it."
 note "While the pause is set, nobody in dev gets answers. It lasts about 1 minute."
-note "Commands: 'pnpm run freshness:control pause' and 'resume', from docs/RUNBOOK.md."
+note "Commands: 'pnpm run content-pause pause' and 'resume', from docs/RUNBOOK.md."
 PAUSE_TABLE="$(stack_resource "$INGESTION_STACK" AWS::DynamoDB::Table FreshnessTable 2>/dev/null || true)"
-ENGAGED="$(aws dynamodb get-item --region "$REGION" --table-name "$PAUSE_TABLE" --key '{"pk":{"S":"pause"}}' \
+ENGAGED="$(aws dynamodb get-item --region "$REGION" --table-name "$PAUSE_TABLE" --key '{"pk":{"S":"content-pause"}}' \
   --consistent-read --query 'Item.engaged.BOOL' --output text 2>/dev/null || true)"
 if ! confirm "Set the pause in dev now?"; then
-  skip "Operator pause" "not chosen"
+  skip "Content pause" "not chosen"
 elif [[ "$ENGAGED" == True ]]; then
-  skip "Operator pause" "a pause is already set by someone else; left untouched"
+  skip "Content pause" "a pause is already set by someone else; left untouched"
 elif [[ ! -d "$REPO_ROOT/node_modules" ]] || ! command -v pnpm >/dev/null 2>&1; then
-  skip "Operator pause" "run 'pnpm install --frozen-lockfile' first (the pause command needs it)"
+  skip "Content pause" "run 'pnpm install --frozen-lockfile' first (the pause command needs it)"
 else
   PAUSE_OK=1
   say "setting the pause on $PAUSE_TABLE ..."
   PAUSE_SET=1
-  (cd "$REPO_ROOT" && pnpm run --silent freshness:control pause --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
+  (cd "$REPO_ROOT" && pnpm run --silent content-pause pause --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
     --reason "$RUN_ID test of the pause from scripts/try-it.sh") | sed 's/^/  /' || PAUSE_OK=0
   post_query "$OUT_OF_CORPUS_QUESTION" q8a
   KIND="$(field "$WORK_DIR/q8a.json" kind)"
   say "while paused: HTTP $HTTP, kind $KIND"
-  [[ "$HTTP" == 503 && "$KIND" == freshness/paused ]] || PAUSE_OK=0
+  [[ "$HTTP" == 503 && "$KIND" == content/paused ]] || PAUSE_OK=0
   say "lifting the pause ..."
-  (cd "$REPO_ROOT" && pnpm run --silent freshness:control resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
+  (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --operator "${USER:-try-it}" \
     --s3-verified --exact-verified --semantic-verified \
-    --verification-reference "$RUN_ID test pause, no withdrawal") | sed 's/^/  /' && PAUSE_SET=0
+    --verification-reference "$RUN_ID test pause, no removal") | sed 's/^/  /' && PAUSE_SET=0
   post_query "$OUT_OF_CORPUS_QUESTION" q8b
   say "after the pause: HTTP $HTTP"
   [[ "$HTTP" == 200 ]] || PAUSE_OK=0
   if (( PAUSE_SET )); then
-    fail "Operator pause" "could not lift the pause: run the resume command in docs/RUNBOOK.md now"
+    fail "Content pause" "could not lift the pause: run the resume command in docs/RUNBOOK.md now"
   elif (( PAUSE_OK )); then
-    pass "Operator pause" "503 freshness/paused while paused, 200 after"
+    pass "Content pause" "503 content/paused while paused, 200 after"
   else
-    fail "Operator pause" "expected 503 freshness/paused then 200 (see the lines above)"
+    fail "Content pause" "expected 503 content/paused then 200 (see the lines above)"
   fi
 fi
 pause

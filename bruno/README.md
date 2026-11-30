@@ -28,26 +28,26 @@ It has 8 requests.
 ### Against production (optional, mode `none` only)
 
 1. Copy `environments/template.bru` to `environments/prod.bru`. Set `baseUrl` to the
-   `QueryApiEndpoint` output of `RagRetrievalStack`, with the trailing slash. Leave `proxySecret`
+   `QueryApiEndpoint` output of `RagRetrievalStack`, with the trailing slash. Leave `sharedSecret`
    empty. Do not commit the copy.
 2. From the `bruno/rag-system` folder, run `bru run --env prod`.
 3. Worked when: `Query - out of corpus`, `Query - empty text`, `Feedback - thumbs up`
    and `Query - prompt attack blocked` pass. The run spends 4 questions of the daily cap.
    `Feedback - thumbs down` also sends 1 email to the production alarm inbox.
-4. Expected in production: `Query - wrong proxy secret` is skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
+4. Expected in production: `Query - wrong shared secret` is skipped. `Query - grounded question` and `Query - identifier` ask about the dev sample pages, so
    they can fail on company pages.
 
-## The secret header (`proxySecret`)
+## The secret header (`sharedSecret`)
 
 The API has 2 protection modes (`apiProtection`, ADR-0020):
 
 - `none` (default): anyone with the URL can call the API.
-- `secret-header`: the API accepts a request only when it carries the header `x-rag-proxy-secret`
+- `secret-header`: the API accepts a request only when it carries the header `x-rag-shared-secret`
   with the right value. Otherwise it answers 403 with `kind: request/forbidden`.
 
-The collection sends `x-rag-proxy-secret: {{proxySecret}}` on every request. The environment variable
-`proxySecret` is empty in `dev` and `template`. In mode `none` the API ignores the header, so you change nothing.
-In mode `secret-header`, set `proxySecret` to the secret value in the Bruno app and mark it as a secret
+The collection sends `x-rag-shared-secret: {{sharedSecret}}` on every request. The environment variable
+`sharedSecret` is empty in `dev` and `template`. In mode `none` the API ignores the header, so you change nothing.
+In mode `secret-header`, set `sharedSecret` to the secret value in the Bruno app and mark it as a secret
 variable, so Bruno keeps it out of the file. Do not write the value into any file in this repo.
 
 ## What each request proves
@@ -61,8 +61,8 @@ Each query with real text spends 1 question of the org-wide daily cap (dev 40, t
 | 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. It is a follow-up: it sends request 1's `sessionId` in the `x-rag-session-id` header. | yes |
 | 4 | `Query - empty text` | A body with empty text gets 400 `request/malformed` at the edge. | no |
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
-| 7 | `Query - wrong proxy secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `proxySecret` is empty (mode `none`) Bruno skips this request. | no |
-| 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find a grounded answer in the docs."). | yes |
+| 7 | `Query - wrong shared secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `sharedSecret` is empty (mode `none`) Bruno skips this request. | no |
+| 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find an answer to this in the docs."). | yes |
 | 9 | `Feedback - thumbs down` | `POST /feedback` accepts a thumbs-down with a `category` and a `comment` and answers `ok: true`. It also sends 1 email to the alarm inbox within about 6 minutes (check by hand). A second run on the same `traceId` sends no email. | no |
 
 Requests 1, 2, 3 and 8 spend 4 questions per run. Request 4 sends empty text on purpose, so even
@@ -80,7 +80,7 @@ request 3 sends no header.
 
 ## What a refusal can mean
 
-A refusal is a 200 with `refused: true`, `citations: []` and 1 of 2 fixed sentences. A grounding refusal says "I couldn't find a grounded answer in the docs."
+A refusal is a 200 with `refused: true`, `citations: []` and 1 of 2 fixed sentences. A grounding refusal says "I couldn't find an answer to this in the docs."
 For a guardrail block (the guardrail cause below) the sentence is "I can't help with this request.". The body never says why. These causes look the same:
 
 - The docs hold no passage that answers the question.

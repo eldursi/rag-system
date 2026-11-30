@@ -17,7 +17,7 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
       AlarmDescription: Match.stringLikeRegexp('5xx'),
     });
     const alarms = retrievalT.findResources('AWS::CloudWatch::Alarm');
-    // API 5xx + Query Lambda errors/throttles/duration (4) + circuit-breaker errors (1).
+    // API 5xx + Query Lambda errors/throttles/duration (4) + Budget watcher errors (1).
     expect(Object.keys(alarms).length).toBeGreaterThanOrEqual(5);
     for (const [id, a] of Object.entries(alarms)) {
       const actions = (a.Properties as { AlarmActions?: unknown[] }).AlarmActions;
@@ -78,7 +78,7 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
         .map((f) => f.Properties as { LogGroupName: unknown; FilterPattern: string; MetricTransformations: { MetricName: string; MetricValue: string }[] })
         .filter((p) => JSON.stringify(p.LogGroupName) === JSON.stringify(logGroupRef));
 
-    it('derives latency, Refusal, error, tier and context-usage metrics from the audit record', () => {
+    it('derives latency, Refusal, error and context-usage metrics from the audit record', () => {
       const filters = filtersOn({ Ref: auditGroupId() });
       const metric = (name: string) => filters.find((f) => f.MetricTransformations[0]!.MetricName === name);
       expect(metric('Latency')?.MetricTransformations[0]!.MetricValue).toBe('$.latencyMs');
@@ -86,8 +86,6 @@ describe('fitness: observability - alarms + log retention (D-76)', () => {
       expect(metric('Refused')?.FilterPattern).toContain('refused');
       expect(metric('Answered')?.FilterPattern).toContain('answered');
       expect(metric('Errors')?.FilterPattern).toContain('error');
-      const byTier = metric('QueriesByTier') as unknown as { MetricTransformations: { Dimensions: { Key: string; Value: string }[] }[] };
-      expect(byTier.MetricTransformations[0]!.Dimensions).toEqual([{ Key: 'Tier', Value: '$.tier' }]);
     });
 
     it('counts failed rejected-request audit writes from the query Lambda log', () => {

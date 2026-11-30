@@ -59,9 +59,9 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'retrieval/permanent',
   'lookup/backend-unavailable',
   'cost/over-cap',
-  'cost/kill-switch',
+  'cost/spend-stop',
   'cost/backend-unavailable',
-  'freshness/paused',
+  'content/paused',
   'freshness/backend-unavailable',
   'grounding/backend-unavailable',
   'audit/backend-unavailable',
@@ -96,11 +96,11 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     // A budget, not a fault. The user needs to know it resets, not that something failed.
     case 'cost/over-cap':
       return 'budget';
-    // Temporary and deliberate. The kill switch is an operator stop: it does not reset by itself,
+    // Temporary and deliberate. The Spend stop is an operator stop: it does not reset by itself,
     // so it is a pause, not a daily allowance.
-    case 'cost/kill-switch':
+    case 'cost/spend-stop':
     // Temporary and deliberate: the evidence safety gate. Coming back is the useful fact.
-    case 'freshness/paused':
+    case 'content/paused':
     case 'freshness/backend-unavailable':
     // Busy: a rate limit or a full service, from the Backstage backend, the API Gateway stage
     // throttle, or a 429/502/503/504 without a contract body. It passes in seconds.
@@ -151,8 +151,10 @@ export const BUSY_TITLE = 'Ask the docs is busy';
 export function errorTitle(kind: RagErrorKind): string {
   // Same tone as a pause, but the reader must not think answering was switched off.
   if (kind === 'request/rate-limited') return BUSY_TITLE;
-  // The kill switch stays on until an operator resets it (it is not the daily cap).
-  if (kind === 'cost/kill-switch') return 'Service paused';
+  // The Spend stop stays on until an operator resets it (it is not the daily cap).
+  if (kind === 'cost/spend-stop') return 'Paused: spending limit';
+  // A person set the Content pause while a page is removed.
+  if (kind === 'content/paused') return 'Paused for a content fix';
   switch (errorTone(kind)) {
     case 'budget':
       return 'Daily limit reached';
@@ -174,7 +176,7 @@ export interface RagError {
   error: string;
   kind: RagErrorKind;
   traceId?: string;
-  /** Present when the backend's freshness gate read the index, e.g. on `freshness/paused`. */
+  /** Present when the backend's freshness check read the index, e.g. on `content/paused`. */
   index?: RagIndexStatus;
 }
 

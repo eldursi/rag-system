@@ -14,7 +14,7 @@ The reasons behind the frontend layout. The package list is in `frontend/README.
 
 The browser must never do 3 things, so the backend plugin does them. It also limits questions per user and in total.
 
-1. **Hold the shared secret.** In API mode `secret-header` (ADR-0020) the API accepts only requests with `x-rag-proxy-secret`. A secret inside a browser bundle is public; the backend plugin keeps it on the server.
+1. **Hold the shared secret.** In API mode `secret-header` (ADR-0020) the API accepts only requests with `x-rag-shared-secret`. A secret inside a browser bundle is public; the backend plugin keeps it on the server.
 2. **Know who is asking.** Backstage's sign-in gives the backend plugin the user. It forwards a hashed user id (`x-rag-user`) for the audit record. The browser cannot be trusted to say who it is.
 3. **Call the API server to server.** In production `allowedOrigins` is empty, so the API accepts no cross-origin browser call. The frontend plugin talks only to its own Backstage backend.
 

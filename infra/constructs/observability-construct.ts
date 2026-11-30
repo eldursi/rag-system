@@ -50,14 +50,13 @@ export class ObservabilityConstruct extends Construct {
   constructor(scope: Construct, id: string, props: ObservabilityConstructProps) {
     super(scope, id);
     const period = Duration.minutes(5);
-    const fromAudit = (metricName: string, filterPattern: ReturnType<typeof FilterPattern.exists>, metricValue = '1', dimensions?: Record<string, string>) => {
+    const fromAudit = (metricName: string, filterPattern: ReturnType<typeof FilterPattern.exists>, metricValue = '1') => {
       const filter = new MetricFilter(this, `${metricName}Filter`, {
         logGroup: props.auditLogGroup,
         metricNamespace: QUERY_METRICS_NAMESPACE,
         metricName,
         filterPattern,
         metricValue,
-        dimensions,
       });
       return filter.metric({ period, statistic: 'Sum' });
     };
@@ -70,8 +69,8 @@ export class ObservabilityConstruct extends Construct {
       queryString: new QueryString({
         filterStatements: [
           "outcome = 'refused'",
-          // The first trace event is the refusal reason. `guardrail-intervened/*` is left out on purpose.
-          "trace.0.type in ['no-evidence', 'answerability']",
+          // The first step is the refusal reason. `guardrail-intervened/*` is left out on purpose.
+          "steps.0.type in ['no-evidence', 'answerability']",
         ],
         stats: 'count(*) as asks, max(@timestamp) as lastAsked by tolower(trim(queryText)) as question',
         sort: 'asks desc',
@@ -90,7 +89,6 @@ export class ObservabilityConstruct extends Construct {
     const errors = fromAudit('Errors', outcomeIs('error'));
     const latency = fromAudit('Latency', FilterPattern.exists(field('latencyMs')), field('latencyMs'));
     const contextUsage = fromAudit('ContextUsagePercent', FilterPattern.exists(field('contextUsagePercent')), field('contextUsagePercent'));
-    fromAudit('QueriesByTier', FilterPattern.exists(field('tier')), '1', { Tier: field('tier') });
     // The error kinds that stop every question, read from `errorKind` in the audit record.
     const capReached = fromAudit('CapReached', errorKindIs('cost/over-cap'));
     const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', errorKindIs('retrieval/permanent'));
@@ -139,11 +137,6 @@ export class ObservabilityConstruct extends Construct {
           graph('Refusal rate (%)', [refusalRate]),
         ],
         [
-          graph('Queries by tier', [new MathExpression({
-            expression: `SEARCH('{${QUERY_METRICS_NAMESPACE},Tier} MetricName="QueriesByTier"', 'Sum', ${period.toSeconds()})`,
-            label: '',
-            period,
-          })]),
           graph('Context usage (%)', [contextUsage.with({ statistic: 'Average' })]),
           graph('Bedrock throttles', [bedrockThrottles]),
         ],

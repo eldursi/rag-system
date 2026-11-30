@@ -9,7 +9,7 @@ import {
   type GuardrailContextualGroundingFilter,
 } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
-import type { TraceEvent } from '../../core/entities/entities.js';
+import type { Step } from '../../core/entities/entities.js';
 import { errorMessage, type GroundingError } from '../../core/errors/errors.js';
 import type { GroundingDecision, GroundingPort } from '../../modules/ports/grounding-port.js';
 import type { AwsSendClient } from '../aws-send-client.js';
@@ -23,7 +23,7 @@ export interface GuardrailsGroundingConfig {
 // (https://docs.aws.amazon.com/general/latest/gr/bedrock.html): in eu-west-1 the source is 50 text
 // units (not the 100 the user guide quotes), the query 1, the response 5; 1 text unit = 1,000
 // characters, none adjustable. The edge accepts 4,000-character questions, so each input is clamped
-// here, not rejected: retrieval still sees the whole question, and the trace records the clamp.
+// here, not rejected: retrieval still sees the whole question, and the steps record the clamp.
 // AWS does not document the behaviour on exceed. A clamped answer is refused, because its tail was
 // never checked.
 const GROUNDING_SOURCE_MAX_CHARS = 50_000;
@@ -39,8 +39,8 @@ function clamp(text: string, max: number): Clamped {
   return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
 }
 
-// A contextual-grounding filter as a TraceEvent, so every block is logged with its trace (ADR-0008).
-function filterToTrace(filter: GuardrailContextualGroundingFilter, step: number): TraceEvent {
+// A contextual-grounding filter as a Step, so every block is logged with its steps (ADR-0008).
+function filterToStep(filter: GuardrailContextualGroundingFilter, step: number): Step {
   return {
     step,
     type: `grounding:${filter.type ?? 'UNKNOWN'}`,
@@ -59,16 +59,16 @@ export class GuardrailsGrounding implements GroundingPort {
   // Checks the answer against its evidence via ApplyGuardrail. grounded = the guardrail did NOT
   // intervene; any intervention → grounded:false → AnswerPolicy graceful refusal (ADR-0008).
   async check(
-    query: string,
+    question: string,
     answerText: string,
     evidenceText: string,
   ): Promise<Result<GroundingDecision, GroundingError>> {
     const evidence = clamp(evidenceText, GROUNDING_SOURCE_MAX_CHARS);
-    const question = clamp(query, QUERY_MAX_CHARS);
+    const clampedQuestion = clamp(question, QUERY_MAX_CHARS);
     const answer = clamp(answerText, GUARD_CONTENT_MAX_CHARS);
     const truncated = [
       evidence.truncated ? 'grounding_source' : '',
-      question.truncated ? 'query' : '',
+      clampedQuestion.truncated ? 'query' : '',
       answer.truncated ? 'guard_content' : '',
     ].filter(Boolean);
 
@@ -83,21 +83,21 @@ export class GuardrailsGrounding implements GroundingPort {
             // source), the original query, and the answer (guarded content). Each is clamped to
             // its documented maximum above.
             { text: { text: evidence.text, qualifiers: ['grounding_source'] } },
-            { text: { text: question.text, qualifiers: ['query'] } },
+            { text: { text: clampedQuestion.text, qualifiers: ['query'] } },
             { text: { text: answer.text, qualifiers: ['guard_content'] } },
           ],
         }),
       )) as ApplyGuardrailResponse;
 
-      // Surface the contextual-grounding filters as trace, so refusals are explainable/tunable.
+      // Surface the contextual-grounding filters as steps, so refusals are explainable/tunable.
       const filters =
         resp.assessments?.flatMap((a) => a.contextualGroundingPolicy?.filters ?? []) ?? [];
-      const trace = filters.map((f, i) => filterToTrace(f, i));
+      const steps = filters.map((f, i) => filterToStep(f, i));
       // A check run on shortened input must never look like a check run on the whole thing - the
       // refusal path is exactly where an operator asks what the guardrail actually saw.
       if (truncated.length > 0) {
-        trace.push({
-          step: trace.length,
+        steps.push({
+          step: steps.length,
           type: 'grounding:input-truncated',
           detail: `clamped to documented maxima: ${truncated.join(', ')}`,
         });
@@ -105,7 +105,7 @@ export class GuardrailsGrounding implements GroundingPort {
 
       if (resp.action === 'GUARDRAIL_INTERVENED') {
         // Any intervention → not grounded → AnswerPolicy graceful refusal (ADR-0008 BLOCK-only).
-        return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
+        return ok({ grounded: false, ...(steps.length ? { steps } : {}) });
       }
       // FAIL CLOSED: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. The
       // guardrail configures no RELEVANCE filter, so a RELEVANCE-only response proves nothing.
@@ -133,9 +133,9 @@ export class GuardrailsGrounding implements GroundingPort {
       // Fail closed on a clamped answer: the guardrail checked only the first
       // GUARD_CONTENT_MAX_CHARS characters, so the rest is unchecked and the answer must not ship.
       if (ungrounded || answer.truncated) {
-        return ok({ grounded: false, ...(trace.length ? { trace } : {}) });
+        return ok({ grounded: false, ...(steps.length ? { steps } : {}) });
       }
-      return ok({ grounded: true, ...(trace.length ? { trace } : {}) });
+      return ok({ grounded: true, ...(steps.length ? { steps } : {}) });
     } catch (e) {
       return err({ kind: 'grounding/backend-unavailable', message: errorMessage(e) });
     }

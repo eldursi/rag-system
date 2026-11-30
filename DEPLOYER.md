@@ -49,7 +49,7 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
    address can read every indexed page?"
    - Written yes: use `none` (ADR-0019), the default.
    - Anything else: use `secret-header` (ADR-0020). Then only the Backstage backend plugin can call
-     the API. It sends a shared secret in the header `x-rag-proxy-secret` (section 4, step 9).
+     the API. It sends a shared secret in the header `x-rag-shared-secret` (section 4, step 9).
    - If the company protects its other APIs in another way (IAM, a private API, a login), stop
      and report (section 8). This repository has no third mode.
 2. **GitLab projects** (`gitlabProjects`). "Which GitLab projects may the system index? Give each full
@@ -79,7 +79,7 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
    - Are the AWS credentials protected CI/CD variables, or does the runner have its own AWS role?
    - If the runner is an EC2 machine: is the instance metadata hop limit 2 or more?
 10. **The Backstage owner.** "Who owns the Backstage deployment?" Ask only in `secret-header` mode.
-    This person gives the proxy secret to Backstage (section 4, step 9).
+    This person gives the shared secret to Backstage (section 4, step 9).
 
 Do not ask anything else. Every other value on this page follows from a rule.
 
@@ -251,7 +251,7 @@ Replace each `<…>` by the rule below the block.
 - `opsAlertEmail`: owner answer 6.
 - `apiProtection`: owner answer 1.
 - `monthlyBudgetUsd`: owner answer 5. `dailyBudgetUsd`: from the rule below. A monthly budget under
-  the rule turns on the kill switch before the cap is reached.
+  the rule turns on the Spend stop before the cap is reached.
 - The source pairs and the budgets follow this table:
 
   | Key | Rule | Leave it out when |
@@ -358,7 +358,7 @@ flowchart TD
       up by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production deploy". If section 6 names the cause, fix `deployment/production.json` as it says. Then
       start again at step 2.
 
-9. **Human only: confirm the email, fill the tokens and, in `secret-header` mode, the proxy secret.**
+9. **Human only: confirm the email, fill the tokens and, in `secret-header` mode, the shared secret.**
    - AWS sends a "Subscription Confirmation" email to `opsAlertEmail`. The human clicks the link.
      Worked when this prints an ARN, not `PendingConfirmation`:
      `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
@@ -396,7 +396,7 @@ flowchart TD
 10. **Human only: activate the cost tag.** The budgets count only spend that carries the tag
     `project`. A person who can sign in to the management account (owner answer 7) does this step
     there. In a standalone account, the administrator does it. **This step blocks launch.** Without
-    it the budget sees $0 and the monthly kill switch can never trip.
+    it the budget sees $0 and the monthly Spend stop can never trip.
     1. Wait until the stacks exist. AWS shows a tag key to Billing up to 24 hours after the first
        resource with that tag exists.
     2. Run:
@@ -545,7 +545,7 @@ Report every command and its output.
 | Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab` | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
 | Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, item 5 |
 | `"partial":true` in `index` | A project or space path is wrong, or a token cannot read it | The alarm names it: `IngestionStaleProjectAlarm` or `IngestionQuarantineAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionQuarantineAlarm`) |
-| 403 `request/forbidden` from Backstage | Backstage has no proxy secret, or the wrong one | Section 4, step 9 |
+| 403 `request/forbidden` from Backstage | Backstage has no shared secret, or the wrong one | Section 4, step 9 |
 | `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 batch holds more work than its estimate | None: the run saves every 200 documents, and the next run goes on from there. If the same batch times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, item 7) |
@@ -561,7 +561,7 @@ Report every command and its output.
 
 ## 7. Where the details live
 
-- `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the proxy secret (section 4, step 9).
+- `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the shared secret (section 4, step 9).
 - [docs/manual-cdk-deployment.md][manual-cdk]: the launch gate before trial traffic, and the cleanup after a failed first deploy, for the human.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.
 - `deployment/README.md`: the optional keys of `production.json` and the CI gate.

@@ -137,7 +137,7 @@ describe('deploy gate: the placeholder check is wired, not merely exported', () 
 
 // D-146: `deploy:review` checks the `project` cost-allocation tag with the D-145 rule that
 // `deploy-dev.sh --preflight` uses. Without the tag both budgets match no spend, so the monthly stop
-// (the budget that sets the kill switch) cannot fire.
+// (the budget that sets the Spend stop) cannot fire.
 describe('deploy gate: review refuses while the project cost tag is inactive (D-146)', () => {
   it('passes when the tag is Active', () => {
     expect(costTagVerdict('Active', true).level).toBe('pass');

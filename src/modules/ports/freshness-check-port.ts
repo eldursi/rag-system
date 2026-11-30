@@ -1,4 +1,4 @@
-// FreshnessGatePort: the operator pause and the one reader of the index age. It runs before every
+// FreshnessCheckPort: the Content pause and the one reader of the index age. It runs before every
 // answer. Only the pause blocks: a stale, unknown or unreadable Source Watermark answers and reports
 // itself in `index`.
 import type { FreshnessError } from '../../core/errors/errors.js';
@@ -20,9 +20,9 @@ export interface IndexStatus {
 
 export type FreshnessAdmission =
   | { readonly decision: 'available'; readonly index: IndexStatus }
-  // The operator pause. `reason` is operator text: the audit record keeps it, the response does not.
+  // The Content pause. `reason` is operator text: the audit record keeps it, the response does not.
   | { readonly decision: 'blocked'; readonly index: IndexStatus; readonly reason: string };
 
-export interface FreshnessGatePort {
+export interface FreshnessCheckPort {
   authorizeAnswering(): Promise<Result<FreshnessAdmission, FreshnessError>>;
 }

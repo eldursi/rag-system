@@ -138,7 +138,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  // Oversized text is rejected at the edge as 400, not passed through to a paid answer-lane call.
+  // Oversized text is rejected at the edge as 400, not passed through to a paid model call.
   it('rejects text over the max length with 400', async () => {
     const res = await handlerWith()(event(JSON.stringify({ text: 'x'.repeat(5000) })));
     expect(res.statusCode).toBe(400);
@@ -236,22 +236,24 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   });
 });
 
-// secret-header mode (ADR-0020): the API accepts a request only when x-rag-proxy-secret equals
+// secret-header mode (ADR-0020): the API accepts a request only when x-rag-shared-secret equals
 // the deployed secret. A missing or wrong header is a 403 BEFORE the cost guard, so an anonymous
 // caller cannot spend the org-wide cap, and it is audited best effort like other edge rejects.
 describe('secret-header API protection (ADR-0020)', () => {
   const SECRET = 's3cret-value-from-secrets-manager';
-  const proxySecret = async () => SECRET;
+  const sharedSecret = async () => SECRET;
   const question = JSON.stringify({ text: 'how do services depend on each other?' });
 
   function guarded(audit = new FakeAuditLog()) {
-    return makeApiGatewayHandler(createFakeRouter({}), audit, { trustedOrigins: [] }, proxySecret);
+    return makeApiGatewayHandler(createFakeRouter({}), audit, { trustedOrigins: [] }, sharedSecret);
   }
 
   it.each([
     ['without the header', {}],
-    ['with a wrong header', { 'x-rag-proxy-secret': 'guess' }],
-    ['with an empty header', { 'x-rag-proxy-secret': '' }],
+    ['with a wrong header', { 'x-rag-shared-secret': 'guess' }],
+    ['with an empty header', { 'x-rag-shared-secret': '' }],
+    // The header was renamed in 1 step, with no compatibility read (D-221): the old name is refused.
+    ['with the right secret under the old header name', { 'x-rag-proxy-secret': SECRET }],
   ])('rejects a query %s with 403 request/forbidden, audited, before the cost guard', async (_name, headers) => {
     const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
     try {
@@ -261,7 +263,7 @@ describe('secret-header API protection (ADR-0020)', () => {
       expect(JSON.parse(res.body).kind).toBe('request/forbidden');
       expect(spent).not.toHaveBeenCalled();
       expect(audit.events).toHaveLength(1);
-      expect(audit.events[0]).toMatchObject({ outcome: 'rejected', note: 'missing or wrong proxy secret' });
+      expect(audit.events[0]).toMatchObject({ outcome: 'rejected', note: 'missing or wrong shared secret' });
     } finally {
       spent.mockRestore();
     }
@@ -270,7 +272,7 @@ describe('secret-header API protection (ADR-0020)', () => {
   it('answers a query that carries the right header (any case)', async () => {
     const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
     try {
-      const res = await guarded()(event(question, { 'X-Rag-Proxy-Secret': SECRET }));
+      const res = await guarded()(event(question, { 'X-Rag-Shared-Secret': SECRET }));
       expect(res.statusCode).toBe(200);
       expect(spent).toHaveBeenCalled();
     } finally {
@@ -280,13 +282,13 @@ describe('secret-header API protection (ADR-0020)', () => {
 
   it('rejects feedback without the right header and writes nothing', async () => {
     const feedback = new FakeFeedback();
-    const handler = makeFeedbackHandler(feedback, { trustedOrigins: [] }, proxySecret);
+    const handler = makeFeedbackHandler(feedback, { trustedOrigins: [] }, sharedSecret);
     const body = JSON.stringify({ traceId: 'trace-1', verdict: 'up' });
-    const res = await handler(event(body, { 'x-rag-proxy-secret': 'guess' }));
+    const res = await handler(event(body, { 'x-rag-shared-secret': 'guess' }));
     expect(res.statusCode).toBe(403);
     expect(JSON.parse(res.body).kind).toBe('request/forbidden');
     expect(feedback.recorded).toHaveLength(0);
-    expect((await handler(event(body, { 'x-rag-proxy-secret': SECRET }))).statusCode).toBe(200);
+    expect((await handler(event(body, { 'x-rag-shared-secret': SECRET }))).statusCode).toBe(200);
   });
 });
 
@@ -319,7 +321,7 @@ describe('x-rag-session-id, the conversation header', () => {
 // its `x-rag-user` names the signed-in user and the edge binds the session to it. In mode `none`
 // anyone can send any `x-rag-user`, so there is no binding: per-user session privacy is impossible.
 describe('the session is bound to x-rag-user in mode secret-header', () => {
-  const SECRET = 'the-shared-proxy-secret';
+  const SECRET = 'the-shared-secret';
 
   // A fake pipeline whose every turn ends in the Bedrock session 'sess-1'.
   function sessionRouter() {
@@ -327,7 +329,7 @@ describe('the session is bound to x-rag-user in mode secret-header', () => {
     const original = router.run.bind(router);
     const run = vi
       .spyOn(router, 'run')
-      .mockImplementation(async (query, signal) => ({ ...(await original(query, signal)), session: { id: 'sess-1', restarted: false } }));
+      .mockImplementation(async (question, signal) => ({ ...(await original(question, signal)), session: { id: 'sess-1', restarted: false } }));
     return { router, run };
   }
 
@@ -339,7 +341,7 @@ describe('the session is bound to x-rag-user in mode secret-header', () => {
     const { router, run } = sessionRouter();
     const audit = new FakeAuditLog();
     const handler = makeApiGatewayHandler(router, audit, { trustedOrigins: [] }, async () => SECRET);
-    const auth = { 'x-rag-proxy-secret': SECRET };
+    const auth = { 'x-rag-shared-secret': SECRET };
 
     const first = await ask(handler, { ...auth, 'x-rag-user': 'alice-hash' });
     const token = JSON.parse(first.body).sessionId as string;

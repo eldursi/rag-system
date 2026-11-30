@@ -58,17 +58,17 @@ const ADAPTERS: ReadonlyArray<{
           passages: [{ text: 'Freeze policy text', sourceUri: SOURCE, key: 'gitlab/policy.md', title: 'Policy' }],
           citations: [{ startIndex: 0, endIndex: ANSWER.length, passageRef: 0 }],
         },
-        retrievalTrace: [{ key: 'gitlab/policy.md', cited: true }],
+        retrievedSources: [{ key: 'gitlab/policy.md', cited: true }],
       }),
     answerWithoutReferences: () =>
-      new FakeAnswerGeneration({ text: '', evidence: { passages: [], citations: [], trace: [{ step: 0, type: 'no-evidence' }] }, retrievalTrace: [] }),
+      new FakeAnswerGeneration({ text: '', evidence: { passages: [], citations: [], steps: [{ step: 0, type: 'no-evidence' }] }, retrievedSources: [] }),
   },
 ];
 
 describe('AnswerGenerationPort: the adapter and the fake return the same Draft', () => {
   for (const adapter of ADAPTERS) {
     describe(adapter.name, () => {
-      it('a cited answer becomes a Draft: text, keyed Evidence and a cited retrieval trace', async () => {
+      it('a cited answer becomes a Draft: text, keyed Evidence and a cited retrieved-sources list', async () => {
         const res = await adapter.citedAnswer().generate({ text: 'when is the freeze?' });
         expect(res.ok).toBe(true);
         if (!res.ok) return;
@@ -78,7 +78,7 @@ describe('AnswerGenerationPort: the adapter and the fake return the same Draft',
         ]);
         expect(res.value.evidence.citations).toEqual([{ ...adapter.citedSpan, passageRef: 0 }]);
         // The fixture result has no score, so `score` is absent, not 0.
-        expect(res.value.retrievalTrace).toEqual([{ key: 'gitlab/policy.md', cited: true }]);
+        expect(res.value.retrievedSources).toEqual([{ key: 'gitlab/policy.md', cited: true }]);
       });
 
       // An answer with nothing to cite is not a backend failure: the service worked and found
@@ -91,8 +91,8 @@ describe('AnswerGenerationPort: the adapter and the fake return the same Draft',
         expect(res.value.text, 'the unsupported answer must be dropped').toBe('');
         expect(res.value.evidence.passages).toEqual([]);
         expect(res.value.evidence.citations).toEqual([]);
-        expect(res.value.evidence.trace?.some((t) => t.type === 'no-evidence')).toBe(true);
-        expect(res.value.retrievalTrace).toEqual([]);
+        expect(res.value.evidence.steps?.some((t) => t.type === 'no-evidence')).toBe(true);
+        expect(res.value.retrievedSources).toEqual([]);
       });
 
       // The other side of the line, so "ok on empty" never swallows a genuinely malformed response.

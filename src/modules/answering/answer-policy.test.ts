@@ -47,7 +47,7 @@ describe('AnswerPolicy', () => {
     const spy: GroundingPort = {
       async check(_q, _a, evidenceText) {
         seen = evidenceText;
-        return ok({ grounded: true, trace: [] });
+        return ok({ grounded: true, steps: [] });
       },
     };
     const repeated: Evidence = {
@@ -153,14 +153,14 @@ describe('AnswerPolicy', () => {
 
   // A guardrail block is still a refusal (200, refused: true), with its own user
   // text. Only the Answer policy chooses the text; it never calls grounding on a block.
-  it('refuses a guardrail block with the block text, runs no grounding check, and keeps the trace', async () => {
-    const trace = [{ step: 0, type: 'guardrail-intervened/input', detail: 'INTERVENED' }];
+  it('refuses a guardrail block with the block text, runs no grounding check, and keeps the steps', async () => {
+    const steps = [{ step: 0, type: 'guardrail-intervened/input', detail: 'INTERVENED' }];
     const checks: string[] = [];
     const policy = new AnswerPolicy({ async check(_q, answer) { checks.push(answer); return ok({ grounded: true }); } });
-    const res = await policy.finalise('Can I sue my manager?', '', { passages: [], citations: [], trace, guardrailBlocked: true });
+    const res = await policy.finalise('Can I sue my manager?', '', { passages: [], citations: [], steps, guardrailBlocked: true });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.value).toEqual({ text: GUARDRAIL_BLOCK_TEXT, citations: [], refused: true, trace });
+    expect(res.value).toEqual({ text: GUARDRAIL_BLOCK_TEXT, citations: [], refused: true, steps });
     expect(GUARDRAIL_BLOCK_TEXT).toBe("I can't help with this request.");
     expect(checks).toEqual([]);
   });
@@ -171,15 +171,15 @@ describe('AnswerPolicy', () => {
   });
 
   // Verifies refusal traces are preserved for audit logging, because ADR-0008 requires every
-  // grounding block to be logged with its trace event for threshold tuning.
-  it('carries grounding trace on graceful refusal for audit logging', async () => {
-    const trace = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
-    const policy = new AnswerPolicy(new FakeGrounding(false, trace));
+  // grounding block to be logged with its step for threshold tuning.
+  it('carries grounding steps on graceful refusal for audit logging', async () => {
+    const steps = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
+    const policy = new AnswerPolicy(new FakeGrounding(false, steps));
     const res = await policy.finalise('the user question','a confident guess', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);
-      expect(res.value.trace).toEqual(trace);
+      expect(res.value.steps).toEqual(steps);
     }
   });
 
@@ -187,15 +187,15 @@ describe('AnswerPolicy', () => {
   // generation, so the judge runs on every grounded answer when it is wired.
 
   it('refuses when grounded but the answerability judge says a model answer is a non-answer', async () => {
-    const trace = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];
-    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false, trace));
+    const steps = [{ step: 0, type: 'answerability', detail: 'NO_ANSWER' }];
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(false, steps));
     const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);
       expect(res.value.text).toBe(REFUSAL_TEXT);
       expect(res.value.citations).toHaveLength(0);
-      expect(res.value.trace).toEqual(trace);
+      expect(res.value.steps).toEqual(steps);
     }
   });
 
@@ -242,14 +242,14 @@ describe('AnswerPolicy', () => {
   });
 
   // Review L4: failing open must not be silent. The shipped answer carries an
-  // `answerability/backend-unavailable` trace event, which the audit record keeps.
-  it('fails open with an answerability/backend-unavailable trace event for the audit record', async () => {
+  // `answerability/backend-unavailable` step, which the audit record keeps.
+  it('fails open with an answerability/backend-unavailable step for the audit record', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeAnswerability(true, [], /* fail */ true));
     const res = await policy.finalise('the user question', 'Retention is 90 days.', evidence);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.value.refused).toBe(false);
-    expect(res.value.trace).toEqual([
+    expect(res.value.steps).toEqual([
       { step: 0, type: 'answerability/backend-unavailable', detail: 'fake judge outage' },
     ]);
   });

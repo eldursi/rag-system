@@ -2,7 +2,7 @@
 // counter item `pk = notify-cap#<UTC date>`, in the cost table, not in FeedbackTable:
 // FeedbackTable keys are traceIds that any caller of the public /feedback route chooses, so a
 // caller could overwrite a counter item there and reset the cap. Cost-table keys are written only
-// by our code (`count#<date>`, `killswitch`), and every reader gets its item by exact key.
+// by our code (`count#<date>`, `spend-stop`), and every reader gets its item by exact key.
 //
 // The condition lets the count reach dailyMax + 1 exactly once: that step is the first refusal and
 // gets the closing line. After it, the condition fails, and that is "capped", not an error.

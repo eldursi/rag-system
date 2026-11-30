@@ -1,5 +1,5 @@
 // Shared context parsers and constants, so both stacks and the production config validate a value
-// the same way. Must not import aws-cdk-lib: the circuit-breaker Lambda bundles this file.
+// the same way. Must not import aws-cdk-lib: the Budget watcher Lambda bundles this file.
 import unitPricesFile from '../deployment/unit-prices.json' with { type: 'json' };
 
 export const ENV = { region: 'eu-west-1' } as const; // AGENTS.md rule 1: eu-west-1 only
@@ -31,7 +31,7 @@ export function priceKeyOf(modelArn: string): string | undefined {
   return modelArn.split('/').pop() || undefined;
 }
 
-// A 12-digit AWS account ID. One definition for the deploy config, the deploy script and the breaker.
+// A 12-digit AWS account ID. One definition for the deploy config, the deploy script and the Budget watcher.
 export const ACCOUNT_ID = /^\d{12}$/;
 
 // The org-wide question cap per day when context `dailyCap` is unset; only dev deploys use it
@@ -39,30 +39,30 @@ export const ACCOUNT_ID = /^\d{12}$/;
 // is no per-caller fairness (ADR-0005), so 1 user or 1 loop can spend the whole day for everyone.
 export const DEFAULT_DAILY_CAP = 40;
 // The monthly budget without context `monthlyBudgetUsd`: a month at DEFAULT_DAILY_CAP by the
-// DEPLOYER.md rule (40 x 30 x 0.07 = 84). 100 % ACTUAL trips the kill switch.
+// DEPLOYER.md rule (40 x 30 x 0.07 = 84). 100 % ACTUAL trips the Spend stop.
 export const DEFAULT_MONTHLY_BUDGET_USD = 84;
 // The alert-only daily budget without context `dailyBudgetUsd`.
 export const DEFAULT_DAILY_BUDGET_USD = 20;
 
-// Term the circuit-breaker Lambda logs when it ENGAGES the kill-switch, and the term the
+// Term the Budget watcher Lambda logs when it ENGAGES the Spend stop, and the term the
 // CloudWatch metric filter in CostControlConstruct greps its log group for. Shared here so both
 // sides are compile-time coupled - a rename cannot silently unhook the alert from the event.
-export const KILL_SWITCH_ENGAGED_LOG_EVENT = 'RAG_KILL_SWITCH_ENGAGED';
+export const SPEND_STOP_SET_LOG_EVENT = 'RAG_SPEND_STOP_SET';
 
-// Logged by the circuit-breaker when a delivery is not a recognisable Budgets notification, so the
-// kill switch did not engage and nothing errored. A metric filter in CostControlConstruct alarms on
+// Logged by the Budget watcher when a delivery is not a recognisable Budgets notification, so the
+// Spend stop did not engage and nothing errored. A metric filter in CostControlConstruct alarms on
 // it; both sides import this constant.
-export const BREAKER_UNRECOGNISED_LOG_EVENT = 'RAG_BREAKER_UNRECOGNISED';
+export const BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT = 'RAG_BUDGET_WATCHER_UNRECOGNISED';
 
 // Cost-allocation tag stamped on every resource in this app (see buildApp) and used to scope both
 // budgets to this project's own spend. An unfiltered budget counts every project in the account, so
-// another project could trip this kill switch and take /query offline.
+// another project could trip this Spend stop and take /query offline.
 //
 // PREREQUISITE, and it fails silently: `project` must be activated as a cost-allocation tag in the
 // Billing console (Billing > Cost allocation tags > User-defined). Until it is activated, the
 // filter matches NO spend and the budget never fires - the money backstop is inert rather than
 // wrong-but-loud. Activation applies only to usage recorded after it is switched on, and can take
-// up to 24h. Verify with a scoped Cost Explorer query before relying on the breaker.
+// up to 24h. Verify with a scoped Cost Explorer query before relying on the Budget watcher.
 export const COST_TAG_KEY = 'project';
 export const COST_TAG_VALUE = 'rag-system';
 // AWS Budgets tag-filter grammar: `user:<TagKey>$<TagValue>`.
@@ -132,7 +132,7 @@ export function parseOptionalPositiveInteger(value: unknown, name: string): numb
 }
 
 // An index older than this many hours is reported `stale` on every /query response. It never
-// blocks answering; only the operator pause does.
+// blocks answering; only the Content pause does.
 export const DEFAULT_INDEX_WARN_AFTER_HOURS = 48;
 
 export function parseIndexWarnAfterHours(value: unknown): number {

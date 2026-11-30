@@ -7,7 +7,7 @@ import type { GroundingPort } from '../ports/grounding-port.js';
 import type { AnswerabilityPort } from '../ports/answerability-port.js';
 
 // The graceful-refusal message (ADR-0008): an honest refusal over a confident guess.
-export const REFUSAL_TEXT = "I couldn't find a grounded answer in the docs.";
+export const REFUSAL_TEXT = "I couldn't find an answer to this in the docs.";
 
 // What the user sees when the input-output guardrail blocks the question. Still a refusal
 // (`refused: true`), never an error. `contracts/query-response.contract.json` pins the text.
@@ -50,40 +50,40 @@ export class AnswerPolicy {
     private readonly answerability?: AnswerabilityPort,
   ) {}
 
-  async finalise(query: string, answerText: string, evidence: Evidence): Promise<Result<Answer, GroundingError>> {
+  async finalise(question: string, answerText: string, evidence: Evidence): Promise<Result<Answer, GroundingError>> {
     // Nothing to ground or cite: refuse before calling Guardrails. ApplyGuardrail would either fail
     // on empty content or pass vacuously. An answer with no resolvable citation must not ship either.
-    // The adapter's trace (for example `guardrail-intervened/input`) is carried on the refusal, so
+    // The adapter's steps (for example `guardrail-intervened/input`) are carried on the refusal, so
     // the audit record keeps its kind.
     const citations = resolveCitations(evidence);
     if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
       const text = evidence.guardrailBlocked ? GUARDRAIL_BLOCK_TEXT : REFUSAL_TEXT;
-      return ok({ text, citations: [], refused: true, ...(evidence.trace ? { trace: evidence.trace } : {}) });
+      return ok({ text, citations: [], refused: true, ...(evidence.steps ? { steps: evidence.steps } : {}) });
     }
 
     // A repeated passage would bill grounding text units again. The check reads text only, so
     // identical text counts once.
     const evidenceText = [...new Set(evidence.passages.map((p) => p.text))].join('\n');
-    // Contextual grounding needs all 3 inputs: source, query, answer.
-    const checked = await this.grounding.check(query, answerText, evidenceText);
+    // Contextual grounding needs all 3 inputs: source, question, answer.
+    const checked = await this.grounding.check(question, answerText, evidenceText);
     if (!checked.ok) return checked;
 
     if (!checked.value.grounded) {
-      return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: checked.value.trace });
+      return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: checked.value.steps });
     }
 
     // Grounding confirmed the answer is faithful, but a faithful "I couldn't find this in the docs"
     // is a non-answer that must refuse rather than ship with a weak citation. Refuse only on an
     // explicit non-answer verdict; a judge outage fails open, because grounding already ran.
     if (this.answerability) {
-      const judged = await this.answerability.assess(query, answerText);
+      const judged = await this.answerability.assess(question, answerText);
       if (judged.ok && !judged.value.answerable) {
-        return ok({ text: REFUSAL_TEXT, citations: [], refused: true, trace: judged.value.trace });
+        return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: judged.value.steps });
       }
       // Fail open, but not silently: the audit record keeps the outage.
       if (!judged.ok) {
-        const trace = [{ step: 0, type: judged.error.kind, detail: judged.error.message }];
-        return ok({ text: answerText, citations, refused: false, trace });
+        const steps = [{ step: 0, type: judged.error.kind, detail: judged.error.message }];
+        return ok({ text: answerText, citations, refused: false, steps });
       }
     }
     return ok({ text: answerText, citations, refused: false });

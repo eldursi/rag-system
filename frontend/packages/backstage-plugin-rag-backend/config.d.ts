@@ -12,16 +12,16 @@ export interface Config {
      */
     timeoutMs?: number;
     /**
-     * The value of the RAG API's proxy secret (`apiProtection: secret-header`, ADR-0020). When set,
-     * the plugin sends it as the `x-rag-proxy-secret` header on every call. Set it from the
-     * environment, for example `proxySecret: ${RAG_PROXY_SECRET}`; never commit the value.
+     * The value of the RAG API's shared secret (`apiProtection: secret-header`, ADR-0020). When set,
+     * the plugin sends it as the `x-rag-shared-secret` header on every call. Set it from the
+     * environment, for example `sharedSecret: ${RAG_SHARED_SECRET}`; never commit the value.
      * @visibility secret
      */
-    proxySecret?: string;
+    sharedSecret?: string;
     apiProtection?: {
       /**
        * Kept so existing app-config files stay valid. Only `none` exists (default); any other
-       * value fails at plugin start. The proxy secret is sent whenever `proxySecret` is set.
+       * value fails at plugin start. The shared secret is sent whenever `sharedSecret` is set.
        */
       mode?: 'none';
     };

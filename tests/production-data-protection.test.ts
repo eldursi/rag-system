@@ -79,7 +79,7 @@ describe('the corpus bucket keeps prior versions of the sync state', () => {
 
 // D-115: point-in-time recovery (PITR: DynamoDB keeps a continuous backup for 35 days, so a table
 // can be restored to any second in that window) is on in production for the 2 tables whose rows
-// cannot be rebuilt: FeedbackTable (user verdicts) and FreshnessTable (the withdrawal pause, sync
+// cannot be rebuilt: FeedbackTable (user verdicts) and FreshnessTable (the Content pause, sync
 // watermarks, leases). CostTable (a daily counter) and ExactIndexTable (rebuilt by the next sync)
 // stay without it.
 describe('point-in-time recovery on the tables that cannot be rebuilt (D-115)', () => {

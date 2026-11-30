@@ -1,6 +1,6 @@
 // AnswerGenerationPort: the AWS-free interface every answer-generation engine sits behind.
 import type { Result } from '../../core/result/result.js';
-import type { Draft, Query } from '../../core/entities/entities.js';
+import type { Draft, Question } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 
 // A boundary port since D-203 (ADR-0012): 1 production adapter, wired in `compose.ts`:
@@ -11,15 +11,15 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 //
 // Contract: what "no usable evidence" means (D-37).
 //   - An answer with zero supporting passages -> ok(Draft) with `text: ''`, empty Evidence and a
-//     `no-evidence` trace event. Refusal-eligible, not an error: the service worked and found
+//     `no-evidence` step. Refusal-eligible, not an error: the service worked and found
 //     nothing citable. Adapters must drop the text; the Answer policy then refuses on empty text.
 //   - Neither an answer nor any passages -> err('retrieval/backend-unavailable'). A response that
 //     carries nothing at all is malformed, and that is a backend failure.
 // The difference is a 502 ("we are broken") against an honest refusal ("we found nothing to stand
 // behind").
 //
-// Retrieval trace: one entry per retrieved source the engine exposes, with `cited` set. Scores are
+// Retrieved-sources list: one entry per retrieved source the engine exposes, with `cited` set. Scores are
 // optional: the retrievers return every result with its score; the fake carries none.
 export interface AnswerGenerationPort {
-  generate(query: Query): Promise<Result<Draft, RetrievalError>>;
+  generate(question: Question): Promise<Result<Draft, RetrievalError>>;
 }
