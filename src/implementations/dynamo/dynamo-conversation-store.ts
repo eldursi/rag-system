@@ -5,7 +5,7 @@
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type ConversationStoreError } from '../../core/errors/errors.js';
-import type { ConversationStore, RecordedTurn } from '../../modules/interfaces/conversation-store.js';
+import { CONVERSATION_WINDOW_TURNS, type ConversationStore, type RecordedTurn } from '../../modules/interfaces/conversation-store.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { epochSeconds } from './time.js';
 
@@ -44,17 +44,42 @@ export class DynamoConversationStore implements ConversationStore {
     }
   }
 
+  // The last turn of `turns` is the new one; the earlier turns are what the caller read. The write
+  // needs `lastTurn` to still be the new turn's number minus 1 (or the item to be absent for turn 1).
+  // If another request saved first, read again, put the new turn after the stored turns under the next
+  // number, and write once more. A second conflict is an error: the answer still returns (D-234).
   async save(sessionId: string, turns: readonly RecordedTurn[]): Promise<Result<void, ConversationStoreError>> {
+    try {
+      const added = turns.at(-1);
+      if (!added) return ok(undefined);
+      if (await this.put(sessionId, turns, added.turnNumber - 1)) return ok(undefined);
+      const stored = await this.recent(sessionId);
+      if (!stored.ok) return stored;
+      const lastStored = stored.value.at(-1)?.turnNumber ?? 0;
+      const window = [...stored.value, { ...added, turnNumber: lastStored + 1 }].slice(-CONVERSATION_WINDOW_TURNS);
+      if (await this.put(sessionId, window, lastStored)) return ok(undefined);
+      return err({ kind: 'conversation/backend-unavailable', message: 'conversation changed by another request twice' });
+    } catch (e) {
+      return err({ kind: 'conversation/backend-unavailable', message: errorMessage(e) });
+    }
+  }
+
+  // false when the condition fails; any other failure throws.
+  private async put(sessionId: string, turns: readonly RecordedTurn[], previousTurn: number): Promise<boolean> {
     try {
       await this.client.send(
         new PutCommand({
           TableName: this.config.tableName,
           Item: { sessionId, turns, lastTurn: turns.at(-1)?.turnNumber ?? 0, ttl: this.nowSec() + TTL_SECONDS },
+          ...(previousTurn === 0
+            ? { ConditionExpression: 'attribute_not_exists(sessionId)' }
+            : { ConditionExpression: 'lastTurn = :prev', ExpressionAttributeValues: { ':prev': previousTurn } }),
         }),
       );
-      return ok(undefined);
+      return true;
     } catch (e) {
-      return err({ kind: 'conversation/backend-unavailable', message: errorMessage(e) });
+      if ((e as { name?: string }).name === 'ConditionalCheckFailedException') return false;
+      throw e;
     }
   }
 }

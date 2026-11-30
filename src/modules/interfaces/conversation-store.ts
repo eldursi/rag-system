@@ -17,9 +17,14 @@ export interface RecordedTurn extends Turn {
   readonly turnNumber: number;
 }
 
+// How many of the latest turns a session keeps.
+export const CONVERSATION_WINDOW_TURNS = 3;
+
 export interface ConversationStore {
   // The stored window of the session, oldest first. An unknown or expired session is an empty list.
   recent(sessionId: string): Promise<Result<readonly RecordedTurn[], ConversationStoreError>>;
-  // Replaces the session's window with `turns` (oldest first, the caller keeps it short).
+  // Replaces the session's window with `turns` (oldest first, the caller keeps it short). The last turn is
+  // the new one. If another request saved a turn since the caller read, the store re-reads and appends
+  // the new turn after the stored ones under the next number (D-234).
   save(sessionId: string, turns: readonly RecordedTurn[]): Promise<Result<void, ConversationStoreError>>;
 }

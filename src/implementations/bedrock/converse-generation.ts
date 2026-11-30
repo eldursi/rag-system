@@ -23,7 +23,7 @@ import { ok, err, type Result } from '../../core/result/result.js';
 import type { Citation, Draft, Passage, Question, RetrievalInfo, Step } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
-import type { ConversationStore, RecordedTurn } from '../../modules/interfaces/conversation-store.js';
+import { CONVERSATION_WINDOW_TURNS, type ConversationStore, type RecordedTurn } from '../../modules/interfaces/conversation-store.js';
 import { toRetrievalError } from './retrieval-error-map.js';
 import { semanticRetriever, type KnowledgeBaseSettings, type Retriever } from './knowledge-base-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
@@ -80,7 +80,7 @@ const REWRITE_SYSTEM_PROMPT =
   'Do not answer it. Reply with the question only.';
 const REWRITE_MAX_TOKENS = 200;
 // The stored window: the earlier turns a follow-up sees (the answered ones go to the rewrite and the answer prompt).
-const HISTORY_TURNS = 3;
+const HISTORY_TURNS = CONVERSATION_WINDOW_TURNS;
 
 // One parsed Citation-marker answer: the text without markers and one span per valid marker.
 export type ParsedMarkers =

@@ -21,7 +21,7 @@ Rules: see the root AGENTS.md.
   the KB's model, then 1 S3 Vectors `QueryVectors` with a vector and a keyword (BM25) part. While the full-text field builds, it
   runs vector-only and the audit record says `hybridFallback`. `RETRIEVAL_MODE=semantic` uses the KB `Retrieve` (`semanticRetriever`).
 - `implementations/dynamo/dynamo-conversation-store.ts` - the `ConversationStore` implementation: 1 item per
-  session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and `PutItem` only.
+  session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and a conditional `PutItem` only (D-234).
 - `compose.ts` - the wiring file of the query Lambda (rule 3 names 2 wiring files). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
   A new variable goes in that file first.
@@ -63,5 +63,5 @@ Rules: see the root AGENTS.md.
 - Conversations: the API entry carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
   (`modules/serving/session-binding.ts`, D-122): the answer returns a signed token, and a token signed for someone else starts a new session.
   `ConverseGeneration` keeps its own sessions in `ConversationTable`; a follow-up is rewritten into a standalone question for retrieval only.
-  A session fault never errors: a read fault starts a new session; a save fault sets `sessionSaveFailed`. The audit record keeps
+  A session fault never errors: a read fault starts a new session; a save fault sets `sessionSaveFailed`. Overlapping follow-ups: `save` is conditional on `lastTurn`; on a conflict it re-reads, appends the turn under the next number and retries once (D-234). The audit record keeps
   `sessionHash` (SHA-256 of the id, never the raw id), `sessionRestarted`, `sessionOwnerMismatch`, `retrievalMode` and `hybridFallback`.
