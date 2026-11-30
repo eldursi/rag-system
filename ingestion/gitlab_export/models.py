@@ -1,6 +1,6 @@
 """GitLab records the adapter reads and writes; engine types live in ``common.engine``.
 
-Frozen dataclasses with no AWS or network imports. Vocabulary follows CONTEXT.md.
+Frozen dataclasses with no AWS or network imports. Vocabulary follows GLOSSARY.md.
 """
 from __future__ import annotations
 

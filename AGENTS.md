@@ -24,7 +24,8 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - **Progress and open items** → the ticket `Status:` lines in `.scratch/` and `docs/decision-log.md`. This file
   holds rules, not status.
 - **System map (start here)** → `docs/system/system-map.md`
-- **Naming things** → `CONTEXT.md` (glossary; respect its _Avoid_ lists).
+- **Naming things** → `GLOSSARY.md` (respect its _Avoid_ lists; implementation of each term: `docs/04_domain_model.md`).
+  Plain words for general code and operations jargon (port, adapter, fitness test, fails closed, and others): D-215.
 - **Changing a decision** → `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Each ADR states
   its current rule first. **Why is it like this?** → the "Current decisions" table at the top of
   `docs/decision-log.md`: 1 row per topic, with the entry or ADR that holds the reason.

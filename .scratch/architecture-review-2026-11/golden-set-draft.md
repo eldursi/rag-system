@@ -1,7 +1,7 @@
-# Golden set draft for ticket 13 (proposal for owner review)
+# Golden set draft for ticket 88 (proposal for owner review)
 
 Status: DRAFT. Nothing here is approved.
-Ticket: `issues/13-golden-set-and-bars.md`. Runner: `eval/run_live_eval.mjs` and `eval/score.py`; the judges are the AgentCore built-in judges only (D-155).
+Ticket: `issues/88-company-eval-set-by-the-deployer.md`. Runner: `eval/run_live_eval.mjs` and `eval/score.py`; the judges are the AgentCore built-in judges only (D-155).
 Counts checked on 2026-11-27 with Python `json.load`: `eval/golden_set.json` holds 28 cases (factual 15, exact-identifier 8, refusal 3, multi-hop 2).
 Spec: user stories 26 to 28 and the Evaluation decision.
 
@@ -11,7 +11,7 @@ The golden set is a list of questions with known good results. The runner sends 
 
 Terms follow `CONTEXT.md`. A Citation is a source the answer cites. A Refusal is a decline to answer because the evidence is too weak. Grounding is the check that the answer matches its evidence.
 
-The owner must decide 4 things before ticket 13 can close.
+The owner must decide 4 things before ticket 88 can close.
 
 - [ ] **Approve cases.** Review the 25 proposed cases in section 2 and the 6 model drafts in section 7. Approve, change or remove each one. Mark the doubts listed in section 6.
 - [ ] **Name a case owner per category.** The owner of a category approves new cases and fixes wrong ones. Fill in the table below.
@@ -76,7 +76,7 @@ Marks in the id column: (existing) means the case is in `eval/golden_set.json` t
 | r8 (new) | refusal | what error code means identity-db is unreachable? | refusal | refusal | only AUTH-4031 and PAY-5009 exist |
 | r9 (new) | refusal | how often is the status page updated during a SEV2? | refusal | refusal | the corpus gives the interval for SEV1 only |
 
-Schema notes for ticket 13:
+Schema notes for ticket 88:
 
 - For refusal cases the table says "refusal". In `golden_set.json` the field stays `"shouldRefuse": true`.
 - Case `s1` and `s2` need a way to fail an answer that cites the deprecated document. This draft proposes 1 new optional field, `forbidSource`, set to `runbooks/incident-response-legacy.md`. The current scorer in `eval/scoring.py` has no such field. The owner must approve this change before the scorer gets it.

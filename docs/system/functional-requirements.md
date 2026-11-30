@@ -120,7 +120,7 @@ The status comes from the code and tests, not from the docs' aspirations.
 
 | ID | The system shall… | Status | Grounded in |
 |---|---|---|---|
-| FR-EVAL-01 | Maintain a **categorized golden set** (factual / exact-identifier / multi-hop / refusal) of real questions with expected sources. | Partial | `eval/golden_set.json` - **28 starter cases** (15 factual, 8 exact-identifier, 3 refusal, 2 multi-hop) over `sample-corpus/` and `sample-confluence/`; the owner curates the real set (`eval/AGENTS.md`, ticket 13) |
+| FR-EVAL-01 | Maintain a **categorized golden set** (factual / exact-identifier / multi-hop / refusal) of real questions with expected sources. | Partial | `eval/golden_set.json` - **28 starter cases** (15 factual, 8 exact-identifier, 3 refusal, 2 multi-hop) over `sample-corpus/` and `sample-confluence/`; the owner curates the real set (`eval/AGENTS.md`, ticket 88) |
 | FR-EVAL-02 | Score **retrieval accuracy** deterministically: does the expected source document appear among the cited sources? | Implemented, through `/query` only. The `deprecated != true` filter is pinned in `knowledge-base-retrieval.test.ts` | `eval/scoring.py` (`citation_hit`), `eval/live-runner.mjs`, `eval/tests/test_scoring.py` |
 | FR-EVAL-03 | Score **refusal correctness** - an out-of-corpus query must refuse rather than answer - and report an un-exercised refusal case as a failure rather than silently passing. | Implemented | `eval/scoring.py` (`score_case`, `Observation.refused is None` ⇒ fail), `eval/score.py` |
 | FR-EVAL-04 | Aggregate per-category accuracy against configurable **bars** and exit non-zero when any barred category falls below its bar (the CI regression gate). | Implemented | `eval/scoring.py` (`aggregate`), `eval/bars.json`, `eval/score.py` (`return 0 if report['passed'] else 1`) |
@@ -309,7 +309,7 @@ The requirements whose failure would most directly break the product charter
     - The AgentCore judges score faithfulness, correctness and relevance, but are not calibrated (`eval/builtin_judges.py`).
     - Context recall has no scorer.
     - The bars in `eval/bars.json` are placeholders until the owner calibrates them against the real golden set.
-2. **The golden set does not cover the real corpus.** 28 starter cases over `sample-corpus/` and the Confluence samples in `sample-confluence/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 13). Every quality claim in the docs rests on those 28 cases.
+2. **The golden set does not cover the real corpus.** 28 starter cases over `sample-corpus/` and the Confluence samples in `sample-confluence/` versus a stated target of ~100–150 owner-curated cases (`eval/golden_set.json`, ticket 88). Every quality claim in the docs rests on those 28 cases.
 3. **Capabilities that are switched off by default.** Confluence export and the 2 Step Functions sync machines are built. They stay inert until `confluenceSpaces` / `gitlabProjects` are set (`infra/ingestion-stack.ts`).
 4. **The corpus is text only.** No requirement covers images or attachments. Attachments are future
    work. Images are excluded for now (section 11, "Future work, not MVP").

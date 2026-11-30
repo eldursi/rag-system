@@ -38,6 +38,9 @@ The rules in force on 2026-11-27. Each row names the entry or ADR that holds the
 | Sync failures | A failed sync branch hands on to the next source. A batch timeout makes only that batch incomplete. | [D-98](#d-98), [D-136](#d-136) |
 | Sync state | 1 engine-owned format at `ingestion-state/<source>/state.json`. Each exporter can read and write only its own state. | [D-194](#d-194), [D-175](#d-175) |
 | Removed Confluence pages | Each sync compares the full `status=current` listing with the stored state; a missing page is tombstoned. No activity feed, no webhooks. | [D-211](#d-211) |
+| Release | 1 release, the MVP, open to all employees. No second stage and no Gate 2; the eval harness measures and gates nothing. | [D-213](#d-213) |
+| Evaluation set | The deployer drafts it from the company corpus on the company laptop, the owner approves each case, and it is saved in the company repo copy. The sample set stays here. | [D-214](#d-214) |
+| Terms | `GLOSSARY.md` fixes each word and nothing else; implementation facts per term are in `docs/04_domain_model.md`. Plain words replace code and operations jargon. | [D-212](#d-212), [D-215](#d-215), [D-216](#d-216), [D-217](#d-217), [D-218](#d-218) |
 | Ingestion engine | GitLab and Confluence share 1 engine; a source is an adapter plus 1 `SOURCE_EXPORTS` entry. | [D-50](#d-50), [D-187](#d-187) |
 | GitLab | Only `.md` files. The allowlists ship as bundled files. A truncated compare walks the tree. | [D-11](#d-11), [D-121](#d-121), [D-165](#d-165) |
 | Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation. | [D-126](#d-126), [D-179](#d-179) |
@@ -2390,3 +2393,48 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Cost.** About pages ÷ 250 listing calls, plus 1 or 2 label calls, per space per run. Bodies are read only for changed pages.
 - **Keep.** `status=current` must stay explicit: the v2 default is `current` and `archived`, so without it archived pages stay indexed.
 - **Docs.** Deck slide 20 ("Ruled out, and why") and `presentation/qa-prep.md` question 9. No code changed.
+
+<a id="d-212"></a>
+### D-212 🟢 1 word per concept: the glossary is renamed and stripped to definitions *(2026-11-30, owner decision)*
+- **Decision.** `CONTEXT.md` is now `GLOSSARY.md` (docs page `docs/glossary.md`). It holds only what each word means; the implementation facts moved to the "How the glossary terms are built" table in `docs/04_domain_model.md`.
+- **Terms chosen.** Question (not query, except in technical names such as `POST /query`). Corpus and Corpus bucket (not spine, S3 evidence spine). Evidence means only the Passages behind 1 Answer. Source lock (not lease, hold). Conversation, with its id called session id. Chat UI (not Surface). MVP (not pilot, trial; D-213). Daily question cap (not Reservation). The system has 2 parts, Ingestion and Answering (not Four planes, Target stacks). A Sync is an Export, then an Ingestion job (not Incremental Sync). New entries: Source, Metadata file, Index, Chunk, Passage, Exact index, Sync, Export, Ingestion job, Sync machine.
+- **Removed.** Tier, lane, Answer lane and QueryClassification: they named a choice with 1 value. Draft, TraceEvent and ResponseCitation are code types and stay only in the domain model.
+- **Why.** The glossary contradicted the code (lease, lane, session) and gave 1 concept up to 5 names.
+- **Follow-up.** Code renames: tickets 84 (remove Tier and lane), 85 (lease to lock), 86 (`Query` type to `Question`). Doc sweep: ticket 87.
+
+<a id="d-213"></a>
+### D-213 🟢 1 release, the MVP; no second stage *(2026-11-30, owner decision)*
+- **Decision.** The system has 1 release, the MVP, open to all employees. The 2-stage rule of ADR-0002 is gone: no "experimental trial" stage, no "endorsed general use" stage, no Gate 2 and no Launch Gate. "MVP" fits because more features come after it.
+- **Kept.** The checks before access opens (real answers checked by hand, Backstage access, the operator pause). The eval harness with a golden set made from the real corpus (ticket 13): it measures quality and catches regressions, and blocks nothing.
+- **Why.** The owner found the second stage hard to understand and does not want it.
+- **Changed.** ADR-0002 (rule and title), `GLOSSARY.md` (MVP replaces Trial; Launch Gate removed). Other docs: ticket 87.
+
+<a id="d-214"></a>
+### D-214 🟢 The deployer builds the evaluation set from the company corpus, with the owner *(2026-11-30, owner decision)*
+- **Decision.** The evaluation set over the real corpus is made on the company laptop by the deployer. The deployer drafts questions from the company corpus, the owner approves each one, and the set is saved in its own file in the company GitLab copy of this repo. `eval/golden_set.json` keeps the sample cases for this repo.
+- **Why.** The real corpus and the owner are only reachable from the company side; this repo holds sample content only.
+- **Not yet possible.** `tests/golden-set-corpus.test.ts` ties `eval/golden_set.json` to the sample corpus, the live runner has no path option, and the drafting script reads no Confluence HTML. Ticket 88 fixes these and adds the step to `DEPLOYER.md`. It replaces ticket 13 (deleted); its owner notes moved to ticket 88.
+
+<a id="d-215"></a>
+### D-215 🟢 Plain words replace jargon, in docs and in code *(2026-11-30, owner decision)*
+- **Decision.** The owner asked that every word in the repo be understandable. New glossary terms: Spend stop (was kill switch), Budget watcher (was circuit breaker), Content pause (was urgent withdrawal pause, operator pause, freshness pause, freshness gate), Removal marker (was tombstone), Last complete sync (was Source Watermark), Held-back document (was quarantine), Rate limit (was pacer), Non-answer check (was answerability judge), Evaluation set (was golden set), Evaluation (was Eval Harness), Pass mark (was bar), Eval judge, Quick check (was smoke test). "Scope" becomes "project or space".
+- **General words (not glossary terms).** port → interface; adapter → AWS implementation; seam → drop; composition root → wiring file; fitness test → architecture test; one-way door → "cannot change in place"; blast radius → "what it affects"; fails soft → "the answer continues without it"; fails closed → "the request is refused"; fail open → "the request continues unchecked"; degraded → say what is missing; edge → API entry; preflight → pre-deploy checks; model residency → model Region check; doctor → toolchain check; sealed token → encrypted session id; drift → say what differs.
+- **Code too.** Our own names change in code, scripts and config, including the stored DynamoDB keys `pk=killswitch` and `pk=pause` and the API error codes `cost/kill-switch` and `freshness/paused`, with a migration and a Backstage plugin release (owner: "Rename everything"). AWS names stay (for example `RedriveExecution`).
+- **Tickets.** 87 (docs), 89 (stops), 90 (sync words), 91 (code-design words and architecture tests), 92 (non-answer check, evaluation and operations names).
+
+<a id="d-216"></a>
+### D-216 🟢 Guardrail and Grounding stay; audit, feedback and Backstage words; ports and adapters folders renamed *(2026-11-30, owner decision)*
+- **Kept.** "Guardrail" (blocks harmful content, hides personal data) and "Grounding" (Evidence supports the Answer) are 2 separate glossary terms. The owner: "They make sense."
+- **New glossary terms.** Audit record, Trace id, Feedback, Backstage backend (was proxy). The steps inside an Audit record are "steps" (was retrieval trace, TraceEvent). "Contract file" stays: a JSON file in `contracts/` that fixes a shape both sides must follow.
+- **Renames in code.** Header `x-rag-proxy-secret` → `x-rag-shared-secret`; retrieval trace and `TraceEvent` → steps (ticket 93). The folders `src/modules/ports/` and `src/adapters/` and the `*Port` types get plain names, and AGENTS.md rule 3 follows (ticket 91).
+
+<a id="d-217"></a>
+### D-217 🟢 Words for people, roles, runs and freshness *(2026-11-30, owner decision)*
+- **Decision.** User = an employee who asks (not colleague, client, caller). Caller = software that sends Questions for a User. Owner = the person who decides for this project; Content owner = the person who approves 1 GitLab project or Confluence space (not source owner). Roles: Builder, Deployer, Operator, Approver, Administrator (replaces "the human"); 1 person may hold several. Normally the Builder also deploys; the 2 roles are separate only for now. Run = 1 start of 1 Sync machine. Index age, Stale and Partial are glossary terms.
+- **Why.** A sweep of the live docs after D-216 found these words used hundreds of times with no definition, and "owner" naming 2 different people.
+- **Follow-up.** Ticket 87 (docs sweep). No code rename: the API keeps `index.updatedAt`, `stale` and `partial`.
+
+<a id="d-218"></a>
+### D-218 🟢 The product name is "Ask the docs"; user-facing messages say what is true *(2026-11-30, owner decision)*
+- **Decision.** "Ask the docs" is the name Users see, now a glossary term. The messages change (ticket 94): Spend stop: title "Paused: spending limit", text "Ask the docs has reached its spending limit and is not answering right now." Content pause: title "Paused for a content fix", text "Ask the docs is paused while a page is removed. Please try again later." Shared-secret refusal: "Ask the docs refused this request. If you use Backstage, sign in again." Refusal: "I couldn't find an answer to this in the docs."
+- **Why.** The old Content pause text said the index was being updated, which never pauses answering. The old Spend stop text said an operator paused the service, but the Budget watcher usually sets it. "Proxy", "indexed corpus" and "grounded" are jargon for Users.

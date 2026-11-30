@@ -12,7 +12,7 @@ Pick your row. Each row gives a reading path. Open the steps in order.
 |---|---|
 | **Owner** (decides scope, cost and risk) | 1. [System map](system/system-map.md) (what runs now, what is open) → 2. [Requirements](system/functional-requirements.md) ([non-functional](system/non-functional-requirements.md)) → 3. [User journeys](system/journeys.md) → 4. [Owner checklist](owner-checklist.md)<br>Then: [Alternatives and cost](system/alternatives-and-cost.md), [Decision log](decision-log.md) |
 | **Content owner** (writes the pages in GitLab or Confluence) | 1. [Journey 2: a content owner edits](system/journey-content-owner.md) → 2. [Connect data sources](13_connecting_data_sources.md) |
-| **New team member** | 1. [System map](system/system-map.md) → 2. [User journeys](system/journeys.md) → 3. [The system on AWS](system/diagrams.md#the-system-on-aws)<br>Then: [System diagrams](system/diagrams.md), [Glossary](CONTEXT.md) |
+| **New team member** | 1. [System map](system/system-map.md) → 2. [User journeys](system/journeys.md) → 3. [The system on AWS](system/diagrams.md#the-system-on-aws)<br>Then: [System diagrams](system/diagrams.md), [Glossary](glossary.md) |
 | **Operator** (on call) | 1. [Runbook](RUNBOOK.md) → 2. [Failure modes](system/failure-modes.md) → 3. [System map](system/system-map.md) |
 | **Builder** (changes the code) | 1. [System map](system/system-map.md) → 2. [Code tour](system/code-tour.md) → 3. [Architecture reference](system/architecture.md)<br>Then: [Builder rules (`AGENTS.md`)](agent-rules.md) |
 | **Deployer** (configures and deploys) | 1. [Deployer guide (`DEPLOYER.md`)](deployer-guide.md) → 2. [Secrets and tokens](13_connecting_data_sources.md) → 3. [Connect data sources](13_connecting_data_sources.md)<br>Then: [CI pipeline](ci-pipeline.md) |
@@ -53,7 +53,7 @@ Dev URLs change on each recreate, so none is recorded here. Read them from the s
 
 ## How it works, in one picture
 
-Three groups of people use the system. They meet at the corpus, the API and the deployment. Terms are in the [glossary](CONTEXT.md).
+Three groups of people use the system. They meet at the corpus, the API and the deployment. Terms are in the [glossary](glossary.md).
 
 **Part 1 of 2 - employees and content owners reach the corpus.**
 

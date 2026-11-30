@@ -57,7 +57,7 @@ LLM-as-judge), and **abstention** (refusal precision/recall on out-of-corpus que
 instrument for R1). The managed
 [Bedrock RAG Evaluation](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
 LLM-judge is an alternative to a hand-rolled judge. Wire the golden set as the CI regression gate
-(ADR-0002, ticket 13). Keep a human-reviewed golden subset (LLM-judge faithfulness is imperfect).
+(ADR-0002, ticket 88). Keep a human-reviewed golden subset (LLM-judge faithfulness is imperfect).
 
 ### R6. Graded post-generation self-check  ·  effort M
 A cheap Haiku LLM-as-judge over (query, context, draft answer) → supported / partial / unsupported →

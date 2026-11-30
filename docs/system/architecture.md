@@ -854,7 +854,7 @@ in `contracts/query-response.contract.json`).
 ## 8. Known gaps or drift
 
 1. **Owner inputs are open.** The evaluation harness runs through `/query`, but the real-corpus golden
-   set and the bars are owner inputs (ticket 13, ADR-0002). Destination acceptance is also open.
+   set and the bars are owner inputs (ticket 88, ADR-0002). Destination acceptance is also open.
 2. **Unverifiable from this repository [unverified].** These items need live AWS state:
     - whether the deployed stacks match this code;
     - the live endpoint IDs in `README.md` and the account number;

@@ -82,7 +82,7 @@ Also checked: Amazon Kendra is closed to new customers. VERIFIED
 - Semantic against hybrid on our index, in dev: over 25 golden cases recall@12 is equal in every category.
   Exact-identifier recall@1 goes from 4 to 5, recall@5 from 7 to 8 (`scripts/retrieval-ab.ts`). REPO
 - We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The owner golden set
-  (ticket 13) and the comparison tickets (14, 21) close it. REPO
+  (ticket 88) and the comparison tickets (14, 21) close it. REPO
 
 ## The cost model
 

@@ -64,7 +64,7 @@ nav:
       - "Journey 2: a content owner edits": system/journey-content-owner.md
       - "Journey 3: the deployer and the owner": system/journey-deployer-owner.md
       - System map, what runs now: system/system-map.md
-      - Glossary: CONTEXT.md
+      - Glossary: glossary.md
       - Rules for builders, AGENTS.md: agent-rules.md
   - How it works:
       - Diagrams, from the code: system/diagrams.md

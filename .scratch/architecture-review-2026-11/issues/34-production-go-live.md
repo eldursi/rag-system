@@ -1,7 +1,7 @@
 # 34 — Production go-live
 
 Status: ready-for-human
-Blocked by: 02, 13, 14
+Blocked by: 02, 88, 14
 Plan row: go-live
 Spec: ../spec.md
 

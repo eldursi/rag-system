@@ -1,5 +1,5 @@
 {
-  "note": "FIXTURE bars for the offline gate's own tests. Not the real bars (bars.json, an owner input, ticket 13).",
+  "note": "FIXTURE bars for the offline gate's own tests. Not the real bars (bars.json, an owner input, ticket 88).",
   "factual": 0.5,
   "refusal": 1.0
 }

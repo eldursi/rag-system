@@ -1,6 +1,6 @@
 # Journey 2: A content owner publishes, changes or removes a page
 
-- Part of the [user journeys](journeys.md). The words follow the [glossary](../CONTEXT.md).
+- Part of the [user journeys](journeys.md). The words follow the [glossary](../glossary.md).
 - Each source names the file and the symbol. The [user journeys](journeys.md) page gives the full source rule.
 - A bare file name means the full path named earlier in the same table.
 

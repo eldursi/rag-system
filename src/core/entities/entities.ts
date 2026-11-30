@@ -1,4 +1,4 @@
-// Domain types (CONTEXT.md). No AWS types here (AGENTS.md rule 3). The Knowledge Base owns
+// Domain types (GLOSSARY.md). No AWS types here (AGENTS.md rule 3). The Knowledge Base owns
 // chunking and ranking, so this models routing, evidence handling and answer policy, not
 // retrieval internals.
 

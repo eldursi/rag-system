@@ -17,7 +17,7 @@ How to read a journey page:
 - Each source names the file and the symbol (a function, constant or class). For a doc, it names the file and
   the section heading. No source gives a line number, because lines move. This is the rule of
   [`architecture.md`](architecture.md), "Scope and method".
-- The words follow the [glossary](../CONTEXT.md). For the parts and their entry points, see the
+- The words follow the [glossary](../glossary.md). For the parts and their entry points, see the
   [system map](system-map.md).
 
 ## The 3 people and where their journeys meet

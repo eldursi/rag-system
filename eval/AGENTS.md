@@ -11,7 +11,7 @@ scores describe what users get (D-83). Rules: see the root AGENTS.md.
 - **AgentCore judges** (optional, `--judge agentcore`, D-155): 4 built-in judges per answered case.
   Faithfulness gates the case (0.75 or lower fails). Correctness (against `expectAnswerContains`) and relevance are
   reported per case and per category, and gate only where `bars.json` has a `judge` bar, for example
-  `"judge": {"correctness": 0.8, "relevance": 0.8}`. None is set: bars are owner inputs (ticket 13). The Refusal
+  `"judge": {"correctness": 0.8, "relevance": 0.8}`. None is set: bars are owner inputs (ticket 88). The Refusal
   label is information only.
 
 The runner reads each request's audit record by `traceId` from CloudWatch Logs (needs IAM credentials). The record
@@ -81,5 +81,5 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_golden_set.
   throttle (body `kind` `request/rate-limited`, D-143), not a regression; the runner names which from the `kind`.
 - In API protection mode `secret-header` the runner sends no header and gets 403 (ADR-0020). Run it against a `none` deployment.
 - The `exact-identifier` label does not measure the exact lane alone: a case can pass through the semantic fallback.
-  Read the overall rate until the owner curates the set (ticket 13).
+  Read the overall rate until the owner curates the set (ticket 88).
 - Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). A judge error makes the run inconclusive (exit 2).

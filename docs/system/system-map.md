@@ -265,7 +265,7 @@ needs a real bill to confirm the estimate.
 - **Data governance.** The audit log keeps the raw question and the source IP. Deletion rules, access roles
   and source recertification have no owner yet ([data-flow-inventory.md](data-flow-inventory.md)).
 - **Accuracy on the real corpus is unproven.** The golden set has 28 starter cases over the sample corpus.
-  The owner golden set and the quality bars are open (ticket 13). The reranker decision is open (ticket 21).
+  The owner golden set and the quality bars are open (ticket 88). The reranker decision is open (ticket 21).
 - **Cost.** Model token rates are estimates until the first real bill (ticket 02).
 - **Production.** The destination account needs model access, approved sources, a protected GitLab CI run,
   Backstage-host proof and the operational drills. The live KB lifecycle must be proven again there
@@ -281,7 +281,7 @@ needs a real bill to confirm the estimate.
 | Infra and deploy | CDK stacks, deploy scripts, production config | `infra/AGENTS.md`, `infra/app.ts`, `scripts/deploy-dev.sh`, `deployment/production.json`, `DEPLOYER.md`, [ci-pipeline.md](../ci-pipeline.md) |
 | Tests and fitness | Unit tests and architecture rules that change only with an ADR | `tests/AGENTS.md`, `tests/fitness/` |
 | Eval harness | Golden set (28 cases) and quality bars; opt-in scoring with the AgentCore built-in judges; a script drafts golden-set candidates for the owner to approve (`eval/draft_golden_set.py`) | `eval/AGENTS.md`, `eval/golden_set.json`, `eval/bars.json` |
-| Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `CONTEXT.md` |
+| Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `GLOSSARY.md` |
 | Data and privacy | Personal data and retention | [data-flow-inventory.md](data-flow-inventory.md) |
 | Presentation | Talk slides and Q and A prep | `presentation/README.md`, `presentation/qa-prep.md`, `presentation/slidev/` |
 | Tickets | Work queue: lowest ready ticket first | `.scratch/architecture-review-2026-11/spec.md`, `.scratch/architecture-review-2026-11/issues/`, [the plan](../plans/architecture-review-2026-11-plan.md) |

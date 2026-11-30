@@ -16,7 +16,7 @@ than a confident guess.
 
 **The threshold is provisional.** 0.7 (`DEFAULT_GROUNDING_THRESHOLD`, `infra/constructs/query-api-construct.ts`;
 context `groundingThreshold`, which production must set). Nobody has calibrated it. Calibration needs the owner's
-golden set and bars (ADR-0002, ticket 13).
+golden set and bars (ADR-0002, ticket 88).
 
 **The answerability judge.** Grounding checks faithfulness. It passes a faithful non-answer such as "I couldn't
 find this in the docs". So after grounding passes, `BedrockAnswerability` asks a model for 1 word: ANSWERED or
