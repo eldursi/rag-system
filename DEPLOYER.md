@@ -520,8 +520,9 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      --query 'MetricAlarms[].[AlarmName,StateValue]' --output text
    ```
 
-   - Worked when: the email from section 4, step 9 is confirmed. Before the first sync, only the freshness
-     alarms (`IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence`) may be in `ALARM`.
+   - Worked when: the email from section 4, step 9 is confirmed. If a freshness alarm remains in `ALARM`
+     after check 2, follow section 6. The alarms are `IngestAllSourceFreshnessAlarmgitlab` and
+     `IngestAllSourceFreshnessAlarmconfluence`.
 
 5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
    `states:RedriveExecution` on both sync machines. A redrive resets the machine

@@ -70,6 +70,10 @@ Live, read 2026-11-27. This is the only dev status block. Other pages link here 
 
 ## The 2 parts
 
+[![Indexing prepares passages and answering searches them](../assets/slides/phases.png)](../assets/slides/phases.png)
+
+[View the steps](../assets/slides/phases.gif)
+
 The system has 2 parts. **Ingestion** copies approved documents into the Corpus bucket and keeps the index
 up to date. **Answering** takes a question and returns an answer or a Refusal.
 
@@ -123,6 +127,14 @@ controls deploy apart from them. There is no chat UI stack: the standalone app i
 is a local dev harness.
 
 ## Flow
+
+<div role="region" aria-label="The question and sync paths across AWS services. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/architecture-full.png"><img src="../assets/slides/architecture-full.png" alt="The question and sync paths across AWS services" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/architecture-full.gif)
 
 The question path and the ops path. The query Lambda reads 2 DynamoDB tables, reads and writes the
 conversation table, and writes 3 stores. A new thumbs-down in the feedback table starts

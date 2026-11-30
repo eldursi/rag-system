@@ -1,5 +1,31 @@
 # Journey 1: An employee asks a question
 
+<div role="region" aria-label="An example question moves from search to a cited answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/worked-example.png"><img src="../assets/slides/worked-example.png" alt="An example question moves from search to a cited answer" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/worked-example.gif)
+
+![A chat answer with citations](../assets/slides/ui-answer.png)
+
+<div role="region" aria-label="An unanswered question returns a refusal. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/refusal.png"><img src="../assets/slides/refusal.png" alt="An unanswered question returns a refusal" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/refusal.gif)
+
+<div role="region" aria-label="Guardrails check the question and the answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/guardrails.png"><img src="../assets/slides/guardrails.png" alt="Guardrails check the question and the answer" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/guardrails.gif)
+
 - Part of the [user journeys](journeys.md). The words follow the [glossary](../glossary.md).
 - Each source names the file and the symbol. The [user journeys](journeys.md) page gives the full source rule.
 - A bare file name means the full path named earlier in the same table.
@@ -7,13 +33,23 @@
 **Entry.** The chat "Ask the docs" in Backstage. Every outcome below is a screen the employee can see. A
 second, smaller picture below the table shows the follow-up question and the feedback.
 
-[![Animation of the question path, part 1: steps 1 to 3 and 7, from Backstage to the Query Lambda and back](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+<div role="region" aria-label="The question reaches the API and the cost controls. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The question reaches the API and the cost controls" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, part 1 of 2, 5 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 7 the reply and the audit record.*
+Scroll horizontally or open the image to read the diagram.
 
-[![Animation of the question path, part 2: steps 4 to 6, the Bedrock call, the search and the grounding check](../assets/animations/question-path-2.gif)](../assets/animations/question-path-2.gif)
+[View the steps](../assets/slides/question-path.gif)
 
-*Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the Non-answer check.*
+
+<div role="region" aria-label="The system searches, generates and checks an answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="The system searches, generates and checks an answer" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/question-path-2.gif)
+
 
 **The request path.** The browser calls the Backstage backend plugin. The plugin calls `POST /query` on API
 Gateway, and API Gateway starts the query Lambda.

@@ -135,7 +135,7 @@ flowchart TD
   `makeApiGatewayHandler` (`src/implementations/serving/lambda-handler.ts`). API text: `messageForError` and
   the API entry's `reject` calls. Backstage text: `USER_BUSY`, `USER_RATE`, `ALL_BUSY`, `STILL_BUSY`, `UNREACHABLE`,
   `TIMED_OUT` (`backstage-plugin-rag-backend/src/router.ts`). UI title: `errorTitle`
-  (`frontend/packages/backstage-plugin-rag/src/chat/types.ts`); refusal titles: `toAnswerView` (`answer-view.ts`).
+  (`frontend/packages/rag-chat-core/src/types.ts`); refusal titles: `toAnswerView` (`answer-view.ts`).
   Client text for `timeout` and `not_allowed`: `ragErrorMessage` (`errors.ts`).
 - **(client)** marks a kind that the browser client sets, because the body has no `error` field
   (`client.ts` `toRagError`, `isProxyRefusal`, `isBusy`).
@@ -373,13 +373,13 @@ Notes:
 
 ## Question path
 
-### Q1. Client (`frontend/packages/backstage-plugin-rag/src/chat/`)
+### Q1. Client (`@rag/chat-core`)
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| Q1.1 | The client waits 35 s (`frontend/packages/backstage-plugin-rag/src/chat/errors.ts` `RAG_QUERY_TIMEOUT_MS`); API Gateway stops at 29 s and the Lambda at 25 s. A network drop returns `network_error`; the client never rejects (`client.ts` `RagClient.query`). | Timeout: title "Request stopped", text "No response after 35 seconds, so the request was stopped..." (`errors.ts` `ragErrorMessage`). Network: title "Something went wrong" with the browser's error. | Tests: `backstage-plugin-rag/test/chat/client.test.ts`. | Browser devtools offline mode. | none | - | - |
+| Q1.1 | The client waits 35 s (`frontend/packages/rag-chat-core/src/errors.ts` `RAG_QUERY_TIMEOUT_MS`); API Gateway stops at 29 s and the Lambda at 25 s. A network drop returns `network_error`; the client never rejects (`client.ts` `RagClient.query`). | Timeout: title "Request stopped", text "No response after 35 seconds, so the request was stopped..." (`errors.ts` `ragErrorMessage`). Network: title "Something went wrong" with the browser's error. | Tests: `rag-chat-core/test/client.test.ts`. | Browser devtools offline mode. | none | - | - |
 | Q1.2 | A 401 or 403 maps to `not_allowed` ("Access refused") when the body is not JSON or has no string `error` (`client.ts` `isProxyRefusal`, `toNotAllowedError`). A 429, 502, 503 or 504 without a string `error` becomes `request/rate-limited` (`isBusy`). | Correct for the Backstage backend and the gateway. | Tests: `client.test.ts`. | None needed. | none | - | - |
-| Q1.3 | Fixed risk: `toRagAnswer` parses `related` (`client.ts` `toRagRelated`) and the answer view shows "Related pages" (`backstage-plugin-rag/src/chat/AnswerView.tsx`). An entry without a string title and url is dropped. | Exact-lookup links show. A malformed entry is dropped. | Tests: `client.test.ts`. | Ask a question with an indexed identifier; the UI shows the link. | none | - | - |
+| Q1.3 | Fixed risk: `toRagAnswer` parses `related` (`client.ts` `toRagRelated`) and the answer view shows "Related pages" (`rag-chat-ui/src/AnswerView.tsx`). An entry without a string title and url is dropped. | Exact-lookup links show. A malformed entry is dropped. | Tests: `client.test.ts`. | Ask a question with an indexed identifier; the UI shows the link. | none | - | - |
 
 ### Q2. API Gateway
 

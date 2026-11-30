@@ -23,6 +23,13 @@ global services used from the regional stacks.
 
 ## AWS services
 
+Find resources by the task they support:
+
+- **Ingest and index:** Bedrock Knowledge Bases, S3, S3 Vectors, Lambda, Step Functions and Scheduler.
+- **Answer questions:** API Gateway, Lambda, DynamoDB, Bedrock Runtime and Guardrails.
+- **Operate and protect:** CloudWatch, SNS, SQS, Secrets Manager, Budgets and IAM.
+- **Deploy and host:** CloudFormation, STS, CloudFront and the docs stack.
+
 ### 1. Amazon Bedrock — Knowledge Bases (the vector store)
 
 **A classic `VECTOR` Bedrock Knowledge Base backed by Amazon S3 Vectors.**

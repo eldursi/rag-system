@@ -10,13 +10,23 @@
 - **Schedule.** Twice a day ([times](architecture.md#the-ingestion-path-end-to-end), step 2).
 - **Emails.** The content owner gets no message from the system. The Owner gets the alert emails.
 
-[![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+<div role="region" aria-label="The scheduler starts export and copies changed content. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="The scheduler starts export and copies changed content" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, part 1 of 2, 4 steps (talk slide 14): A to C copy the changed pages to S3.*
+Scroll horizontally or open the image to read the diagram.
 
-[![Animation of the sync path, part 2: steps D to F, from IngestAll to the last complete sync in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
+[View the steps](../assets/slides/sync-path.gif)
 
-*Animation, part 2 of 2, 5 steps (talk slide 15): D to F index the pages and record the last complete sync; the last step shows where both paths meet.*
+
+<div role="region" aria-label="IngestAll indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestAll indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/sync-path-2.gif)
+
 
 **Part 1 of 7 - from the save to the next sync.**
 

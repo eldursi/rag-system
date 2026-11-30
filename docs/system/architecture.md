@@ -548,9 +548,14 @@ Refusal is a `200` with `refused: true` and 1 of 2 texts. `REFUSAL_TEXT` is
 Step Functions or a browser.
 
 
-[![Animation of the architecture diagram from the talk: the question path 1 to 7, then the sync path A to F added](../assets/animations/architecture-full.gif)](../assets/animations/architecture-full.gif)
+<div role="region" aria-label="The question and sync paths across AWS services. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/architecture-full.png"><img src="../assets/slides/architecture-full.png" alt="The question and sync paths across AWS services" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, 2 steps (talk slide 8): first the question path 1 to 7, then the sync path A to F joins it.*
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/architecture-full.gif)
+
 
 | Where | What | Files |
 |---|---|---|
@@ -585,13 +590,23 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 ### The question path, end to end
 
 
-[![Animation of the question path, part 1: steps 1 to 3 and 7, from Backstage to the Query Lambda and back](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+<div role="region" aria-label="The question reaches the API and the cost controls. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The question reaches the API and the cost controls" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, part 1 of 2, 5 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 7 the reply and the audit record.*
+Scroll horizontally or open the image to read the diagram.
 
-[![Animation of the question path, part 2: steps 4 to 6, the Bedrock call, the search and the grounding check](../assets/animations/question-path-2.gif)](../assets/animations/question-path-2.gif)
+[View the steps](../assets/slides/question-path.gif)
 
-*Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the Non-answer check.*
+
+<div role="region" aria-label="The system searches, generates and checks an answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="The system searches, generates and checks an answer" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/question-path-2.gif)
+
 
 1. Browser (Backstage plugin, or the local SPA) `POST`s `{ text }`. A follow-up question also sends the `sessionId` of the last answer
    in the `x-rag-session-id` header. The client never throws. Failures return a discriminated result
@@ -659,14 +674,40 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 
 ### The ingestion path, end to end
 
+<div role="region" aria-label="ExportAll copies sources in batches. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/export-all.png"><img src="../assets/slides/export-all.png" alt="ExportAll copies sources in batches" style="width: 1200px; max-width: none;"></a>
+</div>
 
-[![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+Scroll horizontally or open the image to read the diagram.
 
-*Animation, part 1 of 2, 4 steps (talk slide 14): A to C copy the changed pages to S3.*
+[View the steps](../assets/slides/export-all.gif)
 
-[![Animation of the sync path, part 2: steps D to F, from IngestAll to the last complete sync in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
+<div role="region" aria-label="IngestAll indexes each source and records a complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/ingest-all.png"><img src="../assets/slides/ingest-all.png" alt="IngestAll indexes each source and records a complete sync" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, part 2 of 2, 5 steps (talk slide 15): D to F index the pages and record the last complete sync; the last step shows where both paths meet.*
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/ingest-all.gif)
+
+
+<div role="region" aria-label="The scheduler starts export and copies changed content. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="The scheduler starts export and copies changed content" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/sync-path.gif)
+
+
+<div role="region" aria-label="IngestAll indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestAll indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/sync-path-2.gif)
+
 
 At 03:00 and 12:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll**
 (`infra/constructs/export-all-construct.ts`). A Parallel state runs
@@ -719,6 +760,14 @@ exporters start no job. The lock is written only
 by the exporter, through the actions in `ingestion/common/protocol.py`.
 
 ## 6. Key architectural decisions and rationale
+
+[![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
+
+[View the steps](../assets/slides/no-agent-loop.gif)
+
+[![Backstage and direct access routes to the API](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
+
+[View the steps](../assets/slides/access-routes.gif)
 
 Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.md, and against the code.
 

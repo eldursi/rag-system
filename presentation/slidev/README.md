@@ -121,6 +121,16 @@ in a new conversation, and crop to the question and its card
 - Type sizes: no text under 17 px on the 980 px canvas, and no diagram label under 24 pt at 1920 px.
   pt = SVG units x (shown width / viewBox width) x 1.96 x 0.75. So a viewBox 1600 wide shown at
   900 px needs 30 units; 1800 wide needs 33. The backup sync slides stay at about 17 pt.
-- The docs embed 7 GIFs made from slides 8, 9, 10, 15, 16 and 33 (`docs/assets/animations/`). When
-  one of these slides changes, make its GIF again. Open each step at
-  `http://localhost:3030/#/<slide>?clicks=<n>`.
+- The docs use the images listed in `scripts/docs-images.mjs`. When a listed slide changes, run
+  `pnpm run docs-images` and commit the images in `docs/assets/slides/`. The script finds slides by title
+  and captures each step. Install Chromium with `pnpm exec playwright install chromium` if needed.
+- GIF generation needs Pillow. To use a temporary environment:
+
+  ```bash
+  python3 -m venv /tmp/rag-docs-images-venv
+  /tmp/rag-docs-images-venv/bin/pip install Pillow
+  DOCS_IMAGES_PYTHON=/tmp/rag-docs-images-venv/bin/python3 pnpm run docs-images
+  ```
+
+  The images appear in the system map, architecture, diagrams, employee and content-owner journeys,
+  coding-tool guide, alternatives and cost, Runbook, and data-flow inventory.

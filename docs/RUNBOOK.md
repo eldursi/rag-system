@@ -497,13 +497,16 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   The message has the attribute `source = feedback`, so a mail rule can sort it.
 
 
-  [![Animation of the feedback email, part 1: a thumbs-down goes from Backstage through API Gateway and the Query Lambda to FeedbackTable](assets/animations/feedback-email.gif)](assets/animations/feedback-email.gif)
+  <div role="region" aria-label="A thumbs-down flows to the alarm inbox. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+    <a href="assets/slides/feedback-flow.png"><img src="assets/slides/feedback-flow.png" alt="A thumbs-down flows to the alarm inbox" style="width: 1200px; max-width: none;"></a>
+  </div>
 
-  *Animation, part 1: step 1, the thumbs-down is stored in FeedbackTable.*
+  Scroll horizontally or open the image to read the diagram.
 
-  [![Animation of the feedback email, part 2: the stream starts FeedbackNotifyFn, the daily cap in CostTable, 1 email to OpsAlerts](assets/animations/feedback-email-2.gif)](assets/animations/feedback-email-2.gif)
+  [View the steps](assets/slides/feedback-flow.gif)
 
-  *Animation, part 2, 3 steps: 2 the stream starts FeedbackNotifyFn; 3 the daily cap; 4 the email to OpsAlerts.*
+
+
 
     - The stream of `FeedbackTable` starts `FeedbackNotifyFn`. Only items with `verdict = down` start it.
       It waits up to 5 minutes and sends 1 email per batch.

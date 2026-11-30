@@ -2638,3 +2638,4 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Operating pages.** Group release checks by action and result. Add symptom routes and separate dev reset from production recovery. Check deployment targets before starting jobs.
 - **System pages.** Group code-tour stages and deployment diagrams by task. Put cost-model limits before the estimates and retain requirement IDs.
 - **Navigation and history.** Group agent navigation by task. Add dated pointers where later decisions supersede historical statements.
+- **Slide images.** Capture the deck diagrams as still images and step animations. Keep Mermaid diagrams and use scrollable regions for dense images.

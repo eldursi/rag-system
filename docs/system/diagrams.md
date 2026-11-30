@@ -33,9 +33,17 @@ These diagrams are the current CDK and runtime design, not proof of deployed res
 
 ## The system on AWS
 
+<div role="region" aria-label="The question and sync paths across AWS services. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/architecture-full.png"><img src="../assets/slides/architecture-full.png" alt="The question and sync paths across AWS services" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/architecture-full.gif)
+
 1 picture in 3 parts, drawn from `infra/app.ts`, `infra/ingestion-stack.ts` and `infra/retrieval-stack.ts`.
-All resources are in eu-west-1, except the optional Rerank call in eu-central-1. Section 2 below
-shows the same resources in more detail.
+The regional stacks are in eu-west-1. EU inference profiles can route model calls to other EU Regions.
+The optional Rerank call runs in eu-central-1. Section 2 shows the resources in more detail.
 
 **Part 1 of 3 - a question (`RagRetrievalStack`).** The 1 answer path is Converse with hybrid
 search.
@@ -685,13 +693,23 @@ the engine sets `deprecated: true` in its stored metadata file. A metadata file 
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
-[![Animation of the sync path, part 1: steps A to C, from Scheduler to the S3 bucket](../assets/animations/sync-path.gif)](../assets/animations/sync-path.gif)
+<div role="region" aria-label="The scheduler starts export and copies changed content. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="The scheduler starts export and copies changed content" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, part 1 of 2, 4 steps (talk slide 14): A to C copy the changed pages to S3.*
+Scroll horizontally or open the image to read the diagram.
 
-[![Animation of the sync path, part 2: steps D to F, from IngestAll to the last complete sync in DynamoDB](../assets/animations/sync-path-2.gif)](../assets/animations/sync-path-2.gif)
+[View the steps](../assets/slides/sync-path.gif)
 
-*Animation, part 2 of 2, 5 steps (talk slide 15): D to F index the pages and record the last complete sync; the last step shows where both paths meet.*
+
+<div role="region" aria-label="IngestAll indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestAll indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/sync-path-2.gif)
+
 
 **Part 1 of 6 - ExportAll takes the lock and plans the batches.**
 
@@ -846,6 +864,10 @@ sequenceDiagram
 
 ## 4. Sequence: question to answer
 
+[![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
+
+[View the steps](../assets/slides/no-agent-loop.gif)
+
 The answer path, the same for every Question:
 Content pause check, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
 serving module projects that outcome twice: the audit record first (if that write fails, the request is refused), then the
@@ -871,13 +893,23 @@ Key behaviours:
   `secret-header` the `sessionId` is a session id signed for the signed-in User (`x-rag-user`); a session id
   signed for anyone else starts a new Conversation. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
-[![Animation of the question path, part 1: steps 1 to 3 and 7, from Backstage to the Query Lambda and back](../assets/animations/question-path.gif)](../assets/animations/question-path.gif)
+<div role="region" aria-label="The question reaches the API and the cost controls. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The question reaches the API and the cost controls" style="width: 1200px; max-width: none;"></a>
+</div>
 
-*Animation, part 1 of 2, 5 steps (talk slides 9 and 10): 1 to 3 the request and the pause and cap checks; 7 the reply and the audit record.*
+Scroll horizontally or open the image to read the diagram.
 
-[![Animation of the question path, part 2: steps 4 to 6, the Bedrock call, the search and the grounding check](../assets/animations/question-path-2.gif)](../assets/animations/question-path-2.gif)
+[View the steps](../assets/slides/question-path.gif)
 
-*Animation, part 2 of 2, 3 steps (talk slide 10): 4 the Bedrock call; 5 the search in S3 Vectors and the draft; 6 the grounding check and the Non-answer check.*
+
+<div role="region" aria-label="The system searches, generates and checks an answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="The system searches, generates and checks an answer" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/question-path-2.gif)
+
 
 **Part 1 of 4 - the request is checked.**
 
@@ -1077,6 +1109,22 @@ when the index is created. A change replaces the index. Both are replacements, n
 ---
 
 ## 6. Sync machines, state by state
+
+<div role="region" aria-label="ExportAll copies sources in batches. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/export-all.png"><img src="../assets/slides/export-all.png" alt="ExportAll copies sources in batches" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/export-all.gif)
+
+<div role="region" aria-label="IngestAll indexes each source and records a complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/ingest-all.png"><img src="../assets/slides/ingest-all.png" alt="IngestAll indexes each source and records a complete sync" style="width: 1200px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/ingest-all.gif)
 
 These are the Step Functions states for 1 source `n` in the 2 sync machines
 ([D-133](../decision-log.md#d-133) explains why they have no time budget):

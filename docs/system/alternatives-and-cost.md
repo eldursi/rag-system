@@ -166,6 +166,12 @@ stays out because it cannot use S3 Vectors (owner rule). The owner checks this t
 
 ## 3 cost brakes
 
+The slide shows dated cost estimates. The current answer path has not been re-measured against them.
+
+[![The question cap acts immediately and budget data arrives later](../assets/slides/cost-timeline.png)](../assets/slides/cost-timeline.png)
+
+[View the steps](../assets/slides/cost-timeline.gif)
+
 | Brake | Values | How it works | Where |
 |---|---|---|---|
 | **Daily question cap** | Context `dailyCap`, per UTC day. Values: `DEPLOYER.md`, "The file, filled". | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |

@@ -7,10 +7,14 @@
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "dev": "slidev --open",
-    "build": "slidev build"
+    "build": "slidev build",
+    "docs-images": "node scripts/docs-images.mjs"
   },
   "dependencies": {
     "@slidev/cli": "53.1.0",
     "@slidev/theme-seriph": "0.25.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
   }
 }
