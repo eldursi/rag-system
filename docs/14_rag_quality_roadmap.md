@@ -6,8 +6,8 @@ customer-managed classic `VECTOR` Knowledge Base on **S3 Vectors** (Titan V2, hy
 stays inside the **managed-KB / S3 Vectors** constraints (ADR-0017). This is a roadmap, not a
 commitment; items graduate to tickets in `.scratch/` when picked up.
 
-Because ours is a *customer-managed* KB (not the fully-managed one), **native query
-reformulation/decomposition is available to us.** Hybrid search is built: S3 Vectors added full-text search
+Native query decomposition was removed with the `RetrieveAndGenerate` path (D-203). The current
+Converse path does not use it. Hybrid search is built: S3 Vectors added full-text search
 on 16 Nov 2026. One lever stays blocked: an **in-region reranker** (not in eu-west-1). Hierarchical (parent-child)
 chunking is not a lever: AWS advises against it on an S3 vector bucket
 ([How content chunking works](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-chunking.html)).

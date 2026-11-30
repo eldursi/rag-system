@@ -186,7 +186,7 @@ What is still missing:
 | **Rejected requests still cost a little** | They read the freshness record and write an audit event. | Ticket 55 (caller fairness) |
 | **Tagged spend not yet proven** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. | Ticket 02; `[VERIFY]` that it shows |
 | **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The Daily question cap is the real-time brake. | INFERRED |
-| **Ingestion is not capped** | Only the budget limits a large first sync. | none |
+| **Ingestion is not capped** | The budget alerts and the Spend stop do not stop a large first sync. | none |
 
 ## Sync resilience
 

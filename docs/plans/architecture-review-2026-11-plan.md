@@ -26,9 +26,9 @@ Order: R13 (golden set) first; then R4, R14, R15 and the R26 parts; R27 (ticket 
 | ID | Change | Done when | Ticket |
 |---|---|---|---|
 | R1 (proof) | Model spend carries the `project=rag-system` tag. The tagged profile is built ([D-107](../decision-log.md#d-107)); only the bill evidence is open. | Cost Explorer shows Bedrock spend under `project=rag-system` after a dev query. | 02 |
-| R4 | Choose the generation model and the judge model on the golden set. | A recorded eval run per candidate in `eval/`; `modelArn` and `answerabilityModelArn` set from it. | 14 |
-| R13 | Owner golden set and calibrated bars. | `eval/bars.json` has no PLACEHOLDER values; a scheduled run writes results; a regression fails the run. | 13 |
-| R14 | Retrieval accuracy on S3 Vectors. Hybrid search is the default ([D-180](../decision-log.md#d-180)). Measure query decomposition (built, off) and Frankfurt reranking on the Converse path against it. Keep only what wins on accuracy per cost. | Golden-set results with cost and p95 latency per lever; losers switched off. | 21 |
+| R4 | Choose the generation model and the Non-answer check model on the golden set. | A recorded eval run per candidate in `eval/`; `modelArn` and `nonAnswerCheckModelArn` set from it. | 14 |
+| R13 | Owner golden set and calibrated pass marks. | `eval/company/pass_marks.json` has no PLACEHOLDER values; a scheduled run writes results and reports regressions. Evaluation does not block releases (D-213). | 13 |
+| R14 | Retrieval accuracy on S3 Vectors. Hybrid search is the only retrieval path (D-235). Measure Frankfurt reranking on the Converse path against it. Native query decomposition was removed with the earlier answer path (D-203). | Golden-set results with cost and p95 latency per lever; losers switched off. | 21 |
 | R15 (threshold) | Calibrate the 0.7 grounding threshold. The guardrail filters are built ([D-125](../decision-log.md#d-125)). | Threshold set from R13 data. | 14 |
 | R25 | Data-flow inventory: EU location, retention, deletion time, access role and source recertification per data class. | `docs/system/data-flow-inventory.md` covers each data class with all 5 fields. | 33 |
 | R26 (parts) | Keep the exact-ID table only if an identifier filter does not find every fixture; keep the runtime answerability judge only if the golden set shows it pays for its model call. | Each result recorded with evidence; a removal has a decision-log entry and no leftover code. | 39, 42 |

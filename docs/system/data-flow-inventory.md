@@ -165,8 +165,8 @@ Other notes:
 
 ## Owner answers
 
-The owner answered 3 of the 4 items on 2026-11-30 ([D-236](../decision-log.md#d-236)). Ticket 33 stays
-All items are answered (D-236, D-238).
+The owner answered all 4 items on 2026-11-30 ([D-236](../decision-log.md#d-236),
+[D-238](../decision-log.md#d-238)).
 
 1. **Deletion SLA (answered).** Deletion is by automatic expiry; no request-based deletion exists. Audit
    records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours

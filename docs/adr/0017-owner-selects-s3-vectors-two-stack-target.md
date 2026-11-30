@@ -15,7 +15,7 @@ for hybrid (full-text plus semantic) retrieval, then 1 Bedrock `Converse` call w
 ([D-180](../decision-log.md#d-180)).
 
 - The Knowledge Base APIs (`Retrieve`, `RetrieveAndGenerate`) offer no hybrid search on S3 Vectors. That is why the
-  Lambda calls `QueryVectors` directly. Context `retrievalMode=semantic` uses the Knowledge Base `Retrieve` instead.
+  Lambda calls `QueryVectors` directly. D-235 removed the separate semantic retrieval option.
 - **No rollback path.** The `RetrieveAndGenerate` rollback was deleted ([D-203](../decision-log.md#d-203)). To undo
   a change, deploy an earlier commit.
 - **Rerank:** off by default. The Converse path can call Bedrock Rerank in eu-central-1 when context

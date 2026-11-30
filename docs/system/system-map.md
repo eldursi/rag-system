@@ -261,8 +261,9 @@ needs a real bill to confirm the estimate.
 
 - **Access.** Mode `none`, as stated at the top of this page.
 - **Data governance.** The audit log keeps the raw question and the source IP. Deletion is by automatic
-  expiry, and only the Owner's AWS role reads the audit logs (D-236). The reader role for the feedback table and the
-  corpus bucket, and the source recertification period, are still open ([data-flow-inventory.md](data-flow-inventory.md)).
+  expiry, and only the Owner's AWS role reads the audit logs, feedback table and corpus bucket (D-236).
+  Source approval remains valid until withdrawal or a change of Content owner (D-233).
+  See the [data-flow inventory](data-flow-inventory.md) for the remaining constraints.
 - **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus.
   The Deployer builds the real-corpus Evaluation set after the first sync (`DEPLOYER.md` section 5, check 8;
   D-226). The owner then sets the pass marks. The reranker decision is open (ticket 21).

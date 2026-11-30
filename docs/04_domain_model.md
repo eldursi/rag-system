@@ -80,8 +80,9 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
   input and PII only; it is not a grounding check. The threshold is provisional (ADR-0008).
 - **R1 - Refusal:** when the Evidence is not enough, the system says "I couldn't find an answer
   to this in the docs." instead of guessing. It writes the reason to the audit log as a Step.
-- **F1 - Freshness:** the system never cites a document with a removal marker. A stale index still answers,
-  but the answer says `stale` or `partial`. Only the Content pause stops answering.
+- **F1 - Freshness:** a removal marker takes effect after a successful indexing job. Until then, old vectors can
+  still appear in answers. Use the [urgent withdrawal procedure](RUNBOOK.md#content-pause-blocks-every-answer) when access must stop
+  immediately. A stale index still answers, but the answer says `stale` or `partial`.
 - **I1 - Incremental ingestion:** the exporters write an S3 object only when its content really
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee

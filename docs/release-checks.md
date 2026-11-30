@@ -27,7 +27,7 @@ API_HOST="${RAG_BASE_URL#https://}"; API_HOST="${API_HOST%%/*}"; API_ID="${API_H
 
 ## Checks
 
-The 4 must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
+The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 | Id | What to run | Expected result | If it fails |
 |---|---|---|---|

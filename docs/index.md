@@ -52,7 +52,7 @@ Need a page that is not in a path? Use the site navigation. It lists every curre
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost-capped</strong>
-    <span>Org-wide daily question cap, a monthly budget that sets the Spend stop, and an alert-only daily budget - no runaway spend.</span>
+    <span>An org-wide daily question cap and a monthly budget can stop answers. The daily budget alerts only. These controls do not stop ingestion spend.</span>
   </div>
 </div>
 

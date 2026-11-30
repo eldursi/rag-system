@@ -209,8 +209,8 @@ stateDiagram-v2
 ### Withdrawn content
 
 What the sync removes by itself, and what needs the procedure below. A removal marker marks a document
-as removed, so the system never cites it. A metadata file is a small JSON file next to each document that holds
-its metadata.
+as removed. Its vectors can remain until a successful Knowledge Base ingestion job. A metadata file is a small
+JSON file next to each document that holds its metadata.
 
 | Case | Removed by the next sync? | Signal | Action |
 |---|---|---|---|

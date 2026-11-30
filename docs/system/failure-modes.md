@@ -481,7 +481,7 @@ Notes:
 | Q7.15 | Converse path: the full-text field on the index is not `ACTIVE` yet (`BUILDING` after it is added). `QueryVectors` rejects the keyword part, so `hybridRetriever` runs the same search vector-only (`hybrid-retrieval.ts` `isTextFieldNotReady`). | Answers come from vector search only. Exact identifiers rank lower. | `hybridFallback: true` on the audit record; no alarm. | Read the index with the S3 Vectors `GetIndex` call while the field builds. | test missing | Low | [VERIFY] the exact S3 Vectors error message: `TEXT_FIELD_NOT_READY` matches it narrowly until a live check. |
 | Q7.16 | Converse path, mode `hybrid`: the question embedding (`InvokeModel` on `EMBEDDING_MODEL_ARN`) or `QueryVectors` fails for another reason. The error goes through `toRetrievalError`; a missing index (`NotFoundException`) is `retrieval/permanent` (`retrieval-error-map.ts` `toRetrievalError`). | 502 `retrieval/backend-unavailable` or `retrieval/permanent`. | `QueryApiApi5xxAlarm`; `ObservabilityPermanentRetrievalErrorsAlarm` on a permanent error. Tests: `hybrid-retrieval.test.ts`. | No safe trigger. Rollback: redeploy the previous commit. | code | Medium | Seen in dev on 2026-11-26 and fixed the same day: the `s3vectors:QueryVectors` grant sat inside the `rerankerModelArn` check, so every hybrid question got 502 `retrieval/permanent` (AccessDenied). `hybrid-retrieval-wiring.test.ts` now pins the grant on the default path. See [Where it runs](system-map.md#where-it-runs). |
 | Q7.17 | Converse path: the `ConversationTable` read or write fails, or the follow-up rewrite fails (`converse-generation.ts`, `DynamoConversationStore`). None of them stops the answer. | A failed read starts a new session (a step in the audit record). A failed rewrite searches with the original question. A failed save still serves the answer, but the next follow-up lacks this turn. Two overlapping follow-ups in 1 session (2 tabs): the second save fails its condition, re-reads, appends its turn under the next number and retries once; only a second conflict is a failed save (D-234). | A failed save sets `sessionSaveFailed: true` on the audit record; no alarm. Tests: `converse-generation.test.ts`, `dynamo-conversation-store.test.ts`. | No safe trigger. | none | Low | by design. |
-| Q7.18 | Converse path: 2 requests at the same moment in 1 session. Each reads the same window, and the last write wins (`PutItem`, no condition). | 1 turn drops from the stored window. | none | Send 2 follow-ups with the same `sessionId` at once. | design | Low | open |
+| Q7.18 | Converse path: 2 requests at the same moment in 1 session. Each reads the same window. A conditional write detects the conflict and retries once (D-234). | If the retry also conflicts, the answer returns but its turn is not saved. | `sessionSaveFailed` on the audit record. | Send 2 follow-ups with the same `sessionId` at once in dev. | none | Low | See Q7.17. |
 | Q7.14 | Mode `secret-header` only: a session id signed for another user, or under an old shared secret, does not open. The turn silently starts a new session (`handler.ts` `handleQuery`, `openSession`). | Status 200; the reader loses the earlier context with no message. The audit record has `sessionOwnerMismatch: true` and `sessionRestarted: true`. | The audit fields; no alarm. Tests: `handler.test.ts`. | Ask once, then send the returned `sessionId` with another `x-rag-user`. | none | Low | by design. After a secret rotation every open conversation restarts (O7). |
 
 Notes:
@@ -654,10 +654,41 @@ Expected: `200` until the day's count reaches the deployed `dailyCap` (Q5.1), th
 
 **R2. DynamoDB conditional failure on a seeded counter.**
 
+Use an isolated dev account. Stop all other query traffic for the full probe and restore. Confirm the
+account and the deployed `dailyCap` before proceeding. Do not run this probe across 00:00 UTC. A concurrent
+request or a UTC date change makes the saved counter unsafe to restore. If any command fails, stop and
+restore the saved item before allowing query traffic again.
+
+1. Read the existing item into a private temporary file. Check that the command succeeds before continuing.
+
 ```bash
-aws dynamodb put-item --table-name "$COST" --item "{\"pk\":{\"S\":\"count#$TODAY\"},\"count\":{\"N\":\"10\"}}"
-q '{"text":"How do I request annual leave?"}'      # 429, kind cost/over-cap
-aws dynamodb delete-item --table-name "$COST" --key "{\"pk\":{\"S\":\"count#$TODAY\"}}"   # restore
+umask 077
+R2_BACKUP=$(mktemp "${TMPDIR:-/tmp}/rag-counter.XXXXXXXX")
+aws dynamodb get-item --table-name "$COST" --consistent-read \
+  --key "{\"pk\":{\"S\":\"count#$TODAY\"}}" --query Item --output json > "$R2_BACKUP"
+cat "$R2_BACKUP"  # An absent item is null. Keep this file until the restore is verified.
+```
+
+2. Set `DEV_DAILY_CAP` to the deployed dev cap. Seed the counter at that value, then ask 1 question.
+   Check that `TODAY` is still the current UTC date. The response must be 429 with `cost/over-cap`.
+
+```bash
+aws dynamodb put-item --table-name "$COST" \
+  --item "{\"pk\":{\"S\":\"count#$TODAY\"},\"count\":{\"N\":\"$DEV_DAILY_CAP\"}}"
+q '{"text":"How do I request annual leave?"}'
+```
+
+3. Restore the original item from the file. If the file contains `null`, delete the seeded item instead.
+   Read the counter again and compare it with the saved file. Only then remove the file and resume traffic.
+
+```bash
+if [ "$(cat "$R2_BACKUP")" = "null" ]; then
+  aws dynamodb delete-item --table-name "$COST" --key "{\"pk\":{\"S\":\"count#$TODAY\"}}"
+else
+  aws dynamodb put-item --table-name "$COST" --item "file://$R2_BACKUP"
+fi
+aws dynamodb get-item --table-name "$COST" --consistent-read \
+  --key "{\"pk\":{\"S\":\"count#$TODAY\"}}" --query Item --output json
 ```
 
 **R3. A Budgets notification.** Direct invoke of the Budget watcher with a synthetic SNS record.
@@ -748,7 +779,7 @@ audit
 
 ```bash
 aws dynamodb put-item --table-name "$EXACT" --item '{"pk":{"S":"jira-key#PROBE-1"},"text":{"S":"probe"}}'
-q '{"text":"What is PROBE-1?"}'                    # 200 without related; the audit record has lookupFault
+q '{"text":"What is PROBE-1?"}'                    # no related link for the row without sourceUri
 aws dynamodb delete-item --table-name "$EXACT" --key '{"pk":{"S":"jira-key#PROBE-1"}}'   # restore
 ```
 

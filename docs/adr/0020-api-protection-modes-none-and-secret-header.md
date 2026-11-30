@@ -9,7 +9,7 @@
 Context `apiProtection` on `RagRetrievalStack` has exactly 2 modes. The registry is `infra/api-protection.ts`.
 
 - **`none` (default):** the public API of ADR-0019. No secret and no protection environment variables.
-- **`secret-header`:** the query Lambda accepts a request only when the header `x-rag-proxy-secret` equals a
+- **`secret-header`:** the query Lambda accepts a request only when the header `x-rag-shared-secret` equals a
   shared secret.
 
 **How `secret-header` works:**
@@ -18,13 +18,13 @@ Context `apiProtection` on `RagRetrievalStack` has exactly 2 modes. The registry
   The operator keeps that value or sets a new one with `put-secret-value`.
 - The query Lambda gets `API_PROTECTION=secret-header`, `API_PROTECTION_SECRET_ARN`, a read grant on that secret
   only, and the AWS Parameters and Secrets Lambda Extension. It reads the value once per cold start.
-- The edge (`src/adapters/serving/lambda-handler.ts`) checks the header first: before the browser origin, the
+- The edge (`src/implementations/serving/lambda-handler.ts`) checks the header first: before the browser origin, the
   content type, the body parse, the freshness gate and the cost guard. It compares SHA-256 digests with
   `timingSafeEqual`, so timing does not leak the secret.
 - A missing or wrong header gets 403 `request/forbidden`. On `/query` the reject is audited best effort
   (ADR-0019). `/feedback` gets the same check.
 - If the Lambda cannot read the secret, every request fails closed. The next request tries the read again.
-- The Backstage backend plugin (`@internal/plugin-rag-backend`) sends the header when `rag.proxySecret` is set.
+- The Backstage backend plugin (`@internal/plugin-rag-backend`) sends the header when `rag.sharedSecret` is set.
   `config.d.ts` marks the key `visibility: secret`.
 - An unknown mode fails synth with the list of allowed modes. An unknown `API_PROTECTION` value fails the Lambda at
   cold start.

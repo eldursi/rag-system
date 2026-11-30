@@ -69,12 +69,14 @@ resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
 | `RagRetrievalStack` | `CostTable`, `FeedbackTable`, the log group **`/rag/audit-retrieval`** |
 
 The 2 names in bold are fixed. A second deploy fails while they exist. All other names are
-generated, so a second deploy makes new ones next to the old ones. To start again:
+generated, so a second deploy makes new ones next to the old ones. Before deletion, identify each retained
+resource and verify its contents. Stop and obtain the Owner's decision if it contains data or its contents
+are unknown. Confirm the backup and recovery plan before deleting any retained resource. To start again:
 
 1. Turn off termination protection on the failed stack, then delete it:
    `aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name <failed stack> --region eu-west-1`,
    then `aws cloudformation delete-stack --stack-name <failed stack> --region eu-west-1`.
-2. Delete the kept resources with a fixed name. A first deploy holds no company data in them.
+2. Delete the kept resources with a fixed name only after the checks and Owner's authorization above.
 3. The deployer starts again at `DEPLOYER.md` section 4, step 2.
 
 ## Teardown

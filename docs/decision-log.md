@@ -2607,3 +2607,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Changed.** The home page lists the overview pages with 1 line each, links the "Current decisions" table and the system map status block, and no longer says the navigation lists every document. `docs/owner-checklist.md` loses rows 3.1 and 3.2 (recorded in D-236 and D-238); the old row 3.3 is now 3.1. `docs/RUNBOOK.md` "What's deployed" and "Deploy a change" shrink to links to `DEPLOYER.md`, the dev guide and `docs/system/services.md`. The steps in `docs/system/journey-deployer-owner.md` are numbered steps, not a table.
 - **Not done: new dashboard or register pages.** The "Current decisions" table and the system map already hold those facts (D-237).
 - **Not done: split the runbook.** An architecture test pins its alarm table, and many pages link its anchors.
+
+<a id="d-241"></a>
+### D-241 🟢 Documentation restructuring *(2026-11-30, owner request)*
+
+- **Accuracy batch.** Correct current API and cost-control names, removal timing, budget limits and source-secret placeholders. Keep historical decisions intact.
+- **Evidence.** `infra/api-protection.ts`, `infra/ingestion-stack.ts`, `src/implementations/dynamo/dynamo-cost-guard.ts`, `src/implementations/dynamo/dynamo-conversation-store.ts`, and D-203, D-213, D-221, D-227, D-235 and D-238.
+- **Limits.** The removal procedure for retained production resources needs the Owner's authorization. Dated research stays outside this change.

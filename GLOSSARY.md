@@ -96,7 +96,8 @@ The record of what 1 Source looked like at its last Export, so the next Export a
 _Avoid_: manifest, catalogue, database
 
 **Removal marker**:
-A marker for a document that the Source no longer lists. It keeps the document out of the index, so the system never cites it.
+A marker for a document that the Source no longer lists. Old vectors can remain until a successful indexing job.
+For urgent removal, use the Content pause procedure in `docs/RUNBOOK.md`.
 _Avoid_: tombstone, soft delete, deletion flag
 
 **Held-back document**:
@@ -193,7 +194,7 @@ A link from a part of an Answer to the Passage that supports it.
 _Avoid_: reference, source link, footnote
 
 **Guardrail**:
-The check that blocks a harmful Question or Answer and hides personal data in an Answer. A blocked Question gets a block message, not a Refusal.
+The check that blocks a harmful Question or Answer and hides personal data in an Answer. A blocked Question gets a Refusal with a block message.
 _Avoid_: content filter, safety filter, PII filter (use "guardrail" for this check only)
 
 **Grounding**:
@@ -239,7 +240,7 @@ A screen where a user asks Questions and reads Answers: the Backstage plugin or 
 _Avoid_: surface, chat app, leg, frontend (the code folder)
 
 **Backstage backend**:
-The server part of the Backstage plugin. It forwards each Question to the system and adds the shared secret.
+The server part of the Backstage plugin. It forwards each Question and adds the shared secret when configured.
 _Avoid_: proxy, BFF
 
 **Test MCP gateway**:

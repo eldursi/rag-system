@@ -267,7 +267,8 @@ The requirements whose failure would most directly break the product charter
 - Each case posts to the deployed `/query` with its question text.
 - A non-refusal case passes only when it is not refused and the expected source is cited. No keyword check exists.
 - The runner gates per category on `eval/pass_marks.json` (placeholders). A category below its pass mark exits 1. A run with a case that gave no answer is inconclusive and exits 2.
-- *Verified by:* `eval/tests/` (live-runner tests); no live run is recorded yet.
+- *Verified by:* `eval/tests/` (live-runner tests). An earlier sample-corpus run is recorded in
+  [D-19](../decision-log.md#d-19). A company-corpus run is not yet recorded.
 
 ### FR-OPS-01 / FR-OPS-03 — Org-wide cap and paid attempts
 - Authorization is 2 calls, no transaction (D-138): a strongly consistent `GetItem` on the Spend stop item, then 1 conditional `UpdateItem` on the day counter (`count < cap`).

@@ -7,7 +7,7 @@
 **1 grounding gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check (D-49). It
 calls `ApplyGuardrail` with a contextual-grounding policy. The call needs all 3 inputs: the source (evidence), the
 query and the answer. Without the query, Bedrock rejects the call. The adapter
-(`src/adapters/bedrock/guardrails-grounding.ts`) clamps the inputs to the eu-west-1 limits: query 1,000
+(`src/implementations/bedrock/guardrails-grounding.ts`) clamps the inputs to the eu-west-1 limits: query 1,000
 characters, source 50,000, answer 5,000.
 
 **A graceful refusal, not a block page.** A failed check returns `refused: true` with the standard refusal text.
@@ -18,13 +18,13 @@ than a confident guess.
 context `groundingThreshold`, which production must set). Nobody has calibrated it. Calibration needs the owner's
 golden set and bars (ADR-0002, ticket 88).
 
-**The answerability judge.** Grounding checks faithfulness. It passes a faithful non-answer such as "I couldn't
-find this in the docs". So after grounding passes, `BedrockAnswerability` asks a model for 1 word: ANSWERED or
+**The non-answer check.** Grounding checks faithfulness. It passes a faithful non-answer such as "I couldn't
+find this in the docs". So after grounding passes, `BedrockNonAnswerCheck` asks a model for 1 word: ANSWERED or
 NO_ANSWER (Bedrock `Converse`).
 
 - `AnswerPolicy` refuses only on an explicit NO_ANSWER. When unsure, the judge leans to ANSWERED.
 - The judge fails open: if it is down, the grounded answer ships.
-- Env `ANSWERABILITY_CHECK=off` turns it off. Its model is context `answerabilityModelArn`, else `modelArn`.
+- Env `NON_ANSWER_CHECK=off` turns it off. Its model is context `nonAnswerCheckModelArn`, else `modelArn`.
 - A minimum retrieval score cannot do this job: in-corpus and out-of-corpus top scores overlap on our corpus.
 
 **The input-output guardrail.** A second guardrail runs in the generation call. It has no grounding filter, so

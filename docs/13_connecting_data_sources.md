@@ -31,8 +31,9 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 - Each source has an exporter Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
 - The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
 - 2 Standard Step Functions machines drive the exporters: ExportAll, then IngestAll.
-- Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents get a removal marker,
-  so they are never cited again.
+- Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents get a removal marker.
+  Old vectors can remain until a successful indexing job. For urgent removal, use the
+  [Content pause procedure](RUNBOOK.md#content-pause-blocks-every-answer).
 - Each run reads changes only: GitLab compares commit SHAs, Confluence compares page versions.
 
 ```mermaid
@@ -215,22 +216,25 @@ GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagInge
   --query "StackResources[?contains(LogicalResourceId,'GitlabToken')].PhysicalResourceId" --output text)
 
 umask 077                                  # the file below is readable only by you
-read -rs -p 'GitLab token (input hidden): ' TOKEN && echo
-printf '{"token":"%s"}' "$TOKEN" > gl.json && unset TOKEN
-aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json
+read -rs -p 'GitLab token (input hidden): ' TOKEN && echo && \
+  (set -o noclobber; printf '{"token":"%s"}' "$TOKEN" > gl.json ) && unset TOKEN && \
+  aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$GITLAB_SECRET" --secret-string file://gl.json && \
 rm -P gl.json                              # macOS; use `shred -u` on Linux and in CloudShell
 
 CONF_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
   --query "StackResources[?contains(LogicalResourceId,'ConfluenceToken')].PhysicalResourceId" --output text)
 
-read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo
-printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json && unset TOKEN
-aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json
+read -rs -p 'Confluence API token (input hidden): ' TOKEN && echo && \
+  (set -o noclobber; printf '{"email":"svc@you.co","token":"%s"}' "$TOKEN" > cf.json ) && unset TOKEN && \
+  aws secretsmanager put-secret-value --region eu-west-1 --secret-id "$CONF_SECRET" --secret-string file://cf.json && \
 rm -P cf.json
 ```
 
-Replace `svc@you.co` with the email of the Confluence service account. Each `put-secret-value` prints
-a `VersionId`. To rotate a token, run the same commands again: no redeploy.
+Replace `svc@you.co` with the email of the Confluence service account. The shell refuses to overwrite an
+existing token file. If that happens, stop and inspect the existing file before removing it and retrying.
+Each `put-secret-value` prints a `VersionId`. If a command fails or you interrupt it, remove the temporary
+file and unset `TOKEN` before retrying.
+To rotate a token, run the same commands again: no redeploy.
 
 ---
 
