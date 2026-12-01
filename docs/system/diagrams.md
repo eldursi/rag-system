@@ -169,7 +169,7 @@ through `readQuerySettings` (`contracts/query-settings.ts`).
 graph TD
     subgraph edge["API entry - src/implementations/serving"]
         ENTRY["entry.ts - Lambda handler"]
-        LH["lambda-handler.ts - shared secret, origin, validate, auditRejected"]
+        LH["lambda-handler.ts - shared secret, origin, content type, JSON decode, auditRejected"]
     end
 
     subgraph compose["Wiring file"]
@@ -178,8 +178,8 @@ graph TD
     end
 
     subgraph modules["Application - src/modules, no AWS"]
-        SRV["serving/handler.ts - toResponse, toAuditRecord"]
-        FBH["serving/feedback-handler.ts - /feedback"]
+        SRV["serving/handler.ts - checks the body, toResponse, toAuditRecord"]
+        FBH["serving/feedback-handler.ts - /feedback, checks the body"]
         SB["serving/session-binding.ts - binds a session to x-rag-user"]
         RTR["router/router.ts - answer path, QueryOutcome"]
         CLS["router/classifier.ts - identifiers"]
@@ -198,6 +198,8 @@ graph TD
     SRV --> RTR
     RTR --> CLS
     RTR --> POL
+    CMP --> CNV
+    RTR --> CNV
 ```
 
 **Part 2 of 6 - the application calls all 9 of the query Lambda's interfaces, and everything points at `core/`.**
@@ -207,14 +209,15 @@ The Router opens the Conversation before generation and records the turn after t
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     subgraph edge["API entry - src/implementations/serving"]
-        LH["lambda-handler.ts - shared secret, origin, validate, auditRejected"]
+        LH["lambda-handler.ts - shared secret, origin, content type, JSON decode, auditRejected"]
     end
 
     subgraph modules["Application - src/modules, no AWS"]
-        SRV["serving/handler.ts - toResponse, toAuditRecord"]
-        FBH["serving/feedback-handler.ts - /feedback"]
+        SRV["serving/handler.ts - checks the body, toResponse, toAuditRecord"]
+        FBH["serving/feedback-handler.ts - /feedback, checks the body"]
         RTR["router/router.ts - answer path, QueryOutcome"]
         POL["answering/answer-policy.ts - finalise"]
+        CNV["conversation/conversation.ts - open, record after the gate"]
     end
 
     subgraph interfaces["Interfaces - src/modules/interfaces, no AWS"]
@@ -389,7 +392,7 @@ graph TD
 ## 2. Deployment
 
 AWS resources and the one-way stack dependency. `RagRetrievalStack`
-imports 7 values from `RagIngestionStack`: Knowledge Base ID, exact table, control table
+imports 6 values from `RagIngestionStack`: the exact table, the control table
 (freshness, pause, lock), the configured source list, the shared OpsAlerts topic, and for hybrid
 search the vector index ARN and the KB's embedding model ARN.
 
@@ -772,7 +775,7 @@ sequenceDiagram
 
     loop each changed document
         EX->>SRC: fetch
-        alt not UTF-8, over 1 MiB, or metadata file over the KB metadata cap
+        alt not UTF-8, over 1 MiB, or metadata file malformed or over the metadata budget
             EX->>EX: hold back, log RAG_INGEST_HELD_BACK
             opt an older version is stored -
                 EX->>S3: set deprecated true in its stored metadata file
@@ -924,7 +927,7 @@ sequenceDiagram
     U->>GW: POST /query with text and, for a follow-up, x-rag-session-id
     GW->>L: proxy event
     L->>L: secret-header mode only - check x-rag-shared-secret
-    L->>L: decode, validate origin, body, text and key
+    L->>L: check the origin and the content type, decode the JSON body - handleQuery then checks the text
     alt missing or wrong shared secret
         L->>A: auditRejected - best effort
         L-->>U: 403 request/forbidden
@@ -934,9 +937,9 @@ sequenceDiagram
     else content type is not application/json
         L->>A: auditRejected - best effort
         L-->>U: 415 request/unsupported-media-type
-    else invalid request
+    else body is not JSON, or text is missing, not a string or over 4000 characters
         L->>A: auditRejected - best effort
-        L-->>U: 400
+        L-->>U: 400 request/malformed
     else valid
         Note over L,A: the request goes to the Router - part 2
     end
@@ -977,7 +980,7 @@ sequenceDiagram
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant R as Router.run
+    participant R as Router.run - with Conversation and ConverseGeneration
     participant DX as DynamoDB exact index
     participant CT as DynamoDB ConversationTable
     participant B as Bedrock eu-west-1 - models
@@ -1009,9 +1012,10 @@ sequenceDiagram
 sequenceDiagram
     participant U as Browser - Backstage chat widget
     participant L as QueryFn - lambda-handler and handleQuery
-    participant R as Router.run
+    participant R as Router.run - with AnswerPolicy and Conversation
     participant G as Bedrock grounding Guardrail
     participant B as Bedrock eu-west-1 - KB and model
+    participant CT as DynamoDB ConversationTable
     participant A as CloudWatch audit log
 
     R->>G: Answer policy - the single grounding check, ApplyGuardrail with source, Question and answer
@@ -1019,9 +1023,7 @@ sequenceDiagram
     opt Non-answer check wired
         R->>B: does the answer answer the Question - on a fault the answer continues, with a step -
     end
-    opt a Conversation is wired
-        R->>R: record the turn after the gate - a refused or failed turn is stored with an empty answer, PutItem to ConversationTable, a fault sets sessionSaveFailed
-    end
+    R->>CT: PutItem - record the turn after the gate, a refused turn with an empty answer, a fault sets sessionSaveFailed
     R->>R: uncited exact hits become related links
     R-->>L: one QueryOutcome - result, index, related, retrievedSources, lookupFault
     L->>A: toAuditRecord - outcome, status, citedUris, retrievedSources, steps, lookupFault, latencyMs, sessionHash, hybridFallback, sessionSaveFailed

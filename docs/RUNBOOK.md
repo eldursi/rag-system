@@ -192,10 +192,10 @@ stateDiagram-v2
   [*] --> RunEnds
   RunEnds --> Verified: job COMPLETE with 0 document failures, and a complete export
   RunEnds --> NoLastCompleteSync: a listed file could not be read
-  RunEnds --> Partial: a project or space could not be listed, or a document was held back
+  RunEnds --> VerifiedPartial: a project or space could not be listed, or a document was held back - the last complete sync advances with partial true
   NoLastCompleteSync --> Stale: after indexWarnAfterHours, default 48
   Verified --> [*]
-  Partial --> [*]
+  VerifiedPartial --> [*]
   Stale --> [*]
 ```
 
@@ -630,7 +630,8 @@ stateDiagram-v2
   IngestLock --> Free: commit or release
   ExportLock --> Expired: no release
   IngestLock --> Expired: no release
-  Expired --> ExportLock: next run takes it
+  Expired --> ExportLock: next ExportAll takes it
+  Expired --> IngestLock: next IngestAll takes it
 ```
 
 - ExportAll takes it as `export#<run>` while it exports that source. IngestAll takes it as `ingest#<run>`

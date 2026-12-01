@@ -88,7 +88,7 @@ flowchart TD
 
     subgraph P2["Answering"]
         API[REST /query<br/>audit record · error to HTTP status]
-        ROUTER[freshness check · cost guard · exact lookup<br/>generate · Answer policy]
+        ROUTER[freshness check · cost guard · exact lookup<br/>open Conversation · generate · Answer policy<br/>record the turn]
     end
 
     SRC --> BUCKET --> KB --> ROUTER
@@ -101,7 +101,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | Ingestion | Export | Reads only the changed documents of approved GitLab projects and Confluence spaces. | `ingestion/<source>_export/adapter.py` | `RagIngestionStack` | Path 2 (scheduler, ExportAll, exporters) |
 | Ingestion | Indexing | 1 engine writes the documents to the Corpus bucket, with metadata files, exact rows and removal markers. The Knowledge Base indexes them. | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` | Path 2 (IngestAll, Knowledge Base) |
-| Answering | Answer path | Freshness check, cost guard, exact lookup, generation and the Answer policy give 1 outcome per question. | `src/modules/router/router.ts`, `src/modules/answering/answer-policy.ts` | `RagRetrievalStack` | Path 1 |
+| Answering | Answer path | Freshness check, cost guard, exact lookup, generation and the Answer policy give 1 outcome per question. The Conversation keeps the turn after the Answer policy. | `src/modules/router/router.ts`, `src/modules/answering/answer-policy.ts`, `src/modules/conversation/conversation.ts` | `RagRetrievalStack` | Path 1 |
 | Answering | API and chat UIs | The `/query` API writes the audit record and the response. The chat UIs draw the answer. | `src/modules/serving/handler.ts`, `frontend/` | `RagRetrievalStack`, Backstage plugins | Path 1 |
 | Both | Controls | Alarms, budgets, Spend stop, Evaluation, audit, source eligibility | `infra/constructs/` | both | Path 3 |
 
@@ -120,7 +120,7 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 | `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost, feedback and conversation tables, audit log group, dashboard and alarms, Budgets and the Budget watcher, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn`), optional eval schedule, optional Bedrock invocation logging (context `invocationLogging`) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
 | `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` | `infra/web-stack.ts` `buildDocsStack` |
 
-`RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the Knowledge Base id, the exact
+`RagRetrievalStack` depends on `RagIngestionStack` in 1 direction only: the exact
 table, the freshness table and its sources, the ops topic, and for hybrid search the vector index ARN and
 the embedding model ARN. Source writes, deletes and indexing deploy together. Question traffic and spend
 controls deploy apart from them. There is no chat UI stack: the chat runs only inside Backstage.
