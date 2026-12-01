@@ -2739,3 +2739,12 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Limit.** `ApplyGuardrail` stays in the same IAM statement as `InvokeModel`; splitting it would change the role policy. The module returns `applyResources` for that statement.
 - **Unchanged.** Both stack templates are identical to the baseline.
 - **Tests.** `tests/query-guardrails.test.ts`: the `ApplyGuardrail` statement names every guardrail ARN. Deepening 2026-12, ticket 04.
+
+<a id="d-254"></a>
+### D-254 🟢 The hybrid retriever maps vectors to Passages itself; `KNOWLEDGE_BASE_ID` is gone *(2026-12-01)*
+- **Decision.** `src/implementations/bedrock/knowledge-base-retrieval.ts` is deleted. `s3vectors/hybrid-retrieval.ts` owns `Retriever`, `Retrieved`, `DEFAULT_NUMBER_OF_RESULTS` and a `toPassage` that maps an S3 Vectors hit straight to a Passage. `retrieval-error-map.ts` moves to `src/implementations/`, because Bedrock and S3 Vectors code both use it. The `KNOWLEDGE_BASE_ID` setting and env variable are removed; tests now find the query Lambda by `CONVERSATION_TABLE_NAME`.
+- **Why.** After D-235 nothing called the KB `Retrieve` API. The module only kept a KB result shape that the hybrid retriever built by hand to reuse 1 mapping, and the env variable was kept only so tests could find the Lambda.
+- **Rule 9.** 3 architecture tests (observability, runtime-upgrade, stack-ownership) changed only how they find the query Lambda; no rule changed.
+- **Follow-up.** `ingestion-stack.ts` keeps the KB id export (`exportValue`), because the deployed dev `RagRetrievalStack` still imports it and CloudFormation refuses to delete an export in use. Remove that line after `RagRetrievalStack` deploys without the import.
+- **Template.** The only change: the query Lambda env loses `KNOWLEDGE_BASE_ID`.
+- **Tests.** `hybrid-retrieval.test.ts` +8 (the old Passage expectations); a new check that every settings row has a reader. Deepening 2026-12, ticket 06.

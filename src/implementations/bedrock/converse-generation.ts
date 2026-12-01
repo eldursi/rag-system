@@ -20,8 +20,8 @@ import type { Citation, Draft, Passage, Question, RetrievalInfo, Step } from '..
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
 import type { Turn } from '../../modules/interfaces/conversation-store.js';
-import { toRetrievalError } from './retrieval-error-map.js';
-import type { Retriever } from './knowledge-base-retrieval.js';
+import { toRetrievalError } from '../retrieval-error-map.js';
+import type { Retriever } from '../s3vectors/hybrid-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 
 export interface ConverseGenerationConfig {

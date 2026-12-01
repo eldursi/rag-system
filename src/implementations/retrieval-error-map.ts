@@ -1,10 +1,10 @@
-// The one SDK error -> RetrievalError mapping, used by the generation implementation, the Knowledge Base
-// retrieval module and the hybrid retriever. The split names the failure for the audit record and
-// the Owner; no path degrades on it:
+// The one SDK error -> RetrievalError mapping, used by the generation implementation (Bedrock Converse,
+// Rerank) and the hybrid retriever (S3 Vectors, the embedding call), so it sits beside both folders.
+// The split names the failure for the audit record and the Owner; no path degrades on it:
 //  - transient (timeout, throttling, internal, dependency, bad-gateway, network);
 //  - permanent (access denied or a Legacy model = IAM/config, a missing KB or index, quota);
 //  - invalid-query (ValidationException = our query shaping).
-import { errorMessage, errorName, type RetrievalError } from '../../core/errors/errors.js';
+import { errorMessage, errorName, type RetrievalError } from '../core/errors/errors.js';
 
 // Bedrock refuses a Legacy model with "Access denied. This Model is marked by provider as Legacy",
 // and the Knowledge Base API was seen to report it under a ValidationException name.

@@ -266,8 +266,7 @@ graph LR
 
     subgraph implementations["Implementations - src/implementations, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
-        AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors"]
-        AK["bedrock/knowledge-base-retrieval.ts - toPassage, the Retriever type"]
+        AH["s3vectors/hybrid-retrieval.ts - hybridRetriever, embedding and QueryVectors, toPassage, the Retriever type"]
         ACS["dynamo/dynamo-conversation-store.ts - GetItem and PutItem"]
         AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
@@ -283,7 +282,6 @@ graph LR
 
     A0 -.implements.-> PR
     A0 -->|"retriever, hybrid"| AH
-    A0 -->|"uses"| AK
     ACS -.implements.-> PCS
     AFG -.implements.-> PFG
     A4 -.implements.-> PC

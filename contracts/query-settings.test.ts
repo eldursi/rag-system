@@ -7,7 +7,6 @@ import {
 } from './query-settings.js';
 
 const RESOURCES: QueryResources = {
-  knowledgeBaseId: 'kb-1',
   exactTableName: 'exact',
   costTableName: 'cost',
   freshnessTableName: 'freshness',
@@ -69,6 +68,11 @@ const thrown = (fn: () => unknown): string => {
 };
 
 describe('query settings: 1 row per setting', () => {
+  it('has a reader for every row: a setting nothing reads is not a setting (D-235)', () => {
+    const unread = Object.entries(QUERY_SETTINGS).filter(([, r]) => /^none\b/.test(r.readBy)).map(([k]) => k);
+    expect(unread).toEqual([]);
+  });
+
   it('has a valid and a bad sample for every operator setting', () => {
     for (const [key] of contextRows) expect(VALID[key], key).toBeDefined();
   });
@@ -119,7 +123,7 @@ describe('query settings: 1 row per setting', () => {
 
   it('names a missing required variable at cold start', () => {
     const env = envOf(parseQueryContext(contextOf({})));
-    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
+    for (const name of ['EXACT_TABLE_NAME', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = env;
       expect(() => readQuerySettings(partial)).toThrow(`missing required env var: ${name}`);
     }

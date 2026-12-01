@@ -5,9 +5,9 @@
 // alone. converse-generation.test.ts tests the API mapping.
 import { describe, it, expect } from 'vitest';
 import { ConverseGeneration } from './converse-generation.js';
-import { toPassage } from './knowledge-base-retrieval.js';
 import { FakeAnswerGeneration } from '../fake/fake-answer-generation.js';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
+import type { Passage } from '../../core/entities/entities.js';
 import { TEST_MODEL_ARN as MODEL, failingClient } from '../test-support/clients.js';
 
 const ANSWER = 'The deploy freeze starts Friday.';
@@ -15,7 +15,7 @@ const SOURCE = 's3://corpus-bucket/gitlab/policy.md';
 
 const throwing = (name: string) => failingClient(name, `${name} boom`);
 
-// For Converse the retriever is a fake that returns the given Knowledge Base shaped results, and the
+// For Converse the retriever is a fake that returns the given Passages, and the
 // Converse call is faked by the client (Rerank is off here; its own tests are in
 // converse-generation.test.ts). "An answer with zero references" is a retrieval that finds nothing: the
 // implementation then calls no model. The citation spans the answer text before the marker.
@@ -26,11 +26,11 @@ function converseFake(converse: unknown) {
     },
   };
 }
-const FREEZE_RESULT = { content: { text: 'Freeze policy text' }, location: { s3Location: { uri: SOURCE } }, metadata: { title: 'Policy' } };
-const converse = (client: { send(c: unknown): Promise<unknown> }, retrieved: unknown[] = [FREEZE_RESULT]) =>
+const FREEZE_PASSAGE: Passage = { text: 'Freeze policy text', sourceUri: SOURCE, key: 'gitlab/policy.md', title: 'Policy' };
+const converse = (client: { send(c: unknown): Promise<unknown> }, retrieved: Passage[] = [FREEZE_PASSAGE]) =>
   new ConverseGeneration(client, {
     modelArn: MODEL,
-    retriever: async () => ({ ok: true, value: { passages: retrieved.map((r) => toPassage(r as Parameters<typeof toPassage>[0])) } }),
+    retriever: async () => ({ ok: true, value: { passages: retrieved } }),
   });
 
 const IMPLEMENTATIONS: ReadonlyArray<{

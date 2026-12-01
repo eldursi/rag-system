@@ -10,7 +10,7 @@ Rules: see the root AGENTS.md.
 
 ## Shared helpers (`support/`)
 - `synth.ts` - `synthIngestion`, `synthRetrieval`, `synthStacks` build the 2 stacks; `queryLambda` and
-  `queryLambdaEnv` find the 1 query Lambda (the function with `KNOWLEDGE_BASE_ID`); `policyStatements`,
+  `queryLambdaEnv` find the 1 query Lambda (the function with `CONVERSATION_TABLE_NAME`); `policyStatements`,
   `asDeployedEnv`, `grantCovers`, `PRODUCTION_CONTEXT`. A new synth test uses these, not its own copy.
 - `test-app.ts` - `testApp(props)` and `testOutdir()`, the 1 way to make a CDK `App` (or to call `buildApp`): its own `outdir`, removed when the test file ends (D-232).
   `test-app-outdir.test.ts` fails on any `new App(` without an `outdir`.

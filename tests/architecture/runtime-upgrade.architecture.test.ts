@@ -14,7 +14,7 @@ describe('architecture: supported Lambda runtime baseline', () => {
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'index.handler',
       Runtime: 'nodejs24.x',
-      Environment: Match.objectLike({ Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }) }),
+      Environment: Match.objectLike({ Variables: Match.objectLike({ CONVERSATION_TABLE_NAME: Match.anyValue() }) }),
     });
   });
 });

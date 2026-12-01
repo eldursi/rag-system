@@ -3,7 +3,7 @@
 // Functions sync machines: ExportAll exports every source in parallel, then starts IngestAll, which
 // runs 1 ingestion job at a time.
 //
-// Cross-stack surface, exactly what buildRetrievalStack() passes: knowledgeBaseId, exactTable,
+// Cross-stack surface, exactly what buildRetrievalStack() passes: exactTable,
 // freshnessTable, freshnessSources, the shared opsTopic, vectorIndexArn and embeddingModelArn. The data
 // source ids stay inside this stack (IngestAll uses them).
 import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
@@ -34,7 +34,6 @@ export interface IngestionStackProps extends StackProps {
 }
 
 export class IngestionStack extends Stack {
-  readonly knowledgeBaseId: string;
   // Hybrid search (D-180): the index the query Lambda queries and the KB's embedding model.
   readonly vectorIndexArn: string;
   readonly embeddingModelArn: string;
@@ -102,7 +101,10 @@ export class IngestionStack extends Stack {
       removalPolicy,
       opsTopic: this.opsTopic, // KB per-document ingestion-failure alarm
     });
-    this.knowledgeBaseId = kb.knowledgeBaseId;
+    // The query Lambda no longer imports the KB id. Keep its export: the deployed RagRetrievalStack
+    // still imports it, and CloudFormation refuses to delete an export in use. Remove this line after
+    // RagRetrievalStack is deployed without the import, in every account.
+    this.exportValue(kb.knowledgeBaseId);
     this.vectorIndexArn = kb.indexArn;
     this.embeddingModelArn = kb.embeddingModelArn;
     this.gitlabDataSourceId = kb.dataSourceIds[CORPUS_PREFIX];

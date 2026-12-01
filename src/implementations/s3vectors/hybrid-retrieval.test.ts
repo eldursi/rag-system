@@ -1,10 +1,11 @@
 // HybridRetrieval: 1 embedding call, 1 QueryVectors call with a vector and a keyword part,
-// results mapped to Passages exactly as the KB `Retrieve` results are. The 2 SDK calls are faked by
+// and the one mapping from an S3 Vectors hit to a Passage. The 2 SDK calls are faked by
 // command type: no AWS. The vector fixture copies a real dev vector (list-vectors, 2026-11-26).
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
-import { hybridRetriever, type HybridSettings } from './hybrid-retrieval.js';
+import { hybridRetriever, objectKey, toPassage, type HybridSettings } from './hybrid-retrieval.js';
 import { EMBEDDING_DIMENSIONS } from '../../../contracts/runtime-constants.js';
 import { namedError as named } from '../test-support/clients.js';
 
@@ -102,7 +103,7 @@ describe('hybridRetriever', () => {
     expect(JSON.parse(new TextDecoder().decode(fake.of(InvokeModelCommand)[0]!.input.body as Uint8Array)).inputText).toHaveLength(1500);
   });
 
-  it('maps a vector to the same Passage a KB Retrieve result gives: page URL link, S3 key, title, text, fused score', async () => {
+  it('maps a QueryVectors hit to a Passage: page URL link, S3 key, title, text, fused score', async () => {
     const fake = fakeClients();
     const out = await hybridRetriever(fake.client, fake.client, SETTINGS)(QUESTION);
     expect(out).toEqual({
@@ -168,5 +169,92 @@ describe('hybridRetriever', () => {
     const out = await hybridRetriever(client, client, SETTINGS)(QUESTION);
     expect(out.ok).toBe(false);
     expect(!out.ok && out.error.kind).toBe('retrieval/backend-unavailable');
+  });
+});
+
+// A vector as the KB writes it: the chunk text, the KB metadata JSON with the S3 source location, the
+// metadata file keys, and the fused score when the query had a keyword part.
+function hit(o: { text?: string; location?: string; metadata?: Record<string, unknown>; score?: number }) {
+  return {
+    key: 'k',
+    metadata: {
+      ...(o.text !== undefined ? { AMAZON_BEDROCK_TEXT: o.text } : {}),
+      ...(o.location ? { AMAZON_BEDROCK_METADATA: JSON.stringify({ source: { sourceLocation: o.location } }) } : {}),
+      ...o.metadata,
+    },
+    ...(o.score !== undefined ? { scores: { fused: o.score } } : {}),
+  };
+}
+
+describe('toPassage: one direct mapping from a vector', () => {
+  // Live defect D2 (2026-11-26): the link is the page URL from the metadata `url`, not the S3 location,
+  // or the chat shows a citation with no link and repeats the cited page under "Related pages".
+  it('maps text, the page URL as sourceUri, title and the object key from the location', () => {
+    expect(
+      toPassage(hit({ text: 'passage one', location: 's3://corpus/gitlab/doc1.md', metadata: { title: 'Doc One', url: 'https://gitlab/doc1' } })),
+    ).toEqual({ text: 'passage one', sourceUri: 'https://gitlab/doc1', key: 'gitlab/doc1.md', title: 'Doc One' });
+  });
+
+  it('keeps the S3 location as sourceUri only when the metadata file has no url', () => {
+    expect(toPassage(hit({ text: 'p', location: 's3://corpus/gitlab/doc1.md' }))).toEqual({
+      text: 'p',
+      sourceUri: 's3://corpus/gitlab/doc1.md',
+      key: 'gitlab/doc1.md',
+    });
+  });
+
+  it('takes the key from the metadata file source URI when location is absent and a url exists', () => {
+    expect(
+      toPassage(hit({ text: 'p', metadata: { 'x-amz-bedrock-kb-source-uri': 's3://corpus/cal.md', url: 'https://gitlab/cal' } })),
+    ).toEqual({ text: 'p', sourceUri: 'https://gitlab/cal', key: 'cal.md' });
+  });
+
+  it('carries the fused score when the query has one, and omits it when it does not', () => {
+    expect(toPassage(hit({ text: 'p', location: 's3://b/k.md', score: 0.82 })).score).toBe(0.82);
+    expect(toPassage(hit({ text: 'p', location: 's3://b/k.md' }))).not.toHaveProperty('score');
+  });
+
+  it('falls back to metadata for the source when location is absent', () => {
+    expect(toPassage(hit({ text: 'p', metadata: { 'x-amz-bedrock-kb-source-uri': 's3://corpus/cal.md' } }))).toEqual({
+      text: 'p',
+      sourceUri: 's3://corpus/cal.md',
+      key: 'cal.md',
+    });
+    expect(toPassage(hit({ text: 'p', metadata: { url: 'https://gitlab/doc' } })).sourceUri).toBe('https://gitlab/doc');
+  });
+
+  it('surfaces modified_at as modifiedAt, tolerant of a numeric string', () => {
+    expect(toPassage(hit({ text: 'p', metadata: { modified_at: 1717200000 } })).modifiedAt).toBe(1717200000);
+    expect(toPassage(hit({ text: 'p', metadata: { modified_at: '1700000000' } })).modifiedAt).toBe(1700000000);
+    expect(toPassage(hit({ text: 'p', metadata: { modified_at: 'soon' } }))).not.toHaveProperty('modifiedAt');
+  });
+
+  it('has no source and no key when the vector names none, and empty text when it has none', () => {
+    expect(toPassage(hit({ text: 'p' }))).toEqual({ text: 'p' });
+    expect(toPassage(hit({}))).toEqual({ text: '' });
+  });
+});
+
+describe('objectKey', () => {
+  it('is the S3 object key for an s3:// URI and the URI itself otherwise', () => {
+    expect(objectKey('s3://bucket/gitlab-sections/a/b.md')).toBe('gitlab-sections/a/b.md');
+    expect(objectKey('https://confluence/page/1')).toBe('https://confluence/page/1');
+  });
+});
+
+// The implementation defaults are never reached in production: `numberOfResults` and `suppressDeprecated`
+// are required fields of the reviewed config. `suppressDeprecated: false` turns off the deprecation
+// filter (ADR-0010) in production, so a change here must be deliberate.
+describe('the reviewed production config', () => {
+  const production = JSON.parse(
+    readFileSync(new URL('../../../deployment/production.json', import.meta.url), 'utf8'),
+  ) as { context: { numberOfResults: number; suppressDeprecated: boolean } };
+
+  it('deploys with deprecation suppression ON', () => {
+    expect(production.context.suppressDeprecated).toBe(true);
+  });
+
+  it('deploys the reviewed breadth of 12', () => {
+    expect(production.context.numberOfResults).toBe(12);
   });
 });

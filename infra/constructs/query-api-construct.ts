@@ -49,7 +49,6 @@ export interface QueryApiConstructProps {
   // `modelArn` and `nonAnswerCheckModelArn` are the ARNs the Lambda calls: the stack's tagged copies (D-107).
   // Unset modelArn: MODEL_ARN is omitted and the query Lambda fails at cold start, not at Bedrock.
   readonly settings: QueryContext;
-  readonly knowledgeBaseId: string;
   // The source profiles that modelArn and nonAnswerCheckModelArn were copied from. Invoking an
   // application profile also needs bedrock:InvokeModel on its source.
   readonly modelSourceArns?: readonly string[];
@@ -124,7 +123,6 @@ export class QueryApiConstruct extends Construct {
       // localhost, so the bundle needs no Secrets Manager SDK client (src/implementations/secrets).
       ...(sharedSecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
       environment: toQueryLambdaEnv(settings, {
-        knowledgeBaseId: props.knowledgeBaseId,
         exactTableName: props.exactTable.tableName,
         costTableName: props.costTable.tableName,
         freshnessTableName: freshnessTable.tableName,

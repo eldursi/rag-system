@@ -14,7 +14,7 @@ import { FakeNonAnswerCheck } from '../../implementations/fake/fake-non-answer-c
 import { ok } from '../../core/result/result.js';
 import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/answer-policy.js';
 import { ConverseGeneration } from '../../implementations/bedrock/converse-generation.js';
-import type { Retriever } from '../../implementations/bedrock/knowledge-base-retrieval.js';
+import type { Retriever } from '../../implementations/s3vectors/hybrid-retrieval.js';
 import { FakeConversationStore } from '../../implementations/fake/fake-conversation-store.js';
 import { Conversation } from '../conversation/conversation.js';
 import { signSession, sessionHash } from './session-binding.js';

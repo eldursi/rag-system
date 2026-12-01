@@ -5,24 +5,21 @@ import { describe, it, expect } from 'vitest';
 import { RerankCommand } from '@aws-sdk/client-bedrock-agent-runtime';
 import { ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { ConverseGeneration, parseCitationMarkers, type ConverseGenerationConfig } from './converse-generation.js';
-import { toPassage, type Retriever } from './knowledge-base-retrieval.js';
+import type { Retriever } from '../s3vectors/hybrid-retrieval.js';
+import type { Passage } from '../../core/entities/entities.js';
 import type { Turn } from '../../modules/interfaces/conversation-store.js';
 
 const MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test-model';
 const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
 
-const result = (key: string, text: string, score: number) => ({
-  content: { text },
-  location: { type: 'S3' as const, s3Location: { uri: `s3://corpus/${key}` } },
-  score,
-});
+const result = (key: string, text: string, score: number): Passage => ({ text, sourceUri: `s3://corpus/${key}`, key, score });
 const RETRIEVED = [result('a.md', 'Alpha text', 0.9), result('b.md', 'Beta text', 0.7), result('c.md', 'Gamma text', 0.5)];
 
 // The retriever: a fake that returns RETRIEVED and records the text it was asked to search.
 const searched: string[] = [];
 const retrieveRetrieved: Retriever = async (q) => {
   searched.push(q.text);
-  return { ok: true, value: { passages: RETRIEVED.map(toPassage) } };
+  return { ok: true, value: { passages: RETRIEVED } };
 };
 const CONFIG: ConverseGenerationConfig = { modelArn: MODEL, retriever: retrieveRetrieved, generationTemperature: 0.2, generationMaxTokens: 800 };
 

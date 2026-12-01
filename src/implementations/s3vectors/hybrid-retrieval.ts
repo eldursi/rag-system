@@ -4,20 +4,31 @@
 //      vector matches the stored vectors;
 //   2. 1 `QueryVectors` call with the vector AND a full-text (BM25) query on `AMAZON_BEDROCK_TEXT`,
 //      the chunk text the KB writes. S3 Vectors fuses the 2 rankings with RRF;
-//   3. map each vector to the shape of a Knowledge Base result and reuse `toPassage`, so citations and
-//      links come from one mapping.
+//   3. map each vector to a Passage with `toPassage`, the one mapping for citations and links.
+// It also owns the `Retriever` type and the default top-k, which the generation implementation uses.
 // While the full-text field is still BUILDING (after it is added or rebuilt), S3 Vectors rejects a
 // full-text query; the module then runs the same query vector-only and marks the result `fallback`,
 // which reaches the audit record, so the fallback is never silent.
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { QueryVectorsCommand, type QueryOutputVector, type QueryVectorsCommandInput } from '@aws-sdk/client-s3vectors';
 import { ok, err } from '../../core/result/result.js';
-import type { Passage } from '../../core/entities/entities.js';
-import { errorMessage, errorName } from '../../core/errors/errors.js';
-import { toRetrievalError } from '../bedrock/retrieval-error-map.js';
-import { DEFAULT_NUMBER_OF_RESULTS, toPassage, type Retriever, type Retrieved } from '../bedrock/knowledge-base-retrieval.js';
+import type { Result } from '../../core/result/result.js';
+import type { Passage, Question } from '../../core/entities/entities.js';
+import { errorMessage, errorName, type RetrievalError } from '../../core/errors/errors.js';
+import { toRetrievalError } from '../retrieval-error-map.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../../contracts/runtime-constants.js';
+
+// The retrieval step of the Converse path. `fallback` marks a request that ran vector-only because the
+// full-text field was not ready.
+export interface Retrieved {
+  readonly passages: Passage[];
+  readonly fallback?: true;
+}
+export type Retriever = (question: Question) => Promise<Result<Retrieved, RetrievalError>>;
+
+// Default top-k.
+export const DEFAULT_NUMBER_OF_RESULTS = 12;
 
 export interface HybridSettings {
   readonly indexArn: string;
@@ -86,21 +97,39 @@ async function search(client: AwsSendClient, input: QueryVectorsCommandInput): P
 }
 
 function retrieved(vectors: readonly QueryOutputVector[]): Retrieved {
-  return { passages: vectors.map(toHybridPassage) };
+  return { passages: vectors.map(toPassage) };
 }
 
-// A vector -> the content/location/metadata/score shape of a KB result -> toPassage. The KB metadata
-// JSON carries the S3 source location; its other fields (the parent text among them) are not read.
-function toHybridPassage(vector: QueryOutputVector): Passage {
-  const { [TEXT_KEY]: text, [KB_METADATA_KEY]: kbMetadata, ...metadata } = (vector.metadata ?? {}) as Record<string, unknown>;
-  const location = sourceLocation(kbMetadata);
+// The S3 object key of an `s3://bucket/key` URI; any other URI is its own key.
+export function objectKey(uri: string): string {
+  const match = /^s3:\/\/[^/]+\/(.+)$/.exec(uri);
+  return match ? match[1]! : uri;
+}
+
+// A vector -> a Passage. 2 pointers per passage:
+//   - `sourceUri`, the reader's link: the page URL the exporter writes to the metadata `url`, else the
+//     S3 location. The chat links only http(s), and the related-links dedupe compares it with the
+//     exact row's page URL.
+//   - `key`, the internal id (retrieved-sources list): the S3 object key of the source location in the
+//     KB metadata JSON, else the metadata file source URI, else the `url` itself.
+// The KB metadata JSON's other fields (the parent text among them) are not read.
+export function toPassage(vector: QueryOutputVector): Passage {
+  const meta = (vector.metadata ?? {}) as Record<string, unknown>;
+  const text = meta[TEXT_KEY];
+  const location = sourceLocation(meta[KB_METADATA_KEY]) ?? asString(meta['x-amz-bedrock-kb-source-uri']);
+  const pageUrl = asString(meta.url);
+  const sourceUri = pageUrl ?? location;
+  const keySource = location ?? pageUrl;
+  const title = asString(meta.title);
+  const modifiedAt = asNumber(meta.modified_at);
   const score = vector.scores?.fused;
-  return toPassage({
-    content: { text: typeof text === 'string' ? text : '', type: 'TEXT' },
-    ...(location ? { location: { type: 'S3', s3Location: { uri: location } } } : {}),
-    metadata: metadata as never,
+  return {
+    text: typeof text === 'string' ? text : '',
+    ...(sourceUri && keySource ? { sourceUri, key: objectKey(keySource) } : {}),
+    ...(title ? { title } : {}),
+    ...(modifiedAt !== undefined ? { modifiedAt } : {}),
     ...(typeof score === 'number' ? { score } : {}),
-  });
+  };
 }
 
 function sourceLocation(kbMetadata: unknown): string | undefined {
@@ -111,6 +140,18 @@ function sourceLocation(kbMetadata: unknown): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function asString(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+// Tolerant numeric coercion for modified_at: a NUMBER may surface as a number or a numeric string.
+// Anything non-numeric -> undefined (the field is simply absent).
+function asNumber(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return undefined;
 }
 
 function isTextFieldNotReady(e: unknown): boolean {

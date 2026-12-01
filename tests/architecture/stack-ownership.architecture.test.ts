@@ -92,7 +92,7 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     retrievalTemplate.resourceCountIs('AWS::ApiGateway::RestApi', 1);
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
       Environment: Match.objectLike({
-        Variables: Match.objectLike({ KNOWLEDGE_BASE_ID: Match.anyValue() }),
+        Variables: Match.objectLike({ CONVERSATION_TABLE_NAME: Match.anyValue() }),
       }),
     });
     retrievalTemplate.hasResourceProperties('AWS::IAM::Policy', {

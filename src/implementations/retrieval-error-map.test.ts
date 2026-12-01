@@ -2,8 +2,8 @@
 // pure classification; the split names the failure for the audit record and the Owner.
 import { describe, it, expect } from 'vitest';
 import { toRetrievalError } from './retrieval-error-map.js';
-import type { RetrievalError } from '../../core/errors/errors.js';
-import { namedError } from '../test-support/clients.js';
+import type { RetrievalError } from '../core/errors/errors.js';
+import { namedError } from './test-support/clients.js';
 
 const awsError = (name: string, message = 'boom'): Error => namedError(name, message);
 

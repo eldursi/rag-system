@@ -155,7 +155,6 @@ const row = <T, const R extends Omit<Row<T>, 'codec'>>(codec: Codec<T>, rest: R)
 
 // In env order: toQueryLambdaEnv writes the variables in this order.
 export const QUERY_SETTINGS = {
-  knowledgeBaseId: row(text, { env: 'KNOWLEDGE_BASE_ID', presence: 'required', readBy: 'none: the answer path no longer reads it (D-235); it marks the query Lambda for the infra tests' }),
   exactTableName: row(text, { env: 'EXACT_TABLE_NAME', presence: 'required', readBy: 'DynamoExactLookup' }),
   costTableName: row(text, { env: 'COST_TABLE_NAME', presence: 'required', readBy: 'DynamoCostGuard' }),
   dailyCap: row(int(1), { env: 'DAILY_CAP', context: 'dailyCap', presence: 'required', default: DEFAULT_DAILY_CAP, readBy: 'DynamoCostGuard' }),

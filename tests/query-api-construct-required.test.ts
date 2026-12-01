@@ -15,7 +15,6 @@ function build(override: Record<string, unknown>): void {
   const stack = new Stack(testApp(), 'T', { env: { region: 'eu-west-1' } });
   const table = (id: string) => new Table(stack, id, { partitionKey: { name: 'pk', type: AttributeType.STRING } });
   const base = {
-    knowledgeBaseId: 'KB123',
     costTable: table('Cost'),
     freshnessTable: table('Fresh'),
     feedbackTable: table('Feedback'),

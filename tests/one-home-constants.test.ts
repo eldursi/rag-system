@@ -40,8 +40,8 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
   ['src/implementations/serving/lambda-handler.ts', "'x-rag-session-id'"],
   ['src/implementations/serving/lambda-handler.ts', "'x-rag-user'"],
   ['src/implementations/serving/lambda-handler.ts', "'x-rag-shared-secret'"],
-  // The top-k default 12: home DEFAULT_NUMBER_OF_RESULTS in src/implementations/bedrock/knowledge-base-retrieval.ts
-  ['src/implementations/s3vectors/hybrid-retrieval.ts', '= 12;'],
+  // The top-k default 12: home DEFAULT_NUMBER_OF_RESULTS in src/implementations/s3vectors/hybrid-retrieval.ts
+  ['src/implementations/bedrock/converse-generation.ts', '= 12;'],
 ];
 
 describe('1 home per constant', () => {

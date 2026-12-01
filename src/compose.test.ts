@@ -6,7 +6,6 @@ import { QUERY_ENV_NAMES, readQuerySettings } from '../contracts/query-settings.
 import { ConverseGeneration, type ConverseGenerationConfig } from './implementations/bedrock/converse-generation.js';
 
 const FULL_ENV = {
-  KNOWLEDGE_BASE_ID: 'kb-1',
   EXACT_TABLE_NAME: 'exact',
   COST_TABLE_NAME: 'cost',
   FRESHNESS_TABLE_NAME: 'freshness',
@@ -33,8 +32,8 @@ describe('wiring file', () => {
   });
 
   it('fails fast when a required env var is missing', () => {
-    const { KNOWLEDGE_BASE_ID: _omit, ...partial } = FULL_ENV;
-    expect(() => createProductionApp(partial)).toThrow(/KNOWLEDGE_BASE_ID/);
+    const { EXACT_TABLE_NAME: _omit, ...partial } = FULL_ENV;
+    expect(() => createProductionApp(partial)).toThrow(/EXACT_TABLE_NAME/);
   });
 
   it('builds the production app graph from full env (no network)', () => {
@@ -77,7 +76,7 @@ describe('wiring file', () => {
 describe('the cold-start settings read', () => {
   it('names each missing required variable at cold start', () => {
     // MODEL_ARN is `required-at-cold-start`: synth may omit it, the Lambda may not.
-    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION']) {
+    for (const name of ['EXACT_TABLE_NAME', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = FULL_ENV;
       expect(() => createProductionApp(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
     }

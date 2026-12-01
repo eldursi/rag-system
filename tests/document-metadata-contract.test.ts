@@ -5,8 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
-import { toPassage } from '../src/implementations/bedrock/knowledge-base-retrieval.js';
-import { hybridRetriever } from '../src/implementations/s3vectors/hybrid-retrieval.js';
+import { hybridRetriever, toPassage } from '../src/implementations/s3vectors/hybrid-retrieval.js';
 import { IDENTIFIER_KINDS } from '../src/core/entities/entities.js';
 import { synthIngestion } from './support/synth.js';
 
@@ -22,8 +21,8 @@ describe('metadata contract: the TypeScript readers', () => {
 
   it('toPassage reads url, title and modified_at by the contract names', () => {
     const passage = toPassage({
-      content: { text: 'body', type: 'TEXT' },
-      metadata: { url: 'https://example.test/page', title: 'Page', modified_at: 1790932440 },
+      key: 'k',
+      metadata: { AMAZON_BEDROCK_TEXT: 'body', url: 'https://example.test/page', title: 'Page', modified_at: 1790932440 },
     });
     expect(passage).toMatchObject({ sourceUri: 'https://example.test/page', title: 'Page', modifiedAt: 1790932440 });
   });

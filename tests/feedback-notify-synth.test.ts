@@ -49,7 +49,7 @@ describe('feedback notifier', () => {
     expect(env.OPS_TOPIC_ARN).toEqual(OPS_TOPIC);
     expect(env.CAP_TABLE_NAME).toEqual({ Ref: logicalId('AWS::DynamoDB::Table', 'CostTable') });
     expect(env.FEEDBACK_NOTIFY_DAILY_MAX).toBe('25');
-    expect(env.KNOWLEDGE_BASE_ID).toBeUndefined();
+    expect(env.CONVERSATION_TABLE_NAME).toBeUndefined();
   });
 
   it('the role publishes only to the ops topic and writes only notify-cap# items', () => {

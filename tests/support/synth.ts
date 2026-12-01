@@ -1,5 +1,5 @@
 // Synthesizes the 2 target stacks for repo tests, and finds the query Lambda and IAM statements in a
-// template. The query Lambda is the only function with KNOWLEDGE_BASE_ID; `queryLambda` requires
+// template. The query Lambda is the only function with CONVERSATION_TABLE_NAME; `queryLambda` requires
 // exactly 1, so a rename cannot make a test silently check nothing.
 import { expect } from 'vitest';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -46,7 +46,7 @@ export function synthIngestion(context: Context = {}, isProd = false): Template 
 
 export function queryLambda(template: Template): Fn {
   const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-    (fn) => (fn as Fn).Properties?.Environment?.Variables?.KNOWLEDGE_BASE_ID !== undefined,
+    (fn) => (fn as Fn).Properties?.Environment?.Variables?.CONVERSATION_TABLE_NAME !== undefined,
   );
   expect(fns, 'exactly one query Lambda in RagRetrievalStack').toHaveLength(1);
   return fns[0] as Fn;

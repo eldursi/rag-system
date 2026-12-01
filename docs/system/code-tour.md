@@ -115,7 +115,7 @@ It has 2 implementations:
   calls `Converse`. `parseCitationMarkers` turns `[n]` markers outside code into citations. An unknown marker gives
   an empty Draft, so the answer policy refuses. The retrieval step is a `Retriever` function:
   `hybridRetriever` (`src/implementations/s3vectors/hybrid-retrieval.ts`, the only retriever, D-235). It maps results
-  with `toPassage` (`src/implementations/bedrock/knowledge-base-retrieval.ts`).
+  with `toPassage` in the same file.
   Follow-up turns live in `ConversationTable` behind `ConversationStore`.
 - `FakeAnswerGeneration` (`src/implementations/fake/fake-answer-generation.ts`): the test double.
 
@@ -158,7 +158,7 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 | I want to… | File | Test that pins it |
 |---|---|---|
 | Change the model, the temperature or the answer length | CDK context `modelArn`, `generationTemperature`, `generationMaxTokens`; parsers and defaults in `contracts/query-settings.ts` (rows `generationTemperature`, default 0.2, and `generationMaxTokens`, default 800). The tagged model profile copy is declared in `infra/retrieval-stack.ts` (`taggedProfile`). | `tests/model-config.test.ts`, `tests/model-region-check.test.ts`, `tests/silent-limits.test.ts` |
-| Change retrieval settings (top-k, the deprecated filter) | `src/implementations/bedrock/knowledge-base-retrieval.ts` (`vectorSearchConfiguration`) and `src/implementations/s3vectors/hybrid-retrieval.ts` (`hybridRetriever`) | `src/implementations/bedrock/knowledge-base-retrieval.test.ts`, `src/implementations/s3vectors/hybrid-retrieval.test.ts` |
+| Change retrieval settings (top-k, the deprecated filter) | `src/implementations/s3vectors/hybrid-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS`, `hybridRetriever`) | `src/implementations/s3vectors/hybrid-retrieval.test.ts` |
 | Add a generation path | A new class that implements `AnswerGeneration`, wired in `src/compose.ts` | `src/implementations/bedrock/answer-generation-fake-contract.test.ts`, `tests/architecture/interface-fake-coverage.architecture.test.ts` |
 | Change refusal or grounding rules | `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`) | `src/modules/answering/answer-policy.test.ts`, `tests/architecture/guardrail-version.architecture.test.ts` |
 | Add an error or change a status code | `src/core/errors/errors.ts`, then `statusForError` in `src/modules/serving/handler.ts` | `src/modules/serving/handler.test.ts`, `tests/architecture/query-response-contract.architecture.test.ts` |

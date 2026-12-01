@@ -26,7 +26,6 @@ import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
   // Cross-stack inputs from IngestionStack.
-  readonly knowledgeBaseId: string;
   readonly isProd?: boolean; // production builds refuse the test MCP gateway (D-207)
   readonly exactTable: ITable;
   readonly freshnessTable: ITable;
@@ -105,7 +104,6 @@ export class RetrievalStack extends Stack {
         modelArn: generationProfile?.arn ?? modelArn,
         nonAnswerCheckModelArn: nonAnswerCheckProfile?.arn ?? nonAnswerCheckModelArn,
       },
-      knowledgeBaseId: props.knowledgeBaseId,
       // The role must invoke the source profiles too (bedrock:InvokeModel on an application
       // profile also checks its source).
       modelSourceArns: [generationProfile, nonAnswerCheckProfile].flatMap((p) => (p ? [p.source] : [])),
@@ -221,7 +219,6 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     terminationProtection: isProd,
     isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
-    knowledgeBaseId: ingestion.knowledgeBaseId,
     exactTable: ingestion.exactTable,
     freshnessTable: ingestion.freshnessTable,
     freshnessSources: ingestion.freshnessSources,
