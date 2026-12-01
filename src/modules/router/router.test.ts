@@ -279,7 +279,7 @@ describe('Answer path - conversations', () => {
   }
 
   function askIn(router: Router, audit: FakeAuditLog, text: string, sessionId?: string): Promise<QueryResponse> {
-    return handleQuery(router, audit, { text, ...(sessionId ? { sessionId } : {}) });
+    return handleQuery(router, audit, { text }, sessionId ? { sessionId } : {});
   }
 
   it('continues the caller session: generation gets its history, and the answer returns the session', async () => {
@@ -444,7 +444,7 @@ describe('Answer path - a session bound to its owner', () => {
   }
 
   async function turn(router: Router, audit: FakeAuditLog, binding: SessionBinding, sessionId?: string) {
-    const res = await handleQuery(router, audit, { text: 'q', ...(sessionId ? { sessionId } : {}) }, binding);
+    const res = await handleQuery(router, audit, { text: 'q' }, { ...(sessionId ? { sessionId } : {}), binding });
     return 'sessionId' in res.body ? res.body.sessionId : undefined;
   }
 
@@ -468,7 +468,7 @@ describe('Answer path - a session bound to its owner', () => {
     const audit = new FakeAuditLog();
     const alicesToken = await turn(router, audit, alice);
 
-    const res = await handleQuery(router, audit, { text: 'q', ...(alicesToken ? { sessionId: alicesToken } : {}) }, bob);
+    const res = await handleQuery(router, audit, { text: 'q' }, { ...(alicesToken ? { sessionId: alicesToken } : {}), binding: bob });
     expect(res.status).toBe(200);
     expect(asked[1]).toBeUndefined();
     expect(audit.events[1]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });

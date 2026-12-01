@@ -2724,3 +2724,18 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** 6 infra files loaded Lambda implementation files for 1 constant each. That broke rule 3 (only 2 wiring files name implementations), and synth loaded SDK code it did not need.
 - **Unchanged.** Every value; both stack templates are identical to the baseline.
 - **Tests.** 2 new architecture tests; `tests/one-home-constants.test.ts` names the new homes (+10 checks). Deepening 2026-12, ticket 03.
+
+<a id="d-252"></a>
+### D-252 🟢 The serving modules check every request field *(2026-12-01)*
+- **Decision.** `handleQuery(router, auditLog, body: unknown, facts)` and `handleFeedback(feedback, body: unknown, sourceIp)` in `src/modules/serving/` check every field of the decoded body: presence, type and length (`MAX_QUERY_CHARS` moved there). `lambda-handler.ts` keeps transport only: the shared secret, the origin and CORS, the content type, the JSON decode, and headers turned into facts (session id, binding, source IP, deadline). It has no `as` casts on request fields.
+- **Why.** `/query` checked its text at the API entry and `/feedback` checked in the module, behind unchecked casts. A rule split across the seam could not be tested without HTTP, and a non-string `comment` was dropped silently.
+- **Changed.** A `/feedback` comment that is not a string is a 400. Every other status code, body and audit record is unchanged.
+- **Tests.** `handler.test.ts` +6, `feedback-handler.test.ts` +13; `lambda-handler.test.ts` and `tests/api-protection.test.ts` unchanged. Deepening 2026-12, ticket 05.
+
+<a id="d-253"></a>
+### D-253 🟢 The guardrail policy lives in 1 module *(2026-12-01)*
+- **Decision.** `infra/constructs/query-guardrails.ts` (`createQueryGuardrails`) holds the filter and PII constants, the version fingerprint, both guardrails, both versions and the ARNs to grant. It is a plain function, not a Construct: it creates the resources in the caller's scope with the same ids, so no logical ID changes and no guardrail is replaced. `QueryApiConstruct` (444 to 334 lines) keeps the Lambda, its env, the REST API and the alarms.
+- **Why.** Guardrail policy changes (D-118, D-125, D-155) landed in the same file as throttle, TLS and CORS changes.
+- **Limit.** `ApplyGuardrail` stays in the same IAM statement as `InvokeModel`; splitting it would change the role policy. The module returns `applyResources` for that statement.
+- **Unchanged.** Both stack templates are identical to the baseline.
+- **Tests.** `tests/query-guardrails.test.ts`: the `ApplyGuardrail` statement names every guardrail ARN. Deepening 2026-12, ticket 04.

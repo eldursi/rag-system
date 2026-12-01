@@ -542,7 +542,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   "I can't help with this request." met a guardrail block, not a missing answer. The audit record has `outcome: refused` and a step `guardrail-intervened/input` (the question was
   blocked: a prompt attack or harmful content). A fair question that was blocked is a false positive. Read the
   `queryText`, then change the filter strength in `INPUT_CONTENT_FILTERS` or `PROMPT_ATTACK_STRENGTH`
-  (`infra/constructs/query-api-construct.ts`); a deploy cuts a new guardrail version. No alarm fires for
+  (`infra/constructs/query-guardrails.ts`); a deploy cuts a new guardrail version. No alarm fires for
   one block; `ObservabilityRefusalRateAlarm` fires when many questions are refused.
 
   The record deliberately does **not** hold text snippets. The URI identifies the document. Copying

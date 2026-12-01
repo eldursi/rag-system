@@ -208,9 +208,9 @@ export const QUERY_SETTINGS = {
   apiProtectionSecretArn: row(text, { env: 'API_PROTECTION_SECRET_ARN', presence: 'optional', readBy: 'extensionSecret (required in secret-header mode)' }),
   // Synth-only settings of the query API: they shape the guardrails, not the Lambda env.
   // Contextual-grounding threshold. Provisional until the eval harness calibrates it (ADR-0008).
-  groundingThreshold: row(unit, { context: 'groundingThreshold', presence: 'optional', default: 0.7, readBy: 'QueryApiConstruct (the grounding guardrail)' }),
+  groundingThreshold: row(unit, { context: 'groundingThreshold', presence: 'optional', default: 0.7, readBy: 'createQueryGuardrails (the grounding guardrail)' }),
   // `standard` routes both guardrails through the EU guardrail profile.
-  guardrailTier: row(oneOf(GUARDRAIL_TIERS), { context: 'guardrailTier', presence: 'optional', default: 'classic', readBy: 'QueryApiConstruct (both guardrails)' }),
+  guardrailTier: row(oneOf(GUARDRAIL_TIERS), { context: 'guardrailTier', presence: 'optional', default: 'classic', readBy: 'createQueryGuardrails (both guardrails)' }),
 } as const;
 
 type Rows = typeof QUERY_SETTINGS;

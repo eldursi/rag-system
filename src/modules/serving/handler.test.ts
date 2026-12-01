@@ -43,11 +43,7 @@ describe('handleQuery (on fakes)', () => {
     });
     const audit = new FakeAuditLog();
 
-    const res = await handleQuery(router, audit, {
-      text: 'how does billing work?',
-      traceId: 'deadline-trace',
-      deadlineMs: 1,
-    });
+    const res = await handleQuery(router, audit, { text: 'how does billing work?' }, { traceId: 'deadline-trace', deadlineMs: 1 });
 
     expect(res.status).toBe(504);
     expect('kind' in res.body && res.body.kind).toBe('retrieval/timeout');
@@ -71,10 +67,7 @@ describe('handleQuery (on fakes)', () => {
   // latency, and the echoed correlation id. No `degraded` flag (D-203), no `lane` (D-212).
   it('returns the v2 diagnostics on an answered response', async () => {
     const audit = new FakeAuditLog();
-    const res = await handleQuery(createFakeRouter(), audit, {
-      text: 'how do our services depend on each other?',
-      traceId: 'trace-xyz',
-    });
+    const res = await handleQuery(createFakeRouter(), audit, { text: 'how do our services depend on each other?' }, { traceId: 'trace-xyz' });
     expect(res.status).toBe(200);
     if (!('answer' in res.body)) throw new Error('expected an answer body');
     expect(res.body).not.toHaveProperty('lane');
@@ -99,10 +92,7 @@ describe('handleQuery (on fakes)', () => {
 
   // A refusal cites nothing, so context usage is 0% but the traceId diagnostics still ship.
   it('reports 0% context usage on a graceful refusal', async () => {
-    const res = await handleQuery(createFakeRouter({ grounded: false }), new FakeAuditLog(), {
-      text: 'how does billing work end to end?',
-      traceId: 't-refuse',
-    });
+    const res = await handleQuery(createFakeRouter({ grounded: false }), new FakeAuditLog(), { text: 'how does billing work end to end?' }, { traceId: 't-refuse' });
     if (!('answer' in res.body)) throw new Error('expected an answer body');
     expect(res.body.refused).toBe(true);
     expect(res.body.contextUsagePercent).toBe(0);
@@ -111,12 +101,9 @@ describe('handleQuery (on fakes)', () => {
 
   // Error responses carry the same diagnostics so a failed request is still correlatable.
   it('carries diagnostics on an error response', async () => {
-    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), {
-      text: 'why does billing fail end to end?',
-      traceId: 't-err',
-    });
+    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), { text: 'why does billing fail end to end?' }, { traceId: 't-err' });
     expect(res.status).toBe(429);
-    if (!('kind' in res.body)) throw new Error('expected an error body');
+    if (!('kind' in res.body && 'traceId' in res.body)) throw new Error('expected an error body');
     expect(res.body.traceId).toBe('t-err');
     expect(typeof res.body.latencyMs).toBe('number');
   });
@@ -302,10 +289,7 @@ describe('handleQuery (on fakes)', () => {
   // same path as every other question.
   it('answers an identifier question and audits it', async () => {
     const audit = new FakeAuditLog();
-    const res = await handleQuery(createFakeRouter(), audit, {
-      text: 'status of PROJ-1234',
-      sourceIp: '203.0.113.10',
-    });
+    const res = await handleQuery(createFakeRouter(), audit, { text: 'status of PROJ-1234' }, { sourceIp: '203.0.113.10' });
     expect(res.status).toBe(200);
     expect(audit.events).toHaveLength(1);
     expect(audit.events[0]).toMatchObject({
@@ -364,7 +348,8 @@ describe('handleQuery (on fakes)', () => {
 // and the audit record must still have it. Asserting only the first would let someone "fix" a
 // future leak by dropping the detail entirely, trading a privacy bug for a blind Owner.
 describe('handleQuery does not leak internal detail to the caller', () => {
-  const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1' };
+  const REQ = { text: 'how do I roll back a deploy?' };
+  const FACTS = { sourceIp: '10.0.0.1' };
 
 
   // A router whose freshness check blocks with an Owner-authored reason, as the real
@@ -386,6 +371,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
       routerBlockedWith({ kind: 'content/paused', reason: `answering is paused: ${SECRET}` }),
       audit,
       REQ,
+      FACTS,
     );
 
     expect(res.status).toBe(503);
@@ -414,6 +400,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
       routerBlockedWith({ kind: 'freshness/backend-unavailable', message: AWS }),
       audit,
       REQ,
+      FACTS,
     );
 
     expect(res.status).toBe(503);
@@ -426,7 +413,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
   // The cap is a budget, not a fault, and saying so is the whole point - so this one IS
   // caller-facing copy. Pinned so a blanket "return a generic string" change does not flatten it.
   it('still tells the caller when the daily allowance is the reason', async () => {
-    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), REQ);
+    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(), REQ, FACTS);
     expect(res.status).toBe(429);
     expect(errorBody(res).error).toContain('daily question limit');
   });
@@ -441,7 +428,8 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 // Both branches are covered because both awaited the Router unguarded - the deadline branch and
 // the no-deadline branch.
 describe('handleQuery survives an unexpected failure below it', () => {
-  const REQ = { text: 'how do I roll back a deploy?', sourceIp: '10.0.0.1' };
+  const REQ = { text: 'how do I roll back a deploy?' };
+  const FACTS = { sourceIp: '10.0.0.1' };
 
   // A Router whose implementation rejects the way a real bug would: a TypeError, not a typed Result and
   // not the deadline.
@@ -457,7 +445,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
 
   it('returns a typed 502 and still writes the audit record (no deadline)', async () => {
     const audit = new FakeAuditLog();
-    const res = await handleQuery(throwingRouter('cannot read properties of undefined'), audit, REQ);
+    const res = await handleQuery(throwingRouter('cannot read properties of undefined'), audit, REQ, FACTS);
 
     expect(res.status).toBe(502);
     const body = errorBody(res);
@@ -479,7 +467,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
 
   it('returns a typed 502 and still writes the audit record (with a deadline)', async () => {
     const audit = new FakeAuditLog();
-    const res = await handleQuery(throwingRouter('adapter blew up'), audit, { ...REQ, deadlineMs: 5_000 });
+    const res = await handleQuery(throwingRouter('adapter blew up'), audit, REQ, { ...FACTS, deadlineMs: 5_000 });
 
     expect(res.status).toBe(502);
     expect(errorBody(res).kind).toBe('serving/unexpected');
@@ -498,7 +486,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
-    const res = await handleQuery(never, audit, { ...REQ, deadlineMs: 5 });
+    const res = await handleQuery(never, audit, REQ, { ...FACTS, deadlineMs: 5 });
 
     expect(res.status).toBe(504);
     expect(errorBody(res).kind).toBe('retrieval/timeout');
@@ -517,10 +505,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
 describe('the audit record can explain the answer it recorded', () => {
   const ask = async (text = 'how long are logs retained?') => {
     const audit = new FakeAuditLog();
-    const res = await handleQuery(createFakeRouter(), audit, {
-      text,
-      traceId: 'diag-trace',
-    });
+    const res = await handleQuery(createFakeRouter(), audit, { text }, { traceId: 'diag-trace' });
     return { res, event: audit.events[0]! };
   };
 
@@ -628,32 +613,33 @@ describe('the audit record can explain the answer it recorded', () => {
 // One Answer path run gives one outcome; the response and the audit record are two
 // projections of it, and the audit failure policy depends only on the request kind (ADR-0019).
 describe('one outcome, two projections', () => {
-  const REQ = { text: 'how long are logs retained?', sourceIp: '10.0.0.2', traceId: 't48' };
+  const REQ = { text: 'how long are logs retained?' };
+  const FACTS = { sourceIp: '10.0.0.2', traceId: 't48' };
 
   it('gives the response and the audit record the same status and traceId', async () => {
     const routers = [createFakeRouter(), createFakeRouter({ grounded: false }), createFakeRouter({ dailyCap: 0 })];
     for (const router of routers) {
       const audit = new FakeAuditLog();
-      const res = await handleQuery(router, audit, REQ);
+      const res = await handleQuery(router, audit, REQ, FACTS);
       expect(audit.events).toHaveLength(1);
       expect(audit.events[0]).toMatchObject({
         status: res.status,
-        traceId: res.body.traceId,
-        sourceIp: REQ.sourceIp,
+        traceId: 'traceId' in res.body ? res.body.traceId : 'no traceId on the response',
+        sourceIp: FACTS.sourceIp,
         queryText: REQ.text,
       });
     }
   });
 
   it('refuses the request on a failed audit write for a routed request that ended in an error', async () => {
-    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(true), REQ);
+    const res = await handleQuery(createFakeRouter({ dailyCap: 0 }), new FakeAuditLog(true), REQ, FACTS);
     expect(res.status).toBe(502);
     expect(errorBody(res).kind).toBe('audit/backend-unavailable');
   });
 
   it('refuses the request, without throwing, when the audit write throws', async () => {
     const throwing: AuditLog = { recordQuery: async () => { throw new Error('sink down'); } };
-    const res = await handleQuery(createFakeRouter(), throwing, REQ);
+    const res = await handleQuery(createFakeRouter(), throwing, REQ, FACTS);
     expect(res.status).toBe(502);
     expect('answer' in res.body).toBe(false);
     expect(errorBody(res).kind).toBe('audit/backend-unavailable');
@@ -714,20 +700,20 @@ describe('conversations on the Converse path', () => {
     const { router, store, charged } = converseRouter();
     const audit = new FakeAuditLog();
 
-    const first = await handleQuery(router, audit, { text: 'how long are logs kept?' }, binding('alice'));
+    const first = await handleQuery(router, audit, { text: 'how long are logs kept?' }, { binding: binding('alice') });
     const signed = token(first);
     const id = store.saved[0]!.sessionId;
     expect(signed).toBe(signSession(id, binding('alice')));
     expect(audit.events[0]).toMatchObject({ outcome: 'answered', sessionHash: sessionHash(id), sessionRestarted: false });
 
-    const followUp = await handleQuery(router, audit, { text: 'and in production?', sessionId: signed }, binding('alice'));
+    const followUp = await handleQuery(router, audit, { text: 'and in production?' }, { sessionId: signed, binding: binding('alice') });
     expect(token(followUp)).toBe(signed);
     expect(store.saved[1]!.sessionId).toBe(id);
     expect(store.saved[1]!.turns.map((t) => t.turnNumber)).toEqual([1, 2]);
     expect(audit.events[1]).toMatchObject({ sessionHash: sessionHash(id), sessionRestarted: false });
     expect(charged).toHaveBeenCalledTimes(2);
 
-    const stolen = await handleQuery(router, audit, { text: 'and in production?', sessionId: signed }, binding('bob'));
+    const stolen = await handleQuery(router, audit, { text: 'and in production?' }, { sessionId: signed, binding: binding('bob') });
     expect(stolen.status).toBe(200);
     expect(token(stolen)).not.toBe(signed);
     expect(store.reads).toHaveLength(1);
@@ -737,9 +723,35 @@ describe('conversations on the Converse path', () => {
   it('an expired session id is a 200 in a new session, restarted, never an error', async () => {
     const { router } = converseRouter();
     const audit = new FakeAuditLog();
-    const res = await handleQuery(router, audit, { text: 'and in production?', sessionId: 'expired-1' });
+    const res = await handleQuery(router, audit, { text: 'and in production?' }, { sessionId: 'expired-1' });
     expect(res.status).toBe(200);
     expect(token(res)).not.toBe('expired-1');
     expect(audit.events[0]).toMatchObject({ outcome: 'answered', sessionRestarted: true });
+  });
+});
+
+// D-252: the serving module owns the question text checks, so they run without HTTP.
+describe('handleQuery validates the question text itself', () => {
+  it('400s a text over MAX_QUERY_CHARS and audits the first 4000 characters as rejected', async () => {
+    const audit = new FakeAuditLog();
+    const text = 'x'.repeat(4001);
+    const res = await handleQuery(createFakeRouter(), audit, { text }, { sourceIp: '10.0.0.9' });
+    expect(res).toEqual({ status: 400, body: { error: 'text exceeds 4000 characters', kind: 'request/malformed' } });
+    expect(audit.events).toEqual([expect.objectContaining({
+      outcome: 'rejected', status: 400, note: 'text too long', queryText: 'x'.repeat(4000), sourceIp: '10.0.0.9',
+    })]);
+  });
+
+  it.each([5, null, ['q'], '   '])('400s the text %j as missing and audits it as rejected', async (text) => {
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(createFakeRouter(), audit, { text });
+    expect(res).toEqual({ status: 400, body: { error: 'missing required field: text', kind: 'request/malformed' } });
+    expect(audit.events).toEqual([expect.objectContaining({ outcome: 'rejected', status: 400, note: 'missing text', queryText: '' })]);
+  });
+
+  it('400s a body that is not an object, without routing it', async () => {
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(createFakeRouter(), audit, 'how do I deploy?');
+    expect(res.status).toBe(400);
   });
 });

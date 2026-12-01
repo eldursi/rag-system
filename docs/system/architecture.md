@@ -28,7 +28,7 @@ corpus cannot support an answer, the user gets an honest refusal (`README.md`, `
 Three mechanisms *reduce* the risk of a guess: the early citation check, contextual grounding and
 the Non-answer check. None of them **guarantees** it. The 0.7 grounding threshold is
 provisional and uncalibrated (ADR-0008,
-`infra/constructs/query-api-construct.ts`). The Non-answer check **lets the request continue unchecked**, so an
+`infra/constructs/query-guardrails.ts`). The Non-answer check **lets the request continue unchecked**, so an
 outage of that check lets a faithful non-answer through (`src/modules/answering/answer-policy.ts`).
 
 Chunking, embedding and vector storage are *managed* by Amazon Bedrock Knowledge Bases.
@@ -577,7 +577,7 @@ Scroll horizontally or open the image to read the diagram.
 | **SNS** | One shared `OpsAlerts` topic created by ingestion and imported by retrieval, plus a separate internal Budgets topic | `infra/ingestion-stack.ts`, `infra/constructs/cost-control-construct.ts` |
 | **AWS Budgets (global)** | Monthly ACTUAL-cost budget whose 100 % notification sets the Spend stop. It also notifies OpsAlerts at 50 % and 80 % ACTUAL and at 100 % FORECASTED. A daily budget only alerts OpsAlerts. Values: `DEPLOYER.md`, "The file, filled". Both are **scoped by cost-allocation tag** to `user:project$rag-system` so a co-tenant project in the shared account cannot set our Spend stop (ADR-0018). Inert until the tag is activated in the Billing console | `infra/constructs/cost-control-construct.ts`, `infra/config.ts`, `infra/app.ts` |
 | **Cost Anomaly Detection (global)** | A `CfnAnomalyMonitor` (or the existing one from context `anomalyMonitorArn`) and a `CfnAnomalySubscription`: IMMEDIATE, total impact 10 USD or more, to OpsAlerts | `infra/constructs/cost-control-construct.ts` |
-| **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`), the embedding model from `embeddingModelArn` (default Titan V2), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). The query Lambda also embeds each question with the KB's embedding model for hybrid search. Rerank in eu-central-1 on the Converse path, only with `rerankerModelArn` | `infra/constructs/s3-vectors-kb-construct.ts`, `query-api-construct.ts` |
+| **Bedrock** | Knowledge Base, data sources, 2 guardrails with versions (grounding, and `InputOutputGuardrail`), the embedding model from `embeddingModelArn` (default Titan V2), `eu.` Claude inference profile set by `modelArn` (§4 stage 7). The query Lambda also embeds each question with the KB's embedding model for hybrid search. Rerank in eu-central-1 on the Converse path, only with `rerankerModelArn` | `infra/constructs/s3-vectors-kb-construct.ts`, `query-guardrails.ts`, `query-api-construct.ts` |
 | **CLI / laptop** | `scripts/deploy-dev.sh`, `scripts/quick-check.mjs`, `pnpm run check`, `eval/run_live_eval.mjs`, `eval/score.py`, `eval/draft_evaluation_set.py` | `package.json` |
 
 Deployment rule: laptop deploys **dev only**; production goes through CI behind a manual-approval
@@ -616,11 +616,12 @@ Scroll horizontally or open the image to read the diagram.
    as the Backstage backend) passes.
 3. `entry.ts` dispatches on `event.resource` - `/feedback` to the feedback handler, everything else
    to the query handler (`src/implementations/serving/entry.ts`).
-4. The API entry decodes the body (possibly base64) and parses it defensively. It rejects empty text,
-   text over **4000 characters**. Each rejection is a `400`. The implementation writes each one
-   best-effort to the audit log as `outcome: 'rejected'` through the serving module's one audit
-   projection (`auditRejected`). So audit pressure cannot turn a 400 into a 500 (ADR-0019)
-   (`src/implementations/serving/lambda-handler.ts`).
+4. The API entry decodes the body (possibly base64) and parses it defensively; a body that is not a
+   JSON object is a `400` (`src/implementations/serving/lambda-handler.ts`). `handleQuery` then
+   rejects missing text and text over **4000 characters** with a `400`
+   (`src/modules/serving/handler.ts` `MAX_QUERY_CHARS`). Each rejection is written best-effort to the
+   audit log as `outcome: 'rejected'` through the serving module's one audit projection
+   (`auditRejected`). So audit pressure cannot turn a 400 into a 500 (ADR-0019).
 5. `handleQuery` mints/echoes a `traceId`, starts the latency clock, and calls `router.run` under
    the request deadline (`src/modules/serving/handler.ts`). In mode `secret-header`, the API entry passes a
    `SessionBinding` built from `x-rag-user` and the shared secret. `handleQuery` opens the caller's signed session id

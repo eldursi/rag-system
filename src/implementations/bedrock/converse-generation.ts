@@ -40,7 +40,7 @@ export interface ConverseGenerationConfig {
 }
 
 // The text Converse returns in place of an answer when the input-output guardrail blocks the
-// question: its `blockedInputMessaging` in infra/constructs/query-api-construct.ts. The fallback
+// question: its `blockedInputMessaging` in infra/constructs/query-guardrails.ts. The fallback
 // sign of an input block when the guardrail trace is missing.
 // tests/architecture/guardrail-version.architecture.test.ts pins the 2 strings equal.
 export const IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE = 'This request cannot be processed.';

@@ -4,7 +4,7 @@
 // the working draft are not automatically reflected in existing versions").
 import { describe, it, expect } from 'vitest';
 import { type Template } from 'aws-cdk-lib/assertions';
-import { ioGuardrailVersionDescription } from '../../infra/constructs/query-api-construct.js';
+import { ioGuardrailVersionDescription } from '../../infra/constructs/query-guardrails.js';
 import { IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE } from '../../src/implementations/bedrock/converse-generation.js';
 import { queryLambdaEnv, synthRetrieval } from '../support/synth.js';
 

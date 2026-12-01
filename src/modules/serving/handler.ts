@@ -12,8 +12,12 @@ import type { IndexStatus } from '../interfaces/freshness-check.js';
 import { withRequestDeadline } from './request-deadline.js';
 import { openSession, signSession, sessionHash, type SessionBinding } from './session-binding.js';
 
-export interface QueryRequest {
-  readonly text: string;
+// Upper bound on a question (chars) on the unauthenticated endpoint: an unbounded body would flow
+// into a paid model call. Generous for real questions, well under the API Gateway 10 MB limit.
+export const MAX_QUERY_CHARS = 4000;
+
+// What the transport knows about a /query request besides its body.
+export interface QueryFacts {
   readonly sourceIp?: string; // for the audit record (ADR-0019)
   // Correlation id echoed back in the response and written into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the implementation (API Gateway request id); the
@@ -26,6 +30,13 @@ export interface QueryRequest {
   // (mode `secret-header`) it must be a token signed for this caller; otherwise the generation
   // engine decides whether it can continue it.
   readonly sessionId?: string;
+  // Set only in mode `secret-header`: the session is then bound to the caller.
+  readonly binding?: SessionBinding;
+}
+
+// A validated /query request: the question text plus the transport facts.
+interface QueryRequest extends QueryFacts {
+  readonly text: string;
 }
 
 // Diagnostics on every /query response, answer or error.
@@ -62,9 +73,15 @@ export interface ErrorBody extends ResponseDiagnostics {
 // age is unknown, and unknown reads as stale.
 const UNKNOWN_INDEX: IndexStatus = { updatedAt: null, stale: true, partial: false };
 
+// A request refused before the answer path, because its body is not a valid question.
+export interface RejectedBody {
+  readonly error: string;
+  readonly kind: 'request/malformed';
+}
+
 export interface QueryResponse {
   readonly status: number; // generic HTTP-style code - not an AWS type
-  readonly body: AnswerBody | ErrorBody;
+  readonly body: AnswerBody | ErrorBody | RejectedBody;
 }
 
 // Exhaustive AppError -> HTTP-style status. No default data arm: assertNever makes a newly
@@ -164,11 +181,12 @@ interface ConversationTurn {
   readonly restarted: boolean;
 }
 
-// A request the edge refused (bad origin, content type or body). It has no traceId.
+// A request refused before the answer path: by the edge (bad secret, origin, content type or JSON)
+// or by `handleQuery` (missing or over-long text). It has no traceId.
 export interface RejectedQuery {
   readonly kind: 'rejected';
   readonly status: number;
-  readonly note: string; // why the edge refused it; the edge kind is not an AppError kind
+  readonly note: string; // why it was refused; the request kind is not an AppError kind
   readonly queryText: string;
   readonly sourceIp?: string;
 }
@@ -275,15 +293,35 @@ export async function auditRejected(auditLog: AuditLog, rejected: Omit<RejectedQ
   await writeAudit(auditLog, { kind: 'rejected', ...rejected });
 }
 
+// The question text, or why the body holds none. `queryText` is what the rejected audit record keeps.
+function questionText(body: unknown): Result<string, { error: string; note: string; queryText: string }> {
+  const text = typeof body === 'object' && body !== null && 'text' in body ? body.text : undefined;
+  if (typeof text !== 'string' || text.trim() === '') {
+    return err({ error: 'missing required field: text', note: 'missing text', queryText: '' });
+  }
+  if (text.length > MAX_QUERY_CHARS) {
+    return err({ error: `text exceeds ${MAX_QUERY_CHARS} characters`, note: 'text too long', queryText: text.slice(0, MAX_QUERY_CHARS) });
+  }
+  return ok(text);
+}
+
 // Drives one query through the answer path, writes its audit record and returns its response.
-// It never throws: the pipeline returns an outcome for every request, including a timeout.
-// `binding` is set only in mode `secret-header`: the session is then bound to the caller.
+// `body` is the decoded request body; a body without a valid `text` is a 400 `request/malformed`,
+// audited best effort. It never throws: the pipeline returns an outcome for every request, including a timeout.
 export async function handleQuery(
   router: Router,
   auditLog: AuditLog,
-  req: QueryRequest,
-  binding?: SessionBinding,
+  body: unknown,
+  facts: QueryFacts = {},
 ): Promise<QueryResponse> {
+  const text = questionText(body);
+  if (!text.ok) {
+    const { error, note, queryText } = text.error;
+    await auditRejected(auditLog, { status: 400, note, queryText, sourceIp: facts.sourceIp });
+    return { status: 400, body: { error, kind: 'request/malformed' } };
+  }
+  const req: QueryRequest = { ...facts, text: text.value };
+  const { binding } = req;
   // A token not signed for this caller is not continued: the turn starts a new session (the answer continues without it).
   const sessionId = req.sessionId && binding ? openSession(req.sessionId, binding) : req.sessionId;
   const sessionOwnerMismatch = req.sessionId !== undefined && req.sessionId !== '' && sessionId === undefined;

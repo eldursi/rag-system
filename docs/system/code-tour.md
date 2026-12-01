@@ -48,7 +48,7 @@ A public REST API. Mode `none` (the default, owner-accepted, ADR-0019) checks no
 
 Checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort.
 
-**Code:** `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`, `MAX_QUERY_CHARS` (4,000)
+**Code:** `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `MAX_QUERY_CHARS` (4,000)
 
 **If it stops:** Wrong secret or origin: 403. Bad body: 400. Not JSON: 415.
 
@@ -144,7 +144,7 @@ A guardrail is a Bedrock filter that checks text. The system has 2:
   blocks prompt attacks and harmful questions. It masks 6 types of personal data in the answer
   (`OUTPUT_PII_ENTITIES`). It does not mask names, emails, phones or usernames
   ([D-118](../decision-log.md#d-118) and [D-125](../decision-log.md#d-125) give the reasons). CDK declares it
-  as `InputOutputGuardrail` in `infra/constructs/query-api-construct.ts` and passes its id as
+  as `InputOutputGuardrail` in `infra/constructs/query-guardrails.ts` and passes its id as
   `IO_GUARDRAIL_ID`.
 
 On an input block, `ConverseGeneration` returns an empty Draft with `guardrailBlocked`. `AnswerPolicy` then
@@ -170,7 +170,7 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 | Add an API protection mode | `infra/api-protection.ts` (`MODES`), the API entry check in `src/implementations/serving/lambda-handler.ts` (`hasSharedSecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`). A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/architecture/query-api.architecture.test.ts` |
 | Add a query Lambda setting | 1 row in `contracts/query-settings.ts`; written by `toQueryLambdaEnv`, read by `readQuerySettings` | `tests/architecture/env-contract.architecture.test.ts` |
 | Change a sync timeout, retrier, lock duration or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts` (there is no in-Lambda time budget, [D-133](../decision-log.md#d-133)); the batch plan numbers in `contracts/sync-protocol.contract.json` (`plan`) | `tests/sync-timing.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `ingestion/tests/test_batch_plan.py` |
-| Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/architecture/guardrail-version.architecture.test.ts` (block "output PII list and its version fingerprint (D-118)") |
+| Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-guardrails.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/architecture/guardrail-version.architecture.test.ts` (block "output PII list and its version fingerprint (D-118)") |
 | Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `contracts/http-headers.ts`, read in `src/implementations/serving/lambda-handler.ts`; `src/modules/conversation/conversation.ts` (the window and what is stored), the rewrite in `src/implementations/bedrock/converse-generation.ts` and `TTL_SECONDS` in `src/implementations/dynamo/dynamo-conversation-store.ts`; the client in `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts`, `src/implementations/serving/lambda-handler.test.ts`, `src/modules/conversation/conversation.test.ts`, `src/implementations/bedrock/converse-generation.test.ts`, `src/implementations/dynamo/dynamo-conversation-store.test.ts` |
 | Change the approved projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the exporter package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-export-lambda.ts`) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
 | Add or rename an alarm | 1 of the 9 alarm files in `infra/constructs/` (AGENTS.md, "Alarms"), plus a row in `docs/RUNBOOK.md` | `tests/architecture/alarm-names.architecture.test.ts` |

@@ -115,7 +115,7 @@ Rules: see the root AGENTS.md.
   Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `ingestion/common/allowlist.py`.
 - `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT` (`SYNC_TIMING.exporterLambdaTimeout`), 15 min,
   the Lambda maximum. The lock (24 h 30 min) must stay at least 10 times that timeout.
-- The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-api-construct.ts` (6 types; no `NAME`, `EMAIL`,
+- The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-guardrails.ts` (6 types; no `NAME`, `EMAIL`,
   `PHONE` or `USERNAME`, D-125). Content filter strengths are `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH`;
   the version description fingerprints both lists.
   `ioGuardrailVersionDescription` puts a fingerprint of that list in the version description; `Description` is the

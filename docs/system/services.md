@@ -58,7 +58,7 @@ after data-source creation; a change must also change the `-sem` name suffix.
 
 ### 2. Amazon Bedrock — Guardrails
 A guardrail is a Bedrock filter that checks text. There are 2, both in
-`infra/constructs/query-api-construct.ts`.
+`infra/constructs/query-guardrails.ts`.
 
 - **Grounding guardrail.** `Guardrail` (`CfnGuardrail`, name `rag-grounding-guardrail-s3-vectors`)
   with a single `contextualGroundingPolicyConfig` filter

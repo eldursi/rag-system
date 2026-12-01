@@ -1,16 +1,17 @@
-// API Gateway REST -> handler implementation. Maps the proxy event to the transport-agnostic QueryRequest
-// (handler.ts owns the logic) and the QueryResponse back to a proxy result.
+// API Gateway REST -> handler implementation. It owns transport only: the shared secret, the origin,
+// the content type, the JSON decode and CORS. It hands the decoded body and the header facts to the
+// transport-agnostic modules (handler.ts, feedback-handler.ts), which validate every field.
 //
 // Access (ADR-0019, ADR-0020): in mode `none` the API is public and unauthenticated, with no IP
 // allowlist. In mode `secret-header` the edge accepts a request only when `x-rag-shared-secret`
 // equals the deployed secret. The Lambda event types are a minimal local interface, so no
 // dependency is needed for a few fields.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { auditRejected, handleQuery, type QueryRequest } from '../../modules/serving/handler.js';
+import { auditRejected, handleQuery } from '../../modules/serving/handler.js';
 import { handleFeedback } from '../../modules/serving/feedback-handler.js';
 import type { Router } from '../../modules/router/router.js';
 import type { AuditLog } from '../../modules/interfaces/audit-log.js';
-import type { FeedbackCategory, Feedback, FeedbackVerdict } from '../../modules/interfaces/feedback.js';
+import type { Feedback } from '../../modules/interfaces/feedback.js';
 import { err, ok, type Result } from '../../core/result/result.js';
 import { SESSION_HEADER, SHARED_SECRET_HEADER, USER_HEADER } from '../../../contracts/http-headers.js';
 
@@ -75,10 +76,6 @@ export interface BrowserRequestPolicy {
 
 const NO_BROWSER_ORIGINS: BrowserRequestPolicy = { trustedOrigins: [] };
 const JSON_HEADERS = { 'content-type': 'application/json' };
-
-// Upper bound on a query (chars) on the unauthenticated endpoint: an unbounded body would flow
-// into a paid model call. Generous for real questions, well under the API Gateway 10 MB limit.
-const MAX_QUERY_CHARS = 4000;
 
 // The marker the audit-delivery failure metric filter counts in the query Lambda's log group
 // (infra/constructs/observability-construct.ts); the observability architecture test pins both.
@@ -146,25 +143,12 @@ export function makeApiGatewayHandler(
   return async (event, context) => {
     const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
-    // A rejected request is still audited, best effort: a 400 stays a 400.
-    const reject = async (
-      { status, error, note, kind }: EdgeRejection,
-      queryText = '',
-    ): Promise<ApiGatewayProxyResult> => {
-      await auditRejected(reportedAuditLog, { status, note, queryText, sourceIp });
-      return json(status, { error, kind }, origin, browserPolicy);
-    };
-    const malformed = (error: string, note = error): EdgeRejection => ({ status: 400, error, note, kind: 'request/malformed' });
-
     const body = await apiEntryChecks(event, browserPolicy, sharedSecret);
-    if (!body.ok) return reject(body.error);
-    const fields = body.value as { text?: unknown };
-    const text = typeof fields.text === 'string' ? fields.text : '';
-    if (text.trim() === '') {
-      return reject(malformed('missing required field: text', 'missing text'));
-    }
-    if (text.length > MAX_QUERY_CHARS) {
-      return reject(malformed(`text exceeds ${MAX_QUERY_CHARS} characters`, 'text too long'), text.slice(0, MAX_QUERY_CHARS));
+    if (!body.ok) {
+      // A rejected request is still audited, best effort: a 400 stays a 400.
+      const { status, error, note, kind } = body.error;
+      await auditRejected(reportedAuditLog, { status, note, queryText: '', sourceIp });
+      return json(status, { error, kind }, origin, browserPolicy);
     }
 
     // The session id is carried, not checked: its format is the generation engine's, and a value it
@@ -173,20 +157,20 @@ export function makeApiGatewayHandler(
     const sessionId = header(event, SESSION_HEADER)?.trim();
     const binding = sharedSecret ? { owner: header(event, USER_HEADER)?.trim() ?? '', secret: await sharedSecret() } : undefined;
 
-    const req: QueryRequest = {
-      text,
+    // handleQuery validates the text and audits a rejected one.
+    const response = await handleQuery(router, reportedAuditLog, body.value, {
       sourceIp,
       ...(sessionId ? { sessionId } : {}),
+      ...(binding ? { binding } : {}),
       traceId: event.requestContext?.requestId, // handler mints one if API Gateway did not supply it
       ...(context ? { deadlineMs: Math.max(1, context.getRemainingTimeInMillis() - QUERY_DEADLINE_AUDIT_RESERVE_MS) } : {}),
-    };
-    const response = await handleQuery(router, reportedAuditLog, req, binding);
+    });
     return json(response.status, response.body, origin, browserPolicy);
   };
 }
 
 // /feedback edge. Feedback never touches retrieval, cost or the answer path, and a rejection is
-// not audited.
+// not audited. handleFeedback validates every field of the decoded body.
 export function makeFeedbackHandler(
   feedback: Feedback,
   browserPolicy: BrowserRequestPolicy = NO_BROWSER_ORIGINS,
@@ -197,18 +181,7 @@ export function makeFeedbackHandler(
     const origin = header(event, 'origin');
     const body = await apiEntryChecks(event, browserPolicy, sharedSecret);
     if (!body.ok) return json(body.error.status, { error: body.error.error, kind: body.error.kind }, origin, browserPolicy);
-    const f = body.value as { traceId?: unknown; verdict?: unknown; category?: unknown; comment?: unknown };
-    const response = await handleFeedback(
-      {
-        traceId: typeof f.traceId === 'string' ? f.traceId : '',
-        verdict: f.verdict as FeedbackVerdict, // handler validates the value
-        // Any present value goes through, so the handler can 400 a non-string category.
-        ...(f.category !== undefined ? { category: f.category as FeedbackCategory } : {}),
-        ...(typeof f.comment === 'string' ? { comment: f.comment } : {}),
-        ...(sourceIp ? { sourceIp } : {}),
-      },
-      feedback,
-    );
+    const response = await handleFeedback(feedback, body.value, sourceIp);
     return json(response.status, response.body, origin, browserPolicy);
   };
 }
