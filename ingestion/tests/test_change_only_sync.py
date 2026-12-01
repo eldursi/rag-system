@@ -150,7 +150,7 @@ class TestCompareSizeCap(unittest.TestCase):
         gitlab = FakeGitLabProject({"f0.md": "# f0"})
         gitlab.push("s2", tuple(changed(f"f{i}.md") for i in range(changed_paths)), gitlab.files)
         prior = SyncState(cursors={content.s3_key_for(PROJECT, ""): {"defaultBranch": "main", "sha": "s1"}})
-        return GitLabAdapter(gitlab).list_changes(prior), gitlab
+        return GitLabAdapter(gitlab).list_scope(prior, PROJECT), gitlab
 
     def test_a_compare_at_the_cap_is_used(self):
         changes, gitlab = self._list(COMPARE_MAX_PATHS)

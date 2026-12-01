@@ -18,7 +18,8 @@ Rules: see the root AGENTS.md.
 - `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
   root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
 - `common/aws_adapters.py` - the S3 store.
-- `<source>_export/adapter.py` - 1 implementation per source: `list_changes` and `fetch` (D-77).
+- `<source>_export/adapter.py` - 1 implementation per source: `list_scope` and `fetch` (D-77).
+  A scope it cannot list raises `ScopeUnreadable`; the engine keeps that scope and marks it stale.
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - wiring file only.
 - `<source>_export/content.py` - object keys, the sync state key and the metadata file of that source.
 - `confluence_export/content.py` - stores each page's rendered HTML (`body-format=export_view`) as

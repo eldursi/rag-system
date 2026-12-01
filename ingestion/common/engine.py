@@ -2,9 +2,9 @@
 
 Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operations:
 
-1. ``list_changes(state, scopes)`` - given the stored sync state, report which documents to fetch
-   (``Changes.refs``) and which object keys the source proved still exist (``Changes.seen_keys``).
-   It MUST raise rather than return a partial listing (the request is refused): a key missing from
+1. ``list_scope(state, scope)`` - given the stored sync state, report which documents of 1 project
+   or space to fetch (``Changes.refs``) and which object keys the source proved still exist
+   (``Changes.seen_keys``). It MUST raise rather than return a partial listing: a key missing from
    ``seen_keys`` is marked removed.
 2. ``fetch(ref)`` - read one document and return it rendered (body, metadata file, exact-index
    identifiers), or ``None`` when it could not be read. An unread document keeps its stored
@@ -29,10 +29,9 @@ sets ``deprecated: true`` in its stored metadata file, so the retrieval filter d
 deletes its exact rows. Nothing is ever marked removed because it could not be read.
 
 Stale scopes. When one scope (a GitLab project or Confluence space) cannot be listed, the adapter
-reports it in ``Changes.stale_scopes`` and keeps its stored keys in ``seen_keys``
-(``ChangesBuilder.keep_stale``). The engine records it in ``SyncState.stale`` with its last good sync,
-logs one ``RAG_INGEST_PROJECT_STALE`` line, and still reports the run complete; the batch result
-counts it, so the commit records ``partial = true``. When every scope is stale the run raises
+raises ``ScopeUnreadable``. The engine keeps that scope's stored keys and stored cursor, records it
+in ``SyncState.stale`` with its last good sync, logs one ``RAG_INGEST_PROJECT_STALE`` line, and
+still reports the run complete; the batch result counts it, so the commit records ``partial = true``. When every scope is stale the run raises
 ``SourceUnavailable``.
 
 Confirmed deletions. A stored key that a listed scope no longer reports (a GitLab compare
@@ -154,15 +153,15 @@ class Document:
 
 @dataclass(frozen=True)
 class Changes:
-    """What ``list_changes`` found. ``refs`` maps an object key to what ``fetch`` needs."""
+    """What ``list_scope`` found. ``refs`` maps an object key to what ``fetch`` needs."""
 
     refs: Mapping[str, object]
     seen_keys: frozenset[str]
     # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
     # version). A held-back document whose token is unchanged is not fetched again.
     versions: Mapping[str, str] = field(default_factory=dict)
-    # Projects or spaces that could not be listed after retries: scope -> reason. The adapter MUST
-    # also put each one's stored keys in ``seen_keys``, so nothing in it is marked removed.
+    # Projects or spaces that could not be listed after retries: scope -> reason. Only the engine
+    # sets it (``_list_scope``), with each one's stored keys in ``seen_keys``.
     stale_scopes: Mapping[str, str] = field(default_factory=dict)
     # The source's new cursor per scope key prefix. Kept at its prior value while a document under
     # that prefix is unread. A scope absent here loses its stored cursor.
@@ -269,9 +268,9 @@ class SourceAdapter(Protocol):
         """The key prefix of a scope's documents, ending in "/"; also its cursor key."""
         ...
 
-    def list_changes(self, state: SyncState, scopes: tuple[str, ...] | None = None) -> Changes:
-        """List ``scopes`` (all when None). Only a full listing applies
-        ``fail_closed_when_every_scope_is_stale``; ``export_batch`` applies it to its batch."""
+    def list_scope(self, state: SyncState, scope: str) -> Changes:
+        """List 1 project or space. Raises ``ScopeUnreadable`` when it cannot be listed; the engine
+        then keeps that scope's stored keys and cursor and records it as stale."""
         ...
 
     def fetch(self, ref: object) -> Document | None: ...
@@ -304,8 +303,8 @@ class SourceUnavailable(RuntimeError):
 
 
 class ScopeUnreadable(Exception):
-    """A source client could not read one project or space after retries; the adapter marks it
-    stale (``ChangesBuilder.keep_stale``)."""
+    """A source client could not read one project or space after retries. The adapter lets it
+    propagate; ``export_batch`` keeps the scope and marks it stale."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -316,34 +315,6 @@ def fail_closed_when_every_scope_is_stale(scopes, stale: Mapping[str, str]) -> N
     """Raise ``SourceUnavailable`` when every configured scope (project or space) is stale."""
     if scopes and len(stale) == len(scopes):
         raise SourceUnavailable(f"cannot list any allowlisted scope: {dict(stale)}")
-
-
-@dataclass
-class ChangesBuilder:
-    """What an adapter collects while it lists its scopes, one scope after the other."""
-
-    refs: dict[str, object] = field(default_factory=dict)
-    seen: set[str] = field(default_factory=set)
-    versions: dict[str, str] = field(default_factory=dict)
-    stale: dict[str, str] = field(default_factory=dict)
-    cursors: dict[str, Mapping[str, str]] = field(default_factory=dict)
-
-    def keep_stale(self, state: SyncState, scope: str, prefix: str, reason: str) -> None:
-        """A scope that could not be listed keeps every stored key and its stored cursor."""
-        self.stale[scope] = reason
-        self.seen |= stored_keys_under(state, [prefix])
-        if prefix in state.cursors:
-            self.cursors[prefix] = state.cursors[prefix]
-
-    def build(self, every_scope: tuple[str, ...] | None) -> Changes:
-        """``every_scope`` is the allowlist when the adapter listed all of it: such a listing fails
-        closed when every scope is stale. ``export_batch`` applies that rule to its own batch."""
-        if every_scope is not None:
-            fail_closed_when_every_scope_is_stale(every_scope, self.stale)
-        return Changes(
-            refs=self.refs, seen_keys=frozenset(self.seen), versions=self.versions,
-            stale_scopes=self.stale, cursors=self.cursors,
-        )
 
 
 def encode_state(state: SyncState) -> bytes:
@@ -618,7 +589,7 @@ def export_batch(
     listed: list[tuple[str, Changes, tuple[int, int], float]] = []
     for scope in scopes:
         before, started = meter(), time.monotonic()
-        listed.append((scope, adapter.list_changes(prior, (scope,)), before, started))
+        listed.append((scope, _list_scope(adapter, prior, scope), before, started))
     new_stale = {s: r for _, c, _, _ in listed for s, r in c.stale_scopes.items()}
     fail_closed_when_every_scope_is_stale(scopes, new_stale)
 
@@ -666,6 +637,19 @@ def export_batch(
         held_back=sum(1 for k in run.state.held_back if any(k.startswith(p) for p in prefixes)),
         stale=len(new_stale),
     )
+
+
+def _list_scope(adapter: SourceAdapter, prior: SyncState, scope: str) -> Changes:
+    """The adapter's listing of 1 scope. A scope it cannot list keeps every stored key and its stored
+    cursor, and is recorded as stale with the reason."""
+    try:
+        return adapter.list_scope(prior, scope)
+    except ScopeUnreadable as exc:
+        prefix = adapter.scope_prefix(scope)
+        return Changes(
+            refs={}, seen_keys=stored_keys_under(prior, [prefix]), stale_scopes={scope: exc.reason},
+            cursors={prefix: prior.cursors[prefix]} if prefix in prior.cursors else {},
+        )
 
 
 class _Run:

@@ -302,7 +302,7 @@ of stage 8 throughout. This repository owns everything on either side of that bo
 Every source runs on one shared engine (`ingestion/common/engine.py` `export_batch(adapter, store,
 exact, scopes, ...)`): **list changes → fetch → plan → execute → save sync
 state → trigger sync**. Each source is a `SourceAdapter` (in `ingestion/common/engine.py`). It has 3 operations,
-`list_changes(state, scopes=None)`, `fetch(ref)` and `scope_prefix(scope)`, plus its fixed facts
+`list_scope(state, scope)`, `fetch(ref)` and `scope_prefix(scope)`, plus its fixed facts
 (`name`, `state_key`, `key_prefix`, `scopes`) (`ingestion/gitlab_export/adapter.py`,
 `ingestion/confluence_export/adapter.py`). The engine encodes and decodes the sync state for every source.
 Four invariants are encoded in the engine:

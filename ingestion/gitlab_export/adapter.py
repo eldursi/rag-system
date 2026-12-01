@@ -1,6 +1,6 @@
 """GitLab as an engine adapter: list what changed since the sync state, fetch one doc.
 
-Per allowlisted project, ``list_changes`` reads the default branch and its HEAD SHA (2 calls):
+For 1 allowlisted project, ``list_scope`` reads the default branch and its HEAD SHA (2 calls):
 
 - same branch and SHA as the sync state: nothing is fetched; every stored key stays seen;
 - a new SHA on the same branch: ``compare(stored, head)``; a rename is judged on each path
@@ -13,13 +13,12 @@ In every case a stored file in ``reclaimable_keys`` (an identifier it lost in a 
 is read again at HEAD, so it can claim that identifier.
 
 The new branch and SHA go into ``Changes.cursors``; the engine keeps the old ones while a file of
-the project is unread. A project that cannot be read is stale and keeps everything.
+the project is unread. A project that cannot be read raises ``ScopeUnreadable``; the engine keeps
+everything of it and marks it stale.
 """
 from __future__ import annotations
 
-from common.engine import (
-    Changes, ChangesBuilder, Document, ScopeUnreadable, SyncState, reclaimable_keys, stored_keys_under,
-)
+from common.engine import Changes, Document, SyncState, reclaimable_keys, stored_keys_under
 
 from . import content
 from .models import IDENTIFIER_KINDS, Diff, GitLabFile, ProjectHead, SourceDoc
@@ -71,38 +70,31 @@ class GitLabAdapter:
     def scope_prefix(self, project: str) -> str:
         return content.s3_key_for(project, "")
 
-    def list_changes(self, state: SyncState, scopes: tuple[str, ...] | None = None) -> Changes:
-        out = ChangesBuilder()
+    def list_scope(self, state: SyncState, project: str) -> Changes:
         reclaim = reclaimable_keys(state)  # unchanged files that may now own an identifier
-        for project in self.scopes if scopes is None else scopes:
-            prefix = self.scope_prefix(project)
-            stored = stored_keys_under(state, [prefix])
-            prior = state.cursors.get(prefix)
-            try:
-                head = self._source.head(project)
+        prefix = self.scope_prefix(project)
+        stored = stored_keys_under(state, [prefix])
+        prior = state.cursors.get(prefix)
+        head = self._source.head(project)
+        diffs = None
+        if prior and prior["defaultBranch"] == head.branch:
+            if prior["sha"] == head.sha:  # unchanged: 2 calls, nothing fetched but a reclaim
+                return Changes(
+                    refs=self._reclaims(project, head, state, reclaim & stored), seen_keys=stored,
+                    cursors={prefix: prior},
+                )
+            diffs = self._source.compare(project, prior["sha"], head.sha)
+            if diffs is not None and len(diffs) > COMPARE_MAX_PATHS:
                 diffs = None
-                if prior and prior["defaultBranch"] == head.branch:
-                    if prior["sha"] == head.sha:
-                        out.seen |= stored  # unchanged: 2 calls, nothing fetched but a reclaim
-                        out.refs.update(self._reclaims(project, head, state, reclaim & stored))
-                        out.cursors[prefix] = prior
-                        continue
-                    diffs = self._source.compare(project, prior["sha"], head.sha)
-                    if diffs is not None and len(diffs) > COMPARE_MAX_PATHS:
-                        diffs = None
-                if diffs is None:
-                    refs, seen, versions = self._walk(project, head, state)
-                else:
-                    refs, seen, versions = self._diffed(project, head, diffs, stored)
-            except ScopeUnreadable as exc:
-                out.keep_stale(state, project, prefix, exc.reason)
-                continue
-            out.refs.update(self._reclaims(project, head, state, (reclaim & seen) - set(refs)))
-            out.refs.update(refs)
-            out.seen |= seen
-            out.versions.update(versions)
-            out.cursors[prefix] = {"defaultBranch": head.branch, "sha": head.sha}
-        return out.build(self.scopes if scopes is None else None)
+        if diffs is None:
+            refs, seen, versions = self._walk(project, head, state)
+        else:
+            refs, seen, versions = self._diffed(project, head, diffs, stored)
+        return Changes(
+            refs={**self._reclaims(project, head, state, (reclaim & seen) - set(refs)), **refs},
+            seen_keys=frozenset(seen), versions=versions,
+            cursors={prefix: {"defaultBranch": head.branch, "sha": head.sha}},
+        )
 
     def _walk(self, project: str, head: ProjectHead, state: SyncState):
         """The full tree: fetch a file whose blob id differs from the stored one, or that is

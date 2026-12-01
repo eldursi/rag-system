@@ -749,7 +749,7 @@ sequenceDiagram
     loop each batch, 1 at a time
         EA->>EX: ExportBatch-n - exportBatch
         EX->>DDB: re-read lock#n - LockLost if another owner
-        EX->>SRC: list_changes for the batch's scopes only
+        EX->>SRC: list_scope for each scope of the batch
         opt Confluence -
             EX->>SRC: list the space's content labels, then the pages labelled deprecated
         end

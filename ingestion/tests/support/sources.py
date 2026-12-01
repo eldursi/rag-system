@@ -41,7 +41,7 @@ class FakeAdapter:
     def scope_prefix(self, scope: str) -> str:
         return scope + "/"
 
-    def list_changes(self, state: SyncState, scopes=None) -> Changes:
+    def list_scope(self, state: SyncState, scope: str) -> Changes:
         self.seen_state = state
         if self.fail_listing:
             raise RuntimeError("listing failed")
@@ -55,6 +55,35 @@ class FakeAdapter:
             key=ref, body=self.docs[ref], metadata_json='{"t":"%s"}' % ref,
             identifiers=self.ids.get(ref, ()), origin=ref,
         )
+
+
+class TwoScopeAdapter:
+    """Lists ``docs`` (key -> body) in scopes ``x`` and ``y``; each listed scope stores the cursor
+    ``{"v": version}``. A scope in ``unreadable_scopes`` raises ``ScopeUnreadable``."""
+
+    name = "fake2"
+    state_key = "ingestion-state/fake2/state.json"
+    key_prefix = ""
+    scopes = ("x", "y")
+    cursor_fields = ("v",)
+    optional_cursor_fields = ()
+    identifier_kinds = frozenset()
+
+    def __init__(self, docs: dict[str, str], version="1", unreadable_scopes=()):
+        self.docs, self.version, self.unreadable_scopes = docs, version, set(unreadable_scopes)
+
+    def scope_prefix(self, scope: str) -> str:
+        return scope + "/"
+
+    def list_scope(self, state: SyncState, scope: str) -> Changes:
+        if scope in self.unreadable_scopes:
+            raise ScopeUnreadable(f"{scope} answered 503")
+        prefix = self.scope_prefix(scope)
+        keys = [k for k in self.docs if k.startswith(prefix)]
+        return Changes(refs={k: k for k in keys}, seen_keys=frozenset(keys), cursors={prefix: {"v": self.version}})
+
+    def fetch(self, ref: str) -> Document | None:
+        return Document(key=ref, body=self.docs[ref], metadata_json='{"t":"%s"}' % ref)
 
 
 # --- GitLab ---------------------------------------------------------------------------------------
@@ -268,17 +297,18 @@ class Listing:
 
 
 def read_listing(source) -> Listing:
-    """List a source from an empty sync state (a full tree walk) through the GitLab adapter, then
-    read every listed file."""
-    changes = GitLabAdapter(source).list_changes(SyncState())
+    """List every project of a source from an empty sync state (a full tree walk) through the GitLab
+    adapter, then read every listed file. A project that cannot be listed raises ``ScopeUnreadable``."""
+    adapter = GitLabAdapter(source)
+    listed = [adapter.list_scope(SyncState(), project) for project in adapter.scopes]
     docs, incomplete = [], set()
-    for key, f in changes.refs.items():
+    for key, f in ((k, v) for changes in listed for k, v in changes.refs.items()):
         doc = source.read_file(f)
         if doc is None:
             incomplete.add(key)
         else:
             docs.append(doc)
-    return Listing(tuple(docs), changes.seen_keys, frozenset(incomplete))
+    return Listing(tuple(docs), frozenset().union(*(c.seen_keys for c in listed)), frozenset(incomplete))
 
 
 # --- Confluence -----------------------------------------------------------------------------------

@@ -16,8 +16,8 @@ from common import engine
 from common.engine import Identifier
 from common.handler import run_export
 from tests.support.runs import export_all
-from tests.support.sources import FakeAdapter
-from tests.support.stores import Exact, Store
+from tests.support.sources import FakeAdapter, TwoScopeAdapter
+from tests.support.stores import Exact, Store, stored_state
 
 SOURCE_PACKAGES = ("gitlab_export", "confluence_export")
 INGESTION = pathlib.Path(__file__).resolve().parent.parent
@@ -80,6 +80,35 @@ class TestEngine(unittest.TestCase):
         with self.assertRaises(ValueError):
             export_all(adapter, store, None)
         self.assertEqual(store.puts, [])
+
+
+class TestUnreadableScope(unittest.TestCase):
+    """The engine, not the adapter, keeps a scope whose listing raised ``ScopeUnreadable``."""
+
+    def setUp(self):
+        self.store, self.exact = Store(), Exact()
+        export_all(TwoScopeAdapter({"x/a.md": "A", "y/b.md": "B"}), self.store, self.exact)
+
+    def test_an_unreadable_scope_keeps_its_keys_and_cursor_and_is_stale(self):
+        adapter = TwoScopeAdapter({"x/a.md": "A2"}, version="2", unreadable_scopes={"y"})
+        result = export_all(adapter, self.store, self.exact, last_sync="2026-11-30T03:00:00Z")
+        state = stored_state(self.store, adapter)
+        self.assertEqual(self.store.objects["y/b.md"], b"B")  # not marked removed
+        self.assertEqual(result.marked_removed, 0)
+        self.assertEqual(state.cursors["y/"], {"v": "1"})  # the prior cursor
+        self.assertEqual(state.stale["y"].reason, "y answered 503")
+        self.assertEqual(result.stale, 1)
+        # The other scope syncs normally.
+        self.assertEqual(self.store.objects["x/a.md"], b"A2")
+        self.assertEqual(state.cursors["x/"], {"v": "2"})
+        self.assertNotIn("x", state.stale)
+
+    def test_every_scope_unreadable_is_source_unavailable_and_changes_nothing(self):
+        self.store.puts.clear()
+        adapter = TwoScopeAdapter({}, version="2", unreadable_scopes={"x", "y"})
+        with self.assertRaises(engine.SourceUnavailable):
+            export_all(adapter, self.store, self.exact)
+        self.assertEqual((self.store.puts, self.store.deletes), ([], []))
 
 
 class TestSharedHandler(unittest.TestCase):

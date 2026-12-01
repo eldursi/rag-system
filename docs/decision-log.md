@@ -2673,3 +2673,9 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** A failed first create leaves the stack in `ROLLBACK_COMPLETE` with no deployed resources. The review counted it as deployed and refused a retry for an inactive cost tag and an unreadable index.
 - **Limit.** Production stacks have termination protection, so the CDK CLI cannot delete the rolled-back stack by itself. The person with AWS admin rights still deletes it and the resources it kept (`DEPLOYER.md` section 4, step 8; `docs/manual-cdk-deployment.md`).
 - **Tests.** `tests/deploy-production.test.ts`: 3 new tests.
+
+### D-245 🟢 The engine, not the Source, keeps an unreadable scope *(2026-12-01)*
+- **Decision.** A Source adapter lists 1 scope with `list_scope(state, scope)` and lets `ScopeUnreadable` propagate. `export_batch` catches it (`_list_scope` in `ingestion/common/engine.py`): it keeps that scope's stored keys and stored cursor and records the scope as stale. `ChangesBuilder`, `keep_stale` and the full-listing `scopes=None` path are deleted.
+- **Why.** "Nothing is marked removed because it could not be read" is an engine safety rule. Each adapter had to repeat it correctly, and the full-listing path ran only in tests. The adapter interface is now smaller, so a new Source (D-50) cannot forget the rule.
+- **Unchanged.** The Sync State bytes, the per-scope metering and log lines, and `fail_closed_when_every_scope_is_stale`.
+- **Tests.** `ingestion/tests/test_engine.py` `TestUnreadableScope`: 2 new tests. Deepening 2026-12, ticket 07.
