@@ -24,7 +24,7 @@ A CDK stack is 1 unit of deployment. `infra/app.ts` builds 2 stacks with a 1-way
 - the budgets, the circuit breaker (ADR-0007) and the thumbs-down email Lambda;
 - the observability alarms.
 
-It reads the ingestion stack's identifiers (Knowledge Base, data sources, tables, topic) across stacks.
+It reads the ingestion stack's identifiers (tables, source list, topic, vector index ARN, embedding model ARN) across stacks. (Amended 2026-12-01: the Knowledge Base id is no longer passed, D-254, D-255.)
 
 **Table rule.** A table belongs to the stack that writes it. The exact-lookup table is ingestion's (the exporters
 write it, the query Lambda reads it). The cost table is retrieval's.

@@ -89,7 +89,7 @@ to HTTP status codes in full, with an `assertNever` default arm. So a new error 
 compile error and not a silent 500 (`src/modules/serving/handler.ts`).
 
 **d. Two-stack *application* IaC with a one-way dependency.** `infra/ingestion-stack.ts` owns
-the *Corpus*; `infra/retrieval-stack.ts` owns *judgment*. Retrieval imports only 7 values: the knowledge-base ID,
+the *Corpus*; `infra/retrieval-stack.ts` owns *judgment*. Retrieval imports only 6 values: the
 exact table, freshness/control table, configured-source list, shared operations topic, and for hybrid
 search the vector index ARN and the embedding model ARN (`RetrievalStackProps`). It never
 reaches into the corpus bucket or exporter internals; ingestion never depends on retrieval.
@@ -172,7 +172,7 @@ Three packages: one shared engine and 2 source implementations. Read the docstri
   refuses an event without one). `lock.py` (the only writer of
   the source record). `retry.py` (transient-error retries and the request rate limit).
   `http.py` (the one urllib JSON GET). `config.py` (env readers). `metadata.py`
-  (`typed_attributes`, `serialize_metadata`, `parse_epoch`). `aws_adapters.py` (`S3ObjectStore`). `export_batch` saves the sync state every 200 documents and
+  (`typed_attributes`, `serialize_metadata`, `parse_epoch`, the metadata budget with `check_budget`, `fit` and `mark_deprecated`). `aws_adapters.py` (`S3ObjectStore`). `export_batch` saves the sync state every 200 documents and
   re-reads the source lock before each save. No clock decides anything: there is no time budget.
   Both sources store their sync state in 1 format (`SyncState`, `encode_state`) at
   `ingestion-state/<source>/state.json` (`STATE_KEY` in each `content.py`).
@@ -780,7 +780,7 @@ Corroborated against the ADRs in `docs/adr/`, `docs/decision-log.md` and AGENTS.
    The looser 2 KB-filterable / 50-key figure is the raw S3 Vectors service limit. It does not bind
    here. The gate is a ~30-question side-by-side spot check, not a measured comparison.
 3. **Two stacks, one-way dependency (ADR-0016).** Ingestion and retrieval become separately
-   deployable. The exported set is deliberately narrow, with 7 values: the KB id, the exact
+   deployable. The exported set is deliberately narrow, with 6 values: the exact
    table, the freshness table, the configured sources, the ops topic, and for hybrid search the vector
    index ARN and the KB's embedding model ARN (`infra/retrieval-stack.ts`
    `RetrievalStackProps`). *Rationale:* one stack packs ingestion, retrieval and serving too
@@ -860,7 +860,7 @@ Ingestion is not a TypeScript interface. Python owns it end to end; its extensio
 
 **Feature flags, all env-driven.** `src/compose.ts` reads them through `readQuerySettings`. The file
 `contracts/query-settings.ts` lists every variable with its context key, parser and default ([D-104](../decision-log.md#d-104)). The construct
-writes with `toQueryLambdaEnv`, and `readQuerySettings` reads back with the same parsers. 19 variables have a context key, and 12 are fixed by the stack. Two kinds:
+writes with `toQueryLambdaEnv`, and `readQuerySettings` reads back with the same parsers. 27 variables: 12 have their own context key, 4 follow from other context, and 11 are fixed by the stack. Two kinds:
 
 | Kind | Settings | How it is changed |
 |---|---|---|

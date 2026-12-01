@@ -12,7 +12,7 @@ This log records settled choices below the ADR bar, and amendments to ADRs. The 
 
 ## Current decisions
 
-The rules in force on 2026-11-30. Each row names the entry or ADR that holds the reason.
+The rules in force on 2026-12-01. Each row names the entry or ADR that holds the reason.
 
 | Topic | Rule today | Entry |
 |---|---|---|
@@ -50,7 +50,7 @@ The rules in force on 2026-11-30. Each row names the entry or ADR that holds the
 | Knowledge Base | Every KB is a native CloudFormation resource. The legacy `RagStack` and the managed-KB engine are deleted. | [D-109](#d-109), [D-127](#d-127) |
 | Closed options | Managed KB and Amazon Q Business are closed. Only our own MCP server, on AgentCore Gateway; dev has an opt-in test gateway (`mcpGateway=true`). | [D-149](#d-149), [D-152](#d-152), [D-162](#d-162), [D-207](#d-207) |
 | Libraries | A library must remove more code than it adds; the owner approves it. No framework is banned by name. | [D-151](#d-151) |
-| Env contract | 1 contract file lists every query Lambda variable and its presence. | [D-104](#d-104), [D-190](#d-190) |
+| Env contract | 1 settings module (`contracts/query-settings.ts`) holds every query setting: env name, context key, parser and default. Synth and cold start share the same checks. | [D-104](#d-104), [D-190](#d-190), [D-250](#d-250) |
 | Alarms | Alarms page on the first event. An architecture test pins the alarm names; each has a runbook row. | [D-94](#d-94), [D-114](#d-114) |
 | Audit | The audit trace names tell an input block, an answer-side block and "nothing to cite" apart. | [D-108](#d-108) |
 | Personal data | Deleted by automatic expiry: audit records and operational logs 1 month, feedback 30 days, conversation turns 24 h. Only the Owner's AWS role reads the audit logs. | [D-236](#d-236) |
@@ -2685,7 +2685,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 ### D-246 🟢 The Router saves the conversation turn after the Answer policy *(2026-12-01)*
 - **Decision.** A new module, `src/modules/conversation/conversation.ts` (`Conversation`), owns the `ConversationStore` port. The Router opens the Conversation before generation and records the turn after `AnswerPolicy.finalise`. A refused or blocked turn, or a gate error, is stored with an empty answer. `AnswerGeneration.generate(question, history)` gets the answered turns and no longer touches the store.
 - **Why.** `ConverseGeneration` saved `draft.text` before the gate ran. A draft that grounding or the non-answer check refused stayed in the history, and the next follow-up sent it to the model. That broke the 1-gate rule (D-49) for what the model reads as history. The code called it an "accepted gap"; it is now closed.
-- **Changed.** The `session-save-failed` audit step is gone; the `sessionSaveFailed` audit field still records every failed save. The `session-read-failed` step is unchanged. The stored item shape and the D-234 conflict handling are unchanged.
+- **Changed.** The `session-save-failed` audit step is gone; the `sessionSaveFailed` audit field still records every failed save. The `session-read-failed` step is unchanged. The stored item shape and the D-234 conflict handling are unchanged. As before, a generation error saves no turn and returns no session. A turn whose request deadline passed is not saved: the caller already got the timeout (a review found this after the change).
 - **Tests.** `src/modules/conversation/conversation.test.ts` (12, moved from `converse-generation.test.ts`); `router.test.ts`: refused, non-answer, follow-up history, save failure and generation-error cases. Deepening 2026-12, ticket 01.
 
 <a id="d-247"></a>
@@ -2701,7 +2701,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** The format, the budget and the `deprecated` mark lived in 3 modules, and GitLab trimmed for bytes only. A malformed metadata file aborted the whole batch. A third Source could forget the body check.
 - **Changed.** A malformed metadata file is held back with reason `metadata-malformed`: not JSON, not a JSON object, or a `metadataAttributes` that is not an object of typed values (a Codex review found `null` raised a `TypeError` that aborted the batch). The engine measures the stored Confluence HTML, which is a little larger than the page body, so a page just under 1 MB can now be held back.
 - **Unchanged.** Metadata file bytes and Sync State bytes; the golden test passes untouched.
-- **Tests.** `test_metadata_module.py` (11), `test_engine.py` (+3). Deepening 2026-12, ticket 09.
+- **Tests.** `test_metadata_module.py` (12), `test_engine.py` (+3). Deepening 2026-12, ticket 09.
 
 <a id="d-249"></a>
 ### D-249 🟢 A test pins the sync timing facts across CDK and Python *(2026-12-01)*
@@ -2712,7 +2712,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 
 <a id="d-250"></a>
 ### D-250 🟢 1 settings module holds every query setting *(2026-12-01)*
-- **Decision.** `contracts/query-settings.ts` replaces `contracts/query-lambda-env.contract.json`. It has 1 row per setting: env name, context key, codec (type and range), presence and defaults. 3 readers share the rows: `parseQueryContext` (synth), `toQueryLambdaEnv` (the Lambda env) and `readQuerySettings` (cold start). `retrieval-stack.ts` parses once and passes 1 typed object to `QueryApiConstruct`; 13 setting props are gone. `deployment-config.ts` reuses the row codecs. A new setting is 1 row plus its use. This extends D-104.
+- **Decision.** `contracts/query-settings.ts` replaces `contracts/query-lambda-env.contract.json`. It has 1 row per setting: env name, context key, codec (type and range), presence and defaults. 3 readers share the rows: `parseQueryContext` (synth), `toQueryLambdaEnv` (the Lambda env) and `readQuerySettings` (cold start). `retrieval-stack.ts` parses once and passes 1 typed object to `QueryApiConstruct`; 14 setting props are gone. `deployment-config.ts` reuses the row codecs. A new setting is 1 row plus its use. This extends D-104.
 - **Why.** 1 setting crossed 6 to 8 files with up to 3 checks that drifted: synth allowed max tokens 64-4096, the Lambda any positive integer. `entry.ts` read `TRUSTED_ORIGINS` outside the config reader.
 - **Changed.** Cold start now refuses what synth refuses: `GENERATION_MAX_TOKENS` outside 64-4096, a `SUPPRESS_DEPRECATED` that is not `true` or `false`, a malformed `TRUSTED_ORIGINS` origin. In `deployment/production.json`, `generationTemperature` must be a JSON number. `tests/architecture/env-contract.architecture.test.ts` reads the key list from the new module; its assertions are unchanged (rule 9).
 - **Unchanged.** Both stack templates, dev and production context, are identical to the baseline.
@@ -2721,7 +2721,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 <a id="d-251"></a>
 ### D-251 🟢 Infra and scripts import only types from `src/` *(2026-12-01)*
 - **Decision.** Values that the Lambda code and the infra both need live in pure modules in `contracts/`: `http-headers.ts` (`SHARED_SECRET_HEADER`, `SESSION_HEADER`, `USER_HEADER`) and `runtime-constants.ts` (`RERANK_REGION`, `SPEND_STOP_KEY`, `CONTENT_PAUSE_KEY`, `NOTIFY_CAP_KEY_PREFIX`, `DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX`, `EMBEDDING_DIMENSIONS`, `TEXT_KEY`). A new rule in `tests/architecture/no-aws-in-core.architecture.test.ts` refuses a value import from `src/` in non-test `infra/` and `scripts/` files. The Lambda `ENTRY` path strings are allowed, and so is `scripts/content-pause.ts` importing the eu-west-1 DynamoDB client factory.
-- **Why.** 6 infra files loaded Lambda implementation files for 1 constant each. That broke rule 3 (only 2 wiring files name implementations), and synth loaded SDK code it did not need.
+- **Why.** 5 infra files and 1 script imported 7 values from `src/`, most from implementation files. That broke rule 3 (only 2 wiring files name implementations), and synth loaded SDK code it did not need.
 - **Unchanged.** Every value; both stack templates are identical to the baseline.
 - **Tests.** 2 new architecture tests; `tests/one-home-constants.test.ts` names the new homes (+10 checks). Deepening 2026-12, ticket 03.
 
@@ -2747,7 +2747,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Rule 9.** 3 architecture tests (observability, runtime-upgrade, stack-ownership) changed only how they find the query Lambda; no rule changed.
 - **Follow-up.** `ingestion-stack.ts` keeps the KB id export (`exportValue`), because the deployed dev `RagRetrievalStack` still imports it and CloudFormation refuses to delete an export in use. Removed in D-255 after the dev deploy.
 - **Template.** The only change: the query Lambda env loses `KNOWLEDGE_BASE_ID`.
-- **Tests.** `hybrid-retrieval.test.ts` +8 (the old Passage expectations); a new check that every settings row has a reader. Deepening 2026-12, ticket 06.
+- **Tests.** `hybrid-retrieval.test.ts` +10 (8 Passage expectations, 2 deploy checks moved from the deleted test); a new check that every settings row has a reader. Deepening 2026-12, ticket 06.
 
 <a id="d-255"></a>
 ### D-255 🟢 RagIngestionStack no longer exports the Knowledge Base id *(2026-12-01)*

@@ -29,7 +29,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | `eval/` | Answer and refusal regression harness through `/query` |
 | `frontend/` | The 2 Backstage plugins: the chat widget (frontend) and the backend plugin that forwards to the API |
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
-| `contracts/` | The wire contract, the source-record contract and the query Lambda env contract, shared by code and tests |
+| `contracts/` | The wire contract, the source-record contract and the query settings module, shared by code and tests |
 | `deployment/` | The reviewed production configuration (`production.json`, no secrets) |
 | `presentation/` | The conference talk (Slidev deck, presented from its HTML) and the Q&A preparation |
 | `sample-corpus/`, `sample-confluence/` | Seed documents for dev deploys and the eval cases |

@@ -111,7 +111,7 @@ Click 3, checks: 2 things before you see anything. Did the draft cite a passage?
 Click 4, answer: you get the answer with links to the pages, or a refusal. Nothing in between.
 1 search and 1 answer per question. No agent loop. There's a backup slide on why.
 Transition: the follow-up question shows why searching by meaning matters.
-Sources: src/implementations/s3vectors/hybrid-retrieval.ts:49 (filter deprecated != true); DEFAULT_NUMBER_OF_RESULTS in src/implementations/s3vectors/hybrid-retrieval.ts; AnswerPolicy.finalise in src/modules/answering/answer-policy.ts.
+Sources: hybridRetriever in src/implementations/s3vectors/hybrid-retrieval.ts (filter deprecated != true); DEFAULT_NUMBER_OF_RESULTS in src/implementations/s3vectors/hybrid-retrieval.ts; AnswerPolicy.finalise in src/modules/answering/answer-policy.ts.
 -->
 
 ---
@@ -342,7 +342,7 @@ The estimates assume we hit the cap every day: about 10 dollars a month in dev, 
 The actual: 1 dollar 17 of tagged spend this month, from Cost Explorer, which itself lags.
 If asked about the content pause: it's not a cost control. It stops all answers at once, with 503, while someone fixes or withdraws a page.
 Transition: so what have we actually shown?
-Sources: DEFAULT_DAILY_CAP, DEFAULT_MONTHLY_BUDGET_USD, DEFAULT_DAILY_BUDGET_USD in infra/config.ts:40-45; deployment/production.json (dailyCap 125, monthlyBudgetUsd 263); ADR-0007; docs/system/alternatives-and-cost.md; Cost Explorer, tag project=rag-system, read 30 Nov 20:30 UTC: .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json (UnblendedCost 1.1712865383 USD).
+Sources: DEFAULT_DAILY_CAP in contracts/query-settings.ts (re-exported by infra/config.ts); DEFAULT_MONTHLY_BUDGET_USD, DEFAULT_DAILY_BUDGET_USD in infra/config.ts; deployment/production.json (dailyCap 125, monthlyBudgetUsd 263); ADR-0007; docs/system/alternatives-and-cost.md; Cost Explorer, tag project=rag-system, read 30 Nov 20:30 UTC: .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json (UnblendedCost 1.1712865383 USD).
 -->
 
 ---
