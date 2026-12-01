@@ -715,7 +715,7 @@ It does not mask names, email, phone or username. People ask the docs who to con
 Click 3: guardrail 2 is the grounding check. Below a score of 0.7, the user gets the refusal.
 Click 4: the user sees 1 of 2 texts, and no citations.
 0.7 is a first value, not yet calibrated. An Evaluation set will set it: test questions with approved answers.
-Sources: `INPUT_CONTENT_FILTERS` and `OUTPUT_PII_ENTITIES` in infra/constructs/query-api-construct.ts; `GUARDRAIL_BLOCK_TEXT` in src/modules/answering/answer-policy.ts; ADR-0008.
+Sources: `INPUT_CONTENT_FILTERS` and `OUTPUT_PII_ENTITIES` in infra/constructs/query-guardrails.ts; `GUARDRAIL_BLOCK_TEXT` in src/modules/answering/answer-policy.ts; ADR-0008.
 -->
 
 ---
@@ -848,7 +848,7 @@ Why count questions? AWS updates budget data only every 8 to 12 hours. A count s
 Click 2: the monthly budget turns answering off. It is the backstop.
 Click 3: a 20 USD daily budget and a cost-anomaly monitor only send email.
 Click 4, the cost tag: the budgets count only spend with our project tag. It became active in dev on 25 November.
-Sources: `DEFAULT_DAILY_CAP` and `DEFAULT_MONTHLY_BUDGET_USD` in infra/config.ts; deployment/production.json; ADR-0007; docs/system/alternatives-and-cost.md.
+Sources: `DEFAULT_DAILY_CAP` in contracts/query-settings.ts; `DEFAULT_MONTHLY_BUDGET_USD` in infra/config.ts; deployment/production.json; ADR-0007; docs/system/alternatives-and-cost.md.
 -->
 
 ---
