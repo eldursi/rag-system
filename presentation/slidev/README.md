@@ -23,6 +23,7 @@ server can host it: run `python3 -m http.server 8848` inside `dist/` and open `h
 it first runs `scripts/check-print-overflow.mjs`, which fails if any slide content reaches past its slide edge.
 Chrome cannot split an SVG across PDF pages, so a diagram only 2 px too tall moves to the next page and
 that slide covers it; the live deck still looks right. `pnpm run check-pdf` runs the check alone.
+`pnpm run export-dark` runs the same check and writes the dark-theme copy, `rag-system-slides-dark.pdf` (git-excluded).
 
 | Key | What it does |
 |---|---|

@@ -196,3 +196,8 @@ table.t.tight td { padding: 5px 10px; }
    cannot split an SVG across PDF pages, so a diagram that overflows by 2 px moves whole onto the
    next page and disappears under it. scripts/check-print-overflow.mjs guards this. */
 .awsw { width: 880px; margin: -8px auto 0; }
+
+/* 4 appendix diagrams (SyncDiagram, FeedbackFlow, CapTimeline, McpRoute) are drawn with fixed light
+   colours. In the dark theme they are inverted with hue kept, so they read as dark panels; the light
+   theme and the docs images are unchanged. */
+html.dark .light-art { filter: invert(0.92) hue-rotate(180deg); }

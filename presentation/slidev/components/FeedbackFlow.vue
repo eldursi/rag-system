@@ -61,7 +61,7 @@ const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down 
 
 <template>
   <div class="fb-wrap">
-    <svg class="fb" viewBox="0 0 1600 640" role="img" :aria-label="label" font-family="Inter, Helvetica, Arial, sans-serif">
+    <svg class="fb light-art" viewBox="0 0 1600 640" role="img" :aria-label="label" font-family="Inter, Helvetica, Arial, sans-serif">
       <rect x="0" y="0" width="1600" height="640" fill="#ffffff" />
 
       <!-- groups: AWS Cloud (solid) and the Region (dashed); the inbox stays outside -->

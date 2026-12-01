@@ -7,7 +7,7 @@ const hx = (h: number) => X0 + h * PER_H
 </script>
 
 <template>
-  <svg class="mini-vis" viewBox="0 0 1600 240" role="img" aria-label="Timeline from 0 to 12 hours. The daily cap returns HTTP 429 at once. The budget has no new data until 8 to 12 hours later." font-family="Inter, Helvetica, Arial, sans-serif">
+  <svg class="mini-vis light-art" viewBox="0 0 1600 240" role="img" aria-label="Timeline from 0 to 12 hours. The daily cap returns HTTP 429 at once. The budget has no new data until 8 to 12 hours later." font-family="Inter, Helvetica, Arial, sans-serif">
     <rect x="0" y="0" width="1600" height="240" fill="#ffffff" />
     <!-- row labels -->
     <text x="24" y="80" style="font-size: 31px" font-weight="700" fill="#16191F">Daily cap</text>

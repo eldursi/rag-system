@@ -10,7 +10,8 @@
     "build": "slidev build",
     "docs-images": "node scripts/docs-images.mjs",
     "check-pdf": "node scripts/check-print-overflow.mjs",
-    "export": "node scripts/check-print-overflow.mjs && slidev export --output rag-system-slides.pdf"
+    "export": "node scripts/check-print-overflow.mjs && slidev export --output rag-system-slides.pdf",
+    "export-dark": "node scripts/check-print-overflow.mjs && slidev export --dark --output rag-system-slides-dark.pdf"
   },
   "dependencies": {
     "@slidev/cli": "53.1.0",

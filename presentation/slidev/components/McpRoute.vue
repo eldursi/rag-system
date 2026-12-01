@@ -4,7 +4,7 @@ const head = (x: number, y: number) => `${x - 16},${y - 9} ${x},${y} ${x - 16},$
 </script>
 
 <template>
-  <svg class="mini-vis" viewBox="0 0 1600 170" role="img" aria-label="Dev only, temporary: an AI coding tool calls the tool ask_the_docs on the test MCP gateway, which calls POST /query on API Gateway. No sign-in." font-family="Inter, Helvetica, Arial, sans-serif">
+  <svg class="mini-vis light-art" viewBox="0 0 1600 170" role="img" aria-label="Dev only, temporary: an AI coding tool calls the tool ask_the_docs on the test MCP gateway, which calls POST /query on API Gateway. No sign-in." font-family="Inter, Helvetica, Arial, sans-serif">
     <rect x="0" y="0" width="1600" height="170" fill="#ffffff" />
     <rect x="20" y="60" width="400" height="90" rx="8" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
     <text x="220" y="100" text-anchor="middle" style="font-size: 31px" font-weight="600" fill="#16191F">AI coding tool</text>
