@@ -2,7 +2,7 @@
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
 # Engineering Knowledge Beyond Backstage
 
@@ -62,7 +62,7 @@ Sources: D-152; D-162; D-207 (docs/decision-log.md:2375-2382); infra/constructs/
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
 # MCP Integration Boundaries
 
@@ -112,11 +112,11 @@ Sources: D-162 (docs/decision-log.md:2029-2031); D-152 (1940-1946); .scratch/mcp
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
 # Architectural Evolution
 
-<p class="sub">Each extension reuses the two pipelines, and each depends on evidence or an owner decision first.</p>
+<p class="sub">Possible extensions need evidence or an owner decision before implementation.</p>
 
 <table class="t tight evo">
 <thead><tr><th style="width:24%">Extension</th><th style="width:44%">Reuses or adds</th><th>Depends on</th></tr></thead>
@@ -155,11 +155,11 @@ Sources: D-162; D-207; D-210; D-142 (reopen condition, docs/decision-log.md:1843
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
 # Current Limitations
 
-<p class="sub">The open items concern company data, security, answer quality and operational readiness; some are deliberate constraints.</p>
+<p class="sub">Company data, security, answer quality and operations have open questions and deliberate limits.</p>
 
 <div class="cols c2 lim">
   <div class="panel">
@@ -171,7 +171,7 @@ layout: default
     <div class="k">Security and governance</div>
     <p>Approval per scope, not per page <span class="tg dc">deliberate constraint</span></p>
     <p>Indirect prompt injection <span class="tg gap">gap</span></p>
-    <p>API protection mode for the pilot <span class="tg dd">decision pending</span></p>
+    <p>API protection mode for company use <span class="tg dd">decision pending</span></p>
   </div>
   <div class="panel">
     <div class="k">Quality and reliability</div>
@@ -223,18 +223,18 @@ Sources: docs/system/non-functional-requirements.md:261-270; docs/system/failure
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
-# Pilot Dependencies
+# Company Deployment Dependencies
 
-<p class="sub">A pilot needs a company AWS account, source access, content-owner approval and reference answers.</p>
+<p class="sub">Company deployment needs an AWS account, source access, content-owner approval and reference answers.</p>
 
 <table class="t dep">
 <thead><tr><th style="width:38%">Need</th><th style="width:24%">From</th><th>Unblocks</th></tr></thead>
 <tbody>
-<tr><td>A company AWS account</td><td>Platform team</td><td>A pilot in a company account</td></tr>
+<tr><td>A company AWS account</td><td>Platform team</td><td>Deployment in a company account</td></tr>
 <tr><td>GitLab and Confluence service accounts</td><td>Platform team</td><td>Synchronisation from the real sources</td></tr>
-<tr><td>Approval of each project and space</td><td>Content owners</td><td>What the pilot indexes</td></tr>
+<tr><td>Approval of each project and space</td><td>Content owners</td><td>What the system indexes</td></tr>
 <tr><td>Approved reference answers</td><td>Content owners</td><td>Measured answer quality</td></tr>
 <tr><td>A Backstage host with the plugin</td><td>Backstage owner</td><td>The intended experience</td></tr>
 <tr><td>Access mode and alert address</td><td>Owner</td><td>Who can reach it; who is alerted</td></tr>
@@ -246,7 +246,7 @@ layout: default
 <!--
 Each of these needs comes from a different owner, which is why I list them by who provides them.
 
-The platform team can provide a company AWS account, so the pilot runs in the company's account, and service accounts for GitLab and Confluence, so the system can synchronise from the real sources.
+The platform team can provide a company AWS account and service accounts for GitLab and Confluence. These allow deployment and synchronisation from the real sources.
 
 Content owners approve which projects and spaces may be indexed; without that there is nothing to synchronise. They also write approved reference answers to real questions, which is the only way to measure answer quality.
 
@@ -268,25 +268,24 @@ Sources: DEPLOYER.md:43-75 ("Questions for the owner") and section 5; eval/AGENT
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
-# Pilot Stages and Entry Criteria
+# Company Deployment and Operation
 
-<p class="sub">Provisioning, company-document validation, a user pilot and wider adoption are separate steps, each with its own gate.</p>
+<p class="sub">Company deployment needs access protection, approved sources and operational ownership.</p>
 
 <div class="stages">
-  <div class="sgx"><span class="sn">1</span><b>Integration validation</b><p>Company account; before any company page is indexed: access boundary, approvals recorded</p><div class="gt"><b>Gate:</b> processing, withdrawal and residency verified on real sources</div></div>
-  <div class="sgx"><span class="sn">2</span><b>Restricted evaluation</b><p>Company documents with a small, authorised test group</p><div class="gt"><b>Gate:</b> access tested for the group; security review; injection safeguards; reference answers, pass marks</div></div>
-  <div class="sgx"><span class="sn">3</span><b>Controlled user pilot</b><p>An agreed audience in Backstage; measure usefulness and operations</p><div class="gt"><b>Gate:</b> entry criteria agreed; monitoring and alert address; operational ownership</div></div>
-  <div class="sgx"><span class="sn">4</span><b>Wider adoption decision</b><p>Review quality, reliability, security and cost</p><div class="gt"><b>Gate:</b> the evidence supports wider use</div></div>
+  <div class="sgx"><span class="sn">1</span><b>Protect access</b><p>Establish and test the access boundary before indexing company pages.</p><div class="gt"><b>Open:</b> security review and access decision</div></div>
+  <div class="sgx"><span class="sn">2</span><b>Approve sources</b><p>Record approval for each project or space before indexing.</p><div class="gt"><b>Verify:</b> synchronisation and withdrawal</div></div>
+  <div class="sgx"><span class="sn">3</span><b>Operate the system</b><p>Install Backstage, configure alerting and name an operational owner.</p><div class="gt"><b>Open:</b> company deployment and integration</div></div>
+  <div class="sgx"><span class="sn">4</span><b>Improve with use</b><p>Measure answer quality, reliability, security and cost.</p><div class="gt"><b>Use evidence:</b> prioritise future changes</div></div>
 </div>
 
-<p class="cap mt-m">A proposed rollout model from this review, not an agreed plan. Approving step 1 does not accept the risks gated at steps 2 and 3.</p>
+<p class="cap mt-m">These are outstanding needs and proposed checks, not an agreed sequence or rollout plan.</p>
 
 <style>
 .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .sgx { border: 2px solid var(--blue); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; position: relative; }
-.sgx + .sgx::before { content: "→"; position: absolute; left: -14px; top: 14px; font-weight: 800; color: var(--blue); }
 .sgx b { font-size: 19px; } .sgx p { font-size: 17px; line-height: 1.3; }
 .sn { width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center; }
 html.dark .sn { color: #0b1520; }
@@ -295,26 +294,17 @@ html.dark .sn { color: #0b1520; }
 </style>
 
 <!--
-Provisioning infrastructure, putting company documents in, and exposing the service to people are different steps with different risks, so I propose four stages, each with a gate.
+Company deployment has several outstanding needs. Before indexing company pages, I recommend an established access boundary and recorded approval for every listed scope. Real-source synchronisation and withdrawal still need verification.
 
-The controls fall at three points. Before any company document is ingested: the access boundary and the recorded approvals. Before authorised reviewers read answers: a tested withdrawal, injection safeguards, a security review and the evaluation set. Before the employee pilot: Backstage, alerting and an operational owner.
+Before people use company answers, the system also needs a proportionate security review, injection safeguards and adversarial tests. Backstage integration, alert delivery and operational ownership need attention too.
 
-Stage one is integration validation. Provision the company account, then, before any company page is indexed, put the access boundary in place and record the approval of every listed scope. The order matters: from the moment a company page is in the index, nobody can reach it through an unprotected API, and nothing unapproved is in it. Then configure source access and test the ingestion lifecycle end to end. The gate out of stage one: document processing, withdrawal and residency verified on real sources.
-
-Stage two is restricted evaluation: company documents with a small, authorised test group. Its gate: access tested for that group, a security review proportionate to the exposure, injection safeguards and adversarial tests in place, and reference answers and real pass marks written.
-
-Stage three is the controlled user pilot: an agreed audience in Backstage, measuring usefulness and operational behaviour. Its gate: entry criteria agreed, monitoring with a real alert address, and a named operational owner.
-
-Stage four is the decision about wider adoption, on measured quality, reliability, security and cost.
-
-This is my proposal, not an agreed plan. Its value is that the platform team can approve what stage one needs without accepting, at the same time, every open risk that belongs to the later stages.
+As people use the system, evidence about answer quality, reliability, security and cost can guide future changes. These are proposed checks and needs, not an agreed rollout sequence.
 
 **If useful:**
 - "Access boundary" here means verified employee-only access or an approved service-to-service route, the recommendation from the security section. The protected mode that exists today proves possession of a shared secret, not identity.
 
 **Reference (not spoken):**
-- Register: SEC-01 (access boundary before company data), SEC-05 (security review proportionate to exposure, before stage two), OPS-02 (first company deploy is infrastructure validation, not a release), DATA-02 (withdrawal test).
-- Likely question: "Why not run stage one in mode none, since no users are invited?" The URL is reachable by anyone who learns it, and the index would hold company pages. The protection must precede the data, not the users.
+- Register: SEC-01 (access boundary before company data), SEC-05 (security review), OPS-02 (company deployment untested), DATA-02 (withdrawal test).
 Sources: .claude/reports/architecture-review-2026-12-01.md (SEC-01, SEC-05, OPS-02); DEPLOYER.md section 5; docs/owner-checklist.md.
 -->
 
@@ -322,11 +312,11 @@ Sources: .claude/reports/architecture-review-2026-12-01.md (SEC-01, SEC-05, OPS-
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
-# Pilot Proposal and Success Criteria
+# Answer Quality: A Company Example
 
-<p class="sub">The opening question is one acceptance case; the pilot also needs broader evidence.</p>
+<p class="sub">The opening question gives one concrete way to assess an answer.</p>
 
 <div class="q center">“What payment types do we offer on the website?”</div>
 
@@ -336,9 +326,9 @@ layout: default
   <div class="panel a"><div class="k a">Attributable</div><p>Cites approved pages that support the list</p></div>
 </div>
 
-<p class="note mt-m">One representative acceptance case. The pilot also evaluates retrieval, answer quality, security, synchronisation and operations.</p>
+<p class="note mt-m">One representative case. Broader evaluation also covers retrieval, security, synchronisation and operations.</p>
 
-<div class="panel mt-m rep"><b>We report back:</b> documents synchronised and failed · scores per category · cost per day · measured latency</div>
+<div class="panel mt-m rep"><b>Measure over time:</b> documents synchronised and failed · scores per category · cost per day · latency</div>
 
 <style>
 .crit p { font-size: 21px; }
@@ -346,15 +336,11 @@ layout: default
 </style>
 
 <!--
-We started with this question, and it is the measure I would hold the pilot to.
+We started with this question. It gives us one concrete example for measuring answer quality.
 
 For the payment question, a pass is concrete. Correct: the answer names no payment method we do not offer. Complete: it names all seven methods in the agreed reference answer. Attributable: it cites approved pages that support the whole list. Completeness is the hard part. The swapped incident steps showed that a grounded, cited answer can still be wrong or incomplete, and today's harness would pass it.
 
-This is one representative acceptance case, not the whole criterion. The pilot also evaluates retrieval and answer quality across the company evaluation set, the security controls, synchronisation from the real sources, and the operational behaviour.
-
-At the end of the pilot we report back: documents synchronised and failed, scores per category, cost per day, and measured latency. There is no latency target yet; the pilot gives us the numbers to set one.
-
-Alongside answer quality, the pilot measures the service itself.
+This is one representative case. Broader evaluation needs company reference answers, security checks, real-source synchronisation and operational measurements. Usage and feedback can guide improvements over time.
 
 **If useful:**
 - The reference answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.
@@ -368,14 +354,14 @@ Sources: .claude/reports/dev-answers-2026-11-30/README.md (reference answer); DE
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
-# Service Indicators for the Pilot
+# Service Indicators
 
-<p class="sub">No service-level objectives are set; the pilot measures the indicators that would define them.</p>
+<p class="sub">No service-level objectives are set; measurements can inform future targets.</p>
 
 <table class="t tight sli">
-<thead><tr><th style="width:20%">Indicator</th><th style="width:44%">Pilot measurement</th><th>Alarm today (a trigger, not an objective)</th></tr></thead>
+<thead><tr><th style="width:20%">Indicator</th><th style="width:44%">Proposed measurement</th><th>Alarm today (a trigger, not an objective)</th></tr></thead>
 <tbody>
 <tr><td>Freshness</td><td>Per source: hours since the last complete sync; age of the oldest indexed snapshot</td><td>22 h without a complete sync; answers warn at 48 h</td></tr>
 <tr><td>Latency</td><td>p50 and p95 per day, from audit records</td><td>p95 ≥ 20 s</td></tr>
@@ -389,9 +375,9 @@ layout: default
 <style>.sli td { font-size: 16.5px; padding: 3px 8px; } .sli th { font-size: 14px; }</style>
 
 <!--
-An indicator is what we measure; an objective is the level we commit to. I decided not to set service-level objectives for this first version. That is a deferral, not a claim that none is needed, so the pilot measures the indicators that would define them.
+An indicator is what we measure; an objective is the level we commit to. No service-level objectives are set. These proposed measurements can inform future targets.
 
-The table separates two things that are easy to confuse. *(Point to the middle and right columns.)* The middle column is what the pilot should measure. The right column is the alarm we have today: a trigger for a person to look, not a statement of what is acceptable.
+The middle column proposes measurements. The right column shows today's alarms, which trigger investigation rather than define acceptable service.
 
 Freshness: hours since the last complete sync, per source, and the age of the oldest indexed snapshot. Today an alarm fires after 22 hours without a complete sync, and answers warn at 48.
 
@@ -399,9 +385,9 @@ Latency: the 50th and 95th percentiles per day, from the audit records. An alarm
 
 Success: the share of eligible requests answered or correctly refused rather than failed. Today's alarm is a count, five server errors in five minutes, not a rate.
 
-Refusals: a rate cannot tell a correct refusal from a wrong one, so the pilot needs a reviewed sample. Quality: retrieval hit rate and answer scores on the company set; there is no signal today. And cost per day, and per successful answer where we can measure it.
+Refusals need a reviewed sample: a rate cannot tell a correct refusal from a wrong one. Quality needs retrieval and answer scores on company data. Cost can be measured per day and, where possible, per successful answer.
 
-At the end of the pilot, these numbers are the basis for setting objectives, or for deciding we do not need them.
+Over time, these measurements can inform service objectives.
 
 **If useful:**
 - False refusals have no indicator at all today; the refusal-rate alarm catches only a collapse, at 50 % in an hour.
@@ -416,18 +402,18 @@ Sources: D-26 (docs/decision-log.md:305); docs/RUNBOOK.md:411-450; infra/constru
 layout: default
 ---
 
-<div class="sec">08 · Evolution, limitations and pilot</div>
+<div class="sec">08 · Evolution, limitations and operation</div>
 
 # Review Decisions and Request
 
-<p class="sub">Four decisions are needed before company documents are used, and four things are needed to proceed.</p>
+<p class="sub">Company use needs decisions on access, approvals, safeguards and answer quality.</p>
 
 <div class="cols c2 ask">
   <div class="panel r">
     <div class="k r">What we need to decide</div>
     <ol>
       <li><b>Access protection</b>: verified employee-only access before company data?</li>
-      <li><b>Corpus approval</b>: is per-scope approval, recorded how, enough?</li>
+      <li><b>Corpus approval</b>: is approval per scope enough, and how should we record it?</li>
       <li><b>Security mitigations</b>: which injection safeguards and tests?</li>
       <li><b>Answer acceptance</b>: how do correctness, completeness and citation support decide a pass?</li>
     </ol>
@@ -461,16 +447,16 @@ What remains outstanding: a real synchronisation, answer quality on company docu
 
 *(Point to the left panel.)* So there are four decisions I need from this review. Access protection: verified employee-only access, or an approved service route, before company data. Corpus approval: whether approval per project or space is enough, and how it is recorded. Security mitigations: which injection safeguards and adversarial tests are required. And answer acceptance: how correctness, completeness and citation support should decide whether a case passes, with thresholds set from the company set. Accurate answers are the goal in every case; the decision is how the evaluation tests it. Today an answer to our payment question could cite the right page, be faithful to it, miss Klarna, and still pass.
 
-*(Point to the right panel.)* And four things to proceed: a company AWS account, GitLab and Confluence service accounts, time from content owners for approvals and reference answers, and support from the Backstage owner to install the plugin. With those, the staged pilot starts at stage one, with the access boundary in place before the first company page is indexed.
+*(Point to the right panel.)* Four things support company deployment: an AWS account, source service accounts, content-owner time, and Backstage integration support. I recommend an access boundary before the first company page is indexed.
 
 I would also welcome your view on two defaults: hybrid retrieval with a single pass, and 12 passages with no reranker.
 
-We started with one question: what payment types do we offer on the website? Today the answer is spread across several documents in two systems. The pilot tells us whether this system can give that answer correctly, completely, with its sources, and safely. That is the measure I propose we hold it to.
+We started with one question: what payment types do we offer on the website? Company evaluation can show whether the system answers correctly, completely, with sources, and safely. Usage and feedback can guide future improvements.
 
 I will leave this slide up for questions.
 
 **If useful:**
-- If asked which decision comes first: access protection, because the stage 1 entry needs the access boundary before any company page is indexed (slide 64).
+- If asked which decision comes first: access protection, before any company page is indexed (slide 64).
 
 **Reference (not spoken):**
 - Decisions map to register SEC-01, SEC-04, SEC-02 and SEC-03, EVAL-01; the stage gates are on slide 64. Feedback defaults: AI-01 and the retrieval-depth row of the decision inventory.

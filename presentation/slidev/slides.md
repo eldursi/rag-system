@@ -6,7 +6,7 @@ info: |
   (GitLab Markdown and Confluence), on AWS Bedrock with an S3 Vectors index in eu-west-1.
   Eight sections: problem and application, solution architecture, document ingestion, document
   indexing, retrieval and answer generation, security and platform operations, evaluation and
-  demonstration, evolution, limitations and pilot. Appendix slides follow for questions.
+  demonstration, evolution, limitations and operation. Appendix slides follow for questions.
 colorSchema: auto
 aspectRatio: 16/9
 canvasWidth: 980
@@ -35,7 +35,7 @@ That is the problem this application addresses: engineering knowledge that exist
 
 I am going to follow two lifecycles through the architecture. The first is a document: how a page gets from GitLab or Confluence into a searchable index, and how that index keeps up as pages change. The second is a question: how an engineer's question becomes a cited answer, or a refusal. At each point I explain the decision we made there, the alternatives, and the evidence behind it, including where the evidence is still thin. Some of you build with retrieval-augmented generation every day and some of you have never touched it, so I introduce each AI concept at the point where the design needs it.
 
-After the two lifecycles come security and operations, the evaluation and a live demonstration, and then what is still open. I finish with four decisions I would like from this group, and one request for the infrastructure a pilot needs.
+After the two lifecycles come security and operations, the evaluation and a live demonstration, and then what is still open. I finish with four decisions I would like from this group, and one request for the infrastructure the system needs.
 
 **If useful:**
 - Retrieval-augmented generation, RAG for short, means: find the relevant passages first, then ask a language model to answer from them. The full definition comes on slide 6.

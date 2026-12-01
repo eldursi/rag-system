@@ -218,7 +218,7 @@ layout: default
 
 # Vector Store Selection
 
-<p class="sub">Ownership ruled out a Managed KB; running cost chose S3 Vectors.</p>
+<p class="sub">The owner chose an owned index and selected S3 Vectors for cost.</p>
 
 <table class="t i tight vs">
 <thead><tr><th style="width:15%">Criterion</th><th style="width:29%">S3 Vectors <span class="ok">selected</span></th><th style="width:28%">OpenSearch Serverless</th><th>Aurora pgvector</th></tr></thead>
@@ -233,7 +233,7 @@ layout: default
 </tbody>
 </table>
 
-<p class="note mt-s"><b>Not a store but an approach:</b> a Managed Knowledge Base, where Bedrock runs the store too. Closed: the index would not be ours (D-149).</p>
+<p class="note mt-s">The owner ruled out a Managed Knowledge Base because the index would not be ours (D-149).</p>
 
 <style>.vs td { font-size: 17px; padding: 3px 8px; } .vs th { font-size: 15px; }</style>
 
@@ -393,10 +393,10 @@ This is an illustrative scenario built from the configured timings, not a record
 **If useful:**
 - An architecture test checks that the schedule tolerates one missed run before the alarm fires.
 - A gap: if a single scope cannot be listed, answers do not show it as stale; only a "partial" flag and an alarm do.
-- A silent skip is also why I propose an alarm or email on a skipped run, and freshness measured per source in the pilot.
+- A silent skip is also why I propose an alarm or email on a skipped run, and freshness measured per source in operation.
 
 **Reference (not spoken):**
-- SYNC-01 (Medium, open): proposed treatment: alarm on a skipped run; measure freshness per source in the pilot.
+- SYNC-01 (Medium, open): proposed treatment: alarm on a skipped run; measure freshness per source in operation.
 - The one-hour gap between run start and lock acquisition in the drawing is illustrative.
 - Sources: infra/constructs/sync-timing.ts:32-35, 43-65; infra/constructs/ingest-all-construct.ts:124-140, 169-173, 261-262; ingestion/common/protocol.py:128-140; contracts/query-settings.ts:167-169; src/implementations/dynamo/dynamo-freshness-check.ts:79-104; tests/architecture/sync-cadence; docs/RUNBOOK.md:209-212.
 -->

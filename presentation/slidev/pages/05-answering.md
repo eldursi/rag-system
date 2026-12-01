@@ -120,7 +120,7 @@ layout: default
 
 # Semantic Retrieval
 
-<p class="sub">Search by meaning connects “communications” in the question with “comms” in the document.</p>
+<p class="sub">Search by meaning can match “communications” in a question with “comms” in a document.</p>
 
 <div class="cols c2 sem mid">
   <div>
@@ -397,7 +397,7 @@ layout: default
 
 # Retrieval Strategy: Single Pass
 
-<p class="sub">At most one retrieval pass per question, which bounds cost and keeps behaviour predictable.</p>
+<p class="sub">Each question uses at most one retrieval pass, limiting the retrieval work per question.</p>
 
 <PassVsLoop />
 
@@ -676,7 +676,7 @@ layout: default
 
 # Answer Validation
 
-<p class="sub">Each check can end the request: a failed check gives a refusal; an unavailable service gives an error, except one.</p>
+<p class="sub">A failed check returns a refusal. An unavailable service returns an error, except for the non-answer check.</p>
 
 <div class="vf">
   <div class="vc"><span class="vn">0</span><b>Question screen</b><span>guardrail, in the model call</span></div>

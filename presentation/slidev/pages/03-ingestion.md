@@ -92,7 +92,7 @@ layout: default
 
 # Source Formats and Change Detection
 
-<p class="sub">Source adapters feed one shared engine and one output contract.</p>
+<p class="sub">Both source adapters use the same engine and output format.</p>
 
 <div class="conv">
   <div class="cv-src">
@@ -278,7 +278,7 @@ layout: default
 
 # Document Staging and Metadata
 
-<p class="sub">Document metadata supports source links in answers and the filtering of withdrawn pages.</p>
+<p class="sub">Metadata provides source links and identifies withdrawn pages.</p>
 
 <div class="cols c2 stage">
   <div>

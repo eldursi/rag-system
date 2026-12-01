@@ -6,7 +6,7 @@ layout: default
 
 # Discovering Internal Engineering Knowledge
 
-<p class="sub">Answering a single question can mean finding and combining several documents across GitLab and Confluence.</p>
+<p class="sub">One answer can require information from several GitLab and Confluence documents.</p>
 
 <div class="q center mt-s">“What payment types do we offer on the website?”</div>
 
@@ -67,7 +67,7 @@ layout: default
 
 # Proposed Experience in Backstage
 
-<p class="sub">Engineers ask in plain language where they already work, and receive an answer linked to its sources.</p>
+<p class="sub">Engineers ask questions in Backstage and receive answers linked to their sources.</p>
 
 <div class="cols mock-wrap">
   <div class="callouts">
@@ -126,7 +126,7 @@ layout: default
 
 # Requirements
 
-<p class="sub">Cited answers from approved, current documentation, processed in the EU, within bounded cost.</p>
+<p class="sub">Cited answers from approved, current documentation, with EU processing and cost controls.</p>
 
 <div class="cols c-wide-l">
   <div>
@@ -210,7 +210,7 @@ On the left, things outside the functional scope. There is no Jira source. Image
 
 In the middle, an architectural choice: each question gets one retrieval pass, not an iterative agent loop. The reasons come when we reach that point in the question path.
 
-On the right, operational targets I have not set: no service-level target and no promised recovery time. Recovery is a manual restore or rebuild. That defers the decision; it does not claim the system needs no availability target. The pilot is the place to measure what a target should be.
+On the right, operational targets I have not set: no service-level target and no promised recovery time. Recovery is a manual restore or rebuild. That defers the decision; it does not claim the system needs no availability target. Operational measurements can inform a future target.
 
 And the maturity line at the bottom. This is a working implementation, deployed in a development account and evaluated on 21 invented sample pages. It has not yet run against company documentation. Built, deployed and validated are three different statements, and I keep them apart throughout.
 
@@ -218,7 +218,7 @@ And the maturity line at the bottom. This is a working implementation, deployed 
 - The appendix (A11) lists each part on those three dimensions.
 
 **Reference (not spoken):**
-- Likely question: "Why no SLO?" Recorded decision D-26; the pilot indicators on slide 66 are how a target would be set (OPS-05).
+- Likely question: "Why no SLO?" Recorded decision D-26; the service indicators on slide 66 are how a target would be set (OPS-05).
 Sources: AGENTS.md rule 7 (Jira); D-210 (images); ADR-0010 (approved corpus); D-142 (single pass); D-26 (docs/decision-log.md:305).
 -->
 
@@ -249,7 +249,7 @@ layout: default
   </div>
 </div>
 
-<div class="also mt-l"><b>Also considered.</b> Fine-tuning is poorly suited to frequently changing facts, and on its own gives no retrieval-based source attribution. Putting all documentation into every prompt does not scale.</div>
+<div class="also mt-l"><b>Also considered.</b> Fine-tuning does not keep pace with changing facts or provide retrieved sources on its own. Putting all documentation into every prompt does not scale.</div>
 
 <style>
 .why p { font-size: 22px; margin-bottom: 8px; }

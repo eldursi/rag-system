@@ -45,7 +45,7 @@ clicks: 2
 
 # Application Architecture
 
-<p class="sub">Ask the Docs is a knowledge-query API with its own responsibilities; Backstage is its first consumer.</p>
+<p class="sub">Ask the Docs provides a query API. Backstage is its first client.</p>
 
 <div class="appw"><AppArch :step="$clicks" /></div>
 

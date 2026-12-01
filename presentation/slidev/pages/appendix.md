@@ -382,7 +382,7 @@ layout: default
 
 # Status by Dimension
 
-<p class="sub">Implemented, deployed and validated are three separate questions.</p>
+<p class="sub">Implementation, deployment and validation have different status.</p>
 
 <table class="t tight sd">
 <thead><tr><th style="width:34%">Part</th><th style="width:16%">Implemented</th><th style="width:24%">Deployed</th><th>Validated</th></tr></thead>

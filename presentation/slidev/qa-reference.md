@@ -146,7 +146,7 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 7. **How is production deployed?**
    Only from CI, after a reviewed diff, with a settings file validated before deploy. Production has never been
    deployed, the pipeline has never run, and the settings file holds placeholders.
-   Evidence: OPS-02; slide 45. Status: open; pilot stage 1.
+   Evidence: OPS-02; slide 45. Status: open; company deployment untested.
 
 8. **Who gets the alarms?**
    Nobody yet: the alert address is a placeholder. The production configuration check refuses to deploy with it.
@@ -154,8 +154,8 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 
 9. **Who operates it?**
    Nobody is named yet. The runbook covers each alarm and its first action, but there is no operational owner,
-   no feedback reviewer and no on-call arrangement. A named operational owner is a gate before the employee
-   pilot (slide 64).
+   no feedback reviewer and no on-call arrangement. A named operational owner is needed for company use
+   (slide 64).
    Evidence: `docs/RUNBOOK.md`; OPS-01; slide 64. Status: open.
 
 ## Security reviewers
@@ -166,8 +166,8 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
    recorded decision (ADR-0019) is not an organisational security approval.
    Evidence: SEC-01; ADR-0019, ADR-0020; slide 41. Status: open (decision 1 on slide 67).
 
-2. **Can company content be exposed during the pilot?**
-   The proposed stage 1 puts the access boundary in place before any company page is indexed.
+2. **Can company content be exposed during deployment?**
+   The recommendation puts the access boundary in place before any company page is indexed.
    Evidence: slide 64; SEC-01. Status: proposed, not agreed.
 
 3. **What stops a sensitive page being indexed?**
@@ -199,7 +199,7 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 8. **Has a threat model or penetration test been done?**
    No. The closest are the failure-mode table and a lightweight STRIDE pass. cdk-nag and IAM Access Analyzer
    are not in use.
-   Evidence: SEC-05, SEC-06. Status: open; a proportionate security review before stage 2.
+   Evidence: SEC-05, SEC-06. Status: open; a proportionate security review before company users read answers.
 
 9. **What happens when a page's permissions change, or a sensitive page must be withdrawn?**
    There is no per-page permission sync. A page the service account can no longer read drops out of the
@@ -253,7 +253,7 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 
 8. **How stable are the answers between runs?**
    Not measured. The runner has no repeat option; results so far come from one or two runs.
-   Evidence: `eval/live-runner.mjs`; D-180 (2 runs each). Status: open; repeated runs in the pilot.
+   Evidence: `eval/live-runner.mjs`; D-180 (2 runs each). Status: open; repeated runs in operation.
 
 9. **Why 12 passages?**
    It is a configured depth, not a tuned one. No sensitivity test is recorded. A larger depth gives the model
@@ -267,7 +267,7 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
    set from, every wrong answer scored 0.75 or lower and every correct answer 1.0. An earlier custom judge was
    dropped because it caught no fault the AWS judges missed. The judges have not been checked against
    content-owner reference answers on company data.
-   Evidence: `eval/scoring.py:23-24`; D-155; EVAL-01. Status: open; compare with approved answers in stage 2.
+   Evidence: `eval/scoring.py:23-24`; D-155; EVAL-01. Status: open; compare with approved company answers.
 
 11. **If hybrid was adopted with a 0.75 answer, does a 0.75 answer pass an evaluation case?**
    No. With the judges on, a faithfulness score of 0.75 or below fails the case, and refusing an answerable

@@ -11,7 +11,7 @@ That is the problem this application addresses: engineering knowledge that exist
 
 I am going to follow two lifecycles through the architecture. The first is a document: how a page gets from GitLab or Confluence into a searchable index, and how that index keeps up as pages change. The second is a question: how an engineer's question becomes a cited answer, or a refusal. At each point I explain the decision we made there, the alternatives, and the evidence behind it, including where the evidence is still thin. Some of you build with retrieval-augmented generation every day and some of you have never touched it, so I introduce each AI concept at the point where the design needs it.
 
-After the two lifecycles come security and operations, the evaluation and a live demonstration, and then what is still open. I finish with four decisions I would like from this group, and one request for the infrastructure a pilot needs.
+After the two lifecycles come security and operations, the evaluation and a live demonstration, and then what is still open. I finish with four decisions I would like from this group, and one request for the infrastructure the system needs.
 
 **If useful:**
 - Retrieval-augmented generation, RAG for short, means: find the relevant passages first, then ask a language model to answer from them. The full definition comes on slide 6.
@@ -95,7 +95,7 @@ On the left, things outside the functional scope. There is no Jira source. Image
 
 In the middle, an architectural choice: each question gets one retrieval pass, not an iterative agent loop. The reasons come when we reach that point in the question path.
 
-On the right, operational targets I have not set: no service-level target and no promised recovery time. Recovery is a manual restore or rebuild. That defers the decision; it does not claim the system needs no availability target. The pilot is the place to measure what a target should be.
+On the right, operational targets I have not set: no service-level target and no promised recovery time. Recovery is a manual restore or rebuild. That defers the decision; it does not claim the system needs no availability target. Operational measurements can inform a future target.
 
 And the maturity line at the bottom. This is a working implementation, deployed in a development account and evaluated on 21 invented sample pages. It has not yet run against company documentation. Built, deployed and validated are three different statements, and I keep them apart throughout.
 
@@ -103,7 +103,7 @@ And the maturity line at the bottom. This is a working implementation, deployed 
 - The appendix (A11) lists each part on those three dimensions.
 
 **Reference (not spoken):**
-- Likely question: "Why no SLO?" Recorded decision D-26; the pilot indicators on slide 66 are how a target would be set (OPS-05).
+- Likely question: "Why no SLO?" Recorded decision D-26; the service indicators on slide 66 are how a target would be set (OPS-05).
 Sources: AGENTS.md rule 7 (Jira); D-210 (images); ADR-0010 (approved corpus); D-142 (single pass); D-26 (docs/decision-log.md:305).
 
 ## 6. Why Retrieval-Augmented Generation?
@@ -547,10 +547,10 @@ This is an illustrative scenario built from the configured timings, not a record
 **If useful:**
 - An architecture test checks that the schedule tolerates one missed run before the alarm fires.
 - A gap: if a single scope cannot be listed, answers do not show it as stale; only a "partial" flag and an alarm do.
-- A silent skip is also why I propose an alarm or email on a skipped run, and freshness measured per source in the pilot.
+- A silent skip is also why I propose an alarm or email on a skipped run, and freshness measured per source in operation.
 
 **Reference (not spoken):**
-- SYNC-01 (Medium, open): proposed treatment: alarm on a skipped run; measure freshness per source in the pilot.
+- SYNC-01 (Medium, open): proposed treatment: alarm on a skipped run; measure freshness per source in operation.
 - The one-hour gap between run start and lock acquisition in the drawing is illustrative.
 - Sources: infra/constructs/sync-timing.ts:32-35, 43-65; infra/constructs/ingest-all-construct.ts:124-140, 169-173, 261-262; ingestion/common/protocol.py:128-140; contracts/query-settings.ts:167-169; src/implementations/dynamo/dynamo-freshness-check.ts:79-104; tests/architecture/sync-cadence; docs/RUNBOOK.md:209-212.
 
@@ -950,7 +950,7 @@ The API has two modes. In the default, "none", there is no authentication at all
 
 The subtitle is the point I want you to take away. Approved for every employee is not the same as approved for anyone who has the URL. In mode none, anyone who finds the endpoint can read answers from the whole corpus, continue someone else's conversation if they hold its session id, and spend the shared daily question limit so that employees cannot. Even the protected mode proves possession of one shared secret, not the identity of a person.
 
-So I am asking for a decision here. I propose that verified employee-only access, or an approved service-to-service route, is in place before any company page is indexed, at every stage of the pilot, not only before users arrive. My recorded acceptance of mode none is a project decision. It is not an organisational security approval, and I am asking company security to review it.
+So I am asking for a decision here. I propose that verified employee-only access, or an approved service-to-service route, is in place before any company page is indexed, before users arrive. My recorded acceptance of mode none is a project decision. It is not an organisational security approval, and I am asking company security to review it.
 
 **If useful:** the table walks the six boundaries in both modes.
 - Reachability: in both modes, anyone with the URL can send a request; there is no IP allow list.
@@ -963,7 +963,7 @@ So I am asking for a decision here. I propose that verified employee-only access
 **Reference (not spoken):**
 - Register: SEC-01 (H, open: decision). Closure evidence: deployed authentication and authorisation tests, refused without credentials, session bound to user.
 - Configuration: `apiProtection` context, default `none` (contracts/query-settings.ts:203-204); production.json sets no `apiProtection` key, so production would deploy in mode none.
-- Pilot stage 1 on slide 64 now requires the access boundary before any company page is indexed.
+- The recommendation on slide 64 puts the access boundary before any company page is indexed.
 - Likely question: "Why not just turn on secret-header?" It is implemented and unit tested, but never validated deployed, and it still proves possession of a secret, not a person. The access decision belongs with company security.
 - Likely question: "Is there an IP allow list or WAF?" No IP allow list exists (AGENTS.md rule 8). API Gateway throttles at 3 requests a second.
 - Sources: infra/api-protection.ts:5-7, 23-33; contracts/query-settings.ts:203-204; deployment/production.json (no apiProtection key); ADR-0019:3-11, 28; ADR-0020:11-47; D-174 (docs/decision-log.md:2143); D-198; src/modules/serving/session-binding.ts:3-9, 28-31.
@@ -974,7 +974,7 @@ So I am asking for a decision here. I propose that verified employee-only access
 
 Access is one boundary. The same question applies to the whole data flow: from the sources, through the index, to the answer and the audit record. No formal threat model exists for this system. For this review I ran a lightweight pass using STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege. The letter after each risk is its category, and the last column is the treatment I propose. These are proposed priorities, not formally assessed severities.
 
-Four risks, marked in amber, need treatment before company documents are used, at different stages of the pilot. Access, with session binding, and recorded approvals come before any company page is indexed; a tested withdrawal and the injection safeguards come before authorised reviewers read answers.
+Four risks, marked in amber, need treatment before company documents are used, at different points. Access, with session binding, and recorded approvals come before any company page is indexed; a tested withdrawal and the injection safeguards come before authorised reviewers read answers.
 - Unauthorised API access: the previous slide. The access boundary has to be established and tested.
 - A sensitive page inside an approved scope: approval is per project or space, not per page. Masking is configured for six data types, but we have not yet seen it work in a live answer. Before company data we need recorded approvals and a tested way to withdraw a page.
 - Indirect prompt injection: nothing detects it today. That is the next slide.
@@ -990,7 +990,7 @@ The pattern matters more than the list. The risks that block company use sit at 
 - Over-broad roles: the IAM grants are pinned by an architecture test, but no external IAM review has run, and IAM Access Analyzer is not enabled.
 
 **Reference (not spoken):**
-- Register: SEC-01 (access), SEC-04 (approval per scope; none recorded yet), SEC-02 (injection), SEC-05 (no formal threat model; proposed proportionate review before pilot stage 2), DATA-02 (withdrawal not demonstrated), DATA-03 (audit requirement), SEC-06 (cdk-nag and Access Analyzer not used).
+- Register: SEC-01 (access), SEC-04 (approval per scope; none recorded yet), SEC-02 (injection), SEC-05 (no formal threat model; proposed proportionate review before company users read answers), DATA-02 (withdrawal not demonstrated), DATA-03 (audit requirement), SEC-06 (cdk-nag and Access Analyzer not used).
 - Live masking: the one live masking check was refused by grounding (score 0.47), so masking in an answer is configured, not demonstrated (slide 54).
 - Likely question: "Is this a threat model?" No. It is a lightweight STRIDE pass over the data flow; a review proportionate to company exposure is proposed under SEC-05.
 - Sources: ADR-0019:28; ADR-0020:11-36; src/modules/serving/session-binding.ts:7, 29-31; docs/system/failure-modes.md S1-S11 (S4 at :575, 586; S8; S10); ADR-0010:7-32; infra/constructs/query-api-construct.ts:35-36, 140-205; tests/architecture/query-api-iam; docs/owner-checklist.md:27; src/modules/serving/handler.ts:245-276.
@@ -1048,7 +1048,7 @@ All of this runs in AWS accounts, so here is where it is deployed and what guard
 
 Everything is defined in AWS CDK, in TypeScript, in eu-west-1. The diagram shows the boundaries. On the left, the company sources, reached over their APIs with read-only tokens. In the middle, two environments, each a separate AWS account. On the right, the two things outside our accounts: the Backstage host, which is not yet installed, and Bedrock inference, which uses EU profiles while everything we store stays in eu-west-1.
 
-Development is deployed, from a laptop, by a script, with the sample pages. Production is designed to deploy only from a CI pipeline after a reviewed diff, with a settings file that is validated before deploy. That settings file still holds placeholders, the pipeline has never run, and production has never been deployed. So the first company deployment is itself an infrastructure validation, and I treat it as the first pilot stage, not as a release.
+Development is deployed from a laptop with sample pages. Production is designed to deploy from CI after a reviewed diff and configuration validation. The settings still hold placeholders, the pipeline has never run, and production has never been deployed.
 
 The design is guarded by tests rather than convention. Eighteen architecture tests check, among other things, that every stack is in eu-west-1, that the query role has only its intended grants, that every alarm exists and that the sync workflows take the right paths. I want to separate two kinds of evidence. Those tests run locally, against the synthesised templates. The checks against a deployed system have only ever run in development.
 
@@ -1108,7 +1108,7 @@ The daily question limit acts immediately. Once it is reached, further questions
 
 Both controls stop questions. Neither stops scheduled ingestion, storage or the rest of the infrastructure, which keep running and keep costing.
 
-On actual cost, measured development spend over one month was 1.17 US dollars, on a sample corpus with a few questions a day. That is not a production cost and I would not extrapolate from it. Storage and ingestion depend on the size and change rate of the real corpus, which we have not measured, so production cost modelling is outstanding. The pilot is where we get those numbers.
+On actual cost, measured development spend over one month was 1.17 US dollars, on a sample corpus with a few questions a day. That is not a production cost and I would not extrapolate from it. Storage and ingestion depend on the size and change rate of the real corpus, which we have not measured, so production cost modelling is outstanding. Company usage can provide those numbers.
 
 **If useful:** there are also email alerts on a daily budget and on cost anomalies. Earlier production estimates described an answer path that has since been removed, so they are no longer used. Requests per question, by type, are in appendix A9.
 
@@ -1194,7 +1194,7 @@ The amber box is the limitation I care most about. If the right passage never re
 
 **If useful:**
 - The audit record already keeps the retrieved pages with their scores, and the evaluation runner can read audit records. A retrieval scorer is therefore a small step: the data is captured, it is just not scored.
-- This chain is a diagnostic framework I propose for the pilot. Not all of its stages are automated.
+- This chain is a diagnostic framework I propose for company use. Not all of its stages are automated.
 
 **Reference (not spoken):**
 - Register: EVAL-02 (no retrieval metric, cannot separate retrieval from generation misses), EVAL-03 (most choices rest on guidance or judgement).
@@ -1256,11 +1256,11 @@ Sources: green checkpoint run for this review (vitest 1,186 passed and 2 skipped
 
 *07 · Evaluation and demonstration*
 
-So what would close the gap? This is the order I would run the evaluation work in, ordered by the risk or the decision each item informs. None of it has run yet, and the order should move with the pilot's real risks.
+So what would close the gap? This is the order I would run the evaluation work in, ordered by the risk or the decision each item informs. None of it has run yet, and the order should move with the system's real risks.
 
 First, a company reference set, with answers approved by content owners. Without it I cannot say the system solves the problem we started with, and I cannot set real pass marks. Second, synchronisation from the real sources, including deletion, which is where we prove that a deleted page actually leaves the index. Third, separating retrieval misses from generation misses, so we fix the right component. Fourth, adversarial prompt-injection cases, the known security gap. Fifth, a sweep of the grounding threshold, to see how many correct answers each setting refuses and how many unsupported ones it lets through. Then the tuning work: retrieval depth and the reranker, chunking and embedding comparisons, and the generation model.
 
-*(Point to the last column.)* The last column matters for planning. Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. And real-source sync is a pilot test, not an evaluation run.
+*(Point to the last column.)* The last column matters for planning. Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. Real-source synchronisation needs a separate test.
 
 One more limit: the runner has no repeat option, and results so far come from one or two runs. The hybrid answer comparison ran twice per case; the retrieval comparison ran once. Model answers vary between runs, so stability needs repeated runs.
 
@@ -1342,7 +1342,7 @@ Sources: .claude/reports/dev-answers-2026-11-30/q-comms-21.json (trace 9ff10618)
 
 ## 59. Engineering Knowledge Beyond Backstage
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
 The last section is about where this goes, what limits it today, and what I am asking for. The first direction follows from the application boundary we drew early on: the knowledge-query API is not tied to Backstage.
 
@@ -1365,7 +1365,7 @@ Sources: D-152; D-162; D-207 (docs/decision-log.md:2375-2382); infra/constructs/
 
 ## 60. MCP Integration Boundaries
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
 The design question is which boundary to expose.
 
@@ -1386,7 +1386,7 @@ Sources: D-162 (docs/decision-log.md:2029-2031); D-152 (1940-1946); .scratch/mcp
 
 ## 61. Architectural Evolution
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
 MCP is one direction. Four others are on record, and none is a promise: each reuses the existing pipelines, and each depends on evidence or a decision first.
 
@@ -1408,7 +1408,7 @@ Sources: D-162; D-207; D-210; D-142 (reopen condition, docs/decision-log.md:1843
 
 ## 62. Current Limitations
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
 This is what limits the system today, grouped by what each item affects. The tags matter, because these are different kinds of thing: some are gaps, some are evaluation gaps, some are deliberate constraints, and some are dependencies on other teams.
 
@@ -1430,13 +1430,13 @@ Some of these close by testing on company documentation. Others need engineering
 - Register: SEC-01, SEC-02, SEC-04, EVAL-01, OPS-01, OPS-02, OPS-04, DX-01 (high or decision); SYNC-01, SYNC-02 (handoff gap, a potential scenario, not a confirmed fault), SYNC-04, DATA-02.
 Sources: docs/system/non-functional-requirements.md:261-270; docs/system/failure-modes.md S1-S11; docs/system/functional-requirements.md section 9; .claude/reports/architecture-review-2026-12-01.md.
 
-## 63. Pilot Dependencies
+## 63. Company Deployment Dependencies
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
 Each of these needs comes from a different owner, which is why I list them by who provides them.
 
-The platform team can provide a company AWS account, so the pilot runs in the company's account, and service accounts for GitLab and Confluence, so the system can synchronise from the real sources.
+The platform team can provide a company AWS account and service accounts for GitLab and Confluence. These allow deployment and synchronisation from the real sources.
 
 Content owners approve which projects and spaces may be indexed; without that there is nothing to synchronise. They also write approved reference answers to real questions, which is the only way to measure answer quality.
 
@@ -1453,45 +1453,32 @@ Not every limitation closes by access. The prompt-injection mitigations and the 
 - Register: SEC-04 (approval record), EVAL-01 (reference answers), DX-01 (Backstage host), SEC-01 and OPS-01 (access mode and alert address).
 Sources: DEPLOYER.md:43-75 ("Questions for the owner") and section 5; eval/AGENTS.md.
 
-## 64. Pilot Stages and Entry Criteria
+## 64. Company Deployment and Operation
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
-Provisioning infrastructure, putting company documents in, and exposing the service to people are different steps with different risks, so I propose four stages, each with a gate.
+Company deployment has several outstanding needs. Before indexing company pages, I recommend an established access boundary and recorded approval for every listed scope. Real-source synchronisation and withdrawal still need verification.
 
-The controls fall at three points. Before any company document is ingested: the access boundary and the recorded approvals. Before authorised reviewers read answers: a tested withdrawal, injection safeguards, a security review and the evaluation set. Before the employee pilot: Backstage, alerting and an operational owner.
+Before people use company answers, the system also needs a proportionate security review, injection safeguards and adversarial tests. Backstage integration, alert delivery and operational ownership need attention too.
 
-Stage one is integration validation. Provision the company account, then, before any company page is indexed, put the access boundary in place and record the approval of every listed scope. The order matters: from the moment a company page is in the index, nobody can reach it through an unprotected API, and nothing unapproved is in it. Then configure source access and test the ingestion lifecycle end to end. The gate out of stage one: document processing, withdrawal and residency verified on real sources.
-
-Stage two is restricted evaluation: company documents with a small, authorised test group. Its gate: access tested for that group, a security review proportionate to the exposure, injection safeguards and adversarial tests in place, and reference answers and real pass marks written.
-
-Stage three is the controlled user pilot: an agreed audience in Backstage, measuring usefulness and operational behaviour. Its gate: entry criteria agreed, monitoring with a real alert address, and a named operational owner.
-
-Stage four is the decision about wider adoption, on measured quality, reliability, security and cost.
-
-This is my proposal, not an agreed plan. Its value is that the platform team can approve what stage one needs without accepting, at the same time, every open risk that belongs to the later stages.
+As people use the system, evidence about answer quality, reliability, security and cost can guide future changes. These are proposed checks and needs, not an agreed rollout sequence.
 
 **If useful:**
 - "Access boundary" here means verified employee-only access or an approved service-to-service route, the recommendation from the security section. The protected mode that exists today proves possession of a shared secret, not identity.
 
 **Reference (not spoken):**
-- Register: SEC-01 (access boundary before company data), SEC-05 (security review proportionate to exposure, before stage two), OPS-02 (first company deploy is infrastructure validation, not a release), DATA-02 (withdrawal test).
-- Likely question: "Why not run stage one in mode none, since no users are invited?" The URL is reachable by anyone who learns it, and the index would hold company pages. The protection must precede the data, not the users.
+- Register: SEC-01 (access boundary before company data), SEC-05 (security review), OPS-02 (company deployment untested), DATA-02 (withdrawal test).
 Sources: .claude/reports/architecture-review-2026-12-01.md (SEC-01, SEC-05, OPS-02); DEPLOYER.md section 5; docs/owner-checklist.md.
 
-## 65. Pilot Proposal and Success Criteria
+## 65. Answer Quality: A Company Example
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
-We started with this question, and it is the measure I would hold the pilot to.
+We started with this question. It gives us one concrete example for measuring answer quality.
 
 For the payment question, a pass is concrete. Correct: the answer names no payment method we do not offer. Complete: it names all seven methods in the agreed reference answer. Attributable: it cites approved pages that support the whole list. Completeness is the hard part. The swapped incident steps showed that a grounded, cited answer can still be wrong or incomplete, and today's harness would pass it.
 
-This is one representative acceptance case, not the whole criterion. The pilot also evaluates retrieval and answer quality across the company evaluation set, the security controls, synchronisation from the real sources, and the operational behaviour.
-
-At the end of the pilot we report back: documents synchronised and failed, scores per category, cost per day, and measured latency. There is no latency target yet; the pilot gives us the numbers to set one.
-
-Alongside answer quality, the pilot measures the service itself.
+This is one representative case. Broader evaluation needs company reference answers, security checks, real-source synchronisation and operational measurements. Usage and feedback can guide improvements over time.
 
 **If useful:**
 - The reference answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.
@@ -1500,13 +1487,13 @@ Alongside answer quality, the pilot measures the service itself.
 - Register: EVAL-01 (correctness and completeness are report-only today; proposal makes them acceptance criteria with thresholds from the company set).
 Sources: .claude/reports/dev-answers-2026-11-30/README.md (reference answer); DEPLOYER.md section 5; .claude/reports/architecture-review-2026-12-01.md section 4.
 
-## 66. Service Indicators for the Pilot
+## 66. Service Indicators
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
-An indicator is what we measure; an objective is the level we commit to. I decided not to set service-level objectives for this first version. That is a deferral, not a claim that none is needed, so the pilot measures the indicators that would define them.
+An indicator is what we measure; an objective is the level we commit to. No service-level objectives are set. These proposed measurements can inform future targets.
 
-The table separates two things that are easy to confuse. *(Point to the middle and right columns.)* The middle column is what the pilot should measure. The right column is the alarm we have today: a trigger for a person to look, not a statement of what is acceptable.
+The middle column proposes measurements. The right column shows today's alarms, which trigger investigation rather than define acceptable service.
 
 Freshness: hours since the last complete sync, per source, and the age of the oldest indexed snapshot. Today an alarm fires after 22 hours without a complete sync, and answers warn at 48.
 
@@ -1514,9 +1501,9 @@ Latency: the 50th and 95th percentiles per day, from the audit records. An alarm
 
 Success: the share of eligible requests answered or correctly refused rather than failed. Today's alarm is a count, five server errors in five minutes, not a rate.
 
-Refusals: a rate cannot tell a correct refusal from a wrong one, so the pilot needs a reviewed sample. Quality: retrieval hit rate and answer scores on the company set; there is no signal today. And cost per day, and per successful answer where we can measure it.
+Refusals need a reviewed sample: a rate cannot tell a correct refusal from a wrong one. Quality needs retrieval and answer scores on company data. Cost can be measured per day and, where possible, per successful answer.
 
-At the end of the pilot, these numbers are the basis for setting objectives, or for deciding we do not need them.
+Over time, these measurements can inform service objectives.
 
 **If useful:**
 - False refusals have no indicator at all today; the refusal-rate alarm catches only a collapse, at 50 % in an hour.
@@ -1528,7 +1515,7 @@ Sources: D-26 (docs/decision-log.md:305); docs/RUNBOOK.md:411-450; infra/constru
 
 ## 67. Review Decisions and Request
 
-*08 · Evolution, limitations and pilot*
+*08 · Evolution, limitations and operation*
 
 Let me bring it together.
 
@@ -1538,16 +1525,16 @@ What remains outstanding: a real synchronisation, answer quality on company docu
 
 *(Point to the left panel.)* So there are four decisions I need from this review. Access protection: verified employee-only access, or an approved service route, before company data. Corpus approval: whether approval per project or space is enough, and how it is recorded. Security mitigations: which injection safeguards and adversarial tests are required. And answer acceptance: how correctness, completeness and citation support should decide whether a case passes, with thresholds set from the company set. Accurate answers are the goal in every case; the decision is how the evaluation tests it. Today an answer to our payment question could cite the right page, be faithful to it, miss Klarna, and still pass.
 
-*(Point to the right panel.)* And four things to proceed: a company AWS account, GitLab and Confluence service accounts, time from content owners for approvals and reference answers, and support from the Backstage owner to install the plugin. With those, the staged pilot starts at stage one, with the access boundary in place before the first company page is indexed.
+*(Point to the right panel.)* Four things support company deployment: an AWS account, source service accounts, content-owner time, and Backstage integration support. I recommend an access boundary before the first company page is indexed.
 
 I would also welcome your view on two defaults: hybrid retrieval with a single pass, and 12 passages with no reranker.
 
-We started with one question: what payment types do we offer on the website? Today the answer is spread across several documents in two systems. The pilot tells us whether this system can give that answer correctly, completely, with its sources, and safely. That is the measure I propose we hold it to.
+We started with one question: what payment types do we offer on the website? Company evaluation can show whether the system answers correctly, completely, with sources, and safely. Usage and feedback can guide future improvements.
 
 I will leave this slide up for questions.
 
 **If useful:**
-- If asked which decision comes first: access protection, because the stage 1 entry needs the access boundary before any company page is indexed (slide 64).
+- If asked which decision comes first: access protection, before any company page is indexed (slide 64).
 
 **Reference (not spoken):**
 - Decisions map to register SEC-01, SEC-04, SEC-02 and SEC-03, EVAL-01; the stage gates are on slide 64. Feedback defaults: AI-01 and the retrieval-depth row of the decision inventory.

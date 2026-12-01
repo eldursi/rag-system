@@ -6,7 +6,7 @@ layout: default
 
 # Evaluation Approach
 
-<p class="sub">A wrong answer can come from one stage or several; evaluation must show where.</p>
+<p class="sub">A wrong answer can have several causes. Evaluation needs to identify them.</p>
 
 <div class="diag">
   <div class="dg"><span class="dn">1</span><b>Source coverage</b><span>Is the page in an approved scope?</span><em class="st-not stat">not measured</em></div>
@@ -50,7 +50,7 @@ The amber box is the limitation I care most about. If the right passage never re
 
 **If useful:**
 - The audit record already keeps the retrieved pages with their scores, and the evaluation runner can read audit records. A retrieval scorer is therefore a small step: the data is captured, it is just not scored.
-- This chain is a diagnostic framework I propose for the pilot. Not all of its stages are automated.
+- This chain is a diagnostic framework I propose for company use. Not all of its stages are automated.
 
 **Reference (not spoken):**
 - Register: EVAL-02 (no retrieval metric, cannot separate retrieval from generation misses), EVAL-03 (most choices rest on guidance or judgement).
@@ -190,13 +190,13 @@ layout: default
 
 # Evaluation Priorities
 
-<p class="sub">Evaluation work ordered by the risk or decision it informs; most needs new cases, a scorer or a redeploy.</p>
+<p class="sub">Most proposed evaluations need new cases, a scorer or a redeploy.</p>
 
 <table class="t tight eg">
 <thead><tr><th class="num" style="width:5%">#</th><th style="width:27%">Activity</th><th style="width:36%">Why, and the decision it informs</th><th>Needs beyond today’s runner</th></tr></thead>
 <tbody>
 <tr><td class="num">1</td><td>Company reference set</td><td>Real problem solved? Real pass marks</td><td>new cases from company pages</td></tr>
-<tr><td class="num">2</td><td>Real-source sync, deletion</td><td>Corpus reliability; vectors removed</td><td>a pilot test, not the runner</td></tr>
+<tr><td class="num">2</td><td>Real-source sync, deletion</td><td>Corpus reliability; vectors removed</td><td>a real-source test</td></tr>
 <tr><td class="num">3</td><td>Retrieval vs generation</td><td>Which component causes misses</td><td>a scorer over audit records</td></tr>
 <tr><td class="num">4</td><td>Adversarial injection</td><td>Known gap; 20 planned, none written</td><td>new cases, planted pages</td></tr>
 <tr><td class="num">5</td><td>Grounding threshold sweep</td><td>False refusals vs unsupported answers</td><td>a deploy per threshold</td></tr>
@@ -210,11 +210,11 @@ layout: default
 <style>.eg td { font-size: 16.5px; padding: 3px 8px; }</style>
 
 <!--
-So what would close the gap? This is the order I would run the evaluation work in, ordered by the risk or the decision each item informs. None of it has run yet, and the order should move with the pilot's real risks.
+So what would close the gap? This is the order I would run the evaluation work in, ordered by the risk or the decision each item informs. None of it has run yet, and the order should move with the system's real risks.
 
 First, a company reference set, with answers approved by content owners. Without it I cannot say the system solves the problem we started with, and I cannot set real pass marks. Second, synchronisation from the real sources, including deletion, which is where we prove that a deleted page actually leaves the index. Third, separating retrieval misses from generation misses, so we fix the right component. Fourth, adversarial prompt-injection cases, the known security gap. Fifth, a sweep of the grounding threshold, to see how many correct answers each setting refuses and how many unsupported ones it lets through. Then the tuning work: retrieval depth and the reranker, chunking and embedding comparisons, and the generation model.
 
-*(Point to the last column.)* The last column matters for planning. Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. And real-source sync is a pilot test, not an evaluation run.
+*(Point to the last column.)* The last column matters for planning. Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. Real-source synchronisation needs a separate test.
 
 One more limit: the runner has no repeat option, and results so far come from one or two runs. The hybrid answer comparison ran twice per case; the retrieval comparison ran once. Model answers vary between runs, so stability needs repeated runs.
 

@@ -55,7 +55,7 @@ review findings behind the deck are in `.claude/reports/architecture-review-2026
 | 25-40 | 05 Retrieval and answer generation | `pages/05-answering.md` |
 | 41-51 | 06 Security and platform operations, with the decision summary (50-51) | `pages/06-security-platform.md` |
 | 52-58 | 07 Evaluation and demonstration | `pages/07-evaluation.md` |
-| 59-67 | 08 Evolution, limitations and pilot | `pages/08-evolution-pilot.md` |
+| 59-67 | 08 Evolution, limitations and operation | `pages/08-evolution-pilot.md` |
 | 68-79 | Appendix A1-A11, shown only when asked | `pages/appendix.md` |
 
 The running example is the sample Incident Response Runbook and the question "Who owns the
