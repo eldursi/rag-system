@@ -5,8 +5,8 @@ The Owner receives sync alerts. The system does not notify the Content owner whe
 
 ## How a change reaches answers
 
-<div role="region" aria-label="The scheduler starts export and copies changed content. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="The scheduler starts export and copies changed content" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="On each scheduled run, changed documents are detected, written, removed and indexed. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="On each scheduled run, changed documents are detected, written, removed and indexed" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -18,8 +18,6 @@ Scroll horizontally or open the image to read the diagram.
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/sync-path-2.gif)
 
 ```mermaid
 flowchart LR

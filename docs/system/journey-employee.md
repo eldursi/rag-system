@@ -4,13 +4,11 @@ An employee uses the "Ask the docs" chat in Backstage to ask about approved docu
 
 ## Ask and read the answer
 
-<div role="region" aria-label="An example question moves from search to a cited answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/worked-example.png"><img src="../assets/slides/worked-example.png" alt="An example question moves from search to a cited answer" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="A recorded answer that cites pages from both sources. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/worked-example.png"><img src="../assets/slides/worked-example.png" alt="A recorded answer that cites pages from both sources" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/worked-example.gif)
 
 [![A chat answer with citations](../assets/slides/ui-answer.png)](../assets/slides/ui-answer.png)
 
@@ -34,21 +32,17 @@ Feedback does not change the answer. If submission fails, the chat shows an erro
 
 ## When the chat cannot answer
 
-<div role="region" aria-label="An unanswered question returns a refusal. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/refusal.png"><img src="../assets/slides/refusal.png" alt="An unanswered question returns a refusal" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="A returned cited answer, and a refusal at the citation check. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/refusal.png"><img src="../assets/slides/refusal.png" alt="A returned cited answer, and a refusal at the citation check" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
 
-[View the steps](../assets/slides/refusal.gif)
-
-<div role="region" aria-label="Guardrails check the question and the answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/guardrails.png"><img src="../assets/slides/guardrails.png" alt="Guardrails check the question and the answer" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Where each safeguard acts along the request. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/guardrails.png"><img src="../assets/slides/guardrails.png" alt="Where each safeguard acts along the request" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/guardrails.gif)
 
 | What the employee sees | What it means | What to do |
 |---|---|---|

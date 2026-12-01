@@ -585,8 +585,8 @@ gate showing `cdk diff` (AGENTS.md, Deploys gotcha).
 ### The question path, end to end
 
 
-<div role="region" aria-label="The question reaches the API and the cost controls. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The question reaches the API and the cost controls" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="The runtime sequence of one question, from the API to the reply. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The runtime sequence of one question, from the API to the reply" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -594,13 +594,11 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/question-path.gif)
 
 
-<div role="region" aria-label="The system searches, generates and checks an answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="The system searches, generates and checks an answer" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each validation check can end the request with a refusal or an error. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each validation check can end the request with a refusal or an error" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/question-path-2.gif)
 
 
 1. Browser (Backstage plugin) `POST`s `{ text }`. A follow-up question also sends the `sessionId` of the last answer
@@ -687,8 +685,8 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/ingest-all.gif)
 
 
-<div role="region" aria-label="The scheduler starts export and copies changed content. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="The scheduler starts export and copies changed content" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="On each scheduled run, changed documents are detected, written, removed and indexed. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="On each scheduled run, changed documents are detected, written, removed and indexed" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -701,8 +699,6 @@ Scroll horizontally or open the image to read the diagram.
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/sync-path-2.gif)
 
 
 At 03:00 and 12:00 UTC 1 EventBridge Scheduler schedule starts **ExportAll**
@@ -759,9 +755,7 @@ by the exporter, through the actions in `ingestion/common/protocol.py`.
 
 [![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
 
-[View the steps](../assets/slides/no-agent-loop.gif)
-
-[![Backstage and direct access routes to the API](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
+[![The application: consumers, the knowledge-query API and its dependencies](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
 
 [View the steps](../assets/slides/access-routes.gif)
 

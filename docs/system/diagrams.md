@@ -696,8 +696,8 @@ the engine sets `deprecated: true` in its stored metadata file. A metadata file 
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
-<div role="region" aria-label="The scheduler starts export and copies changed content. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="The scheduler starts export and copies changed content" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="On each scheduled run, changed documents are detected, written, removed and indexed. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="On each scheduled run, changed documents are detected, written, removed and indexed" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -710,8 +710,6 @@ Scroll horizontally or open the image to read the diagram.
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/sync-path-2.gif)
 
 
 **Part 1 of 6 - ExportAll takes the lock and plans the batches.**
@@ -869,8 +867,6 @@ sequenceDiagram
 
 [![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
 
-[View the steps](../assets/slides/no-agent-loop.gif)
-
 The answer path, the same for every Question:
 Content pause check, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
 serving module projects that outcome twice: the audit record first (if that write fails, the request is refused), then the
@@ -896,8 +892,8 @@ Key behaviours:
   `secret-header` the `sessionId` is a session id signed for the signed-in User (`x-rag-user`); a session id
   signed for anyone else starts a new Conversation. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
-<div role="region" aria-label="The question reaches the API and the cost controls. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The question reaches the API and the cost controls" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="The runtime sequence of one question, from the API to the reply. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path.png"><img src="../assets/slides/question-path.png" alt="The runtime sequence of one question, from the API to the reply" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -905,13 +901,11 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/question-path.gif)
 
 
-<div role="region" aria-label="The system searches, generates and checks an answer. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="The system searches, generates and checks an answer" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each validation check can end the request with a refusal or an error. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each validation check can end the request with a refusal or an error" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/question-path-2.gif)
 
 
 **Part 1 of 4 - the request is checked.**

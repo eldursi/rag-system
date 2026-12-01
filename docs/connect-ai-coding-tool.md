@@ -11,8 +11,6 @@ endpoint in front of `POST /query` ([D-207](decision-log.md#d-207)). It offers 1
 
 ![A coding tool calls the dev gateway and the query API](assets/slides/mcp-route.png)
 
-[View the steps](assets/slides/mcp-route.gif)
-
 The dev gateway URL is:
 
 ```text

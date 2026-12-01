@@ -26,11 +26,11 @@ Some words used below:
 
 ## The decision
 
-**Owner decision (2026-11-18): stay on Knowledge Base plus S3 Vectors, for cost.** REPO
+**Owner decision (2026-11-18): stay on Knowledge Base plus S3 Vectors, to own the vector store.** REPO
 
 | Topic | Decision | Source |
 |---|---|---|
-| Engine | KB plus S3 Vectors, chosen for cost. | Owner 2026-11-18; [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
+| Engine | KB plus S3 Vectors, chosen to own the vector store, not for cost. | Owner 2026-11-18; [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
 | Managed KB | Closed. The store must be our own S3 vector bucket. The reason is owning the store, not cost. | [D-149](../decision-log.md#d-149), ADR-0017 amendment |
 | Confluence connector | Since 2026-09-30, no new Confluence connector can feed a customer-managed KB. | [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
 | Amazon Q Business | Closed. | [D-149](../decision-log.md#d-149) |
@@ -86,91 +86,147 @@ Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
 ## The cost model
 
-These estimates describe the removed `RetrieveAndGenerate` path. The current Converse path has not
-been re-measured against them `[VERIFY]`. Use the estimates for comparison, not a current bill.
+This projection covers the current answer path: Converse with hybrid search. It replaces the estimates of
+the removed `RetrieveAndGenerate` path. Prices are the AWS Price List API (`GetProducts`, eu-west-1, list
+price, no free tier, no discount), read on **2026-12-01**.
 
-### Cost by volume
+**The production model is configuration** (`context.modelArn` is still `replace-me` in
+`deployment/production.json`). This projection uses Claude Haiku 4.5 on the `eu.` profile, as in dev.
 
-The chart shows the monthly cost in equal steps of 50 questions a day. The table is its data. INFERRED
+### Calls per question
 
-**Colour key:** blue = ours, generation only; orange = ours, all-in; green = Managed KB (closed, shown for comparison only).
+REPO: `src/modules/answering/answer-policy.ts`, `src/implementations/bedrock/converse-generation.ts`,
+`src/implementations/s3vectors/hybrid-retrieval.ts`.
 
-USD a month, by questions a day (30 days a month):
+| Call | First question, answered | Follow-up, answered | Refusal at gate 1 |
+|---|---:|---:|---:|
+| Titan Text Embeddings V2 `InvokeModel` (the question) | 1 | 1 | 1 |
+| S3 Vectors `QueryVectors` (hybrid) | 1 | 1 | 1 |
+| Converse rewrite (Haiku, no guardrail) | 0 | 1 | 0 |
+| Converse answer (Haiku, input-output guardrail) | 1 | 1 | 1 |
+| `ApplyGuardrail` contextual grounding | 1 | 1 | 0 |
+| Converse non-answer check (Haiku) | 1 | 1 | 0 |
 
-| Line | 0 | 50 | 100 | 125 (production cap) | 150 | 200 | 250 | 300 (old 100-user model) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blue:** ours, generation only (0.0085 USD a question) | 0 | 12.8 | 25.5 | 31.9 | 38.3 | 51.0 | 63.8 | 76.5 |
-| **Orange:** ours, all-in (0.0114 USD a question) | 0 | 17.1 | 34.2 | 42.8 | 51.3 | 68.4 | 85.5 | 102.6 |
-| **Green:** Managed KB (0.006 USD a question + 5 USD storage) | 5.0 | 14.0 | 23.0 | 27.5 | 32.0 | 41.0 | 50.0 | 59.0 |
+The input-output guardrail checks the question with content filters and the prompt-attack filter. It masks
+personal data in the answer (`infra/constructs/query-guardrails.ts`).
 
-The 125 column is the production cap. It is in the table, not on the chart, so the chart keeps equal steps.
+### Token and text sizes: an upper bound
 
-```mermaid
-%%{init: {"xyChart": {"width": 640, "height": 400}, "themeVariables": {"xyChart": {"backgroundColor": "transparent", "titleColor": "var(--md-mermaid-label-fg-color)", "xAxisLabelColor": "var(--md-mermaid-label-fg-color)", "xAxisTitleColor": "var(--md-mermaid-label-fg-color)", "xAxisTickColor": "var(--md-mermaid-label-fg-color)", "xAxisLineColor": "var(--md-mermaid-label-fg-color)", "yAxisLabelColor": "var(--md-mermaid-label-fg-color)", "yAxisTitleColor": "var(--md-mermaid-label-fg-color)", "yAxisTickColor": "var(--md-mermaid-label-fg-color)", "yAxisLineColor": "var(--md-mermaid-label-fg-color)", "plotColorPalette": "#2563eb, #ea580c, #059669"}}}}%%
-xychart-beta
-  title "Monthly cost by questions a day (USD)"
-  x-axis "Questions a day" ["none", "50", "100", "150", "200", "250", "300"]
-  y-axis "USD a month" 0 --> 110
-  line [0, 12.8, 25.5, 38.3, 51.0, 63.8, 76.5]
-  line [0, 17.1, 34.2, 51.3, 68.4, 85.5, 102.6]
-  line [5.0, 14.0, 23.0, 32.0, 41.0, 50.0, 59.0]
-```
+No recorded data holds token counts. The dev answers of 2026-11-30 record latency and answer length only
+(`.claude/reports/dev-answers-2026-11-30/`). So each size below is the largest size the code allows. A
+measured typical size is outstanding. INFERRED
 
-How each line is built (30 days a month):
+| Input | Upper bound | Derivation |
+|---|---:|---|
+| Question | 4,000 tokens | `MAX_QUERY_CHARS` = 4,000 (`src/modules/serving/handler.ts`), at most 1 token a character `[VERIFY]` for non-Latin text |
+| Passages | 6,144 tokens | 12 passages (`numberOfResults`, `deployment/production.json`) × 512 tokens (`maxTokens`, `infra/constructs/s3-vectors-kb-construct.ts`). The KB counts with the embedding tokenizer, not the Claude one `[VERIFY]`. Passage titles are not counted `[VERIFY]` |
+| Answer system prompt | 363 tokens | 363 characters (`SYSTEM_PROMPT`, `converse-generation.ts`) |
+| Answer output | 800 tokens | `generationMaxTokens` default (`contracts/query-settings.ts`) |
+| Answer call input | 10,507 tokens | 363 + 6,144 + 4,000 |
+| Earlier turns (follow-up) | 14,400 tokens | 3 turns (`CONVERSATION_WINDOW_TURNS`) × (4,000 + 800) |
+| Follow-up answer call input | 24,907 tokens | 10,507 + 14,400 |
+| Rewrite call | 18,621 in, 200 out | 221-character prompt + 14,400 + 4,000; `REWRITE_MAX_TOKENS` = 200 |
+| Non-answer check | 5,250 in, 8 out | 408-character prompt + 4,000 + 800 + labels, rounded up; `maxTokens: 8` (`bedrock-non-answer-check.ts`) |
+| Grounding check | 56 text units | Clamps in `guardrails-grounding.ts`: source 50 + query 1 + answer 5. Which of the 3 inputs AWS bills `[VERIFY]` |
+| Content and prompt-attack filters | 4 text units | 4,000 characters; 1 text unit = 1,000 characters |
+| Personal-data masking | 5 text units | Answers over 5,000 characters fail grounding; characters per output token `[VERIFY]` |
 
-| Line | Per question | Source |
-|---|---|---|
-| Blue | Claude Haiku 4.5: 6,000 input tokens at 1 USD and 500 output tokens at 5 USD per million | Pricing research 2026-11-18 |
-| Orange | Model, grounding check, Lambda and storage | [Why not native AWS](../research/why-not-native-aws-2026-11-25.md), "Today, `RetrieveAndGenerate`" row |
-| Green | 4 USD per 1,000 agentic calls; 2 retrievals at 1 USD per 1,000; 5 USD storage (1 GB corpus) | Pricing research 2026-11-18 |
+### Prices
 
-Not in the chart, because they flatten the lines:
+| Item | Price (USD) | Unit | SKU (Price List API, eu-west-1) |
+|---|---:|---|---|
+| Claude Haiku 4.5 input, `eu.` profile | 1.10 | 1 million tokens | `Y5XUHY8VXAWRCZYQ` (`EU-MP:EU_InputTokenCount-Units`, "Regional") |
+| Claude Haiku 4.5 output, `eu.` profile | 5.50 | 1 million tokens | `KNQVRYRHS3G7EDBA` (`EU-MP:EU_OutputTokenCount-Units`, "Regional") |
+| Titan Text Embeddings V2 | 0.000026004 | 1,000 tokens | `3WCTR7VK48VUCXDZ` |
+| Guardrail contextual grounding | 0.10 | 1,000 text units | `YHDM8CUH7R33FGFC` |
+| Guardrail content filters (prompt attack is a content filter) | 0.15 | 1,000 text units | `DNBN6C5UR33R4K85` |
+| Guardrail sensitive information (personal data) | 0.10 | 1,000 text units | `NPW68ZD7BGZPHCV6` (paid units; the free SKU `CBYZU98UJTTT7AGT` is regex `[VERIFY]`) |
+| S3 Vectors `QueryVectors` | 0.0025 | 1,000 requests | `ZKD7YDW4CCCFT4D4` |
+| S3 Vectors storage | 0.06 | GB-month | `YETM5A6BS576AP85` |
+| S3 Vectors PUT | 0.20 | GB put | `UE6SCDEFKZ5FG6ZE` |
+| S3 Vectors query bytes returned | 0.01 | GB | `75VMCJJK9UG9PEZ7` |
+| Lambda requests (x86) | 0.20 | 1 million requests | `B5V2RNHAWGVJBZD3` |
+| Lambda compute (x86, first tier) | 0.0000166667 | GB-second | `SGGKTWDV7PGMPPSJ` |
+| API Gateway REST requests (first 333 million) | 3.50 | 1 million requests | `97HEGEHSUXEP2W8Y` |
+| DynamoDB on-demand reads | 0.1415 | 1 million read units | `3ERQSZWPAMX2JWHN` |
+| DynamoDB on-demand writes | 0.705 | 1 million write units | `F4EZE5SAMS3D49NJ` |
+| CloudWatch Logs ingestion (Standard) | 0.57 | GB | `KJBTQPDHW2H92B8Y` |
+| CloudWatch Logs storage | 0.03 | GB-month | `M93YPPU987S2T6U9` |
+| Step Functions Standard | 0.000025 | state transition | `XGGWEYVMS82UQ68Y` |
 
-- **Q Business Lite (closed):** 402 USD a month, flat.
-- **Production monthly budget:** 263 USD (`monthlyBudgetUsd`, `deployment/production.json`). At 0.0114 USD a question it trips
-  at about 770 questions a day. INFERRED
+The `eu.` profile is a geographic cross-Region profile. AWS bills it at the "Regional" usage type: the
+Global profile is about 10 % cheaper (1.00 and 5.00 USD), per the Bedrock user guide, "Global cross-Region
+inference". VERIFIED
 
-Other estimates:
+### Cost per question: upper bound
 
-- The 2026-11-25 review puts a Managed KB with `Retrieve` + Converse at 0.0124 USD a question.
-  That is 46.61 USD a month at the cap ([why not native AWS](../research/why-not-native-aws-2026-11-25.md)).
-- At the expected 2,750 questions a month, ours costs about 31 USD.
-- On the sample corpus, 1 question measured about 0.007 USD ([cost of 1 request](../archive/research/cost-per-request-2026-11-25.md)).
-- The answer path is Converse with hybrid search. It adds 1 embedding and 1 `QueryVectors` per
-  question, and 1 rewrite call per follow-up: about 0 USD a month at the dev cap `[VERIFY]`.
+USD, from the sizes and prices above. INFERRED
 
-### Cost by model
+| Item | Arithmetic | First question | Follow-up |
+|---|---|---:|---:|
+| Embedding | 4,000 / 1,000 × 0.000026004 | 0.000104 | 0.000104 |
+| Rewrite | 18,621 × 1.10 / 1 M + 200 × 5.50 / 1 M | 0 | 0.021583 |
+| Answer | 10,507 (follow-up: 24,907) × 1.10 / 1 M + 800 × 5.50 / 1 M | 0.015958 | 0.031798 |
+| Content and prompt-attack filters | 4 × 0.15 / 1,000 | 0.000600 | 0.000600 |
+| Personal-data masking | 5 × 0.10 / 1,000 | 0.000500 | 0.000500 |
+| Grounding check | 56 × 0.10 / 1,000 | 0.005600 | 0.005600 |
+| Non-answer check | 5,250 × 1.10 / 1 M + 8 × 5.50 / 1 M | 0.005819 | 0.005819 |
+| `QueryVectors` | 1 × 0.0025 / 1,000 | 0.000003 | 0.000003 |
+| Lambda | 0.5 GB (`QUERY_MEMORY_MB`) × 25 s (timeout) × 0.0000166667 + 1 request | 0.000209 | 0.000209 |
+| API Gateway | 1 × 3.50 / 1 M | 0.000004 | 0.000004 |
+| DynamoDB, cost guard | 1 read unit + 1 write unit | 0.000001 | 0.000001 |
+| Audit record | 1,764 bytes (`audit-lisbon.json`, a refusal) × 0.57 / GB | 0.000001 | 0.000001 |
+| **Total** | | **0.0288** | **0.0662** |
 
-Generation plus listed service fees, from the pricing research of 2026-11-18. The Managed KB and Q Business columns are closed
-options, shown for comparison only. INFERRED
+The Haiku calls make 76 % (first question) to 89 % (follow-up) of the total. The guardrail checks make
+most of the rest. The measured Lambda time is lower: the longest recorded answer took 3.2 s (`latencyMs`
+3,196, `q-escalation-21.json`), 0.000027 USD.
 
-| Questions per month | Ours, Claude Haiku 5.5 | Ours, Claude Haiku 4.5 (the dev model) | Managed KB | Q Business Lite |
-|---|---|---|---|---|
-| 1,200 (code default cap, 40 a day) | 1.02 USD | 10.20 USD | 12.20 USD | 402 USD |
-| 3,750 (production cap, 125 a day) | 3.19 USD | 31.88 USD | 27.50 USD | 402 USD |
-| 9,000 (old model: 100 users, 3 questions a day) | 8 USD | 77 USD | 59 USD | 402 USD |
+Not in the total `[VERIFY]`:
 
-Assumptions:
+- DynamoDB calls other than the cost guard (freshness, conversation, exact-ID lookup). Each extra write
+  unit a question adds 0.0026 USD a month at the cap.
+- S3 Vectors bytes processed and returned. Processed bytes depend on the index size.
+- Lambda log lines, and audit records of answered questions, which are larger than a refusal.
+- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153).
 
-| Item | Assumption | Status |
-|---|---|---|
-| Our tokens | 6,000 input and 500 output tokens a question, at the Anthropic list price. Cutting top-k from 12 to 6 roughly halves the input tokens. | INFERRED |
-| Model prices | Haiku 5.5: 0.10 / 0.50 USD per million tokens. Haiku 4.5: 1 / 5 USD, so 10 times more. | VERIFIED (Anthropic); Bedrock EU price `[VERIFY]` |
-| Dev model | The 5.x models answer "not available for this account" in dev. So dev runs Haiku 4.5. | REPO |
-| Managed KB | 4 USD per 1,000 agentic calls; 2 retrievals at 1 USD per 1,000; 5 USD storage (1 GB corpus). | VERIFIED |
-| Q Business | 3 USD per user plus 1 starter index unit (0.14 USD per hour). | VERIFIED |
-| Left out | Guardrails, S3 Vectors storage and queries, embeddings at ingestion, Lambda. They are small and similar across options. | INFERRED |
+### Cost a month at the production cap
 
-At Haiku 4.5 prices, our generation costs more than the Managed KB at 3,750 and 9,000 questions. The Managed KB
-stays out because it cannot use S3 Vectors (owner rule). The owner checks this trade.
+The cap is 125 questions a day (`dailyCap`, `deployment/production.json`): 3,750 questions in 30 days. INFERRED
+
+| Mix | Arithmetic | USD a month |
+|---|---|---:|
+| Every question a first question, every size at its maximum | 3,750 × 0.028797 | 107.99 |
+| Every question a follow-up with 3 full earlier turns | 3,750 × 0.066220 | 248.33 |
+
+The real cost is lower: real questions and answers are far shorter than the maximum. The recorded answers
+were 142 to 641 characters. A measured typical cost needs the token counts that Bedrock reports per call
+(the `InputTokenCount` and `OutputTokenCount` metrics). That measurement is outstanding.
+
+The production monthly budget is 263 USD (`monthlyBudgetUsd`). Even the follow-up upper bound stays below it.
+
+Fixed monthly items: outstanding. They depend on the production corpus size and its daily change rate,
+which nobody has measured:
+
+- S3 Vectors storage: 0.06 USD a GB-month.
+- Ingestion, twice a day, of changed content only (SHA gate): embedding at 0.000026004 USD per 1,000
+  tokens, S3 Vectors PUT at 0.20 USD a GB, and Step Functions at 0.000025 USD a state transition.
+- DynamoDB storage: free for the first 25 GB-months.
+- CloudWatch Logs storage: 0.03 USD a GB-month, 30-day retention.
+
+For scale: dev tagged spend for 1 to 30 November 2026 was 1.17 USD (`cost-explorer-nov.json`, read
+2026-11-30). Dev has 21 sample pages and few questions.
+
+### Closed options, for comparison
+
+From the pricing research of 2026-11-18. Not re-read on 2026-12-01.
+
+- **Managed KB (closed):** about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED
+- **Q Business Lite (closed):** 402 USD a month, flat at 100 users. VERIFIED
 
 ## 3 cost brakes
 
-The slide shows dated cost estimates. The current answer path has not been re-measured against them.
-
 [![The question cap acts immediately and budget data arrives later](../assets/slides/cost-timeline.png)](../assets/slides/cost-timeline.png)
-
-[View the steps](../assets/slides/cost-timeline.gif)
 
 | Brake | Values | How it works | Where |
 |---|---|---|---|
