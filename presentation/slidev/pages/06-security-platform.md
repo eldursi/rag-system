@@ -72,14 +72,14 @@ layout: default
 <tr><td>Over-broad service roles <span class="note">E</span></td><td>Grants pinned by a test</td><td>Validate: IAM review, Access Analyzer</td></tr>
 </tbody>
 </table>
-<p class="cap mt-s"><b style="color:var(--amber)">▌</b> treat before company data · proposed priorities, lightweight STRIDE pass</p>
+<p class="cap mt-s"><b style="color:var(--amber)">▌</b> treat before company use, at the stage gates on slide 64 · proposed priorities, lightweight STRIDE pass</p>
 
 <style>.thr td { font-size: 18px; padding: 2px 8px; } .thr .pre td:first-child { border-left: 4px solid var(--amber); } .thr .note { font-size: 13px; }</style>
 
 <!--
 Access is one boundary. The same question applies to the whole data flow: from the sources, through the index, to the answer and the audit record. No formal threat model exists for this system. For this review I ran a lightweight pass using STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege. The letter after each risk is its category, and the last column is the treatment I propose. These are proposed priorities, not formally assessed severities.
 
-Four risks, marked in amber, need treatment before company documents are used.
+Four risks, marked in amber, need treatment before company documents are used, at different stages of the pilot. Access, with session binding, and recorded approvals come before any company page is indexed; a tested withdrawal and the injection safeguards come before authorised reviewers read answers.
 - Unauthorised API access: the previous slide. The access boundary has to be established and tested.
 - A sensitive page inside an approved scope: approval is per project or space, not per page. Masking is configured for six data types, but we have not yet seen it work in a live answer. Before company data we need recorded approvals and a tested way to withdraw a page.
 - Indirect prompt injection: nothing detects it today. That is the next slide.
@@ -486,7 +486,7 @@ The labels matter more than the choices. "Measured" means we ran a comparison of
 
 On this side, nothing was measured. Source integration follows a constraint: no managed connector covers both sources for an index we own. The source format follows an observed failure: our own Markdown converter lost Confluence macros, so we now store Confluence's rendered HTML. Corpus control and the vector store are my decisions, recorded in ADR-0010 and ADR-0017. Chunking follows AWS guidance, and the embedding model is the default that runs in eu-west-1.
 
-I am not presenting the unmeasured choices as optimal. The point is to know which is which, and how we would test the rest. That is in the evaluation section.
+No quantitative comparison was run on this side. Each of these choices has a proposed test in the evaluation section.
 
 **If useful:** the converter failure is a functional observation: macros rendered to nothing. We did not score the HTML path against alternatives such as `atlas_doc_format` or `view`.
 

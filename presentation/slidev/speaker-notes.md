@@ -70,7 +70,7 @@ Sources: frontend/packages/backstage-plugin-rag/README.md:12-21; FR-UX-04 (docs/
 
 These are the requirements the rest of the design answers to, grouped the way our requirements documents group them.
 
-Five are functional. Index GitLab Markdown and Confluence pages. Let engineers ask in plain language inside Backstage. Make every answer cite a passage the system actually retrieved, or refuse rather than guess. Index only content approved for every employee. And bound the cost with a daily question limit and a monthly budget.
+Five are functional. Index GitLab Markdown and Confluence pages. Let engineers ask in plain language inside Backstage. Make every answer cite a passage the system actually retrieved, and refuse when the checks do not pass. Index only content approved for every employee. And bound the cost with a daily question limit and a monthly budget.
 
 Two are non-functional. Freshness: a sync is scheduled twice a day, and an answer says so when the index has fallen behind. A schedule does not guarantee two successful syncs a day; I show why when we reach indexing. And residency: everything we store stays in eu-west-1, and model inference stays inside the EU.
 
@@ -169,9 +169,7 @@ In the middle is the knowledge-query API: one API, with one route for questions,
 
 [click] On the right are its dependencies. It reads the searchable index, and it keeps limits and sessions in a state store. A separate scheduled service prepares the documents: it reads the approved scopes in GitLab and Confluence, writes the index, and keeps its locks and freshness markers in the same state store.
 
-[click] This boundary is what makes a second consumer possible. An MCP gateway for coding tools could call the same API and reuse every server-side check: retrieval, validation, masking, the daily limit and the audit record. It would not inherit what the Backstage backend adds: the signed-in user, per-user limits and session identity. A second consumer would need its own. That consumer is proposed, not deployed, and I come back to it near the end.
-
-The application is the subject; AWS is where it runs.
+[click] This boundary is what makes a second consumer possible. An MCP gateway for coding tools could call the same API and reuse the server-side path: retrieval, validation, the configured masking, the daily limit and the audit record. It would not inherit what the Backstage backend adds: the signed-in user, per-user limits and session identity. A second consumer would need its own. That consumer is proposed, not deployed, and I come back to it near the end.
 
 **If useful:**
 - The backend plugin is the only intended caller in the protected mode, because only it holds the shared secret.
@@ -423,7 +421,7 @@ Two consequences follow. A question and the passages must be embedded into the s
 
 Titan V2 was recorded as the default, available in eu-west-1, to be revisited only if measurements show a failure. We did not compare it with other embedding models.
 
-So a vector is a direction in a space with 1,024 dimensions, and search means finding the stored vectors whose direction is closest to the question's.
+A vector has a direction and a magnitude in a space with 1,024 dimensions. Search compares directions: it finds the stored vectors whose direction is closest to the question's.
 
 **If useful:**
 Some model families are designed to share one space across variants; our rule avoids relying on that.
@@ -460,15 +458,17 @@ Text length can still affect a match indirectly, because a long passage that cov
 
 *04 · Document indexing*
 
-The vector store was my decision as project owner, and the deciding criterion was ownership and control of the index, not cost and not measured performance. ADR-0017 records that. There is no benchmark of the stores.
+Two decisions sit on this slide, and they rest on different things. The first is that we own and control the vector store. That was my decision as project owner, recorded in ADR-0017: it gives us a visible index, hybrid search and chunking on our terms, embeddings that run in eu-west-1, and our own conversation store and prompt. Ownership is what rules out a Managed Knowledge Base, at the bottom of the slide.
 
-*(Walk the table by row.)* All three candidates would live in our own account in eu-west-1. They differ in retrieval, operations and cost. OpenSearch Serverless offers vector and keyword search, but it has a standing cost even when nobody asks a question. Aurora with pgvector has a cost floor and is a database we would operate. S3 Vectors has no idle floor and no cluster to run. It later added keyword search, which made hybrid retrieval possible; that was a benefit after the decision, not the reason for it.
+Ownership does not choose between the three rows, because all three would live in our account. The second decision, S3 Vectors among them, rests on running cost and operations. The records say OpenSearch Serverless has a standing cost with or without questions, which does not fit about a hundred users, and that Aurora with pgvector has a cost floor and a database to operate, and at the time offered only semantic search. S3 Vectors had the lowest running cost and is declared in plain CloudFormation. I chose it without a measured bake-off.
+
+*(Walk the table by row.)* The rows show those differences. S3 Vectors later added keyword search, which made hybrid retrieval possible; that was a benefit after the decision, not the reason for it.
 
 Two rows are scoped on purpose. The metadata limit of 1 KB and 35 keys per vector applies to S3 Vectors behind a Bedrock Knowledge Base, our case. And on migration: in S3 Vectors, the dimension, the distance metric and the non-filterable metadata keys are fixed when the index is created, so changing any of them means a new index and a full re-index. I assessed the other two stores in less detail, so I do not claim the same constraints for them. One point holds for any store: a new embedding model or dimension means re-embedding every passage.
 
 Below the table is a different kind of option. A Managed Knowledge Base is not another store but an approach in which Bedrock runs the connectors and the store. I closed it because the index would not be ours.
 
-The trade-off I accepted is a newer service, chosen on ownership, without a performance comparison. If retrieval quality, latency or scale on company data falls short, the store is worth re-examining; that revisit condition is my suggestion.
+The trade-off I accepted is a newer service, chosen on ownership and running cost, without a performance comparison. If retrieval quality, latency or scale on company data falls short, the store is worth re-examining; that revisit condition is my suggestion.
 
 That is one document indexed. But documents change.
 
@@ -476,7 +476,8 @@ That is one document indexed. But documents change.
 The metadata constraint is why the exporter checks every metadata file before writing it (staging slide).
 
 **Reference (not spoken):**
-- Evidence type: owner decision (ownership). Alternatives on record: OpenSearch Serverless, Aurora pgvector (archive ADR-0015:28), Managed KB (D-149).
+- Evidence type: owner decision. Ownership (ADR-0017 "Why", D-148) rules out the Managed KB (D-149). Among owned stores the recorded reasons are running cost and operations: OpenSearch Serverless standing cost (alternatives-and-cost.md, options table, "standing price not re-checked" `[VERIFY]`); Aurora pgvector cost floor, operations burden, semantic-only search (archive ADR-0015 rethink); S3 Vectors "lowest running cost; plain CloudFormation". First chosen over a measured bake-off (D-01, D-03; ADR-0017 history).
+- Cost is a minor factor against a Managed KB (3 to 8 USD a month at 25 daily users, ADR-0017); the cost argument applies to the standing cost of OpenSearch and Aurora, not to the Managed KB.
 - Unassessed: OpenSearch Serverless and pgvector constraints and migration behaviour in detail. In general a pgvector metric is chosen per index operator class and an OpenSearch k-NN mapping is set per index, but neither was tested here.
 - Likely question: "Was S3 Vectors latency measured?" No; dev answers took 1.8 to 3.2 s end to end on sample pages, which includes model calls.
 - Sources: ADR-0017:26-38, 48-49; docs/system/alternatives-and-cost.md:29, 66; docs/archive/adr/0015:28 (Aurora); D-149; D-22; infra/constructs/s3-vectors-kb-construct.ts:4, 25-51, 83-91; AWS, s3/latest/userguide/s3-vectors-bedrock-kb.html (metadata limits with Knowledge Bases).
@@ -516,7 +517,7 @@ IngestAll turns the changed documents into vectors, one source at a time: GitLab
 
 Two things here are not proven. The state machine's paths are tested in a simulator, not against a real failed Bedrock job. And we assume, without a test, that the previous vectors keep serving after a failed job; the code does not settle whether a failed job leaves the index partly updated.
 
-The marker is what makes freshness visible, so it is worth watching on a clock.
+The marker is what makes freshness visible, and a clock shows how it moves.
 
 **If useful:**
 The marker is recorded by IngestAll's commit step, which calls the exporter function's commit action; the commit and the lock release happen in one DynamoDB transaction conditional on lock ownership. A metric is published after the commit only, which feeds the freshness alarm.
@@ -653,7 +654,7 @@ The system takes up to the 12 nearest passages forward to the next step. It can 
 
 *(Point to the two panels at the bottom.)* The recording behind this slide comes from the current system, which uses hybrid search: meaning and keywords together. Hybrid search retrieved and cited this passage. So the slide illustrates what matching by meaning contributes to that result; it is not a semantic-only run, and I cannot tell you which half of the hybrid query ranked it. The measured comparison of the two methods comes in a few slides.
 
-Notice also that this is a retrieved passage, not an answer. Nothing has been generated yet.
+This is a retrieved passage, not an answer. Nothing has been generated yet.
 
 One page that was close to this question did not come back, on purpose.
 
@@ -735,9 +736,11 @@ This slide holds two different kinds of evidence, and they answer different ques
 
 On the left is retrieval ranking. Of the 8 exact-identifier questions, semantic-only search ranked the expected page first for 4; hybrid ranked it first for 5. IDN-388 moved from position 10 to position 2. Across all 25 cases with an expected page, that page appeared somewhere in the top 12 for both methods, every time. So hybrid improved the ordering for identifiers. It did not find anything semantic search had missed entirely.
 
-On the right is answer evaluation: the same 25 cases, answered end to end and scored by automated judges. Relevance was identical. The judges' correctness score rose very slightly. Faithfulness fell from 1.000 to 0.983.
+On the right is answer evaluation: the cases answered end to end, two runs each, and scored by automated judges. Relevance was identical. Correctness and faithfulness are the means for the 15 factual cases, and they need one detail to read correctly: the judges score only answered cases. A refusal gets no score. *(Point to 0.983.)* Hybrid answered all 15 factual cases; 14 scored 1.0 and one scored 0.75, and 14.75 divided by 15 is 0.983. Semantic-only refused that case, so its 1.000 is the mean of the 14 it answered.
 
-That fall is one case. Semantic-only search refused it on both runs; hybrid answered it correctly, with a small inference the judge scored 0.75. My rule said "unless the judges rank it lower", and on faithfulness they did, by that one case. I had set no numerical tolerance in advance, so I made a judgement: a correct answer with a small inference is better than a refusal. I adopted hybrid retrieval on that basis.
+So the fall is one case. Semantic-only search refused it on both runs; hybrid answered it correctly, with a small inference the judge scored 0.75. My rule said "unless the judges rank it lower", and on faithfulness they did, by that one case. I had set no numerical tolerance in advance, so I made a judgement: a correct answer with a small inference is better than a refusal. I adopted hybrid retrieval on that basis.
+
+Today's evaluation rule makes the same point from another side. With the judges on, a faithfulness score of 0.75 or below fails a case, and a refusal of an answerable case fails it too. So that case fails under either method. Adopting hybrid was an architectural decision between two retrievers; it did not accept that answer as passing.
 
 What this establishes is modest: better ordering for identifier questions on a small set of invented pages. It is preliminary automated evaluation, not evidence that production answers will be better, and it needs repeating on company documents.
 
@@ -747,7 +750,8 @@ The ranked passages are ready. The next decision is whether to answer from them,
 
 **Reference (not spoken):**
 - Retrieval comparison: one deterministic run per method, no answer generated. "Top 12" means the expected page is the source of any of the up to 12 retrieved passages: a hit rate at 12, not recall in the strict sense, because each case has one expected page.
-- Answer comparison: live `/query`, two runs per case, AgentCore judges (D-180). The single case is c4.
+- Answer comparison: live `/query`, two runs per case, AgentCore judges (D-180). The single case is c4. Judge means come from `aggregate` in eval/scoring.py: per category, over answered cases only (a refusal has no judge score). Factual faithfulness 0.983 = (14 x 1.0 + 0.75) / 15. How the two runs were combined is not recorded; the figure is the same if c4 scored 0.75 in both.
+- Under today's rule (FAITHFULNESS_FAILS_AT = 0.75, eval/scoring.py:24) c4 fails with hybrid (0.75 is "0.75 or lower") and with semantic-only (refused an answerable case).
 - 25 cases = the 28 in the set minus the 3 refusal cases. EVAL-04: 2 cases (ce1, ce4) may have been reworded after the run, because they were weak.
 - Sources: .claude/reports/retrieval-ab-2026-11-26.md:5-13; D-180 (docs/decision-log.md:2192); eval/evaluation_set.json; scripts/retrieval-ab.ts at commit da43054^ (removed by D-235).
 
@@ -867,7 +871,7 @@ After the model, the checks decide whether the draft is returned at all.
 
 After generation, a draft passes a chain of checks before anything reaches the engineer. There are three possible outcomes, and they are different things: an answer, a refusal and an error.
 
-Start with the normal path, left to right. The question screen happens inside the model call. Then citations: every citation marker in the draft must name a passage that was actually retrieved, and there must be at least one. Then grounding: a guardrail scores how well the passages support the answer, from 0 to 1, and it must reach 0.7. Then the non-answer check: a separate model call asks whether the reply actually answers, or only says it found nothing. Then the audit write. An answer returns with its sources when those checks pass.
+Start with the normal path, left to right. The question screen happens inside the model call. Then citations: every recognised citation marker in the draft must name a passage that was actually retrieved, and there must be at least one. Then grounding: a guardrail scores how well the passages support the answer, from 0 to 1, and it must reach 0.7. Then the non-answer check: a separate model call asks whether the reply actually answers, or only says it found nothing. Then the audit write. An answer returns with its sources when those checks pass.
 
 Now the exits, along the bottom row. A blocked question gets the fixed refusal "I can't help with this request." A draft with no citation marker, or with even one marker that names no retrieved passage, is refused as a whole with "I couldn't find an answer to this in the docs." A grounding score below 0.7 refuses. A NO_ANSWER verdict refuses. A refusal is a normal response: HTTP 200, a fixed sentence, no sources, audited with its reason.
 
@@ -884,6 +888,7 @@ Two recorded outcomes show the mechanism.
 **If useful:** Why refuse a whole draft for one bad marker? A citation that points at nothing means the model referenced evidence we never gave it. Rather than repair the draft, the design refuses it.
 
 **Reference (not spoken):**
+- A recognised citation marker is a bracketed number such as [2]. Code spans are skipped, and an out-of-range number glued to a word, such as `rows[0]`, stays text; an in-range glued number still counts as a marker.
 - Audit steps: an unknown marker records `converse-unknown-marker` with the marker numbers; no marker records `no-evidence`. A grounding refusal returns REFUSAL_TEXT; a guardrail block returns GUARDRAIL_BLOCK_TEXT.
 - Likely question: "Does every sentence need a citation?" No. Each marker covers the text since the previous marker, so a sentence after the last marker can be uncited. Grounding checks the whole answer against the cited passages.
 - Sources: src/modules/answering/answer-policy.ts:10, 14, 28, 58-90; src/implementations/bedrock/converse-generation.ts:84-110, 217-241; src/implementations/bedrock/guardrails-grounding.ts:106-140; src/implementations/bedrock/bedrock-non-answer-check.ts:46; src/modules/serving/handler.ts:104-107, 254, 281-288, 362; contracts/query-settings.ts:210; docs/system/failure-modes.md Q7.8; ADR-0008; D-49.
@@ -922,7 +927,7 @@ The runtime checks cover citations, grounding and whether the reply answers at a
 
 *(Let the audience compare the two lists before you name the difference.)* In a recorded development test, on the smaller set of 11 sample pages, we asked "What is the incident response process and who owns it?". The answer cited the right runbook and was returned. On the left is the order in the runbook; on the right, the order in the answer. Steps 2 and 3 were swapped, and it never named SRE as the owner. The passages supported each statement; the sequence and the coverage were wrong.
 
-A wrong answer like this need not have one cause. Retrieval may have returned only part of the page, the model may have reordered the steps, and grounding cannot see order or omission. Several small failures can combine into one wrong answer.
+A wrong answer like this need not have one cause. Retrieval may have returned only part of the page, the model may have reordered the steps, and in this example the grounding check did not flag the wrong order or the missing owner. Several small failures can combine into one wrong answer.
 
 So a source link lets an engineer check an answer; it does not check it for them. And this is exactly the risk for the payment question: an answer can cite the right pages, be grounded, and still miss a method.
 
@@ -969,7 +974,7 @@ So I am asking for a decision here. I propose that verified employee-only access
 
 Access is one boundary. The same question applies to the whole data flow: from the sources, through the index, to the answer and the audit record. No formal threat model exists for this system. For this review I ran a lightweight pass using STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege. The letter after each risk is its category, and the last column is the treatment I propose. These are proposed priorities, not formally assessed severities.
 
-Four risks, marked in amber, need treatment before company documents are used.
+Four risks, marked in amber, need treatment before company documents are used, at different stages of the pilot. Access, with session binding, and recorded approvals come before any company page is indexed; a tested withdrawal and the injection safeguards come before authorised reviewers read answers.
 - Unauthorised API access: the previous slide. The access boundary has to be established and tested.
 - A sensitive page inside an approved scope: approval is per project or space, not per page. Masking is configured for six data types, but we have not yet seen it work in a live answer. Before company data we need recorded approvals and a tested way to withdraw a page.
 - Indirect prompt injection: nothing detects it today. That is the next slide.
@@ -1142,7 +1147,7 @@ The labels matter more than the choices. "Measured" means we ran a comparison of
 
 On this side, nothing was measured. Source integration follows a constraint: no managed connector covers both sources for an index we own. The source format follows an observed failure: our own Markdown converter lost Confluence macros, so we now store Confluence's rendered HTML. Corpus control and the vector store are my decisions, recorded in ADR-0010 and ADR-0017. Chunking follows AWS guidance, and the embedding model is the default that runs in eu-west-1.
 
-I am not presenting the unmeasured choices as optimal. The point is to know which is which, and how we would test the rest. That is in the evaluation section.
+No quantitative comparison was run on this side. Each of these choices has a proposed test in the evaluation section.
 
 **If useful:** the converter failure is a functional observation: macros rendered to nothing. We did not score the HTML path against alternatives such as `atlas_doc_format` or `view`.
 
@@ -1232,7 +1237,7 @@ There are two kinds of software evidence here, from two different runs. The auto
 
 *(Point to the lower list.)* The six that did not pass each have a disposition. One was a real defect, citations without usable links, and it is fixed. Two were setup problems in the test tooling. One was a documentation error: the docs claimed an alarm for oversized metadata files that does not exist; the docs are corrected and the silent skip stays a known limit. One is operational: restoring a page by deleting an S3 object version is not re-indexed, which needs a runbook step. And one is open: the masking test was refused by the grounding check with a score of 0.47, so masking of sensitive data in a live answer is configured but not yet shown.
 
-On indexing, all 21 sample pages are indexed, but I want to be exact about how they got there. They were loaded into the bucket by the deployment and by hand, and indexed by an ingestion job started by hand. The development account has no source configured, so no scheduled sync from GitLab or Confluence has run there. Simulated workflow tests, indexing the sample corpus, and a real synchronisation are three different things, and only the first two have happened.
+On indexing, all 21 sample pages are indexed. They were loaded into the bucket by the deployment and by hand, and indexed by an ingestion job started by hand. The development account has no source configured, so no scheduled sync from GitLab or Confluence has run there. Simulated workflow tests, indexing the sample corpus, and a real synchronisation are three different things, and only the first two have happened.
 
 Retrieval quality has the ranking comparison. Answer quality is the gap: judges on invented pages, and one agreed company reference answer, for the payment question.
 
@@ -1324,7 +1329,7 @@ On the left, the follow-up. The system rewrote "Who owns the communications?" us
 
 On the right, the refusal: nothing supports an answer, so the fixed sentence comes back with no sources.
 
-Together these are the three behaviours the design promises: an answer drawn from several cited documents, a follow-up understood in context, and a refusal instead of a guess. What they cannot show is quality on company documents. That is the subject of the last section.
+Together these are the three behaviours the design promises: an answer drawn from several cited documents, a follow-up understood in context, and a refusal when the corpus had no answer. What they cannot show is quality on company documents. That is the subject of the last section.
 
 *(Press the right arrow to slide 59.)*
 
@@ -1343,7 +1348,7 @@ The last section is about where this goes, what limits it today, and what I am a
 
 Engineers increasingly work inside AI coding tools. MCP, the Model Context Protocol, is an open protocol that lets an AI agent call tools. A gateway can expose our API as one tool, ask_the_docs, so a coding tool such as Claude Code asks the same question an engineer would ask in Backstage, through the same POST /query.
 
-Because it is the same API, the server-side path comes with it: hybrid retrieval, the answer validation, masking, the shared daily limit and the audit record. What does not come with it is everything Backstage adds on the client side: the signed-in user, the per-user limits and the session identity. A coding-tool client needs its own authentication, authorisation, limits and governance before company use.
+Because it is the same API, the server-side path comes with it: hybrid retrieval, the answer validation, the configured masking, the shared daily limit and the audit record. Masking is configured, not yet shown in a live answer. What does not come with it is everything Backstage adds on the client side: the signed-in user, the per-user limits and the session identity. A coding-tool client needs its own authentication, authorisation, limits and governance before company use.
 
 *(Point to the three status panels.)* What is proven is small. In development I deployed a test gateway on Amazon Bedrock AgentCore, with no sign-in, and Claude Code connected and got a cited answer. That is one client, once. Cursor and Kiro are untested. The test gateway is not deployed now, and a production build refuses it. The direction I have decided is to move to the company's own gateway when it exists and remove ours.
 
@@ -1362,9 +1367,9 @@ Sources: D-152; D-162; D-207 (docs/decision-log.md:2375-2382); infra/constructs/
 
 *08 · Evolution, limitations and pilot*
 
-For a principal engineer, the interesting question is not whether MCP works but which boundary to expose.
+The design question is which boundary to expose.
 
-The option we built returns a validated answer. The agent gets everything the API already guarantees: retrieval, the grounding check, masking, the limit and the audit record. The cost is that the agent receives prose and then writes again itself, so there are two generation steps, and the second one is outside our checks.
+The option we built returns a validated answer. The agent gets the server-side path: retrieval, the citation and grounding checks, the configured masking, the limit and the audit record. None of these is a guarantee: masking, for example, is configured but not yet shown live. The cost is that the agent receives prose and then writes again itself, so there are two generation steps, and the second one is outside our checks.
 
 The alternative returns the retrieved passages and lets the agent reason over the evidence. Coding agents would like that, but it skips the grounding check, so it would need its own controls. The MCP specification for this project considered a raw search tool and rejected it for that reason.
 
@@ -1454,9 +1459,11 @@ Sources: DEPLOYER.md:43-75 ("Questions for the owner") and section 5; eval/AGENT
 
 Provisioning infrastructure, putting company documents in, and exposing the service to people are different steps with different risks, so I propose four stages, each with a gate.
 
-Stage one is integration validation. Provision the company account, put the access boundary in place before any company page is indexed, configure approved source access, and test the ingestion lifecycle end to end. The order matters: from the moment a company page is in the index, nobody can reach it through an unprotected API. The gate out of stage one: approvals recorded, document processing and deletion verified on real sources, and residency verified.
+The controls fall at three points. Before any company document is ingested: the access boundary and the recorded approvals. Before authorised reviewers read answers: a tested withdrawal, injection safeguards, a security review and the evaluation set. Before the employee pilot: Backstage, alerting and an operational owner.
 
-Stage two is restricted evaluation: company documents with a small, authorised test group. Its gate: access tested for that group, injection safeguards and adversarial tests in place, and reference answers and real pass marks written.
+Stage one is integration validation. Provision the company account, then, before any company page is indexed, put the access boundary in place and record the approval of every listed scope. The order matters: from the moment a company page is in the index, nobody can reach it through an unprotected API, and nothing unapproved is in it. Then configure source access and test the ingestion lifecycle end to end. The gate out of stage one: document processing, withdrawal and residency verified on real sources.
+
+Stage two is restricted evaluation: company documents with a small, authorised test group. Its gate: access tested for that group, a security review proportionate to the exposure, injection safeguards and adversarial tests in place, and reference answers and real pass marks written.
 
 Stage three is the controlled user pilot: an agreed audience in Backstage, measuring usefulness and operational behaviour. Its gate: entry criteria agreed, monitoring with a real alert address, and a named operational owner.
 
@@ -1525,11 +1532,11 @@ Sources: D-26 (docs/decision-log.md:305); docs/RUNBOOK.md:411-450; infra/constru
 
 Let me bring it together.
 
-What the implementation demonstrates: a complete design running in a development account. Approved pages are exported, staged and indexed. A question is answered by one retrieval pass with hybrid search, generated with numbered citations, and checked before it returns. When the evidence is not there, the system refuses instead of guessing. Every decision behind it is recorded, with what it rests on, and we have seen it work on sample pages.
+What exists: a complete design, built and deployed in a development account. The export, staging and indexing workflows are implemented and tested in unit tests and a simulator; a sync from the real sources has not run yet. What we have seen work, on invented sample pages loaded by hand: indexing, and answers from one retrieval pass with hybrid search, numbered citations and checks before the answer returns. When the citation or grounding check fails, the system refuses; the recorded refusal shows that, though no check catches every unsupported answer. Every decision behind it is recorded, with what it rests on.
 
 What remains outstanding: a real synchronisation, answer quality on company documents, an access boundary for company data, defences against injected instructions, and the operational basics of an alert address and a Backstage host.
 
-*(Point to the left panel.)* So there are four decisions I need from this review. Access protection: verified employee-only access, or an approved service route, before company data. Corpus approval: whether approval per project or space is enough, and how it is recorded. Security mitigations: which injection safeguards and adversarial tests are required. And answer acceptance: whether correctness and completeness should decide a pass, with thresholds set from the company set. Today an answer to our payment question could cite the right page, be faithful to it, miss Klarna, and still pass.
+*(Point to the left panel.)* So there are four decisions I need from this review. Access protection: verified employee-only access, or an approved service route, before company data. Corpus approval: whether approval per project or space is enough, and how it is recorded. Security mitigations: which injection safeguards and adversarial tests are required. And answer acceptance: how correctness, completeness and citation support should decide whether a case passes, with thresholds set from the company set. Accurate answers are the goal in every case; the decision is how the evaluation tests it. Today an answer to our payment question could cite the right page, be faithful to it, miss Klarna, and still pass.
 
 *(Point to the right panel.)* And four things to proceed: a company AWS account, GitLab and Confluence service accounts, time from content owners for approvals and reference answers, and support from the Backstage owner to install the plugin. With those, the staged pilot starts at stage one, with the access boundary in place before the first company page is indexed.
 
@@ -1655,7 +1662,7 @@ Sources: DEFAULT_DAILY_CAP in contracts/query-settings.ts; DEFAULT_MONTHLY_BUDGE
 
 *A7 · Appendix*
 
-This is the test gateway I used to try the MCP route. It runs on Amazon Bedrock AgentCore and exposes one tool, ask_the_docs, which calls the same POST /query. So every answer keeps the server-side path: retrieval, the answer checks, masking, the daily limit and the audit record. What it does not get is anything Backstage adds: the signed-in user, per-user limits and session identity. The gateway had no sign-in, and it is not deployed at present.
+This is the test gateway I used to try the MCP route. It runs on Amazon Bedrock AgentCore and exposes one tool, ask_the_docs, which calls the same POST /query. So every answer keeps the server-side path: retrieval, the answer checks, the configured masking (not yet shown live), the daily limit and the audit record. What it does not get is anything Backstage adds: the signed-in user, per-user limits and session identity. The gateway had no sign-in, and it is not deployed at present.
 
 **Reference (not spoken):**
 - Proven: Claude Code connected once and received a cited answer. Cursor and Kiro not tested.
@@ -1671,17 +1678,18 @@ Sources: D-162; D-207; infra/constructs/mcp-gateway-construct.ts; docs/connect-a
 
 Feedback is built and deployed in development; email delivery is not yet proven.
 
-[click] A thumbs-down goes to POST /feedback, and the query Lambda writes one item to the feedback table.
-[click] The table stream starts a notifier, which batches for up to five minutes and sends one email per batch.
-[click] A counter allows 25 emails a day, then sends one closing line.
-[click] The email holds the trace id, the category and the comment, never the IP address or the question text.
-[click] Put together, one thumbs-down becomes at most one line in one email to the alarm inbox.
+[click] A thumbs-down goes to POST /feedback, and the query Lambda writes one feedback item to the feedback table. Feedback items and emails are different things: every thumbs-down is kept as an item, whether or not it is emailed.
+[click] The table stream starts a notifier. It gathers up to 25 changes, waiting at most five minutes, into one batch, and sends at most one email per batch. A repeat thumbs-down on the same answer is not reported again.
+[click] A counter allows 25 emails a day. The first email over the limit is replaced by one closing notice; after that, no email that day. The items stay in the table.
+[click] Each email lists at most five reports and counts them all. A report holds the trace id, the category and the comment, never the IP address or the question text.
+[click] Put together, a thumbs-down becomes one item in the table, and usually one line in a batched email to the alarm inbox.
 
 **Reference (not spoken):**
 - Unverified: one email per thumbs-down, end to end; a live thumbs-down in dev would confirm it (register section 7, item 5).
 - The alarm inbox address is still a placeholder (OPS-01), so in production nothing would arrive until it is set.
 - Nobody owns reviewing feedback yet.
 - Feedback items become eligible for deletion after 30 days (DynamoDB TTL).
+- Limits: event source mapping `batchSize: 25`, `maxBatchingWindow: 300 s`; `MAX_LISTED_REPORTS = 5`; daily cap `DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX` 25 (0 turns emails off); 1 conditional counter write per email (src/modules/serving/feedback-notify.ts:5-13; infra/constructs/feedback-notify-construct.ts:25-40).
 
 Sources: infra/constructs/feedback-notify-construct.ts; docs/RUNBOOK.md, "Feedback emails".
 

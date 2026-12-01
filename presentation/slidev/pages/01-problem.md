@@ -151,7 +151,7 @@ layout: default
 <!--
 These are the requirements the rest of the design answers to, grouped the way our requirements documents group them.
 
-Five are functional. Index GitLab Markdown and Confluence pages. Let engineers ask in plain language inside Backstage. Make every answer cite a passage the system actually retrieved, or refuse rather than guess. Index only content approved for every employee. And bound the cost with a daily question limit and a monthly budget.
+Five are functional. Index GitLab Markdown and Confluence pages. Let engineers ask in plain language inside Backstage. Make every answer cite a passage the system actually retrieved, and refuse when the checks do not pass. Index only content approved for every employee. And bound the cost with a daily question limit and a monthly budget.
 
 Two are non-functional. Freshness: a sync is scheduled twice a day, and an answer says so when the index has fallen behind. A schedule does not guarantee two successful syncs a day; I show why when we reach indexing. And residency: everything we store stays in eu-west-1, and model inference stays inside the EU.
 

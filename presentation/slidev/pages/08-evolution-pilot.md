@@ -42,7 +42,7 @@ The last section is about where this goes, what limits it today, and what I am a
 
 Engineers increasingly work inside AI coding tools. MCP, the Model Context Protocol, is an open protocol that lets an AI agent call tools. A gateway can expose our API as one tool, ask_the_docs, so a coding tool such as Claude Code asks the same question an engineer would ask in Backstage, through the same POST /query.
 
-Because it is the same API, the server-side path comes with it: hybrid retrieval, the answer validation, masking, the shared daily limit and the audit record. What does not come with it is everything Backstage adds on the client side: the signed-in user, the per-user limits and the session identity. A coding-tool client needs its own authentication, authorisation, limits and governance before company use.
+Because it is the same API, the server-side path comes with it: hybrid retrieval, the answer validation, the configured masking, the shared daily limit and the audit record. Masking is configured, not yet shown in a live answer. What does not come with it is everything Backstage adds on the client side: the signed-in user, the per-user limits and the session identity. A coding-tool client needs its own authentication, authorisation, limits and governance before company use.
 
 *(Point to the three status panels.)* What is proven is small. In development I deployed a test gateway on Amazon Bedrock AgentCore, with no sign-in, and Claude Code connected and got a cited answer. That is one client, once. Cursor and Kiro are untested. The test gateway is not deployed now, and a production build refuses it. The direction I have decided is to move to the company's own gateway when it exists and remove ours.
 
@@ -90,9 +90,9 @@ layout: default
 </style>
 
 <!--
-For a principal engineer, the interesting question is not whether MCP works but which boundary to expose.
+The design question is which boundary to expose.
 
-The option we built returns a validated answer. The agent gets everything the API already guarantees: retrieval, the grounding check, masking, the limit and the audit record. The cost is that the agent receives prose and then writes again itself, so there are two generation steps, and the second one is outside our checks.
+The option we built returns a validated answer. The agent gets the server-side path: retrieval, the citation and grounding checks, the configured masking, the limit and the audit record. None of these is a guarantee: masking, for example, is configured but not yet shown live. The cost is that the agent receives prose and then writes again itself, so there are two generation steps, and the second one is outside our checks.
 
 The alternative returns the retrieved passages and lets the agent reason over the evidence. Coding agents would like that, but it skips the grounding check, so it would need its own controls. The MCP specification for this project considered a raw search tool and rejected it for that reason.
 
@@ -275,8 +275,8 @@ layout: default
 <p class="sub">Provisioning, company-document validation, a user pilot and wider adoption are separate steps, each with its own gate.</p>
 
 <div class="stages">
-  <div class="sgx"><span class="sn">1</span><b>Integration validation</b><p>Company account; access boundary before any company page is indexed; ingestion tested</p><div class="gt"><b>Gate:</b> approval recorded; processing, deletion and residency verified</div></div>
-  <div class="sgx"><span class="sn">2</span><b>Restricted evaluation</b><p>Company documents with a small, authorised test group</p><div class="gt"><b>Gate:</b> access tested for the test group; injection safeguards, reference answers and pass marks in place</div></div>
+  <div class="sgx"><span class="sn">1</span><b>Integration validation</b><p>Company account; before any company page is indexed: access boundary, approvals recorded</p><div class="gt"><b>Gate:</b> processing, withdrawal and residency verified on real sources</div></div>
+  <div class="sgx"><span class="sn">2</span><b>Restricted evaluation</b><p>Company documents with a small, authorised test group</p><div class="gt"><b>Gate:</b> access tested for the group; security review; injection safeguards; reference answers, pass marks</div></div>
   <div class="sgx"><span class="sn">3</span><b>Controlled user pilot</b><p>An agreed audience in Backstage; measure usefulness and operations</p><div class="gt"><b>Gate:</b> entry criteria agreed; monitoring and alert address; operational ownership</div></div>
   <div class="sgx"><span class="sn">4</span><b>Wider adoption decision</b><p>Review quality, reliability, security and cost</p><div class="gt"><b>Gate:</b> the evidence supports wider use</div></div>
 </div>
@@ -297,9 +297,11 @@ html.dark .sn { color: #0b1520; }
 <!--
 Provisioning infrastructure, putting company documents in, and exposing the service to people are different steps with different risks, so I propose four stages, each with a gate.
 
-Stage one is integration validation. Provision the company account, put the access boundary in place before any company page is indexed, configure approved source access, and test the ingestion lifecycle end to end. The order matters: from the moment a company page is in the index, nobody can reach it through an unprotected API. The gate out of stage one: approvals recorded, document processing and deletion verified on real sources, and residency verified.
+The controls fall at three points. Before any company document is ingested: the access boundary and the recorded approvals. Before authorised reviewers read answers: a tested withdrawal, injection safeguards, a security review and the evaluation set. Before the employee pilot: Backstage, alerting and an operational owner.
 
-Stage two is restricted evaluation: company documents with a small, authorised test group. Its gate: access tested for that group, injection safeguards and adversarial tests in place, and reference answers and real pass marks written.
+Stage one is integration validation. Provision the company account, then, before any company page is indexed, put the access boundary in place and record the approval of every listed scope. The order matters: from the moment a company page is in the index, nobody can reach it through an unprotected API, and nothing unapproved is in it. Then configure source access and test the ingestion lifecycle end to end. The gate out of stage one: document processing, withdrawal and residency verified on real sources.
+
+Stage two is restricted evaluation: company documents with a small, authorised test group. Its gate: access tested for that group, a security review proportionate to the exposure, injection safeguards and adversarial tests in place, and reference answers and real pass marks written.
 
 Stage three is the controlled user pilot: an agreed audience in Backstage, measuring usefulness and operational behaviour. Its gate: entry criteria agreed, monitoring with a real alert address, and a named operational owner.
 
@@ -427,7 +429,7 @@ layout: default
       <li><b>Access protection</b>: verified employee-only access before company data?</li>
       <li><b>Corpus approval</b>: is per-scope approval, recorded how, enough?</li>
       <li><b>Security mitigations</b>: which injection safeguards and tests?</li>
-      <li><b>Answer acceptance</b>: must correctness and completeness decide a pass?</li>
+      <li><b>Answer acceptance</b>: how do correctness, completeness and citation support decide a pass?</li>
     </ol>
   </div>
   <div class="panel a askbox">
@@ -453,11 +455,11 @@ layout: default
 <!--
 Let me bring it together.
 
-What the implementation demonstrates: a complete design running in a development account. Approved pages are exported, staged and indexed. A question is answered by one retrieval pass with hybrid search, generated with numbered citations, and checked before it returns. When the evidence is not there, the system refuses instead of guessing. Every decision behind it is recorded, with what it rests on, and we have seen it work on sample pages.
+What exists: a complete design, built and deployed in a development account. The export, staging and indexing workflows are implemented and tested in unit tests and a simulator; a sync from the real sources has not run yet. What we have seen work, on invented sample pages loaded by hand: indexing, and answers from one retrieval pass with hybrid search, numbered citations and checks before the answer returns. When the citation or grounding check fails, the system refuses; the recorded refusal shows that, though no check catches every unsupported answer. Every decision behind it is recorded, with what it rests on.
 
 What remains outstanding: a real synchronisation, answer quality on company documents, an access boundary for company data, defences against injected instructions, and the operational basics of an alert address and a Backstage host.
 
-*(Point to the left panel.)* So there are four decisions I need from this review. Access protection: verified employee-only access, or an approved service route, before company data. Corpus approval: whether approval per project or space is enough, and how it is recorded. Security mitigations: which injection safeguards and adversarial tests are required. And answer acceptance: whether correctness and completeness should decide a pass, with thresholds set from the company set. Today an answer to our payment question could cite the right page, be faithful to it, miss Klarna, and still pass.
+*(Point to the left panel.)* So there are four decisions I need from this review. Access protection: verified employee-only access, or an approved service route, before company data. Corpus approval: whether approval per project or space is enough, and how it is recorded. Security mitigations: which injection safeguards and adversarial tests are required. And answer acceptance: how correctness, completeness and citation support should decide whether a case passes, with thresholds set from the company set. Accurate answers are the goal in every case; the decision is how the evaluation tests it. Today an answer to our payment question could cite the right page, be faithful to it, miss Klarna, and still pass.
 
 *(Point to the right panel.)* And four things to proceed: a company AWS account, GitLab and Confluence service accounts, time from content owners for approvals and reference answers, and support from the Backstage owner to install the plugin. With those, the staged pilot starts at stage one, with the access boundary in place before the first company page is indexed.
 

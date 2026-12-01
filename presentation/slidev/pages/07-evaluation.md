@@ -166,7 +166,7 @@ There are two kinds of software evidence here, from two different runs. The auto
 
 *(Point to the lower list.)* The six that did not pass each have a disposition. One was a real defect, citations without usable links, and it is fixed. Two were setup problems in the test tooling. One was a documentation error: the docs claimed an alarm for oversized metadata files that does not exist; the docs are corrected and the silent skip stays a known limit. One is operational: restoring a page by deleting an S3 object version is not re-indexed, which needs a runbook step. And one is open: the masking test was refused by the grounding check with a score of 0.47, so masking of sensitive data in a live answer is configured but not yet shown.
 
-On indexing, all 21 sample pages are indexed, but I want to be exact about how they got there. They were loaded into the bucket by the deployment and by hand, and indexed by an ingestion job started by hand. The development account has no source configured, so no scheduled sync from GitLab or Confluence has run there. Simulated workflow tests, indexing the sample corpus, and a real synchronisation are three different things, and only the first two have happened.
+On indexing, all 21 sample pages are indexed. They were loaded into the bucket by the deployment and by hand, and indexed by an ingestion job started by hand. The development account has no source configured, so no scheduled sync from GitLab or Confluence has run there. Simulated workflow tests, indexing the sample corpus, and a real synchronisation are three different things, and only the first two have happened.
 
 Retrieval quality has the ranking comparison. Answer quality is the gap: judges on invented pages, and one agreed company reference answer, for the payment question.
 
@@ -369,7 +369,7 @@ On the left, the follow-up. The system rewrote "Who owns the communications?" us
 
 On the right, the refusal: nothing supports an answer, so the fixed sentence comes back with no sources.
 
-Together these are the three behaviours the design promises: an answer drawn from several cited documents, a follow-up understood in context, and a refusal instead of a guess. What they cannot show is quality on company documents. That is the subject of the last section.
+Together these are the three behaviours the design promises: an answer drawn from several cited documents, a follow-up understood in context, and a refusal when the corpus had no answer. What they cannot show is quality on company documents. That is the subject of the last section.
 
 *(Press the right arrow to slide 59.)*
 

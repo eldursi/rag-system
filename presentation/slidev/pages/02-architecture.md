@@ -60,9 +60,7 @@ In the middle is the knowledge-query API: one API, with one route for questions,
 
 [click] On the right are its dependencies. It reads the searchable index, and it keeps limits and sessions in a state store. A separate scheduled service prepares the documents: it reads the approved scopes in GitLab and Confluence, writes the index, and keeps its locks and freshness markers in the same state store.
 
-[click] This boundary is what makes a second consumer possible. An MCP gateway for coding tools could call the same API and reuse every server-side check: retrieval, validation, masking, the daily limit and the audit record. It would not inherit what the Backstage backend adds: the signed-in user, per-user limits and session identity. A second consumer would need its own. That consumer is proposed, not deployed, and I come back to it near the end.
-
-The application is the subject; AWS is where it runs.
+[click] This boundary is what makes a second consumer possible. An MCP gateway for coding tools could call the same API and reuse the server-side path: retrieval, validation, the configured masking, the daily limit and the audit record. It would not inherit what the Backstage backend adds: the signed-in user, per-user limits and session identity. A second consumer would need its own. That consumer is proposed, not deployed, and I come back to it near the end.
 
 **If useful:**
 - The backend plugin is the only intended caller in the protected mode, because only it holds the shared secret.

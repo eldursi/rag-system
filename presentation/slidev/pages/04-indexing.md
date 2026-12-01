@@ -151,7 +151,7 @@ Two consequences follow. A question and the passages must be embedded into the s
 
 Titan V2 was recorded as the default, available in eu-west-1, to be revisited only if measurements show a failure. We did not compare it with other embedding models.
 
-So a vector is a direction in a space with 1,024 dimensions, and search means finding the stored vectors whose direction is closest to the question's.
+A vector has a direction and a magnitude in a space with 1,024 dimensions. Search compares directions: it finds the stored vectors whose direction is closest to the question's.
 
 **If useful:**
 Some model families are designed to share one space across variants; our rule avoids relying on that.
@@ -218,7 +218,7 @@ layout: default
 
 # Vector Store Selection
 
-<p class="sub">Ownership and control decided it; the stores were not benchmarked.</p>
+<p class="sub">Ownership ruled out a Managed KB; running cost chose S3 Vectors.</p>
 
 <table class="t i tight vs">
 <thead><tr><th style="width:15%">Criterion</th><th style="width:29%">S3 Vectors <span class="ok">selected</span></th><th style="width:28%">OpenSearch Serverless</th><th>Aurora pgvector</th></tr></thead>
@@ -238,15 +238,17 @@ layout: default
 <style>.vs td { font-size: 17px; padding: 3px 8px; } .vs th { font-size: 15px; }</style>
 
 <!--
-The vector store was my decision as project owner, and the deciding criterion was ownership and control of the index, not cost and not measured performance. ADR-0017 records that. There is no benchmark of the stores.
+Two decisions sit on this slide, and they rest on different things. The first is that we own and control the vector store. That was my decision as project owner, recorded in ADR-0017: it gives us a visible index, hybrid search and chunking on our terms, embeddings that run in eu-west-1, and our own conversation store and prompt. Ownership is what rules out a Managed Knowledge Base, at the bottom of the slide.
 
-*(Walk the table by row.)* All three candidates would live in our own account in eu-west-1. They differ in retrieval, operations and cost. OpenSearch Serverless offers vector and keyword search, but it has a standing cost even when nobody asks a question. Aurora with pgvector has a cost floor and is a database we would operate. S3 Vectors has no idle floor and no cluster to run. It later added keyword search, which made hybrid retrieval possible; that was a benefit after the decision, not the reason for it.
+Ownership does not choose between the three rows, because all three would live in our account. The second decision, S3 Vectors among them, rests on running cost and operations. The records say OpenSearch Serverless has a standing cost with or without questions, which does not fit about a hundred users, and that Aurora with pgvector has a cost floor and a database to operate, and at the time offered only semantic search. S3 Vectors had the lowest running cost and is declared in plain CloudFormation. I chose it without a measured bake-off.
+
+*(Walk the table by row.)* The rows show those differences. S3 Vectors later added keyword search, which made hybrid retrieval possible; that was a benefit after the decision, not the reason for it.
 
 Two rows are scoped on purpose. The metadata limit of 1 KB and 35 keys per vector applies to S3 Vectors behind a Bedrock Knowledge Base, our case. And on migration: in S3 Vectors, the dimension, the distance metric and the non-filterable metadata keys are fixed when the index is created, so changing any of them means a new index and a full re-index. I assessed the other two stores in less detail, so I do not claim the same constraints for them. One point holds for any store: a new embedding model or dimension means re-embedding every passage.
 
 Below the table is a different kind of option. A Managed Knowledge Base is not another store but an approach in which Bedrock runs the connectors and the store. I closed it because the index would not be ours.
 
-The trade-off I accepted is a newer service, chosen on ownership, without a performance comparison. If retrieval quality, latency or scale on company data falls short, the store is worth re-examining; that revisit condition is my suggestion.
+The trade-off I accepted is a newer service, chosen on ownership and running cost, without a performance comparison. If retrieval quality, latency or scale on company data falls short, the store is worth re-examining; that revisit condition is my suggestion.
 
 That is one document indexed. But documents change.
 
@@ -254,7 +256,8 @@ That is one document indexed. But documents change.
 The metadata constraint is why the exporter checks every metadata file before writing it (staging slide).
 
 **Reference (not spoken):**
-- Evidence type: owner decision (ownership). Alternatives on record: OpenSearch Serverless, Aurora pgvector (archive ADR-0015:28), Managed KB (D-149).
+- Evidence type: owner decision. Ownership (ADR-0017 "Why", D-148) rules out the Managed KB (D-149). Among owned stores the recorded reasons are running cost and operations: OpenSearch Serverless standing cost (alternatives-and-cost.md, options table, "standing price not re-checked" `[VERIFY]`); Aurora pgvector cost floor, operations burden, semantic-only search (archive ADR-0015 rethink); S3 Vectors "lowest running cost; plain CloudFormation". First chosen over a measured bake-off (D-01, D-03; ADR-0017 history).
+- Cost is a minor factor against a Managed KB (3 to 8 USD a month at 25 daily users, ADR-0017); the cost argument applies to the standing cost of OpenSearch and Aurora, not to the Managed KB.
 - Unassessed: OpenSearch Serverless and pgvector constraints and migration behaviour in detail. In general a pgvector metric is chosen per index operator class and an OpenSearch k-NN mapping is set per index, but neither was tested here.
 - Likely question: "Was S3 Vectors latency measured?" No; dev answers took 1.8 to 3.2 s end to end on sample pages, which includes model calls.
 - Sources: ADR-0017:26-38, 48-49; docs/system/alternatives-and-cost.md:29, 66; docs/archive/adr/0015:28 (Aurora); D-149; D-22; infra/constructs/s3-vectors-kb-construct.ts:4, 25-51, 83-91; AWS, s3/latest/userguide/s3-vectors-bedrock-kb.html (metadata limits with Knowledge Bases).
@@ -346,7 +349,7 @@ IngestAll turns the changed documents into vectors, one source at a time: GitLab
 
 Two things here are not proven. The state machine's paths are tested in a simulator, not against a real failed Bedrock job. And we assume, without a test, that the previous vectors keep serving after a failed job; the code does not settle whether a failed job leaves the index partly updated.
 
-The marker is what makes freshness visible, so it is worth watching on a clock.
+The marker is what makes freshness visible, and a clock shows how it moves.
 
 **If useful:**
 The marker is recorded by IngestAll's commit step, which calls the exporter function's commit action; the commit and the lock release happen in one DynamoDB transaction conditional on lock ownership. A metric is published after the commit only, which feeds the freshness alarm.

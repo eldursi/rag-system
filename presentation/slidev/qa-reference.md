@@ -19,17 +19,17 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 2. **Is the model trained on our documents?**
    No. The model is never retrained. Changed content reaches answers after the next successful sync and
    indexing job, through retrieval.
-   Evidence: slide 35; ADR-0017. Status: decided.
+   Evidence: slide 34; ADR-0017. Status: decided.
 
 3. **What is an embedding, and why does "communications" find "comms"?**
    An embedding model turns a passage into 1,024 numbers; related meanings point in similar directions. Our
    recorded answer used hybrid search, meaning plus keywords, so the recording does not isolate the semantic half.
-   Evidence: slides 18, 29; trace 9ff10618. Status: measured on sample pages only.
+   Evidence: slides 18, 28; trace 9ff10618. Status: measured on sample pages only.
 
 4. **Why do I sometimes get "I couldn't find an answer to this in the docs"?**
    The draft cited no retrieved passage, cited a passage number that does not exist, failed the grounding
    score of 0.7, or the non-answer check said it does not answer. A refusal is a normal response, not an error.
-   Evidence: slide 37; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.7 threshold is uncalibrated.
+   Evidence: slide 38; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.7 threshold is uncalibrated.
 
 5. **Can it answer from two documents at once?**
    Yes, when one retrieval pass returns passages from both. The recorded escalation answer cited 3 pages from
@@ -39,7 +39,7 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 6. **Does a citation mean the answer is right?**
    No. A citation shows where the answer came from, so you can check it. A cited answer swapped 2 steps of the
    incident process and still came back as an answer.
-   Evidence: slide 39 (trace 79b28d9b). Status: open (EVAL-01).
+   Evidence: slide 40 (trace 79b28d9b). Status: open (EVAL-01).
 
 7. **How current are the answers?**
    Two syncs a day are scheduled, at 03:00 and 12:00 UTC. A sync is current only when it completes; a held
@@ -66,9 +66,13 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
    Evidence: slide 6; register section 3, "Knowledge access"; Lewis et al. (2020). Status: decided (judgement).
 
 3. **Why S3 Vectors and not OpenSearch Serverless or Aurora pgvector?**
-   Ownership and control of the index in our account, an owner decision. Cost without an idle floor and no
-   cluster were supporting factors. The stores were not benchmarked.
-   Evidence: ADR-0017:26-38; slide 20. Status: decided (not measured).
+   Two decisions. Owning the vector store (ADR-0017: control, EU embeddings, our own conversation store) rules
+   out a Managed KB, but not these two: both could live in our account. Between owned stores the records give
+   running cost and operations: OpenSearch Serverless has a standing cost with or without questions; Aurora
+   pgvector has a cost floor, a database to operate and, at the time, semantic-only search. S3 Vectors had the
+   lowest running cost and plain CloudFormation. It was chosen without a bake-off; the stores were not benchmarked.
+   Evidence: ADR-0017; D-148; D-01, D-03; `docs/system/alternatives-and-cost.md` options table (OpenSearch standing
+   price not re-checked); archive ADR-0015 rethink (Aurora); slide 20. Status: decided (not measured).
 
 4. **Why keep the Bedrock Knowledge Base at all, if queries bypass it?**
    It does the indexing work: parsing, chunking, embedding and writing vectors, as one native CloudFormation
@@ -100,6 +104,14 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
    Unauthenticated access in the default mode, then indirect prompt injection through approved pages, then
    unmeasured answer quality on company data.
    Evidence: SEC-01, SEC-02, EVAL-01. Status: open (decisions requested on slide 67).
+
+10. **How does this compare with our existing search, or an approved enterprise knowledge assistant?**
+   Not measured against either. Search returns pages and leaves the combining to the reader, the opening
+   problem. Of the managed assistants, Amazon Q Business was closed (no GitLab connector, no model choice,
+   about 400 USD a month fixed at 100 users) and Amazon Kendra is closed to new customers. No company-approved
+   assistant was assessed. The register's revisit condition: if company evaluation shows retrieval adds too
+   little over simpler access.
+   Evidence: D-149; `docs/system/alternatives-and-cost.md`; register section 3. Status: open to evidence.
 
 ## Platform engineers
 
@@ -139,6 +151,12 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 8. **Who gets the alarms?**
    Nobody yet: the alert address is a placeholder. The production configuration check refuses to deploy with it.
    Evidence: OPS-01; `infra/deployment-config.ts:260-261`. Status: open; set at deploy and test delivery.
+
+9. **Who operates it?**
+   Nobody is named yet. The runbook covers each alarm and its first action, but there is no operational owner,
+   no feedback reviewer and no on-call arrangement. A named operational owner is a gate before the employee
+   pilot (slide 64).
+   Evidence: `docs/RUNBOOK.md`; OPS-01; slide 64. Status: open.
 
 ## Security reviewers
 
@@ -183,6 +201,16 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
    are not in use.
    Evidence: SEC-05, SEC-06. Status: open; a proportionate security review before stage 2.
 
+9. **What happens when a page's permissions change, or a sensitive page must be withdrawn?**
+   There is no per-page permission sync. A page the service account can no longer read drops out of the
+   listing and is removed from S3 at the next sync; its vectors are designed to go at the next complete
+   ingestion job, which is not yet demonstrated. A whole project or space that becomes unreadable is kept,
+   with an alarm, and answers look normal. For an urgent withdrawal the runbook sets the content pause (every
+   question gets 503), removes the scope or file, deletes its objects and runs a sync. Marking a page
+   deprecated removes it from retrieval after the next sync.
+   Evidence: `docs/RUNBOOK.md`, "Withdrawn content"; DATA-02; SEC-04. Status: open (withdrawal test before
+   reviewers read answers, slide 64).
+
 ## AI engineers
 
 1. **How is grounding checked?**
@@ -203,7 +231,10 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 4. **Why was hybrid kept when faithfulness fell to 0.983?**
    The drop is one case. Semantic-only refused it on both runs; hybrid answered it correctly with a small
    inference (judge 0.75). I judged a correct answer better than a refusal; no tolerance was set in advance.
-   Evidence: D-180; AI-01. Status: decided; revisit on the company set.
+   0.983 is the factual-category mean over answered cases: (14 x 1.0 + 0.75) / 15. A refusal has no judge
+   score, so semantic-only's 1.000 covers the 14 it answered. How the 2 runs were combined is not recorded.
+   Two cases (ce1, ce4) may have been reworded after the comparison (EVAL-04).
+   Evidence: D-180; AI-01; `aggregate` in `eval/scoring.py`. Status: decided; revisit on the company set.
 
 5. **Why Claude Haiku 4.5?**
    Availability in the EU: Sonnet 4.5 is marked Legacy there. Not compared on quality; the decision log says
@@ -223,3 +254,23 @@ Use it after slide 67, or with the appendix (slide 68, then `g` and the slide nu
 8. **How stable are the answers between runs?**
    Not measured. The runner has no repeat option; results so far come from one or two runs.
    Evidence: `eval/live-runner.mjs`; D-180 (2 runs each). Status: open; repeated runs in the pilot.
+
+9. **Why 12 passages?**
+   It is a configured depth, not a tuned one. No sensitivity test is recorded. A larger depth gives the model
+   more evidence and costs more input tokens per question; a smaller one risks missing a page. The reranker is
+   supported and off.
+   Evidence: `numberOfResults` in `deployment/production.json`; register section 3 (retrieval depth, reranking);
+   slide 55 priority 6. Status: open; a sweep on the company set.
+
+10. **How reliable are the automated judges?**
+   They are another model's opinion, not human-approved answers. In the fault test the scorer's threshold was
+   set from, every wrong answer scored 0.75 or lower and every correct answer 1.0. An earlier custom judge was
+   dropped because it caught no fault the AWS judges missed. The judges have not been checked against
+   content-owner reference answers on company data.
+   Evidence: `eval/scoring.py:23-24`; D-155; EVAL-01. Status: open; compare with approved answers in stage 2.
+
+11. **If hybrid was adopted with a 0.75 answer, does a 0.75 answer pass an evaluation case?**
+   No. With the judges on, a faithfulness score of 0.75 or below fails the case, and refusing an answerable
+   case fails it too, so case c4 fails under either retriever. Adopting hybrid chose between two retrievers;
+   it did not accept that answer as passing.
+   Evidence: `eval/scoring.py:24, 58-70`; D-180. Status: decided (verified in code).

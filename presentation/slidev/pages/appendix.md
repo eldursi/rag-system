@@ -258,7 +258,7 @@ layout: default
 <style>.mcpn p { font-size: 18px; } .mcpn b { font-size: 20px; }</style>
 
 <!--
-This is the test gateway I used to try the MCP route. It runs on Amazon Bedrock AgentCore and exposes one tool, ask_the_docs, which calls the same POST /query. So every answer keeps the server-side path: retrieval, the answer checks, masking, the daily limit and the audit record. What it does not get is anything Backstage adds: the signed-in user, per-user limits and session identity. The gateway had no sign-in, and it is not deployed at present.
+This is the test gateway I used to try the MCP route. It runs on Amazon Bedrock AgentCore and exposes one tool, ask_the_docs, which calls the same POST /query. So every answer keeps the server-side path: retrieval, the answer checks, the configured masking (not yet shown live), the daily limit and the audit record. What it does not get is anything Backstage adds: the signed-in user, per-user limits and session identity. The gateway had no sign-in, and it is not deployed at present.
 
 **Reference (not spoken):**
 - Proven: Claude Code connected once and received a cited answer. Cursor and Kiro not tested.
@@ -286,17 +286,18 @@ clicks: 5
 <!--
 Feedback is built and deployed in development; email delivery is not yet proven.
 
-[click] A thumbs-down goes to POST /feedback, and the query Lambda writes one item to the feedback table.
-[click] The table stream starts a notifier, which batches for up to five minutes and sends one email per batch.
-[click] A counter allows 25 emails a day, then sends one closing line.
-[click] The email holds the trace id, the category and the comment, never the IP address or the question text.
-[click] Put together, one thumbs-down becomes at most one line in one email to the alarm inbox.
+[click] A thumbs-down goes to POST /feedback, and the query Lambda writes one feedback item to the feedback table. Feedback items and emails are different things: every thumbs-down is kept as an item, whether or not it is emailed.
+[click] The table stream starts a notifier. It gathers up to 25 changes, waiting at most five minutes, into one batch, and sends at most one email per batch. A repeat thumbs-down on the same answer is not reported again.
+[click] A counter allows 25 emails a day. The first email over the limit is replaced by one closing notice; after that, no email that day. The items stay in the table.
+[click] Each email lists at most five reports and counts them all. A report holds the trace id, the category and the comment, never the IP address or the question text.
+[click] Put together, a thumbs-down becomes one item in the table, and usually one line in a batched email to the alarm inbox.
 
 **Reference (not spoken):**
 - Unverified: one email per thumbs-down, end to end; a live thumbs-down in dev would confirm it (register section 7, item 5).
 - The alarm inbox address is still a placeholder (OPS-01), so in production nothing would arrive until it is set.
 - Nobody owns reviewing feedback yet.
 - Feedback items become eligible for deletion after 30 days (DynamoDB TTL).
+- Limits: event source mapping `batchSize: 25`, `maxBatchingWindow: 300 s`; `MAX_LISTED_REPORTS = 5`; daily cap `DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX` 25 (0 turns emails off); 1 conditional counter write per email (src/modules/serving/feedback-notify.ts:5-13; infra/constructs/feedback-notify-construct.ts:25-40).
 
 Sources: infra/constructs/feedback-notify-construct.ts; docs/RUNBOOK.md, "Feedback emails".
 -->
