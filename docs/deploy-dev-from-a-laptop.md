@@ -14,6 +14,98 @@ The page has 2 parts:
 2. **Reference** (after Step 15): deploys with real sources, the docs site, and the quick check
    against a real corpus.
 
+**The stacks already exist in the account?** Skip the procedure. Use
+[Redeploy an account that already has the stacks](#redeploy-an-account-that-already-has-the-stacks).
+
+---
+
+## Redeploy an account that already has the stacks
+
+Use this section when `RagIngestionStack` and `RagRetrievalStack` already exist, for example after you pull new code.
+Run every command from the repo root, in 1 terminal.
+
+**Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy.
+A value that you leave out goes back to its default. For example, a deploy without the source settings deletes the
+2 sync machines (ExportAll and IngestAll). Pass the same settings every time.
+
+1. Sign in. The session lasts some hours; sign in again when a command says the credentials expired.
+
+   ```bash
+   aws login
+   export AWS_PROFILE=default AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1
+   aws sts get-caller-identity --query Account --output text
+   ```
+
+   **Worked when:** the last command prints the 12-digit account id. If CDK later says
+   `Unable to resolve AWS account`, run `eval "$(aws configure export-credentials --profile default --format env)"`.
+
+2. Set the deploy inputs. This reads the alert email from the live subscription, so you do not type it. The
+   commands print the email only as `alert email loaded`.
+
+   ```bash
+   export EXPECTED_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+   TOPIC=$(aws sns list-topics --query "Topics[?contains(TopicArn,'RagIngestionStack-OpsAlerts')].TopicArn | [0]" --output text)
+   export OPS_ALERT_EMAIL=$(aws sns list-subscriptions-by-topic --topic-arn "$TOPIC" \
+     --query "Subscriptions[?Protocol=='email'].Endpoint | [0]" --output text)
+   [ "$OPS_ALERT_EMAIL" != None ] && [ -n "$OPS_ALERT_EMAIL" ] && echo "alert email loaded"
+   ```
+
+   **Worked when:** the last command prints `alert email loaded`. If it prints nothing, stop: without the email the
+   deploy deletes the alert subscription.
+
+3. Write down your settings once, as a zsh array. Use the values that the account had at its last deploy.
+
+   ```bash
+   CTX=(
+     --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
+       --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+     --context gitlabProjects=<group/project,group/project>      # leave out if no GitLab source
+     --context confluenceSpaces=<KEY,KEY>                        # leave out if no Confluence source
+     --context confluenceBaseUrl=https://<site>.atlassian.net    # only with confluenceSpaces
+   )
+   ```
+
+   - `anomalyMonitorArn`: an account holds 1 AWS-services Cost Anomaly monitor. The stack subscribes to the
+     existing one. Without it, the pre-deploy checks fail with
+     `the account already holds an AWS-services Cost Anomaly monitor`.
+   - The source settings create the 2 sync machines. Without a source, the stack has no sync machines, by design
+     (`infra/ingestion-stack.ts`). The token secrets exist either way.
+
+   **Worked when:** `print -l -- $CTX` shows `anomalyMonitorArn=arn:aws:ce::...`, not `None`.
+
+4. Run the pre-deploy checks:
+
+   ```bash
+   ./scripts/deploy-dev.sh --checks $CTX
+   ```
+
+   **Worked when:** the last line is `pre-deploy checks: all checks passed`. A FAIL line has a `fix:` line under it.
+
+5. Preview. This runs `cdk diff` and changes nothing:
+
+   ```bash
+   ./scripts/deploy-dev.sh $CTX
+   ```
+
+   **Worked when:** you read the diff and it has no surprise. Stop if it destroys or replaces a resource you did not
+   expect. A missing source setting shows as the sync machines being destroyed.
+
+6. Deploy. CDK asks before IAM or security changes; read the change and answer `y`. It takes 5 to 30 minutes.
+
+   ```bash
+   ./scripts/deploy-dev.sh --deploy $CTX
+   ```
+
+7. Check the result:
+
+   ```bash
+   aws cloudformation describe-stacks --query "Stacks[?starts_with(StackName,'Rag')].[StackName,StackStatus]" --output text
+   aws stepfunctions list-state-machines --query "stateMachines[].name" --output text
+   ```
+
+   **Worked when:** both stacks show `UPDATE_COMPLETE`. With a source set, the second command lists the
+   ExportAll and IngestAll machines. Then run the quick check (Step 13).
+
 ---
 
 ## Roles
