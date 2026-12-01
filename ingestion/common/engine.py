@@ -78,8 +78,9 @@ BODY_OVER_CAP = "over 1 MB"  # the hold-back reason for a larger body
 HELD_BACK_LOG_EVENT = "RAG_INGEST_HELD_BACK"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter
 SCOPE_DONE_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per scope of a batch: real calls per scope
-# A batch saves the sync state every 200 fetched documents inside a scope. At 80 calls a minute,
-# 200 GitLab documents take 150 s: the most a timeout can lose.
+# A batch saves the sync state every this many fetched documents inside a scope: the most a timeout
+# can lose. tests/sync-timing-bounds.test.ts checks that 1 checkpoint of GitLab documents fits the
+# contract's batch budget at the GitLab rate limit.
 CHECKPOINT_EVERY_DOCUMENTS = 200
 STATE_VERSION = 1
 

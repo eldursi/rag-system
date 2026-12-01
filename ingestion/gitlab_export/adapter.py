@@ -25,8 +25,8 @@ from .models import IDENTIFIER_KINDS, Diff, GitLabFile, ProjectHead, SourceDoc
 from .ports import GitLabSource
 
 # A compare has no blob ids, so a project whose export stopped mid-way would fetch the same paths
-# again on every run; the tree walk skips each file already saved. 500 paths at the 80 a minute
-# rate limit take 375 s, under 1 exporter call (900 s).
+# again on every run; the tree walk skips each file already saved. tests/sync-timing-bounds.test.ts
+# checks that fetching this many paths fits the contract's batch budget at the GitLab rate limit.
 COMPARE_MAX_PATHS = 500
 # GitLab cuts a compare at "Maximum diff files": default 1000, maximum 3000 (self-managed; not
 # configurable on GitLab.com). https://docs.gitlab.com/administration/diff_limits/ (read 2026-11-26).

@@ -12,7 +12,24 @@ import { LambdaInvoke, SnsPublish } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
+import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
 import { EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, SYNC_TIMING } from './sync-timing.js';
+
+/** The value of each `exportBatch` result field when the batch timed out (`BatchTimedOut`). */
+const TIMED_OUT_VALUES: Readonly<Record<string, unknown>> = {
+  index: JsonPath.numberAt('$.index'), complete: false, heldBack: 0, stale: 0,
+};
+
+/**
+ * The `BatchTimedOut` Pass parameters: 1 entry per `exportBatch.out` key of the contract, in its
+ * order. A contract key with no timeout value throws at synth, so a new field cannot be forgotten.
+ */
+export function timedOutBatchResult(outKeys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(outKeys.map((key) => {
+    if (!(key in TIMED_OUT_VALUES)) throw new Error(`BatchTimedOut has no timeout value for exportBatch.out field '${key}'`);
+    return [key, TIMED_OUT_VALUES[key]];
+  }));
+}
 
 export interface ExporterCallProps {
   readonly exportFn: IFunction;
@@ -147,15 +164,15 @@ export function exportBranch(scope: Construct, props: ExportBranchProps): IChain
     taskTimeout: Timeout.duration(SYNC_TIMING.exportBatchTaskTimeout),
   });
   exportBatch.addRetry(EXPORTER_BUSY_RETRY);
-  // D-136 (ING-1): a timeout ends only this batch. The Pass returns the 4 fields of `batch_result`
-  // (ingestion/common/protocol.py) with `complete: false`, so later batches still run, `summarise`
+  // D-136 (ING-1): a timeout ends only this batch. The Pass returns the contract's `exportBatch.out`
+  // fields (`batch_result`, ingestion/common/protocol.py) with `complete: false`, so later batches still run, `summarise`
   // gives `incomplete` and IngestAll ingests without a last complete sync (D-27). The checkpoint keeps the
   // progress (D7). A Lambda timeout is `Sandbox.Timedout` (`Lambda.Unknown` in older runtimes); a Task
   // timeout is `States.Timeout`, which `States.TaskFailed` does not match. Every other error (for
   // example `LockLost`) still fails the Map and releases the lock. A Task timeout can leave the call
   // running; the next batch then waits in EXPORTER_BUSY_RETRY (reserved concurrency 1).
   const batchTimedOut = new Pass(scope, `BatchTimedOut-${s}`, {
-    parameters: { index: JsonPath.numberAt('$.index'), complete: false, heldBack: 0, stale: 0 },
+    parameters: timedOutBatchResult(syncProtocol.actions.exportBatch.out),
   });
   exportBatch.addCatch(batchTimedOut, { errors: ['Sandbox.Timedout', 'Lambda.Unknown', 'States.Timeout'], resultPath: JsonPath.DISCARD });
   // 1 iteration per batch, in plan order. The results replace the plan, so the state never holds both.

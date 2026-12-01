@@ -2702,3 +2702,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Changed.** A malformed metadata file is held back with reason `metadata-malformed`. The engine measures the stored Confluence HTML, which is a little larger than the page body, so a page just under 1 MB can now be held back.
 - **Unchanged.** Metadata file bytes and Sync State bytes; the golden test passes untouched.
 - **Tests.** `test_metadata_module.py` (11), `test_engine.py` (+3). Deepening 2026-12, ticket 09.
+
+<a id="d-249"></a>
+### D-249 🟢 A test pins the sync timing facts across CDK and Python *(2026-12-01)*
+- **Decision.** `BatchTimedOut` (`infra/constructs/sync-steps.ts`, `timedOutBatchResult`) builds its result from the contract's `exportBatch.out` keys; a key with no timeout value fails at synth. `tests/sync-timing-bounds.test.ts` reads each fact from its home and checks 3 bounds: the batch budget is half the exporter Lambda timeout; `CHECKPOINT_EVERY_DOCUMENTS` documents at the GitLab call rate fit in the budget; `COMPARE_MAX_PATHS` compared paths fit too.
+- **Why.** These facts were copied as literals in comments ("80 a minute", "900 s") and in a hand-built Pass state. A change on one side of the CDK-Python seam could break the other with no failing test.
+- **Unchanged.** The ExportAll and IngestAll templates (diffed against the baseline).
+- **Tests.** `tests/sync-timing-bounds.test.ts` (6). Deepening 2026-12, ticket 10.
