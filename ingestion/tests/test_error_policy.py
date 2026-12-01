@@ -15,6 +15,7 @@ import unittest
 
 from common import engine
 from common.engine import ScopeUnreadable
+from common.metadata import METADATA_MAX_KEYS
 from confluence_export.adapter import ConfluenceAdapter
 from gitlab_export import content
 from gitlab_export.adapter import GitLabAdapter
@@ -133,15 +134,11 @@ class TestMetadataOverCap(unittest.TestCase):
         self.assertNotIn(BAD_KEY, store.objects)
         self.assertNotIn(engine.metadata_key(BAD_KEY), store.objects)
 
-    def test_the_budget_keeps_a_margin_under_the_kb_cap(self):
-        self.assertLess(engine.METADATA_MAX_BYTES, engine.KB_METADATA_CAP_BYTES)
-        self.assertLess(engine.METADATA_MAX_KEYS, engine.KB_METADATA_CAP_KEYS)
-
     def test_too_many_keys_is_over_the_cap(self):
-        attrs = {f"k{i}": {"value": {"type": "BOOLEAN", "booleanValue": True}} for i in range(engine.METADATA_MAX_KEYS + 1)}
+        attrs = {f"k{i}": {"value": {"type": "BOOLEAN", "booleanValue": True}} for i in range(METADATA_MAX_KEYS + 1)}
         doc = engine.Document(key="k.md", body="b", metadata_json=json.dumps({"metadataAttributes": attrs}), scope="s", path="p")
         with self.assertRaises(engine.PermanentDocumentError) as caught:
-            engine.check_metadata_cap(doc)
+            engine.check_document(doc)
         self.assertEqual(caught.exception.reason, "metadata-over-cap")
 
 

@@ -20,7 +20,8 @@ from .http_fakes import http_error, no_wait_retry, resp
 
 # --- A minimal adapter: the engine contract without a real source --------------------------------------
 class FakeAdapter:
-    """Lists ``docs`` (key -> body) in scope ``x`` and fetches them; ``unreadable`` keys fetch as None."""
+    """Lists ``docs`` (key -> body) in scope ``x`` and fetches them; ``unreadable`` keys fetch as None.
+    ``metadata`` maps a key to the metadata file text it returns instead of the default."""
 
     name = "fake"
     state_key = "ingestion-state/fake/state.json"
@@ -30,8 +31,9 @@ class FakeAdapter:
     optional_cursor_fields = ()
     identifier_kinds = frozenset({"route"})
 
-    def __init__(self, docs: dict[str, str], unreadable=(), fail_listing=False, ids=None):
+    def __init__(self, docs: dict[str, str], unreadable=(), fail_listing=False, ids=None, metadata=None):
         self.docs = docs
+        self.metadata = metadata or {}
         self.unreadable = set(unreadable)
         self.fail_listing = fail_listing
         self.ids = ids or {}
@@ -52,7 +54,7 @@ class FakeAdapter:
         if ref in self.unreadable:
             return None
         return Document(
-            key=ref, body=self.docs[ref], metadata_json='{"t":"%s"}' % ref,
+            key=ref, body=self.docs[ref], metadata_json=self.metadata.get(ref, '{"t":"%s"}' % ref),
             identifiers=self.ids.get(ref, ()), origin=ref,
         )
 

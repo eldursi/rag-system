@@ -18,6 +18,9 @@ Rules: see the root AGENTS.md.
 - `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
   root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
 - `common/aws_adapters.py` - the S3 store.
+- `common/metadata.py` - the metadata file: its budget (`check_budget`, 921 bytes and 30 keys), its bytes
+  (`serialize_metadata`), `fit` (drops list items until the file fits) and `mark_deprecated`. The engine holds back
+  a document whose metadata file is over the budget or malformed, or whose body is over 1 MB, for every source.
 - `<source>_export/adapter.py` - 1 implementation per source: `list_scope` and `fetch` (D-77).
   A scope it cannot list raises `ScopeUnreadable`; the engine keeps that scope and marks it stale.
 - `<source>_export/*_client.py` - the urllib REST client. `<source>_export/handler.py` - wiring file only.
@@ -72,7 +75,7 @@ A third source needs all of these, in 1 change:
 - Sync protocol: `test_batch_plan.py`, `test_export_batch.py`, `test_checkpoint.py`, `test_contract.py`.
 - Sources: `test_gitlab_client.py`, `test_content.py`, `test_confluence_content.py`; config:
   `test_allowlist.py` (D-121), `test_gitlab_config.py`, `test_confluence_config.py`.
-- Metadata: `test_metadata_size_budget.py` (every metadata file fits the engine budget), `test_metadata_identifiers.py`
+- Metadata: `test_metadata_module.py` (`common/metadata.py`), `test_metadata_size_budget.py` (every metadata file fits the budget), `test_metadata_identifiers.py`
   (the `identifiers` list attribute), `test_document_metadata_contract.py` (`../contracts/document-metadata.contract.json`),
   `test_exact_index_contract.py` (the exact-index row, `tests/fixtures/`).
 - Samples: `test_seed_metadata.py` and `test_confluence_samples.py` (the committed samples equal the exporter output;

@@ -19,8 +19,9 @@ Last complete sync.
 
 Failure policy. Transient HTTP errors are retried inside the source clients (``common.retry``); a
 document that still fails makes ``fetch`` return ``None`` (unread). A permanent failure (not
-UTF-8, over 1 MB) makes ``fetch`` raise ``PermanentDocumentError``; a metadata file over the KB
-metadata budget (``check_metadata_cap``) raises it in the engine before any write. The engine
+UTF-8) makes ``fetch`` raise ``PermanentDocumentError``; the engine raises it itself, before any
+write, for a body over 1 MB and for a metadata file that is malformed or over the KB metadata budget
+(``check_document``, ``metadata.check_budget``). The engine
 holds back the document (``SyncState.held_back``, keyed by the change token in
 ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_HELD_BACK`` line, and skips
 ``fetch`` while that token is unchanged. A held-back document does not make the run incomplete.
@@ -67,25 +68,19 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol
 
-from .metadata import typed_attributes
+from . import metadata
 
 log = logging.getLogger(__name__)
 
 METADATA_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is held back
+BODY_OVER_CAP = "over 1 MB"  # the hold-back reason for a larger body
 HELD_BACK_LOG_EVENT = "RAG_INGEST_HELD_BACK"  # matched by the exporter's metric filter
 STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter
 SCOPE_DONE_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per scope of a batch: real calls per scope
 # A batch saves the sync state every 200 fetched documents inside a scope. At 80 calls a minute,
 # 200 GitLab documents take 150 s: the most a timeout can lose.
 CHECKPOINT_EVERY_DOCUMENTS = 200
-# A Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per vector (D-25); over it,
-# the whole ingestion job fails. The budget keeps a margin for what Bedrock adds per vector.
-KB_METADATA_CAP_BYTES = 1024
-KB_METADATA_CAP_KEYS = 35
-METADATA_MAX_BYTES = KB_METADATA_CAP_BYTES * 9 // 10  # 921: 10% margin
-METADATA_MAX_KEYS = KB_METADATA_CAP_KEYS - 5  # 30
-METADATA_OVER_CAP = "metadata-over-cap"
 STATE_VERSION = 1
 
 
@@ -103,21 +98,19 @@ class PermanentDocumentError(Exception):
 def readable_text(raw: bytes, scope: str, path: str, version: str = "") -> str:
     """Decode one document, or raise ``PermanentDocumentError`` (over 1 MB, or not UTF-8)."""
     if len(raw) > MAX_DOCUMENT_BYTES:
-        raise PermanentDocumentError("over 1 MB", scope, path, version)
+        raise PermanentDocumentError(BODY_OVER_CAP, scope, path, version)
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         raise PermanentDocumentError("not UTF-8", scope, path, version) from None
 
 
-def check_metadata_cap(doc: "Document") -> None:
-    """Raise ``PermanentDocumentError`` when the metadata file is over the budget. Bytes are the whole
-    metadata file as written (UTF-8), an upper bound on its ``metadataAttributes``; keys are counted in
-    ``metadataAttributes``."""
-    raw = json.loads(doc.metadata_json)
-    keys = len(raw.get("metadataAttributes", {})) if isinstance(raw, dict) else 0
-    if len(doc.metadata_json.encode("utf-8")) > METADATA_MAX_BYTES or keys > METADATA_MAX_KEYS:
-        raise PermanentDocumentError(METADATA_OVER_CAP, doc.scope, doc.path, doc.version)
+def check_document(doc: "Document") -> None:
+    """Raise ``PermanentDocumentError`` for a body over 1 MB, or a metadata file that is malformed or
+    over the budget (``metadata.check_budget``), whatever the source."""
+    reason = BODY_OVER_CAP if len(doc.body.encode("utf-8")) > MAX_DOCUMENT_BYTES else metadata.check_budget(doc.metadata_json)
+    if reason is not None:
+        raise PermanentDocumentError(reason, doc.scope, doc.path, doc.version)
 
 
 @dataclass(frozen=True)
@@ -737,7 +730,7 @@ class _Run:
             try:
                 doc = self.adapter.fetch(self.changes.refs[key])
                 if doc is not None:
-                    check_metadata_cap(doc)  # never write a metadata file that fails the ingestion job
+                    check_document(doc)  # never write what fails or is skipped by the ingestion job
             except PermanentDocumentError as exc:
                 self.held_back[key] = _hold_back(self.adapter.name, key, version or exc.version, exc)
                 self.superseded.add(key)
@@ -800,9 +793,7 @@ class _Run:
         if raw is None:
             return None
         text = raw.decode("utf-8")
-        metadata = json.loads(text)
-        metadata.setdefault("metadataAttributes", {})["deprecated"] = typed_attributes({"deprecated": True})["deprecated"]
-        marked = json.dumps(metadata, sort_keys=True, separators=(",", ":"))  # as ``serialize_metadata``
+        marked = metadata.mark_deprecated(text)
         if marked != text:
             self.store.put(metadata_key(key), marked.encode("utf-8"))
         return content_sha(marked)

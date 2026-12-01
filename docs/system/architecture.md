@@ -383,9 +383,9 @@ via `storageConfiguration.type = 'S3_VECTORS'`
 Two metadata caps matter, at different scopes ([D-25](../decision-log.md#d-25) as amended). The
 **binding** cap is the Bedrock Knowledge Base one: **1 KB of custom metadata and 35 keys per vector**.
 A metadata file with too many keys fails that document; one over 1 KB is skipped with no failure count. The engine
-guards it before any write: `check_metadata_cap` (`ingestion/common/engine.py`) holds back a
+guards it before any write: `check_budget` (`ingestion/common/metadata.py`) holds back a
 document whose metadata file exceeds 921 bytes or 30 keys (`METADATA_MAX_BYTES`, `METADATA_MAX_KEYS`, a
-margin under the cap). The document never reaches the KB, and its `RAG_INGEST_HELD_BACK` line alarms. The raw S3
+margin under the cap), or is not valid JSON (`metadata-malformed`). The document never reaches the KB, and its `RAG_INGEST_HELD_BACK` line alarms. The raw S3
 Vectors service limit (2048 bytes *filterable*, 50 keys) does not bind here. The raw limit caused a
 real failure. The KB writes `AMAZON_BEDROCK_TEXT` (the chunk body) and `AMAZON_BEDROCK_METADATA` into
 every vector. The index must declare both, plus `url`, `title` and `commit`, as `nonFilterableMetadataKeys`. Otherwise

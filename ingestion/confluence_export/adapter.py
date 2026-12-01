@@ -13,7 +13,7 @@ title (``label``) and parent page id (``parent``).
 """
 from __future__ import annotations
 
-from common.engine import Changes, Document, SyncState, readable_text
+from common.engine import Changes, Document, SyncState
 
 from . import content
 from .models import PageSummary
@@ -63,8 +63,6 @@ class ConfluenceAdapter:
         page = self._source.read_page(ref)
         if page is None:
             return None
-        # Only the size check: a page over 1 MB raises and is held back.
-        readable_text(page.body_html.encode("utf-8"), page.space, page.page_id, str(page.version))
         return Document(
             key=content.page_key(page),
             body=content.page_text(page),

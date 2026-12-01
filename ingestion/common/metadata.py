@@ -1,10 +1,22 @@
-"""KB metadata helpers shared by every source, so no source package imports another. The
-metadata file must fit the per-vector metadata budget (``engine.check_metadata_cap``).
+"""The Metadata file, shared by every source so no source package imports another: its typed
+attributes, its bytes (``serialize_metadata``), its budget (``check_budget``), the trimming of a list
+attribute until it fits (``fit``) and the ``deprecated`` mark the engine sets (``mark_deprecated``).
 """
 from __future__ import annotations
 
 import datetime as _dt
 import json
+
+# A Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per vector (D-25); over it,
+# the whole ingestion job fails, and a metadata file over 1 KB is skipped silently (D-163). The
+# budget keeps a margin for what Bedrock adds per vector.
+KB_METADATA_CAP_BYTES = 1024
+KB_METADATA_CAP_KEYS = 35
+METADATA_MAX_BYTES = KB_METADATA_CAP_BYTES * 9 // 10  # 921: 10% margin
+METADATA_MAX_KEYS = KB_METADATA_CAP_KEYS - 5  # 30
+# Hold-back reasons (stored in the sync state and logged in ``RAG_INGEST_HELD_BACK``).
+METADATA_OVER_CAP = "metadata-over-cap"
+METADATA_MALFORMED = "metadata-malformed"
 
 
 def typed_attributes(attributes: dict[str, object]) -> dict:
@@ -54,3 +66,36 @@ def serialize_metadata(attributes: dict[str, object]) -> str:
     Shared by the typed metadata file builders (gitlab ``build_metadata``, confluence
     ``build_page_metadata``)."""
     return json.dumps({"metadataAttributes": typed_attributes(attributes)}, sort_keys=True, separators=(",", ":"))
+
+
+def check_budget(text: str) -> str | None:
+    """The hold-back reason for a metadata file, or None when it fits. Bytes are the whole file as
+    written (UTF-8), an upper bound on its ``metadataAttributes``; keys are counted in
+    ``metadataAttributes``. A file that is not JSON is ``METADATA_MALFORMED``."""
+    try:
+        raw = json.loads(text)
+    except ValueError:
+        return METADATA_MALFORMED
+    keys = len(raw.get("metadataAttributes", {})) if isinstance(raw, dict) else 0
+    if len(text.encode("utf-8")) > METADATA_MAX_BYTES or keys > METADATA_MAX_KEYS:
+        return METADATA_OVER_CAP
+    return None
+
+
+def fit(attributes: dict[str, object], list_key: str) -> str:
+    """Serialize ``attributes``, dropping items from the end of the list ``attributes[list_key]``
+    until the file fits both limits; an empty list is absent. A file still over the budget without
+    the list is returned as is: ``check_budget`` then holds the document back."""
+    items = list(attributes.get(list_key) or ())
+    while True:
+        text = serialize_metadata({**attributes, list_key: items or None})
+        if not items or check_budget(text) is None:
+            return text
+        items.pop()
+
+
+def mark_deprecated(text: str) -> str:
+    """The stored metadata file ``text`` with ``deprecated: true``, in the ``serialize_metadata`` format."""
+    data = json.loads(text)
+    data.setdefault("metadataAttributes", {})["deprecated"] = typed_attributes({"deprecated": True})["deprecated"]
+    return json.dumps(data, sort_keys=True, separators=(",", ":"))

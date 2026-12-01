@@ -2694,3 +2694,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** The pure planner had 19 tests, but its caller built the seen set and patched the state by hand after it, and no test checked those rules directly. Now the rules sit behind 1 tested interface, and no code changes a Sync State after it is built.
 - **Unchanged.** The Sync State bytes: `ingestion/tests/test_checkpoint_golden.py` pins them for 9 steps (first sync, an unchanged run, withdrawn documents, a stale scope, a stop and resume, an identifier conflict). It passed before and after the change.
 - **Tests.** `test_plan_sync.py` rewritten at the new interface (19 behaviours kept, 16 added); 2 golden tests. Deepening 2026-12, ticket 08.
+
+<a id="d-248"></a>
+### D-248 🟢 `common/metadata.py` owns the Metadata file; the engine checks every document *(2026-12-01)*
+- **Decision.** `ingestion/common/metadata.py` holds the metadata budget (921 bytes, 30 keys) and 3 functions: `check_budget` (returns a hold-back reason), `fit` (drops list items until the file fits both limits) and `mark_deprecated`. The engine's `check_document` holds back any document with a body over 1 MB or a metadata file that is malformed or over budget, for every Source. GitLab uses `fit`; the Confluence adapter's own size check is removed.
+- **Why.** The format, the budget and the `deprecated` mark lived in 3 modules, and GitLab trimmed for bytes only. A malformed metadata file aborted the whole batch. A third Source could forget the body check.
+- **Changed.** A malformed metadata file is held back with reason `metadata-malformed`. The engine measures the stored Confluence HTML, which is a little larger than the page body, so a page just under 1 MB can now be held back.
+- **Unchanged.** Metadata file bytes and Sync State bytes; the golden test passes untouched.
+- **Tests.** `test_metadata_module.py` (11), `test_engine.py` (+3). Deepening 2026-12, ticket 09.

@@ -5,8 +5,7 @@ so the engine's SHA gate (I1) sees only real content changes.
 """
 from __future__ import annotations
 
-from common.engine import METADATA_MAX_BYTES
-from common.metadata import parse_epoch, serialize_metadata
+from common.metadata import fit, parse_epoch
 
 from .models import IDENTIFIER_KINDS, Identifier, SourceDoc
 
@@ -154,7 +153,7 @@ def build_metadata(doc: SourceDoc) -> str:
     ``Identifier.key`` (``kind#value``), the exact-table key. It is absent when the document
     declares none (a string list needs 1 to 10 items) and holds the first
     ``MAX_METADATA_IDENTIFIERS``. The budget wins: identifiers are dropped from the end until the
-    metadata file fits ``METADATA_MAX_BYTES``, so identifiers never hold back a document.
+    metadata file fits both limits (``metadata.fit``), so identifiers never hold back a document.
 
     ``repo`` and ``path`` are absent on purpose: the 1 KB per-vector metadata cap fails the whole
     ingestion job, and ``url`` already holds both (D-44).
@@ -169,8 +168,4 @@ def build_metadata(doc: SourceDoc) -> str:
         "modified_at": _front_matter_modified_epoch(meta),
     }
     identifiers = [i.key for i in doc.identifiers[:MAX_METADATA_IDENTIFIERS]]
-    while True:
-        metadata_json = serialize_metadata({**attributes, "identifiers": identifiers or None})
-        if not identifiers or len(metadata_json.encode("utf-8")) <= METADATA_MAX_BYTES:
-            return metadata_json
-        identifiers.pop()
+    return fit({**attributes, "identifiers": identifiers}, "identifiers")

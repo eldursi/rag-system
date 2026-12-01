@@ -3,7 +3,7 @@
 A Bedrock KB on S3 Vectors fails the WHOLE ingestion job when one vector's metadata is over 1 KB or
 35 keys (D-25). The exporter writes the file successfully, so the run looks complete; Bedrock
 rejects it later and the source goes stale. The engine therefore holds back a document whose
-metadata file is over ``METADATA_MAX_BYTES`` or ``METADATA_MAX_KEYS`` (``check_metadata_cap``).
+metadata file is over ``METADATA_MAX_BYTES`` or ``METADATA_MAX_KEYS`` (``metadata.check_budget``).
 These tests call the REAL builders with realistic and worst-case documents: none may need that
 hold-back.
 """
@@ -13,7 +13,7 @@ import json
 import pathlib
 import unittest
 
-from common.engine import METADATA_MAX_BYTES, METADATA_MAX_KEYS
+from common.metadata import METADATA_MAX_BYTES, METADATA_MAX_KEYS
 from confluence_export.content import build_page_metadata
 from confluence_export.models import ConfluencePage
 from gitlab_export.content import build_metadata

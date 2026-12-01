@@ -6,7 +6,7 @@ Rules pinned here:
   * a document without identifiers has no ``identifiers`` key: ``stringListValue`` needs 1 to 10 items
     (Bedrock API reference, ``MetadataAttributeValue``);
   * at most 10 identifiers, the first 10 in front-matter order;
-  * the metadata budget (921 bytes, ``engine.METADATA_MAX_BYTES``) wins over identifiers: the builder
+  * the metadata budget (921 bytes, ``metadata.METADATA_MAX_BYTES``) wins over identifiers: the builder
     drops identifiers from the end until the metadata file fits; it never holds back a document because of
     them. A document over the budget with no identifiers is held back as before.
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from common.engine import METADATA_MAX_BYTES, METADATA_MAX_KEYS, Document, PermanentDocumentError, check_metadata_cap
+from common.metadata import METADATA_MAX_BYTES, METADATA_MAX_KEYS, METADATA_OVER_CAP, check_budget
 from gitlab_export.content import MAX_METADATA_IDENTIFIERS, build_metadata, parse_identifiers
 from gitlab_export.models import SourceDoc
 
@@ -42,10 +42,6 @@ def doc(identifiers: str = "", *, repo: str = "g/r", path: str = "docs/a.md", ti
 
 def attrs(source: SourceDoc) -> dict:
     return json.loads(build_metadata(source))["metadataAttributes"]
-
-
-def engine_doc(source: SourceDoc) -> Document:
-    return Document(key="k", body="b", metadata_json=build_metadata(source), scope=source.repo, path=source.path)
 
 
 class IdentifiersAttribute(unittest.TestCase):
@@ -87,15 +83,14 @@ class IdentifiersFitTheBudget(unittest.TestCase):
         self.assertGreater(len(kept), 0)
         self.assertLess(len(kept), 10)
         self.assertEqual(kept, [i.key for i in source.identifiers[: len(kept)]])
-        check_metadata_cap(engine_doc(source))  # does not raise
+        self.assertIsNone(check_budget(build_metadata(source)))
 
     def test_10_typical_identifiers_fit_a_typical_document(self):
         source = doc(", ".join(f"jira-key:PAY-{1000 + n}" for n in range(10)), path="docs/runbooks/a.md")
         self.assertEqual(len(attrs(source)["identifiers"]["value"]["stringListValue"]), 10)
-        check_metadata_cap(engine_doc(source))
+        self.assertIsNone(check_budget(build_metadata(source)))
 
     def test_a_document_over_budget_without_identifiers_is_still_held_back(self):
         source = doc("jira-key:ABC-1", title="T" * 900)
         self.assertNotIn("identifiers", attrs(source))
-        with self.assertRaises(PermanentDocumentError):
-            check_metadata_cap(engine_doc(source))
+        self.assertEqual(check_budget(build_metadata(source)), METADATA_OVER_CAP)
