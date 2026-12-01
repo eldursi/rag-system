@@ -283,7 +283,7 @@ Say:
 Bedrock has a managed option that loads pages for you. It keeps the vectors in its own store, and it has no GitLab connector.
 The owner wanted the vectors in our own S3 vector bucket. So we wrote our own exporters for GitLab and Confluence.
 At our size the running cost is about the same. The price is that we own the copying code, and keeping the index fresh is on us.
-Transition: that answer used today's indexed copy. What happens when the source owner changes the runbook?
+Transition: that answer used today's indexed copy. What happens when the content owner changes the runbook?
 Sources: ADR-0017; D-149; docs/research/why-not-native-aws-2026-11-25.md.
 -->
 
