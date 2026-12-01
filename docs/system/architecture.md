@@ -125,7 +125,7 @@ infra/         app.ts, ingestion-stack.ts, retrieval-stack.ts, web-stack.ts, con
 ingestion/     common/ (the engine and the shared helpers) · gitlab_export/ · confluence_export/ · tests/
 frontend/      own pnpm workspace: the 2 Backstage plugins, the shared chat packages, a local harness
 eval/          Evaluation set, pass marks, live runner, offline scorer, opt-in Eval judge
-contracts/     the JSON contracts that 2 or more folders share
+contracts/     the contracts that 2 or more folders share: JSON files and pure TS modules (settings, header names, shared keys)
 ```
 
 `infra/AGENTS.md`, `src/AGENTS.md` and `ingestion/AGENTS.md` describe each folder.
@@ -445,7 +445,7 @@ rankings (stage 5).
 `rerankerModelArn` set, `ConverseGeneration` reranks the retrieved
 passages before it calls Converse. A reranker puts the most relevant passages first. The Rerank
 call goes to eu-central-1, the only EU Region that has it (`RERANK_REGION`,
-`src/implementations/bedrock/client.ts`). A failed or empty Rerank ends the Question with the error `retrieval/backend-unavailable` (`converse-generation.ts`). `bedrock:Rerank` has
+`contracts/runtime-constants.ts`). A failed or empty Rerank ends the Question with the error `retrieval/backend-unavailable` (`converse-generation.ts`). `bedrock:Rerank` has
 no resource type, so the grant is on `*`. The stack writes that grant only when `rerankerModelArn` is
 set. Whether this helps is ticket 21's live A/B.
 

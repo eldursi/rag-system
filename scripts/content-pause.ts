@@ -6,7 +6,7 @@ import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { makeDynamoDocumentClient } from '../src/implementations/dynamo/client.js';
-import { CONTENT_PAUSE_KEY } from '../src/implementations/dynamo/dynamo-freshness-check.js';
+import { CONTENT_PAUSE_KEY } from '../contracts/runtime-constants.js';
 
 export type ContentPauseAction = 'pause' | 'resume';
 

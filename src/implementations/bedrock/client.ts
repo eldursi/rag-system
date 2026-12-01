@@ -2,11 +2,7 @@
 import { BedrockAgentRuntimeClient } from '@aws-sdk/client-bedrock-agent-runtime';
 import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { AWS_REGION, MAX_ATTEMPTS_PER_APPLICATION_EXECUTION } from '../aws-client-config.js';
-
-// The one exception to the eu-west-1 region: Bedrock Rerank exists in the EU only in
-// eu-central-1 (https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html), an
-// allowed EU region in infra/model-region-check.ts. Used only by the Converse implementation's Rerank step.
-export const RERANK_REGION = 'eu-central-1';
+import { RERANK_REGION } from '../../../contracts/runtime-constants.js';
 
 export function makeBedrockRerankClient(): BedrockAgentRuntimeClient {
   return new BedrockAgentRuntimeClient({

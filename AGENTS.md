@@ -59,7 +59,8 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
    nothing from `src/implementations`. Only 2 wiring files name implementations: `src/compose.ts` and
    `src/implementations/notify/feedback-notify-entry.ts` (D-167). Lint catches `@aws-sdk` in `src/core` and
    `src/modules`; only `tests/architecture/no-aws-in-core.architecture.test.ts` catches the modules-to-implementations
-   direction, so run `pnpm run check`, not `pnpm run lint`.
+   direction, so run `pnpm run check`, not `pnpm run lint`. The same test keeps `infra/` and `scripts/` to `import type`
+   from `src/`: a value both sides share (a header name, a table key) lives in `contracts/`.
 4. **Errors are values.** Interfaces return `Result`; errors are discriminated unions in `src/core/errors/errors.ts`.
 5. **One answer gate.** Every answer path ends in `AnswerPolicy.finalise`, the only grounding check
    (D-49). Contextual grounding needs all 3 inputs: source, query, answer. No answer path runs an

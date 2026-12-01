@@ -8,7 +8,8 @@ import { makeDynamoDocumentClient } from '../dynamo/client.js';
 import { DynamoNotifyCap } from '../dynamo/dynamo-notify-cap.js';
 import { makeSnsClient, SnsOpsNotifier } from '../sns/sns-ops-notifier.js';
 import { toFeedbackChanges, type DynamoStreamEvent } from './feedback-stream.js';
-import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX, notifyThumbsDown } from '../../modules/serving/feedback-notify.js';
+import { notifyThumbsDown } from '../../modules/serving/feedback-notify.js';
+import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX } from '../../../contracts/runtime-constants.js';
 
 function required(name: string): string {
   const value = process.env[name];

@@ -17,7 +17,7 @@ import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 import { parseEmbeddingModelArn } from '../config.js';
-import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../src/implementations/s3vectors/hybrid-retrieval.js';
+import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../contracts/runtime-constants.js';
 
 // The embedding model is configuration (rule 2, D-104): context
 // `embeddingModelArn`, a foundation-model ARN in eu-west-1 (parseEmbeddingModelArn). Default: Titan

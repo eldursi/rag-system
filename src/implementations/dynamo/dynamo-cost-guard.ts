@@ -10,10 +10,8 @@ import { errorMessage, errorName, type CostGuardError } from '../../core/errors/
 import type { Authorization, CostGuard } from '../../modules/interfaces/cost-guard.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { SECONDS_PER_DAY, epochSeconds } from './time.js';
+import { SPEND_STOP_KEY } from '../../../contracts/runtime-constants.js';
 
-// The Spend stop item's key in the cost table. The Budget watcher writes this item and
-// CostControlConstruct imports this constant.
-export const SPEND_STOP_KEY = 'spend-stop';
 const COUNTER_TTL_DAYS = 2;
 // The counter update is not idempotent: the write client makes 1 SDK attempt, and this code
 // retries only a throttled request, which DynamoDB rejected before it wrote. A 500 or a timeout

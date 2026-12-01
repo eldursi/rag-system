@@ -12,6 +12,7 @@ import type { Router } from '../../modules/router/router.js';
 import type { AuditLog } from '../../modules/interfaces/audit-log.js';
 import type { FeedbackCategory, Feedback, FeedbackVerdict } from '../../modules/interfaces/feedback.js';
 import { err, ok, type Result } from '../../core/result/result.js';
+import { SESSION_HEADER, SHARED_SECRET_HEADER, USER_HEADER } from '../../../contracts/http-headers.js';
 
 // Minimal shape of the API Gateway REST proxy event (only the fields we read).
 export interface ApiGatewayProxyEvent {
@@ -48,19 +49,9 @@ export const REQUEST_ERROR_KINDS = [
 ] as const;
 type RequestErrorKind = (typeof REQUEST_ERROR_KINDS)[number];
 
-// secret-header mode: the header the trusted proxy (the Backstage backend plugin) sets, and the
-// source of the expected value (read once per cold start by the wiring file).
-export const SHARED_SECRET_HEADER = 'x-rag-shared-secret';
+// secret-header mode: the source of the expected `SHARED_SECRET_HEADER` value (read once per cold
+// start by the wiring file).
 export type SharedSecret = () => Promise<string>;
-
-// The session id an earlier answer returned. The Backstage backend plugin forwards it on /query;
-// CORS allows it.
-export const SESSION_HEADER = 'x-rag-session-id';
-
-// The caller header the Backstage backend plugin sets: a SHA-256 of the signed-in user. Read only
-// in secret-header mode, where only the plugin can reach this code, to bind a session to its
-// owner. In mode `none` anyone can send it, so it binds nothing there.
-export const USER_HEADER = 'x-rag-user';
 
 // Constant-time comparison. Hashing first gives both sides the same length, so neither the
 // comparison nor a length check leaks how much of the secret a guess got right.

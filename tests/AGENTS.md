@@ -26,7 +26,7 @@ Rules: see the root AGENTS.md.
 - All: `pnpm run test` (part of `pnpm run check`). One file: `pnpm exec vitest run tests/<file>`.
 
 ## Where each rule is pinned
-- Layering (rule 3): `architecture/no-aws-in-core`, `architecture/interface-fake-coverage`.
+- Layering (rule 3): `architecture/no-aws-in-core` (also: `infra/` and `scripts/` import only types from `src/`), `architecture/interface-fake-coverage`.
 - EU only (rule 1): `architecture/region`; model Region check: `model-region-check*.test.ts`, `model-config.test.ts`.
 - Answer gate (rule 5): `architecture/guardrail-version`, `architecture/query-api-iam`.
 - Query Lambda env (D-104): `architecture/env-contract`, `../contracts/query-settings.test.ts`, `no-env-reads-in-src`; hybrid search: `hybrid-retrieval-wiring`, `hybrid-search-index`.

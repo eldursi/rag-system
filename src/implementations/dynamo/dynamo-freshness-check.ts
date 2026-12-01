@@ -7,9 +7,7 @@ import { err, ok, type Result } from '../../core/result/result.js';
 import { errorMessage, type FreshnessError } from '../../core/errors/errors.js';
 import type { FreshnessAdmission, FreshnessCheck, IndexStatus } from '../../modules/interfaces/freshness-check.js';
 import type { AwsSendClient } from '../aws-send-client.js';
-
-// The Content pause item's key in the control table. scripts/content-pause.ts writes it.
-export const CONTENT_PAUSE_KEY = 'content-pause';
+import { CONTENT_PAUSE_KEY } from '../../../contracts/runtime-constants.js';
 
 export interface DynamoFreshnessCheckConfig {
   readonly tableName: string;

@@ -17,6 +17,7 @@ import { errorMessage, errorName } from '../../core/errors/errors.js';
 import { toRetrievalError } from '../bedrock/retrieval-error-map.js';
 import { DEFAULT_NUMBER_OF_RESULTS, toPassage, type Retriever, type Retrieved } from '../bedrock/knowledge-base-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
+import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../../contracts/runtime-constants.js';
 
 export interface HybridSettings {
   readonly indexArn: string;
@@ -27,11 +28,7 @@ export interface HybridSettings {
   readonly suppressDeprecated?: boolean;
 }
 
-// The KB writes the chunk text into this key on every vector; the index makes it full-text searchable.
-export const TEXT_KEY = 'AMAZON_BEDROCK_TEXT';
 const KB_METADATA_KEY = 'AMAZON_BEDROCK_METADATA';
-// The index dimension. infra/constructs/s3-vectors-kb-construct.ts imports it (it cannot change in place, D-22).
-export const EMBEDDING_DIMENSIONS = 1024;
 const QUERY_TEXT_LIMIT = 1024; // S3 Vectors: "Query text length per queryTexts entry: Up to 1,024 characters"
 
 // A full-text query on a field that is not ACTIVE is a ValidationException that names the field or its

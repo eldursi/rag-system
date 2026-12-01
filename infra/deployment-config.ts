@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ACCOUNT_ID, ENV, assertEuModelArn, parseEmbeddingModelArn, parseOptionalPositiveInteger } from './config.js';
-import { RERANK_REGION } from '../src/implementations/bedrock/client.js';
+import { RERANK_REGION } from '../contracts/runtime-constants.js';
 import { parseQuerySetting, type ApiProtectionMode, type GuardrailTier, type QuerySettingKey } from '../contracts/query-settings.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;

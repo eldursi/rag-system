@@ -4,7 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
-import { hybridRetriever, EMBEDDING_DIMENSIONS, type HybridSettings } from './hybrid-retrieval.js';
+import { hybridRetriever, type HybridSettings } from './hybrid-retrieval.js';
+import { EMBEDDING_DIMENSIONS } from '../../../contracts/runtime-constants.js';
 import { namedError as named } from '../test-support/clients.js';
 
 const SETTINGS: HybridSettings = {

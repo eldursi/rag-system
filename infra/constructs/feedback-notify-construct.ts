@@ -18,8 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
-import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX } from '../../src/modules/serving/feedback-notify.js';
-import { NOTIFY_CAP_KEY_PREFIX } from '../../src/implementations/dynamo/dynamo-notify-cap.js';
+import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX, NOTIFY_CAP_KEY_PREFIX } from '../../contracts/runtime-constants.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'implementations', 'notify', 'feedback-notify-entry.ts');
 

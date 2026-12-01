@@ -9,8 +9,6 @@ import { ok, type Result } from '../../core/result/result.js';
 import type { FeedbackNotifyError } from '../../core/errors/errors.js';
 import type { CapStep, NotifyCap, OpsMessage, OpsNotifier } from '../interfaces/feedback-notify.js';
 
-// At most 25 emails per UTC day, an owner decision (env `FEEDBACK_NOTIFY_DAILY_MAX`).
-export const DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX = 25;
 // The email lists at most this many reports; the count covers all of them.
 export const MAX_LISTED_REPORTS = 5;
 export const RUNBOOK_SECTION = 'docs/RUNBOOK.md, "Feedback emails"';

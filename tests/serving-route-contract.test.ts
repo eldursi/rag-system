@@ -3,7 +3,7 @@
 // no error. The literal is read from entry.ts, not copied. Also pins the /query CORS OPTIONS headers.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { SESSION_HEADER } from '../src/implementations/serving/lambda-handler.js';
+import { SESSION_HEADER } from '../contracts/http-headers.js';
 import { PRODUCTION_CONTEXT, synthRetrieval } from './support/synth.js';
 
 /** The resource path `entry.ts` treats as feedback, read from the entrypoint's own source. */

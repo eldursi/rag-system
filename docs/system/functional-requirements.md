@@ -78,7 +78,7 @@ A status has no qualifier. A limit or a missing proof goes in the last column.
 | FR-RET-05 | Expose answer generation behind a single `AnswerGeneration` with 1 production implementation (`ConverseGeneration`) and a fake; both pass 1 shared test suite. The `RetrieveAndGenerate` rollback implementation was deleted (D-203). | Implemented | `src/modules/interfaces/answer-generation.ts`, `src/compose.ts`, `src/implementations/bedrock/answer-generation-fake-contract.test.ts`, `tests/architecture/interface-fake-coverage.architecture.test.ts` (every interface has a fake) |
 | FR-RET-06 | Allow retrieval breadth (top-k) to be configured without a code change, defaulting to **12** results. | Implemented | `src/implementations/bedrock/knowledge-base-retrieval.ts` (`DEFAULT_NUMBER_OF_RESULTS = 12`), `infra/constructs/query-api-construct.ts` (`numberOfResults` → `NUMBER_OF_RESULTS`), `tests/architecture/stack-ownership.architecture.test.ts` |
 | FR-RET-07 | Suppress documents flagged `deprecated: true` from retrieval by default, with an env toggle to disable the filter. | Implemented | `src/implementations/s3vectors/hybrid-retrieval.ts` (filter `deprecated: { $ne: true }`), `src/compose.ts` (`SUPPRESS_DEPRECATED`), `src/implementations/s3vectors/hybrid-retrieval.test.ts` |
-| FR-RET-11 | Rerank retrieved passages before generation. | Partial | Only on the Converse path, the default, and only with `rerankerModelArn` set: `src/implementations/bedrock/converse-generation.ts`, `src/implementations/bedrock/client.ts` (`RERANK_REGION`, eu-central-1). Off by default, because eu-west-1 has no Rerank (ADR-0015 amendment). Ticket 21 measures it. |
+| FR-RET-11 | Rerank retrieved passages before generation. | Partial | Only on the Converse path, the default, and only with `rerankerModelArn` set: `src/implementations/bedrock/converse-generation.ts`, `src/implementations/bedrock/client.ts` (`RERANK_REGION` from `contracts/runtime-constants.ts`, eu-central-1). Off by default, because eu-west-1 has no Rerank (ADR-0015 amendment). Ticket 21 measures it. |
 
 ---
 
@@ -104,7 +104,7 @@ A status has no qualifier. A limit or a missing proof goes in the last column.
 - **How it works:** a follow-up sends `x-rag-session-id`. `ConverseGeneration` reads the
   last 3 turns from `ConversationTable` and rewrites the question into a standalone one for retrieval.
 - **Mode `secret-header`:** the session id is signed for 1 signed-in User.
-- **Code:** `src/implementations/serving/lambda-handler.ts` (`SESSION_HEADER`), `src/modules/serving/session-binding.ts`,
+- **Code:** `src/implementations/serving/lambda-handler.ts` (`SESSION_HEADER` from `contracts/http-headers.ts`), `src/modules/serving/session-binding.ts`,
   `src/implementations/bedrock/converse-generation.ts`,
   `src/implementations/dynamo/dynamo-conversation-store.ts`, `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts`.
 - **Tests:** `src/modules/router/router.test.ts` "hands the caller session to generation and returns the session

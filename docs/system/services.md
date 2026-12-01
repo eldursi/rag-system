@@ -90,7 +90,7 @@ Each version description names the tier, so a tier change cuts new versions.
   carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
   (`NON_ANSWER_CHECK_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
-  `src/implementations/bedrock/client.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
+  `contracts/runtime-constants.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
   type, so the query role gets it on `*`, and only when a reranker is set.
 - `InvokeModel` on the Knowledge Base's embedding model (`EMBEDDING_MODEL_ARN`) - `src/implementations/s3vectors/hybrid-retrieval.ts`,
   in mode `hybrid` (the default on Converse): 1 embedding of the question per request.

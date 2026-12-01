@@ -50,6 +50,9 @@ Rules: see the root AGENTS.md.
 ## Links between stacks
 - Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, the ops topic,
   and for hybrid search the vector index ARN and the KB's embedding model ARN.
+- Infra to Lambda code: `import type` only from `../src/` (a construct's `ENTRY` path string is fine). A shared value lives
+  in `../contracts/`: header names in `http-headers.ts`, table keys and runtime facts in `runtime-constants.ts`.
+  Pinned by `../tests/architecture/no-aws-in-core.architecture.test.ts`.
 - Infra to the query Lambda: environment variables only. Each setting is 1 row in `../contracts/query-settings.ts`
   (env name, context key, presence, parser with its range, default). `retrieval-stack.ts` parses the context once
   (`parseQueryContext`) and passes `settings` to `QueryApiConstruct`, which writes the env with `toQueryLambdaEnv`;

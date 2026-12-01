@@ -1,12 +1,12 @@
 // Feedback notifier logic: skip, cap, closing line, message text. Fakes only, no AWS.
 import { describe, expect, it } from 'vitest';
 import { FakeNotifyCap, FakeOpsNotifier } from '../../implementations/fake/fake-feedback-notify.js';
+import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX } from '../../../contracts/runtime-constants.js';
 import {
   buildNotice,
   capDecision,
   newThumbsDown,
   notifyThumbsDown,
-  DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX,
   type FeedbackChange,
 } from './feedback-notify.js';
 

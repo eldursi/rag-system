@@ -2717,3 +2717,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Changed.** Cold start now refuses what synth refuses: `GENERATION_MAX_TOKENS` outside 64-4096, a `SUPPRESS_DEPRECATED` that is not `true` or `false`, a malformed `TRUSTED_ORIGINS` origin. In `deployment/production.json`, `generationTemperature` must be a JSON number. `tests/architecture/env-contract.architecture.test.ts` reads the key list from the new module; its assertions are unchanged (rule 9).
 - **Unchanged.** Both stack templates, dev and production context, are identical to the baseline.
 - **Tests.** `contracts/query-settings.test.ts`, `tests/no-env-reads-in-src.test.ts`; parser tests replaced at the new interface. Deepening 2026-12, ticket 02.
+
+<a id="d-251"></a>
+### D-251 🟢 Infra and scripts import only types from `src/` *(2026-12-01)*
+- **Decision.** Values that the Lambda code and the infra both need live in pure modules in `contracts/`: `http-headers.ts` (`SHARED_SECRET_HEADER`, `SESSION_HEADER`, `USER_HEADER`) and `runtime-constants.ts` (`RERANK_REGION`, `SPEND_STOP_KEY`, `CONTENT_PAUSE_KEY`, `NOTIFY_CAP_KEY_PREFIX`, `DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX`, `EMBEDDING_DIMENSIONS`, `TEXT_KEY`). A new rule in `tests/architecture/no-aws-in-core.architecture.test.ts` refuses a value import from `src/` in non-test `infra/` and `scripts/` files. The Lambda `ENTRY` path strings are allowed, and so is `scripts/content-pause.ts` importing the eu-west-1 DynamoDB client factory.
+- **Why.** 6 infra files loaded Lambda implementation files for 1 constant each. That broke rule 3 (only 2 wiring files name implementations), and synth loaded SDK code it did not need.
+- **Unchanged.** Every value; both stack templates are identical to the baseline.
+- **Tests.** 2 new architecture tests; `tests/one-home-constants.test.ts` names the new homes (+10 checks). Deepening 2026-12, ticket 03.

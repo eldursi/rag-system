@@ -12,8 +12,8 @@ import { errorMessage, errorName, type FeedbackNotifyError } from '../../core/er
 import type { CapStep, NotifyCap } from '../../modules/interfaces/feedback-notify.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { SECONDS_PER_DAY, epochSeconds } from './time.js';
+import { NOTIFY_CAP_KEY_PREFIX } from '../../../contracts/runtime-constants.js';
 
-export const NOTIFY_CAP_KEY_PREFIX = 'notify-cap#';
 const TTL_SECONDS = 2 * SECONDS_PER_DAY;
 
 export interface DynamoNotifyCapConfig {
