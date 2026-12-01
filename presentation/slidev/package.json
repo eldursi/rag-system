@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The 28-minute talk on the rag-system, written in Slidev.",
+  "description": "The 36-minute talk on the rag-system, written in Slidev.",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "dev": "slidev --open",

@@ -1,7 +1,8 @@
 # The rag-system talk
 
-A 28-minute talk for about 120 engineers, including people who have not met RAG yet. It has 25
-slides (25 minutes), then questions until minute 28, then 7 backup slides for questions.
+A 36-minute talk for about 120 engineers, including people who have not met RAG yet. It teaches
+RAG in 8 steps, maps them to our AWS architecture, then tells the story from demo to request:
+27 main slides (33 minutes), then questions until minute 36, then backup slides for questions.
 
 | File | What it is |
 |---|---|

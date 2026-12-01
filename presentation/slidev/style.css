@@ -352,3 +352,49 @@ html.dark .kicker { color: #7aa7ff; background: #16304f; }
 .b table.steps th { text-align: left; color: var(--deck-accent); border-bottom: 2px solid var(--deck-accent); padding: 0.3rem 0.5rem; }
 .b table.steps td { border-bottom: 1px solid var(--deck-line); padding: 0.45rem 0.5rem; }
 .b table.steps td:first-child { font-weight: 700; width: 34%; }
+
+/* "How RAG works" (2026-12-01): 8 step slides and a recap, after the carousel style. Bold cards
+   with a solid bottom edge; green = indexing (sync path), blue = answering (question path). */
+.m .rs-lead { font-size: 27px; line-height: 1.3; margin: 0 0 0.8rem; }
+.m .rs-lead b { color: #0972D3; }
+.m .rs-lead.idx b { color: #1D8102; }
+.m .rs-stage { display: flex; align-items: center; gap: 0.7rem; border: 2px solid #D5E3F2; border-radius: 14px; padding: 0.8rem 1rem; background: #FBFDFF; min-height: 250px; }
+.m .rs-col { display: grid; gap: 0.6rem; flex: 1; }
+.m .rs-card { border: 2.5px solid #16191F; border-radius: 10px; box-shadow: 0 4px 0 #16191F; background: #fff; padding: 0.45rem 0.8rem; font-size: 21px; line-height: 1.3; }
+.m .rs-card b { font-size: 22px; }
+.m .rs-card .lbl { display: block; font-size: 17px; font-weight: 800; letter-spacing: 0.06em; color: #1E3A5F; margin-bottom: 0.15rem; }
+.m .rs-card.mono { font-family: Menlo, monospace; font-size: 20px; }
+.m .rs-card.out { border: 2.5px dashed #D13212; box-shadow: none; }
+.m .rs-card.out .lbl { color: #D13212; }
+.m .rs-card.c1 { border-left: 10px solid #7C3AED; } .m .rs-card.c2 { border-left: 10px solid #0D9488; }
+.m .rs-card.c3 { border-left: 10px solid #EA580C; } .m .rs-card.c4 { border-left: 10px solid #DB2777; }
+.m .rs-tag { display: inline-block; font-size: 16px; font-weight: 800; letter-spacing: 0.06em; color: #fff; border-radius: 6px; padding: 0 0.4rem; margin-bottom: 0.2rem; }
+.m .rs-tag.gl { background: #C2410C; } .m .rs-tag.cf { background: #1D4ED8; }
+.m .rs-box { flex: none; border: 2.5px solid #16191F; border-radius: 12px; box-shadow: 0 4px 0 #16191F; color: #fff; font-size: 24px; font-weight: 800; text-align: center; padding: 0.9rem 1rem; line-height: 1.2; }
+.m .rs-box.idx { background: #1D8102; } .m .rs-box.ans { background: #0972D3; }
+.m .rs-box small { display: block; font-size: 18px; font-weight: 600; }
+.m .rs-arrow { flex: none; font-size: 30px; font-weight: 800; color: #1E3A5F; }
+.m .rs-pill { display: inline-block; font-size: 18px; font-weight: 800; letter-spacing: 0.05em; border: 2px solid currentColor; border-radius: 999px; padding: 0.05rem 0.7rem; margin-top: 0.4rem; }
+.m .rs-pill.idx { color: #1D8102; } .m .rs-pill.ans { color: #0972D3; } .m .rs-pill.bad { color: #D13212; }
+.m .rs-body { font-size: 24px; margin-top: 0.8rem; line-height: 1.35; }
+.m .rs-map { flex: 1.2; height: 215px; }
+.m .rs-map svg { width: 100%; height: 100%; }
+.m .rs-phases { display: grid; grid-template-columns: 1fr; gap: 0.9rem; margin-top: 0.6rem; }
+.m .rs-phases div { border: 2.5px solid; border-radius: 12px; box-shadow: 0 4px 0 #16191F; padding: 0.7rem 1rem; background: #fff; }
+.m .rs-phases .idx { border-color: #1D8102; } .m .rs-phases .ans { border-color: #0972D3; }
+.m .rs-phases h3 { font-size: 22px; font-weight: 800; letter-spacing: 0.05em; margin: 0 0 0.4rem; }
+.m .rs-phases .idx h3 { color: #1D8102; } .m .rs-phases .ans h3 { color: #0972D3; }
+.m .rs-phases p { display: flex; gap: 0.5rem; margin: 0; }
+.m .rs-phases p span { flex: 1; text-align: center; font-size: 23px; font-weight: 800; border: 2px solid #16191F; border-radius: 8px; padding: 0.4rem 0; }
+.m .rs-phases p span small { display: block; font-size: 17px; color: #1E3A5F; }
+.m .rs-recap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem 0.9rem; }
+.m .rs-recap .row { grid-column: 1 / -1; font-size: 18px; font-weight: 800; letter-spacing: 0.06em; margin: 0.2rem 0 -0.2rem; }
+.m .rs-recap .row.idx { color: #1D8102; } .m .rs-recap .row.ans { color: #0972D3; }
+.m .rs-recap div:not(.row) { border: 2.5px solid #16191F; border-radius: 10px; box-shadow: 0 4px 0 #16191F; background: #fff; padding: 0.35rem 0.7rem; }
+.m .rs-recap span { display: block; font-size: 17px; font-weight: 800; color: #1E3A5F; }
+.m .rs-recap b { display: block; font-size: 24px; white-space: nowrap; }
+.m .rs-recap em { display: block; font-style: normal; font-size: 21px; color: #1E3A5F; line-height: 1.25; }
+.m .rs-recap .hot { background: #FFF7D6; }
+html.dark .m .rs-stage { background: #111821; border-color: #2b3a4d; }
+html.dark .m .rs-card, html.dark .m .rs-phases div, html.dark .m .rs-recap div:not(.row) { background: #18212c; border-color: #e6edf3; box-shadow: 0 4px 0 #e6edf3; }
+html.dark .m .rs-recap .hot { background: #3a3315; }

@@ -14,7 +14,7 @@ pnpm run build    # static copy of the deck in dist/ (git-ignored)
 ```
 
 Present from `pnpm run dev`. Press `p` for the presenter view: a second window with the notes, the
-next slide and a 28-minute countdown. Put that window on the laptop and the deck on the projector.
+next slide and a 36-minute countdown. Put that window on the laptop and the deck on the projector.
 Use the light theme on stage (`d` switches).
 
 Keep a built `dist/` on the laptop as the backup. It uses hash URLs (`/#/7`), so any static web
@@ -35,36 +35,47 @@ server can host it: run `python3 -m http.server 8848` inside `dist/` and open `h
 
 ## The slides
 
-The 16 main slides take 23 minutes, with 2 minutes spare for transitions or a slow demo. Questions
-run on slide 16 until minute 28. The budget follows the 2026-11-30 brief: problem and demo 5,
-retrieval and refusal 6, sources and sync 5, cost 3, evidence and the ask 4, spare 2. The backup
-slides follow a divider; each title is the question it answers. Show them only on request.
+The talk has 4 parts. A problem hook. Then "How RAG works" in 8 steps, after the "RAG, step by
+step" carousel the owner chose on 1 Dec 2026: 1 running example (the Incident Response Runbook and
+"Who owns the communications?"), a step badge, a phase tag and a progress bar
+(`components/StepHead.vue`). Then the AWS architecture: a recap that names the AWS part behind each
+step, and the full AWS map. Then the story, from the demo to the ask.
+
+The 26 talk slides take 33 minutes. Questions run on slide 27 until minute 36. The backup slides
+follow a divider; each title is the question it answers. Show them only on request.
 
 | # | Slide | Ends at |
 |---|---|---|
 | 1 | Ask the docs (cover) | min 0.25 |
 | 2 | What payment types do we offer on the website? | min 1.5 |
-| 3 | On our sample docs, it answers with its sources (live demo 1) | min 5 |
-| 4 | How that passage reached the answer | min 7 |
-| 5 | Search by meaning finds "comms" for "communications" | min 7.75 |
-| 6 | Exact codes: right page first in 5 of 8, up from 4 | min 9 |
-| 7 | When no page supports an answer, it says so (live demo 2) | min 10 |
-| 8 | 3 ways to say no, and what a yes does not prove | min 11 |
-| 9 | Approved pages only, but no sign-in yet | min 12.5 |
-| 10 | We load the pages ourselves, so the vectors stay ours | min 13.25 |
-| 11 | How a changed runbook is meant to reach the index | min 16 |
-| 12 | A daily cap, because budget data arrives hours late | min 19 |
-| 13 | What we have shown, on 21 sample pages in dev | min 20.5 |
-| 14 | What we cannot know until it runs on company pages | min 21.5 |
-| 15 | The ask: accounts for a pilot on real pages | min 23 |
-| 16 | Questions (backup index) | min 28 |
-| 17 to 36 | Backup, by question | backup |
+| 3 | How RAG answers a question | min 2.5 |
+| 4 to 11 | Steps 1 to 8: Load, Chunk, Embed, Store, Query, Retrieve, Augment, Generate | min 8.5 |
+| 12 | The 8 steps, and the AWS part behind each | min 9.5 |
+| 13 | The same steps as 2 paths on AWS | min 11 |
+| 14 | On our sample docs, it answers with its sources (live demo 1) | min 14.5 |
+| 15 | How that passage reached the answer | min 16 |
+| 16 | Search by meaning finds "comms" for "communications" | min 16.75 |
+| 17 | Exact codes: right page first in 5 of 8, up from 4 | min 18 |
+| 18 | When no page supports an answer, it says so (live demo 2) | min 19 |
+| 19 | 3 ways to say no, and what a yes does not prove | min 20 |
+| 20 | Approved pages only, but no sign-in yet | min 21.5 |
+| 21 | We load the pages ourselves, so the vectors stay ours | min 22.25 |
+| 22 | How a changed runbook is meant to reach the index | min 25 |
+| 23 | A daily cap, because budget data arrives hours late | min 28 |
+| 24 | What we have shown, on 21 sample pages in dev | min 29.5 |
+| 25 | What we cannot know until it runs on company pages | min 30.5 |
+| 26 | The ask: accounts for a pilot on real pages | min 32 |
+| 27 | Questions (backup index) | min 36 |
+| 28 onward | Backup, by question | backup |
 
-If you are behind, say slides 9 and 10 in 1 sentence each.
+If you are behind, say slides 20 and 21 in 1 sentence each. The steps of the teaching part are the
+same in every RAG system; the AWS names appear only from slide 12 on.
+
+A copy of the deck before this restructure is in `backup/` (slides, style and PDF of 1 Dec 2026).
 
 ## The live demo
 
-Slide 3 asks "What is the on-call escalation process?" and slide 7 asks the Lisbon Wi-Fi question,
+Slide 14 asks "What is the on-call escalation process?" and slide 18 asks the Lisbon Wi-Fi question,
 live in dev. Each slide also shows the recorded answer of 30 November, so it is the fallback when the
 demo fails. Do these steps the day before and 30 minutes before the talk:
 
@@ -79,7 +90,7 @@ demo fails. Do these steps the day before and 30 minutes before the talk:
    font for the response view. The local chat page is gone (D-242). When the Deployer reports a
    Backstage page (`DEPLOYER.md` section 5, check 9), ask in its widget instead.
 5. Ask both questions once. The escalation answer varies between runs; the escalation path itself
-   must match slide 3. If the core answer differs, update slide 3 from the new answer, with its date.
+   must match slide 14. If the core answer differs, update slide 14 from the new answer, with its date.
 
 The recorded answers, traces and checks are in `.claude/reports/dev-answers-2026-11-30/` (not
 committed). The old screenshots `public/ui-*.png` are no longer used by the deck.
@@ -93,9 +104,9 @@ committed). The old screenshots `public/ui-*.png` are no longer used by the deck
   (files, symbols and doc pages; not spoken).
 - Keep body text short: 1 point per slide, with the claim in the title. A new term gets 1 on-screen line (`<p class="def">`)
   where it first appears. There is no glossary slide.
-- The main talk draws the 2 paths with `components/PathDiagram.vue` (slides 4 and 11), at canvas
+- The main talk draws the 2 paths with `components/PathDiagram.vue` (slides 15 and 22), at canvas
   scale, on 1 fixed layout: the question path in blue on top, the sync path in green below, into
-  the index. The full AWS map (`components/ArchDiagram.vue`) is a backup slide.
+  the index. The full AWS map (`components/ArchDiagram.vue`) is slide 13. The meaning map of steps 4 to 6 is `components/MeaningMap.vue` (positions drawn by hand).
 - Focus rule: the part in focus gets a thin coloured outline; everything else drops to 40% opacity.
   No blur, glow or zoom. Every effect lasts under 0.5 s; "reduce motion" turns them off.
 - Style: AWS architecture-blog style (white background, thin lines, open arrowheads, black numbered

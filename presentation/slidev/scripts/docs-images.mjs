@@ -17,7 +17,7 @@ const slides = [
   { name: 'talk-sync-path', title: 'How a changed runbook is meant to reach the index', crop: 'svg.pd', lastClick: 3 },
   // Backup slides, titled by the question they answer.
   { name: 'worked-example', title: 'What happens to 1 question, step by step? (18 Nov record)', crop: 'svg.we', lastClick: 8 },
-  { name: 'architecture-full', title: 'What does the whole AWS system look like?', crop: 'svg.arch', lastClick: 1 },
+  { name: 'architecture-full', title: 'The same steps as 2 paths on AWS', crop: 'svg.arch', lastClick: 1 },
   { name: 'guardrails', title: 'Which guardrail settings?', crop: '.slidev-layout', lastClick: 4 },
   { name: 'mcp-route', title: 'Can I ask from my coding tool?', crop: 'svg.mini-vis', lastClick: 0 },
   { name: 'cost-timeline', title: 'How do the cap, budget and alerts fit together?', crop: '.slidev-layout', lastClick: 4 },

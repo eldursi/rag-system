@@ -146,7 +146,7 @@ numbers, not these.
 18. **Who owns this after the owner leaves at the end of the year?**
     The plan is the platform team: service accounts for GitLab and Confluence, so no token belongs to
     a person, and a company AWS account. `DEPLOYER.md` is the deploy guide.
-    Backing: deck slide 13; `DEPLOYER.md`.
+    Backing: deck slide 24; `DEPLOYER.md`.
 
 19. **Does it remember the conversation? Can I ask a follow-up?**
     Yes. `ConversationTable` keeps the last 3 turns of a session and deletes them 24 hours after the
@@ -184,13 +184,13 @@ numbers, not these.
 ## Rehearsal plan
 
 1. Run-through 1, alone, in the presenter view (`pnpm run dev` in `presentation/slidev`, then `p`).
-   Read only the "Say" part aloud. Note the time at slides 4, 11 and 15 against the time marks (min 5, 13.25 and 21.5).
+   Read only the "Say" part aloud. Note the time at slides 12, 22 and 26 against the time marks (min 9.5, 25 and 30.5).
 2. Run-through 2, standing, with a timer. Cut what pushed you past the marks. If behind, say slides
-   9 and 10 in 1 sentence each. The ask (slide 15) must start by minute 21.5.
+   20 and 21 in 1 sentence each. The ask (slide 26) must start by minute 30.5.
 3. Run-through 3, the morning of the talk, from the built `dist/` on the laptop, so you know the
    backup works without the network.
-4. Breaths: stop for 1 after the first answer (slide 3) and after "What we have shown" (slide 13).
-   Let the audience read slide 3 before you explain it.
+4. Breaths: stop for 1 after the first answer (slide 14) and after "What we have shown" (slide 24).
+   Let the audience read slide 14 before you explain it.
 5. Backup: the built HTML in `presentation/slidev/dist/` on the laptop. The demo is live on
-   slides 3 and 7 (under 60 seconds each); if it fails, stay on the slide: it shows the recorded answer of 30 Nov.
+   slides 14 and 18 (under 60 seconds each); if it fails, stay on the slide: it shows the recorded answer of 30 Nov.
 6. After the talk: add the questions you did not expect to this file.

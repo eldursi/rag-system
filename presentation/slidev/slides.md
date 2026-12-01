@@ -3,12 +3,12 @@ theme: seriph
 title: Ask the docs
 info: |
   The rag-system: cited answers from approved GitLab and Confluence pages, on AWS Bedrock in the EU (eu-west-1).
-  A 28-minute talk for engineers, some new to RAG: 25 minutes of slides and a live demo, then 3 minutes of questions. Backup slides follow, by question.
+  A 36-minute talk for engineers, some new to RAG: how RAG works in 8 steps, our AWS architecture, then the story with a live demo (33 minutes), then 3 minutes of questions. Backup slides follow, by question.
 colorSchema: light
 aspectRatio: 16/9
 canvasWidth: 980
 transition: slide-left
-duration: 28min
+duration: 36min
 timer: countdown
 routerMode: hash
 background: ''
@@ -29,9 +29,9 @@ Can engineers find a complete, current answer across GitLab and Confluence?
 [min 0 to 0.25]
 Say:
 Morning. This is about a small service that answers questions from our internal docs and links to the pages it used.
-I'll show it working, explain how it works, and finish with a request.
+I'll explain how this kind of tool works, show you ours working, and finish with a request.
 Transition: let's start with a question someone here has probably had to answer.
-Presenter rationale (not to read out): the talk follows 1 engineer with 1 question, from problem to request (Anderson, HBR 2013). Each title states the point of the slide (Naegle, PLOS Comp Biol 2021).
+Presenter rationale (not to read out): the talk opens on 1 engineer with 1 question, teaches RAG in 8 steps, maps them to AWS, then follows that engineer from demo to request (Anderson, HBR 2013). Each title states the point of the slide (Naegle, PLOS Comp Biol 2021).
 -->
 
 ---
@@ -59,8 +59,369 @@ Click 1: you know the answer is written down somewhere. Maybe TechDocs, maybe a 
 Our lists name 960 GitLab projects and 127 Confluence spaces.
 Click 2: and when you find a page, you still have a judgement to make. Is it current? Has it been replaced? And does it cover every payment method, or just the one its author worked on?
 I'll come back to this exact question at the end, because it's the first thing we want to test on real pages.
-Transition, say this before you advance: "Payments is the first question we want to test on company documents. For today's demo, we've loaded 21 sample pages. Let me show you what happens when an engineer asks about on-call escalation."
+Transition, say this before you advance: "Before I show you a tool that tries to answer that, here's how this kind of tool works, in 8 steps."
 Sources: the lists behind 960 and 127 are the original slide 2 notes; ingestion/gitlab_export/gitlab_client.py.
+-->
+
+---
+class: m
+---
+
+# How RAG answers a question
+
+<p class="rs-lead"><b>RAG</b>, retrieval-augmented generation: search our pages first, then let the model answer only from what the search found.</p>
+
+<div class="rs-phases">
+  <div class="idx"><h3>INDEXING · AHEAD OF TIME</h3><p><span><small>1</small>Load</span><span><small>2</small>Chunk</span><span><small>3</small>Embed</span><span><small>4</small>Store</span></p></div>
+  <div class="ans"><h3>ANSWERING · EVERY QUESTION</h3><p><span><small>5</small>Query</span><span><small>6</small>Retrieve</span><span><small>7</small>Augment</span><span><small>8</small>Generate</span></p></div>
+</div>
+
+<p class="rs-body">1 example runs through all 8 steps: our sample <b>Incident Response Runbook</b>, and the question <b>"Who owns the communications?"</b></p>
+
+<!--
+[min 1.5 to 2.5]
+Say:
+Before I show you our service, here's how this kind of tool works. It's called RAG, retrieval-augmented generation.
+The idea is simple. The model doesn't know our pages. So we search our pages first, and we give the model only what the search found.
+There are 2 phases. Indexing happens ahead of time, before anyone asks: 4 steps, in green.
+Answering happens every time someone asks: 4 more steps, in blue.
+I'll use 1 example all the way through: a runbook from our sample pages, and the question "Who owns the communications?".
+Transition: step 1 is getting the pages in.
+Presenter rationale (not to read out): teach the general model first, with 1 running example, then map it to AWS, then tell the story on that map. The structure follows the "RAG, step by step" carousel the owner chose on 1 Dec.
+Sources: docs/system/system-map.md.
+-->
+
+---
+class: m
+---
+
+<StepHead :n="1" />
+
+# Load
+
+<p class="rs-lead idx"><b>Load</b> each approved page as plain text, with a small metadata file.</p>
+
+<div class="rs-stage">
+  <div class="rs-col">
+    <div class="rs-card"><span class="rs-tag gl">GITLAB</span><br><b>incident-response.md</b></div>
+    <div class="rs-card"><span class="rs-tag cf">CONFLUENCE</span><br><b>Payments on-call rota</b></div>
+  </div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-box idx">Exporter<small>our code</small></div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-col" style="flex: 1.5">
+    <div class="rs-card mono"><span class="lbl">PLAIN TEXT</span>## Escalation path<br>On-call engineer → team lead → IC …</div>
+    <div class="rs-card"><span class="lbl">METADATA FILE</span>title · link · <b>deprecated: false</b></div>
+  </div>
+</div>
+
+<p class="rs-body">The metadata file is how an answer can <b>link to its page</b>, and how the search can <b>skip a withdrawn page</b>.</p>
+
+<!--
+[min 2.5 to 3.25]
+Say:
+Step 1 is load. The pages live in GitLab and Confluence, in different formats.
+Our exporter copies each approved page as plain text, as Markdown.
+Next to each page it writes a small metadata file: the title, the link back to the page, and a flag that says whether the page is deprecated.
+The title and link are how the final answer can link to its source. The deprecated flag is how the search can skip a page that has been withdrawn. You'll see that flag again.
+Transition: a whole page is too long to search well, so step 2 cuts it up.
+Sources: sample-corpus/runbooks/incident-response.md and its .metadata.json; sample-confluence (page 98005, "Payments on-call rota"); ingestion/common/engine.py.
+-->
+
+---
+class: m
+---
+
+<StepHead :n="2" />
+
+# Chunk
+
+<p class="rs-lead idx"><b>Chunk</b> each page into short passages, cut where the topic changes.</p>
+
+<div class="rs-stage">
+  <div class="rs-card mono" style="flex: 1">
+    <span class="lbl">INCIDENT RESPONSE RUNBOOK</span>
+    ## Severity levels<br>## Escalation path<br>## Declaring an incident<br>## Common error codes
+  </div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-col" style="flex: 1.2">
+    <div class="rs-card c1"><b>Passage 1</b> · Severity levels</div>
+    <div class="rs-card c2"><b>Passage 2</b> · Escalation path</div>
+    <div class="rs-card c3"><b>Passage 3</b> · Declaring an incident</div>
+    <div class="rs-card c4"><b>Passage 4</b> · Common error codes</div>
+  </div>
+</div>
+
+<p class="rs-body">Search is sharper on short, focused passages. Ours are at most <b>512 tokens</b>; a token is about ¾ of a word.</p>
+
+<!--
+[min 3.25 to 4]
+Say:
+Step 2 is chunk. We cut each page into short passages.
+Why? The search works better on a short passage about 1 thing than on a whole page about 10 things.
+Many systems cut every few hundred words, with some overlap so a sentence at the edge isn't lost.
+We cut where the topic changes instead. It's called semantic chunking. Each passage is at most 512 tokens, and a token is about three quarters of a word.
+The 4 passages here show the idea; the real cut can join or split sections.
+Transition: now each passage needs a form a computer can compare by meaning.
+Sources: infra/constructs/s3-vectors-kb-construct.ts (SEMANTIC, maxTokens 512, bufferSize 1, breakpoint 95; ADR-0021, D-128). The 4 passages are illustrative, not the recorded chunk boundaries.
+-->
+
+---
+class: m
+---
+
+<StepHead :n="3" />
+
+# Embed
+
+<p class="rs-lead idx"><b>Embed</b> each passage as a list of numbers that captures its meaning.</p>
+
+<div class="rs-stage">
+  <div class="rs-card c2" style="flex: 1"><span class="lbl">PASSAGE 2</span>"The IC owns comms; engineers own the fix."</div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-box idx">Embedding<br>model<small>Titan Text V2</small></div>
+  <div class="rs-arrow">→</div>
+  <div style="flex: 1">
+    <div class="rs-card mono">[-0.021,<br>&nbsp;0.047,<br>&nbsp;0.030,<br>&nbsp;0.003, …]</div>
+    <span class="rs-pill idx">1,024 NUMBERS</span>
+  </div>
+</div>
+
+<p class="rs-body">"comms" and "communications" are different words, but their numbers sit <b>close together</b>.</p>
+
+<!--
+[min 4 to 4.75]
+Say:
+Step 3 is embed. An embedding model turns each passage into a list of numbers. Ours is Amazon Titan Text Embeddings V2, and it gives 1,024 numbers per passage.
+These are the real first 4 numbers for the escalation passage.
+The point is this: passages with similar meaning get similar numbers, even when they share no words.
+The runbook says "comms". Someone will ask about "communications". Those land close together.
+Transition: we save those numbers somewhere we can search fast.
+Sources: infra/constructs/s3-vectors-kb-construct.ts (default Titan Text Embeddings V2, EMBEDDING_DIMENSION 1024, cosine); components/EmbeddingMap.vue (the 4 numbers are real Titan V2 output).
+-->
+
+---
+class: m
+---
+
+<StepHead :n="4" />
+
+# Store
+
+<p class="rs-lead idx"><b>Store</b> the numbers in an index built for search by meaning.</p>
+
+<div class="rs-stage">
+  <div class="rs-map"><MeaningMap /></div>
+  <div class="rs-arrow">→</div>
+  <div style="flex: 0.8; text-align: center">
+    <div class="rs-box idx">S3 Vectors<small>in our own bucket</small></div>
+    <span class="rs-pill idx">21 SAMPLE PAGES</span>
+  </div>
+</div>
+
+<p class="rs-body">Each vector is saved with its passage and metadata. Steps 1 to 4 run <b>when pages change</b>; steps 5 to 8 run on <b>every question</b>.</p>
+
+<!--
+[min 4.75 to 5.5]
+Say:
+Step 4 is store. A list of numbers is called a vector. We keep the vectors in an index built for 1 job: given a new vector, find the closest ones.
+Here, the points are drawn flat so you can see them. Passages about incidents sit together, apart from deploys and onboarding.
+Our index is Amazon S3 Vectors, in our own S3 bucket. Each vector is stored with its passage and its metadata file.
+Steps 1 to 4 run ahead of time, and again only when pages change. The sync that does that is meant to run twice a day; I'll come back to it.
+Steps 5 to 8 run every time someone asks a question.
+Transition: so, someone asks.
+Sources: infra/constructs/s3-vectors-kb-construct.ts; infra/constructs/sync-timing.ts (03:00 and 12:00 UTC); 21 sample pages: presentation/slidev/README.md, "The live demo". The map positions are drawn by hand.
+-->
+
+---
+class: m
+---
+
+<StepHead :n="5" />
+
+# Query
+
+<p class="rs-lead"><b>Query:</b> turn the question into numbers with the same model.</p>
+
+<div class="rs-stage">
+  <div style="flex: 1">
+    <div class="rs-card"><b>🔍 "Who owns the communications?"</b></div>
+    <div style="text-align: center; margin: 0.6rem 0"><span class="rs-box ans" style="display: inline-block">Same model · Titan Text V2</span></div>
+    <span class="rs-pill ans">★ LANDS NEXT TO THE INCIDENT PASSAGES</span>
+  </div>
+  <div class="rs-map"><MeaningMap question /></div>
+</div>
+
+<p class="rs-body">Same model, same space. Use a different model and the numbers <b>do not line up</b>.</p>
+
+<!--
+[min 5.5 to 6.25]
+Say:
+Step 5 is query. The question goes through the same embedding model as the passages.
+Same model, same space, so the question lands next to the passages that answer it. That's the star.
+If you embedded the question with a different model, the numbers wouldn't line up, and the search would return nonsense. That's why changing our embedding model means rebuilding the index.
+1 detail: if it's a follow-up in a conversation, we first rewrite it into a full question, so "who owns it?" becomes a question that makes sense on its own.
+Transition: now we find the closest passages.
+Sources: s3-vectors-kb-construct.ts, "CANNOT CHANGE IN PLACE (D-22)"; REWRITE_SYSTEM_PROMPT in src/implementations/bedrock/converse-generation.ts.
+-->
+
+---
+class: m
+---
+
+<StepHead :n="6" />
+
+# Retrieve
+
+<p class="rs-lead"><b>Retrieve</b> the 12 passages that sit closest to the question.</p>
+
+<div class="rs-stage">
+  <div class="rs-map"><MeaningMap question nearest /></div>
+  <div class="rs-col">
+    <div class="rs-card"><span class="lbl">✓ KEPT</span>Incident Response Runbook · "The IC owns comms"</div>
+    <div class="rs-card"><span class="lbl">✓ KEPT</span>… 11 more passages</div>
+    <div class="rs-card out"><span class="lbl">✗ DROPPED · DEPRECATED</span>Incident Response Runbook (LEGACY)</div>
+  </div>
+</div>
+
+<p class="rs-body">A <b>keyword search</b> runs alongside, for exact codes like IDN-388. A page marked deprecated <b>never comes back</b>.</p>
+
+<!--
+[min 6.25 to 7]
+Say:
+Step 6 is retrieve. The index compares the question's numbers with every passage, and we keep the 12 closest.
+Many teams add a keyword search here, because codes like IDN-388 carry no meaning. We do too; I'll show you what it changed.
+And here's the metadata flag from step 1. An old runbook sits close to this question too. Its metadata says deprecated, so the search filter drops it.
+Transition: we have 12 passages. Step 7 hands them to the model.
+Sources: DEFAULT_NUMBER_OF_RESULTS = 12 and the filter deprecated != true in src/implementations/s3vectors/hybrid-retrieval.ts; D-180 (hybrid default since 26 Nov); sample-corpus/runbooks/incident-response-legacy.md (deprecated).
+-->
+
+---
+class: m
+---
+
+<StepHead :n="7" />
+
+# Augment
+
+<p class="rs-lead"><b>Augment</b> the prompt: put the passages next to the question.</p>
+
+<div class="rs-stage" style="display: block">
+  <div class="rs-card mono" style="font-size: 19px">
+    <span class="lbl" style="color: #0972D3">RULE</span>Use only the numbered passages you are given. After each statement, cite its passage, for example [1]. If the passages do not answer, say so and cite nothing.<br><br>
+    <span class="lbl" style="color: #0972D3">PASSAGES</span>[1] The IC owns comms; engineers own the fix. … [12]<br><br>
+    <span class="lbl" style="color: #0972D3">QUESTION</span>Who owns the communications?
+  </div>
+</div>
+
+<p class="rs-body">The model is <b>not retrained</b>. It reads the right passages just before it answers. Change the page, and the answer changes.</p>
+
+<!--
+[min 7 to 7.75]
+Say:
+Step 7 is augment. That's the A in RAG. We build 1 prompt: a rule, the 12 numbered passages, and the question.
+The rule is our real one, shortened a little: use only these passages, cite the passage number after each statement, and if they don't answer the question, say so.
+Notice what doesn't happen. Nobody retrains the model. It reads the right passages just before it answers.
+So when a content owner fixes a page, the next answer changes. No training run.
+Transition: last step, the model writes the answer.
+Sources: SYSTEM_PROMPT in src/implementations/bedrock/converse-generation.ts (quoted in part); backup "Why not fine-tune the model?".
+-->
+
+---
+class: m
+---
+
+<StepHead :n="8" />
+
+# Generate
+
+<p class="rs-lead"><b>Generate</b> an answer, then check it before anyone sees it.</p>
+
+<div class="rs-stage">
+  <div class="rs-box ans">Claude<br>Haiku 4.5</div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-card" style="flex: 1"><span class="lbl">DRAFT</span>"The IC owns communications. [1]"</div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-box ans">Check<small>cited? grounded ≥ 0.7?</small></div>
+  <div class="rs-arrow">→</div>
+  <div class="rs-col" style="flex: 0.9">
+    <div class="rs-card"><span class="lbl">✓ PASS</span>answer + link</div>
+    <div class="rs-card"><span class="lbl">✗ FAIL</span>refusal</div>
+  </div>
+</div>
+
+<p class="rs-body">Many systems trust the prompt to make the model say "I don't know". We also <b>check after the model</b>, and refuse when the check fails.</p>
+
+<!--
+[min 7.75 to 8.5]
+Say:
+Step 8 is generate. The model, Claude Haiku 4.5, writes a draft, with passage numbers as citations.
+Most RAG guides stop there, and trust the prompt to make the model say "I don't know".
+We add 1 more thing. Before anyone sees the draft, a check asks 2 questions. Did it cite a passage? And does a grounding check agree that those passages support it, with a score of 0.7 or more?
+Pass, and you get the answer with links to the pages. Fail, and you get a fixed refusal. Nothing in between.
+Transition: that's the whole pipeline. Here it is with the AWS part behind each step.
+Sources: AnswerPolicy.finalise in src/modules/answering/answer-policy.ts (the only answer gate, D-49); grounding threshold 0.7 (docs/decision-log.md:135, uncalibrated).
+-->
+
+---
+class: m
+---
+
+<StepHead />
+
+# The 8 steps, and the AWS part behind each
+
+<div class="rs-recap">
+  <p class="row idx">INDEXING · WHEN PAGES CHANGE</p>
+  <div><span>1 LOAD</span><b>Exporters</b><em>our code, Lambda</em></div>
+  <div><span>2 CHUNK</span><b>Bedrock</b><em>Knowledge Base</em></div>
+  <div><span>3 EMBED</span><b>Titan Text V2</b><em>1,024 numbers</em></div>
+  <div><span>4 STORE</span><b>S3 Vectors</b><em>our own bucket</em></div>
+  <p class="row ans">ANSWERING · EVERY QUESTION</p>
+  <div><span>5 QUERY</span><b>Query Lambda</b><em>+ Titan Text V2</em></div>
+  <div class="hot"><span>6 RETRIEVE</span><b>S3 Vectors</b><em>meaning + keyword</em></div>
+  <div><span>7 AUGMENT</span><b>Query Lambda</b><em>rule + passages</em></div>
+  <div class="hot"><span>8 GENERATE</span><b>Haiku 4.5</b><em>+ grounding check</em></div>
+</div>
+
+<p class="rs-body">Steps 6 and 8 are where we measured things, so the story spends its time there.</p>
+
+<!--
+[min 8.5 to 9.5]
+Say:
+Here are the same 8 steps, with the AWS part that does each one.
+Top row, indexing. Our own exporters load the pages; they run as Lambda functions. The Bedrock Knowledge Base cuts and embeds them. S3 Vectors stores them, in our bucket.
+Bottom row, answering. 1 Lambda function handles the question: it embeds it, searches S3 Vectors, builds the prompt, and calls Claude Haiku 4.5, then the check.
+Everything runs in the EU, in eu-west-1.
+The 2 yellow boxes, retrieve and generate, are where we've measured things. That's where I'll spend the rest of the talk.
+Transition: here's how those parts connect.
+Sources: infra/constructs/python-export-lambda.ts; infra/constructs/export-all-construct.ts; infra/constructs/s3-vectors-kb-construct.ts; src/compose.ts; AGENTS.md rule 1 (EU only).
+-->
+
+---
+transition: fade
+clicks: 1
+class: b
+---
+
+# The same steps as 2 paths on AWS
+
+<ArchDiagram scene="full" :step="$clicks">
+  <p class="def arch-def">A Knowledge Base is the Bedrock part that cuts our pages into chunks and indexes them.</p>
+  <p class="def arch-def">A guardrail is a set of policies that Bedrock applies to the question and the answer.</p>
+</ArchDiagram>
+
+<!--
+[min 9.5 to 11] 1 click.
+Say:
+Here are the same parts as AWS draws them. First the question path, the blue arrows 1 to 7. It answers in a few seconds.
+On the left, outside AWS: Backstage, our developer portal, where an employee would ask.
+Our Lambda searches S3 Vectors, steps 5 and 6, and Haiku writes the answer, step 8. The guardrail is the check after it.
+2 words on screen are new. A Knowledge Base is the Bedrock part that cuts and indexes our pages. A guardrail is a set of policies that Bedrock applies to the question and the answer.
+Click 1: the sync path, the green dashed arrows A to F. That's steps 1 to 4, and it's meant to run twice a day.
+The 2 paths meet in 2 places: DynamoDB and S3 Vectors. There is no server and no container; only managed services.
+Transition: "That's how it works. Now back to the engineer with a question. Here's what it does with a real one."
+Sources: docs/system/system-map.md; docs/system/diagrams.md; infra/model-region-check.ts.
 -->
 
 ---
@@ -79,10 +440,10 @@ class: m
 
 
 <!--
-[min 1.5 to 5] Live demo here, then this slide as the fallback.
+[min 11 to 14.5] Live demo here, then this slide as the fallback.
 Live: ask "What is the on-call escalation process?" in Bruno (large response view). When the Backstage page is ready (DEPLOYER.md section 5, check 9), ask in the widget instead.
 Say:
-Here's a real answer from our dev environment. Dev holds 21 sample pages of a made-up company, not our pages.
+Payments is the first question we want to test on company pages. Today, dev holds 21 sample pages of a made-up company, not our pages. So here's an engineer asking about on-call escalation, in dev.
 Read the middle paragraph: the escalation path, and who owns communications. Each paragraph links to the page it came from. 3 pages here, from GitLab and Confluence.
 The answer varies a little between runs. The 2 extra paragraphs come from the Payments pages; the core path stays the same.
 If the live demo fails, say: "Here's the same question from earlier today" and stay on this slide.
@@ -100,14 +461,13 @@ clicks: 4
 <PathDiagram path="request" :step="$clicks" />
 
 <!--
-[min 5 to 7] 4 clicks. Build it 1 box at a time.
+[min 14.5 to 16] 4 clicks. Build it 1 box at a time.
 Say:
-This is retrieval-augmented generation, RAG for short. We search our documents first, then give the model the passages it can use to answer.
-There are 2 phases. Ahead of time, we index the pages. At question time, we answer. This is the question path.
-Click 1, search: ahead of time, each page is cut into passages and stored in an index, the green box. Your question searches that index by meaning and by keyword.
+You've seen the 8 steps. Here they are for that answer, on the question path.
+Click 1, search: steps 5 and 6. Your question searches the index by meaning and by keyword.
 That's what happened to the old runbook. Its owner marked it deprecated, and a page whose metadata says deprecated is never returned. It has the newer date in its header, so date alone wouldn't have saved you. It only works if the page owner marks it. An unmarked old page would still be found.
-Click 2, model: the 12 best passages go to the model, Claude Haiku 4.5, with 1 rule: use only these passages, and cite them.
-Click 3, checks: 2 things before you see anything. Did the draft cite a passage? And does a grounding check agree that the passages support it?
+Click 2, model: steps 7 and 8. The 12 best passages go to Claude Haiku 4.5, with 1 rule: use only these passages, and cite them.
+Click 3, checks: did the draft cite a passage? And does a grounding check agree that the passages support it?
 Click 4, answer: you get the answer with links to the pages, or a refusal. Nothing in between.
 1 search and 1 answer per question. No agent loop. There's a backup slide on why.
 Transition: the follow-up question shows why searching by meaning matters.
@@ -132,14 +492,12 @@ class: m
   <p class="status">Dev · same conversation · 30 Nov, 19:47 UTC</p>
 </div>
 
-<p class="def">An embedding turns a passage into numbers. Passages with similar meaning get similar numbers.</p>
-
 <!--
-[min 7 to 7.75]
+[min 16 to 16.75]
 Say:
 I asked a follow-up in the same conversation: who owns the communications?
 The runbook never says "communications". It says "comms". A plain keyword search would miss it.
-An embedding model turns each passage, and the question, into a list of numbers. Similar meaning gives similar numbers, so the question lands next to the right passage.
+That's step 3 at work: similar meaning gives similar numbers, so the question lands next to the right passage.
 The follow-up also works because the service rewrites it into a standalone question first, using the conversation.
 Transition: people search by meaning, but they also paste exact error codes. How well did our search handle those?
 Sources: q-comms-21.json (trace 9ff10618); sample-corpus/runbooks/incident-response.md, "Escalation path"; REWRITE_SYSTEM_PROMPT in src/implementations/bedrock/converse-generation.ts. Coordinates and the map: backup.
@@ -164,7 +522,7 @@ class: m
 <p class="src">Dev, sample pages, 26 Nov. Recall in the top 12 was equal in every question category.</p>
 
 <!--
-[min 7.75 to 9]
+[min 16.75 to 18]
 Say:
 Meaning is great until someone pastes a ticket code. Codes like IDN-388 carry no meaning, so a meaning-only search can rank the right page low.
 On 16 November S3 Vectors, our index, added keyword search alongside meaning. We measured it on 8 exact-code questions.
@@ -193,7 +551,7 @@ class: m
 <p class="def">The search still returned 12 passages. The draft cited none of them, so there was nothing to check. The service refused.</p>
 
 <!--
-[min 9 to 10] Live demo here if time allows, then this slide as the fallback.
+[min 18 to 19] Live demo here if time allows, then this slide as the fallback.
 Say:
 No sample page mentions Wi-Fi or Lisbon. For this question the search still returned 12 passages, just not useful ones.
 The model wrote a draft, but it cited none of those passages.
@@ -221,7 +579,7 @@ clicks: 1
 <p v-click="1" class="proof">A yes is not proof. Today 1 answer cited the right runbook and still swapped 2 steps.</p>
 
 <!--
-[min 10 to 11] 1 click.
+[min 19 to 20] 1 click.
 Say:
 Left: no citation, like Lisbon. Nothing to score, so a refusal.
 Middle: the draft cites passages, but a grounding check, a second Bedrock guardrail, scores how well those passages support it. Below 0.7, a refusal.
@@ -253,7 +611,7 @@ class: m
 </table>
 
 <!--
-[min 11 to 12.5]
+[min 20 to 21.5]
 Say:
 We only index pages whose content owner says every employee may read them. That's why there's no per-user permission check: every reader may see every page.
 Today, in dev, there's no sign-in. Anyone with the URL can ask, and so read what we index. The owner accepted that risk for dev, with sample pages.
@@ -278,7 +636,7 @@ class: m
 <p class="punch">That copying code is the sync. Its freshness is our job.</p>
 
 <!--
-[min 12.5 to 13.25]
+[min 21.5 to 22.25]
 Say:
 Bedrock has a managed option that loads pages for you. It keeps the vectors in its own store, and it has no GitLab connector.
 The owner wanted the vectors in our own S3 vector bucket. So we wrote our own exporters for GitLab and Confluence.
@@ -299,9 +657,9 @@ clicks: 3
 <p class="caveat">No real sync has completed. The last attempt, before 25 Nov, stopped at the GitLab token (401). Today's dev has no source set up; the sample pages were loaded by hand.</p>
 
 <!--
-[min 13.25 to 16]
+[min 22.25 to 25]
 Say:
-Same layout as before. The question path is faded on top. The green row is the sync, and it runs twice a day, at 03:00 and 12:00 UTC.
+Same layout as before. The question path is faded on top. The green row is the sync: steps 1 to 4 from the start of the talk. It's meant to run twice a day, at 03:00 and 12:00 UTC.
 Click 1, exporter: it asks GitLab and Confluence only for what changed since the last complete sync.
 Click 2, our S3: it writes each changed page to our bucket with a small metadata file. That file carries the deprecated flag you saw earlier.
 A page that's deleted at the source is removed from the index. A page marked deprecated stays, and the search filters it out.
@@ -331,7 +689,7 @@ class: m
 </table>
 
 <!--
-[min 16 to 19]
+[min 25 to 28]
 Say:
 Each row is a different kind of number, so I've labelled them.
 The question cap is a hard limit. It counts questions and stops at 40 a day in dev. After that, every request gets 429 until midnight UTC.
@@ -360,7 +718,7 @@ class: m
 <p class="src">Also: about 1,600 automated tests pass (27 Nov). That is an engineering check, not a quality score.</p>
 
 <!--
-[min 19 to 20.5]
+[min 28 to 29.5]
 Say:
 3 numbers, and the third matters as much as the first 2.
 All 21 sample pages indexed, with none failing. 11 from GitLab, 10 from Confluence. On 26 November, and again today after a fresh deploy.
@@ -392,7 +750,7 @@ class: m
 <p class="caveat">Not tested on company pages yet: a complete sync, and pages that change, are withdrawn or cannot be read.</p>
 
 <!--
-[min 20.5 to 21.5]
+[min 29.5 to 30.5]
 Say:
 These are separate things with separate owners, and they get mixed up.
 The service accounts let a real sync run. Today the GitLab token is mine, and it gets 401 in dev.
@@ -422,7 +780,7 @@ class: m
 <p class="src">We will come back with: pages synced and failed, scores per question type, cost per day. This is a pilot, not a rollout.</p>
 
 <!--
-[min 21.5 to 23]
+[min 30.5 to 32]
 Say:
 The ask: service accounts for GitLab and Confluence, and a company AWS account.
 Today the tokens and the AWS account are personal, and I leave at the end of the year. That's the main reason this needs to move now.
@@ -452,7 +810,7 @@ class: m
 </div>
 
 <!--
-[min 23 to 25 spare, then 3 minutes of questions]
+[min 32 to 33 spare, then 3 minutes of questions]
 Leave this up during questions. Each line is a backup slide.
 -->
 
@@ -466,7 +824,7 @@ class: b
 <p class="small">Shown only when someone asks</p>
 
 <!--
-[backup] Not part of the 28 minutes. Each slide title is the question it answers.
+[backup] Not part of the 36 minutes. Each slide title is the question it answers.
 -->
 
 ---
@@ -849,37 +1207,6 @@ Click 2: the monthly budget turns answering off. It is the backstop.
 Click 3: a 20 USD daily budget and a cost-anomaly monitor only send email.
 Click 4, the cost tag: the budgets count only spend with our project tag. It became active in dev on 25 November.
 Sources: `DEFAULT_DAILY_CAP` in contracts/query-settings.ts; `DEFAULT_MONTHLY_BUDGET_USD` in infra/config.ts; deployment/production.json; ADR-0007; docs/system/alternatives-and-cost.md.
--->
-
----
-transition: fade
-clicks: 1
-class: b
----
-
-# What does the whole AWS system look like?
-
-<ArchDiagram scene="full" :step="$clicks">
-  <p class="def arch-def">A Knowledge Base is the Bedrock part that cuts our pages into chunks and indexes them.</p>
-  <p class="def arch-def">A guardrail is a set of policies that Bedrock applies to the question and the answer.</p>
-</ArchDiagram>
-
-<!--
-[backup] Show only on request. 1 click.
-Say:
-Here is the whole system, in 2 steps.
-First the question path, the blue arrows 1 to 7. It answers in a few seconds.
-This is the blue row of slide 4: our Lambda searches S3 Vectors, our index, and Haiku writes the answer.
-On the left, outside AWS: Backstage, our developer portal, where an employee asks.
-Inside AWS, our stacks are in 1 Region, eu-west-1. The model call can run in another EU Region.
-2 words on screen are new. A Knowledge Base is the Bedrock part that indexes our pages.
-A guardrail is a set of policies that Bedrock applies. We come back to both.
-Click 1: the sync path, the green dashed arrows A to F. It refreshes the pages twice a day.
-GitLab and Confluence, where the pages live, are bottom left.
-The 2 paths meet in 2 places: DynamoDB and S3 Vectors.
-There is no server and no container. We use only managed services.
-The next slides walk through both paths.
-Sources: docs/system/system-map.md; docs/system/diagrams.md; infra/model-region-check.ts.
 -->
 
 ---
