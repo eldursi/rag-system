@@ -364,13 +364,14 @@ body,
 
 .md-typeset h2#who-are-you + p + .md-typeset__scrollwrap {
   display: block;
-  max-width: 58rem;
+  max-width: none;
   margin: 1.5rem 0 2.25rem;
   overflow: visible;
 }
 
 .md-typeset h2#who-are-you + p + .md-typeset__scrollwrap .md-typeset__table {
   display: block;
+  padding: 0;
 }
 
 .md-typeset h2#who-are-you + p + .md-typeset__scrollwrap table {
@@ -385,13 +386,12 @@ body,
 
 .md-typeset h2#who-are-you + p + .md-typeset__scrollwrap tbody {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
 .md-typeset h2#who-are-you + p + .md-typeset__scrollwrap tr {
   display: block;
-  min-height: 13rem;
   border: 1px solid var(--docs-line);
   border-radius: 0.6rem;
   padding: 1.1rem;
