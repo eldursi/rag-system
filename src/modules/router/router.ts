@@ -77,7 +77,7 @@ export class Router {
   // (`serving/unexpected`) both come back as an outcome.
   async run(question: Question, signal?: AbortSignal): Promise<QueryOutcome> {
     try {
-      const steps = this.steps(question);
+      const steps = this.steps(question, signal);
       return await (signal ? Promise.race([steps, rejectOnAbort(signal)]) : steps);
     } catch (reason) {
       // Return the typed timeout at once, without waiting for the transport to notice the abort,
@@ -89,7 +89,7 @@ export class Router {
     }
   }
 
-  private async steps(question: Question): Promise<QueryOutcome> {
+  private async steps(question: Question, signal?: AbortSignal): Promise<QueryOutcome> {
     // The pause check comes first, so a paused request starts no lookup and no paid work. A stale
     // index never blocks: it answers and reports itself in `index`.
     const freshness = await this.deps.freshnessCheck.authorizeAnswering();
@@ -123,8 +123,11 @@ export class Router {
     if (!generated.ok) return { index, result: generated, ...(lookupFault ? { lookupFault } : {}) };
     const draft = withSessionSteps(generated.value, opened?.steps ?? []);
     const result = await this.deps.answerPolicy.finalise(question.text, draft.text, draft.evidence);
-    // After the gate (D-49): a refused or failed turn is stored with an empty answer.
-    const saveFailed = conversation && opened ? (await conversation.record(opened, question.text, result)).saveFailed : false;
+    // After the gate (D-49): a refused or failed turn is stored with an empty answer. A turn whose
+    // deadline passed is not stored: the caller already got the timeout, never this answer.
+    const saveFailed = conversation && opened && !signal?.aborted
+      ? (await conversation.record(opened, question.text, result)).saveFailed
+      : false;
     return {
       index,
       result,

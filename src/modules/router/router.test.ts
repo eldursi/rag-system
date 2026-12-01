@@ -389,6 +389,26 @@ describe('Answer path - conversations', () => {
     expect(store.saved).toEqual([]);
   });
 
+  it('a turn whose deadline passed is not saved: the caller already got the timeout', async () => {
+    const controller = new AbortController();
+    let finished!: () => void;
+    const done = new Promise<void>((resolve) => { finished = resolve; });
+    const generation: AnswerGeneration = {
+      async generate() {
+        controller.abort(); // the deadline passes while generation runs
+        return ok(FakeAnswerGeneration.defaultDraft());
+      },
+    };
+    const { conversation, store } = withConversation();
+    const recording = { open: conversation.open.bind(conversation), record: async (...a: Parameters<Conversation['record']>) => { const r = await conversation.record(...a); finished(); return r; } };
+    const router = new Router(deps({ generation, conversation: recording as unknown as Conversation }));
+    const out = await router.run({ text: 'q', sessionId: 'sess-1' }, controller.signal);
+    await Promise.race([done, new Promise((r) => setTimeout(r, 50))]);
+
+    expect(out.result.ok ? undefined : out.result.error.kind).toBe('retrieval/timeout');
+    expect(store.saved).toEqual([]);
+  });
+
   it('a Router without a conversation hands generation no history and returns no sessionId', async () => {
     const { generation, histories } = recordingEngine();
     const audit = new FakeAuditLog();
