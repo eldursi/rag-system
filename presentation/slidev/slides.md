@@ -306,7 +306,7 @@ Click 1, exporter: it asks GitLab and Confluence only for what changed since the
 Click 2, our S3: it writes each changed page to our bucket with a small metadata file. That file carries the deprecated flag you saw earlier.
 A page that's deleted at the source is removed from the index. A page marked deprecated stays, and the search filters it out.
 Click 3, index: an ingestion job turns the new pages into passages and vectors. Then we record the time of the last complete sync.
-If that record is older than 48 hours, answers say the index may be out of date. In dev today every answer says so, because no real sync has completed.
+If that record is older than 48 hours, every answer warns: "These docs may be out of date. Recent edits could be missing." In dev today every answer shows it, because no real sync has completed.
 Safety: a listing error stops the run before anything is marked deleted, so a GitLab outage can't empty the index.
 Now the status, and it matters. This is built and tested in code. On the old dev, before 25 November, it ran once against a token that got 401 and took the failure path. Today's dev has no source set up at all: the sample pages were copied in by hand.
 Transition: each question costs money. How do we stop that running away?
