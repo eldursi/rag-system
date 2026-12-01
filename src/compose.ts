@@ -3,6 +3,7 @@
 // `createFakeRouter` wires fakes, so the whole query path runs with zero AWS.
 import { Router } from './modules/router/router.js';
 import { AnswerPolicy } from './modules/answering/answer-policy.js';
+import { Conversation } from './modules/conversation/conversation.js';
 import { FakeAnswerGeneration } from './implementations/fake/fake-answer-generation.js';
 import { FakeExactLookup } from './implementations/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './implementations/fake/fake-cost-guard.js';
@@ -159,9 +160,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
         numberOfResults,
         suppressDeprecated,
       }),
-      // Follow-up conversations. The standalone-question rewrite runs on the non-answer check
-      // model when one is set (usually cheaper), else on MODEL_ARN.
-      conversations: new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') }),
+      // The standalone-question rewrite of a follow-up runs on the non-answer check model when one
+      // is set (usually cheaper), else on MODEL_ARN.
       rewriteModelArn: config.optional('NON_ANSWER_CHECK_MODEL_ARN'),
       inputOutputGuardrail: { guardrailId: required('IO_GUARDRAIL_ID'), guardrailVersion: required('IO_GUARDRAIL_VERSION') },
     },
@@ -170,6 +170,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
 
   const router = new Router({
     generation,
+    // Follow-up conversations, saved after the Answer policy.
+    conversation: new Conversation(new DynamoConversationStore(docClient, { tableName: required('CONVERSATION_TABLE_NAME') })),
     exactLookup: new DynamoExactLookup(docClient, { tableName: required('EXACT_TABLE_NAME') }),
     costGuard: new DynamoCostGuard(
       docClient,

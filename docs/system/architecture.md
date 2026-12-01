@@ -117,7 +117,7 @@ implementation plus one fake. It is swappable for real only with two *production
 **Repo shape.** 1 top-level folder per deployable unit or shared input:
 
 ```
-src/           core/ (result, entities, errors, assert) · modules/ (router, answering, serving, interfaces)
+src/           core/ (result, entities, errors, assert) · modules/ (router, answering, conversation, serving, interfaces)
                implementations/ (bedrock, s3vectors, dynamo, cloudwatch, serving, secrets, notify, sns, fake,
                test-support) · compose.ts (wiring file, fake and production wiring)
 infra/         app.ts, ingestion-stack.ts, retrieval-stack.ts, web-stack.ts, constructs/, lambdas/
@@ -136,8 +136,9 @@ contracts/     the JSON contracts that 2 or more folders share
 |---|---|---|
 | Core | `src/core/` | `result/result.ts` (the ~20-line `Result` + `match`), `entities/entities.ts` (ubiquitous language), `errors/errors.ts` (the `AppError` union), `assert.ts` (`assertNever`) |
 | Interfaces | `src/modules/interfaces/` | The 10 AWS-free interface files |
-| Router | `src/modules/router/` | `classifier.ts` (deterministic identifier detection), `router.ts` (the 1 answer path: freshness check, cost guard, exact lookup for `related` links, retrieve, Answer policy) |
+| Router | `src/modules/router/` | `classifier.ts` (deterministic identifier detection), `router.ts` (the 1 answer path: freshness check, cost guard, exact lookup for `related` links, open the conversation, retrieve, Answer policy, record the turn) |
 | Answering | `src/modules/answering/answer-policy.ts` | The single grounding / refusal / citation-resolution gate |
+| Conversation | `src/modules/conversation/conversation.ts` | `Conversation`: `open(sessionId)` before generation, `record` after the Answer policy, over the `ConversationStore` interface |
 | Serving | `src/modules/serving/` | `handler.ts` (transport-agnostic `/query` logic + audit), `feedback-handler.ts` (`/feedback`), `feedback-notify.ts` (`notifyThumbsDown`: skips a repeated down, keeps the daily cap, builds 1 email per batch), `session-binding.ts` (binds a follow-up session to `x-rag-user` in mode `secret-header`), `request-deadline.ts` (the per-request deadline) |
 | Implementations | `src/implementations/` | `bedrock/` (the answer-generation implementation `converse-generation.ts`; `knowledge-base-retrieval.ts` (the `Retriever` type, `toPassage` and the default top-k; D-235); grounding, the non-answer check; `client.ts` pins the Rerank client to eu-central-1), `s3vectors/` (`hybrid-retrieval.ts`: the hybrid retriever), `dynamo/` (exact lookup, cost guard, freshness check, feedback, `dynamo-conversation-store.ts`: the Converse follow-up turns, `dynamo-notify-cap.ts`: the feedback email's daily counter), `cloudwatch/` (audit), `serving/` (the API entry and the Lambda entry), `secrets/` (`extension-secret.ts`: reads the `secret-header` value through the Parameters and Secrets Lambda Extension), `notify/` (`feedback-notify-entry.ts`, the 2nd wiring file, and `feedback-stream.ts`, which decodes the stream records), `sns/` (`sns-ops-notifier.ts`: publishes to `OpsAlerts`), `fake/` (test fakes), `test-support/` (shared test helpers); `aws-client-config.ts` defines the region and the retry budgets once; `request-deadline.ts` makes the SDK clients obey the request deadline |
 
@@ -412,7 +413,7 @@ never a custom resource.
 ### Stage 5 — Retrieval
 
 Hybrid is the only retriever (D-235): `src/compose.ts` wires `hybridRetriever` into `ConverseGeneration`.
-`AnswerGeneration` has one operation, `generate(question)`.
+`AnswerGeneration` has one operation, `generate(question, history)`.
 
 | Path | Concrete call | File |
 |---|---|---|
@@ -429,7 +430,7 @@ query decomposition: Bedrock's native one went with the `RetrieveAndGenerate` ro
 
 The Router runs 1 path for every question (`src/modules/router/router.ts`
 `Router.run`, private `steps`). The steps are: freshness check, cost guard, exact lookup (only when the classifier detects
-identifiers), retrieve and generate, Answer policy. An exact-lookup fault (a malformed exact-index
+identifiers), open the conversation, retrieve and generate, Answer policy, record the turn. An exact-lookup fault (a malformed exact-index
 row or a table outage) lets the answer continue without it ([D-98](../decision-log.md#d-98) says why). The answer goes out without
 `related`. The fault message goes to `lookupFault` on the audit record, never to the response.
 The response returns an exact hit that the answer does not cite in `related` as `{ title, url }`. It never returns it as
@@ -464,7 +465,9 @@ item after the last turn ([retention](data-flow-inventory.md)). `DynamoConversat
 writes by key only (`GetItem`, `PutItem`). A follow-up is rewritten into a standalone question
 for retrieval only. The rewrite runs on `NON_ANSWER_CHECK_MODEL_ARN`, else on `MODEL_ARN`. The guardrail
 and the answer get the original question. A turn with an empty draft (a guardrail block or no evidence)
-is stored with an empty answer; a draft that the answer gate refuses keeps its text (an accepted trade-off). A store fault
+The Router opens the `Conversation` (`src/modules/conversation/conversation.ts`) before generation and records the
+turn after the Answer policy. An answered turn stores the answer text; a refusal, a blocked turn or a gate error
+stores an empty answer, which never goes to the model again. A store fault
 lets the answer continue without it: a new session, or an answer with `sessionSaveFailed` on the audit record.
 
 `MODEL_ARN` is the ARN of the stack's tagged application inference profile. The stack copies it from the
@@ -625,10 +628,10 @@ Scroll horizontally or open the image to read the diagram.
    with `openSession`. A session id signed for anyone else starts a new session with status 200
    (`src/modules/serving/session-binding.ts`, [D-122](../decision-log.md#d-122)). In mode `none` the
    header goes to generation as it is, so whoever holds a session id can continue that conversation.
-   `ConverseGeneration` reads the session's last turns from `ConversationTable`.
+   The Router's `Conversation` reads the session's last turns from `ConversationTable`.
    An unknown or expired id starts a new session.
 6. The Router runs the **answer path**: freshness check → cost
-   guard → exact lookup → generate → Answer policy. Every question takes the same path;
+   guard → exact lookup → open the conversation → generate → Answer policy → record the turn. Every question takes the same path;
    detected identifiers only drive the exact lookup, whose hits come back as `related` links. The
    run never throws. A deadline becomes `retrieval/timeout`. An unexpected rejection becomes
    `serving/unexpected` (`src/modules/router/router.ts`).
@@ -842,7 +845,7 @@ one-file change plus one line in a wiring file: `ExactLookup`, `CostGuard`,
 
 | Interface | Method | Production implementation |
 |---|---|---|
-| `AnswerGeneration` | `generate(question)` → `Draft` (text, Evidence, retrieved sources) | `ConverseGeneration` |
+| `AnswerGeneration` | `generate(question, history)` → `Draft` (text, Evidence, retrieved sources) | `ConverseGeneration` |
 | `ExactLookup` | `lookup(identifiers)` → exact matches | `DynamoExactLookup` |
 | `CostGuard` | `authorizeAnswer()` → `Authorization`: checks the Spend stop and counts 1 question against the org-wide daily cap. It is not reserve-and-reconcile: every fresh attempt, a retry by the user too, uses 1 allowance | `DynamoCostGuard` |
 | `FreshnessCheck` | `authorizeAnswering()` → the Content pause and the index age | `DynamoFreshnessCheck` |

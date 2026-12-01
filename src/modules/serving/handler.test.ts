@@ -16,6 +16,7 @@ import { AnswerPolicy, REFUSAL_TEXT, GUARDRAIL_BLOCK_TEXT } from '../answering/a
 import { ConverseGeneration } from '../../implementations/bedrock/converse-generation.js';
 import type { Retriever } from '../../implementations/bedrock/knowledge-base-retrieval.js';
 import { FakeConversationStore } from '../../implementations/fake/fake-conversation-store.js';
+import { Conversation } from '../conversation/conversation.js';
 import { signSession, sessionHash } from './session-binding.js';
 import type { AuditLog } from '../interfaces/audit-log.js';
 
@@ -579,10 +580,10 @@ describe('the audit record can explain the answer it recorded', () => {
   // A Converse answer whose turn could not be saved still goes out; the
   // audit record says so, on the answered AND the refused path, never the response.
   it('records a failed session save, answered and refused, never in the response', async () => {
-    const draft = { ...FakeAnswerGeneration.defaultDraft(), sessionSaveFailed: true as const };
     for (const grounded of [true, false]) {
       const router = new Router({
-        generation: new FakeAnswerGeneration(draft),
+        generation: new FakeAnswerGeneration(),
+        conversation: new Conversation(new FakeConversationStore({}, { save: true })),
         exactLookup: new FakeExactLookup(),
         costGuard: new FakeCostGuard(),
         freshnessCheck: new FakeFreshnessCheck(),
@@ -681,7 +682,7 @@ describe('non-answer check continuing unchecked is audited (L4)', () => {
 });
 
 
-// The Converse path keeps conversations in its own store. The handler seals
+// The Conversation keeps its turns in its own store. The handler seals
 // its session ids (D-122), and a follow-up with a rewrite still takes 1 cost-guard unit.
 describe('conversations on the Converse path', () => {
   const binding = (owner: string) => ({ owner, secret: 'the-shared-secret' });
@@ -698,7 +699,8 @@ describe('conversations on the Converse path', () => {
     const costGuard = new FakeCostGuard();
     const charged = vi.spyOn(costGuard, 'authorizeAnswer');
     const router = new Router({
-      generation: new ConverseGeneration(model, { retriever, modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test', conversations: store }),
+      generation: new ConverseGeneration(model, { retriever, modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test' }),
+      conversation: new Conversation(store),
       exactLookup: new FakeExactLookup(),
       costGuard,
       freshnessCheck: new FakeFreshnessCheck(),

@@ -1,15 +1,17 @@
 // Router: the answer path. One run takes one query to one outcome (`QueryOutcome`); the serving
 // module projects that outcome into the response and the audit record. Every question takes the
-// same steps: freshness check -> cost guard -> exact lookup -> generate -> Answer policy, so
-// grounding, refusal and the daily cap apply to all of them.
+// same steps: freshness check -> cost guard -> exact lookup -> open the Conversation -> generate ->
+// Answer policy -> record the turn, so grounding, refusal and the daily cap apply to all of them, and
+// the Conversation stores only what the Answer policy let through.
 import { err, type Result } from '../../core/result/result.js';
-import type { Answer, ExactMatch, Question, RetrievedSource, Session, RetrievalInfo } from '../../core/entities/entities.js';
+import type { Answer, Draft, ExactMatch, Question, RetrievedSource, Session, RetrievalInfo, Step } from '../../core/entities/entities.js';
 import { errorMessage, type AppError } from '../../core/errors/errors.js';
 import type { AnswerGeneration } from '../interfaces/answer-generation.js';
 import type { ExactLookup } from '../interfaces/exact-lookup.js';
 import type { CostGuard } from '../interfaces/cost-guard.js';
 import type { FreshnessCheck, IndexStatus } from '../interfaces/freshness-check.js';
 import type { AnswerPolicy } from '../answering/answer-policy.js';
+import type { Conversation } from '../conversation/conversation.js';
 import { detectIdentifiers } from './classifier.js';
 
 // Interfaces only: the wiring file injects real or fake implementations, so the same logic runs in tests
@@ -20,6 +22,8 @@ export interface RouterDeps {
   readonly costGuard: CostGuard;
   readonly freshnessCheck: FreshnessCheck;
   readonly answerPolicy: AnswerPolicy;
+  // Follow-up conversations. Absent = no session: each turn stands alone.
+  readonly conversation?: Conversation;
 }
 
 // A document the exact lookup found that the answer does not cite. A link only, never Evidence
@@ -46,8 +50,8 @@ export interface QueryOutcome {
   // The index age and completeness the freshness check read. Absent only when the gate read failed
   // or the run timed out or threw.
   readonly index?: IndexStatus;
-  // The session this turn ended in, from the Draft. The response returns its id; the audit record
-  // keeps both fields.
+  // The session this turn ended in, from the Conversation. The response returns its id; the audit
+  // record keeps both fields.
   readonly session?: Session;
   readonly retrieval?: RetrievalInfo; // audit record only
   readonly sessionSaveFailed?: true; // audit record only
@@ -112,21 +116,34 @@ export class Router {
       if (looked.ok) matches = looked.value;
       else lookupFault = looked.error.message;
     }
-    const draft = await this.deps.generation.generate(question);
-    if (!draft.ok) return { index, result: draft, ...(lookupFault ? { lookupFault } : {}) };
-    const result = await this.deps.answerPolicy.finalise(question.text, draft.value.text, draft.value.evidence);
+    // A session fault never errors: a failed read is a new session with a step, a failed save a flag.
+    const conversation = this.deps.conversation;
+    const opened = conversation ? await conversation.open(question.sessionId) : undefined;
+    const generated = await this.deps.generation.generate(question, opened?.history ?? []);
+    if (!generated.ok) return { index, result: generated, ...(lookupFault ? { lookupFault } : {}) };
+    const draft = withSessionSteps(generated.value, opened?.steps ?? []);
+    const result = await this.deps.answerPolicy.finalise(question.text, draft.text, draft.evidence);
+    // After the gate (D-49): a refused or failed turn is stored with an empty answer.
+    const saveFailed = conversation && opened ? (await conversation.record(opened, question.text, result)).saveFailed : false;
     return {
       index,
       result,
-      retrievedPassages: draft.value.evidence.passages.length,
-      retrievedSources: draft.value.retrievedSources,
-      ...(draft.value.session ? { session: draft.value.session } : {}),
-      ...(draft.value.retrieval ? { retrieval: draft.value.retrieval } : {}),
-      ...(draft.value.sessionSaveFailed ? { sessionSaveFailed: true as const } : {}),
+      retrievedPassages: draft.evidence.passages.length,
+      retrievedSources: draft.retrievedSources,
+      ...(opened ? { session: { id: opened.id, restarted: opened.restarted } } : {}),
+      ...(draft.retrieval ? { retrieval: draft.retrieval } : {}),
+      ...(saveFailed ? { sessionSaveFailed: true as const } : {}),
       ...(lookupFault ? { lookupFault } : {}),
       ...(result.ok && !lookupFault ? { related: relatedLinks(matches, result.value) } : {}),
     };
   }
+}
+
+// Session steps go first; every step is renumbered from 0.
+function withSessionSteps(draft: Draft, sessionSteps: readonly Step[]): Draft {
+  if (sessionSteps.length === 0) return draft;
+  const steps = [...sessionSteps, ...(draft.evidence.steps ?? [])].map((e, step) => ({ ...e, step }));
+  return { ...draft, evidence: { ...draft.evidence, steps } };
 }
 
 function rejectOnAbort(signal: AbortSignal): Promise<never> {

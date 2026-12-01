@@ -14,6 +14,11 @@ import { FakeGrounding } from '../../implementations/fake/fake-grounding.js';
 import { FakeFreshnessCheck } from '../../implementations/fake/fake-freshness-check.js';
 import { FakeAuditLog } from '../../implementations/fake/fake-audit-log.js';
 import { ok, err } from '../../core/result/result.js';
+import { Conversation } from '../conversation/conversation.js';
+import { FakeConversationStore } from '../../implementations/fake/fake-conversation-store.js';
+import { FakeNonAnswerCheck } from '../../implementations/fake/fake-non-answer-check.js';
+import type { RecordedTurn, Turn } from '../interfaces/conversation-store.js';
+import type { Draft } from '../../core/entities/entities.js';
 import type { AnswerGeneration } from '../interfaces/answer-generation.js';
 import type { ExactLookup } from '../interfaces/exact-lookup.js';
 import type { CostGuard } from '../interfaces/cost-guard.js';
@@ -238,7 +243,7 @@ describe('Answer path (at handleQuery, on fakes)', () => {
     const generation: AnswerGeneration = {
       async generate() {
         retrievalCalls += 1;
-        return new FakeAnswerGeneration().generate({ text: 'unused' });
+        return new FakeAnswerGeneration().generate({ text: 'unused' }, []);
       },
     };
     const res = await ask(new Router(deps({ costGuard: unavailable, generation })), 'how does billing work end to end?');
@@ -247,45 +252,53 @@ describe('Answer path (at handleQuery, on fakes)', () => {
   });
 });
 
-// Continuing a conversation. The caller's session id reaches the generation
-// engine; the engine's session comes back in the answer and in the audit record; every turn still
-// ends in the Answer policy and takes one cost-guard unit.
+// Continuing a conversation. The Router opens the Conversation of the caller's session id, hands its
+// history to generation, and records the turn after the Answer policy; the session comes back in the
+// answer and in the audit record; every turn still ends in the Answer policy and takes one cost-guard unit.
 describe('Answer path - conversations', () => {
   // `shasum -a 256` of the 2 ids: the audit record keeps this, never the id itself.
   const SESS_1_SHA256 = 'abe633f3a47a2758174eabe9160daf36c4b1a33e8642ebf96e8f91c3fcbd5f9c';
   const SESS_NEW_SHA256 = 'c111347658f47333fa9b28e2c22916796238909b8459d9e198179b4e1950d904';
+  const HISTORY: RecordedTurn[] = [{ turnNumber: 1, question: 'how do I deploy?', answer: 'With the pipeline.', createdAt: '2026-11-26T10:00:00Z' }];
 
-  // A generation engine that records what it was asked and answers in the given session.
-  function sessionEngine(session?: { id: string; restarted: boolean }) {
-    const asked: { text: string; sessionId?: string }[] = [];
+  // A generation engine that records the history it was given and returns `draft` (non-empty text by default).
+  function recordingEngine(draft: Draft = FakeAnswerGeneration.defaultDraft()) {
+    const histories: (readonly Turn[])[] = [];
     const generation: AnswerGeneration = {
-      async generate(question) {
-        asked.push({ text: question.text, ...(question.sessionId !== undefined ? { sessionId: question.sessionId } : {}) });
-        return ok({ ...FakeAnswerGeneration.defaultDraft(), ...(session ? { session } : {}) });
+      async generate(_question, history) {
+        histories.push(history);
+        return ok(draft);
       },
     };
-    return { generation, asked };
+    return { generation, histories };
+  }
+
+  function withConversation(turns: Record<string, readonly RecordedTurn[]> = { 'sess-1': HISTORY }, fail: { recent?: boolean; save?: boolean } = {}, newId = 'sess-new') {
+    const store = new FakeConversationStore(turns, fail);
+    return { store, conversation: new Conversation(store, () => newId) };
   }
 
   function askIn(router: Router, audit: FakeAuditLog, text: string, sessionId?: string): Promise<QueryResponse> {
     return handleQuery(router, audit, { text, ...(sessionId ? { sessionId } : {}) });
   }
 
-  it('hands the caller session to generation and returns the session the turn ended in', async () => {
-    const { generation, asked } = sessionEngine({ id: 'sess-1', restarted: false });
+  it('continues the caller session: generation gets its history, and the answer returns the session', async () => {
+    const { generation, histories } = recordingEngine();
+    const { conversation, store } = withConversation();
     const audit = new FakeAuditLog();
-    const res = await askIn(new Router(deps({ generation })), audit, 'and for production?', 'sess-1');
+    const res = await askIn(new Router(deps({ generation, conversation })), audit, 'and for production?', 'sess-1');
 
-    expect(asked).toEqual([{ text: 'and for production?', sessionId: 'sess-1' }]);
+    expect(histories).toEqual([HISTORY]);
     expect(res.status).toBe(200);
     expect('sessionId' in res.body && res.body.sessionId).toBe('sess-1');
     expect(audit.events[0]).toMatchObject({ sessionHash: SESS_1_SHA256, sessionRestarted: false });
+    expect(store.saved[0]!.turns.at(-1)).toMatchObject({ turnNumber: 2, question: 'and for production?', answer: FakeAnswerGeneration.defaultDraft().text });
   });
 
   it('records a restarted session in the audit record only', async () => {
-    const { generation } = sessionEngine({ id: 'sess-new', restarted: true });
+    const { generation } = recordingEngine();
     const audit = new FakeAuditLog();
-    const res = await askIn(new Router(deps({ generation })), audit, 'and for production?', 'sess-expired');
+    const res = await askIn(new Router(deps({ generation, conversation: withConversation().conversation })), audit, 'and for production?', 'sess-expired');
 
     expect('sessionId' in res.body && res.body.sessionId).toBe('sess-new');
     expect(res.body).not.toHaveProperty('sessionRestarted');
@@ -293,7 +306,7 @@ describe('Answer path - conversations', () => {
   });
 
   it('a refused follow-up still returns its session, and grounding saw the follow-up as typed', async () => {
-    const { generation } = sessionEngine({ id: 'sess-1', restarted: false });
+    const { generation } = recordingEngine();
     const checked: string[] = [];
     const grounding = {
       async check(question: string) {
@@ -301,36 +314,106 @@ describe('Answer path - conversations', () => {
         return ok({ grounded: false, steps: [] });
       },
     };
-    const res = await askIn(new Router(deps({ generation, answerPolicy: new AnswerPolicy(grounding) })), new FakeAuditLog(), 'and the other one?', 'sess-1');
+    const router = new Router(deps({ generation, answerPolicy: new AnswerPolicy(grounding), conversation: withConversation().conversation }));
+    const res = await askIn(router, new FakeAuditLog(), 'and the other one?', 'sess-1');
 
     expect('refused' in res.body && res.body.refused).toBe(true);
     expect('sessionId' in res.body && res.body.sessionId).toBe('sess-1');
     expect(checked).toEqual(['and the other one?']);
   });
 
-  it('an engine without sessions (the Converse path) returns no sessionId', async () => {
-    const { generation, asked } = sessionEngine(undefined);
+  // The bug fix (D-49): the store keeps only text the Answer policy let through.
+  it('a draft that grounding refuses is stored with an empty answer', async () => {
+    const { generation } = recordingEngine();
+    const { conversation, store } = withConversation();
+    const router = new Router(deps({ generation, conversation, answerPolicy: new AnswerPolicy(new FakeGrounding(false)) }));
+    const out = await router.run({ text: 'and for production?', sessionId: 'sess-1' });
+
+    expect(out.result.ok && out.result.value.refused).toBe(true);
+    expect(store.saved).toEqual([{ sessionId: 'sess-1', turns: [...HISTORY, { turnNumber: 2, question: 'and for production?', answer: '', createdAt: expect.any(String) }] }]);
+  });
+
+  it('a non-answer refusal is stored with an empty answer the same way', async () => {
+    const { generation } = recordingEngine();
+    const { conversation, store } = withConversation();
+    const answerPolicy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(false));
+    const out = await new Router(deps({ generation, conversation, answerPolicy })).run({ text: 'and for production?', sessionId: 'sess-1' });
+
+    expect(out.result.ok && out.result.value.refused).toBe(true);
+    expect(store.saved[0]!.turns.at(-1)).toMatchObject({ turnNumber: 2, answer: '' });
+  });
+
+  it('the next follow-up after a refused turn gets a history without the refused text', async () => {
+    const { generation, histories } = recordingEngine();
+    const { conversation } = withConversation();
+    let grounded = false;
+    const grounding = { async check() { return ok({ grounded, steps: [] }); } };
+    const router = new Router(deps({ generation, conversation, answerPolicy: new AnswerPolicy(grounding) }));
+
+    await router.run({ text: 'and for production?', sessionId: 'sess-1' });
+    grounded = true;
+    await router.run({ text: 'and for staging?', sessionId: 'sess-1' });
+
+    expect(histories[1]).toEqual(HISTORY);
+    expect(JSON.stringify(histories[1])).not.toContain(FakeAnswerGeneration.defaultDraft().text);
+  });
+
+  it('a failed save still answers and sets sessionSaveFailed on the audit record only', async () => {
+    const { generation } = recordingEngine();
+    const audit = new FakeAuditLog();
+    const res = await askIn(new Router(deps({ generation, conversation: withConversation({ 'sess-1': HISTORY }, { save: true }).conversation })), audit, 'q', 'sess-1');
+
+    expect(res.status).toBe(200);
+    expect('refused' in res.body && res.body.refused).toBe(false);
+    expect(audit.events[0]).toMatchObject({ outcome: 'answered', sessionSaveFailed: true });
+    expect(JSON.stringify(res.body)).not.toContain('sessionSaveFailed');
+  });
+
+  it('a failed read starts a new session and its step reaches the refusal audit record', async () => {
+    const empty: Draft = { text: '', evidence: { passages: [], citations: [], steps: [{ step: 0, type: 'no-evidence' }] }, retrievedSources: [] };
+    const { generation } = recordingEngine(empty);
+    const audit = new FakeAuditLog();
+    const res = await askIn(new Router(deps({ generation, conversation: withConversation({}, { recent: true }).conversation })), audit, 'q', 'sess-1');
+
+    expect('sessionId' in res.body && res.body.sessionId).toBe('sess-new');
+    expect(audit.events[0]).toMatchObject({ sessionRestarted: true, steps: [{ step: 0, type: 'session-read-failed' }, { step: 1, type: 'no-evidence' }] });
+  });
+
+  it('a generation error saves no turn and returns no session', async () => {
+    const generation: AnswerGeneration = { async generate() { return err({ kind: 'retrieval/backend-unavailable', message: 'down' }); } };
+    const { conversation, store } = withConversation();
+    const out = await new Router(deps({ generation, conversation })).run({ text: 'q', sessionId: 'sess-1' });
+
+    expect(out.result.ok).toBe(false);
+    expect(out.session).toBeUndefined();
+    expect(store.saved).toEqual([]);
+  });
+
+  it('a Router without a conversation hands generation no history and returns no sessionId', async () => {
+    const { generation, histories } = recordingEngine();
     const audit = new FakeAuditLog();
     const res = await askIn(new Router(deps({ generation })), audit, 'and for production?', 'sess-1');
 
-    expect(asked[0]?.sessionId).toBe('sess-1');
+    expect(histories).toEqual([[]]);
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty('sessionId');
     expect(audit.events[0]?.sessionHash).toBeUndefined();
   });
 
-  it('an error before generation returns no sessionId, so the caller keeps its own', async () => {
-    const { generation, asked } = sessionEngine({ id: 'sess-1', restarted: false });
-    const res = await askIn(new Router(deps({ generation, freshnessCheck: new FakeFreshnessCheck('paused') })), new FakeAuditLog(), 'q', 'sess-1');
+  it('an error before generation opens no conversation and returns no sessionId, so the caller keeps its own', async () => {
+    const { generation, histories } = recordingEngine();
+    const { conversation, store } = withConversation();
+    const res = await askIn(new Router(deps({ generation, conversation, freshnessCheck: new FakeFreshnessCheck('paused') })), new FakeAuditLog(), 'q', 'sess-1');
 
     expect(res.status).toBe(503);
     expect(res.body).not.toHaveProperty('sessionId');
-    expect(asked).toHaveLength(0);
+    expect(histories).toHaveLength(0);
+    expect(store.reads).toEqual([]);
   });
 
   it('every turn of a conversation takes one cost-guard unit: the third turn on a cap of 2 is refused 429', async () => {
-    const { generation } = sessionEngine({ id: 'sess-1', restarted: false });
-    const router = new Router(deps({ generation, costGuard: new FakeCostGuard(2) }));
+    const { generation } = recordingEngine();
+    const router = new Router(deps({ generation, costGuard: new FakeCostGuard(2), conversation: withConversation().conversation }));
     const audit = new FakeAuditLog();
 
     expect((await askIn(router, audit, 'first question')).status).toBe(200);
@@ -348,15 +431,16 @@ describe('Answer path - a session bound to its owner', () => {
   const alice: SessionBinding = { owner: 'hash-of-alice', secret: SECRET };
   const bob: SessionBinding = { owner: 'hash-of-bob', secret: SECRET };
 
+  // Generation records the session id it was asked in; the Conversation mints the id 'sess-1'.
   function engine() {
     const asked: (string | undefined)[] = [];
     const generation: AnswerGeneration = {
       async generate(question) {
         asked.push(question.sessionId);
-        return ok({ ...FakeAnswerGeneration.defaultDraft(), session: { id: 'sess-1', restarted: false } });
+        return ok(FakeAnswerGeneration.defaultDraft());
       },
     };
-    return { generation, asked };
+    return { generation, asked, conversation: new Conversation(new FakeConversationStore(), () => 'sess-1') };
   }
 
   async function turn(router: Router, audit: FakeAuditLog, binding: SessionBinding, sessionId?: string) {
@@ -365,8 +449,8 @@ describe('Answer path - a session bound to its owner', () => {
   }
 
   it('the owner gets a signed token, not the raw id, and the token continues the same Bedrock session', async () => {
-    const { generation, asked } = engine();
-    const router = new Router(deps({ generation }));
+    const { generation, asked, conversation } = engine();
+    const router = new Router(deps({ generation, conversation }));
     const audit = new FakeAuditLog();
 
     const token = await turn(router, audit, alice);
@@ -379,8 +463,8 @@ describe('Answer path - a session bound to its owner', () => {
   });
 
   it("another user's token starts a new session: 200, never a 4xx, and the mismatch is in the audit record", async () => {
-    const { generation, asked } = engine();
-    const router = new Router(deps({ generation }));
+    const { generation, asked, conversation } = engine();
+    const router = new Router(deps({ generation, conversation }));
     const audit = new FakeAuditLog();
     const alicesToken = await turn(router, audit, alice);
 
@@ -393,25 +477,25 @@ describe('Answer path - a session bound to its owner', () => {
   });
 
   it("the raw Bedrock id, for example copied from an old record, does not continue anyone's session", async () => {
-    const { generation, asked } = engine();
+    const { generation, asked, conversation } = engine();
     const audit = new FakeAuditLog();
-    await turn(new Router(deps({ generation })), audit, alice, 'sess-1');
+    await turn(new Router(deps({ generation, conversation })), audit, alice, 'sess-1');
     expect(asked).toEqual([undefined]);
     expect(audit.events[0]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
   });
 
   it('a token signed with another secret (a replaced shared secret) starts a new session', async () => {
-    const { generation, asked } = engine();
-    const router = new Router(deps({ generation }));
+    const { generation, asked, conversation } = engine();
+    const router = new Router(deps({ generation, conversation }));
     const oldToken = await turn(router, new FakeAuditLog(), { owner: alice.owner, secret: 'old-secret' });
     await turn(router, new FakeAuditLog(), alice, oldToken);
     expect(asked).toEqual([undefined, undefined]);
   });
 
   it('the audit record keeps neither the raw id nor the token, only the SHA-256 of the id', async () => {
-    const { generation } = engine();
+    const { generation, conversation } = engine();
     const audit = new FakeAuditLog();
-    const token = await turn(new Router(deps({ generation })), audit, alice);
+    const token = await turn(new Router(deps({ generation, conversation })), audit, alice);
     const record = JSON.stringify(audit.events[0]);
     expect(record).not.toContain('sess-1');
     expect(record).not.toContain(String(token));

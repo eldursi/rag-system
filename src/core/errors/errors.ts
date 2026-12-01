@@ -39,7 +39,7 @@ export type FeedbackError = { kind: 'feedback/backend-unavailable'; message: str
 // The thumbs-down email runs in its own Lambda, off the /feedback path.
 export type FeedbackNotifyError = { kind: 'notify/backend-unavailable'; message: string };
 
-// Not in AppError: a session fault lets the answer continue without it inside ConverseGeneration (a new session, or the
+// Not in AppError: a session fault lets the answer continue without it inside the Conversation module (a new session, or the
 // answer without a saved turn). It reaches the audit record only as a step or
 // `sessionSaveFailed`.
 export type ConversationStoreError = { kind: 'conversation/backend-unavailable'; message: string };

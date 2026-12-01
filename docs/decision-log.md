@@ -19,7 +19,7 @@ The rules in force on 2026-11-30. Each row names the entry or ADR that holds the
 | Region | All stacks deploy to eu-west-1. Model calls use `eu.` inference profiles; the query role can call foundation models in 6 EU Regions, and the deploy check refuses any other model destination. | [D-45](#d-45), [D-164](#d-164), [D-204](#d-204) |
 | Models | Model ARNs are CDK context, never code. CDK creates the tagged application inference profile copy. | [D-45](#d-45), [D-107](#d-107) |
 | Answer path | 1 path: Converse generation with hybrid search on S3 Vectors, the only retriever. No semantic mode, no `RetrieveAndGenerate` rollback, no `degraded` field. | [D-180](#d-180), [D-203](#d-203), [D-235](#d-235) |
-| Follow-up questions | The `ConversationTable` keeps the turns for 24 h. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-180](#d-180), [D-122](#d-122), [D-203](#d-203) |
+| Follow-up questions | The `ConversationTable` keeps the turns for 24 h. The Router saves a turn after the Answer policy; a refused turn is stored empty. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-180](#d-180), [D-122](#d-122), [D-203](#d-203), [D-246](#d-246) |
 | Question path | Every Question takes the same steps: it is generated, grounded and capped. No `Tier`, no `lane` field in the API. | [D-53](#d-53), [D-189](#d-189), [D-219](#d-219) |
 | Grounding | 1 check per answer, in `AnswerPolicy.finalise`. It gets each distinct passage text once. | [D-49](#d-49), [D-156](#d-156) |
 | Agentic loop | No answer path runs an agentic loop. It reopens only with evidence and a new ADR. | [D-142](#d-142) |
@@ -2674,8 +2674,16 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Limit.** Production stacks have termination protection, so the CDK CLI cannot delete the rolled-back stack by itself. The person with AWS admin rights still deletes it and the resources it kept (`DEPLOYER.md` section 4, step 8; `docs/manual-cdk-deployment.md`).
 - **Tests.** `tests/deploy-production.test.ts`: 3 new tests.
 
+<a id="d-245"></a>
 ### D-245 🟢 The engine, not the Source, keeps an unreadable scope *(2026-12-01)*
 - **Decision.** A Source adapter lists 1 scope with `list_scope(state, scope)` and lets `ScopeUnreadable` propagate. `export_batch` catches it (`_list_scope` in `ingestion/common/engine.py`): it keeps that scope's stored keys and stored cursor and records the scope as stale. `ChangesBuilder`, `keep_stale` and the full-listing `scopes=None` path are deleted.
 - **Why.** "Nothing is marked removed because it could not be read" is an engine safety rule. Each adapter had to repeat it correctly, and the full-listing path ran only in tests. The adapter interface is now smaller, so a new Source (D-50) cannot forget the rule.
 - **Unchanged.** The Sync State bytes, the per-scope metering and log lines, and `fail_closed_when_every_scope_is_stale`.
 - **Tests.** `ingestion/tests/test_engine.py` `TestUnreadableScope`: 2 new tests. Deepening 2026-12, ticket 07.
+
+<a id="d-246"></a>
+### D-246 🟢 The Router saves the conversation turn after the Answer policy *(2026-12-01)*
+- **Decision.** A new module, `src/modules/conversation/conversation.ts` (`Conversation`), owns the `ConversationStore` port. The Router opens the Conversation before generation and records the turn after `AnswerPolicy.finalise`. A refused or blocked turn, or a gate error, is stored with an empty answer. `AnswerGeneration.generate(question, history)` gets the answered turns and no longer touches the store.
+- **Why.** `ConverseGeneration` saved `draft.text` before the gate ran. A draft that grounding or the non-answer check refused stayed in the history, and the next follow-up sent it to the model. That broke the 1-gate rule (D-49) for what the model reads as history. The code called it an "accepted gap"; it is now closed.
+- **Changed.** The `session-save-failed` audit step is gone; the `sessionSaveFailed` audit field still records every failed save. The `session-read-failed` step is unchanged. The stored item shape and the D-234 conflict handling are unchanged.
+- **Tests.** `src/modules/conversation/conversation.test.ts` (12, moved from `converse-generation.test.ts`); `router.test.ts`: refused, non-answer, follow-up history, save failure and generation-error cases. Deepening 2026-12, ticket 01.

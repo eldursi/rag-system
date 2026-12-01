@@ -16,12 +16,12 @@ export interface Question {
   readonly text: string;
   readonly sourceIp?: string; // for the audit record (ADR-0019)
   // The conversation this question continues. In mode `secret-header` the serving module has
-  // already checked that the caller owns it; the generation engine decides whether it can continue it.
+  // already checked that the caller owns it; the Conversation decides whether it can continue it.
   readonly sessionId?: string;
 }
 
 // The conversation session a turn ended in. `id` goes back to the caller for the next turn.
-// `restarted` is true when the engine could not continue the id the caller sent (malformed,
+// `restarted` is true when the Conversation could not continue the id the caller sent (malformed,
 // expired or unknown), so this turn started a new session.
 export interface Session {
   readonly id: string;
@@ -95,12 +95,7 @@ export interface Draft {
   readonly text: string;
   readonly evidence: Evidence;
   readonly retrievedSources: readonly RetrievedSource[];
-  // Set when the engine keeps conversations (the conversation store on Converse). Absent
-  // otherwise: each turn stands alone.
-  readonly session?: Session;
   readonly retrieval?: RetrievalInfo; // absent when no retriever ran (the fake)
-  // The Converse path answered but could not save the turn. Audit record only, never the response.
-  readonly sessionSaveFailed?: true;
 }
 
 export interface Answer {

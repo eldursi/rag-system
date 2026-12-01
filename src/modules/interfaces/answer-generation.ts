@@ -2,6 +2,7 @@
 import type { Result } from '../../core/result/result.js';
 import type { Draft, Question } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
+import type { Turn } from './conversation-store.js';
 
 // A boundary interface since D-203 (ADR-0012): 1 production implementation, wired in `compose.ts`:
 // `ConverseGeneration` (converse-generation.ts): retrieve (hybrid or the KB `Retrieve`), optional
@@ -20,6 +21,10 @@ import type { RetrievalError } from '../../core/errors/errors.js';
 //
 // Retrieved-sources list: one entry per retrieved source the engine exposes, with `cited` set. Scores are
 // optional: the retrievers return every result with its score; the fake carries none.
+//
+// `history`: the earlier answered turns of the Conversation, oldest first (empty for a first question).
+// The Router opens the Conversation and records the turn after the Answer policy; generation never
+// touches the conversation store.
 export interface AnswerGeneration {
-  generate(question: Question): Promise<Result<Draft, RetrievalError>>;
+  generate(question: Question, history: readonly Turn[]): Promise<Result<Draft, RetrievalError>>;
 }

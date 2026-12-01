@@ -71,7 +71,7 @@ describe('AnswerGeneration: the implementation and the fake return the same Draf
   for (const implementation of IMPLEMENTATIONS) {
     describe(implementation.name, () => {
       it('a cited answer becomes a Draft: text, keyed Evidence and a cited retrieved-sources list', async () => {
-        const res = await implementation.citedAnswer().generate({ text: 'when is the freeze?' });
+        const res = await implementation.citedAnswer().generate({ text: 'when is the freeze?' }, []);
         expect(res.ok).toBe(true);
         if (!res.ok) return;
         expect(res.value.text).toBe(ANSWER);
@@ -86,7 +86,7 @@ describe('AnswerGeneration: the implementation and the fake return the same Draf
       // An answer with nothing to cite is not a backend failure: the service worked and found
       // nothing citable, and an uncited answer must not ship, so it becomes a graceful refusal downstream.
       it('an answer with ZERO references is a refusal-eligible Draft, not an error', async () => {
-        const res = await implementation.answerWithoutReferences().generate({ text: 'q' });
+        const res = await implementation.answerWithoutReferences().generate({ text: 'q' }, []);
         expect(res.ok, 'must not be an error').toBe(true);
         if (!res.ok) return;
         // Load-bearing: keeping the text would ship ungrounded prose; '' makes the Answer policy refuse.
@@ -101,7 +101,7 @@ describe('AnswerGeneration: the implementation and the fake return the same Draf
       const { malformedResponse, failing } = implementation;
       if (!malformedResponse || !failing) return;
       it('a response carrying nothing usable is a backend failure', async () => {
-        const res = await malformedResponse().generate({ text: 'q' });
+        const res = await malformedResponse().generate({ text: 'q' }, []);
         expect(!res.ok && res.error.kind).toBe('retrieval/backend-unavailable');
       });
 
@@ -113,7 +113,7 @@ describe('AnswerGeneration: the implementation and the fake return the same Draf
         ['ThrottlingException', 'retrieval/backend-unavailable'],
       ] as const) {
         it(`maps a thrown ${name} to ${kind}`, async () => {
-          const res = await failing(name).generate({ text: 'q' });
+          const res = await failing(name).generate({ text: 'q' }, []);
           expect(!res.ok && res.error.kind).toBe(kind);
         });
       }

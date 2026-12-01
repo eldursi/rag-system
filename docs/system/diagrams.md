@@ -184,6 +184,7 @@ graph TD
         RTR["router/router.ts - answer path, QueryOutcome"]
         CLS["router/classifier.ts - identifiers"]
         POL["answering/answer-policy.ts - finalise"]
+        CNV["conversation/conversation.ts - open, record after the gate"]
     end
 
     ENTRY --> CMP
@@ -199,8 +200,8 @@ graph TD
     RTR --> POL
 ```
 
-**Part 2 of 6 - the application calls 8 of the query Lambda's 9 interfaces, and everything points at `core/`.**
-The 9th, `ConversationStore`, is called only inside `ConverseGeneration` (part 3).
+**Part 2 of 6 - the application calls all 9 of the query Lambda's interfaces, and everything points at `core/`.**
+The Router opens the Conversation before generation and records the turn after the Answer policy (D-246).
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -225,6 +226,7 @@ graph LR
         PA["NonAnswerCheck"]
         PAU["AuditLog"]
         PF["Feedback"]
+        PCS2["ConversationStore"]
     end
 
     CORE["core/ - Result, entities, errors"]
@@ -236,6 +238,8 @@ graph LR
     RTR --> PC
     RTR --> PE
     RTR --> PR
+    RTR --> CNV
+    CNV --> PCS2
     POL --> PG
     POL --> PA
 
@@ -280,7 +284,6 @@ graph LR
     A0 -.implements.-> PR
     A0 -->|"retriever, hybrid"| AH
     A0 -->|"uses"| AK
-    A0 -->|"uses"| PCS
     ACS -.implements.-> PCS
     AFG -.implements.-> PFG
     A4 -.implements.-> PC
@@ -888,8 +891,8 @@ Key behaviours:
 - **A failed exact lookup does not stop the answer (D-98).** A lookup fault does not stop the Question. The answer
   ships without `related` links, and the audit record keeps the fault in `lookupFault`.
 - **Follow-up questions.** A follow-up sends the last answer's `sessionId` in the
-  header `x-rag-session-id`. `ConverseGeneration` reads the last 3 turns from
-  `ConversationTable` and rewrites the question for retrieval. In mode
+  header `x-rag-session-id`. The Conversation module reads the last 3 turns from
+  `ConversationTable`, and `ConverseGeneration` rewrites the question for retrieval. In mode
   `secret-header` the `sessionId` is a session id signed for the signed-in User (`x-rag-user`); a session id
   signed for anyone else starts a new Conversation. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
@@ -1000,7 +1003,6 @@ sequenceDiagram
     end
     R->>B: Converse - Evidence numbered, input-output guardrail in-call, answer cites markers
     B-->>R: Draft - cited subset, or an empty Draft on an input block or unknown marker
-    R->>CT: PutItem - save the turn with a TTL, a fault sets sessionSaveFailed
 ```
 
 **Part 4 of 4 - the Answer policy, the audit record and the response.**
@@ -1019,6 +1021,9 @@ sequenceDiagram
     G-->>R: grounded or intervened - an answer clamped at 5000 characters counts as not grounded -
     opt Non-answer check wired
         R->>B: does the answer answer the Question - on a fault the answer continues, with a step -
+    end
+    opt a Conversation is wired
+        R->>R: record the turn after the gate - a refused or failed turn is stored with an empty answer, PutItem to ConversationTable, a fault sets sessionSaveFailed
     end
     R->>R: uncited exact hits become related links
     R-->>L: one QueryOutcome - result, index, related, retrievedSources, lookupFault

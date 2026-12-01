@@ -8,22 +8,18 @@
 // The retrieved-sources list lists EVERY retrieved result with its Retrieve score and `cited`, in Retrieve
 // order: the per-question list the eval runner reads for retrieval recall@k.
 //
-// Conversations, only with `conversations` configured: a well-formed caller session id with stored
-// turns continues; any other id starts a new session (`restarted`). With history, 1 extra Converse
-// call rewrites the question into a standalone one for retrieval; the guardrail and the answer
-// prompt get the original question, after the earlier answered turns as messages. Every turn is
-// saved. An empty Draft (a guardrail block, no evidence) is saved with an empty answer, which is
-// never sent to the model again. A Draft the Answer policy refuses later keeps its text (an
-// accepted gap). A session fault (read, rewrite, save) lets the answer continue without it, never an error. All calls run
-// inside the one cost-guard unit the Router took for this question.
+// Follow-ups: the Router passes the earlier answered turns of the Conversation as `history`. With
+// history, 1 extra Converse call rewrites the question into a standalone one for retrieval; the
+// guardrail and the answer prompt get the original question, after the earlier turns as messages.
+// A failed rewrite lets the answer continue without it, never an error. All calls run inside the one
+// cost-guard unit the Router took for this question.
 import { RerankCommand, type RerankResult } from '@aws-sdk/client-bedrock-agent-runtime';
-import { randomUUID } from 'node:crypto';
 import { ConverseCommand, type ContentBlock, type ConverseCommandOutput, type Message } from '@aws-sdk/client-bedrock-runtime';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { Citation, Draft, Passage, Question, RetrievalInfo, Step } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
-import { CONVERSATION_WINDOW_TURNS, type ConversationStore, type RecordedTurn } from '../../modules/interfaces/conversation-store.js';
+import type { Turn } from '../../modules/interfaces/conversation-store.js';
 import { toRetrievalError } from './retrieval-error-map.js';
 import type { Retriever } from './knowledge-base-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
@@ -39,15 +35,9 @@ export interface ConverseGenerationConfig {
   // The non-grounding input-output guardrail, applied in the Converse call to the question only
   // (guardContent) and to the answer. Grounding stays in the Answer policy.
   readonly inputOutputGuardrail?: { readonly guardrailId: string; readonly guardrailVersion: string };
-  // The conversation turns. Absent = no session: each turn stands alone.
-  readonly conversations?: ConversationStore;
   // The model that rewrites a follow-up into a standalone question. Absent = `modelArn`.
   readonly rewriteModelArn?: string;
 }
-
-// A session id this implementation continues: 2 to 100 characters of `[0-9a-zA-Z._:-]` (the Bedrock
-// session id rule, kept for the ids it mints and accepts). Any other id starts a new session.
-const SESSION_ID = /^[0-9a-zA-Z._:-]{2,100}$/;
 
 // The text Converse returns in place of an answer when the input-output guardrail blocks the
 // question: its `blockedInputMessaging` in infra/constructs/query-api-construct.ts. The fallback
@@ -78,8 +68,6 @@ const REWRITE_SYSTEM_PROMPT =
   'understands without the conversation. Keep its meaning and every name or identifier. ' +
   'Do not answer it. Reply with the question only.';
 const REWRITE_MAX_TOKENS = 200;
-// The stored window: the earlier turns a follow-up sees (the answered ones go to the rewrite and the answer prompt).
-const HISTORY_TURNS = CONVERSATION_WINDOW_TURNS;
 
 // One parsed Citation-marker answer: the text without markers and one span per valid marker.
 export type ParsedMarkers =
@@ -129,46 +117,17 @@ export class ConverseGeneration implements AnswerGeneration {
     private readonly reranker?: Reranker,
   ) {}
 
-  async generate(question: Question): Promise<Result<Draft, RetrievalError>> {
-    const store = this.config.conversations;
-    if (!store) return this.answer(question, question.text, []);
+  async generate(question: Question, history: readonly Turn[]): Promise<Result<Draft, RetrievalError>> {
+    if (history.length === 0) return this.answer(question, question.text, []);
     const events: Step[] = [];
-    const { id, restarted, turns } = await this.openConversation(store, question.sessionId, events);
-    // A refused or blocked turn (empty answer) keeps the session alive but is never fed back to the model.
-    const history = turns.filter((t) => t.answer !== '');
-    const searchText = history.length > 0 ? await this.rewrite(question.text, history, events) : question.text;
+    const searchText = await this.rewrite(question.text, history, events);
     const drafted = await this.answer(question, searchText, history);
-    if (!drafted.ok) return drafted;
-    let draft: Draft = { ...drafted.value, session: { id, restarted } };
-    // Every Draft saves its turn, an empty one with `answer: ''`, so the next follow-up continues.
-    // The store keeps 1 window per session: the last HISTORY_TURNS turns, written whole.
-    const turn = { turnNumber: (turns.at(-1)?.turnNumber ?? 0) + 1, question: question.text, answer: draft.text, createdAt: new Date().toISOString() };
-    const saved = await store.save(id, [...turns, turn].slice(-HISTORY_TURNS));
-    if (!saved.ok) {
-      events.push({ step: 0, type: 'session-save-failed' });
-      draft = { ...draft, sessionSaveFailed: true };
-    }
-    return ok(withEvents(draft, events));
-  }
-
-  // A well-formed id with stored turns continues. Anything else is a new session, restarted when the
-  // caller sent an id. A failed read is a new session too, with a step (the answer continues without it).
-  private async openConversation(
-    store: ConversationStore,
-    asked: string | undefined,
-    events: Step[],
-  ): Promise<{ id: string; restarted: boolean; turns: readonly RecordedTurn[] }> {
-    if (asked !== undefined && SESSION_ID.test(asked)) {
-      const read = await store.recent(asked);
-      if (read.ok && read.value.length > 0) return { id: asked, restarted: false, turns: read.value };
-      if (!read.ok) events.push({ step: 0, type: 'session-read-failed' });
-    }
-    return { id: randomUUID(), restarted: asked !== undefined, turns: [] };
+    return drafted.ok ? ok(withEvents(drafted.value, events)) : drafted;
   }
 
   // 1 Converse call, temperature 0, no guardrail: the rewrite only shapes the search. A failed or
   // empty rewrite searches with the original question, with a step (the answer continues without it).
-  private async rewrite(question: string, history: readonly RecordedTurn[], events: Step[]): Promise<string> {
+  private async rewrite(question: string, history: readonly Turn[], events: Step[]): Promise<string> {
     try {
       const out = (await this.model.send(
         new ConverseCommand({
@@ -189,7 +148,7 @@ export class ConverseGeneration implements AnswerGeneration {
 
   // Retrieve (with `searchText`), optional Rerank, Converse. `question.text` stays the question the
   // guardrail and the answer prompt see; `history` goes before it as earlier messages.
-  private async answer(question: Question, searchText: string, history: readonly RecordedTurn[]): Promise<Result<Draft, RetrievalError>> {
+  private async answer(question: Question, searchText: string, history: readonly Turn[]): Promise<Result<Draft, RetrievalError>> {
     const retrieved = await this.config.retriever({ ...question, text: searchText });
     if (!retrieved.ok) return retrieved;
     const { passages } = retrieved.value;
@@ -289,21 +248,21 @@ function replyText(out: ConverseCommandOutput): string {
 }
 
 // The rewrite's 1 user message: the earlier turns, then the follow-up.
-function transcript(history: readonly RecordedTurn[], question: string): string {
+function transcript(history: readonly Turn[], question: string): string {
   const turns = history.map((t) => `User: ${t.question}\nAssistant: ${t.answer}`).join('\n\n');
   return `Conversation:\n\n${turns}\n\nLast question: ${question}`;
 }
 
 // The earlier turns as alternating user and assistant messages, oldest first. Plain text, not
 // guard content: with a guardrail, only the new question is assessed.
-function historyMessages(history: readonly RecordedTurn[]): Message[] {
+function historyMessages(history: readonly Turn[]): Message[] {
   return history.flatMap((t): Message[] => [
     { role: 'user', content: [{ text: t.question }] },
     { role: 'assistant', content: [{ text: t.answer }] },
   ]);
 }
 
-// Session steps go first; every step is renumbered from 0.
+// Rewrite steps go first; every step is renumbered from 0.
 function withEvents(draft: Draft, events: readonly Step[]): Draft {
   if (events.length === 0) return draft;
   const steps = [...events, ...(draft.evidence.steps ?? [])].map((e, step) => ({ ...e, step }));
