@@ -101,10 +101,6 @@ export class IngestionStack extends Stack {
       removalPolicy,
       opsTopic: this.opsTopic, // KB per-document ingestion-failure alarm
     });
-    // The query Lambda no longer imports the KB id. Keep its export: the deployed RagRetrievalStack
-    // still imports it, and CloudFormation refuses to delete an export in use. Remove this line after
-    // RagRetrievalStack is deployed without the import, in every account.
-    this.exportValue(kb.knowledgeBaseId);
     this.vectorIndexArn = kb.indexArn;
     this.embeddingModelArn = kb.embeddingModelArn;
     this.gitlabDataSourceId = kb.dataSourceIds[CORPUS_PREFIX];

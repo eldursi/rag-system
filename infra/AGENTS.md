@@ -48,7 +48,7 @@ Rules: see the root AGENTS.md.
   `../deployment/README.md`). The GitLab CI jobs and their gates: `../docs/ci-pipeline.md`.
 
 ## Links between stacks
-- Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, the ops topic,
+- Ingestion to retrieval: `RetrievalStackProps` takes the exact table, the freshness table and sources, the ops topic,
   and for hybrid search the vector index ARN and the KB's embedding model ARN.
 - Infra to Lambda code: `import type` only from `../src/` (a construct's `ENTRY` path string is fine). A shared value lives
   in `../contracts/`: header names in `http-headers.ts`, table keys and runtime facts in `runtime-constants.ts`.

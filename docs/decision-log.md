@@ -2745,6 +2745,12 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Decision.** `src/implementations/bedrock/knowledge-base-retrieval.ts` is deleted. `s3vectors/hybrid-retrieval.ts` owns `Retriever`, `Retrieved`, `DEFAULT_NUMBER_OF_RESULTS` and a `toPassage` that maps an S3 Vectors hit straight to a Passage. `retrieval-error-map.ts` moves to `src/implementations/`, because Bedrock and S3 Vectors code both use it. The `KNOWLEDGE_BASE_ID` setting and env variable are removed; tests now find the query Lambda by `CONVERSATION_TABLE_NAME`.
 - **Why.** After D-235 nothing called the KB `Retrieve` API. The module only kept a KB result shape that the hybrid retriever built by hand to reuse 1 mapping, and the env variable was kept only so tests could find the Lambda.
 - **Rule 9.** 3 architecture tests (observability, runtime-upgrade, stack-ownership) changed only how they find the query Lambda; no rule changed.
-- **Follow-up.** `ingestion-stack.ts` keeps the KB id export (`exportValue`), because the deployed dev `RagRetrievalStack` still imports it and CloudFormation refuses to delete an export in use. Remove that line after `RagRetrievalStack` deploys without the import.
+- **Follow-up.** `ingestion-stack.ts` keeps the KB id export (`exportValue`), because the deployed dev `RagRetrievalStack` still imports it and CloudFormation refuses to delete an export in use. Removed in D-255 after the dev deploy.
 - **Template.** The only change: the query Lambda env loses `KNOWLEDGE_BASE_ID`.
 - **Tests.** `hybrid-retrieval.test.ts` +8 (the old Passage expectations); a new check that every settings row has a reader. Deepening 2026-12, ticket 06.
+
+<a id="d-255"></a>
+### D-255 🟢 RagIngestionStack no longer exports the Knowledge Base id *(2026-12-01)*
+- **Decision.** The `exportValue(kb.knowledgeBaseId)` line in `infra/ingestion-stack.ts` that D-254 kept is removed. `tests/architecture/stack-ownership.architecture.test.ts` checks that the ingestion stack has no KB-id output (rule 9: a new check, no rule changed).
+- **Why.** The dev `RagRetrievalStack` was deployed without the import on 2026-12-01 (`UPDATE_COMPLETE`), so the export is unused. No production stack exists yet, so no other account imports it.
+- **Template.** The only change: the ingestion stack loses that 1 output.

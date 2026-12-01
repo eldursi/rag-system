@@ -29,6 +29,12 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     });
   });
 
+  // D-255: nothing in RagRetrievalStack reads the KB id since D-254, so IngestionStack exports none.
+  it('IngestionStack exports no Knowledge Base id', () => {
+    const outputs = Object.keys(template.toJSON().Outputs ?? {});
+    expect(outputs.filter((key) => key.includes('KnowledgeBaseId'))).toEqual([]);
+  });
+
   // Verifies the KB is the classic VECTOR type on S3_VECTORS storage wired by ARNs - the
   // ADR-0017 engine, provisioned natively (no custom-resource Lambda in this path).
   it('IngestionStack owns the S3 Vectors knowledge base', () => {
