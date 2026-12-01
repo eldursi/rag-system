@@ -27,7 +27,7 @@ questions in section 2 in 1 message, before anything else. Section 8 says when t
   resources that is created and updated together. The deploy job refuses any other list.
 - The REST API is `REGIONAL` and accepts TLS 1.2 or 1.3 only. A first deploy creates it that way. Read the API URL from the stack output `QueryApiEndpoint...` (section 5).
 - The answer path is Converse with hybrid search: it searches the vector index with keywords and vectors together. The index must
-  be in mode `ENHANCED`; a new vector bucket starts in that mode `[VERIFY]`. 1 custom resource, `TextSearchConfig`, turns on
+  be in mode `ENHANCED`; a vector bucket created on or after 30 September 2026 starts in that mode. 1 custom resource, `TextSearchConfig`, turns on
   the keyword search on the index. CloudFormation cannot set it yet, so the diff shows it and its Lambda function as additions.
 
 ### Where the AWS commands run
@@ -57,7 +57,7 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 3. **Confluence spaces** (`confluenceSpaces`). "Which Confluence space keys may the system index?
    What is the site name (the part before `.atlassian.net`)?" Skip this item if the company uses GitLab only.
 4. **The tokens.** "Who creates the GitLab token and the Confluence token, and who puts them into
-   AWS after the deploy?" Item 5 below lists what each token needs. Also ask:
+   AWS after the deploy?" Check 5 below lists what each token needs. Also ask:
    - "Is the Confluence token a scoped API token or a classic API token?" The default is scoped. The
      type decides `confluenceBaseUrl`.
    - "What is the email address of the Confluence service account?" It goes into the secret in
@@ -67,8 +67,10 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 6. **Alert email** (`opsAlertEmail`). "Which email address receives alarms, and who reads it?"
 7. **AWS account** (`expectedAccountId`). "What is the 12-digit account id? Who has AWS admin access to it? Who can sign in to the AWS Organizations management account?" The person with AWS admin rights
    does the steps that an agent cannot do.
-8. **Approval.** "Who reads the deploy diff and gives the written yes (the Owner)? Who clicks the
-   manual `deployment:production` job? Both must be allowed on the `production` environment."
+8. **Approval.** "Who reads the deploy diff and gives the written yes (the Owner)? Who clicks the 2
+   manual jobs, `deployment:review` and `deployment:production`?" The Owner and the person who clicks
+   `deployment:production` must be allowed on the `production` environment. `deployment:review` needs only
+   the right to run pipelines on the protected branch.
 9. **The GitLab project and the runner.** "Which company GitLab project (full path) will hold this
    repository? Does it exist already?" Then the runner facts, from the person who runs the runners
    (a runner is the machine that runs the CI jobs):
@@ -76,8 +78,9 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
    - Is the runner protected (it runs only jobs on protected branches)?
    - Are the AWS credentials protected CI/CD variables, or does the runner have its own AWS role?
    - If the runner is an EC2 machine: is the instance metadata hop limit 2 or more?
-10. **The Backstage owner.** "Who owns the Backstage deployment?" Ask only in `secret-header` mode.
-    This person gives the shared secret to Backstage (section 4, step 9).
+10. **The Backstage owner.** "Who owns the Backstage deployment?" Ask in every mode. This person gives
+    you the demo page (section 5, check 9). In `secret-header` mode, this person also gives the shared
+    secret to Backstage (section 4, step 9).
 
 Also tell the owner, in the same message, what comes after the deploy: once a sync has completed, you
 draft about 30 questions from the company pages and send them to the owner to approve 1 by 1 (section 5,
@@ -93,10 +96,17 @@ Do each check below. Write down every value: section 3 uses them.
    - Check: `aws sts get-caller-identity --query Account --output text`
    - Worked when: it prints the account id from owner answer 7.
 
-2. **Bedrock model access.** The person with AWS admin rights turns on 2 models in the Bedrock console, Region eu-west-1,
-   page **Model catalog**: **Claude Haiku 4.5** and **Amazon Titan Text Embeddings V2**. The person with AWS admin rights
-   also submits the Anthropic use case form once.
-   - Check: each command prints `AUTHORIZED AVAILABLE AVAILABLE`.
+2. **Bedrock model access.** Serverless models are available by default, so no model needs to be turned on.
+   Claude Haiku 4.5 still needs 2 things in this account. The person with AWS admin rights does both:
+   1. Submit the Anthropic use case form once, unless the organization already submitted it.
+   2. Make the first call. In the Bedrock console, Region eu-west-1, page **Model catalog**, open
+      **Claude Haiku 4.5** in the playground and send 1 message. The first call starts the model's AWS Marketplace
+      subscription for the account. It needs Marketplace rights, which the stack's roles do not have.
+      The subscription can take up to 15 minutes.
+
+   Titan Text Embeddings V2 is an Amazon model and needs neither step.
+   - Check: each command prints `AUTHORIZED AVAILABLE AVAILABLE`. If it does not after 15 minutes, stop and
+     report (section 8).
 
      ```bash
      aws bedrock get-foundation-model-availability --region eu-west-1 --model-id anthropic.claude-haiku-4-5-20251001-v1:0 \
@@ -119,7 +129,8 @@ Do each check below. Write down every value: section 3 uses them.
    - Check: `aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --query "Stacks[0].[StackStatus,Parameters[?ParameterKey=='Qualifier'].ParameterValue | [0]]" --output text`
    - Worked when: it prints `CREATE_COMPLETE hnb659fds` or `UPDATE_COMPLETE hnb659fds`.
    - If the stack does not exist (`Stack with id CDKToolkit does not exist`), the person with AWS admin rights runs
-     `pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1` in a clone of this repository.
+     these 3 commands in a clone of this repository: `corepack enable`, then `pnpm install --frozen-lockfile`,
+     then `pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1`.
    - If it prints another qualifier, stop and report (section 8). Using it needs a `cdk.json` change.
 
 5. **The approved sources and their tokens.** Production needs at least 1 text source: a GitLab
@@ -165,7 +176,8 @@ Do each check below. Write down every value: section 3 uses them.
 7. **The GitLab project and the CI identity.** A person with the Maintainer role sets these in the
    company GitLab project. The pipeline file `.gitlab-ci.yml` cannot set them.
    - **A runner.** It is a Docker executor that can reach `docker.io`, `registry.npmjs.org`,
-     `awscli.amazonaws.com` and the npm package registry.
+     `awscli.amazonaws.com`, the Debian package mirror `deb.debian.org` (the deploy jobs run `apt-get`),
+     and `pypi.org` with `files.pythonhosted.org` (the documentation job runs `pip install`).
    - **Untagged jobs.** No job in `.gitlab-ci.yml` has `tags:`. In **Settings, CI/CD, Runners**, the
      runner must show "Run untagged jobs". If no such runner exists, stop and report: adding `tags:`
      is a change to `.gitlab-ci.yml`.
@@ -181,7 +193,7 @@ Do each check below. Write down every value: section 3 uses them.
        On an EC2 runner, the instance metadata hop limit must be 2 or more. Only then do the Docker
        containers reach the instance role.
    - The pipeline file defines no OIDC (`id_tokens`) block. If the company requires one, stop and report.
-   - **The rights of the AWS identity.** `<Q>` is the qualifier from item 4 (`hnb659fds`):
+   - **The rights of the AWS identity.** `<Q>` is the qualifier from check 4 (`hnb659fds`):
 
      | Right | Resource | Job that needs it | Why |
      |---|---|---|---|
@@ -189,9 +201,13 @@ Do each check below. Write down every value: section 3 uses them.
      | `sts:AssumeRole` | `arn:aws:iam::<ACCOUNT_ID>:role/cdk-<Q>-deploy-role-<ACCOUNT_ID>-eu-west-1` | both | `cdk diff` and `cdk deploy` act through this bootstrap role. |
      | `sts:AssumeRole` | `arn:aws:iam::<ACCOUNT_ID>:role/cdk-<Q>-file-publishing-role-<ACCOUNT_ID>-eu-west-1` | both | Uploads the Lambda code and the templates. |
      | `sts:AssumeRole` | `arn:aws:iam::<ACCOUNT_ID>:role/cdk-<Q>-lookup-role-<ACCOUNT_ID>-eu-west-1` | both | CDK reads the deployed template through it when it cannot use the deploy role. |
-     | `bedrock:GetInferenceProfile` | the `modelArn` profile | `deployment:review` | The model Region check. |
+     | `bedrock:GetInferenceProfile` | the `modelArn` profile, and the `nonAnswerCheckModelArn` profile when it is set | `deployment:review` | The model Region check. |
+     | `cloudformation:DescribeStacks` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagIngestionStack/*` and `.../stack/RagRetrievalStack/*` | `deployment:review` | Finds out if the stacks exist. Required: without it, the cost-tag and index-mode checks only warn, so the review passes while the cost tag is inactive. |
+     | `cloudformation:ListStackResources` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagIngestionStack/*` | `deployment:review` | Finds the vector index. Without it, every review after the first deploy fails with `vector index mode is unreadable`. |
+     | `s3vectors:GetIndex` | `arn:aws:s3vectors:eu-west-1:<ACCOUNT_ID>:bucket/*/index/*` | `deployment:review` | Reads the index mode. Without it, a review after the first deploy fails. |
+     | `ce:ListCostAllocationTags` | `*` (Region us-east-1) | `deployment:review` | Reads the cost tag status. Without it, the cost-tag check only warns. |
 
-     The image-publishing role is not needed. The 7 validation jobs need no AWS rights.
+     The image-publishing role is not needed. The 6 validation jobs need no AWS rights.
    - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
      GitLab ignores it. Do not edit it.
 
@@ -242,8 +258,8 @@ Replace each `<…>` by the rule below the block.
 }
 ```
 
-- `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, item 1.
-- `modelArn`: the `eu.` profile ARN from section 2, item 3, or the company's tagged application
+- `expectedAccountId` and `<ACCOUNT_ID>`: owner answer 7, confirmed in section 2, check 1.
+- `modelArn`: the `eu.` profile ARN from section 2, check 3, or the company's tagged application
   inference profile ARN from the same item.
 - `dailyCap`: owner answer 5. `deployment/production.json` holds 125 (about 25 daily users × 5), with
   `monthlyBudgetUsd` 263. The code default without a value is 40. If the user count changes, use daily users × 5.
@@ -253,7 +269,7 @@ Replace each `<…>` by the rule below the block.
   project's web address and cut everything after the host. Do not add `/api/v4`: the code adds it.
   It is `https://gitlab.com` for projects on gitlab.com.
 - `confluenceSpaces`: owner answer 3.
-- `confluenceBaseUrl`: the gateway form with the cloud id from section 2, item 5. Use the site form
+- `confluenceBaseUrl`: the gateway form with the cloud id from section 2, check 5. Use the site form
   `https://<site>.atlassian.net` only for a classic API token. The wrong form for the token type
   gives HTTP 401 in every Confluence sync.
 - `opsAlertEmail`: owner answer 6.
@@ -264,11 +280,11 @@ Replace each `<…>` by the rule below the block.
 
   | Key | Rule | Leave it out when |
   |---|---|---|
-  | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or leave both unset (an empty list and the placeholder URL). A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source |
-  | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair | Confluence is not a source |
+  | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or leave both unset: an empty list and the placeholder URL `https://gitlab.example.invalid/replace-me`. A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source |
+  | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair. The placeholder URL is `https://example.atlassian.net`. | Confluence is not a source |
   | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
-- `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, item 6 says.
+- `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, check 6 says.
 - Keep the other values as shown. Leave every other optional key out. Never set
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
@@ -298,7 +314,7 @@ synthesized templates.
 
 ```mermaid
 flowchart TD
-  A["Steps 1 to 3: push, merge,<br/>7 validation jobs green"] --> B["Step 4: run deployment:review"]
+  A["Steps 1 to 3: push, merge,<br/>6 validation jobs green"] --> B["Step 4: run deployment:review"]
   B --> C["Steps 5 and 6: read the diff,<br/>get a written yes within 1 day"]
   C --> D["Step 7: run deployment:production"]
   D --> E["Steps 9 and 10: Deployer steps<br/>email, tokens, cost tag"]
@@ -307,17 +323,17 @@ flowchart TD
 
 1. **Put this repository into the company GitLab.** Push this repository to the GitLab project from
    owner answer 9. If the project does not exist, the owner creates it and gives you access. Make its
-   default branch protected. Set the CI/CD settings of section 2, item 7.
-   - Worked when: the pipeline of the pushed branch starts and shows the 7 validation jobs.
+   default branch protected. Set the CI/CD settings of section 2, check 7.
+   - Worked when: the pipeline of the pushed branch starts and shows the 6 validation jobs.
 
 2. **Commit the configuration.** Put the filled `deployment/production.json` on a new branch. Open a
    merge request. The Owner reviews it and merges it to the protected branch.
-   - Worked when: the pipeline of your branch shows 7 green jobs.
+   - Worked when: the pipeline of your branch shows 6 green jobs.
    - The 2 deploy jobs do not appear on this branch. That is on purpose.
 
-3. **Open the pipeline of the protected branch.** After the merge, GitLab runs the same 7 jobs on
+3. **Open the pipeline of the protected branch.** After the merge, GitLab runs the same 6 jobs on
    the protected branch.
-   - Worked when: the 7 jobs are green, and the jobs `deployment:review` and `deployment:production`
+   - Worked when: the 6 jobs are green, and the jobs `deployment:review` and `deployment:production`
      show as manual. If they are missing, `DEPLOYMENT_ENABLED` is not set or not protected.
    - A validation job fails: the pipeline has never run in a real GitLab before. Stop and report.
 
@@ -347,11 +363,19 @@ flowchart TD
      ```
 
 8. **If the first deploy fails.** CloudFormation rolls back the stack that failed.
-   1. Read the cause. It is the first `CREATE_FAILED` event:
+   1. Read the cause. It is the oldest `CREATE_FAILED` event. The command lists events newest first, so `[-1]`
+      picks the oldest:
 
       ```bash
       aws cloudformation describe-stack-events --stack-name <failed stack> --region eu-west-1 \
-        --query "StackEvents[?ResourceStatus=='CREATE_FAILED'].[LogicalResourceId,ResourceStatusReason]" --output text
+        --query "StackEvents[?ResourceStatus=='CREATE_FAILED'] | [-1].[LogicalResourceId,ResourceStatusReason]" --output text
+      ```
+
+      If it prints `None`, no resource failed. Read the reason on the stack itself:
+
+      ```bash
+      aws cloudformation describe-stacks --stack-name <failed stack> --region eu-west-1 \
+        --query "Stacks[0].[StackStatus,StackStatusReason]" --output text
       ```
 
    2. List the resources that stayed after the rollback:
@@ -361,10 +385,15 @@ flowchart TD
         --query "StackEvents[?ResourceStatus=='DELETE_SKIPPED'].[LogicalResourceId,PhysicalResourceId]" --output text
       ```
 
-   3. A second deploy fails while the Knowledge Base `rag-s3v-kb` or the log group
-      `/rag/audit-retrieval` exists. Stop and report (section 8) with both outputs. The person with AWS admin rights cleans
-      up by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production deploy". If section 6 names the cause, fix `deployment/production.json` as it says. Then
-      start again at step 2.
+   3. The failed stack now shows `ROLLBACK_COMPLETE`. CloudFormation cannot update it, and the review refuses
+      while it exists. Stop and report (section 8) with all outputs. The person with AWS admin rights deletes
+      the failed stack and the resources it kept, for example the Knowledge Base `rag-s3v-kb` or the log group
+      `/rag/audit-retrieval`, by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production
+      deploy". Do not touch a stack that shows `CREATE_COMPLETE`.
+   4. If section 6 names the cause, fix `deployment/production.json` as it says, then start again at step 2.
+      If the file does not change, start again at step 4.
+   5. If the other stack shows `CREATE_COMPLETE`, the review can refuse until the cost tag is Active. Then do
+      step 10 first. Activation can take up to 48 hours.
 
 9. **AWS admin rights only: confirm the email, fill the tokens and, in `secret-header` mode, the shared secret.**
    - AWS sends a "Subscription Confirmation" email to `opsAlertEmail`. The person with AWS admin rights clicks the link.
@@ -373,7 +402,9 @@ flowchart TD
    - CDK created both token secrets with a random placeholder value. The person with AWS admin rights replaces the
      value of each approved source with the real token. The secret of an unused source stays a placeholder.
    - The input is hidden. The token goes through a file that only the owner can read. It never
-     appears as a command argument:
+     appears as a command argument.
+   - Run the block in `bash`. CloudShell uses `bash`. In `zsh`, the default shell on macOS, `read -p` fails
+     and no token is stored:
 
      ```bash
      GITLAB_SECRET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack --region eu-west-1 \
@@ -421,7 +452,9 @@ flowchart TD
     4. Activation then takes up to 24 more hours.
     5. The pre-deploy checks show a `WARN` for the inactive tag before the first deploy. After the stacks
        exist, it shows a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
-       rule. It refuses to write the review while the tag is inactive and the stacks exist.
+       rule. It refuses to write the review while the tag is inactive and the stacks exist. If the CI
+       identity cannot read the tag status, the review prints a `WARN` and goes on. So always run the
+       check below.
     - Worked when this prints `Active`:
       `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1 --query "CostAllocationTags[0].Status" --output text`
 
@@ -506,7 +539,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    ```
 
    - Mode `none`. Worked when: the reply has `"refused":false`, at least 1 entry in `citations`,
-     and an `index` with `"partial":false`.
+     and an `index` with `"partial":false`. With `"partial":true`, see section 6.
    - A reply with `"refused":true` and no citations means the index does not hold an answer. Try a
      question copied from an indexed page.
    - Mode `secret-header`. This call sends no secret. Worked when: HTTP 403 with
@@ -520,16 +553,20 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      --query 'MetricAlarms[].[AlarmName,StateValue]' --output text
    ```
 
-   - Worked when: the email from section 4, step 9 is confirmed. If a freshness alarm remains in `ALARM`
-     after check 2, follow section 6. The alarms are `IngestAllSourceFreshnessAlarmgitlab` and
-     `IngestAllSourceFreshnessAlarmconfluence`.
+   - Worked when: the email from section 4, step 9 is confirmed.
+   - Some alarms can still be in `ALARM`, and that is expected:
+     - `ExportAllFailedExecutionsAlarm`, for syncs that failed before the tokens were in, until its 6-hour period passes.
+     - A freshness alarm (`IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence`)
+       before the first completed sync of its source. If it stays in `ALARM` more than 4 hours after check 2
+       printed `SUCCEEDED`, follow section 6.
+   - Any other alarm in `ALARM`: read its row in [docs/RUNBOOK.md][runbook], "Alarms & audit", then stop and report.
 
 5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
    `states:RedriveExecution` on both sync machines. A redrive resets the machine
    timeout, and the source locks rely on that timeout. Step Functions has no resource policy. So the
-   Deployer attaches this policy to every role that the Owner uses.
+   person with AWS admin rights attaches this policy to every role that the Owner or the Deployer uses.
    - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
-   - Worked when: the person with AWS admin rights confirms that the policy is attached to the Owner's roles.
+   - Worked when: the person with AWS admin rights confirms that the policy is attached to those roles.
 
 6. **The API accepts only TLS 1.2 or newer.**
 
@@ -551,7 +588,8 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    by the owner. Its scores measure quality; they block nothing. Mode `none` only: in mode
    `secret-header` the runner sends no secret and gets 403. Then do steps 1 to 4, skip step 5, and report that.
    Each case asks 1 question of the Daily question cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
-   draft model, and `logs:FilterLogEvents` on `/rag/audit-retrieval`.
+   draft profile and on its model in each EU Region that the profile routes to, and `logs:FilterLogEvents`
+   on `/rag/audit-retrieval`.
    1. Copy the indexed pages to your machine. Confluence pages are HTML; the script reads their text.
 
       ```bash
@@ -561,7 +599,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
       aws s3 sync "s3://$CORPUS_BUCKET/confluence/" ./company-corpus/confluence/ --region eu-west-1
       ```
 
-   2. Draft the candidates. `DRAFT_MODEL_ARN` is the `eu.` Haiku 4.5 inference profile ARN (section 2, item 3).
+   2. Draft the candidates. `DRAFT_MODEL_ARN` is the `eu.` Haiku 4.5 inference profile ARN (section 2, check 3).
 
       ```bash
       DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_set.py \
@@ -610,22 +648,26 @@ Report every command and its output.
 
 ## 6. When something fails
 
+The alarm names on this page are the middle part of the real name. CloudFormation adds the stack name
+before it and a random suffix after it.
+
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Limit exceeded` on the anomaly monitor | An AWS-services Cost Anomaly monitor exists already | Set `anomalyMonitorArn` (section 2, item 6), then section 4, step 8 |
+| `Limit exceeded` on the anomaly monitor | An AWS-services Cost Anomaly monitor exists already | Set `anomalyMonitorArn` (section 2, check 6), then section 4, step 8 |
 | Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab` | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
-| Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, item 5 |
-| `"partial":true` in `index` | A project or space path is wrong, a token cannot read it, or a document is held back | The alarm names it: `IngestionStaleProjectAlarm` or `IngestionHeldBackAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionHeldBackAlarm`) |
+| Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, check 5 |
+| `"partial":true` in `index` | A project or space path is wrong, a token cannot read it, or a document is held back. The alarm shows which: `IngestionStaleProjectAlarm` or `IngestionHeldBackAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionHeldBackAlarm`) | Find the item in the exporter's log: `RAG_INGEST_PROJECT_STALE` names the project or space, `RAG_INGEST_HELD_BACK` names the document. A wrong path: fix `deployment/production.json`, then section 4, step 2. A token that cannot read it: section 4, step 9. A held-back document: report it. The Content owner fixes it at the source. |
+| A freshness alarm stays in `ALARM` more than 4 hours after section 5, check 2 printed `SUCCEEDED` | That source has no verified last complete sync: the run skipped it, or its ingestion job did not end `COMPLETE` with 0 document failures | Follow the alarm's row in [docs/RUNBOOK.md][runbook], "Alarms & audit". If the fix is not a token or a value in `deployment/production.json`, stop and report. |
 | 403 `request/forbidden` from Backstage | Backstage has no shared secret, or the wrong one | Section 4, step 9 |
 | `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 batch holds more work than its estimate | None: the run saves every 200 documents, and the next run goes on from there. If the same batch times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |
-| `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, item 7) |
-| `review artifact was created for a different git revision`, or `deployment-review.json` not found | The review is for another revision, or it expired | Run section 4, step 4 again |
+| `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, check 7) |
+| `review artifact was created for a different git revision`, or `<path>/deployment-review.json is not a valid review artifact` | The review is for another revision, or it expired | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
-| `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the code names the S3 Vectors `UpdateIndexMode` API for it `[VERIFY]`. No re-ingest is needed. Then run section 4, step 4 again. |
+| `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the S3 Vectors `UpdateIndexMode` API changes it in place. No re-ingest is needed. Then run section 4, step 4 again. |
 | `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md][runbook]. An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
-| `S3VectorsKbKbIngestionFailureAlarm` or failed documents after the identifiers change | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
+| `S3VectorsKbKbIngestionFailureAlarm`, or failed documents in an ingestion job | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
 | No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the daily cap of 25 is used, or the function failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check `FeedbackNotifyFailureQueue` and `FeedbackNotifyErrorsAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
 ---

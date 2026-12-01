@@ -31,7 +31,7 @@ pnpm run deploy:validate --config deployment/production.json
 
 The check refuses unknown keys, secrets, a wrong stack list, and a non-EU model. It makes no AWS call.
 
-Another person reviews the merge request. GitLab then runs the 7 validation jobs. Do not continue until every job is green.
+Another person reviews the merge request. GitLab then runs the 6 validation jobs. Do not continue until every job is green.
 
 ### Review and deploy
 
