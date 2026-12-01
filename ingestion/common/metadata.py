@@ -71,12 +71,20 @@ def serialize_metadata(attributes: dict[str, object]) -> str:
 def check_budget(text: str) -> str | None:
     """The hold-back reason for a metadata file, or None when it fits. Bytes are the whole file as
     written (UTF-8), an upper bound on its ``metadataAttributes``; keys are counted in
-    ``metadataAttributes``. A file that is not JSON is ``METADATA_MALFORMED``."""
+    ``metadataAttributes``. A file that is not a JSON object, or whose ``metadataAttributes`` is not an
+    object of typed values, is ``METADATA_MALFORMED``."""
     try:
         raw = json.loads(text)
     except ValueError:
         return METADATA_MALFORMED
-    keys = len(raw.get("metadataAttributes", {})) if isinstance(raw, dict) else 0
+    if not isinstance(raw, dict):
+        return METADATA_MALFORMED
+    attributes = raw.get("metadataAttributes", {})
+    if not isinstance(attributes, dict) or not all(
+        isinstance(v, dict) and isinstance(v.get("value"), dict) and "type" in v["value"] for v in attributes.values()
+    ):
+        return METADATA_MALFORMED  # not the typed shape ``serialize_metadata`` writes
+    keys = len(attributes)
     if len(text.encode("utf-8")) > METADATA_MAX_BYTES or keys > METADATA_MAX_KEYS:
         return METADATA_OVER_CAP
     return None

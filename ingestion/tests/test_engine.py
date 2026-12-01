@@ -86,12 +86,14 @@ class TestEngineChecksEveryDocument(unittest.TestCase):
     """The engine checks the body size and the metadata file of every fetched document, whatever the source."""
 
     def test_a_malformed_metadata_file_is_held_back_and_the_batch_continues(self):
-        adapter = FakeAdapter({"x/a.md": "A", "x/b.md": "B"}, metadata={"x/b.md": '{"metadataAttributes": '})
-        result, store, _e = run(adapter)
-        self.assertEqual((result.written, result.held_back), (1, 1))
-        self.assertEqual(store.objects["x/a.md"], b"A")
-        self.assertNotIn("x/b.md", store.objects)
-        self.assertEqual(stored_state(store, FakeAdapter).held_back["x/b.md"].reason, "metadata-malformed")
+        for text in ('{"metadataAttributes": ', '{"metadataAttributes": null}', '{"metadataAttributes": [1]}', '[]'):
+            with self.subTest(text=text):
+                adapter = FakeAdapter({"x/a.md": "A", "x/b.md": "B"}, metadata={"x/b.md": text})
+                result, store, _e = run(adapter)
+                self.assertEqual((result.written, result.held_back), (1, 1))
+                self.assertEqual(store.objects["x/a.md"], b"A")
+                self.assertNotIn("x/b.md", store.objects)
+                self.assertEqual(stored_state(store, FakeAdapter).held_back["x/b.md"].reason, "metadata-malformed")
 
     def test_a_body_over_1_mb_from_any_adapter_is_held_back(self):
         big = "x" * (engine.MAX_DOCUMENT_BYTES + 1)

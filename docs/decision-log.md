@@ -2699,7 +2699,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 ### D-248 🟢 `common/metadata.py` owns the Metadata file; the engine checks every document *(2026-12-01)*
 - **Decision.** `ingestion/common/metadata.py` holds the metadata budget (921 bytes, 30 keys) and 3 functions: `check_budget` (returns a hold-back reason), `fit` (drops list items until the file fits both limits) and `mark_deprecated`. The engine's `check_document` holds back any document with a body over 1 MB or a metadata file that is malformed or over budget, for every Source. GitLab uses `fit`; the Confluence adapter's own size check is removed.
 - **Why.** The format, the budget and the `deprecated` mark lived in 3 modules, and GitLab trimmed for bytes only. A malformed metadata file aborted the whole batch. A third Source could forget the body check.
-- **Changed.** A malformed metadata file is held back with reason `metadata-malformed`. The engine measures the stored Confluence HTML, which is a little larger than the page body, so a page just under 1 MB can now be held back.
+- **Changed.** A malformed metadata file is held back with reason `metadata-malformed`: not JSON, not a JSON object, or a `metadataAttributes` that is not an object of typed values (a Codex review found `null` raised a `TypeError` that aborted the batch). The engine measures the stored Confluence HTML, which is a little larger than the page body, so a page just under 1 MB can now be held back.
 - **Unchanged.** Metadata file bytes and Sync State bytes; the golden test passes untouched.
 - **Tests.** `test_metadata_module.py` (11), `test_engine.py` (+3). Deepening 2026-12, ticket 09.
 

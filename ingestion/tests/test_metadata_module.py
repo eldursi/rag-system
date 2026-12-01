@@ -37,6 +37,13 @@ class Budget(unittest.TestCase):
         self.assertEqual(METADATA_MALFORMED, "metadata-malformed")
         self.assertEqual(check_budget('{"metadataAttributes": '), METADATA_MALFORMED)
 
+    def test_a_file_of_the_wrong_shape_is_malformed(self):
+        for text in ('{"metadataAttributes": null}', '{"metadataAttributes": "x"}', '{"metadataAttributes": [1, 2]}',
+                     '[]', '"x"', '{"metadataAttributes": {"title": "T"}}',
+                     '{"metadataAttributes": {"title": {"type": "STRING"}}}'):
+            with self.subTest(text=text):
+                self.assertEqual(check_budget(text), METADATA_MALFORMED)
+
 
 class Fit(unittest.TestCase):
     def test_a_key_count_overflow_trims_the_list(self):
