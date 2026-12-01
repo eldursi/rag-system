@@ -3,12 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The 36-minute talk on the rag-system, written in Slidev.",
+  "description": "The technical design review deck for the rag-system, written in Slidev.",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "dev": "slidev --open",
     "build": "slidev build",
-    "docs-images": "node scripts/docs-images.mjs"
+    "docs-images": "node scripts/docs-images.mjs",
+    "check-pdf": "node scripts/check-print-overflow.mjs",
+    "export": "node scripts/check-print-overflow.mjs && slidev export --output rag-system-slides.pdf"
   },
   "dependencies": {
     "@slidev/cli": "53.1.0",

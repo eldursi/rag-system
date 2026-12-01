@@ -1,0 +1,225 @@
+# Presenter Q&A reference
+
+Likely questions from 5 groups of the audience (it replaces the earlier `presentation/qa-prep.md`), with a short answer, the evidence behind it and a status.
+Use it after slide 67, or with the appendix (slide 68, then `g` and the slide number).
+
+- **Status** means: **decided** (a recorded decision, with its basis); **measured** (a comparison was run);
+  **open** (a decision or a test is still needed; the answer says what would close it).
+- Register IDs (SEC-01, EVAL-01 and so on) refer to `.claude/reports/architecture-review-2026-12-01.md`, revision 4.
+  Roles, severities and treatments in the register are proposals, not agreed ratings.
+- When an item is open, say so. Do not improvise an answer to an open question.
+
+## Engineers new to RAG
+
+1. **What is RAG, in one sentence?**
+   The system first finds the passages in our documentation that match the question, then gives them to a
+   model with an instruction to answer only from them and cite them.
+   Evidence: slide 6; `src/implementations/bedrock/converse-generation.ts:59-63`. Status: decided.
+
+2. **Is the model trained on our documents?**
+   No. The model is never retrained. Changed content reaches answers after the next successful sync and
+   indexing job, through retrieval.
+   Evidence: slide 35; ADR-0017. Status: decided.
+
+3. **What is an embedding, and why does "communications" find "comms"?**
+   An embedding model turns a passage into 1,024 numbers; related meanings point in similar directions. Our
+   recorded answer used hybrid search, meaning plus keywords, so the recording does not isolate the semantic half.
+   Evidence: slides 18, 29; trace 9ff10618. Status: measured on sample pages only.
+
+4. **Why do I sometimes get "I couldn't find an answer to this in the docs"?**
+   The draft cited no retrieved passage, cited a passage number that does not exist, failed the grounding
+   score of 0.7, or the non-answer check said it does not answer. A refusal is a normal response, not an error.
+   Evidence: slide 37; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.7 threshold is uncalibrated.
+
+5. **Can it answer from two documents at once?**
+   Yes, when one retrieval pass returns passages from both. The recorded escalation answer cited 3 pages from
+   both sources. It does not search a second time.
+   Evidence: slide 57 (trace ee667d28); D-142. Status: shown on sample pages.
+
+6. **Does a citation mean the answer is right?**
+   No. A citation shows where the answer came from, so you can check it. A cited answer swapped 2 steps of the
+   incident process and still came back as an answer.
+   Evidence: slide 39 (trace 79b28d9b). Status: open (EVAL-01).
+
+7. **How current are the answers?**
+   Two syncs a day are scheduled, at 03:00 and 12:00 UTC. A sync is current only when it completes; a held
+   lock can skip runs. After 48 hours, answers carry a warning.
+   Evidence: slides 23, 24; SYNC-01. Status: decided; freshness on real sources not measured.
+
+8. **Why not use ChatGPT or Claude directly?**
+   A model on its own has no access to our current internal documentation, so it cannot reliably answer
+   from it and cannot cite our pages.
+   Evidence: slide 6. Status: engineering judgement (no ADR).
+
+## Principal engineers
+
+1. **Why RAG rather than better search?**
+   Search leaves the combining to the engineer, which is the opening problem. No ADR records the choice; it is
+   engineering judgement. The register proposes revisiting it if company evaluation shows retrieval adds too
+   little over search.
+   Evidence: register section 3, "Knowledge access". Status: open to evidence.
+
+2. **Why not fine-tune a model, or put all the documentation into every prompt?**
+   Fine-tuning suits stable behaviour, not facts that change every week: a tuned model is out of date when a
+   page changes, and on its own it has no page to cite. All pages in one prompt do not fit, and every question
+   would pay for all of them. Retrieval can cite and can refuse. No ADR records this; it is engineering judgement.
+   Evidence: slide 6; register section 3, "Knowledge access"; Lewis et al. (2020). Status: decided (judgement).
+
+3. **Why S3 Vectors and not OpenSearch Serverless or Aurora pgvector?**
+   Ownership and control of the index in our account, an owner decision. Cost without an idle floor and no
+   cluster were supporting factors. The stores were not benchmarked.
+   Evidence: ADR-0017:26-38; slide 20. Status: decided (not measured).
+
+4. **Why keep the Bedrock Knowledge Base at all, if queries bypass it?**
+   It does the indexing work: parsing, chunking, embedding and writing vectors, as one native CloudFormation
+   resource. Its query APIs offer no hybrid search on S3 Vectors, so the application owns the query path.
+   Evidence: D-109, D-180, D-203; slide 16. Status: decided (constraint).
+
+5. **Why a single retrieval pass and not an agent loop?**
+   Bounded cost per question, one answer gate, and no evidence yet that our questions need it. The managed
+   agentic option needs a Managed KB (closed) and its guardrails cannot mask. Reopens if multi-hop questions
+   fail, with a new ADR.
+   Evidence: D-142, D-148; slide 33. Status: decided, with a reopen condition.
+
+6. **How strong is the hybrid retrieval evidence?**
+   Small. On 8 exact-identifier cases, hybrid ranked the expected page first for 5 against 4. The top-12 hit
+   rate was 25 of 25 for both. 2 cases may have been reworded after the run.
+   Evidence: `.claude/reports/retrieval-ab-2026-11-26.md`; D-180; EVAL-04. Status: measured (preliminary).
+
+7. **Why semantic chunking at 512 tokens?**
+   AWS guidance, with fixed 512 with 20 % overlap and hierarchical chunking as recorded alternatives. Not
+   benchmarked on our documents. A change replaces the data source and re-indexes.
+   Evidence: ADR-0021; D-128; D-22. Status: decided (guidance, not measured).
+
+8. **Why Titan Text Embeddings V2 at 1,024 dimensions?**
+   The recorded default, available in eu-west-1, to be revisited if measurements show a failure. Not compared
+   with other models.
+   Evidence: archive ADR-0015:38; ADR-0017:35. Status: decided (default).
+
+9. **What is the biggest design risk?**
+   Unauthenticated access in the default mode, then indirect prompt injection through approved pages, then
+   unmeasured answer quality on company data.
+   Evidence: SEC-01, SEC-02, EVAL-01. Status: open (decisions requested on slide 67).
+
+## Platform engineers
+
+1. **What happens if a sync fails half-way?**
+   A timed-out batch marks the export incomplete; later batches still run and the next run resumes from the
+   checkpoint. Other errors stop that source and email. The last-complete-sync marker does not advance.
+   Evidence: slides 14, 24; `infra/constructs/sync-steps.ts`. Status: decided; tested in the simulator, not on real sources.
+
+2. **What does the index serve after a failed Bedrock ingestion job?**
+   Unknown. The design assumes the previous vectors keep serving; no test has shown it.
+   Evidence: SYNC-04. Status: open; closes with a forced-failure test in development.
+
+3. **Do deleted pages leave the index?**
+   They leave S3 (tested). Their vectors are designed to leave at the next completed job; not demonstrated.
+   Evidence: DATA-02; RUNBOOK.md:264-266. Status: open; closes with a controlled withdrawal test.
+
+4. **Can ExportAll and IngestAll overlap on one source?**
+   Each takes its own per-source lock; between ExportAll's release and IngestAll's acquisition the source is
+   unlocked. A second export in that gap could make the recorded marker describe content other than what was
+   indexed. This is a potential scenario, not a confirmed fault.
+   Evidence: SYNC-02; SYNC-03 (lock properties verified in code). Status: open; decide to close or accept, plus a simulator test.
+
+5. **Who records that indexing completed?**
+   IngestAll. After a complete job following a complete export, its commit step calls the exporter function's
+   commit action, which writes the marker and releases the lock in one DynamoDB transaction.
+   Evidence: `infra/constructs/ingest-all-construct.ts:196-209`; `ingestion/common/lock.py:145-184`. Status: decided (verified in code).
+
+6. **What happens under Bedrock throttling?**
+   502, no retry. Whether the throttle alarm counts Converse throttles in our account is unverified.
+   Evidence: OPS-03; `src/implementations/aws-client-config.ts:7-10`. Status: open; closes with a development load test.
+
+7. **How is production deployed?**
+   Only from CI, after a reviewed diff, with a settings file validated before deploy. Production has never been
+   deployed, the pipeline has never run, and the settings file holds placeholders.
+   Evidence: OPS-02; slide 45. Status: open; pilot stage 1.
+
+8. **Who gets the alarms?**
+   Nobody yet: the alert address is a placeholder. The production configuration check refuses to deploy with it.
+   Evidence: OPS-01; `infra/deployment-config.ts:260-261`. Status: open; set at deploy and test delivery.
+
+## Security reviewers
+
+1. **Who can call the API?**
+   In the default mode `none`, anyone with the URL. In `secret-header`, holders of one shared secret, with
+   follow-up sessions bound to the user header. `secret-header` is implemented, not validated deployed. My
+   recorded decision (ADR-0019) is not an organisational security approval.
+   Evidence: SEC-01; ADR-0019, ADR-0020; slide 41. Status: open (decision 1 on slide 67).
+
+2. **Can company content be exposed during the pilot?**
+   The proposed stage 1 puts the access boundary in place before any company page is indexed.
+   Evidence: slide 64; SEC-01. Status: proposed, not agreed.
+
+3. **What stops a sensitive page being indexed?**
+   Approval per project or space and an allow list enforced in code. No per-page approval; approvals are
+   recorded per deploy, outside code, and none is recorded yet.
+   Evidence: SEC-04; ADR-0010; D-233; slide 13. Status: open (decision 2 on slide 67).
+
+4. **What about prompt injection in a page?**
+   Retrieved passages are not screened, and grounding passes an answer that the poisoned passage supports.
+   Options are listed on slide 43; none is evaluated; 20 adversarial cases are planned, none written.
+   Evidence: SEC-02; failure-modes.md S4. Status: open (decision 3 on slide 67).
+
+5. **Are all model calls guarded?**
+   No. The follow-up rewrite and the non-answer check call the model without a guardrail, with the same EU
+   profile and client.
+   Evidence: SEC-03; `converse-generation.ts:128-138`; `bedrock-non-answer-check.ts:35-40`. Status: open.
+
+6. **Is personal data masked?**
+   Six types are configured for masking in the draft: addresses, passwords, AWS access and secret keys, card
+   numbers, UK National Insurance numbers. Names, emails and phone numbers are deliberately not masked. Masking
+   in a live answer is not yet shown: the live test was refused by grounding (0.47).
+   Evidence: `infra/constructs/query-guardrails.ts:17-28`; slide 54. Status: configured; not validated live.
+
+7. **What is logged, and for how long?**
+   Question text, source IP, outcome, retrieved and cited pages, trace id and latency, for 1 month. No answer
+   text. The data-flow inventory is a draft.
+   Evidence: DATA-01, DATA-03; slide 44. Status: open (retention review; investigation requirement to agree).
+
+8. **Has a threat model or penetration test been done?**
+   No. The closest are the failure-mode table and a lightweight STRIDE pass. cdk-nag and IAM Access Analyzer
+   are not in use.
+   Evidence: SEC-05, SEC-06. Status: open; a proportionate security review before stage 2.
+
+## AI engineers
+
+1. **How is grounding checked?**
+   A second Bedrock guardrail, contextual grounding, scores the answer against the cited passages and the
+   question; below 0.7 the user gets a refusal. If the service is unavailable, the request fails closed with 502.
+   Evidence: ADR-0008; `guardrails-grounding.ts:106-140`. Status: decided; threshold uncalibrated.
+
+2. **What happens with a mix of valid and invalid citation numbers?**
+   The whole draft is refused. Any marker that names no passage in the prompt makes the draft empty, even
+   when other markers are valid. An out-of-range number glued to a word, such as `rows[0]`, is treated as text; an in-range glued number still counts as a citation.
+   Evidence: `parseCitationMarkers`, `converse-generation.ts:84-110, 225-229`; D-209. Status: decided (verified in code).
+
+3. **What does a passing evaluation case prove?**
+   That the expected page was cited, or the system refused when it should, and with judges on, faithfulness
+   above 0.75. Correctness and relevance scores are reported, not enforced.
+   Evidence: EVAL-01; `eval/scoring.py:24, 67-68`. Status: open (decision 4 on slide 67).
+
+4. **Why was hybrid kept when faithfulness fell to 0.983?**
+   The drop is one case. Semantic-only refused it on both runs; hybrid answered it correctly with a small
+   inference (judge 0.75). I judged a correct answer better than a refusal; no tolerance was set in advance.
+   Evidence: D-180; AI-01. Status: decided; revisit on the company set.
+
+5. **Why Claude Haiku 4.5?**
+   Availability in the EU: Sonnet 4.5 is marked Legacy there. Not compared on quality; the decision log says
+   production should choose by measurement.
+   Evidence: D-45 and its amendment. Status: decided (availability).
+
+6. **How many model operations does one question make?**
+   A first answered question: 1 embedding, 2 Converse calls (answer and non-answer check), 1 grounding
+   evaluation. A follow-up adds a rewrite call. Plus 1 S3 Vectors query.
+   Evidence: appendix A9. Status: decided (verified in code).
+
+7. **Why were denied topics removed?**
+   After tuning they still blocked 4 of 18 legitimate questions and 1 of 4 held-out ones. The trial measured
+   false blocks, not what the policy would have prevented.
+   Evidence: D-155; `docs/archive/research/denied-topics-trial-2026-11-25.md`. Status: measured (small trial).
+
+8. **How stable are the answers between runs?**
+   Not measured. The runner has no repeat option; results so far come from one or two runs.
+   Evidence: `eval/live-runner.mjs`; D-180 (2 runs each). Status: open; repeated runs in the pilot.

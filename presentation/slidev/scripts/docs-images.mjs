@@ -9,27 +9,35 @@ const deckDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outputDir = resolve(deckDir, '../../docs/assets/slides');
 const python = process.env.DOCS_IMAGES_PYTHON || 'python3';
 const slides = [
-  // Frozen since 2026-11-30, when their slides left the deck: phases, question-path, question-path-2,
-  // refusal, access-routes, sync-path, sync-path-2. The committed images stay as they are; this
-  // script no longer regenerates them.
-  // Main-talk images: the 2 paths of the 2026-11-30 revision.
-  { name: 'talk-question-path', title: 'How that passage reached the answer', crop: 'svg.pd', lastClick: 4 },
-  { name: 'talk-sync-path', title: 'How a changed runbook is meant to reach the index', crop: 'svg.pd', lastClick: 3 },
-  // Backup slides, titled by the question they answer.
-  { name: 'worked-example', title: 'What happens to 1 question, step by step? (18 Nov record)', crop: 'svg.we', lastClick: 8 },
-  { name: 'architecture-full', title: 'The same steps as 2 paths on AWS', crop: 'svg.arch', lastClick: 1 },
-  { name: 'guardrails', title: 'Which guardrail settings?', crop: '.slidev-layout', lastClick: 4 },
-  { name: 'mcp-route', title: 'Can I ask from my coding tool?', crop: 'svg.mini-vis', lastClick: 0 },
-  { name: 'cost-timeline', title: 'How do the cap, budget and alerts fit together?', crop: '.slidev-layout', lastClick: 4 },
-  { name: 'export-all', title: 'What happens when a sync is incomplete? 1: export', crop: 'svg.sv', lastClick: 4 },
-  { name: 'ingest-all', title: 'What happens when a sync is incomplete? 2: indexing', crop: 'svg.sv', lastClick: 4 },
-  { name: 'feedback-flow', title: 'What feedback reaches us?', crop: 'svg.fb', lastClick: 4 },
-  { name: 'no-agent-loop', title: 'Why 1 retrieval pass, not an agent loop?', crop: 'svg.mini-vis', lastClick: 0 },
+  // Each docs image keeps its file name; it is captured from the current slide that shows the same part.
+  { name: 'phases', title: 'System Context and Logical Architecture', crop: 'svg.arch', lastClick: 3 },
+  { name: 'access-routes', title: 'Application Architecture', crop: 'svg.app', lastClick: 2 },
+  { name: 'architecture-full', title: 'AWS Solution Architecture', crop: 'svg.aws', lastClick: 2 },
+  { name: 'sync-path', title: 'Synchronising Changed Documents', crop: '.slidev-layout', lastClick: 4 },
+  { name: 'sync-path-2', title: 'IngestAll Workflow', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'question-path', title: 'Runtime Sequence of a Question', crop: 'svg.seq', lastClick: 3 },
+  { name: 'question-path-2', title: 'Answer Validation', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'no-agent-loop', title: 'Retrieval Strategy: Single Pass', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'guardrails', title: 'Safeguard Placement', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'refusal', title: 'Validation Outcomes: Answer or Refusal', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'worked-example', title: 'Recorded Demonstration: Cited Answer', crop: '.slidev-layout', lastClick: 0 },
+  // Appendix slides.
+  { name: 'export-all', title: 'ExportAll: Every Branch', crop: 'svg.sv', lastClick: 4 },
+  { name: 'ingest-all', title: 'IngestAll: Every Branch', crop: 'svg.sv', lastClick: 4 },
+  { name: 'cost-timeline', title: 'Question Limit, Budget and Alerts', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'mcp-route', title: 'MCP Test Gateway', crop: '.slidev-layout', lastClick: 0 },
+  { name: 'feedback-flow', title: 'Feedback Flow', crop: 'svg.fb', lastClick: 5 },
 ];
 
 const pillow = spawnSync(python, ['-c', 'import PIL'], { encoding: 'utf8' });
 if (pillow.status !== 0) throw new Error('Pillow is required. Set DOCS_IMAGES_PYTHON to a Python with Pillow installed.');
-const source = await readFile(join(deckDir, 'slides.md'), 'utf8');
+// The deck is slides.md (the cover) plus 1 file per section in pages/, in this order (as scripts/speaker-notes.py).
+const deckFiles = ['01-problem', '02-architecture', '03-ingestion', '04-indexing', '05-answering',
+  '06-security-platform', '07-evaluation', '08-evolution-pilot', 'appendix'].map((name) => `pages/${name}.md`);
+const cover = (await readFile(join(deckDir, 'slides.md'), 'utf8')).split('\nsrc:')[0];
+const parts = await Promise.all(deckFiles.map((file) => readFile(join(deckDir, file), 'utf8')));
+// A <pre> block can hold a Markdown heading (a quoted document); it is not a slide title.
+const source = [cover, ...parts].join('\n').replace(/<pre[\s\S]*?<\/pre>/g, '');
 const titles = [...source.matchAll(/^# (.+)$/gm)].map((match) =>
   match[1].replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim(),
 );
@@ -79,6 +87,12 @@ try {
       frames.push(frame);
     }
     await copyFile(frames.at(-1), join(outputDir, `${slide.name}.png`));
+    // A slide with no click steps gets a PNG only; the docs link a GIF only where there are steps.
+    if (frames.length === 1) {
+      await rm(join(outputDir, `${slide.name}.gif`), { force: true });
+      console.log(`${slide.name}: 1 frame, no GIF`);
+      continue;
+    }
     const makeGif = [
       'from PIL import Image',
       'import sys',

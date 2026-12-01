@@ -14,8 +14,8 @@ const legacy = [250, 118]
 <template>
   <svg viewBox="0 0 520 300" role="img" font-family="Inter, Helvetica, Arial, sans-serif"
     :aria-label="`Passages drawn as points. Incident passages sit together, apart from deploy and onboarding passages.${question ? ' The question lands next to the incident passages.' : ''}${nearest ? ' Lines join it to the nearest passages; the deprecated old runbook is crossed out.' : ''}`">
-    <rect x="1" y="1" width="518" height="298" rx="10" fill="#fff" stroke="#16191F" stroke-width="2.5" />
-    <text x="14" y="26" style="font-size: 17px" font-weight="800" fill="#1E3A5F">MEANING, DRAWN IN 2D</text>
+    <rect x="1" y="1" width="518" height="298" rx="10" fill="var(--card)" stroke="var(--text)" stroke-width="2.5" />
+    <text x="14" y="26" style="font-size: 17px" font-weight="800" fill="var(--muted)">MEANING, DRAWN IN 2D</text>
     <g v-if="nearest" stroke="#0972D3" stroke-width="2.5">
       <line v-for="(p, k) in incidents.slice(2, 6)" :key="k" :x1="star[0]" :y1="star[1]" :x2="p[0]" :y2="p[1]" />
     </g>

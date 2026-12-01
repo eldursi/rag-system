@@ -294,7 +294,7 @@ needs a real bill to confirm the estimate.
 | Evaluation | Evaluation set (28 cases) and pass marks; opt-in scoring with the AgentCore built-in judges; a script drafts Evaluation set candidates for the owner to approve (`eval/draft_evaluation_set.py`) | `eval/AGENTS.md`, `eval/evaluation_set.json`, `eval/pass_marks.json` |
 | Decisions | Why each choice was made; ADRs override prose | [decision-log.md](../decision-log.md), `docs/adr/`, `GLOSSARY.md` |
 | Data and privacy | Personal data and retention | [data-flow-inventory.md](data-flow-inventory.md) |
-| Presentation | Talk slides and Q and A prep | `presentation/README.md`, `presentation/qa-prep.md`, `presentation/slidev/` |
+| Presentation | Design-review deck, speaker notes and Q and A reference | `presentation/README.md`, `presentation/slidev/` |
 | Tickets | Work queue: lowest ready ticket first | The ticket files (in the repository, not on this site), [the plan](../plans/architecture-review-2026-11-plan.md) |
 | API by hand | Bruno collection | `bruno/README.md` |
 

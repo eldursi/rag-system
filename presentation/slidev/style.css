@@ -1,400 +1,198 @@
-/* One type scale for the whole deck. The canvas is 980 px wide; projected at 1920 px every size
-   doubles. Floors (practices note, rule 18): labels 24 pt, body 28 pt, titles 40 pt.
-   title 30 px -> 59 px = 44 pt; body 20 px -> 39 px = 29 pt; small 17 px -> 33 px = 25 pt. */
+/* Design system for the design-review deck (storyboard v2, section 2).
+   Canvas 980 x 551 px: 1 CSS px is about 1 pt on a 13.33-inch slide.
+   Type: section label 15, heading 40, subtitle 26, body 24, tables and secondary text 21-22.
+   Colour has 1 meaning each: green = indexing, blue = answering, amber = risk or gap,
+   slate = shared parts. Colour is never the only signal. No grey backgrounds. */
 :root {
-  --deck-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --deck-text: #1b2430;
-  /* Secondary text is navy, not grey (owner, 2026-11-25: no grey). 11:1 on white. */
-  --deck-muted: #1e3a5f;
-  --deck-card: #ffffff;
-  --deck-line: #1e3a5f;
-  --deck-accent: #1d4ed8;
-  --deck-good: #047857;
-  --deck-amber: #b45309;
+  --text: #142033;
+  --muted: #2b4566;          /* navy, not grey; 9:1 on white */
+  --card: #ffffff;
+  --page: #ffffff;
+  --line: #9fb3cc;
+  --slate: #334155;
+  --green: #15803d;
+  --blue: #1d4ed8;
+  --amber: #b45309;
+  --tint-green: #effaf2;
+  --tint-blue: #eef3ff;
+  --tint-amber: #fff6e8;
+  /* older components read these */
+  --deck-text: var(--text);
+  --deck-muted: var(--muted);
+  --deck-card: var(--card);
+  --deck-line: var(--slate);
+  --deck-accent: var(--blue);
+  --deck-good: var(--green);
+  --deck-amber: var(--amber);
 }
 html.dark {
-  --deck-text: #e6edf3;
-  --deck-muted: #a9c7ec;
-  --deck-card: #18212c;
-  --deck-line: #a9c7ec;
-  --deck-accent: #7aa7ff;
-  --deck-good: #4fd1a5;
-  --deck-amber: #f5b14c;
+  --text: #e8eef6;
+  --muted: #b3cdef;
+  --card: #111b27;
+  --page: #0b1520;
+  --line: #3d5574;
+  --slate: #cbd5e1;
+  --green: #5bd68a;
+  --blue: #8db1ff;
+  --amber: #f5b14c;
+  --tint-green: #0f2a1b;
+  --tint-blue: #0f1f3d;
+  --tint-amber: #2c2110;
 }
 
 .slidev-layout {
-  font-family: var(--deck-sans);
-  font-size: 20px;
-  color: var(--deck-text);
-  padding: 1.5rem 2.4rem;
+  font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 24px;
+  line-height: 1.35;
+  color: var(--text);
+  background: var(--page);
+  padding: 24px 40px 20px;
 }
 .slidev-layout h1 {
-  font-family: var(--deck-sans);
-  font-size: 30px;
-  line-height: 1.2;
-  font-weight: 700;
-  margin-bottom: 0.9rem;
-  letter-spacing: -0.01em;
-  color: var(--deck-text);
+  font-family: inherit;
+  font-size: 40px;
+  line-height: 1.12;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  margin: 0;
 }
 .slidev-layout h1 + p { opacity: 1; }
-.small { font-size: 19px; color: var(--deck-muted); }
-.slidev-code, .slidev-code code { font-size: 19px !important; line-height: 1.5 !important; }
+.slidev-layout p { margin: 0; }
+.slidev-layout ul { margin: 0; padding-left: 1.1em; }
+.slidev-layout li { margin: 0.2em 0; line-height: 1.3 !important; }
+pre.codebox { white-space: pre-wrap; margin: 0; border: 2px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--card); color: var(--text); }
+.slidev-layout b, .slidev-layout strong { font-weight: 700; }
+
+/* Header: section label, heading, subtitle */
+.sec { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: var(--muted); margin-bottom: 6px; letter-spacing: 0.01em; }
+.sec::before { content: ""; width: 22px; height: 4px; border-radius: 2px; background: var(--slate); }
+.sec.i::before { background: var(--green); }
+.sec.a::before { background: var(--blue); }
+.sub { font-size: 26px; line-height: 1.3 !important; font-weight: 450; color: var(--muted); margin: 8px 0 18px !important; max-width: 880px; }
+.body { font-size: 24px; }
+
+/* Source line (evidence slides only) */
+.src { position: absolute; left: 40px; bottom: 10px; font-size: 14px; color: var(--muted); }
+
+/* Grids */
+.cols { display: grid; gap: 20px; }
+.c2 { grid-template-columns: 1fr 1fr; }
+.c3 { grid-template-columns: repeat(3, 1fr); }
+.c4 { grid-template-columns: repeat(4, 1fr); }
+.c-wide-l { grid-template-columns: 1.35fr 1fr; }
+.c-wide-r { grid-template-columns: 1fr 1.6fr; }
+.mid { align-items: center; }
+
+/* Panels: a thin coloured rule on the left, not a filled card */
+.panel { border-left: 4px solid var(--slate); padding: 4px 0 4px 16px; }
+.panel.i { border-color: var(--green); }
+.panel.a { border-color: var(--blue); }
+.panel.r { border-color: var(--amber); }
+.panel h3 { font-size: 22px; font-weight: 800; margin: 0 0 6px; color: var(--text); }
+.panel p, .panel li { font-size: 21px; }
+.k { font-size: 15px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.k.i { color: var(--green); } .k.a { color: var(--blue); } .k.r { color: var(--amber); }
+
+/* Tables */
+table.t { width: 100%; border-collapse: collapse; font-size: 21px; }
+table.t th { text-align: left; font-size: 16px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid var(--slate); padding: 4px 10px 6px; }
+table.t td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.t td:first-child { font-weight: 700; }
+table.t tr.chosen td { background: var(--tint-blue); }
+table.t tr.chosen td:first-child { box-shadow: inset 4px 0 0 var(--blue); }
+table.t.i tr.chosen td { background: var(--tint-green); }
+table.t.i tr.chosen td:first-child { box-shadow: inset 4px 0 0 var(--green); }
+table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.t.tight td { padding: 5px 10px; }
+.grp td { padding-top: 12px !important; font-size: 15px; font-weight: 800 !important; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: none !important; }
+
+/* Status marks: word plus symbol, never colour alone */
+.ok { color: var(--green); font-weight: 700; }
+.no { color: var(--amber); font-weight: 700; }
+.ok::before { content: "✓ "; }
+.no::before { content: "✗ "; }
+.warn { border-left: 4px solid var(--amber); background: var(--tint-amber); padding: 10px 16px; font-size: 21px; border-radius: 0 8px 8px 0; }
+.warn::before { content: "⚠ "; color: var(--amber); font-weight: 800; }
+.note { font-size: 19px; color: var(--muted); }
+.cap { font-size: 17px; color: var(--muted); font-style: normal; }
+.badge { display: inline-block; font-size: 15px; font-weight: 800; letter-spacing: 0.04em; border: 1.5px solid currentColor; border-radius: 999px; padding: 1px 10px; vertical-align: middle; }
+.badge.a { color: var(--blue); } .badge.i { color: var(--green); } .badge.r { color: var(--amber); } .badge.s { color: var(--muted); }
+
+/* Flows: boxes joined by arrows */
+.flow { display: flex; align-items: stretch; gap: 0; }
+.flow > .st { flex: 1; border: 2px solid var(--slate); border-radius: 10px; padding: 10px 12px; background: var(--card); font-size: 19px; line-height: 1.3; display: flex; flex-direction: column; justify-content: center; }
+.flow > .st b { font-size: 20px; display: block; margin-bottom: 2px; }
+.flow > .st.i { border-color: var(--green); border-style: dashed; }
+.flow > .st.a { border-color: var(--blue); }
+.flow > .st.r { border-color: var(--amber); }
+.flow > .ar { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; color: var(--slate); font-size: 24px; font-weight: 700; }
+.flow > .ar::before { content: "→"; }
+.flow.a > .ar { color: var(--blue); }
+.flow.i > .ar { color: var(--green); }
+
+/* Quoted text: question, passage, prompt */
+.q { font-size: 30px; font-weight: 700; line-height: 1.25; }
+.quote { border-left: 4px solid var(--slate); padding: 8px 16px; font-size: 22px; background: var(--card); }
+.quote.i { border-color: var(--green); }
+.quote.a { border-color: var(--blue); }
+.mono { font-family: Menlo, "SF Mono", Consolas, monospace; font-size: 17px; line-height: 1.45; }
+.hl { background: var(--tint-green); box-shadow: 0 0 0 2px var(--green); border-radius: 4px; padding: 0 3px; }
+.hlb { background: var(--tint-blue); box-shadow: 0 0 0 2px var(--blue); border-radius: 4px; padding: 0 3px; }
+
+/* The escalation passage keeps 1 colour everywhere */
+.esc { border: 2.5px solid var(--green); background: var(--tint-green); border-radius: 8px; padding: 8px 12px; font-weight: 600; }
+
+/* Big numbers */
+.big { font-size: 56px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.big.a { color: var(--blue); }
+
+/* Bars */
+.bar { height: 26px; border-radius: 4px; background: var(--blue); }
+.bar.base { background: transparent; border: 2.5px solid var(--blue); }
 
 /* Cover */
-.slidev-layout.cover h1 { font-size: 40px; line-height: 1.15; }
-.chips { display: flex; gap: 0.8rem; justify-content: center; flex-wrap: wrap; margin-top: 1.6rem; }
-.chip { border: 1px solid var(--deck-line); border-radius: 999px; padding: 0.35rem 1rem; font-size: 18px; }
+.slidev-layout.cover { display: flex; flex-direction: column; justify-content: center; }
+.slidev-layout.cover h1 { font-size: 56px; }
+.cover-sub { font-size: 26px; line-height: 1.35 !important; color: var(--muted); max-width: 760px; margin: 16px auto 0 !important; }
+.cover-by { font-size: 20px; margin-top: 40px !important; color: var(--text); }
 
-/* Slide 2: the problem, 3 numbered lines */
-.problem { display: grid; gap: 1rem; margin-top: 2.6rem; }
-.pr { display: flex; align-items: center; gap: 1rem; font-size: 24px; font-weight: 600; background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.9rem 1.2rem; }
-.pi { display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 999px; background: #232F3E; color: #fff; font-size: 19px; font-weight: 700; flex: none; }
+/* Appendix divider */
+.slidev-layout.divider { display: flex; flex-direction: column; justify-content: center; }
 
-/* Slide 3: 1 definition under the flow */
-.def { text-align: center; font-size: 20px; margin-top: 1.4rem; }
+.mt-s { margin-top: 10px; } .mt-m { margin-top: 18px; } .mt-l { margin-top: 28px; }
+.center { text-align: center; }
 
-/* Slide 4: screenshot and 2 points */
-.cite { display: grid; grid-template-columns: 430px 1fr; gap: 2rem; align-items: center; margin-top: 1.4rem; }
-.cite img { width: 100%; border-radius: 8px; border: 1px solid var(--deck-line); }
-.cite-pts p { font-size: 22px; margin: 0 0 1.4rem; }
+/* Decision record (lightweight ADR): selected option and alternatives left, reasoning right */
+.adr { display: grid; grid-template-columns: 0.9fr 1.35fr; gap: 26px; }
+.adr .pick { border: 2.5px solid var(--blue); background: var(--tint-blue); border-radius: 10px; padding: 10px 14px; }
+.adr.i .pick { border-color: var(--green); background: var(--tint-green); }
+.adr .pick b { display: block; font-size: 26px; line-height: 1.15; }
+.adr .pick span { font-size: 18px; color: var(--muted); }
+.adr .alt { margin-top: 12px; }
+.adr .alt p { font-size: 19px; margin: 3px 0; padding-left: 12px; border-left: 3px dashed var(--line); }
+.adr .why { display: grid; gap: 9px; align-content: start; }
+.adr .why > div { display: grid; grid-template-columns: 112px 1fr; gap: 10px; font-size: 19px; line-height: 1.3; }
+.adr .why .k { margin: 2px 0 0; font-size: 13px; }
+.basis { display: inline-block; font-size: 14px; font-weight: 800; letter-spacing: 0.03em; border-radius: 999px; padding: 0 9px; border: 1.5px solid currentColor; white-space: nowrap; }
+.basis.m { color: var(--green); }              /* measured */
+.basis.c { color: var(--blue); }               /* constraint or recorded rationale */
+.basis.j { color: var(--muted); border-style: dashed; }  /* judgement, guidance or default */
+.basis.g { color: var(--amber); }              /* gap or pending */
 
-/* Slides 10 and 11: 2 facts under the flow */
-.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-top: 1.6rem; }
-.facts p { font-size: 20px; margin: 0; border-left: 3px solid var(--deck-accent); padding: 0.2rem 0 0.2rem 0.8rem; }
+/* Status vocabulary, used the same way on every slide */
+.st-impl { color: var(--slate); } .st-dev { color: var(--green); } .st-not { color: var(--amber); } .st-prop { color: var(--blue); }
+.stat { display: inline-block; font-size: 14px; font-weight: 800; letter-spacing: 0.03em; border: 1.5px solid currentColor; border-radius: 4px; padding: 0 7px; white-space: nowrap; }
+.stat.st-not { border-style: dashed; }
+.stat.st-prop { border-style: dotted; }
 
-/* Slide 15: 3 numbered callouts under the code */
-.callouts { display: grid; gap: 0.5rem; margin-top: 0.9rem; }
-.callouts p { font-size: 19px; margin: 0; display: flex; align-items: center; gap: 0.7rem; }
-.cn { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 999px; background: #232F3E; color: #fff; font-size: 16px; font-weight: 700; flex: none; }
-html.dark .cn, html.dark .pi { background: #e6edf3; color: #0d1117; }
+/* Small step lists inside workflow slides */
+.wf { display: grid; gap: 8px; }
+.wf .row { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; font-size: 19px; line-height: 1.3; }
+.wf .n { width: 26px; height: 26px; border-radius: 50%; background: var(--slate); color: var(--page); font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.wf.i .n { background: var(--green); } .wf.a .n { background: var(--blue); }
 
-/* Slide 16: the 6 guardrail policy types, the ones we run outlined */
-.policies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin-top: 2rem; }
-/* Unused types: dashed border and an amber "not used" label, not dimmed (contrast 4.5:1 or more). */
-.pol { border: 1px dashed var(--deck-amber); border-radius: 10px; padding: 0.8rem 1rem; display: grid; gap: 0.3rem; }
-.pol b { font-size: 20px; }
-.pol span { font-size: 18px; color: var(--deck-muted); }
-.pol em { font-style: normal; font-size: 17px; font-weight: 700; color: var(--deck-amber); }
-.pol.on { border: 2px solid var(--deck-accent); }
-.pol.on em { color: var(--deck-accent); }
-
-/* Slide 17: the refusal line */
-.refusal { text-align: center; font-size: 20px; margin-top: 1.4rem; }
-
-/* Considerations: option | 1-line verdict | 1 value */
-.opts { display: grid; gap: 0.9rem; margin-top: 2.5rem; }
-.opt { display: grid; grid-template-columns: 15rem 1fr 8.5rem; align-items: center; gap: 1rem;
-  background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.75rem 1rem;
-  transition: opacity .35s ease, border-color .35s ease; }
-.opt b { font-size: 20px; display: flex; align-items: center; gap: 0.6rem; }
-.opt b img { width: 40px; height: 40px; }
-.opt span { font-size: 19px; color: var(--deck-text); }
-.opt em { font-style: normal; font-size: 24px; font-weight: 800; text-align: right; color: var(--deck-muted); }
-.opt.win.decided { border-color: var(--deck-good); }
-.opt.win.decided em { color: var(--deck-good); }
-/* Rejected rows: dashed amber border and an amber label with a cross, not dimmed (contrast 4.5:1 or more). */
-.opt.lose.decided { border-style: dashed; border-color: var(--deck-amber); }
-.opt.lose.decided em { color: var(--deck-amber); }
-.opt.lose.decided em::before { content: "\2715  "; }
-.opts.tight { margin-top: 1.4rem; }
-.opts.four { gap: 0.6rem; }
-.opts.four .opt { padding: 0.55rem 1rem; }
-.chose { font-size: 22px; font-weight: 600; margin: 0.2rem 0 0; }
-
-/* Evidence: 4 numbers, each with its source */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-top: 5rem; text-align: center; }
-.stat strong { display: block; font-size: 60px; line-height: 1; color: var(--deck-accent); font-weight: 800; }
-.stat span { display: block; margin-top: 0.6rem; font-size: 19px; color: var(--deck-text); }
-.stat small { display: block; margin-top: 0.3rem; font-size: 17px; color: var(--deck-muted); }
-
-/* Current setup: proven | not proven */
-.now { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; margin-top: 2.2rem; }
-.now .col { border: 1px solid var(--deck-line); border-radius: 10px; padding: 1rem 1.4rem; }
-.now h3 { font-size: 22px; font-weight: 800; margin: 0 0 0.6rem; }
-.now p { font-size: 20px; margin: 0.45rem 0; }
-.now .yes { border-color: var(--deck-good); } .now .yes h3 { color: var(--deck-good); }
-.now .no h3 { color: var(--deck-amber); }
-
-/* What comes next: 1 line per item, with its state as a tag */
-.tag { display: inline-block; border: 1px solid var(--deck-amber); color: var(--deck-amber); border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
-.road { display: grid; gap: 0.75rem; margin-top: 1.8rem; }
-.ritem { display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: 0.9rem; background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.6rem 1rem; font-size: 21px; }
-.ritem .n { width: 2.1rem; height: 2.1rem; border-radius: 999px; background: #232F3E; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; }
-html.dark .ritem .n { background: #e6edf3; color: #0d1117; }
-
-@media (prefers-reduced-motion: reduce) {
-  .opt { transition: none; }
-}
-
-/* Last slide: centred */
-.slidev-layout.center h1, .slidev-layout.center p { text-align: center; }
-
-/* Slide 13: 2 flows stacked, 1 per source */
-.flows { display: grid; gap: 0.7rem; margin-top: 0.6rem; }
-
-/* Slide 19: the "from the next deploy" line */
-.small.center { text-align: center; margin-top: 0.6rem; }
-
-/* Slide 25: evidence and current setup on 1 slide */
-.stats.compact { margin-top: 1rem; }
-.stats.compact .stat strong { font-size: 48px; }
-.now.compact { margin-top: 1.2rem; }
-.now.compact .col { padding: 0.7rem 1.4rem; }
-.now.compact p { margin: 0.3rem 0; }
-
-/* Target-design label (owner, 2026-11-19): slides that show design 69 v5, not today's code */
-.target { position: absolute; top: 1.7rem; right: 2.4rem; border: 1px solid var(--deck-amber); color: var(--deck-amber);
-  border-radius: 999px; padding: 0.1rem 0.8rem; font-size: 17px; font-weight: 700; }
-
-/* Consideration 1: the 1-line definition under the choice */
-.small.sub { margin: 0.3rem 0 0; }
-
-/* Cost: the open risk row, in amber, not greyed out */
-.opt.risk { border-color: var(--deck-amber); }
-.opt.risk em { color: var(--deck-amber); font-size: 20px; }
-
-/* Evidence: the answer-quality line */
-.quality { text-align: center; font-size: 19px; font-weight: 600; color: var(--deck-amber); margin: 0.9rem 0 0; }
-.gap-top { height: 2.2rem; }
-
-/* Live demo: the questions to ask, 1 per line */
-.demo { display: grid; gap: 0.8rem; margin-top: 1.6rem; }
-.demo p { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 0.9rem; background: var(--deck-card); border: 1px solid var(--deck-line); border-radius: 10px; padding: 0.7rem 1rem; }
-.demo p .tag { margin-left: auto; }
-
-/* Fallback screenshots: 3 tiles side by side */
-.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.2rem; align-items: start; }
-.shot h3 { font-size: 20px; font-weight: 700; margin: 0 0 0.5rem; }
-.shot img { width: 100%; border: 1px solid var(--deck-line); border-radius: 8px; }
-.shot .ph { display: flex; flex-direction: column; justify-content: center; gap: 0.5rem; height: 250px; border: 2px dashed var(--deck-amber); border-radius: 8px; padding: 0.9rem; font-size: 18px; }
-.shot .ph b { color: var(--deck-amber); }
-
-/* Summary: 3 points and 1 ask */
-.sum { display: grid; gap: 0.8rem; margin-top: 1.6rem; }
-.sum p { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 0.9rem; }
-.ask { margin-top: 1.6rem; border: 2px solid var(--deck-accent); border-radius: 10px; padding: 0.8rem 1.2rem; font-size: 22px; font-weight: 600; }
-.ask b { color: var(--deck-accent); }
-
-/* Worked example: the Bedrock line sits close under the caption */
-.def.tight { margin-top: 0.2rem; }
-
-/* Architecture overview: 2 definition lines under the diagram */
-.def.arch-def { margin: 0.35rem 0 0; }
-
-/* Proven slide: the AgentCore line under the quality line */
-.def.agentcore { font-size: 19px; margin: 0.4rem 0 0; }
-
-/* Search limits: 3 kinds of search in 1 row */
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; margin-top: 1.1rem; }
-.modes p { margin: 0; font-size: 19px; border: 1px solid var(--deck-accent); border-radius: 10px; padding: 0.5rem 0.8rem; }
-.modes b { display: block; color: var(--deck-accent); }
-
-/* Gaps slide: 8 rows, tighter */
-.road.tight { gap: 0.4rem; margin-top: 0.8rem; }
-.road.tight .ritem { padding: 0.32rem 1rem; font-size: 20px; }
-
-/* Proven slide: 1 column of proven items, in 2 text columns */
-.now.single { grid-template-columns: 1fr; }
-.now.single .col { columns: 2; column-gap: 2rem; }
-.now.single h3 { column-span: all; }
-
-/* Next areas: 3 cards */
-.areas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.4rem; }
-.area { border: 1px solid var(--deck-accent); border-radius: 10px; padding: 0.8rem 1rem; }
-.area h3 { font-size: 21px; font-weight: 800; margin: 0 0 0.5rem; color: var(--deck-accent); }
-.area p { font-size: 19px; margin: 0 0 0.6rem; }
-.area p.need { color: var(--deck-muted); border-top: 1px dashed var(--deck-amber); padding-top: 0.5rem; margin: 0; }
-
-/* Ruled out: tried | what happened | decision */
-table.tried { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 18px; }
-table.tried th { text-align: left; font-size: 18px; font-weight: 800; color: var(--deck-accent); border-bottom: 2px solid var(--deck-accent); padding: 0.3rem 0.5rem; }
-table.tried td { padding: 0.32rem 0.5rem; border-bottom: 1px solid var(--deck-line); vertical-align: top; }
-table.tried td:first-child { font-weight: 700; }
-table.tried td:last-child { color: var(--deck-amber); font-weight: 700; white-space: nowrap; }
-
-/* Fallback screenshots: 1 large answer per click, with tabs */
-.shot-tabs { display: flex; gap: 0.6rem; justify-content: center; margin-top: 0.2rem; }
-.shot-tabs span { font-size: 18px; font-weight: 700; border: 1px solid var(--deck-accent); color: var(--deck-accent); border-radius: 999px; padding: 0.1rem 0.8rem; }
-.shot-tabs span.on { background: var(--deck-accent); color: var(--deck-card); }
-.shot-big { margin-top: 0.7rem; }
-.shot-big img { display: block; margin: 0 auto; border: 1px solid var(--deck-line); border-radius: 8px; }
-
-.demo p .tag { white-space: nowrap; }
-
-/* Guardrail slide: the 6 policy types as 1 row above the flow (used outlined, unused dashed amber) */
-.policies.row { grid-template-columns: repeat(6, 1fr); gap: 0.5rem; margin: 0.2rem 0 0.6rem; }
-.policies.row .pol { padding: 0.3rem 0.5rem; gap: 0; text-align: center; align-content: center; }
-.policies.row .pol b { font-size: 17px; line-height: 1.2; }
-.policies.row .pol em { font-size: 17px; }
-.def.first-value { margin-top: 0.5rem; }
-.def.first-value b { color: var(--deck-amber); }
-
-/* Access slide: 3 cards, the open risk in amber, then the audit line */
-.areas.access { margin-top: 2rem; }
-.areas.access .area p { font-size: 20px; }
-.area.risk { border: 2px solid var(--deck-amber); }
-.area.risk h3 { color: var(--deck-amber); }
-.audit { display: flex; align-items: center; gap: 1rem; margin-top: 1.6rem; border: 2px solid var(--deck-accent); border-radius: 10px; padding: 0.7rem 1.2rem; }
-.audit img { width: 48px; height: 48px; flex: none; }
-.audit p { margin: 0; font-size: 21px; }
-.audit b { color: var(--deck-accent); }
-
-/* Cost slide: each row shows 2 values, dev / production */
-.small.pair-head { text-align: right; margin: 0.9rem 1rem 0 0; font-weight: 700; }
-.opts.tight.pair { margin-top: 0.3rem; }
-.opts.pair .opt { grid-template-columns: 12rem 1fr 9.5rem; }
-.opts.pair .opt em { font-size: 21px; white-space: nowrap; }
-
-/* Slides 13, 18 and 33: 1 small diagram in the lower third */
-.mini-gap { margin-top: 1rem; }
-.mini-gap.tight { margin-top: 0.6rem; }
-
-/* Slide 12: response fields in mono, with no grey chip (owner: no grey) */
-.mono { font-family: Menlo, monospace; font-size: 0.95em; }
-
-/* Card style (carousel look): a section pill above the title, accent words, and term cards. */
-.kicker { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 17px; font-weight: 800;
-  letter-spacing: 0.14em; text-transform: uppercase; color: #0972D3; background: #E8F1FC;
-  border-radius: 999px; padding: 0.15rem 0.8rem; margin: 0; }
-.kicker::before { content: ""; width: 7px; height: 7px; border-radius: 999px; background: currentColor; }
-.slidev-layout .kicker + h1 { margin-top: 0.35rem; margin-bottom: 0.6rem; }
-.acc-index { color: #1D8102; }
-.acc-answer, .acc { color: #0972D3; }
-html.dark .acc-index { color: #4fd1a5; }
-html.dark .acc-answer, html.dark .acc { color: #7aa7ff; }
-html.dark .kicker { color: #7aa7ff; background: #16304f; }
-.terms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.7rem; width: 840px; margin: 0.6rem auto 0; }
-.terms div { background: #ffffff; border: 1px solid #DCE6F2; border-radius: 12px; padding: 0.45rem 0.8rem;
-  box-shadow: 0 2px 6px rgba(30, 58, 95, 0.10); display: grid; gap: 0.1rem; }
-.terms.two { grid-template-columns: 1fr 1fr; width: 900px; }
-.terms.oneline { margin-top: 0.4rem; }
-.terms.oneline div { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0.8rem; }
-.terms b { font-size: 18px; color: #16191F; }
-.terms span { font-size: 17px; line-height: 1.3; color: #1E3A5F; }
-
-/* Main slides of the 2026-11-30 revision (class: m). The brief's floors on a 980 px canvas, which
-   is about the width of a 960 pt PowerPoint slide: titles 35 to 45, body at least 24, labels 21+. */
-.slidev-layout.m { font-size: 24px; padding: 1.3rem 2.2rem; }
-.slidev-layout.m h1 { font-size: 36px; line-height: 1.18; margin-bottom: 0.8rem; }
-.slidev-layout.m.cover h1 { font-size: 48px; }
-.slidev-layout.m.cover p { font-size: 26px; }
-.m .lead { font-size: 28px; margin: 0.4rem 0 1rem; }
-.m .where { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
-.m .where div, .m .three div, .m .two div, .m .pair > div:not(.link) { border: 2px solid var(--deck-line); border-radius: 10px; padding: 0.7rem 1rem; background: var(--deck-card); }
-.m .where h3, .m .three h3, .m .two h3, .m .pair h3 { font-size: 25px; font-weight: 800; margin: 0 0 0.3rem; color: var(--deck-accent); }
-.m .where p, .m .three p, .m .two p, .m .pair p { font-size: 24px; margin: 0.2rem 0; }
-.m .punch { font-size: 27px; font-weight: 700; margin-top: 1.2rem; }
-.m .answer { border: 2px solid #0972D3; border-radius: 12px; padding: 0.8rem 1.2rem; background: #F2F8FD; }
-.m .answer p { margin: 0.25rem 0; }
-.m .answer .q { font-size: 25px; font-weight: 800; }
-.m .answer .a { font-size: 25px; line-height: 1.4; }
-.m .answer .more { font-size: 22px; font-style: italic; color: var(--deck-muted); }
-.m .answer .cites { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
-.m .answer .cites span { font-size: 22px; font-weight: 700; color: #0B5CAD; border: 2px solid #0972D3; border-radius: 8px; padding: 0.1rem 0.6rem; background: #fff; text-decoration: underline; }
-.m .answer .cites.none { font-size: 22px; font-weight: 700; color: var(--deck-amber); }
-.m .answer .status { font-size: 21px; font-weight: 700; color: var(--deck-amber); margin-top: 0.5rem; }
-.m .answer.short { margin-top: 0.9rem; }
-.m .legacy { font-size: 23px; margin-top: 0.9rem; border-left: 5px solid var(--deck-amber); padding: 0.3rem 0 0.3rem 0.9rem; }
-.m .def { font-size: 24px; text-align: left; margin-top: 0.9rem; }
-.m .pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.8rem; align-items: center; }
-.m .pair .link { font-size: 22px; font-weight: 800; color: var(--deck-good); }
-.m .result { display: grid; grid-template-columns: 1fr 15rem; gap: 1.5rem; align-items: center; margin-top: 0.6rem; }
-.m .bars .n { font-size: 24px; font-weight: 700; margin: 0 0 0.8rem; }
-.m .bar { display: grid; grid-template-columns: 11rem 1fr; align-items: center; gap: 0.8rem; margin: 0.7rem 0; }
-.m .bar .lbl { font-size: 24px; }
-.m .bar .fill { display: block; background: #9DB4CF; color: #0F1B2D; font-size: 26px; font-weight: 800; padding: 0.45rem 0.7rem; border-radius: 6px; }
-.m .bar .fill.win { background: #0972D3; color: #fff; }
-.m .side { border: 2px solid var(--deck-line); border-radius: 10px; padding: 0.8rem; text-align: center; }
-.m .side b { display: block; font-size: 30px; }
-.m .side span { font-size: 26px; font-weight: 700; color: #0972D3; }
-.m .caveat { font-size: 24px; font-weight: 700; color: var(--deck-amber); margin-top: 1rem; }
-.m .src { font-size: 22px; margin-top: 0.6rem; }
-.m .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; }
-.m .three .ex { font-size: 22px; font-style: italic; color: var(--deck-muted); margin-top: 0.5rem; }
-.m .two { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.5rem; }
-.m .two .win { border-color: var(--deck-good); }
-.m .narrow { max-width: 820px; margin: 0 auto; }
-.m table { width: 100%; border-collapse: collapse; font-size: 23px; }
-.m table th { text-align: left; font-size: 23px; font-weight: 800; color: var(--deck-accent); border-bottom: 2px solid var(--deck-accent); padding: 0.25rem 0.5rem; }
-.m table td { border-bottom: 1px solid var(--deck-line); padding: 0.32rem 0.5rem; vertical-align: middle; }
-.m .st { font-size: 21px; font-weight: 800; border-radius: 999px; padding: 0.1rem 0.7rem; border: 2px solid; white-space: nowrap; }
-.m .st.plan { color: #1D4ED8; } .m .st.risk { color: #B91C1C; } .m .st.built { color: #6D28D9; }
-.m .st.need { color: #B45309; } .m .st.done { color: #047857; }
-.m .evidence { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 0.4rem; }
-.m .evidence .stat { border: 2px solid var(--deck-line); border-radius: 10px; padding: 0.8rem; }
-.m .evidence .stat.warn { border-color: var(--deck-amber); }
-.m .evidence strong { display: block; font-size: 52px; line-height: 1; color: var(--deck-accent); font-weight: 800; }
-.m .evidence .warn strong { font-size: 40px; color: var(--deck-amber); }
-.m .evidence span { display: block; font-size: 25px; font-weight: 700; margin-top: 0.5rem; }
-.m .evidence small { display: block; font-size: 21px; margin-top: 0.4rem; }
-.m .askline { font-size: 27px; border: 3px solid var(--deck-accent); border-radius: 10px; padding: 0.6rem 1rem; }
-.m .testcase { margin-top: 0.9rem; border-left: 6px solid var(--deck-good); padding: 0.3rem 0 0.3rem 1rem; }
-.m .testcase p { font-size: 24px; margin: 0.35rem 0; }
-.m .testcase .q { font-weight: 800; }
-.m .qindex p { font-size: 26px; margin: 0.35rem 0; }
-
-/* Backup slides (class: b): lift the old 17 to 20 px text to at least 21 px. */
-.slidev-layout.b { font-size: 22px; }
-.slidev-layout.b h1 { font-size: 32px; }
-.b .small, .b .def, .b .chose, .b .refusal, .b .target, .b .audit p, .b .area p, .b .modes p,
-.b .opt span, .b .opt b, .b .pol b, .b .pol em, .b .terms b, .b .terms span, .b .ritem,
-.b .road.tight .ritem, .b table.tried, .b table.tried th, .b .now p { font-size: 21px !important; }
-/* Backup titles are questions and run long: the status badge sits under the title, not beside it. */
-.b .target { position: static; display: inline-block; margin: -0.3rem 0 0.5rem; }
-.b .target { position: relative; z-index: 2; }
-.b .sv { width: 860px !important; }
-.b .fb-wrap { top: 124px !important; }
-/* Slide 8: the finding that a cited answer can still be wrong. */
-.m .proof { font-size: 27px; font-weight: 800; margin-top: 1rem; border: 3px solid var(--deck-amber); border-radius: 10px; padding: 0.5rem 0.9rem; background: #FFF7ED; }
-/* Backup: a decision written out as a table, in place of a zoomed diagram. */
-.b table.steps { width: 100%; border-collapse: collapse; font-size: 22px; margin-top: 0.4rem; }
-.b table.steps th { text-align: left; color: var(--deck-accent); border-bottom: 2px solid var(--deck-accent); padding: 0.3rem 0.5rem; }
-.b table.steps td { border-bottom: 1px solid var(--deck-line); padding: 0.45rem 0.5rem; }
-.b table.steps td:first-child { font-weight: 700; width: 34%; }
-
-/* "How RAG works" (2026-12-01): 8 step slides and a recap, after the carousel style. Bold cards
-   with a solid bottom edge; green = indexing (sync path), blue = answering (question path). */
-.m .rs-lead { font-size: 27px; line-height: 1.3; margin: 0 0 0.8rem; }
-.m .rs-lead b { color: #0972D3; }
-.m .rs-lead.idx b { color: #1D8102; }
-.m .rs-stage { display: flex; align-items: center; gap: 0.7rem; border: 2px solid #D5E3F2; border-radius: 14px; padding: 0.8rem 1rem; background: #FBFDFF; min-height: 250px; }
-.m .rs-col { display: grid; gap: 0.6rem; flex: 1; }
-.m .rs-card { border: 2.5px solid #16191F; border-radius: 10px; box-shadow: 0 4px 0 #16191F; background: #fff; padding: 0.45rem 0.8rem; font-size: 21px; line-height: 1.3; }
-.m .rs-card b { font-size: 22px; }
-.m .rs-card .lbl { display: block; font-size: 17px; font-weight: 800; letter-spacing: 0.06em; color: #1E3A5F; margin-bottom: 0.15rem; }
-.m .rs-card.mono { font-family: Menlo, monospace; font-size: 20px; }
-.m .rs-card.out { border: 2.5px dashed #D13212; box-shadow: none; }
-.m .rs-card.out .lbl { color: #D13212; }
-.m .rs-card.c1 { border-left: 10px solid #7C3AED; } .m .rs-card.c2 { border-left: 10px solid #0D9488; }
-.m .rs-card.c3 { border-left: 10px solid #EA580C; } .m .rs-card.c4 { border-left: 10px solid #DB2777; }
-.m .rs-tag { display: inline-block; font-size: 16px; font-weight: 800; letter-spacing: 0.06em; color: #fff; border-radius: 6px; padding: 0 0.4rem; margin-bottom: 0.2rem; }
-.m .rs-tag.gl { background: #C2410C; } .m .rs-tag.cf { background: #1D4ED8; }
-.m .rs-box { flex: none; border: 2.5px solid #16191F; border-radius: 12px; box-shadow: 0 4px 0 #16191F; color: #fff; font-size: 24px; font-weight: 800; text-align: center; padding: 0.9rem 1rem; line-height: 1.2; }
-.m .rs-box.idx { background: #1D8102; } .m .rs-box.ans { background: #0972D3; }
-.m .rs-box small { display: block; font-size: 18px; font-weight: 600; }
-.m .rs-arrow { flex: none; font-size: 30px; font-weight: 800; color: #1E3A5F; }
-.m .rs-pill { display: inline-block; font-size: 18px; font-weight: 800; letter-spacing: 0.05em; border: 2px solid currentColor; border-radius: 999px; padding: 0.05rem 0.7rem; margin-top: 0.4rem; }
-.m .rs-pill.idx { color: #1D8102; } .m .rs-pill.ans { color: #0972D3; } .m .rs-pill.bad { color: #D13212; }
-.m .rs-body { font-size: 24px; margin-top: 0.8rem; line-height: 1.35; }
-.m .rs-map { flex: 1.2; height: 215px; }
-.m .rs-map svg { width: 100%; height: 100%; }
-.m .rs-phases { display: grid; grid-template-columns: 1fr; gap: 0.9rem; margin-top: 0.6rem; }
-.m .rs-phases div { border: 2.5px solid; border-radius: 12px; box-shadow: 0 4px 0 #16191F; padding: 0.7rem 1rem; background: #fff; }
-.m .rs-phases .idx { border-color: #1D8102; } .m .rs-phases .ans { border-color: #0972D3; }
-.m .rs-phases h3 { font-size: 22px; font-weight: 800; letter-spacing: 0.05em; margin: 0 0 0.4rem; }
-.m .rs-phases .idx h3 { color: #1D8102; } .m .rs-phases .ans h3 { color: #0972D3; }
-.m .rs-phases p { display: flex; gap: 0.5rem; margin: 0; }
-.m .rs-phases p span { flex: 1; text-align: center; font-size: 23px; font-weight: 800; border: 2px solid #16191F; border-radius: 8px; padding: 0.4rem 0; }
-.m .rs-phases p span small { display: block; font-size: 17px; color: #1E3A5F; }
-.m .rs-recap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem 0.9rem; }
-.m .rs-recap .row { grid-column: 1 / -1; font-size: 18px; font-weight: 800; letter-spacing: 0.06em; margin: 0.2rem 0 -0.2rem; }
-.m .rs-recap .row.idx { color: #1D8102; } .m .rs-recap .row.ans { color: #0972D3; }
-.m .rs-recap div:not(.row) { border: 2.5px solid #16191F; border-radius: 10px; box-shadow: 0 4px 0 #16191F; background: #fff; padding: 0.35rem 0.7rem; }
-.m .rs-recap span { display: block; font-size: 17px; font-weight: 800; color: #1E3A5F; }
-.m .rs-recap b { display: block; font-size: 24px; white-space: nowrap; }
-.m .rs-recap em { display: block; font-style: normal; font-size: 21px; color: #1E3A5F; line-height: 1.25; }
-.m .rs-recap .hot { background: #FFF7D6; }
-html.dark .m .rs-stage { background: #111821; border-color: #2b3a4d; }
-html.dark .m .rs-card, html.dark .m .rs-phases div, html.dark .m .rs-recap div:not(.row) { background: #18212c; border-color: #e6edf3; box-shadow: 0 4px 0 #e6edf3; }
-html.dark .m .rs-recap .hot { background: #3a3315; }
+/* AWS architecture diagram (AwsArch.vue). Keep it at least a few px inside the slide: Chrome
+   cannot split an SVG across PDF pages, so a diagram that overflows by 2 px moves whole onto the
+   next page and disappears under it. scripts/check-print-overflow.mjs guards this. */
+.awsw { width: 880px; margin: -8px auto 0; }

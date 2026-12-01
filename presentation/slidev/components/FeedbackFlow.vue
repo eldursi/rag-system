@@ -49,7 +49,7 @@ const steps: Step[] = [
   { nodes: ['backstage', 'apigw', 'lambda', 'table'], edges: ['e1a', 'e1b', 'e1c'], n: '1', say: 'A thumbs-down on POST /feedback writes 1 item to FeedbackTable' },
   { nodes: ['table', 'notify'], edges: ['e2'], n: '2', say: 'The table stream starts FeedbackNotifyFn; a repeat on the same answer sends nothing' },
   { nodes: ['notify', 'cost'], edges: ['e3'], n: '3', say: 'A counter in CostTable allows 25 emails a UTC day, then 1 closing line' },
-  { nodes: ['notify', 'sns', 'card'], edges: ['e4', 'e4b'], n: '4', say: '1 digest email to OpsAlerts: traceId, category, comment; never the IP or the question' },
+  { nodes: ['notify', 'sns', 'card'], edges: ['e4', 'e4b'], n: '4', say: '1 digest email to OpsAlerts: traceId, category, comment; never the IP or the question' },  { all: true, say: 'Steps 1 to 4: a thumbs-down becomes 1 email in the alarm inbox' },
 ]
 const current = computed(() => steps[Math.min(props.step, steps.length - 1)])
 const focusNodes = computed(() => new Set(current.value.all ? [] : current.value.nodes ?? []))
@@ -131,8 +131,8 @@ const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down 
 </template>
 
 <style scoped>
-.fb-wrap { position: absolute; top: 76px; left: 0; right: 0; }
-.fb { display: block; width: 900px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
+.fb-wrap { position: absolute; top: 150px; left: 0; right: 0; }
+.fb { display: block; width: 860px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
 .node, .edge { transition: opacity .3s ease; }
 .dim { opacity: .4; }
 .fb-cap { text-align: center; font-size: 20px; margin: 0.45rem 0 0; min-height: 1.5em; }
