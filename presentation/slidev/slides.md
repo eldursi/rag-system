@@ -111,7 +111,7 @@ Click 3, checks: 2 things before you see anything. Did the draft cite a passage?
 Click 4, answer: you get the answer with links to the pages, or a refusal. Nothing in between.
 1 search and 1 answer per question. No agent loop. There's a backup slide on why.
 Transition: the follow-up question shows why searching by meaning matters.
-Sources: src/implementations/s3vectors/hybrid-retrieval.ts:49 (filter deprecated != true); DEFAULT_NUMBER_OF_RESULTS in src/implementations/bedrock/knowledge-base-retrieval.ts; AnswerPolicy.finalise in src/modules/answering/answer-policy.ts.
+Sources: src/implementations/s3vectors/hybrid-retrieval.ts:49 (filter deprecated != true); DEFAULT_NUMBER_OF_RESULTS in src/implementations/s3vectors/hybrid-retrieval.ts; AnswerPolicy.finalise in src/modules/answering/answer-policy.ts.
 -->
 
 ---
