@@ -18,39 +18,13 @@ import { SESSION_HEADER } from '../../src/implementations/serving/lambda-handler
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
-import { apiProtection, parseApiProtection } from '../api-protection.js';
-import { DEFAULT_INDEX_WARN_AFTER_HOURS, ENV, EU_INFERENCE_REGIONS, parseQueryApiMigration } from '../config.js';
+import { apiProtection } from '../api-protection.js';
+import { ENV, EU_INFERENCE_REGIONS, parseQueryApiMigration } from '../config.js';
 import { guardrailProfileArn, guardrailProfileDestinations } from '../model-region-check.js';
-import envContract from '../../contracts/query-lambda-env.contract.json' with { type: 'json' };
-
-// The query Lambda environment, written by iterating the env contract (D-104): a
-// variable the contract does not list, or a missing required one, fails synth. Undefined values
-// are left out, so an optional variable is absent rather than empty.
-export function queryLambdaEnvironment(values: Readonly<Record<string, string | undefined>>): Record<string, string> {
-  const listed = new Set(envContract.variables.map((v) => v.name));
-  const unlisted = Object.keys(values).filter((name) => !listed.has(name));
-  if (unlisted.length) throw new Error(`query Lambda env vars not in contracts/query-lambda-env.contract.json: ${unlisted.join(', ')}`);
-  const environment: Record<string, string> = {};
-  for (const variable of envContract.variables) {
-    const value = values[variable.name];
-    if (value !== undefined) environment[variable.name] = value;
-    else if (variable.presence === 'required') throw new Error(`query Lambda env var ${variable.name} is required by the env contract`);
-  }
-  return environment;
-}
+import { toQueryLambdaEnv, type GuardrailTier, type QueryContext } from '../../contracts/query-settings.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'implementations', 'serving', 'entry.ts');
 
-// Provisional GROUNDING threshold until the eval harness calibrates it (ADR-0008).
-const DEFAULT_GROUNDING_THRESHOLD = 0.7;
-// Guardrail safeguard tier (D-99). `classic` stays the default until the owner calibrates the
-// grounding threshold on Standard; `standard` is opt-in through context.
-export type GuardrailTier = 'classic' | 'standard';
-export function parseGuardrailTier(value: unknown): GuardrailTier {
-  if (value === undefined || value === null || value === '') return 'classic';
-  if (value === 'classic' || value === 'standard') return value;
-  throw new Error(`guardrailTier must be classic or standard (got ${JSON.stringify(value)})`);
-}
 // Content filters the input-output guardrail applies to the question. The answer is not
 // content-filtered: it is generated from the approved corpus and grounded in the Answer policy.
 // VIOLENCE, INSULTS and MISCONDUCT are MEDIUM (D-125): on HIGH they trip on ordinary ops words
@@ -101,53 +75,30 @@ const ERROR_ALARM_THRESHOLD = 5;
 const DURATION_ALARM_SHARE_OF_TIMEOUT = 0.8;
 
 export interface QueryApiConstructProps {
+  // The operator settings, parsed once from context by RagRetrievalStack (contracts/query-settings.ts).
+  // `modelArn` and `nonAnswerCheckModelArn` are the ARNs the Lambda calls: the stack's tagged copies (D-107).
+  // Unset modelArn: MODEL_ARN is omitted and the query Lambda fails at cold start, not at Bedrock.
+  readonly settings: QueryContext;
   readonly knowledgeBaseId: string;
-  // The generation inference-profile ARN (context `modelArn`). This file names no model (rule 2).
-  // If unset, the env var is omitted and the query Lambda fails at cold start, not at Bedrock.
-  readonly modelArn?: string;
-  // Optional separate model for the non-answer check; unset = modelArn.
-  readonly nonAnswerCheckModelArn?: string;
   // The source profiles that modelArn and nonAnswerCheckModelArn were copied from. Invoking an
   // application profile also needs bedrock:InvokeModel on its source.
   readonly modelSourceArns?: readonly string[];
-  // false -> NON_ANSWER_CHECK=off (no judge). Unset = the application default (on).
-  readonly nonAnswerCheck?: boolean;
   readonly costTable: ITable;
   // Required, no fallback to costTable: the freshness table from IngestionStack.
   readonly freshnessTable: ITable;
   readonly freshnessSources?: readonly string[];
-  // Hours after which the index is reported stale -> INDEX_WARN_AFTER_HOURS.
-  readonly indexWarnAfterHours?: number;
   // /feedback verdict store (harvested into the evaluation set, ADR-0002).
   readonly feedbackTable: ITable;
   // Converse-path follow-up conversations: GetItem the session, PutItem it back.
   readonly conversationTable: ITable;
   readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
-  readonly dailyCap: number;
-  readonly allowedOrigins?: readonly string[];
-  // Contextual-grounding GROUNDING threshold, range (0, 1] - 0 is refused because it would block
-  // nothing while the guardrail still reports BLOCK/enabled. Provisional 0.7; calibrate with the eval
-  // harness (ADR-0008). Configurable so tuning needs no code change.
-  readonly groundingThreshold?: number;
-  // Guardrail safeguard tier, raw context `guardrailTier`: `classic` (default) or
-  // `standard`, which routes both guardrails through the EU guardrail profile. Unknown fails synth.
-  readonly guardrailTier?: string;
-  // Runtime settings, tuned through `--context`, not console edits. Each sets 1 env var compose.ts reads:
-  readonly numberOfResults?: number; // top-k -> NUMBER_OF_RESULTS
-  readonly suppressDeprecated?: boolean; // false -> SUPPRESS_DEPRECATED=false
-  readonly generationTemperature?: number; // -> GENERATION_TEMPERATURE
-  readonly generationMaxTokens?: number; // -> GENERATION_MAX_TOKENS
-  // The reranker ARN (eu-central-1) -> RERANKER_MODEL_ARN; set, it turns the Rerank step on.
-  readonly rerankerModelArn?: string;
   // The hybrid retriever's index ARN and the KB's embedding model from IngestionStack ->
   // VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN. Both are required: synth fails without them.
   readonly vectorIndexArn?: string;
   readonly embeddingModelArn?: string;
   // Alarms on API 5xx and the query Lambda's errors, throttles and p95 duration publish here.
   readonly opsTopic: ITopic;
-  // API protection mode. Unset = 'none'; an unknown value fails synth.
-  readonly apiProtection?: string;
 }
 
 export class QueryApiConstruct extends Construct {
@@ -168,17 +119,17 @@ export class QueryApiConstruct extends Construct {
     if (!props.vectorIndexArn || !props.embeddingModelArn) {
       throw new Error('QueryApiConstruct: vectorIndexArn and embeddingModelArn from IngestionStack are required');
     }
-    const { vectorIndexArn, embeddingModelArn } = props;
+    const { vectorIndexArn, embeddingModelArn, settings } = props;
 
     // Guardrail: contextual grounding, BLOCK-only (rule 5, ADR-0008). The threshold is a placeholder
     // until the eval harness calibrates it. Bound once and used by both the guardrail and the version
     // description below, so the enforced number and the named number cannot drift apart.
-    const groundingThreshold = props.groundingThreshold ?? DEFAULT_GROUNDING_THRESHOLD;
+    const groundingThreshold = settings.groundingThreshold;
     // The Standard tier needs a cross-Region guardrail profile: the EU one, whose destinations the
     // deploy-time model Region check verifies (infra/model-region-check.ts). LIMIT: CloudFormation's
     // ContextualGroundingPolicyConfig has no TierConfig, so on `standard` the grounding filter stays on
     // the Classic tier until CloudFormation adds the property.
-    const guardrailTier = parseGuardrailTier(props.guardrailTier);
+    const guardrailTier = settings.guardrailTier;
     const crossRegionConfig = guardrailTier === 'standard'
       ? { crossRegionConfig: { guardrailProfileArn: guardrailProfileArn(ENV.region, stack.account) } }
       : {};
@@ -256,8 +207,7 @@ export class QueryApiConstruct extends Construct {
     const queryTimeout = Duration.seconds(25);
     // API protection (modes in infra/api-protection.ts). Resolved before the Lambda because
     // `secret-header` (ADR-0020) adds a secret the Lambda reads at cold start.
-    const protectionMode = parseApiProtection(props.apiProtection);
-    const protection = apiProtection(protectionMode, this);
+    const protection = apiProtection(settings.apiProtection, this);
     const sharedSecret = protection.sharedSecret;
     const queryFn = new NodejsFunction(this, 'QueryFn', {
       runtime: Runtime.NODEJS_24_X,
@@ -276,34 +226,23 @@ export class QueryApiConstruct extends Construct {
       // secret-header only: the AWS Parameters and Secrets Lambda Extension serves the secret on
       // localhost, so the bundle needs no Secrets Manager SDK client (src/implementations/secrets).
       ...(sharedSecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
-      environment: queryLambdaEnvironment({
-        ...(sharedSecret ? { API_PROTECTION: protectionMode, API_PROTECTION_SECRET_ARN: sharedSecret.secretArn } : {}),
-        KNOWLEDGE_BASE_ID: props.knowledgeBaseId,
-        EXACT_TABLE_NAME: props.exactTable.tableName,
-        COST_TABLE_NAME: props.costTable.tableName,
-        FRESHNESS_TABLE_NAME: freshnessTable.tableName,
-        FRESHNESS_REQUIRED_SOURCES: freshnessSources.join(','),
-        INDEX_WARN_AFTER_HOURS: String(props.indexWarnAfterHours ?? DEFAULT_INDEX_WARN_AFTER_HOURS),
-        FEEDBACK_TABLE_NAME: props.feedbackTable.tableName,
-        CONVERSATION_TABLE_NAME: props.conversationTable.tableName,
-        DAILY_CAP: String(props.dailyCap),
-        ...(props.allowedOrigins?.length ? { TRUSTED_ORIGINS: props.allowedOrigins.join(',') } : {}),
-        GUARDRAIL_ID: guardrail.attrGuardrailId,
-        GUARDRAIL_VERSION: guardrailVersion.attrVersion,
-        IO_GUARDRAIL_ID: ioGuardrail.attrGuardrailId,
-        IO_GUARDRAIL_VERSION: ioGuardrailVersion.attrVersion,
-        AUDIT_LOG_GROUP: props.auditLogGroup.logGroupName,
-        AUDIT_LOG_STREAM: 'query',
-        ...(props.modelArn ? { MODEL_ARN: props.modelArn } : {}),
-        ...(props.nonAnswerCheckModelArn ? { NON_ANSWER_CHECK_MODEL_ARN: props.nonAnswerCheckModelArn } : {}),
-        ...(props.nonAnswerCheck !== undefined ? { NON_ANSWER_CHECK: props.nonAnswerCheck ? 'on' : 'off' } : {}),
-        ...(props.numberOfResults !== undefined ? { NUMBER_OF_RESULTS: String(props.numberOfResults) } : {}),
-        ...(props.suppressDeprecated !== undefined ? { SUPPRESS_DEPRECATED: String(props.suppressDeprecated) } : {}),
-        ...(props.generationTemperature !== undefined ? { GENERATION_TEMPERATURE: String(props.generationTemperature) } : {}),
-        ...(props.generationMaxTokens !== undefined ? { GENERATION_MAX_TOKENS: String(props.generationMaxTokens) } : {}),
-        ...(props.rerankerModelArn ? { RERANKER_MODEL_ARN: props.rerankerModelArn } : {}),
-        VECTOR_INDEX_ARN: vectorIndexArn,
-        EMBEDDING_MODEL_ARN: embeddingModelArn,
+      environment: toQueryLambdaEnv(settings, {
+        knowledgeBaseId: props.knowledgeBaseId,
+        exactTableName: props.exactTable.tableName,
+        costTableName: props.costTable.tableName,
+        freshnessTableName: freshnessTable.tableName,
+        freshnessRequiredSources: freshnessSources,
+        feedbackTableName: props.feedbackTable.tableName,
+        conversationTableName: props.conversationTable.tableName,
+        guardrailId: guardrail.attrGuardrailId,
+        guardrailVersion: guardrailVersion.attrVersion,
+        ioGuardrailId: ioGuardrail.attrGuardrailId,
+        ioGuardrailVersion: ioGuardrailVersion.attrVersion,
+        auditLogGroup: props.auditLogGroup.logGroupName,
+        auditLogStream: 'query',
+        vectorIndexArn,
+        embeddingModelArn,
+        apiProtectionSecretArn: sharedSecret?.secretArn,
       }),
     });
 
@@ -355,8 +294,8 @@ export class QueryApiConstruct extends Construct {
           ioGuardrail.attrGuardrailArn,
           ...guardrailProfileResources,
           ...EU_INFERENCE_REGIONS.map((region) => `arn:aws:bedrock:${region}::foundation-model/*`),
-          ...(props.modelArn ? [props.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
-          ...(props.nonAnswerCheckModelArn ? [props.nonAnswerCheckModelArn] : []),
+          ...(settings.modelArn ? [settings.modelArn] : [`arn:aws:bedrock:${stack.region}:${stack.account}:inference-profile/*`]),
+          ...(settings.nonAnswerCheckModelArn ? [settings.nonAnswerCheckModelArn] : []),
           ...(props.modelSourceArns ?? []),
         ],
       }),
@@ -364,7 +303,7 @@ export class QueryApiConstruct extends Construct {
     // With a reranker only: Rerank is the 1 extra action (the reranker model in
     // eu-central-1 is covered by the EU foundation-model grant above). bedrock:Rerank has no resource
     // type, so '*' is its only possible scope.
-    if (props.rerankerModelArn) {
+    if (settings.rerankerModelArn) {
       queryFn.addToRolePolicy(new PolicyStatement({ effect: Effect.ALLOW, actions: ['bedrock:Rerank'], resources: ['*'] }));
     }
     // The hybrid retriever's QueryVectors (with a filter and returnMetadata, which also need
@@ -435,8 +374,8 @@ export class QueryApiConstruct extends Construct {
     });
     // CORS is a read control only; the Lambda repeats this exact policy before it parses or routes
     // a browser request. No configured origin means no OPTIONS route and no direct browser use.
-    const cors = props.allowedOrigins?.length ? {
-      allowOrigins: [...props.allowedOrigins],
+    const cors = settings.allowedOrigins.length ? {
+      allowOrigins: [...settings.allowedOrigins],
       allowMethods: ['POST', 'OPTIONS'],
       // x-rag-session-id: the conversation header.
       allowHeaders: [...Cors.DEFAULT_HEADERS, SESSION_HEADER],

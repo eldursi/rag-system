@@ -14,7 +14,7 @@ characters, source 50,000, answer 5,000.
 The audit record keeps the trace event of each block, so we can tune the threshold. An honest refusal is better
 than a confident guess.
 
-**The threshold is provisional.** 0.7 (`DEFAULT_GROUNDING_THRESHOLD`, `infra/constructs/query-api-construct.ts`;
+**The threshold is provisional.** 0.7 (the `groundingThreshold` row default, `contracts/query-settings.ts`;
 context `groundingThreshold`, which production must set). Nobody has calibrated it. Calibration needs the owner's
 golden set and bars (ADR-0002, ticket 88).
 

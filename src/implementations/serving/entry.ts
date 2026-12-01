@@ -5,7 +5,7 @@ import { createProductionApp } from '../../compose.js';
 import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent, type LambdaInvocationContext } from './lambda-handler.js';
 
 const app = createProductionApp();
-const browserPolicy = { trustedOrigins: (process.env.TRUSTED_ORIGINS ?? '').split(',').filter(Boolean) };
+const browserPolicy = { trustedOrigins: app.trustedOrigins };
 // In secret-header mode both routes require the proxy's header; in mode `none` sharedSecret is undefined.
 const queryHandler = makeApiGatewayHandler(app.router, app.auditLog, browserPolicy, app.sharedSecret);
 const feedbackHandler = makeFeedbackHandler(app.feedback, browserPolicy, app.sharedSecret);

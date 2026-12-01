@@ -2709,3 +2709,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** These facts were copied as literals in comments ("80 a minute", "900 s") and in a hand-built Pass state. A change on one side of the CDK-Python seam could break the other with no failing test.
 - **Unchanged.** The ExportAll and IngestAll templates (diffed against the baseline).
 - **Tests.** `tests/sync-timing-bounds.test.ts` (6). Deepening 2026-12, ticket 10.
+
+<a id="d-250"></a>
+### D-250 🟢 1 settings module holds every query setting *(2026-12-01)*
+- **Decision.** `contracts/query-settings.ts` replaces `contracts/query-lambda-env.contract.json`. It has 1 row per setting: env name, context key, codec (type and range), presence and defaults. 3 readers share the rows: `parseQueryContext` (synth), `toQueryLambdaEnv` (the Lambda env) and `readQuerySettings` (cold start). `retrieval-stack.ts` parses once and passes 1 typed object to `QueryApiConstruct`; 13 setting props are gone. `deployment-config.ts` reuses the row codecs. A new setting is 1 row plus its use. This extends D-104.
+- **Why.** 1 setting crossed 6 to 8 files with up to 3 checks that drifted: synth allowed max tokens 64-4096, the Lambda any positive integer. `entry.ts` read `TRUSTED_ORIGINS` outside the config reader.
+- **Changed.** Cold start now refuses what synth refuses: `GENERATION_MAX_TOKENS` outside 64-4096, a `SUPPRESS_DEPRECATED` that is not `true` or `false`, a malformed `TRUSTED_ORIGINS` origin. In `deployment/production.json`, `generationTemperature` must be a JSON number. `tests/architecture/env-contract.architecture.test.ts` reads the key list from the new module; its assertions are unchanged (rule 9).
+- **Unchanged.** Both stack templates, dev and production context, are identical to the baseline.
+- **Tests.** `contracts/query-settings.test.ts`, `tests/no-env-reads-in-src.test.ts`; parser tests replaced at the new interface. Deepening 2026-12, ticket 02.

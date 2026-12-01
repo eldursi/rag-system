@@ -250,7 +250,7 @@ To rotate a token, run the same commands again: no redeploy.
 | `env` | `prod` for production | Turns on `RETAIN` and termination protection. Set by the GitLab deploy job. |
 
 Every query Lambda setting, with the context key that sets it, is in
-`contracts/query-lambda-env.contract.json`.
+`contracts/query-settings.ts`.
 
 ### Frontend settings
 

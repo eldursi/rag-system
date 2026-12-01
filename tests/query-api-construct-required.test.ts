@@ -1,5 +1,6 @@
 // The query construct has no defaults that let the request continue unchecked: omitting the freshness table, or giving an unknown
 // apiProtection mode, fails at synth. The modes as synthesized: api-protection.test.ts.
+// The settings come from 1 parse of the context (contracts/query-settings.ts).
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { Table, AttributeType } from 'aws-cdk-lib/aws-dynamodb';
@@ -7,6 +8,8 @@ import { LogGroup } from 'aws-cdk-lib/aws-logs';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { QueryApiConstruct, type QueryApiConstructProps } from '../infra/constructs/query-api-construct.js';
 import { testApp } from './support/test-app.js';
+import { parseQueryContext } from '../contracts/query-settings.js';
+import { synthRetrieval } from './support/synth.js';
 
 function build(override: Record<string, unknown>): void {
   const stack = new Stack(testApp(), 'T', { env: { region: 'eu-west-1' } });
@@ -23,7 +26,7 @@ function build(override: Record<string, unknown>): void {
     exactTable: table('Exact'),
     auditLogGroup: new LogGroup(stack, 'Audit'),
     opsTopic: new Topic(stack, 'Ops'),
-    dailyCap: 10,
+    settings: parseQueryContext((key) => ({ dailyCap: '10' } as Record<string, unknown>)[key]),
   };
   new QueryApiConstruct(stack, 'QueryApi', { ...base, ...override } as unknown as QueryApiConstructProps);
 }
@@ -39,6 +42,6 @@ describe('QueryApiConstruct required props', () => {
 
 describe('QueryApiConstruct apiProtection', () => {
   it('fails synth on an unknown mode and lists the allowed modes', () => {
-    expect(() => build({ apiProtection: 'iam' })).toThrow(/apiProtection.*"iam".*allowed: none/);
+    expect(() => synthRetrieval({ apiProtection: 'iam' })).toThrow(/apiProtection.*"iam".*allowed: none/);
   });
 });

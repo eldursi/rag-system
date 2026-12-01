@@ -147,9 +147,8 @@ contracts/     the JSON contracts that 2 or more folders share
 `/query` on `event.resource`), `src/compose.ts` (`createProductionApp` and
 `createFakeRouter`), and `src/implementations/notify/feedback-notify-entry.ts` (`handler` - the
 `FeedbackNotifyFn` export). Everything else is internal to the layer. `compose.ts` reads
-the environment through `readConfig`, which is built from
-`contracts/query-lambda-env.contract.json`. A missing required variable fails at cold start and
-names it.
+the environment through `readQuerySettings` (`contracts/query-settings.ts`). A missing required
+variable fails at cold start and names it.
 
 **Dependencies.** Seven AWS SDK v3 packages: `client-bedrock-agent-runtime`,
 `client-bedrock-runtime`, `client-cloudwatch-logs`, `client-dynamodb` and `lib-dynamodb` at
@@ -859,15 +858,14 @@ one-file change plus one line in a wiring file: `ExactLookup`, `CostGuard`,
 Ingestion is not a TypeScript interface. Python owns it end to end; its extension point is the `SourceAdapter`,
 `ObjectStore` and `ExactIndex` Protocols in `ingestion/common/engine.py`.
 
-**Feature flags, all env-driven.** `src/compose.ts` reads them, except `TRUSTED_ORIGINS`, which
-`src/implementations/serving/entry.ts` reads. The file
-`contracts/query-lambda-env.contract.json` lists all 31 variables with their context keys ([D-104](../decision-log.md#d-104)). The construct
-writes from that list, and `readConfig` reads through it. 19 variables have a context key, and 12 are fixed by the stack. Two kinds:
+**Feature flags, all env-driven.** `src/compose.ts` reads them through `readQuerySettings`. The file
+`contracts/query-settings.ts` lists every variable with its context key, parser and default ([D-104](../decision-log.md#d-104)). The construct
+writes with `toQueryLambdaEnv`, and `readQuerySettings` reads back with the same parsers. 19 variables have a context key, and 12 are fixed by the stack. Two kinds:
 
 | Kind | Settings | How it is changed |
 |---|---|---|
 | `cdk deploy --context` toggles | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`/`confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN` (`nonAnswerCheckModelArn`), `NON_ANSWER_CHECK` (context `nonAnswerCheck`), `GENERATION_TEMPERATURE` (`generationTemperature`), `GENERATION_MAX_TOKENS` (`generationMaxTokens`) (`infra/retrieval-stack.ts`); `RERANKER_MODEL_ARN` (context `rerankerModelArn`); `GUARDRAIL_VERSION` (contexts `groundingThreshold`, `guardrailTier`) and `IO_GUARDRAIL_VERSION` (context `guardrailTier`); `API_PROTECTION` and its secret ARN, from context `apiProtection` (`infra/retrieval-stack.ts`, `infra/api-protection.ts`). Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable, and cannot change in place | A deploy with a context value - no code change |
-| Fixed by the stack | `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `FRESHNESS_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` (`contextKey: null`): derived from the resources the stack makes, not tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
+| Fixed by the stack | `KNOWLEDGE_BASE_ID`, `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `FRESHNESS_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` (no context key): derived from the resources the stack makes, not tuned (`infra/constructs/query-api-construct.ts`) | A code change in `infra/` |
 
 No variable is read that infrastructure cannot set: `tests/architecture/env-contract.architecture.test.ts` pins it.
 

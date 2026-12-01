@@ -29,7 +29,7 @@ Rules: see the root AGENTS.md.
 - Layering (rule 3): `architecture/no-aws-in-core`, `architecture/interface-fake-coverage`.
 - EU only (rule 1): `architecture/region`; model Region check: `model-region-check*.test.ts`, `model-config.test.ts`.
 - Answer gate (rule 5): `architecture/guardrail-version`, `architecture/query-api-iam`.
-- Query Lambda env (D-104): `architecture/env-contract`; hybrid search: `hybrid-retrieval-wiring`, `hybrid-search-index`.
+- Query Lambda env (D-104): `architecture/env-contract`, `../contracts/query-settings.test.ts`, `no-env-reads-in-src`; hybrid search: `hybrid-retrieval-wiring`, `hybrid-search-index`.
 - Wire contract: `architecture/query-response-contract` (backend half), `wire-contract-frontend`, `serving-route-contract`.
 - Cost (rule 6): `architecture/cost-controls`, `budget-watcher`, `silent-limits` (stage throttle, concurrency).
 - Access (rule 8): `architecture/query-api` (API entry shape, modes list), `api-protection` (what each mode synthesizes).

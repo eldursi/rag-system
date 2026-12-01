@@ -33,7 +33,7 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
 ### Change code
 
 - **Per area** (read before you change that area):
-  - query Lambda → `src/AGENTS.md`; its env variables → `contracts/query-lambda-env.contract.json` (D-104)
+  - query Lambda → `src/AGENTS.md`; its env variables → `contracts/query-settings.ts` (D-104)
   - infra, deploy scripts and alarms → `infra/AGENTS.md`
   - ingestion and adding a source → `ingestion/AGENTS.md`
   - chat UIs → `frontend/AGENTS.md`
@@ -67,7 +67,7 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
 6. **Cost.** The cost cap is org-wide; the budget keeps its `user:project$rag-system` filter, and no per-team
    cost logic exists. Cost-reducing options win ties. The daily question cap lives in
    `src/implementations/dynamo/dynamo-cost-guard.ts`; its value: context `dailyCap` → env `DAILY_CAP`
-   (default `DEFAULT_DAILY_CAP`, `infra/config.ts`).
+   (default `DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`).
 7. **Corpus.** Index only employee-readable sources that their Content owner approved. Ingestion writes only changed
    content (SHA gate) and puts a removal marker on removed documents. All sources share one engine,
    `ingestion/common/engine.py`; a new source is an implementation (D-50). No document-level ACL, no Jira source.

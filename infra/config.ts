@@ -34,10 +34,8 @@ export function priceKeyOf(modelArn: string): string | undefined {
 // A 12-digit AWS account ID. One definition for the deploy config, the deploy script and the Budget watcher.
 export const ACCOUNT_ID = /^\d{12}$/;
 
-// The org-wide question cap per day when context `dailyCap` is unset; only dev deploys use it
-// (production sets dailyCap in deployment/production.json). The cap is a cliff, not a throttle: there
-// is no per-caller fairness (ADR-0005), so 1 user or 1 loop can spend the whole day for everyone.
-export const DEFAULT_DAILY_CAP = 40;
+// The dev daily question cap; its 1 definition is the `dailyCap` setting row (contracts/query-settings.ts).
+export { DEFAULT_DAILY_CAP } from '../contracts/query-settings.js';
 // The monthly budget without context `monthlyBudgetUsd`: a month at DEFAULT_DAILY_CAP by the
 // DEPLOYER.md rule (40 x 30 x 0.07 = 84). 100 % ACTUAL trips the Spend stop.
 export const DEFAULT_MONTHLY_BUDGET_USD = 84;
@@ -67,7 +65,6 @@ export const COST_TAG_KEY = 'project';
 export const COST_TAG_VALUE = 'rag-system';
 // AWS Budgets tag-filter grammar: `user:<TagKey>$<TagValue>`.
 export const COST_TAG_FILTER = `user:${COST_TAG_KEY}$${COST_TAG_VALUE}`;
-export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [];
 export const CORPUS_PREFIX = 'gitlab/';
 export const CONFLUENCE_PREFIX = 'confluence/';
 // Everything the KB data sources index. ingestion-state/ (sync state) stays outside this list.
@@ -107,60 +104,13 @@ export function parseEmbeddingModelArn(value: unknown, name = 'embeddingModelArn
   return arn;
 }
 
-// A number in (0, 1]. Zero is refused: contextual grounding blocks content scoring below the
-// threshold, so 0 blocks nothing while the guardrail still reports BLOCK and enabled. Any floor above
-// 0 is a policy choice for ADR-0008, not for this parser.
-export function parseOptionalUnitInterval(value: unknown, name = 'groundingThreshold'): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isFinite(n) || n <= 0 || n > 1) {
-    throw new Error(`${name} must be a number in (0, 1] - 0 disables grounding while looking enabled (got ${JSON.stringify(value)})`);
-  }
-  return n;
-}
-
-// Optional twin of parsePositiveInteger, for knobs that fall back to an implementation default, so "unset"
-// stays undefined. 0, negatives and fractions are refused: `numberOfResults=0` retrieves nothing and
-// every question would refuse.
+// A positive integer or unset (undefined), for knobs that fall back to a default elsewhere
+// (the budgets). 0, negatives and fractions are refused.
 export function parseOptionalPositiveInteger(value: unknown, name: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = typeof value === 'number' ? value : Number(String(value).trim());
   if (!Number.isInteger(n) || n <= 0) {
     throw new Error(`${name} must be a positive integer (got ${JSON.stringify(value)})`);
-  }
-  return n;
-}
-
-// An index older than this many hours is reported `stale` on every /query response. It never
-// blocks answering; only the Content pause does.
-export const DEFAULT_INDEX_WARN_AFTER_HOURS = 48;
-
-export function parseIndexWarnAfterHours(value: unknown): number {
-  return parseOptionalPositiveInteger(value, 'indexWarnAfterHours') ?? DEFAULT_INDEX_WARN_AFTER_HOURS;
-}
-
-// Generation settings. Temperature accepts 0 (deterministic) through 1 inclusive, so this is not
-// parseOptionalUnitInterval (which refuses 0 on purpose). Unset -> the default.
-export const DEFAULT_GENERATION_TEMPERATURE = 0.2;
-export const DEFAULT_GENERATION_MAX_TOKENS = 800;
-// generationMaxTokens: an integer from 64 to 4096.
-const GENERATION_MAX_TOKENS_MIN = 64;
-const GENERATION_MAX_TOKENS_MAX = 4096;
-
-export function parseGenerationTemperature(value: unknown): number {
-  if (value === undefined || value === null || value === '') return DEFAULT_GENERATION_TEMPERATURE;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isFinite(n) || n < 0 || n > 1) {
-    throw new Error(`generationTemperature must be a number from 0 to 1 inclusive (got ${JSON.stringify(value)})`);
-  }
-  return n;
-}
-
-export function parseGenerationMaxTokens(value: unknown): number {
-  if (value === undefined || value === null || value === '') return DEFAULT_GENERATION_MAX_TOKENS;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isInteger(n) || n < GENERATION_MAX_TOKENS_MIN || n > GENERATION_MAX_TOKENS_MAX) {
-    throw new Error(`generationMaxTokens must be an integer from 64 to 4096 (got ${JSON.stringify(value)})`);
   }
   return n;
 }
@@ -194,30 +144,4 @@ export function parseQueryApiMigration(value: unknown): 'regional-first' | undef
   if (value === undefined || value === '') return undefined;
   if (value === 'regional-first') return value;
   throw new Error(`queryApiMigration must be "regional-first" or unset (got ${JSON.stringify(value)})`);
-}
-
-export function parsePositiveInteger(value: unknown, fallback: number, name: string): number {
-  if (value === undefined) return fallback;
-  const n = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isInteger(n) || n <= 0) {
-    throw new Error(`${name} config must be a positive integer (got ${JSON.stringify(value)})`);
-  }
-  return n;
-}
-
-// Direct browser access is opt-in. A value must be a bare http(s) origin; paths, credentials and
-// wildcards would make a precise CORS/admission policy impossible to reason about.
-export function parseOrigins(value: unknown, fallback: readonly string[] = DEFAULT_ALLOWED_ORIGINS): string[] {
-  if (value === undefined) return [...fallback];
-  return [...new Set(parseCsv(value).map((raw) => {
-    let url: URL;
-    try { url = new URL(raw); } catch {
-      throw new Error(`allowedOrigins entries must be absolute http(s) origins (got ${JSON.stringify(raw)})`);
-    }
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password ||
-      url.pathname !== '/' || url.search || url.hash || raw.includes('*')) {
-      throw new Error(`allowedOrigins entries must be bare http(s) origins without wildcards (got ${JSON.stringify(raw)})`);
-    }
-    return url.origin;
-  }))];
 }

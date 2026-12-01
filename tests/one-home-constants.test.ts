@@ -46,8 +46,8 @@ describe('1 home per constant', () => {
   it('compose.ts builds 1 Bedrock runtime client and reads the shared retrieval settings once', () => {
     const compose = source('src/compose.ts');
     expect(compose.match(/makeBedrockRuntimeClient\(\)/g)).toHaveLength(1);
-    expect(compose.match(/config\.optional\('SUPPRESS_DEPRECATED'\)/g)).toHaveLength(1);
-    expect(compose.match(/optionalPositiveInt\('NUMBER_OF_RESULTS'\)/g)).toHaveLength(1);
+    expect(compose.match(/settings\.suppressDeprecated/g)).toHaveLength(1);
+    expect(compose.match(/settings\.numberOfResults/g)).toHaveLength(1);
   });
 
   it('the Budget watcher gets no SPEND_STOP_KEY env var: it imports the key', () => {

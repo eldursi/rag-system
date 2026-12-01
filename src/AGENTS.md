@@ -24,12 +24,13 @@ Rules: see the root AGENTS.md.
 - `implementations/dynamo/dynamo-conversation-store.ts` - the `ConversationStore` implementation: 1 item per
   session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and a conditional `PutItem` only (D-234).
 - `compose.ts` - the wiring file of the query Lambda (rule 3 names 2 wiring files). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
-  It reads env only through `readConfig`, built from `../contracts/query-lambda-env.contract.json` (D-104).
-  A new variable goes in that file first.
+  It reads env only through `readQuerySettings` (`../contracts/query-settings.ts`, D-104), which also gives the API entry its
+  trusted origins. A new setting is 1 row in that file. No other file in `src/` reads `process.env`, except the
+  `FeedbackNotifyFn` wiring file (`../tests/no-env-reads-in-src.test.ts`).
 
 ## Entry points
 - Lambda: `implementations/serving/entry.ts` → `implementations/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
-- `FeedbackNotifyFn`: `implementations/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own wiring file and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query Lambda contract.
+- `FeedbackNotifyFn`: `implementations/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own wiring file and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query settings.
 - API entry order (`apiEntryChecks` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
 - Pipeline (`modules/router/router.ts`): freshness check → cost guard → exact lookup → open the conversation → generate → Answer policy → record the turn.
 
@@ -47,13 +48,14 @@ Rules: see the root AGENTS.md.
 - `implementations/serving/lambda-handler.test.ts`, `../tests/api-protection.test.ts` - the 2 `apiProtection` modes.
 - `implementations/aws-client-retry-policy.test.ts` - the retry budget of every client factory.
 - `../tests/architecture/no-aws-in-core`, `interface-fake-coverage`, `wiring`, `query-response-contract` (`*.architecture.test.ts`) - layering and wiring.
-- `../tests/architecture/env-contract.architecture.test.ts` - compose reads nothing outside the env contract. It also pins the Converse + hybrid default.
+- `../tests/architecture/env-contract.architecture.test.ts` - compose reads nothing outside the query settings. It also pins the Converse + hybrid default.
+- `../contracts/query-settings.test.ts` - each setting gives the same value at synth and cold start, and a bad value the same message at both.
 
 ## Gotchas
 - A new error kind goes in `errors.ts`, `APP_ERROR_KINDS`, both `switch` blocks in `modules/serving/handler.ts`, `../contracts/query-response.contract.json` and
   `../frontend/packages/backstage-plugin-rag/src/chat/types.ts`, in 1 change.
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
-- Env contract `presence`: `required` fails synth and cold start; `required-at-cold-start` (`MODEL_ARN`) may be absent at synth, because the dev default sets no model.
+- Query settings `presence`: `required` fails synth and cold start; `required-at-cold-start` (`MODEL_ARN`) may be absent at synth, because the dev default sets no model.
 - Exact-lookup hits are `related` links, never citations. A lookup fault lets the answer continue without it: no `related`, and the fault goes to `lookupFault` on the audit record only (D-98).
 - `ConverseGeneration` sends the input-output guardrail in-call; it does no grounding, which stays the one check in `AnswerPolicy`.
   `ConverseGeneration` guards only the question as guard content; an output intervention goes on to grounding.

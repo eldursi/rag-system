@@ -9,7 +9,7 @@ the approved sources exist. `deploy:validate` accepts it (structure only). `depl
 `deploy:production` refuse every placeholder before they call CDK. Never put a credential in this directory.
 
 The parser and the full key list are `parseDeploymentConfig` in `infra/deployment-config.ts`. Each query
-Lambda setting, with the context key that sets it, is in `contracts/query-lambda-env.contract.json`.
+Lambda setting, with the context key that sets it, is in `contracts/query-settings.ts`.
 
 ## Optional keys
 

@@ -5,13 +5,9 @@
 // reaches AWS with it.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { parseApiProtection, type ApiProtectionMode } from './api-protection.js';
-import {
-  ACCOUNT_ID, ENV, assertEuModelArn, parseEmbeddingModelArn, parseGenerationMaxTokens, parseGenerationTemperature,
-  parseOptionalPositiveInteger, parseOptionalUnitInterval, parseOrigins,
-} from './config.js';
+import { ACCOUNT_ID, ENV, assertEuModelArn, parseEmbeddingModelArn, parseOptionalPositiveInteger } from './config.js';
 import { RERANK_REGION } from '../src/implementations/bedrock/client.js';
-import { parseGuardrailTier, type GuardrailTier } from './constructs/query-api-construct.js';
+import { parseQuerySetting, type ApiProtectionMode, type GuardrailTier, type QuerySettingKey } from '../contracts/query-settings.js';
 
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
@@ -77,7 +73,7 @@ function strings(value: unknown, name: string): string[] {
   return value.map((entry) => entry.trim());
 }
 
-// The reviewed file is JSON, so a number must be a JSON number; the range check is config.ts's.
+// The reviewed file is JSON, so a number must be a JSON number; the range check is the setting's.
 function number(value: unknown, name: string): number {
   if (typeof value !== 'number') throw new Error(`${name} must be a number`);
   return value;
@@ -108,6 +104,10 @@ function modelProfileArn(value: unknown, name: string): string {
 }
 
 const positiveInteger = (value: unknown, name: string): number => parseOptionalPositiveInteger(number(value, name), name)!;
+// A query setting: this file checks the JSON type, the setting's own parser (contracts/query-settings.ts)
+// checks the value, so the key has 1 parser for synth, cold start and this file.
+const setting = (key: QuerySettingKey, jsonType: (value: unknown, name: string) => unknown) =>
+  (value: unknown, name: string): unknown => parseQuerySetting(key, jsonType(value, name), name);
 const list = (value: unknown): string => (value as readonly string[]).join(',');
 
 // 1 row per context key, in the order the CDK arguments are emitted. `cli` renames the CDK context
@@ -123,22 +123,22 @@ interface ContextKey {
 const CONTEXT_KEYS: readonly ContextKey[] = [
   { key: 'modelArn', required: true, parse: modelProfileArn },
   { key: 'nonAnswerCheckModelArn', parse: modelProfileArn },
-  { key: 'dailyCap', required: true, parse: positiveInteger },
+  { key: 'dailyCap', required: true, parse: setting('dailyCap', number) },
   {
     key: 'allowedOrigins', required: true, emit: list,
-    parse: (value, name) => { const origins = strings(value, name); parseOrigins(origins, []); return origins; },
+    parse: (value, name) => { const origins = strings(value, name); parseQuerySetting('allowedOrigins', origins, name); return origins; },
   },
   { key: 'gitlabProjects', required: true, parse: strings, emit: list },
   { key: 'gitlabBaseUrl', required: true, parse: httpsUrl },
   { key: 'confluenceSpaces', required: true, parse: strings, emit: list },
   { key: 'confluenceBaseUrl', required: true, parse: httpsUrl },
-  { key: 'groundingThreshold', required: true, parse: (value, name) => parseOptionalUnitInterval(number(value, name), name) },
-  { key: 'numberOfResults', required: true, parse: positiveInteger },
-  { key: 'suppressDeprecated', required: true, parse: boolean },
-  { key: 'generationTemperature', parse: (value) => parseGenerationTemperature(value) },
-  { key: 'generationMaxOutput', cli: 'generationMaxTokens', parse: (value) => parseGenerationMaxTokens(value) },
-  { key: 'apiProtection', parse: (value, name) => parseApiProtection(value, name) },
-  { key: 'indexWarnAfterHours', parse: positiveInteger },
+  { key: 'groundingThreshold', required: true, parse: setting('groundingThreshold', number) },
+  { key: 'numberOfResults', required: true, parse: setting('numberOfResults', number) },
+  { key: 'suppressDeprecated', required: true, parse: setting('suppressDeprecated', boolean) },
+  { key: 'generationTemperature', parse: setting('generationTemperature', number) },
+  { key: 'generationMaxOutput', cli: 'generationMaxTokens', parse: setting('generationMaxTokens', number) },
+  { key: 'apiProtection', parse: setting('apiProtection', string) },
+  { key: 'indexWarnAfterHours', parse: setting('indexWarnAfterHours', number) },
   { key: 'dailyBudgetUsd', parse: positiveInteger },
   { key: 'monthlyBudgetUsd', parse: positiveInteger },
   { key: 'organizationManagementAccount', parse: boolean },
@@ -162,7 +162,7 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
       return arn;
     },
   },
-  { key: 'guardrailTier', parse: (value, name) => parseGuardrailTier(string(value, name)) },
+  { key: 'guardrailTier', parse: setting('guardrailTier', string) },
   { key: 'embeddingModelArn', parse: (value, name) => parseEmbeddingModelArn(string(value, name), name) },
   {
     key: 'opsAlertEmail', required: true,
@@ -213,8 +213,8 @@ export function parseDeploymentConfig(value: unknown): DeploymentConfig {
     CONTEXT_KEYS.filter((k) => !k.required).map((k) => k.key),
   );
   const context: Record<string, unknown> = {};
-  for (const { key, parse } of CONTEXT_KEYS) {
-    if (raw[key] !== undefined) context[key] = parse(raw[key], `context.${key}`);
+  for (const { key, cli, parse } of CONTEXT_KEYS) {
+    if (raw[key] !== undefined) context[key] = parse(raw[key], cli ? `context.${key} (${cli})` : `context.${key}`);
   }
   return {
     schemaVersion: 2,

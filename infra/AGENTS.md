@@ -24,7 +24,7 @@ Rules: see the root AGENTS.md.
   native property when the handler works.
 - The dashboard prices model tokens from `../deployment/unit-prices.json`; a model without a price there
   gets no cost widgets and a synth warning.
-- `config.ts` - context parsers and `assertEuModelArn` (rule 1). `deployment-config.ts` - the production config contract.
+- `config.ts` - the other context parsers and `assertEuModelArn` (rule 1); the query settings parse in `../contracts/query-settings.ts`. `deployment-config.ts` - the production config contract.
 - `api-protection.ts` - the `apiProtection` registry: `none` (default, ADR-0019) and `secret-header`
   (a `ProxySecret` secret and the `x-rag-shared-secret` check, ADR-0020). An unknown mode fails synth.
 - `region.ts` - `assertEuWest1`, the one region check for every stack.
@@ -50,15 +50,16 @@ Rules: see the root AGENTS.md.
 ## Links between stacks
 - Ingestion to retrieval: `RetrievalStackProps` takes the KB id, the exact table, the freshness table and sources, the ops topic,
   and for hybrid search the vector index ARN and the KB's embedding model ARN.
-- Infra to the query Lambda: environment variables only. Each one is listed in `../contracts/query-lambda-env.contract.json`;
-  `queryLambdaEnvironment` (`constructs/query-api-construct.ts`) writes them from that list.
-  Pinned by `../tests/architecture/env-contract.architecture.test.ts`.
-- New env variable on the query Lambda, in this order: (1) a row in the contract JSON; (2) the read in
-  `readConfig` (`../src/compose.ts`); (3) the value in the `queryLambdaEnvironment` call
-  (`constructs/query-api-construct.ts`); (4) a construct prop there, set from `retrieval-stack.ts`, which
-  parses the context key with a parser from `config.ts` (example: `dailyCap` → `DAILY_CAP`); (5) run
-  `../tests/architecture/env-contract.architecture.test.ts`. A production setting also needs a row in the key table of
-  `deployment-config.ts` and a row in `../deployment/README.md`.
+- Infra to the query Lambda: environment variables only. Each setting is 1 row in `../contracts/query-settings.ts`
+  (env name, context key, presence, parser with its range, default). `retrieval-stack.ts` parses the context once
+  (`parseQueryContext`) and passes `settings` to `QueryApiConstruct`, which writes the env with `toQueryLambdaEnv`;
+  the Lambda reads it back with `readQuerySettings`. Pinned by `../tests/architecture/env-contract.architecture.test.ts`
+  and `../contracts/query-settings.test.ts`.
+- New query Lambda setting: (1) a row in `../contracts/query-settings.ts` and a valid and a bad sample in
+  `../contracts/query-settings.test.ts`; (2) use the value: `settings.<key>` in `../src/compose.ts`, or in the construct
+  for a synth-only setting. A stack-made value (a resource name or ARN) is a row without a context key, passed in the
+  `toQueryLambdaEnv` call. A production setting also needs a row in the key table of `deployment-config.ts` (its
+  `parse` reuses the row: `setting('<key>', <JSON type>)`) and a row in `../deployment/README.md`.
 - Sync machines to exporter: the Lambda payload `action` (`acquire`, `exportBatch`, `summarise`, `release`,
   `commit`), always with `source`; shapes in `../contracts/sync-protocol.contract.json`.
 

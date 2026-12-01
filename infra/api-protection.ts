@@ -1,6 +1,6 @@
-// API protection modes for the /query REST API. This registry is the 1 place a
-// mode is added: the construct, the stack context reader and the deployment-config validator all
-// derive from it. Two modes exist (ADR-0020, D-95):
+// API protection modes for the /query REST API. A mode is named in API_PROTECTION_MODES
+// (contracts/query-settings.ts, which parses context `apiProtection` for synth, cold start and the
+// production config) and gets its resources here; the type check makes both lists agree. Two modes exist (ADR-0020, D-95):
 //   - `none` (default): the public API of ADR-0019;
 //   - `secret-header`: the query Lambda accepts a request only when `x-rag-shared-secret` equals a
 //     Secrets Manager secret this mode creates; the Owner sets the value in AWS and in the
@@ -8,6 +8,9 @@
 import type { RestApiProps } from 'aws-cdk-lib/aws-apigateway';
 import { Secret, type ISecret } from 'aws-cdk-lib/aws-secretsmanager';
 import type { Construct } from 'constructs';
+import { API_PROTECTION_MODES, type ApiProtectionMode } from '../contracts/query-settings.js';
+
+export { API_PROTECTION_MODES, type ApiProtectionMode };
 
 // What a mode contributes. `restApi`: an authorizer, a resource policy or a private endpoint type
 // for the RestApi. `sharedSecret`: a secret the query Lambda must find in `x-rag-shared-secret`; the
@@ -27,18 +30,7 @@ const MODES = {
       description: 'RAG API shared secret: the x-rag-shared-secret header value (apiProtection secret-header, ADR-0020)',
     }),
   }),
-} as const satisfies Record<string, (scope: Construct) => ApiProtection>;
-
-export type ApiProtectionMode = keyof typeof MODES;
-export const API_PROTECTION_MODES = Object.keys(MODES) as ApiProtectionMode[];
-export const DEFAULT_API_PROTECTION: ApiProtectionMode = 'none';
-
-// Unset means the default; anything else must be an allowed mode. Fails synth with the allowed list.
-export function parseApiProtection(value: unknown, name = 'apiProtection'): ApiProtectionMode {
-  if (value === undefined) return DEFAULT_API_PROTECTION;
-  if (typeof value === 'string' && (API_PROTECTION_MODES as string[]).includes(value)) return value as ApiProtectionMode;
-  throw new Error(`${name} ${JSON.stringify(value)} is not an allowed mode (allowed: ${API_PROTECTION_MODES.join(', ')})`);
-}
+} as const satisfies Record<ApiProtectionMode, (scope: Construct) => ApiProtection>;
 
 export function apiProtection(mode: ApiProtectionMode, scope: Construct): ApiProtection {
   return (MODES as Record<ApiProtectionMode, (scope: Construct) => ApiProtection>)[mode](scope);

@@ -4,10 +4,13 @@
 // Each knob is asserted through the stack, not only through its parser.
 import { describe, it, expect } from 'vitest';
 import { Match } from 'aws-cdk-lib/assertions';
-import { parseOptionalUnitInterval, parseOptionalPositiveInteger, parseGenerationTemperature, parseGenerationMaxTokens } from '../infra/config.js';
+import { parseQueryContext } from '../contracts/query-settings.js';
 import { queryLambdaEnv, synthIngestion, synthRetrieval, synthStacks } from './support/synth.js';
 
 const SOURCES = { gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' };
+// The synth-side parse of 1 query setting (contracts/query-settings.ts), from 1 context key.
+const contextValue = (key: string, value: unknown): unknown =>
+  (parseQueryContext((k) => (k === key ? value : undefined)) as Record<string, unknown>)[key];
 
 function templates() {
   const { ingestionTemplate, retrievalTemplate } = synthStacks(SOURCES);
@@ -78,21 +81,21 @@ describe('a grounding threshold of zero is refused, not merely discouraged', () 
   });
 
   it('still accepts the real range, including the provisional default and 1', () => {
-    expect(parseOptionalUnitInterval(0.7)).toBe(0.7);
-    expect(parseOptionalUnitInterval(1)).toBe(1);
-    // Unset stays unset - the construct applies its own 0.7 default.
-    expect(parseOptionalUnitInterval(undefined)).toBeUndefined();
+    expect(contextValue('groundingThreshold', 0.7)).toBe(0.7);
+    expect(contextValue('groundingThreshold', 1)).toBe(1);
+    // Unset gives the provisional default (ADR-0008).
+    expect(contextValue('groundingThreshold', undefined)).toBe(0.7);
   });
 
   it('still rejects the out-of-range values it always did', () => {
-    for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => parseOptionalUnitInterval(bad)).toThrow();
+    for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => contextValue('groundingThreshold', bad)).toThrow(/groundingThreshold/);
   });
 });
 
 describe('the retrieval breadth knob refuses values that would disable retrieval', () => {
   it('rejects 0, negatives and fractions at deploy time rather than at query time', () => {
     for (const bad of [0, -5, 3.7, '0']) {
-      expect(() => parseOptionalPositiveInteger(bad, 'numberOfResults'), `${bad} should be refused`).toThrow(
+      expect(() => contextValue('numberOfResults', bad), `${bad} should be refused`).toThrow(
         /positive integer/,
       );
     }
@@ -104,10 +107,10 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
   });
 
   it('accepts real breadths and leaves unset alone, so the default of the implementation still applies', () => {
-    expect(parseOptionalPositiveInteger(20, 'numberOfResults')).toBe(20);
-    expect(parseOptionalPositiveInteger('12', 'numberOfResults')).toBe(12);
-    expect(parseOptionalPositiveInteger(undefined, 'numberOfResults')).toBeUndefined();
-    expect(parseOptionalPositiveInteger('', 'numberOfResults')).toBeUndefined();
+    expect(contextValue('numberOfResults', 20)).toBe(20);
+    expect(contextValue('numberOfResults', '12')).toBe(12);
+    expect(contextValue('numberOfResults', undefined)).toBeUndefined();
+    expect(contextValue('numberOfResults', '')).toBeUndefined();
   });
 });
 
@@ -128,10 +131,10 @@ describe('generation settings context (D-57)', () => {
   });
 
   it('rejects out-of-range values with a clear message', () => {
-    for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => parseGenerationTemperature(bad)).toThrow(/generationTemperature/);
-    for (const bad of [63, 4097, 1.5, 'abc']) expect(() => parseGenerationMaxTokens(bad)).toThrow(/generationMaxTokens/);
-    expect(parseGenerationTemperature(undefined)).toBe(0.2);
-    expect(parseGenerationMaxTokens(undefined)).toBe(800);
+    for (const bad of [-0.1, 1.1, 'abc', NaN]) expect(() => contextValue('generationTemperature', bad)).toThrow(/generationTemperature/);
+    for (const bad of [63, 4097, 1.5, 'abc']) expect(() => contextValue('generationMaxTokens', bad)).toThrow(/generationMaxTokens/);
+    expect(contextValue('generationTemperature', undefined)).toBe(0.2);
+    expect(contextValue('generationMaxTokens', undefined)).toBe(800);
     expect(() => synthRetrieval({ ...SOURCES, generationTemperature: '1.5' })).toThrow(/generationTemperature/);
   });
 });

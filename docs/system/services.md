@@ -375,8 +375,8 @@ version parameter, which is infrastructure, not app config.
 `evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`. The list is `grep tryGetContext infra`.
 
 **Query Lambda environment**: the full list, with defaults, readers and context keys, is
-`contracts/query-lambda-env.contract.json` ([D-104](../decision-log.md#d-104)). `infra/constructs/query-api-construct.ts` writes
-from it; `readConfig` in `src/compose.ts` reads through it.
+`contracts/query-settings.ts` ([D-104](../decision-log.md#d-104)). `infra/retrieval-stack.ts` parses the context with it,
+`infra/constructs/query-api-construct.ts` writes the variables with it, and `src/compose.ts` reads them with it.
 
 | Required at cold start | Optional |
 |---|---|

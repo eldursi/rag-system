@@ -509,7 +509,7 @@ Anyone with the URL can ask (no sign-in), the same as the API URL today (ADR-001
 `RagRetrievalStack` needs `modelArn` on every deploy, or the query Lambda fails at cold start
 (`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it. It passes extra
 `--context key=value` arguments on to CDK. Every query Lambda setting, with the context key that sets
-it, is in `contracts/query-lambda-env.contract.json`. The stacks and what each holds are in
+it, is in `contracts/query-settings.ts`. The stacks and what each holds are in
 [services.md](system/services.md).
 
 The cost tag (Step 14) matters because until it is active the budget filter matches no spend and the

@@ -1,11 +1,10 @@
-// Architecture test: the query Lambda env is written from contracts/query-lambda-env.contract.json and read only through it (D-104).
+// Architecture test: the query Lambda env is written from contracts/query-settings.ts and read only through it (D-104).
 // infra writes the variables and src/compose.ts reads them, with no compiler link between the two.
 // This synthesizes the real stack and boots the real wiring file with its env. A dropped
 // optional variable changes behaviour silently, so the guards below name each one.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { SOURCE_LOCK } from '../../infra/constructs/sync-timing.js';
-import { queryLambdaEnvironment } from '../../infra/constructs/query-api-construct.js';
+import { PLATFORM_ENV, QUERY_ENV_NAMES, queryLambdaEnvironment } from '../../contracts/query-settings.js';
 import { createProductionApp } from '../../src/compose.js';
 import {
   PRODUCTION_CONTEXT, asDeployedEnv, grantCovers, policyStatements, queryLambdaEnv as envOf, synthIngestion, synthRetrieval,
@@ -137,13 +136,9 @@ describe('architecture: the deployed lock duration is SOURCE_LOCK', () => {
 
 // Two directions: every contract key is deployable, and compose reads nothing unlisted.
 describe('architecture: the query Lambda env contract file (D-104)', () => {
-  const contract = JSON.parse(readFileSync(new URL('../../contracts/query-lambda-env.contract.json', import.meta.url), 'utf8')) as {
-    variables: { name: string }[];
-    platform: { name: string; writer: string }[];
-  };
-  const CONTRACT_KEYS = contract.variables.map((v) => v.name).sort();
-  // Written by CDK's paramsAndSecrets option, not by this project; listed in the contract's `platform`.
-  const EXTENSION_KEYS = contract.platform.filter((v) => v.writer === 'paramsAndSecrets').map((v) => v.name);
+  const CONTRACT_KEYS = [...QUERY_ENV_NAMES].sort();
+  // Written by CDK's paramsAndSecrets option, not by this project; listed in the contract's `PLATFORM_ENV`.
+  const EXTENSION_KEYS: string[] = PLATFORM_ENV.filter((v) => v.writer === 'paramsAndSecrets').map((v) => v.name);
 
   it('the synthesised env keys, across the deploy modes, equal the contract keys', () => {
     const everyOptionOn = {

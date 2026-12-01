@@ -17,10 +17,10 @@ import { InvocationLoggingConstruct } from './constructs/invocation-logging-cons
 import { McpGatewayConstruct } from './constructs/mcp-gateway-construct.js';
 import { FeedbackNotifyConstruct } from './constructs/feedback-notify-construct.js';
 import {
-  DEFAULT_DAILY_CAP, ENV, COST_TAG_KEY, COST_TAG_VALUE, assertEuModelArn, priceKeyOf, unitPrices,
-  parseBoolean, parseOnOff, parseOrigins, parsePositiveInteger, parseOptionalPositiveInteger,
-  parseOptionalUnitInterval, parseGenerationTemperature, parseGenerationMaxTokens, parseIndexWarnAfterHours,
+  ENV, COST_TAG_KEY, COST_TAG_VALUE, assertEuModelArn, priceKeyOf, unitPrices,
+  parseBoolean, parseOnOff, parseOptionalPositiveInteger,
 } from './config.js';
+import { parseQueryContext } from '../contracts/query-settings.js';
 import { assertEuWest1 } from './region.js';
 import type { IngestionStack } from './ingestion-stack.js';
 
@@ -44,13 +44,12 @@ export class RetrievalStack extends Stack {
     super(scope, id, props);
     assertEuWest1(this);
     const removalPolicy = props.removalPolicy;
-    const dailyCap = parsePositiveInteger(this.node.tryGetContext('dailyCap'), DEFAULT_DAILY_CAP, 'dailyCap');
-    const allowedOrigins = parseOrigins(this.node.tryGetContext('allowedOrigins'));
+    // Every query setting, parsed once (contracts/query-settings.ts); a bad value fails synth here.
+    const settings = parseQueryContext((key) => this.node.tryGetContext(key));
     // The generation source profile (context `modelArn`, rule 2). Optional at synth so the local
     // checkpoint needs no AWS facts; without it the query Lambda fails at cold start.
-    const modelArn = this.node.tryGetContext('modelArn') as string | undefined;
     // Optional cheaper model for the non-answer check; unset = modelArn.
-    const nonAnswerCheckModelArn = this.node.tryGetContext('nonAnswerCheckModelArn') as string | undefined;
+    const { modelArn, nonAnswerCheckModelArn } = settings;
     if (modelArn) assertEuModelArn(modelArn, 'modelArn');
     if (nonAnswerCheckModelArn) assertEuModelArn(nonAnswerCheckModelArn, 'nonAnswerCheckModelArn');
     // The stack copies each source profile into an application inference profile tagged
@@ -59,16 +58,6 @@ export class RetrievalStack extends Stack {
     const nonAnswerCheckProfile = nonAnswerCheckModelArn && nonAnswerCheckModelArn !== modelArn
       ? taggedProfile(this, 'NonAnswerCheckProfile', 'non-answer-check', nonAnswerCheckModelArn)
       : generationProfile && nonAnswerCheckModelArn ? generationProfile : undefined;
-    const numberOfResults = parseOptionalPositiveInteger(
-      this.node.tryGetContext('numberOfResults'),
-      'numberOfResults',
-    );
-    const suppressDeprecatedCtx: unknown = this.node.tryGetContext('suppressDeprecated');
-    const suppressDeprecated = suppressDeprecatedCtx === undefined
-      ? undefined
-      : parseBoolean(suppressDeprecatedCtx, true, 'suppressDeprecated context');
-    const generationTemperature = parseGenerationTemperature(this.node.tryGetContext('generationTemperature'));
-    const generationMaxTokens = parseGenerationMaxTokens(this.node.tryGetContext('generationMaxTokens'));
 
     // Org-wide daily question counter and Spend stop (DynamoCostGuard, ADR-0007).
     const costTable = new Table(this, 'CostTable', {
@@ -111,32 +100,23 @@ export class RetrievalStack extends Stack {
     });
 
     const queryApi = new QueryApiConstruct(this, 'QueryApi', {
+      settings: {
+        ...settings,
+        modelArn: generationProfile?.arn ?? modelArn,
+        nonAnswerCheckModelArn: nonAnswerCheckProfile?.arn ?? nonAnswerCheckModelArn,
+      },
       knowledgeBaseId: props.knowledgeBaseId,
-      modelArn: generationProfile?.arn ?? modelArn,
-      nonAnswerCheckModelArn: nonAnswerCheckProfile?.arn ?? nonAnswerCheckModelArn,
       // The role must invoke the source profiles too (bedrock:InvokeModel on an application
       // profile also checks its source).
       modelSourceArns: [generationProfile, nonAnswerCheckProfile].flatMap((p) => (p ? [p.source] : [])),
-      nonAnswerCheck: parseOnOff(this.node.tryGetContext('nonAnswerCheck'), 'nonAnswerCheck'),
       costTable,
       feedbackTable,
       conversationTable,
       exactTable: props.exactTable,
       freshnessTable: props.freshnessTable,
       freshnessSources: props.freshnessSources,
-      indexWarnAfterHours: parseIndexWarnAfterHours(this.node.tryGetContext('indexWarnAfterHours')),
       auditLogGroup,
-      dailyCap,
-      allowedOrigins,
-      groundingThreshold: parseOptionalUnitInterval(this.node.tryGetContext('groundingThreshold')),
-      guardrailTier: this.node.tryGetContext('guardrailTier'),
       opsTopic: props.opsTopic,
-      apiProtection: this.node.tryGetContext('apiProtection'),
-      numberOfResults,
-      suppressDeprecated,
-      generationTemperature,
-      generationMaxTokens,
-      rerankerModelArn: (this.node.tryGetContext('rerankerModelArn') as string | undefined) || undefined,
       vectorIndexArn: props.vectorIndexArn,
       embeddingModelArn: props.embeddingModelArn,
     });

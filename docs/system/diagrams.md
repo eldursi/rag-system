@@ -160,7 +160,7 @@ implementations (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 t
 email. `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid
 retrieval, returns a Draft: the answer text, its Evidence and its steps. A fake returns a
 canned Draft for tests. The `RetrieveAndGenerate` rollback implementation was deleted (D-203). `compose.ts` reads its settings only
-through `readConfig`, which is built from `contracts/query-lambda-env.contract.json`.
+through `readQuerySettings` (`contracts/query-settings.ts`).
 
 **Part 1 of 6 - who depends on whom: the API entry, the wiring file and the application.**
 
@@ -173,8 +173,8 @@ graph TD
     end
 
     subgraph compose["Wiring file"]
-        CMP["compose.ts - createProductionApp, readConfig"]
-        ENVC["contracts/query-lambda-env.contract.json - every env var"]
+        CMP["compose.ts - createProductionApp"]
+        ENVC["contracts/query-settings.ts - every setting, readQuerySettings"]
     end
 
     subgraph modules["Application - src/modules, no AWS"]
@@ -302,7 +302,7 @@ graph LR
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
-    CMP["compose.ts - createProductionApp, readConfig"]
+    CMP["compose.ts - createProductionApp"]
 
     subgraph implementations["Implementations - src/implementations, AWS confined here"]
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
@@ -398,9 +398,8 @@ search the vector index ARN and the KB's embedding model ARN.
 A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack`.
 There is no chat-app stack and no console. Every compute unit is Lambda or Step Functions.
 
-The query Lambda's environment variables come from 1 file,
-`contracts/query-lambda-env.contract.json`. `queryLambdaEnvironment` writes them from that
-list, and synth fails on a variable the list does not name. The embedding model (the model that
+The query Lambda's settings come from 1 file, `contracts/query-settings.ts`. `parseQueryContext` reads
+the context, `toQueryLambdaEnv` writes the variables, and a bad value fails synth and cold start with the same message. The embedding model (the model that
 turns text into vectors for search) is context `embeddingModelArn`, default Titan Text Embeddings
 V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22).
 
@@ -512,12 +511,12 @@ graph LR
 graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
         APIGW["API Gateway REST, REGIONAL - public, throttle 3 per s burst 10 best effort, X-Ray, access logs"]
-        ENVC["contracts/query-lambda-env.contract.json - the only source of QueryFn env vars"]
+        ENVC["contracts/query-settings.ts - the only source of QueryFn env vars"]
         QFN["Lambda QueryFn - answer path, Node 24, reserved concurrency 20"]
     end
 
     APIGW --> QFN
-    ENVC -->|"queryLambdaEnvironment<br/>writes env at synth"| QFN
+    ENVC -->|"toQueryLambdaEnv<br/>writes env at synth"| QFN
 ```
 
 **Part 6 of 11 - the query Lambda reads the vector index, the embedding model, Rerank and the secret.**
@@ -1389,7 +1388,7 @@ the other resources are native. There are 2 exceptions:
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
     CTX[CDK context: modelArn, nonAnswerCheckModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
-    ENVC[contracts/query-lambda-env.contract.json<br/>every QueryFn env var] --> SYN
+    ENVC[contracts/query-settings.ts<br/>every QueryFn setting] --> SYN
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
     SYN -->|unknown apiProtection<br/>or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]

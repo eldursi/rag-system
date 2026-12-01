@@ -184,7 +184,7 @@ Other guards:
 - The query Lambda runs at most 20 at once.
 - The Backstage backend allows each User 1 question in flight and 10 per minute.
 - A question has at most 4,000 characters.
-- Generation uses temperature 0.2 and at most 800 output tokens (`DEFAULT_GENERATION_TEMPERATURE`, `DEFAULT_GENERATION_MAX_TOKENS`).
+- Generation uses temperature 0.2 and at most 800 output tokens (the `generationTemperature` and `generationMaxTokens` defaults, `contracts/query-settings.ts`).
 - Model spend is tagged. CDK copies the `eu.` profile into a tagged application inference profile.
 
 What is still missing:
@@ -217,7 +217,7 @@ What keeps the sync going when something fails:
 | 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by an architecture test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
 | 8 | A job ends half-way | The engine writes the last complete sync and `partial` and releases the Source lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lock.py` |
 | 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a held-back newer version stop being cited. A project the token can no longer list stays an Owner step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
-| 10 | The index is old | Past 48 hours (`DEFAULT_INDEX_WARN_AFTER_HOURS`), every answer shows a warning. Only the Content pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
+| 10 | The index is old | Past 48 hours (the `indexWarnAfterHours` default, `contracts/query-settings.ts`), every answer shows a warning. Only the Content pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
 
 No webhook is used:
 

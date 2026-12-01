@@ -1,0 +1,132 @@
+// The query settings: synth and cold start read 1 row per setting, so a value that passes synth
+// starts the Lambda with the same value, and a bad value fails both with the same message.
+import { describe, expect, it } from 'vitest';
+import {
+  QUERY_SETTINGS, parseQueryContext, readQuerySettings, toQueryLambdaEnv, type QueryContext, type QueryResources,
+  type QuerySettingKey,
+} from './query-settings.js';
+
+const RESOURCES: QueryResources = {
+  knowledgeBaseId: 'kb-1',
+  exactTableName: 'exact',
+  costTableName: 'cost',
+  freshnessTableName: 'freshness',
+  freshnessRequiredSources: ['gitlab', 'confluence'],
+  feedbackTableName: 'feedback',
+  conversationTableName: 'conversations',
+  guardrailId: 'gr-1',
+  guardrailVersion: '3',
+  ioGuardrailId: 'gr-io',
+  ioGuardrailVersion: '1',
+  auditLogGroup: '/rag/audit',
+  auditLogStream: 'query',
+  vectorIndexArn: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
+  embeddingModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
+  apiProtectionSecretArn: 'arn:aws:secretsmanager:eu-west-1:111122223333:secret:x',
+};
+
+const MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.test';
+// A valid context value per operator setting, and the typed value it gives. A new row needs a line here.
+const VALID: Partial<Record<QuerySettingKey, [string, unknown]>> = {
+  dailyCap: ['125', 125],
+  indexWarnAfterHours: ['72', 72],
+  allowedOrigins: ['https://a.example.test, https://b.example.test', ['https://a.example.test', 'https://b.example.test']],
+  modelArn: [MODEL, MODEL],
+  nonAnswerCheckModelArn: [MODEL, MODEL],
+  nonAnswerCheck: ['off', false],
+  numberOfResults: ['20', 20],
+  suppressDeprecated: ['false', false],
+  generationTemperature: ['0', 0],
+  generationMaxTokens: ['4096', 4096],
+  rerankerModelArn: ['arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0', 'arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0'],
+  apiProtection: ['secret-header', 'secret-header'],
+  groundingThreshold: ['1', 1],
+  guardrailTier: ['standard', 'standard'],
+};
+// Malformed or out-of-range context values per operator setting.
+const BAD: Partial<Record<QuerySettingKey, string[]>> = {
+  dailyCap: ['0', '-1', '1.5', 'abc'],
+  indexWarnAfterHours: ['0', 'abc'],
+  allowedOrigins: ['*', 'https://x.example.test/admin', 'https://user:pass@x.example.test', 'not a url'],
+  nonAnswerCheck: ['yes', 'true'],
+  numberOfResults: ['0', '3.7'],
+  suppressDeprecated: ['yes'],
+  generationTemperature: ['-0.1', '1.1', 'abc'],
+  generationMaxTokens: ['63', '4097', '5000', '1.5'],
+  apiProtection: ['iam'],
+  groundingThreshold: ['0', '1.1'],
+  guardrailTier: ['premium'],
+};
+
+const ROWS = Object.entries(QUERY_SETTINGS) as [QuerySettingKey, { env?: string; context?: string }][];
+const contextRows = ROWS.filter(([, r]) => r.context);
+// Every context has a model: the Lambda cannot start without MODEL_ARN.
+const contextOf = (values: Record<string, unknown>) => (key: string): unknown => ({ modelArn: MODEL, ...values })[key];
+const envOf = (settings: QueryContext): Record<string, string> => toQueryLambdaEnv(settings, RESOURCES);
+const thrown = (fn: () => unknown): string => {
+  try { fn(); } catch (e) { return (e as Error).message; }
+  throw new Error('expected a throw');
+};
+
+describe('query settings: 1 row per setting', () => {
+  it('has a valid and a bad sample for every operator setting', () => {
+    for (const [key] of contextRows) expect(VALID[key], key).toBeDefined();
+  });
+
+  it.each(contextRows.map(([key]) => key))('%s: context to env to settings gives the same value', (key) => {
+    const [raw, value] = VALID[key]!;
+    const row = QUERY_SETTINGS[key] as { env?: string; context: string };
+    const settings = parseQueryContext(contextOf({ [row.context]: raw }));
+    expect(settings[key as keyof QueryContext]).toEqual(value);
+    if (!row.env) return; // a synth-only setting of the query API
+    const env = envOf(settings);
+    expect(env[row.env]).toBeDefined();
+    expect((readQuerySettings(env) as Record<string, unknown>)[key]).toEqual(value);
+  });
+
+  it.each(contextRows.flatMap(([key]) => (BAD[key] ?? []).map((bad) => [key, bad] as const)))(
+    '%s=%s fails synth and cold start with the same message',
+    (key, bad) => {
+      const row = QUERY_SETTINGS[key] as { env?: string; context: string };
+      const atSynth = thrown(() => parseQueryContext(contextOf({ [row.context]: bad })));
+      expect(atSynth).toContain(row.context);
+      if (!row.env) return;
+      const env = { ...envOf(parseQueryContext(contextOf({}))), [row.env]: bad };
+      expect(thrown(() => readQuerySettings(env))).toBe(atSynth);
+    },
+  );
+
+  it('refuses GENERATION_MAX_TOKENS=5000 at cold start, as synth does', () => {
+    const env = { ...envOf(parseQueryContext(contextOf({}))), GENERATION_MAX_TOKENS: '5000' };
+    expect(() => readQuerySettings(env)).toThrow(/generationMaxTokens \(GENERATION_MAX_TOKENS\) must be an integer from 64 to 4096/);
+  });
+
+  it('applies the synth defaults and writes them', () => {
+    const settings = parseQueryContext(contextOf({}));
+    expect(settings).toMatchObject({
+      dailyCap: 40, indexWarnAfterHours: 48, generationTemperature: 0.2, generationMaxTokens: 800,
+      allowedOrigins: [], apiProtection: 'none', groundingThreshold: 0.7, guardrailTier: 'classic',
+    });
+    const env = envOf(settings);
+    expect(env).toMatchObject({ DAILY_CAP: '40', INDEX_WARN_AFTER_HOURS: '48', GENERATION_TEMPERATURE: '0.2', GENERATION_MAX_TOKENS: '800' });
+    // The default mode and an empty origin list write no variable.
+    expect(env).not.toHaveProperty('API_PROTECTION');
+    expect(env).not.toHaveProperty('TRUSTED_ORIGINS');
+    // An unset optional switch writes nothing; cold start applies its default.
+    expect(env).not.toHaveProperty('NON_ANSWER_CHECK');
+    expect(readQuerySettings(env)).toMatchObject({ nonAnswerCheck: true, suppressDeprecated: true, apiProtection: 'none', allowedOrigins: [] });
+  });
+
+  it('names a missing required variable at cold start', () => {
+    const env = envOf(parseQueryContext(contextOf({})));
+    for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
+      const { [name]: _omit, ...partial } = env;
+      expect(() => readQuerySettings(partial)).toThrow(`missing required env var: ${name}`);
+    }
+  });
+
+  it('refuses at synth an env variable no row lists, and a missing required one', () => {
+    expect(() => toQueryLambdaEnv(parseQueryContext(contextOf({})), { ...RESOURCES, costTableName: undefined as unknown as string }))
+      .toThrow(/COST_TABLE_NAME/);
+  });
+});

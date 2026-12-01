@@ -122,16 +122,16 @@ It has 2 implementations:
 `src/compose.ts` wires the implementation. The implementation and the fake pass 1 shared test:
 `src/implementations/bedrock/answer-generation-fake-contract.test.ts`.
 
-### The env contract: every query Lambda setting in 1 file
+### The query settings: every query Lambda setting in 1 file
 
-`contracts/query-lambda-env.contract.json` lists every environment variable of the query Lambda:
-required or optional, the default, who reads it, and the CDK context key that sets it
-([D-104](../decision-log.md#d-104)).
+`contracts/query-settings.ts` has 1 row per setting of the query Lambda: the environment variable,
+the CDK context key that sets it, required or optional, the parser with its range, the default and who
+reads it ([D-104](../decision-log.md#d-104)).
 
-- The infrastructure writes the variables through `queryLambdaEnvironment`
-  (`infra/constructs/query-api-construct.ts`).
-- The Lambda reads them through `readConfig` (`src/compose.ts`).
-- `cdk synth` fails on a variable that the contract does not list. A cold start fails on a missing
+- `infra/retrieval-stack.ts` parses the context once with `parseQueryContext`.
+- The infrastructure writes the variables with `toQueryLambdaEnv` (`infra/constructs/query-api-construct.ts`).
+- The Lambda reads them with `readQuerySettings` (`src/compose.ts`).
+- A bad value fails synth and cold start with the same message. A cold start fails on a missing
   required variable. `tests/architecture/env-contract.architecture.test.ts` pins both sides.
 
 ### The input-output guardrail: a second filter inside the call
@@ -157,7 +157,7 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 
 | I want to… | File | Test that pins it |
 |---|---|---|
-| Change the model, the temperature or the answer length | CDK context `modelArn`, `generationTemperature`, `generationMaxTokens`; parsers and defaults in `infra/config.ts` (`DEFAULT_GENERATION_TEMPERATURE` 0.2, `DEFAULT_GENERATION_MAX_TOKENS` 800). The tagged model profile copy is declared in `infra/retrieval-stack.ts` (`taggedProfile`). | `tests/model-config.test.ts`, `tests/model-region-check.test.ts`, `tests/silent-limits.test.ts` |
+| Change the model, the temperature or the answer length | CDK context `modelArn`, `generationTemperature`, `generationMaxTokens`; parsers and defaults in `contracts/query-settings.ts` (rows `generationTemperature`, default 0.2, and `generationMaxTokens`, default 800). The tagged model profile copy is declared in `infra/retrieval-stack.ts` (`taggedProfile`). | `tests/model-config.test.ts`, `tests/model-region-check.test.ts`, `tests/silent-limits.test.ts` |
 | Change retrieval settings (top-k, the deprecated filter) | `src/implementations/bedrock/knowledge-base-retrieval.ts` (`vectorSearchConfiguration`) and `src/implementations/s3vectors/hybrid-retrieval.ts` (`hybridRetriever`) | `src/implementations/bedrock/knowledge-base-retrieval.test.ts`, `src/implementations/s3vectors/hybrid-retrieval.test.ts` |
 | Add a generation path | A new class that implements `AnswerGeneration`, wired in `src/compose.ts` | `src/implementations/bedrock/answer-generation-fake-contract.test.ts`, `tests/architecture/interface-fake-coverage.architecture.test.ts` |
 | Change refusal or grounding rules | `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`) | `src/modules/answering/answer-policy.test.ts`, `tests/architecture/guardrail-version.architecture.test.ts` |
@@ -168,7 +168,7 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 | Add a document source | 1 source adapter in `ingestion/<source>_export/adapter.py` (`list_scope`, `fetch`), 1 entry in `SOURCE_EXPORTS` (`infra/constructs/source-export-construct.ts`) and a `SourceExportConstruct`, a `branches` entry in `infra/ingestion-stack.ts`, its numbers under `plan.sources` in `contracts/sync-protocol.contract.json` (AGENTS.md, "A third source needs") | `ingestion/tests/test_engine.py`, `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`, `tests/ingestion-engine-synth.test.ts` |
 | Add a kind of identifier for related links | `src/modules/router/classifier.ts` (`detectIdentifiers`) | `src/modules/router/classifier.test.ts` |
 | Add an API protection mode | `infra/api-protection.ts` (`MODES`), the API entry check in `src/implementations/serving/lambda-handler.ts` (`hasSharedSecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`). A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/architecture/query-api.architecture.test.ts` |
-| Add a query Lambda setting | 1 row in `contracts/query-lambda-env.contract.json`; written by `queryLambdaEnvironment`, read by `readConfig` | `tests/architecture/env-contract.architecture.test.ts` |
+| Add a query Lambda setting | 1 row in `contracts/query-settings.ts`; written by `toQueryLambdaEnv`, read by `readQuerySettings` | `tests/architecture/env-contract.architecture.test.ts` |
 | Change a sync timeout, retrier, lock duration or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts` (there is no in-Lambda time budget, [D-133](../decision-log.md#d-133)); the batch plan numbers in `contracts/sync-protocol.contract.json` (`plan`) | `tests/sync-timing.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `ingestion/tests/test_batch_plan.py` |
 | Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-api-construct.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/architecture/guardrail-version.architecture.test.ts` (block "output PII list and its version fingerprint (D-118)") |
 | Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `src/implementations/serving/lambda-handler.ts`; `src/modules/conversation/conversation.ts` (the window and what is stored), the rewrite in `src/implementations/bedrock/converse-generation.ts` and `TTL_SECONDS` in `src/implementations/dynamo/dynamo-conversation-store.ts`; the client in `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts`, `src/implementations/serving/lambda-handler.test.ts`, `src/modules/conversation/conversation.test.ts`, `src/implementations/bedrock/converse-generation.test.ts`, `src/implementations/dynamo/dynamo-conversation-store.test.ts` |

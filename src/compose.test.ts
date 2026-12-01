@@ -1,7 +1,8 @@
 // The production wiring fails fast on missing config and otherwise builds the app graph.
 // Constructing the AWS clients makes no network call.
 import { describe, it, expect } from 'vitest';
-import { createFakeRouter, createProductionApp, readConfig } from './compose.js';
+import { createFakeRouter, createProductionApp } from './compose.js';
+import { QUERY_ENV_NAMES, readQuerySettings } from '../contracts/query-settings.js';
 import { ConverseGeneration, type ConverseGenerationConfig } from './implementations/bedrock/converse-generation.js';
 
 const FULL_ENV = {
@@ -59,38 +60,49 @@ describe('wiring file', () => {
     expect(app.router).toBeDefined();
   });
 
+  // Synth allows 64 to 4096 (contracts/query-settings.ts); cold start enforces the same range.
+  it('fails fast when GENERATION_MAX_TOKENS is outside the synth range', () => {
+    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_MAX_TOKENS: '5000' })).toThrow(/GENERATION_MAX_TOKENS/);
+    expect(() => createProductionApp({ ...FULL_ENV, GENERATION_MAX_TOKENS: '63' })).toThrow(/GENERATION_MAX_TOKENS/);
+  });
+
   it('fails fast when DAILY_CAP is not a positive integer', () => {
     expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: 'abc' })).toThrow(/DAILY_CAP/);
     expect(() => createProductionApp({ ...FULL_ENV, DAILY_CAP: '0' })).toThrow(/DAILY_CAP/);
   });
 });
 
-// Compose reads the environment only through readConfig, built from the env contract. Missing
-// required -> named at cold start; unknown in env -> ignored; unlisted read -> throws.
-describe('readConfig (the env contract reader)', () => {
+// Compose reads the environment only through readQuerySettings (contracts/query-settings.ts).
+// Missing required -> named at cold start; unknown in env -> ignored; absent optional -> its default.
+describe('the cold-start settings read', () => {
   it('names each missing required variable at cold start', () => {
     // MODEL_ARN is `required-at-cold-start`: synth may omit it, the Lambda may not.
     for (const name of ['KNOWLEDGE_BASE_ID', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = FULL_ENV;
-      expect(() => readConfig(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
+      expect(() => createProductionApp(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
     }
   });
 
-  it('ignores a variable the contract does not list', () => {
+  it('ignores a variable the settings do not list', () => {
     expect(() => createProductionApp({ ...FULL_ENV, AWS_REGION: 'eu-west-1', SOMETHING_ELSE: 'x' })).not.toThrow();
   });
 
-  it('refuses to read a name the contract does not list', () => {
+  it('lists no removed variable', () => {
     // GENERATION_PATH and QUERY_DECOMPOSITION went with the RetrieveAndGenerate rollback (D-203).
-    for (const removed of ['GENERATION_PATH', 'QUERY_DECOMPOSITION']) {
-      expect(() => readConfig(FULL_ENV).optional(removed)).toThrow(/not in contracts\/query-lambda-env/);
+    for (const removed of ['GENERATION_PATH', 'QUERY_DECOMPOSITION', 'MAX_AGENT_ITERATION']) {
+      expect(QUERY_ENV_NAMES).not.toContain(removed);
     }
-    expect(() => readConfig(FULL_ENV).optional('MAX_AGENT_ITERATION')).toThrow(/not in contracts\/query-lambda-env/);
   });
 
-  it('returns the contract default for an absent optional variable', () => {
-    expect(readConfig(FULL_ENV).optional('API_PROTECTION')).toBe('none');
-    expect(readConfig({ ...FULL_ENV, NON_ANSWER_CHECK: '' }).optional('NON_ANSWER_CHECK')).toBe('on');
+  it('returns the default for an absent or empty optional variable', () => {
+    expect(readQuerySettings(FULL_ENV).apiProtection).toBe('none');
+    expect(readQuerySettings({ ...FULL_ENV, NON_ANSWER_CHECK: '' }).nonAnswerCheck).toBe(true);
+    expect(createProductionApp(FULL_ENV).trustedOrigins).toEqual([]);
+  });
+
+  it('hands the trusted origins to the API entry', () => {
+    expect(createProductionApp({ ...FULL_ENV, TRUSTED_ORIGINS: 'https://a.example.test,https://b.example.test' }).trustedOrigins)
+      .toEqual(['https://a.example.test', 'https://b.example.test']);
   });
 });
 
