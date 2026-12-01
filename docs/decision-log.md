@@ -2687,3 +2687,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Why.** `ConverseGeneration` saved `draft.text` before the gate ran. A draft that grounding or the non-answer check refused stayed in the history, and the next follow-up sent it to the model. That broke the 1-gate rule (D-49) for what the model reads as history. The code called it an "accepted gap"; it is now closed.
 - **Changed.** The `session-save-failed` audit step is gone; the `sessionSaveFailed` audit field still records every failed save. The `session-read-failed` step is unchanged. The stored item shape and the D-234 conflict handling are unchanged.
 - **Tests.** `src/modules/conversation/conversation.test.ts` (12, moved from `converse-generation.test.ts`); `router.test.ts`: refused, non-answer, follow-up history, save failure and generation-error cases. Deepening 2026-12, ticket 01.
+
+<a id="d-247"></a>
+### D-247 🟢 1 checkpoint is planned by 2 pure functions *(2026-12-01)*
+- **Decision.** `_Run.checkpoint` in `ingestion/common/engine.py` calls `plan_checkpoint` (the seen rules, the held-back filter, the keys to withdraw, and the write plan) and `finish_state` (the full next Sync State: entries, withdrawn entries, held-back, stale and cursors). In between it only does the writes, deletes and `deprecated` marks. `next_state` and `_cursors` are folded into `finish_state`; `plan_sync` became internal.
+- **Why.** The pure planner had 19 tests, but its caller built the seen set and patched the state by hand after it, and no test checked those rules directly. Now the rules sit behind 1 tested interface, and no code changes a Sync State after it is built.
+- **Unchanged.** The Sync State bytes: `ingestion/tests/test_checkpoint_golden.py` pins them for 9 steps (first sync, an unchanged run, withdrawn documents, a stale scope, a stop and resume, an identifier conflict). It passed before and after the change.
+- **Tests.** `test_plan_sync.py` rewritten at the new interface (19 behaviours kept, 16 added); 2 golden tests. Deepening 2026-12, ticket 08.

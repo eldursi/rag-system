@@ -62,8 +62,9 @@ A third source needs all of these, in 1 change:
 - Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
 - Test doubles live only in `tests/support/` (stores, source fakes, the fake GitLab API, HTTP replies,
   control tables, run helpers). A test module never imports another test module (`test_engine.py` checks it).
-- Engine and state: `test_engine.py` (adapter contract, package isolation), `test_plan_sync.py` (write gate, removal markers,
-  exact-row ownership), `test_sync_state.py` (the 1 state format, refuse the request), `test_sync.py` (GitLab end to end),
+- Engine and state: `test_engine.py` (adapter contract, package isolation), `test_plan_sync.py` (`plan_checkpoint` and
+  `finish_state`: write gate, removal markers, seen rules, cursor rule, exact-row ownership), `test_checkpoint_golden.py`
+  (the exact state bytes of a run sequence, `tests/fixtures/checkpoint_golden.json`), `test_sync_state.py` (the 1 state format, refuse the request), `test_sync.py` (GitLab end to end),
   `test_common.py` (SHA, metadata bytes, timestamps).
 - Behaviour by rule: `test_error_policy.py` and `test_retry.py` (D-61), `test_project_isolation.py` (D-74),
   `test_change_only_sync.py` (D-77), `test_withdrawn_content.py` (D-101), `test_export_completeness.py` (F3),

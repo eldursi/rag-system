@@ -458,7 +458,7 @@ class DocPlan:
 
 @dataclass(frozen=True)
 class SyncPlan:
-    """Everything one run writes or deletes, decided before any mutation (``plan_sync``)."""
+    """Everything one run writes or deletes, decided before any mutation (``plan_checkpoint``)."""
 
     docs: tuple[DocPlan, ...]
     removal_markers: tuple[StateEntry, ...]
@@ -467,8 +467,8 @@ class SyncPlan:
     conflicts: int  # identifiers dropped because more than one owner claimed them
 
 
-def plan_sync(documents: list[Document], prior: SyncState, seen_keys: frozenset[str]) -> SyncPlan:
-    """Pure: decide what to write, which exact rows to put or delete, and what to mark removed."""
+def _plan_sync(documents, prior: SyncState, seen_keys) -> SyncPlan:
+    """Decide what to write, which exact rows to put or delete, and what to mark removed."""
     by_key: dict[str, DocPlan] = {}
     for doc in documents:
         body_sha, metadata_sha = content_sha(doc.body), content_sha(doc.metadata_json)
@@ -539,20 +539,77 @@ def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
     return puts, tuple(deletes), conflicts
 
 
-def next_state(plan: SyncPlan, prior: SyncState, seen_keys: frozenset[str]) -> SyncState:
-    """New state for every fetched document; seen-but-unfetched documents keep their stored
-    state (so they are not marked removed next run); marked removed ones are dropped."""
+@dataclass(frozen=True)
+class CheckpointPlan:
+    """What one checkpoint writes and keeps, decided before any write (``plan_checkpoint``)."""
+
+    sync: SyncPlan
+    seen: frozenset[str]  # keys that still exist: never marked removed
+    held: frozenset[str]  # unread or not fetched yet: their scope keeps its prior cursor
+    held_back: dict[str, HeldBack]  # the held-back records the next state keeps
+    withdraw: tuple[str, ...]  # stored documents whose newer version is held back, sorted
+
+
+def plan_checkpoint(
+    *, prior: SyncState, documents, changes: Changes, unread, pending,
+    held_back: Mapping[str, HeldBack], superseded,
+) -> CheckpointPlan:
+    """Pure: plan 1 checkpoint of a run against the state saved last (``prior``).
+
+    ``documents`` were fetched since the last checkpoint; ``unread`` fetched as None; ``pending``
+    are refs not fetched yet; ``held_back`` is every held-back record so far; ``superseded`` the
+    keys held back since the last checkpoint. Seen rules: a key the adapter saw, an unread or pending
+    key, and a held-back record the adapter listed, saw, or that sits in a stale scope are seen;
+    every other stored key is marked removed and every other held-back record is dropped. A
+    superseded key that is stored and seen is withdrawn (``deprecated`` metadata, no exact rows)."""
+    held = frozenset(unread) | frozenset(pending)
+    in_stale_scope = {k for k, q in held_back.items() if q.scope in changes.stale_scopes}
+    seen = frozenset(changes.seen_keys | held | (
+        set(held_back) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
+    ))
+    return CheckpointPlan(
+        sync=_plan_sync(list(documents), prior, seen),
+        seen=seen,
+        held=held,
+        held_back={k: q for k, q in held_back.items() if k in seen},
+        withdraw=tuple(sorted(set(superseded) & set(prior.entries) & seen)),
+    )
+
+
+def finish_state(
+    plan: CheckpointPlan, prior: SyncState, withdrawn_shas: Mapping[str, str | None],
+    stale: Mapping[str, StaleScope], cursors: Mapping[str, Mapping[str, str]],
+    prior_cursors: Mapping[str, dict[str, str]],
+) -> SyncState:
+    """Pure: the full state saved after a checkpoint.
+
+    Entries: each fetched document's new entry; a seen but unfetched document keeps its stored
+    entry; a key marked removed is dropped. A withdrawn key keeps its entry with no identifiers and
+    no claims, and the metadata SHA in ``withdrawn_shas`` (None: no metadata file stored, the old SHA
+    stays). Cursors: a scope's new cursor from ``cursors``, unless a held key is under its prefix:
+    then its cursor from the run start (``prior_cursors``), or none."""
     entries: dict[str, StateEntry] = {}
-    for d in plan.docs:
+    for d in plan.sync.docs:
         doc = d.document
         lost = tuple(i for i in doc.identifiers if i not in d.indexed_identifiers) if doc.exact_eligible else ()
         entries[doc.key] = StateEntry(
             doc.key, d.body_sha, d.metadata_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent, lost
         )
-    for key in seen_keys:
+    for key in plan.seen:
         if key not in entries and key in prior.entries:
             entries[key] = prior.entries[key]
-    return SyncState(entries=entries)
+    for key in plan.withdraw:
+        entry = prior.entries[key]
+        entries[key] = replace(
+            entry, identifiers=(), claimed=(), metadata_sha=withdrawn_shas.get(key) or entry.metadata_sha
+        )
+    next_cursors: dict[str, dict[str, str]] = {}
+    for prefix, cursor in cursors.items():
+        if not any(k.startswith(prefix) for k in plan.held):
+            next_cursors[prefix] = dict(cursor)
+        elif prefix in prior_cursors:
+            next_cursors[prefix] = prior_cursors[prefix]
+    return SyncState(entries=entries, held_back=dict(plan.held_back), stale=dict(stale), cursors=next_cursors)
 
 
 @dataclass(frozen=True)
@@ -654,9 +711,10 @@ def _list_scope(adapter: SourceAdapter, prior: SyncState, scope: str) -> Changes
 
 class _Run:
     """One run's progress. Each ``checkpoint`` is a complete engine step on its own: it plans the
-    documents fetched since the last one against the state saved last, writes, and saves the state.
-    Refs not fetched yet count as seen and unread, so nothing of theirs is marked removed and
-    their scope keeps its prior cursor."""
+    documents fetched since the last one against the state saved last (``plan_checkpoint``), does
+    the writes and deletes, builds the next state (``finish_state``) and saves it. Refs not fetched
+    yet count as seen and unread, so nothing of theirs is marked removed and their scope keeps its
+    prior cursor."""
 
     def __init__(self, adapter, store, exact, changes: Changes, prior: SyncState, raw_state, stale) -> None:
         self.adapter, self.store, self.exact, self.changes = adapter, store, exact, changes
@@ -692,19 +750,15 @@ class _Run:
 
     def checkpoint(self, keys) -> None:
         self.pending -= set(keys)
-        changes, held = self.changes, self.unread | self.pending
-        # An unread or held-back document is never marked removed, whatever the adapter listed. A
-        # held-back record the adapter saw unchanged, or in a stale scope, is kept too.
-        in_stale_scope = {k for k, q in self.held_back.items() if q.scope in changes.stale_scopes}
-        seen = changes.seen_keys | held | (
-            set(self.held_back) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
+        plan = plan_checkpoint(
+            prior=self.state, documents=self.documents, changes=self.changes, unread=self.unread,
+            pending=self.pending, held_back=self.held_back, superseded=self.superseded,
         )
-        self.held_back = {k: q for k, q in self.held_back.items() if k in seen}
-        plan = plan_sync(self.documents, self.state, seen)
-        if self.exact is None and (plan.identifier_puts or plan.identifier_deletes):
+        sync = plan.sync
+        if self.exact is None and (sync.identifier_puts or sync.identifier_deletes):
             raise ValueError(f"{self.adapter.name} has exact-index work but no exact index")
 
-        for d in plan.docs:
+        for d in sync.docs:
             doc = d.document
             if d.write_body:
                 self.store.put(doc.key, doc.body.encode("utf-8"))
@@ -713,38 +767,31 @@ class _Run:
                 self.store.put(metadata_key(doc.key), doc.metadata_json.encode("utf-8"))
 
         # Deletes never touch a key another document still owns.
-        for ident in plan.identifier_deletes:
+        for ident in sync.identifier_deletes:
             self.exact.delete_identifier(ident)
-        for ident, doc in plan.identifier_puts:
+        for ident, doc in sync.identifier_puts:
             self.exact.put_identifier(ident, doc.origin)
 
         # Removal markers delete the objects only; their identifiers are already in identifier_deletes.
-        for entry in plan.removal_markers:
+        for entry in sync.removal_markers:
             self.store.delete(entry.key)
             self.store.delete(metadata_key(entry.key))
-        self.marked_removed += len(plan.removal_markers)
+        self.marked_removed += len(sync.removal_markers)
 
         # A stored document whose newer version is held back keeps its object, but its metadata
         # file says ``deprecated`` (the retrieval filter drops it) and its exact rows go.
-        withdrawn = {}
-        for key in sorted(self.superseded & set(self.state.entries) & seen):
-            entry = self.state.entries[key]
-            for ident in entry.identifiers:
+        withdrawn_shas = {}
+        for key in plan.withdraw:
+            for ident in self.state.entries[key].identifiers:
                 self.exact.delete_identifier(ident)
-            sha = self._mark_deprecated(key)
-            withdrawn[key] = replace(entry, identifiers=(), claimed=(), metadata_sha=sha or entry.metadata_sha)
-        self.superseded = set()
+            withdrawn_shas[key] = self._mark_deprecated(key)
 
-        state = next_state(plan, self.state, seen)
-        state.entries.update(withdrawn)
-        state.held_back = self.held_back
-        state.stale = self.stale
-        state.cursors = _cursors(changes.cursors, self.prior_cursors, held)
+        state = finish_state(plan, self.state, withdrawn_shas, self.stale, self.changes.cursors, self.prior_cursors)
         encoded = encode_state(state)
         if encoded != self.raw_state:  # I1: an unchanged run rewrites nothing, not even the state
             self.store.put(self.adapter.state_key, encoded)
             self.raw_state = encoded
-        self.state, self.documents = state, []
+        self.state, self.held_back, self.documents, self.superseded = state, plan.held_back, [], set()
 
     def _mark_deprecated(self, key: str) -> str | None:
         """Set ``deprecated: true`` in the stored metadata file of ``key``; return the SHA of the metadata file
@@ -759,17 +806,6 @@ class _Run:
         if marked != text:
             self.store.put(metadata_key(key), marked.encode("utf-8"))
         return content_sha(marked)
-
-
-def _cursors(new: Mapping[str, Mapping[str, str]], prior: Mapping[str, dict[str, str]], unread) -> dict[str, dict[str, str]]:
-    """A scope's new cursor, unless a document under it is unread: then its prior cursor, if any."""
-    out: dict[str, dict[str, str]] = {}
-    for prefix, cursor in new.items():
-        if not any(k.startswith(prefix) for k in unread):
-            out[prefix] = dict(cursor)
-        elif prefix in prior:
-            out[prefix] = prior[prefix]
-    return out
 
 
 def _stale(source: str, scope: str, reason: str, last_good_sync: str) -> StaleScope:
