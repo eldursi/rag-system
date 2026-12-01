@@ -131,8 +131,19 @@ function readCostTagStatus(): string | undefined {
   } catch { return undefined; }
 }
 
+/** A stack whose first create rolled back holds no deployed resources, so the review checks treat it as a
+ * first deploy. Every other status counts as deployed, so the checks fail closed. */
+export function isDeployedStatus(status: string): boolean {
+  return status !== 'ROLLBACK_COMPLETE';
+}
+
 function stackExists(name: string, region: string): boolean {
-  try { execFileSync('aws', ['cloudformation', 'describe-stacks', '--stack-name', name, '--region', region], { stdio: 'ignore' }); return true; } catch { return false; }
+  try {
+    const status = execFileSync('aws', ['cloudformation', 'describe-stacks', '--stack-name', name, '--region', region,
+      '--query', 'Stacks[0].StackStatus', '--output', 'text'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return isDeployedStatus(status);
+  } catch { return false; }
 }
 
 function assertCostTag(config: DeploymentConfig): void {

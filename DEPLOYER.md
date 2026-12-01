@@ -385,9 +385,9 @@ flowchart TD
         --query "StackEvents[?ResourceStatus=='DELETE_SKIPPED'].[LogicalResourceId,PhysicalResourceId]" --output text
       ```
 
-   3. The failed stack now shows `ROLLBACK_COMPLETE`. CloudFormation cannot update it, and the review refuses
-      while it exists. Stop and report (section 8) with all outputs. The person with AWS admin rights deletes
-      the failed stack and the resources it kept, for example the Knowledge Base `rag-s3v-kb` or the log group
+   3. The failed stack now shows `ROLLBACK_COMPLETE`. It has termination protection, so the next deploy cannot
+      delete it. Stop and report (section 8) with all outputs. The person with AWS admin rights deletes the
+      failed stack and the resources it kept, for example the Knowledge Base `rag-s3v-kb` or the log group
       `/rag/audit-retrieval`, by [docs/manual-cdk-deployment.md][manual-cdk], "After a failed first production
       deploy". Do not touch a stack that shows `CREATE_COMPLETE`.
    4. If section 6 names the cause, fix `deployment/production.json` as it says, then start again at step 2.

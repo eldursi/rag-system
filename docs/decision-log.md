@@ -2666,3 +2666,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Wording.** Age: "Docs last refreshed 3 hours ago" (was "Index updated 3 hours ago"). No last complete sync: "Docs not refreshed yet". Stale: "These docs may be out of date. Recent edits could be missing." Partial: "Some docs could not be refreshed."
 - **Where.** `toIndexView` in `frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts`; `frontend/docs/backstage-chat-ui-design.md`; the plugin README; `docs/system/journey-employee.md` and `journey-content-owner.md`.
 - **Tests.** 17 assertions updated, including the fresh-index check that the partial warning is absent. Frontend 183 (plugin 150, backend plugin 33), unchanged.
+
+<a id="d-244"></a>
+### D-244 🟢 The review does not count a rolled-back first create as a deployed stack *(2026-12-01)*
+- **Decision.** `stackExists` in `scripts/deploy-production.ts` reads the stack status. `isDeployedStatus` returns false only for `ROLLBACK_COMPLETE`. Every other status counts as deployed, so the cost-tag and index-mode checks still fail closed.
+- **Why.** A failed first create leaves the stack in `ROLLBACK_COMPLETE` with no deployed resources. The review counted it as deployed and refused a retry for an inactive cost tag and an unreadable index.
+- **Limit.** Production stacks have termination protection, so the CDK CLI cannot delete the rolled-back stack by itself. The person with AWS admin rights still deletes it and the resources it kept (`DEPLOYER.md` section 4, step 8; `docs/manual-cdk-deployment.md`).
+- **Tests.** `tests/deploy-production.test.ts`: 3 new tests.
