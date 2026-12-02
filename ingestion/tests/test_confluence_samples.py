@@ -1,4 +1,4 @@
-"""The dev Confluence samples (``sample-confluence/``) are what the real exporter writes.
+"""The dev Confluence samples (``sample-confluence/``) are what the real importer writes.
 
 ``scripts/gen_confluence_samples.py`` runs each hand-written page through ``read_page``, the adapter
 and the engine. These tests fail when ``sample-confluence/corpus/`` drifts from that output, or when a
@@ -18,7 +18,7 @@ def _on_disk() -> dict[str, bytes]:
 
 
 class ConfluenceSamplesTest(unittest.TestCase):
-    def test_the_checked_in_corpus_equals_the_exporter_output(self):
+    def test_the_checked_in_corpus_equals_the_importer_output(self):
         self.assertEqual(_on_disk(), load_script("gen_confluence_samples").generate())
 
     def test_each_page_keeps_the_confluence_feature_it_tests(self):

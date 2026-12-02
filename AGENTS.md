@@ -8,7 +8,7 @@ Python `ingestion/`, React `frontend/` (own pnpm workspace).
 - The **developer** implements tickets on this repo, tests them, and commits.
 - The **deployer** only configures and deploys. Start at `DEPLOYER.md`. Change only the settings that page lists
   (`deployment/production.json`, the CI variables) and the 2 company evaluation files,
-  `eval/company/evaluation_set.json` and `eval/company/pass_marks.json` (D-226). Stop and report when code would need to change.
+  `eval/company/evaluation_set.json` and `eval/company/pass_marks.json` (D-226). The folder `eval/company/` does not exist in this repository: the deployer creates it in the company copy. Stop and report when code would need to change.
 
 ## Picking work
 Tickets live in `.scratch/architecture-review-2026-11/issues/`, numbered in build order (read `spec.md` there first).
@@ -96,7 +96,7 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
   must also change the data source name suffix (now `-sem`), or the replacement collides with the old name.
 - Metadata budget: a Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per vector (D-25, D-44).
   Over 35 keys fails that document (`KbIngestionFailure` alarms); a metadata file over 1 KB is skipped
-  silently, with no alarm (D-163). The exporter holds back a document at 921 bytes and 30 keys.
+  silently, with no alarm (D-163). The importer holds back a document at 921 bytes and 30 keys.
 
 ## Workflow for a ticket
 1. Write a failing test that encodes the ticket's **Done when**. Done: it fails for the intended reason.

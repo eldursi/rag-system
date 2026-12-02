@@ -10,13 +10,6 @@ export interface RagCitation {
 }
 
 /**
- * A document the backend's exact lookup found that the answer does not cite. A link to show,
- * never a citation. Pinned by `contracts/query-response.contract.json` `relatedLinkFields`.
- */
-export const RAG_RELATED_LINK_FIELDS = ['title', 'url'] as const;
-export type RagRelatedLink = { [K in (typeof RAG_RELATED_LINK_FIELDS)[number]]: string };
-
-/**
  * How old and how complete the index behind an answer is. Pinned by
  * `contracts/query-response.contract.json` `indexFields`.
  * - `updatedAt`: the oldest source sync (ISO 8601), or null when a source has never synced.
@@ -34,8 +27,6 @@ export interface RagIndexStatus {
 export interface RagAnswer {
   answer: string;
   citations: RagCitation[];
-  /** Absent when the exact lookup found no uncited document. */
-  related?: RagRelatedLink[];
   /** `toAnswerView` turns it into the index line and warnings. */
   index?: RagIndexStatus;
   refused: boolean;
@@ -57,7 +48,6 @@ export const RAG_BACKEND_ERROR_KINDS = [
   'retrieval/timeout',
   'retrieval/invalid-query',
   'retrieval/permanent',
-  'lookup/backend-unavailable',
   'cost/over-cap',
   'cost/spend-stop',
   'cost/backend-unavailable',
@@ -130,7 +120,6 @@ export function errorTone(kind: RagErrorKind): RagErrorTone {
     case 'retrieval/backend-unavailable':
     case 'retrieval/timeout':
     case 'retrieval/permanent':
-    case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
     case 'audit/backend-unavailable':

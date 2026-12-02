@@ -6,10 +6,11 @@ import { FakeFeedback } from '../../implementations/fake/fake-feedback.js';
 describe('handleFeedback', () => {
   it('records a valid up-vote and returns 200', async () => {
     const feedback = new FakeFeedback();
-    const res = await handleFeedback(feedback, { traceId: 't-1', verdict: 'up' }, '1.2.3.4');
+    const res = await handleFeedback(feedback, { traceId: 't-1', verdict: 'up' });
     expect(res.status).toBe(200);
     expect(feedback.recorded).toHaveLength(1);
-    expect(feedback.recorded[0]).toMatchObject({ traceId: 't-1', verdict: 'up', sourceIp: '1.2.3.4' });
+    expect(feedback.recorded[0]).toMatchObject({ traceId: 't-1', verdict: 'up' });
+    expect(feedback.recorded[0]).not.toHaveProperty('sourceIp');
     expect(typeof feedback.recorded[0].timestamp).toBe('string');
   });
 

@@ -37,7 +37,6 @@ export class DynamoFeedback implements Feedback {
             ttl: this.nowSec() + RETENTION_SECONDS,
             ...(event.category ? { category: event.category } : {}),
             ...(event.comment ? { comment: event.comment } : {}),
-            ...(event.sourceIp ? { sourceIp: event.sourceIp } : {}),
           },
         }),
       );

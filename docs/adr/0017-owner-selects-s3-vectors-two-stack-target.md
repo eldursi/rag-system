@@ -21,7 +21,11 @@ for hybrid (full-text plus semantic) retrieval, then 1 Bedrock `Converse` call w
 - **Rerank:** off by default. The Converse path can call Bedrock Rerank in eu-central-1 when context
   `rerankerModelArn` is set (D-100). No reranker model exists in eu-west-1.
 
-**The exact tier stays.** The DynamoDB exact-lookup table gives deterministic "Related pages" links (D-98, D-160).
+**No self-managed fallback.** Bedrock Knowledge Bases chunk, embed and index the corpus. We do not build or keep a
+second, self-managed pipeline (chunking, embeddings, vector store) as a contingency. That work is a second product.
+This rule moved here from ADR-0001 (retired 2026-12-02; [archive](../archive/adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md)).
+
+**The exact tier is retired** (amended 2026-12-02, [ADR-0024](0024-three-dynamodb-tables.md)). Hybrid search alone finds Identifiers; there are no "Related pages" links.
 
 **A Managed Knowledge Base is closed** ([D-149](../decision-log.md#d-149)). It keeps its data store "managed
 completely by Bedrock", so we could not own the vector store. It reopens only if the owner drops that requirement.
@@ -42,8 +46,8 @@ Managed Knowledge Base costs only about 3 to 8 USD a month more. Owning the buck
 1. **No reranker in the default path.** Results come in hybrid-score order. Rerank is an opt-in experiment.
 2. **No agentic multi-hop retrieval.** Every path is single pass. Why, and the condition to reopen:
    [D-142](../decision-log.md#d-142).
-3. **Metadata cap: 1 KB and 35 keys per vector.** The exporter quarantines a document at 921 bytes or 30 keys
-   (AGENTS.md, one-way doors).
+3. **Metadata cap: 1 KB and 35 keys per vector.** The importer excludes a document at 921 bytes or 30 keys
+   (AGENTS.md, "Cannot change in place").
 4. **`eu.` inference profiles route across EU Regions.** The data stays in the EU, not strictly in eu-west-1.
 5. **No measured comparison happened.** The owner spot check of about 30 real questions has not run: the real
    GitLab source still returned HTTP 401 on 2026-11-26. Dev holds the 11 sample pages.
@@ -58,3 +62,4 @@ Managed Knowledge Base costs only about 3 to 8 USD a month more. Owning the buck
   the default (D-180).
 - 2026-11-27: ADR-0015 was archived.
 - 2026-11-27: the `RetrieveAndGenerate` rollback was deleted; Converse is the 1 answer path (D-203).
+- 2026-12-02: ADR-0001 merged into this page and archived.

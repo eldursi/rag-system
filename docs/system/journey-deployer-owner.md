@@ -55,7 +55,7 @@ After a successful deploy:
 
 An unused source secret can stay a placeholder.
 
-The answer must have at least 1 citation and must not be refused. A first sync of a long source list can take about 6 hours, plus indexing.
+The answer must have at least 1 citation and must not be refused. A first sync of a long source list takes longer, because nobody has measured its time.
 
 The cost tag can take up to 24 hours to appear and up to 24 more hours to activate. The monthly budget cannot set the Spend stop until the tag is active.
 

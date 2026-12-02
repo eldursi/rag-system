@@ -9,7 +9,7 @@ Cost control is org-wide only. "Org-wide" means this project: the budgets filter
 
 - 1 shared daily question cap and 1 kill switch govern spend (mechanism: ADR-0007).
 - No per-team quotas, counters, budget splits or cost attribution. No mapping from a user to a team.
-- `CostGuardPort` has 1 call, `authorizeAnswer()`. It checks the kill switch and adds 1 to the org-wide daily
+- `CostGuard` has 1 call, `authorizeAnswer()`. It checks the kill switch and adds 1 to the org-wide daily
   count. Client request keys only link audit records.
 
 ## Why

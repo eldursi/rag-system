@@ -107,9 +107,8 @@ export function objectKey(uri: string): string {
 }
 
 // A vector -> a Passage. 2 pointers per passage:
-//   - `sourceUri`, the reader's link: the page URL the exporter writes to the metadata `url`, else the
-//     S3 location. The chat links only http(s), and the related-links dedupe compares it with the
-//     exact row's page URL.
+//   - `sourceUri`, the reader's link: the page URL the importer writes to the metadata `url`, else the
+//     S3 location. The chat links only http(s).
 //   - `key`, the internal id (retrieved-sources list): the S3 object key of the source location in the
 //     KB metadata JSON, else the metadata file source URI, else the `url` itself.
 // The KB metadata JSON's other fields (the parent text among them) are not read.

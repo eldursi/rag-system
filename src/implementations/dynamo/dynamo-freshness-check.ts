@@ -11,7 +11,7 @@ import { CONTENT_PAUSE_KEY } from '../../../contracts/runtime-constants.js';
 
 export interface DynamoFreshnessCheckConfig {
   readonly tableName: string;
-  // Source names are CDK-derived from the enabled exporter branches, never request input.
+  // Source names are CDK-derived from the enabled importer branches, never request input.
   readonly requiredSources: readonly string[];
   // An index older than this many hours is reported stale (CDK context `indexWarnAfterHours`).
   readonly indexWarnAfterHours: number;
@@ -77,7 +77,7 @@ export class DynamoFreshnessCheck implements FreshnessCheck {
   }
 
   // The oldest capture time across the configured sources. A missing, invalid or future last complete sync
-  // makes the age unknown (null), and unknown reads as stale. The age counts from exporter capture,
+  // makes the age unknown (null), and unknown reads as stale. The age counts from import capture,
   // not job completion, so an old snapshot that completes late cannot present itself as current.
   private indexStatus(byKey: ReadonlyMap<string, FreshnessItem>): IndexStatus {
     const now = this.now();

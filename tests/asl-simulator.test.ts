@@ -16,7 +16,7 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
         Resource: 'arn:aws:lambda:eu-west-1:1:function:f',
         Parameters: {
           action: 'acquire',
-          'owner.$': "States.Format('export#{}', $$.Execution.Name)",
+          'owner.$': "States.Format('import#{}', $$.Execution.Name)",
           'first.$': '$.list[0]',
           nested: { 'started.$': '$$.Execution.StartTime' },
         },
@@ -31,7 +31,7 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     const calls: TaskCall[] = [];
     simulate(def, (c) => { calls.push(c); return { Job: { Id: 'j-1' } }; }, { input: { list: ['a', 'b'] } });
     expect(calls[0]!.input).toEqual({
-      action: 'acquire', owner: 'export#exec-1', first: 'a', nested: { started: '2026-11-19T03:00:04.123Z' },
+      action: 'acquire', owner: 'import#exec-1', first: 'a', nested: { started: '2026-11-19T03:00:04.123Z' },
     });
   });
 
@@ -41,13 +41,13 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
       States: {
         Call: {
           Type: 'Task', Resource: 'arn:aws:lambda:eu-west-1:1:function:f', End: true,
-          Parameters: { 'token.$': "States.Hash(States.Format('ingest#{}-source', $$.Execution.Name), 'SHA-256')" },
+          Parameters: { 'token.$': "States.Hash(States.Format('index#{}-source', $$.Execution.Name), 'SHA-256')" },
         },
       },
     };
     const calls: TaskCall[] = [];
     simulate(hashed, (c) => { calls.push(c); return {}; });
-    expect(calls[0]!.input).toEqual({ token: createHash('sha256').update('ingest#exec-1-source').digest('hex') });
+    expect(calls[0]!.input).toEqual({ token: createHash('sha256').update('index#exec-1-source').digest('hex') });
   });
 
   it('evaluates States.JsonToString and States.StringToJson (the completion record, ADR-0022)', () => {
@@ -280,7 +280,7 @@ describe('asl-simulator: JSONata states (QueryLanguage per state)', () => {
       Put: {
         Type: 'Task', QueryLanguage: 'JSONata', Resource: 'arn:aws:states:::dynamodb:putItem',
         Arguments: {
-          owner: "{% 'export#' & $states.context.Execution.Name %}",
+          owner: "{% 'import#' & $states.context.Execution.Name %}",
           later: "{% $fromMillis($toMillis($now()) + 3600000, '[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01]Z') %}",
           missing: '{% $states.input.nothing %}',
         },
@@ -296,7 +296,7 @@ describe('asl-simulator: JSONata states (QueryLanguage per state)', () => {
   it('evaluates Arguments with $states.context and a fixed $now(); drops an undefined field; Output reads $states.result', () => {
     const calls: TaskCall[] = [];
     const run = simulate(def, (c) => { calls.push(c); return { ok: 7 }; }, { input: { list: [{ n: 2 }, { n: 3 }] } });
-    expect(calls[0]!.input).toEqual({ owner: 'export#exec-1', later: '2026-11-19T04:40:00Z' });
+    expect(calls[0]!.input).toEqual({ owner: 'import#exec-1', later: '2026-11-19T04:40:00Z' });
     expect(run.output).toEqual({ total: 5, got: 7 });
   });
 
@@ -309,5 +309,70 @@ describe('asl-simulator: JSONata states (QueryLanguage per state)', () => {
   it('an expression that fails raises States.QueryEvaluationError', () => {
     const bad: AslDefinition = { StartAt: 'P', States: { P: { Type: 'Pass', QueryLanguage: 'JSONata', Output: '{% $sum("x") %}', End: true } } };
     expect(simulate(bad, ok)).toMatchObject({ status: 'FAILED', error: 'States.QueryEvaluationError' });
+  });
+});
+
+describe('JSONata workflow fields used by D-265', () => {
+  it('inherits query language and evaluates Choice assignments, Map output and terminal output', () => {
+    const def = { QueryLanguage: 'JSONata', StartAt: 'Select', States: {
+      Select: { Type: 'Choice', Choices: [{ Condition: '{% $states.input.source = "gitlab" %}',
+        Assign: { config: { items: ['a', 'b'] } }, Next: 'Prepare' }], Default: 'Fail' },
+      Prepare: { Type: 'Pass', Output: '{% $config %}', Next: 'Map' },
+      Map: { Type: 'Map', Items: '{% $states.input.items %}', ItemSelector: { item: '{% $states.context.Map.Item.Value %}' },
+        ItemProcessor: { StartAt: 'Return', States: { Return: { Type: 'Succeed', Output: '{% $states.input.item %}' } } },
+        Output: '{% {"items": $states.result} %}', Next: 'Done' },
+      Done: { Type: 'Succeed', Output: '{% $count($states.input.items) %}' },
+      Fail: { Type: 'Fail' },
+    } };
+    expect(simulate(def, ok, { input: { source: 'gitlab' } }).output).toBe(2);
+  });
+
+  it('makes a Catch assignment available without changing the preserved input', () => {
+    const def = { QueryLanguage: 'JSONata', StartAt: 'Call', States: {
+      Call: { Type: 'Task', Resource: 'example', Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Done',
+        Assign: { error: '{% $states.errorOutput.Error %}' }, Output: '{% $states.input %}' }] },
+      Done: { Type: 'Succeed', Output: '{% {"error": $error, "source": $states.input.source} %}' },
+    } };
+    expect(simulate(def, () => { throw new TaskFailure('Denied'); }, { input: { source: 'gitlab' } }).output)
+      .toEqual({ error: 'Denied', source: 'gitlab' });
+  });
+});
+
+// AWS, "Passing data between states with variables" (workflow-variables.html), "Variable scope": Map and
+// Parallel iterations read outer variables and keep their own; a Distributed Map cannot reference outer variables.
+// AWS, "Choice workflow state" (state-choice.html), "Using Assign with Choice states": a matched rule's
+// Assign only; the top-level Assign only when no rule matches and the Default is taken.
+describe('asl-simulator: variable scope and Choice Assign (AWS rules)', () => {
+  const mapOf = (mode: 'INLINE' | 'DISTRIBUTED') => ({ QueryLanguage: 'JSONata', StartAt: 'Set', States: {
+    Set: { Type: 'Pass', Assign: { outer: 'o' }, Next: 'Each' },
+    Each: { Type: 'Map', Items: '{% [1] %}',
+      ItemProcessor: { ProcessorConfig: { Mode: mode }, StartAt: 'Read', States: {
+        Read: { Type: 'Pass', Assign: { inner: 'i' }, Next: 'Back' },
+        Back: { Type: 'Succeed', Output: '{% {"outer": $outer, "inner": $inner} %}' },
+      } },
+      Output: '{% $states.result[0] %}', Next: 'After' },
+    After: { Type: 'Succeed', Output: '{% {"map": $states.input, "innerVisible": $exists($inner)} %}' },
+  } });
+
+  it('an inline Map iteration reads outer variables; its own variables stay inside', () => {
+    expect(simulate(mapOf('INLINE'), ok).output).toEqual({ map: { outer: 'o', inner: 'i' }, innerVisible: false });
+  });
+
+  it('a Distributed Map child cannot read outer variables', () => {
+    expect(simulate(mapOf('DISTRIBUTED'), ok).output).toEqual({ map: { inner: 'i' }, innerVisible: false });
+  });
+
+  const choice = { QueryLanguage: 'JSONata', StartAt: 'Pick', States: {
+    Pick: { Type: 'Choice', Assign: { picked: 'default', top: true },
+      Choices: [{ Condition: '{% $states.input.n > 1 %}', Assign: { picked: 'rule' }, Next: 'Done' }], Default: 'Done' },
+    Done: { Type: 'Succeed', Output: '{% {"picked": $picked, "top": $exists($top)} %}' },
+  } };
+
+  it('a matched rule applies only its own Assign', () => {
+    expect(simulate(choice, ok, { input: { n: 2 } }).output).toEqual({ picked: 'rule', top: false });
+  });
+
+  it('the top-level Assign applies only when the Default is taken', () => {
+    expect(simulate(choice, ok, { input: { n: 0 } }).output).toEqual({ picked: 'default', top: true });
   });
 });

@@ -2,13 +2,12 @@
 // Identifier look-alikes, over-cap 429, graceful refusal and a fresh allowance per retry are in
 // handler.test.ts.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { Router, type RouterDeps } from './router.js';
 import { handleQuery, type QueryResponse } from '../serving/handler.js';
 import type { SessionBinding } from '../serving/session-binding.js';
 import { AnswerPolicy } from '../answering/answer-policy.js';
 import { FakeAnswerGeneration } from '../../implementations/fake/fake-answer-generation.js';
-import { FakeExactLookup } from '../../implementations/fake/fake-exact-lookup.js';
+
 import { FakeCostGuard } from '../../implementations/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../implementations/fake/fake-grounding.js';
 import { FakeFreshnessCheck } from '../../implementations/fake/fake-freshness-check.js';
@@ -20,22 +19,17 @@ import { FakeNonAnswerCheck } from '../../implementations/fake/fake-non-answer-c
 import type { RecordedTurn, Turn } from '../interfaces/conversation-store.js';
 import type { Draft } from '../../core/entities/entities.js';
 import type { AnswerGeneration } from '../interfaces/answer-generation.js';
-import type { ExactLookup } from '../interfaces/exact-lookup.js';
+
 import type { CostGuard } from '../interfaces/cost-guard.js';
 
-const EXACT_CONTRACT_FIXTURE = JSON.parse(
-  readFileSync(new URL('../../../ingestion/tests/fixtures/exact_index_contract.json', import.meta.url), 'utf8'),
-) as {
-  identifier: { kind: 'route'; value: '/checkout' };
-  exact_row: { title: string; sourceUri: string };
-};
+
 
 // Builds default Router dependencies with override hooks so each test can isolate one branch
 // without duplicating the fake graph.
 function deps(overrides: Partial<RouterDeps> = {}): RouterDeps {
   return {
     generation: new FakeAnswerGeneration(),
-    exactLookup: new FakeExactLookup(),
+    
     costGuard: new FakeCostGuard(),
     freshnessCheck: new FakeFreshnessCheck(),
     answerPolicy: new AnswerPolicy(new FakeGrounding(true)),
@@ -53,83 +47,7 @@ function kindOf(res: QueryResponse): string | undefined {
 }
 
 describe('Answer path (at handleQuery, on fakes)', () => {
-  // The exact lookup still runs, but its hit is a link, never Evidence (D-98): the answer is
-  // generated and grounded only on what retrieval returned.
-  it('returns an uncited exact hit under related, not as a citation', async () => {
-    const exactLookup: ExactLookup = {
-      async lookup() {
-        return ok([{
-          identifier: EXACT_CONTRACT_FIXTURE.identifier,
-          title: EXACT_CONTRACT_FIXTURE.exact_row.title,
-          sourceUri: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri,
-        }]);
-      },
-    };
-    const res = await ask(new Router(deps({ exactLookup })), 'Explain /checkout');
-
-    if (!('answer' in res.body)) throw new Error('expected an answer body');
-    expect(res.body.related).toEqual([
-      { title: EXACT_CONTRACT_FIXTURE.exact_row.title, url: EXACT_CONTRACT_FIXTURE.exact_row.sourceUri },
-    ]);
-    expect(res.body.citations.map((c) => c.sourceUri)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.sourceUri);
-  });
-
-  it('returns related links for two documents sharing an identifier', async () => {
-    const exactLookup: ExactLookup = {
-      async lookup(identifiers) {
-        return ok([
-          { identifier: identifiers[0], title: 'Project A', sourceUri: 'https://example.test/a' },
-          { identifier: identifiers[0], title: 'Project B', sourceUri: 'https://example.test/b' },
-        ]);
-      },
-    };
-    const res = await ask(new Router(deps({ exactLookup })), 'status of PROJ-1234');
-    expect(res.body).toMatchObject({ related: [
-      { title: 'Project A', url: 'https://example.test/a' },
-      { title: 'Project B', url: 'https://example.test/b' },
-    ] });
-  });
-
-  it('does not repeat an exact hit under related when the answer already cites it', async () => {
-    const cited = FakeAnswerGeneration.defaultDraft().evidence.passages[0];
-    const exactLookup: ExactLookup = {
-      async lookup(identifiers) {
-        return ok([{ identifier: identifiers[0], title: cited.title, sourceUri: cited.sourceUri }]);
-      },
-    };
-    const res = await ask(new Router(deps({ exactLookup })), 'status of PROJ-1234');
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ related: [] });
-  });
-
-  // Live defect D2 (2026-11-26): a citation's sourceUri is the page URL and its key the S3 object
-  // key; the exact row holds the same page URL, so the cited page is not repeated under related.
-  it('does not list a cited page under related when the exact hit has the same page URL', async () => {
-    const pageUrl = 'https://gitlab.example.com/meridian/handbook/-/blob/main/engineering/incident-response.md';
-    const generation: AnswerGeneration = {
-      async generate() {
-        const draft = FakeAnswerGeneration.defaultDraft();
-        return ok({
-          ...draft,
-          evidence: {
-            ...draft.evidence,
-            passages: [{ text: 'Page the on-call engineer.', sourceUri: pageUrl, key: 'gitlab/handbook/engineering/incident-response.md', title: 'Incident Response Runbook' }],
-            citations: [{ startIndex: 0, endIndex: 5, passageRef: 0 }],
-          },
-        });
-      },
-    };
-    const exactLookup: ExactLookup = {
-      async lookup(identifiers) {
-        return ok([{ identifier: identifiers[0], sourceUri: pageUrl, title: 'Incident Response Runbook' }]);
-      },
-    };
-    const res = await ask(new Router(deps({ generation, exactLookup })), 'status of PROJ-1234');
-    if (!('answer' in res.body)) throw new Error('expected an answer body');
-    expect(res.body.citations.map((c) => c.sourceUri)).toEqual([pageUrl]);
-    expect(res.body.related).toEqual([]);
-  });
-
+  // An identifier question takes the same path as any other: there is no exact lookup (D-268).
   it('charges the daily cap for an identifier question like any other', async () => {
     const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
     const first = await ask(router, 'status of PROJ-1234');
@@ -138,54 +56,10 @@ describe('Answer path (at handleQuery, on fakes)', () => {
     expect(kindOf(second)).toBe('cost/over-cap');
   });
 
-  it('blocks before the exact lookup while the Content pause is on', async () => {
-    let lookupCalls = 0;
-    const exactLookup: ExactLookup = { async lookup() { lookupCalls += 1; return ok([]); } };
-    const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('paused'), exactLookup }));
-    const res = await ask(router, 'Explain /checkout');
-    expect(kindOf(res)).toBe('content/paused');
-    expect(lookupCalls).toBe(0);
-  });
-
   // The dependency-OUTAGE paths. Every "the dependency SAID NO" path (over-cap, Spend stop,
   // paused, ungrounded) has a purpose-built test; "the dependency BROKE" paths need their
   // own, because an outage is precisely when these run. Each must surface a typed error, never an
   // answer and never a throw.
-  // The exact lookup only feeds `related`, which is decorative; the answer never
-  // depends on it. So a lookup fault - a malformed exact-index row or a table outage - lets the answer continue without it:
-  // the question is answered without `related`, and the fault goes on the audit record only.
-  for (const [what, message] of [
-    ['a malformed exact-index row', 'exact-index row route#/checkout is missing text'],
-    ['an exact-lookup table outage', 'ddb down'],
-  ] as const) {
-    it(`answers without related links on ${what}, and audits the fault`, async () => {
-      let generations = 0;
-      const generation: AnswerGeneration = {
-        async generate() { generations += 1; return ok(FakeAnswerGeneration.defaultDraft()); },
-      };
-      const exactLookup: ExactLookup = {
-        async lookup() { return err({ kind: 'lookup/backend-unavailable', message }); },
-      };
-      const audit = new FakeAuditLog();
-      const res = await handleQuery(new Router(deps({ exactLookup, generation })), audit, {
-        text: 'Explain /checkout',
-      });
-      expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ refused: false, related: [] });
-      expect(JSON.stringify(res.body)).not.toContain(message);
-      expect(res.body).not.toHaveProperty('lookupFault');
-      expect(generations).toBe(1);
-      expect(audit.events).toHaveLength(1);
-      expect(audit.events[0]).toMatchObject({ outcome: 'answered', status: 200, lookupFault: message });
-    });
-  }
-
-  it('records no lookup fault on a healthy lookup', async () => {
-    const audit = new FakeAuditLog();
-    await handleQuery(new Router(deps()), audit, { text: 'Explain /checkout' });
-    expect(audit.events[0]?.lookupFault).toBeUndefined();
-  });
-
   // No continuing without it any more: the answer always comes from generation, so a retrieval failure on an
   // identifier question is surfaced like any other.
   it('surfaces a typed error when the retrieval backend is down, rather than answering', async () => {
@@ -203,10 +77,8 @@ describe('Answer path (at handleQuery, on fakes)', () => {
   // pause record or a failed control read still blocks (503), because neither proves the pause is off.
   it('refuses when the freshness check itself fails, and starts no paid work', async () => {
     let authorizations = 0;
-    let lookupCalls = 0;
     const costGuard: CostGuard = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
-    const exactLookup: ExactLookup = { async lookup() { lookupCalls += 1; return ok([]); } };
-    const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('unavailable'), costGuard, exactLookup }));
+    const router = new Router(deps({ freshnessCheck: new FakeFreshnessCheck('unavailable'), costGuard }));
 
     const plain = await ask(router, 'How does checkout work?');
     const identifier = await ask(router, 'Explain /checkout');
@@ -214,7 +86,6 @@ describe('Answer path (at handleQuery, on fakes)', () => {
     expect(kindOf(plain)).toBe('freshness/backend-unavailable');
     expect(kindOf(identifier)).toBe('freshness/backend-unavailable');
     expect(authorizations).toBe(0);
-    expect(lookupCalls).toBe(0);
   });
 
   // A stale index no longer blocks. It answers through the whole pipeline, cost guard included.
@@ -308,7 +179,7 @@ describe('Answer path - conversations', () => {
     expect(res.status).toBe(200);
     expect('sessionId' in res.body && res.body.sessionId).toBe('sess-1');
     expect(audit.events[0]).toMatchObject({ sessionHash: SESS_1_SHA256, sessionRestarted: false });
-    expect(store.saved[0]!.turns.at(-1)).toMatchObject({ turnNumber: 2, question: 'and for production?', answer: FakeAnswerGeneration.defaultDraft().text });
+    expect(store.saved[0]!.turns.at(-1)).toMatchObject({ turnNumber: 2, question: 'and for production?', answer: 'Logs are retained for 90 days. [1]' });
   });
 
   it('records a restarted session in the audit record only', async () => {

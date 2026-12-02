@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from confluence_export import content
+from confluence_import import content
 from tests.support.sources import confluence_page
 
 

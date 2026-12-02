@@ -1,7 +1,7 @@
 """The one urllib JSON GET for every source client (standard library only, ADR-0014).
 
 A client validates its base URL once with ``validated_https_base``, then calls ``get_json``.
-``READ_ERRORS`` is what a client catches after retries: a listing turns it into a stale scope, a
+``READ_ERRORS`` is what a client catches after retries: a listing turns it into a unreadable project_or_space, a
 document read into ``None`` (unread).
 """
 from __future__ import annotations

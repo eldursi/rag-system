@@ -1,14 +1,12 @@
 # RAG quality roadmap
 
-A prioritized, research-backed list of retrieval/answer-quality improvements for **this** system - a
-customer-managed classic `VECTOR` Knowledge Base on **S3 Vectors** (Titan V2, hybrid `QueryVectors` +
-`Converse`, `eu.` Claude), eu-west-1. Highest ROI first. Each notes effort and whether it
-stays inside the **managed-KB / S3 Vectors** constraints (ADR-0017). This is a roadmap, not a
-commitment; items become tickets when picked up.
+This page lists ideas to improve retrieval and answer quality. The owner and the developer read it.
+The system is a customer-managed classic `VECTOR` Knowledge Base on S3 Vectors (Titan V2), with a `QueryVectors` search and a `Converse` call to an `eu.` Claude profile, in eu-west-1.
+The list starts with the highest return. Each item gives its effort and whether it fits the S3 Vectors limits (ADR-0017).
+This is a roadmap, not a commitment. An item becomes a ticket when someone picks it up.
 
-Native query decomposition was removed with the `RetrieveAndGenerate` path (D-203). The current
-Converse path does not use it. Hybrid search is built: S3 Vectors added full-text search
-on 16 Nov 2026. One lever stays blocked: an **in-region reranker** (not in eu-west-1). Hierarchical (parent-child)
+Native query decomposition was removed with the `RetrieveAndGenerate` path (D-203). The answer path does not use it.
+Hybrid search is built: S3 Vectors added full-text search on 16 Nov 2026. One lever stays blocked: an **in-region reranker** (not in eu-west-1). Hierarchical (parent-child)
 chunking is not a lever: AWS advises against it on an S3 vector bucket
 ([How content chunking works](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-chunking.html)).
 Chunking is `SEMANTIC` (ADR-0021).
@@ -24,7 +22,7 @@ ANSWERED/NO_ANSWER Converse call, ADR-0008 amendment). `AnswerPolicy` refuses on
 non-answer, after grounding passes. When the check's model call fails, the answer continues unchecked; env `NON_ANSWER_CHECK=off`
 turns it off. Ticket 42 decides on the Evaluation set whether the check earns its cost.
 
-### Hybrid search (built, default ON)
+### Hybrid search (built)
 S3 Vectors fuses a BM25 keyword ranking with the vector ranking (RRF) in 1 `QueryVectors` call. The
 Knowledge Base still has no `HYBRID` search type on S3 Vectors, so `src/implementations/s3vectors/hybrid-retrieval.ts`
 calls the index itself. Measured in dev over 25 Evaluation set cases (the A/B script):
@@ -34,18 +32,17 @@ was deleted (D-203).
 
 ## Open levers - small effort, S3-Vectors-compatible
 
-### R2. Query decomposition  ·  effort M  ·  removed, not built on Converse
+### R2. Query decomposition  ·  effort M  ·  removed, not rebuilt
 Bedrock's native `QUERY_DECOMPOSITION` exists only in `RetrieveAndGenerate`. It went with that path,
-unmeasured (D-203). On Converse it would be 1 extra model call that splits the question; it is not an
+unmeasured (D-203). It would be 1 extra model call that splits the question; it is not an
 agentic loop if it runs once. *Skip HyDE / aggressive expansion:* limited benefit and can hurt on
-precise identifier/numeric Questions - the exact-identifier lookup (shown as `related` links)
-already covers those (arxiv 2504.08231).
+precise identifier/numeric Questions; the keyword part of hybrid search covers those
+(arxiv 2504.08231). The exact-identifier lookup is retired (ADR-0024).
 
 ### R3. Wide retrieve + rerank or reordering  ·  effort S
 Raise `numberOfResults` (env-configurable already) from 12 toward **20-40** to fix recall. Then either
 rerank or, without a reranker, **place highest-scoring chunks at the top AND bottom** of the prompt
-context to counter "lost in the middle", and cap what is passed to the LLM. The Converse path (the
-default) can already rerank in eu-central-1, inside the EU, when `rerankerModelArn` is
+context to counter "lost in the middle", and cap what is passed to the LLM. The answer path can already rerank in eu-central-1, inside the EU, when `rerankerModelArn` is
 set. Ticket 21 decides whether to set it. Watch input-token cost/latency (R9).
 
 ## Medium effort
@@ -77,7 +74,7 @@ generation metrics.
 
 ## Blocked in eu-west-1 - deferred
 - **In-region reranker** - not in eu-west-1. The EU-only rule (AGENTS.md rule 1) allows eu-central-1,
-  which the Converse path uses when `rerankerModelArn` is set (R3).
+  which the answer path uses when `rerankerModelArn` is set (R3).
 - Hybrid search is built, so it is not blocked. The Knowledge Base `overrideSearchType: HYBRID`
   is still not supported on S3 Vectors, so our code calls `QueryVectors` itself.
 

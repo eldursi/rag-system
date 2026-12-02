@@ -15,6 +15,32 @@ const evidence: Evidence = {
 
 // Groups finalization behavior around the two possible grounding outcomes.
 describe('AnswerPolicy', () => {
+  it('numbers cited pages by first appearance while grounding every distinct passage', async () => {
+    let grounded = '';
+    const checker: Grounding = { async check(_q, _a, text) { grounded = text; return ok({ grounded: true, steps: [] }); } };
+    const input: Evidence = {
+      passages: [
+        { text: 'first', sourceUri: 'https://page/a', title: 'A', modifiedAt: 1 },
+        { text: 'second', sourceUri: 'https://page/a', title: 'Other', modifiedAt: 2 },
+        { text: 'first', sourceUri: 'https://page/b', title: 'B' },
+      ],
+      citations: [
+        { startIndex: 0, endIndex: 4, passageRef: 0 },
+        { startIndex: 4, endIndex: 9, passageRef: 1 },
+        { startIndex: 9, endIndex: 16, passageRef: 2 },
+        { startIndex: 16, endIndex: 21, passageRef: 0 },
+      ],
+    };
+    const result = await new AnswerPolicy(checker).finalise('q', 'One. Two. Three. End.', input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.text).toBe('One. [1] Two. [1] Three. [2] End. [1]');
+    expect(result.value.citations).toEqual([
+      { snippet: 'first', sourceUri: 'https://page/a', title: 'A', modifiedAt: 1 },
+      { snippet: 'first', sourceUri: 'https://page/b', title: 'B' },
+    ]);
+    expect(grounded).toBe('first\nsecond');
+  });
   // Verifies grounded answers return RESOLVED citations (snippet provenance), because successful
   // answers must stay cited with something the caller can verify (C1 at the boundary).
   it('returns a grounded answer with resolved citations when the grounding check passes', async () => {

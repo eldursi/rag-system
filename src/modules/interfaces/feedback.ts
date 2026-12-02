@@ -17,7 +17,6 @@ export interface FeedbackEvent {
   readonly verdict: FeedbackVerdict;
   readonly category?: FeedbackCategory; // optional, thumbs-down only (validated by the handler)
   readonly comment?: string; // optional free text (bounded by the handler)
-  readonly sourceIp?: string; // best effort, as on /query (ADR-0019)
   readonly timestamp: string; // ISO 8601, set by the handler
 }
 

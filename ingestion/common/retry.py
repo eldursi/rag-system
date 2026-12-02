@@ -10,8 +10,8 @@ that means (a listing refuses the request, a document is left unread). Permanent
 
 Request rate limit. Given ``calls_per_minute``, the policy starts requests (each attempt) at most
 that often: before a request it waits until 1 interval after the previous start. It decides when
-to send, never whether to stop. The exporter's ``exportBatch`` gets the rate from
-``contracts/sync-protocol.contract.json``. The policy also counts requests and HTTP 429 answers for
+to send, never whether to stop. ``common.handler.run_import`` gives each importer call
+``REQUESTS_PER_MINUTE / CONCURRENCY``. The policy also counts requests and HTTP 429 answers for
 the ``RAG_INGEST_SCOPE_DONE`` line.
 """
 from __future__ import annotations
@@ -66,7 +66,7 @@ def _retry_after(exc: BaseException) -> float | None:
 
 
 class WaitRequired(Exception):
-    """The source asked for a wait longer than this Lambda call can sleep. The scope worker saves its
+    """The source asked for a wait longer than this Lambda call can sleep. The project_or_space worker saves its
     progress and returns ``{status: "wait", waitSeconds}``; Step Functions waits (spec 3.4)."""
 
     def __init__(self, seconds: int) -> None:
@@ -83,7 +83,7 @@ class RetryPolicy:
         jitter: Callable[[], float] = random.random,
         calls_per_minute: float | None = None,  # None: unlimited (``plan`` sends no source request)
         clock: Callable[[], float] = time.monotonic,
-        sleep_budget: Callable[[], float] | None = None,  # seconds this call may still sleep (scope worker)
+        sleep_budget: Callable[[], float] | None = None,  # seconds this call may still sleep (project_or_space worker)
     ) -> None:
         self._sleep_budget = sleep_budget
         self._sleep = sleep

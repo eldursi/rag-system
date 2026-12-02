@@ -1,6 +1,6 @@
 """The Python half of ``contracts/document-metadata.contract.json``.
 
-Both exporters must write the metadata keys the TypeScript readers use, with the contract's typed
+Both importers must write the metadata keys the TypeScript readers use, with the contract's typed
 attribute type. The TypeScript half is ``tests/document-metadata-contract.test.ts``.
 """
 from __future__ import annotations
@@ -9,10 +9,10 @@ import json
 import pathlib
 import unittest
 
-from confluence_export import content as confluence_content
-from confluence_export.models import ConfluencePage
-from gitlab_export import content as gitlab_content
-from gitlab_export.models import IDENTIFIER_KINDS, SourceDoc
+from confluence_import import content as confluence_content
+from confluence_import.models import ConfluencePage
+from gitlab_import import content as gitlab_content
+from gitlab_import.models import IDENTIFIER_KINDS, SourceDoc
 
 CONTRACT = json.loads(
     (pathlib.Path(__file__).resolve().parents[2] / "contracts" / "document-metadata.contract.json").read_text("utf-8")
@@ -33,7 +33,7 @@ CONFLUENCE = attributes(confluence_content.build_page_metadata(ConfluencePage(
 
 
 class DocumentMetadataContractTest(unittest.TestCase):
-    def test_both_exporters_write_every_always_written_key(self) -> None:
+    def test_both_importers_write_every_always_written_key(self) -> None:
         for name, written in (("gitlab", GITLAB), ("confluence", CONFLUENCE)):
             for key in CONTRACT["alwaysWritten"]:
                 with self.subTest(source=name, key=key):
@@ -46,7 +46,7 @@ class DocumentMetadataContractTest(unittest.TestCase):
                     with self.subTest(source=name, key=key):
                         self.assertEqual(written[key]["value"]["type"], kind)
 
-    def test_both_exporters_write_modified_at_when_the_source_has_a_date(self) -> None:
+    def test_both_importers_write_modified_at_when_the_source_has_a_date(self) -> None:
         self.assertIn("modified_at", GITLAB)
         self.assertIn("modified_at", CONFLUENCE)
 

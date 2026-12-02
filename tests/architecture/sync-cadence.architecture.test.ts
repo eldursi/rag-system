@@ -1,5 +1,5 @@
 // Architecture test (D-39, D-40, D-137): the sync cadence survives 1 missed run. The schedule, a healthy run,
-// SOURCE_LOCK and the stale-index threshold live in different files; this test relates them, reading
+// the ownership expiries and the stale-index threshold live in different files; this test relates them, reading
 // the deployed values from the synthesized stacks.
 import { describe, it, expect } from 'vitest';
 import type { Template } from 'aws-cdk-lib/assertions';
@@ -47,33 +47,31 @@ describe('architecture: the sync cadence survives one missed run', () => {
       .toBeLessThan(threshold);
   });
 
-  // After a machine timeout 1 exporter call can still run, so the lock must outlive every machine
-  // timeout plus 1 exporter call, or an expired lock hands a source to a new run while the old one writes.
-  it('SOURCE_LOCK outlives every machine timeout plus 1 exporter call', () => {
+  // D-265: expiries are fixed from an execution start. The import expiry covers the ImportSource timeout
+  // plus the queue handoff (and so 1 importer call after a timeout); the index expiry is the IndexSource timeout.
+  // Recovery after expiry still needs a terminal holder and a drain (ingestion/common/lock.py).
+  it('the ownership expiries cover their machine timeouts', () => {
     const t = configured();
-    const machines = Object.values(definitions(t)) as { TimeoutSeconds?: number }[];
-    expect(machines.length, 'ExportSource and IngestSource').toBe(2);
-    const timeouts = machines.map((m) => m.TimeoutSeconds ?? 0);
-    for (const t of timeouts) expect(t, 'each machine sets its own backstop timeout').toBeGreaterThan(0);
-    const exporters = Object.values(t.findResources('AWS::Lambda::Function'))
-      .filter((f) => String(f.Properties?.Handler).endsWith('_export.handler.lambda_handler'));
-    expect(exporters).toHaveLength(2);
-    for (const fn of exporters) {
-      const lock = Number(fn.Properties.Environment.Variables.SOURCE_LOCK_SECONDS);
-      expect(lock).toBeGreaterThan(Math.max(...timeouts) + fn.Properties.Timeout);
-    }
+    const timeout = (prefix: string) => Number((Object.entries(definitions(t)).find(([id]) => id.startsWith(prefix))![1] as { TimeoutSeconds?: number }).TimeoutSeconds);
+    const accept = Object.values(t.findResources('AWS::Lambda::Function'))
+      .find((f) => f.Properties?.Handler === 'accept_index_request.handler.lambda_handler')!;
+    const vars = accept.Properties.Environment.Variables;
+    const importer = Object.values(t.findResources('AWS::Lambda::Function'))
+      .find((f) => String(f.Properties?.Handler).endsWith('_import.handler.lambda_handler'))!;
+    expect(Number(vars.IMPORT_OWNERSHIP_SECONDS)).toBeGreaterThan(timeout('ImportSource') + importer.Properties.Timeout);
+    expect(Number(vars.INDEX_OWNERSHIP_SECONDS)).toBeGreaterThanOrEqual(timeout('IndexSource'));
   });
 
-  // 1 EventBridge Scheduler schedule per source starts ExportSource with that source, and nothing else
+  // 1 EventBridge Scheduler schedule per source starts ImportSource with that source, and nothing else
   // starts a sync. The schedules stay off unless context syncSchedulesEnabled is true (spec 2.1).
-  it('deploys exactly 1 declared schedule per source, on ExportSource only, off by default', () => {
+  it('deploys exactly 1 declared schedule per source, on ImportSource only, off by default', () => {
     const t = configured();
     const schedules = Object.values(t.findResources('AWS::Scheduler::Schedule')).map((r) => r.Properties);
     expect(schedules.map((s) => JSON.parse(s.Target.Input as string)).sort((a, b) => a.source.localeCompare(b.source)))
       .toEqual([{ source: 'confluence' }, { source: 'gitlab' }]);
     const machine = Object.entries(t.findResources('AWS::StepFunctions::StateMachine'))
-      .find(([id]) => id.startsWith('ExportSource'))?.[0];
-    expect(machine, 'the ExportSource machine').toBeDefined();
+      .find(([id]) => id.startsWith('ImportSource'))?.[0];
+    expect(machine, 'the ImportSource machine').toBeDefined();
     const hours = [...SYNC_SCHEDULE_HOURS_UTC].sort((a, b) => a - b).join(',');
     for (const s of schedules) {
       expect(s.State).toBe('DISABLED');
@@ -93,10 +91,10 @@ describe('architecture: the sync cadence survives one missed run', () => {
       .toThrow(/syncSchedulesEnabled=true cannot be used with sourceMock=true/);
   });
 
-  it('no EventBridge rule targets a sync machine or an exporter', () => {
+  it('no EventBridge rule targets a sync machine or an importer', () => {
     const t = configured();
     const rules = JSON.stringify(t.findResources('AWS::Events::Rule'));
-    expect(rules).not.toMatch(/StateMachine|Machine[0-9A-F]{8}|ExportFn/);
+    expect(rules).not.toMatch(/StateMachine|Machine[0-9A-F]{8}|ImportFn/);
   });
 });
 

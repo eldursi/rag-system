@@ -28,13 +28,13 @@ export const FEEDBACK_NOTIFY_MAPPING = {
   maxBatchingWindow: Duration.seconds(300),
   retryAttempts: 2,
 } as const;
-// The counter items' key prefix in the cost table (`DynamoNotifyCap`). The role may write no other key.
+// The counter items' key prefix in the system state table (`DynamoNotifyCap`). The role may write no other key.
 export const NOTIFY_CAP_LEADING_KEY = `${NOTIFY_CAP_KEY_PREFIX}*`;
 
 export interface FeedbackNotifyConstructProps {
   // FeedbackTable. It must have a NEW_AND_OLD_IMAGES stream (the dedupe reads the old image).
   readonly feedbackTable: Table;
-  // The cost table holds the daily counter item `notify-cap#<UTC date>` (see DynamoNotifyCap).
+  // The system state table holds the daily counter item `notify-cap#<UTC date>` (see DynamoNotifyCap).
   readonly capTable: ITable;
   readonly opsTopic: ITopic;
   // Default DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX (25, owner decision 2026-11-26). 0 turns the emails off.
@@ -57,7 +57,7 @@ export class FeedbackNotifyConstruct extends Construct {
       logGroup: opsLogGroup(this, 'Logs'),
       environment: {
         OPS_TOPIC_ARN: props.opsTopic.topicArn,
-        CAP_TABLE_NAME: props.capTable.tableName,
+        SYSTEM_STATE_TABLE_NAME: props.capTable.tableName,
         FEEDBACK_TABLE_NAME: props.feedbackTable.tableName,
         FEEDBACK_NOTIFY_DAILY_MAX: String(props.dailyMax ?? DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX),
       },
@@ -69,7 +69,7 @@ export class FeedbackNotifyConstruct extends Construct {
     this.fn.addToRolePolicy(new PolicyStatement({
       actions: ['dynamodb:UpdateItem'],
       resources: [props.capTable.tableArn],
-      conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [NOTIFY_CAP_LEADING_KEY] } },
+      conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [NOTIFY_CAP_LEADING_KEY] }, Null: { 'dynamodb:LeadingKeys': 'false' } },
     }));
 
     // A batch that still fails after the retries goes here (metadata only: shard and sequence

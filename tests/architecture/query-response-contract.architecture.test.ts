@@ -5,7 +5,6 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { APP_ERROR_KINDS } from '../../src/core/errors/errors.js';
 import { REQUEST_ERROR_KINDS } from '../../src/implementations/serving/lambda-handler.js';
-import { RELATED_LINK_FIELDS } from '../../src/modules/router/router.js';
 import { INDEX_STATUS_FIELDS } from '../../src/modules/interfaces/freshness-check.js';
 import { GATEWAY_ERROR_KINDS } from '../../infra/constructs/query-api-construct.js';
 import { FEEDBACK_CATEGORIES } from '../../src/modules/interfaces/feedback.js';
@@ -26,11 +25,6 @@ describe('architecture: /query response contract (backend side)', () => {
   it('every kind the wire can carry is exactly the contract error-kind set', () => {
     const emitted = [...APP_ERROR_KINDS, ...REQUEST_ERROR_KINDS, ...GATEWAY_ERROR_KINDS];
     expect(emitted.sort()).toEqual([...contract.errorKinds].sort());
-  });
-
-  // D-53: an exact-lookup hit the answer does not cite reaches the caller as a `related` link.
-  it('a related link carries exactly the contract fields', () => {
-    expect([...RELATED_LINK_FIELDS].sort()).toEqual([...contract.relatedLinkFields].sort());
   });
 
   // D-75: every answer and Refusal carries `index: { updatedAt, stale, partial }`.

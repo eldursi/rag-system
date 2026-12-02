@@ -9,27 +9,26 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from unittest import mock
 
-from common.engine import Changes, Document, ScopeUnreadable, SyncState, content_sha, readable_text
-from confluence_export.models import ConfluencePage, PageSummary
-from gitlab_export.adapter import GitLabAdapter
-from gitlab_export.gitlab_client import GitLabHttpSource, in_scope
-from gitlab_export.models import GitLabFile, ProjectHead, SourceDoc
+from common.engine import Changes, Document, ListingUnavailable, ImportCheckpoint, content_sha, readable_text
+from confluence_import.models import ConfluencePage, PageSummary
+from gitlab_import.adapter import GitLabAdapter
+from gitlab_import.gitlab_client import GitLabHttpSource, in_scope
+from gitlab_import.models import GitLabFile, ProjectHead, SourceDoc
 
 from .http_fakes import http_error, no_wait_retry, resp
 
 
 # --- A minimal adapter: the engine contract without a real source --------------------------------------
 class FakeAdapter:
-    """Lists ``docs`` (key -> body) in scope ``x`` and fetches them; ``unreadable`` keys fetch as None.
+    """Lists ``docs`` (key -> body) in project_or_space ``x`` and fetches them; ``unreadable`` keys fetch as None.
     ``metadata`` maps a key to the metadata file text it returns instead of the default."""
 
     name = "fake"
-    state_prefix = "ingestion-state/fake/"
+    checkpoint_prefix = "ingestion-state/fake/"
     key_prefix = "x/"
-    scopes = ("x",)
+    projects_or_spaces = ("x",)
     cursor_fields = ()
     optional_cursor_fields = ()
-    identifier_kinds = frozenset({"route"})
 
     def __init__(self, docs: dict[str, str], unreadable=(), fail_listing=False, ids=None, metadata=None):
         self.docs = docs
@@ -38,19 +37,19 @@ class FakeAdapter:
         self.fail_listing = fail_listing
         self.ids = ids or {}
         self.fetched: list[str] = []
-        self.seen_state: SyncState | None = None
+        self.seen_state: ImportCheckpoint | None = None
 
-    def scope_prefix(self, scope: str) -> str:
-        return scope + "/"
+    def document_prefix(self, project_or_space: str) -> str:
+        return project_or_space + "/"
 
-    def list_scope(self, state: SyncState, scope: str) -> Changes:
+    def list_scope(self, state: ImportCheckpoint, project_or_space: str) -> Changes:
         self.seen_state = state
         if self.fail_listing:
             raise RuntimeError("listing failed")
         return Changes(refs={key: key for key in self.docs}, seen_keys=frozenset(self.docs))
 
-    def list_scope_resumable(self, state, scope, listing, should_stop):
-        return self.list_scope(state, scope), None, 0
+    def list_documents(self, state, project_or_space, listing, should_stop):
+        return self.list_scope(state, project_or_space), None, 0
 
     def fetch(self, ref: str) -> Document | None:
         self.fetched.append(ref)
@@ -58,37 +57,35 @@ class FakeAdapter:
             return None
         return Document(
             key=ref, body=self.docs[ref], metadata_json=self.metadata.get(ref, '{"t":"%s"}' % ref),
-            identifiers=self.ids.get(ref, ()), origin=ref,
         )
 
 
 class TwoScopeAdapter:
-    """Lists ``docs`` (key -> body) in scopes ``x`` and ``y``; each listed scope stores the cursor
-    ``{"v": version}``. A scope in ``unreadable_scopes`` raises ``ScopeUnreadable``."""
+    """Lists ``docs`` (key -> body) in projects_or_spaces ``x`` and ``y``; each listed project_or_space stores the cursor
+    ``{"v": version}``. A project_or_space in ``unreadable_scopes`` raises ``ListingUnavailable``."""
 
     name = "fake2"
-    state_prefix = "ingestion-state/fake2/"
+    checkpoint_prefix = "ingestion-state/fake2/"
     key_prefix = ""
-    scopes = ("x", "y")
+    projects_or_spaces = ("x", "y")
     cursor_fields = ("v",)
     optional_cursor_fields = ()
-    identifier_kinds = frozenset()
 
     def __init__(self, docs: dict[str, str], version="1", unreadable_scopes=()):
         self.docs, self.version, self.unreadable_scopes = docs, version, set(unreadable_scopes)
 
-    def scope_prefix(self, scope: str) -> str:
-        return scope + "/"
+    def document_prefix(self, project_or_space: str) -> str:
+        return project_or_space + "/"
 
-    def list_scope(self, state: SyncState, scope: str) -> Changes:
-        if scope in self.unreadable_scopes:
-            raise ScopeUnreadable(f"{scope} answered 503")
-        prefix = self.scope_prefix(scope)
+    def list_scope(self, state: ImportCheckpoint, project_or_space: str) -> Changes:
+        if project_or_space in self.unreadable_scopes:
+            raise ListingUnavailable(f"{project_or_space} answered 503")
+        prefix = self.document_prefix(project_or_space)
         keys = [k for k in self.docs if k.startswith(prefix)]
         return Changes(refs={k: k for k in keys}, seen_keys=frozenset(keys), cursors={prefix: {"v": self.version}})
 
-    def list_scope_resumable(self, state, scope, listing, should_stop):
-        return self.list_scope(state, scope), None, 0
+    def list_documents(self, state, project_or_space, listing, should_stop):
+        return self.list_scope(state, project_or_space), None, 0
 
     def fetch(self, ref: str) -> Document | None:
         return Document(key=ref, body=self.docs[ref], metadata_json='{"t":"%s"}' % ref)
@@ -291,7 +288,7 @@ def gitlab_http_source(api: GitLabApi, retry=None) -> GitLabHttpSource:
 @contextmanager
 def serving(api: GitLabApi):
     """Route the GitLab client's requests to ``api``."""
-    with mock.patch("gitlab_export.gitlab_client.urllib.request.urlopen", api.urlopen):
+    with mock.patch("gitlab_import.gitlab_client.urllib.request.urlopen", api.urlopen):
         yield
 
 
@@ -306,9 +303,9 @@ class Listing:
 
 def read_listing(source) -> Listing:
     """List every project of a source from an empty sync state (a full tree walk) through the GitLab
-    adapter, then read every listed file. A project that cannot be listed raises ``ScopeUnreadable``."""
+    adapter, then read every listed file. A project that cannot be listed raises ``ListingUnavailable``."""
     adapter = GitLabAdapter(source)
-    listed = [adapter.list_scope_resumable(SyncState(), project, None, lambda: False)[0] for project in adapter.scopes]
+    listed = [adapter.list_documents(ImportCheckpoint(), project, None, lambda: False)[0] for project in adapter.projects_or_spaces]
     docs, incomplete = [], set()
     for key, f in ((k, v) for changes in listed for k, v in changes.refs.items()):
         doc = source.read_file(f)
@@ -356,7 +353,7 @@ class FakeConfluence:
 
     def list_space(self, space, space_id):
         if space in self.failing:
-            raise ScopeUnreadable("Confluence API 503")
+            raise ListingUnavailable("Confluence API 503")
         return [PageSummary(p.space, p.page_id, p.version, p.parent_id, p.title, p.deprecated)
                 for p in self.pages.get(space, [])]
 

@@ -6,8 +6,8 @@ Amazon Bedrock AgentCore may be good. This page is a dated record. No AWS resour
 **Method.** The questions were: (1) AgentCore Harness, Runtime, Memory, Evaluations and Identity; (2) AgentCore Gateway
 with Policy and rate limits; (3) a Managed Knowledge Base with `Retrieve` and `AgenticRetrieveStream`.
 We checked the decisive claims against the AWS docs and read unit prices from the AWS Price List API
-(eu-west-1, read 2026-11-25). A script computed the costs. We read ADR-0017, D-127, D-142 and
-[agentcore-fit-2026-11-25.md](../archive/research/agentcore-fit-2026-11-25.md) only after that. The last section says where this page disagrees with those records.
+(eu-west-1, read 2026-11-25). A script computed the costs. We read ADR-0017, D-127 and D-142
+only after that. The last section says where this page disagrees with those records.
 
 **Load.** The owner expects about 25 daily users (2026-11-25). At 5 questions each, that is 125 questions
 a day: 2,750 a month on 22 working days, and at most 3,750 a month if the daily cap is 125.
@@ -141,4 +141,4 @@ budget, and it is worth measuring after real use.
 - [17] boto3 `DataSourceConfiguration` ("Confluence data source connector for self-managed knowledge bases is in preview"): https://docs.aws.amazon.com/sdk-for-python/v4/reference/clients/bedrock-agent/structures/DataSourceConfiguration/
 - [18] Build a managed knowledge base, "Bedrock Managed vs Customer-managed Knowledge Bases" (data store "Managed completely by Bedrock"): https://docs.aws.amazon.com/bedrock/latest/userguide/kb-build-managed.html
 - Prices: AWS Price List API, eu-west-1, service codes `AmazonBedrockFoundationModels`, `AmazonBedrock`, `AmazonBedrockAgentCore`, `AmazonS3`, `AWSLambda`, `AmazonApiGateway`.
-- Repo: ADR-0017, D-53, D-100, D-120, D-127, D-142, ADR-0021, [agentcore-fit-2026-11-25.md](../archive/research/agentcore-fit-2026-11-25.md).
+- Repo: ADR-0017, D-53, D-100, D-120, D-127, D-142, ADR-0021.

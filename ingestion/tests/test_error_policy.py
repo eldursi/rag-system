@@ -1,4 +1,4 @@
-"""The ingestion error policy, driven through ``export_scope`` (``tests/support/runs.export_all``) on the shared engine.
+"""The ingestion error policy, driven through ``import_batch`` (``tests/support/runs.import_all``) on the shared engine.
 
 Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried by ``common.retry``; a
 document that still fails is unread (its object stays, the run is incomplete, its stored version
@@ -14,16 +14,16 @@ import json
 import unittest
 
 from common import engine
-from common.engine import ScopeUnreadable
+from common.engine import ListingUnavailable
 from common.metadata import METADATA_MAX_KEYS
-from confluence_export.adapter import ConfluenceAdapter
-from gitlab_export import content
-from gitlab_export.adapter import GitLabAdapter
-from gitlab_export.models import ProjectHead
+from confluence_import.adapter import ConfluenceAdapter
+from gitlab_import import content
+from gitlab_import.adapter import GitLabAdapter
+from gitlab_import.models import ProjectHead
 from tests.support.http_fakes import SleepRecorder, no_wait_retry
-from tests.support.runs import export_all
+from tests.support.runs import import_all
 from tests.support.sources import FakeConfluence, GitLabApi, confluence_page, gitlab_http_source, serving
-from tests.support.stores import Exact, Store, checkpoint_bytes, stored_state
+from tests.support.stores import Store, checkpoint_bytes, stored_state
 
 PROJECT = "team/repo"
 GOOD, BAD = "good.md", "bad.md"
@@ -38,7 +38,7 @@ def api(files, commit="c1"):
 def gitlab_run(fake, store, sleep=None):
     source = gitlab_http_source(fake, retry=no_wait_retry(sleep, jitter=1.0))
     with serving(fake):
-        return export_all(GitLabAdapter(source), store, Exact())
+        return import_all(GitLabAdapter(source), store)
 
 
 def state(store):
@@ -58,18 +58,18 @@ class TestHeldBack(unittest.TestCase):
             result = gitlab_run(api({GOOD: ("g2", b"# good v2"), BAD: ("b2", b"\xff\xfe not utf-8")}, "c2"), store)
         self.assertEqual(store.objects[GOOD_KEY], b"# good v2\n")  # other documents sync
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # its existing object stays
-        self.assertEqual((result.marked_removed, result.held_back), (0, 1))
-        self.assertTrue(result.export_complete)  # held-back is handled, not unread
-        record = state(store).held_back[BAD_KEY]
+        self.assertEqual((result.marked_removed, result.excluded), (0, 1))
+        self.assertTrue(result.import_complete)  # held-back is handled, not unread
+        record = state(store).excluded[BAD_KEY]
         self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "not UTF-8"))
-        self.assertEqual(held_back_line(logs), {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "not UTF-8"})
+        self.assertEqual(held_back_line(logs), {"source": "gitlab", "projectOrSpace": PROJECT, "path": BAD, "reason": "not UTF-8"})
 
     def test_a_file_over_1_mb_is_held_back(self):
         store = Store()
         result = gitlab_run(api({BAD: ("b1", b"x" * (engine.MAX_DOCUMENT_BYTES + 1))}), store)
-        self.assertEqual(result.held_back, 1)
+        self.assertEqual(result.excluded, 1)
         self.assertNotIn(BAD_KEY, store.objects)
-        self.assertEqual(state(store).held_back[BAD_KEY].reason, "over 1 MB")
+        self.assertEqual(state(store).excluded[BAD_KEY].reason, "over 1 MB")
 
     def test_an_unchanged_blob_is_not_fetched_again_even_after_a_force_push(self):
         store = Store()
@@ -78,8 +78,8 @@ class TestHeldBack(unittest.TestCase):
         fake = api({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}, "c9")
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads, [])
-        self.assertEqual(result.held_back, 1)
-        self.assertIn(BAD_KEY, state(store).held_back)
+        self.assertEqual(result.excluded, 1)
+        self.assertIn(BAD_KEY, state(store).excluded)
 
     def test_a_changed_blob_is_fetched_and_leaves_held_back_once_readable(self):
         store = Store()
@@ -88,14 +88,14 @@ class TestHeldBack(unittest.TestCase):
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads, [BAD])
         self.assertEqual(store.objects[BAD_KEY], b"# fixed\n")
-        self.assertEqual(result.held_back, 0)
-        self.assertEqual(state(store).held_back, {})
+        self.assertEqual(result.excluded, 0)
+        self.assertEqual(state(store).excluded, {})
 
     def test_a_held_back_file_deleted_at_the_source_leaves_the_state(self):
         store = Store()
         gitlab_run(api({GOOD: ("g1", b"# good"), BAD: ("b1", b"\xff")}), store)
         gitlab_run(api({GOOD: ("g1", b"# good")}, "c2"), store)  # the deleting commit
-        self.assertEqual(state(store).held_back, {})
+        self.assertEqual(state(store).excluded, {})
 
     def test_a_state_without_held_back_has_no_held_back_record(self):
         store = Store()
@@ -119,24 +119,24 @@ class TestMetadataOverCap(unittest.TestCase):
         # The over-cap metadata file is never written; the old one only turns deprecated.
         self.assertEqual(store.objects[engine.metadata_key(BAD_KEY)],
                          old_metadata.replace(b'"booleanValue":false', b'"booleanValue":true'))
-        self.assertEqual((result.held_back, result.marked_removed), (1, 0))
-        self.assertTrue(result.export_complete)
-        record = state(store).held_back[BAD_KEY]
+        self.assertEqual((result.excluded, result.marked_removed), (1, 0))
+        self.assertTrue(result.import_complete)
+        record = state(store).excluded[BAD_KEY]
         self.assertEqual((record.path, record.version, record.reason), (BAD, "b2", "metadata-over-cap"))
         self.assertEqual(held_back_line(logs),
-                         {"source": "gitlab", "scope": PROJECT, "path": BAD, "reason": "metadata-over-cap"})
+                         {"source": "gitlab", "projectOrSpace": PROJECT, "path": BAD, "reason": "metadata-over-cap"})
 
     def test_a_new_document_over_the_cap_writes_nothing(self):
         store = Store()
         long_title = b"---\ntitle: " + b"t" * 1100 + b"\n---\nbody\n"
         result = gitlab_run(api({BAD: ("b1", long_title)}), store)
-        self.assertEqual((result.held_back, result.written), (1, 0))
+        self.assertEqual((result.excluded, result.written), (1, 0))
         self.assertNotIn(BAD_KEY, store.objects)
         self.assertNotIn(engine.metadata_key(BAD_KEY), store.objects)
 
     def test_too_many_keys_is_over_the_cap(self):
         attrs = {f"k{i}": {"value": {"type": "BOOLEAN", "booleanValue": True}} for i in range(METADATA_MAX_KEYS + 1)}
-        doc = engine.Document(key="k.md", body="b", metadata_json=json.dumps({"metadataAttributes": attrs}), scope="s", path="p")
+        doc = engine.Document(key="k.md", body="b", metadata_json=json.dumps({"metadataAttributes": attrs}), project_or_space="s", path="p")
         with self.assertRaises(engine.PermanentDocumentError) as caught:
             engine.check_document(doc)
         self.assertEqual(caught.exception.reason, "metadata-over-cap")
@@ -149,7 +149,7 @@ class TestTransientRetries(unittest.TestCase):
         sleep, store = SleepRecorder(), Store()
         result = gitlab_run(fake, store, sleep)
         self.assertEqual(store.objects[GOOD_KEY], b"# good\n")
-        self.assertTrue(result.export_complete)
+        self.assertTrue(result.import_complete)
         self.assertEqual(sleep.waits, [7.0])
 
     def test_a_file_that_exhausts_its_retries_keeps_its_object_and_does_not_advance(self):
@@ -160,8 +160,8 @@ class TestTransientRetries(unittest.TestCase):
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads.count(BAD), 4)  # 4 attempts
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # old object stays
-        self.assertFalse(result.export_complete)  # last complete sync withheld: the next run retries
-        self.assertEqual((result.incomplete, result.marked_removed, result.held_back), (1, 0, 0))
+        self.assertFalse(result.import_complete)  # last complete sync withheld: the next run retries
+        self.assertEqual((result.incomplete, result.marked_removed, result.excluded), (1, 0, 0))
         self.assertEqual(state(store).entries[BAD_KEY].version, "b1")  # not advanced
         self.assertEqual(state(store).cursors[f"gitlab/{PROJECT}/"]["sha"], "c1")  # nor is the project SHA
 
@@ -182,11 +182,11 @@ class TestTransientRetries(unittest.TestCase):
         result = gitlab_run(fake, store)
         self.assertEqual(fake.file_reads.count(BAD), 4)  # 4 attempts
         self.assertEqual(store.objects[BAD_KEY], b"# bad v1\n")  # old object stays
-        self.assertEqual((result.export_complete, result.incomplete), (False, 1))
+        self.assertEqual((result.import_complete, result.incomplete), (False, 1))
 
     def test_a_broken_tree_listing_makes_the_project_unreadable(self):
         fake = GitLabApi({PROJECT: {}}, failing={PROJECT: http.client.BadStatusLine("")})
-        with serving(fake), self.assertRaises(ScopeUnreadable):
+        with serving(fake), self.assertRaises(ListingUnavailable):
             gitlab_http_source(fake).list_tree(PROJECT, ProjectHead("main", "c1"))
 
     def test_the_run_budget_stops_retrying_further_documents(self):
@@ -215,13 +215,13 @@ class TestConfluenceHeldBack(unittest.TestCase):
 
     def test_a_page_over_1_mb_is_held_back_until_its_version_changes(self):
         store, big = Store(), "<p>" + "x" * engine.MAX_DOCUMENT_BYTES + "</p>"
-        first = export_all(FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=3, body=big)]})), store, None)
-        self.assertEqual((first.held_back, first.written), (1, 0))
+        first = import_all(FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=3, body=big)]})), store)
+        self.assertEqual((first.excluded, first.written), (1, 0))
 
         same = FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=3, body=big)]}))
-        export_all(same, store, None)
+        import_all(same, store)
         self.assertEqual(same.fetched, 0)  # unchanged version: not fetched again
 
         fixed = FetchCounter(FakeConfluence({"ENG": [confluence_page("42", version=4, body="<p>small</p>")]}))
-        result = export_all(fixed, store, None)
-        self.assertEqual((fixed.fetched, result.written, result.held_back), (1, 1, 0))
+        result = import_all(fixed, store)
+        self.assertEqual((fixed.fetched, result.written, result.excluded), (1, 1, 0))

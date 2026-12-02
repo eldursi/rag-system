@@ -15,14 +15,12 @@ function build(override: Record<string, unknown>): void {
   const stack = new Stack(testApp(), 'T', { env: { region: 'eu-west-1' } });
   const table = (id: string) => new Table(stack, id, { partitionKey: { name: 'pk', type: AttributeType.STRING } });
   const base = {
-    costTable: table('Cost'),
-    freshnessTable: table('Fresh'),
+    systemStateTable: table('Fresh'),
     feedbackTable: table('Feedback'),
     conversationTable: table('Conversation'),
     // The default path is Converse + hybrid (D-180), which needs the index and the KB's embedding model.
     vectorIndexArn: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
     embeddingModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
-    exactTable: table('Exact'),
     auditLogGroup: new LogGroup(stack, 'Audit'),
     opsTopic: new Topic(stack, 'Ops'),
     settings: parseQueryContext((key) => ({ dailyCap: '10' } as Record<string, unknown>)[key]),
@@ -35,7 +33,7 @@ describe('QueryApiConstruct required props', () => {
     expect(() => build({})).not.toThrow();
   });
   it('fails without a freshness table', () => {
-    expect(() => build({ freshnessTable: undefined })).toThrow(/freshnessTable/);
+    expect(() => build({ systemStateTable: undefined })).toThrow(/systemStateTable/);
   });
 });
 

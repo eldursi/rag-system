@@ -38,16 +38,16 @@ Stage 8 adds 2 more calls if you choose it.
 | 1 | Checks who you are signed in as and finds the API address (the `QueryApiEndpoint` output of `RagRetrievalStack`). | You are in account `EXPECTED_ACCOUNT_ID`, and the API address exists. |
 | 2 | Asks a question about the docs. You can type your own. | HTTP 200, the API answered (`refused: false`) and cited at least 1 document. It also shows `index.stale`: `true` means the docs have not been refreshed for a while. |
 | 3 | Asks "What is the capital of France?". The docs cannot answer this. | HTTP 200, `refused: true` and 0 citations. A refusal is the safe result when the docs do not hold the answer. |
-| 4 | Sends 1 question twice. It reads the daily counter in the cost table after each call. | Both calls got HTTP 200, and the counter moved the way the code says. The API does not remove duplicates: each call spends 1 question, even for the same question. |
+| 4 | Sends 1 question twice. It reads the daily counter in the system state table after each call. | Both calls got HTTP 200, and the counter moved the way the code says. The API does not remove duplicates: each call spends 1 question, even for the same question. |
 | 5 | Reads the audit log (`/rag/audit-retrieval`, the record kept of every question) for the questions of stages 2 and 3. | Both records exist. It shows each record's `traceId`, `citedUris` and a short summary of `retrievedSources` (the passages the search found). |
 | 6 | Runs the Bruno collection (`bru run --env dev`, see `bruno/README.md`). | All requests passed. The run spends 4 questions. |
 | 7 | Lists every alarm whose name starts with `Rag`, with its state. | The alarms exist. The table shows which alarms fire (`ALARM`). `docs/RUNBOOK.md` says what each alarm means. |
 | 8 | Optional, asks y/N first. Sets the Content pause (an Owner switch that stops all answers), asks 1 question, lifts the pause and asks again. | The question got 503 `content/paused` while paused and 200 after. The wizard does nothing if someone else already set a pause. If you stop the wizard while its pause is set, it lifts the pause on exit. |
-| 9 | Optional, asks y/N first. Starts 1 ExportSource run for GitLab (the sync that copies the docs into S3; it then sends an ingestion request, and IngestSource indexes them) and checks it every 10 seconds for up to 3 minutes. | ExportSource ended `SUCCEEDED`. The wizard prints the list of states the run went through. On a failure it also prints the error. |
+| 9 | Optional, asks y/N first. Starts 1 ImportSource run for GitLab (the sync that copies the docs into S3; it then sends an index request, and IndexSource indexes them) and checks it every 10 seconds for up to 3 minutes. | ImportSource ended `SUCCEEDED`. The wizard prints the list of states the run went through. On a failure it also prints the error. |
 
 ## Changes it makes
 
 Stages 1 to 7 only read from AWS, apart from the questions they spend.
 Stage 8 writes the pause item in the freshness table with the commands in `docs/RUNBOOK.md` ("Content pause").
-Stage 9 starts 1 ExportSource run for GitLab. Its ingestion request starts 1 IngestSource run, `gitlab-<run name>`.
+Stage 9 starts 1 ImportSource run for GitLab. Its index request starts 1 IndexSource run, `gitlab-<run name>`.
 The wizard never prints a secret.

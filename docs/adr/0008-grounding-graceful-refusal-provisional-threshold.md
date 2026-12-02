@@ -16,7 +16,7 @@ than a confident guess.
 
 **The threshold is provisional.** 0.7 (the `groundingThreshold` row default, `contracts/query-settings.ts`;
 context `groundingThreshold`, which production must set). Nobody has calibrated it. Calibration needs the owner's
-golden set and bars (ADR-0002, ticket 88).
+golden set and pass marks (D-213, ticket 88).
 
 **The non-answer check.** Grounding checks faithfulness. It passes a faithful non-answer such as "I couldn't
 find this in the docs". So after grounding passes, `BedrockNonAnswerCheck` asks a model for 1 word: ANSWERED or
@@ -43,7 +43,20 @@ use the EU cross-Region guardrail profile. The grounding filter stays on the Cla
 
 **Version fingerprints.** A change to the threshold or the tier cuts a new grounding `GuardrailVersion`. A change
 to the PII list, a filter strength or the tier cuts a new input-output `GuardrailVersion`.
-`tests/fitness/guardrail-version.fitness.test.ts` pins both.
+`tests/architecture/guardrail-version.architecture.test.ts` pins both.
+
+## Amendment 2026-12-02: freshness (moved from ADR-0002)
+
+**Freshness.** Only the operator pause stops answers: it returns 503. A stale, unknown or
+unreadable Source Watermark (the record of when a source last synced) does not refuse. Every answer and refusal
+carries `index: { updatedAt, stale, partial }`:
+
+- `updatedAt`: the oldest Source Watermark across the sources, or `null` if a source never synced.
+- `stale`: true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48).
+- `partial`: true when a source recorded items it could not update.
+
+ADR-0002 is retired. Its release rule (1 release, the MVP) is [D-213](../decision-log.md#d-213). Its eval harness
+rules are in `eval/AGENTS.md`. The stale-index rule is [D-75](../decision-log.md#d-75).
 
 ## History
 
@@ -57,6 +70,6 @@ to the PII list, a filter strength or the tier cuts a new input-output `Guardrai
   D-125). The agentic path was deleted (D-127).
 - 2026-11-25: 3 denied topics were added, then removed after a trial blocked fair questions
   ([D-155](../decision-log.md#d-155)).
-- 2026-11-27: `guardrail-version.fitness.test.ts` imports `IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE` from
-  `src/adapters/bedrock/generation-shared.js` (shared test helpers, [D-195](../decision-log.md#d-195)). The rule it
+- 2026-11-27: `guardrail-version.architecture.test.ts` imports `IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE` from
+  `src/implementations/bedrock/converse-generation.ts` (shared test helpers, [D-195](../decision-log.md#d-195)). The rule it
   pins is unchanged.

@@ -56,9 +56,9 @@ Each request with real text spends 1 question of the org-wide Daily question cap
 
 | seq | Request | What it proves | Spends a question |
 | --- | --- | --- | --- |
-| 1 | `Query - grounded question` | A normal question gets status 200, `refused: false`, at least 1 citation, a `traceId`, the `index` fields and a `related` list (it can be empty). `lookupFault` and `trace` are not in the body. It captures `sessionId` for request 3. | yes |
+| 1 | `Query - grounded question` | A normal question gets status 200, `refused: false`, at least 1 citation, a `traceId` and the `index` fields. `related`, `lookupFault` and `trace` are not in the body. It captures `sessionId` for request 3. | yes |
 | 2 | `Query - out of corpus` | A question the docs cannot answer gets status 200, `refused: true` and no citations. | yes |
-| 3 | `Query - identifier` | A question with an error code gets status 200. `related` is a list, and it can be empty. It is a follow-up: it sends request 1's `sessionId` in the `x-rag-session-id` header. | yes |
+| 3 | `Query - identifier` | A question with an error code gets status 200. Hybrid search finds the identifier; there is no exact lookup (ADR-0024). It is a follow-up: it sends request 1's `sessionId` in the `x-rag-session-id` header. | yes |
 | 4 | `Query - empty text` | A body with empty text gets 400 `request/malformed` at the API entry. | no |
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
 | 7 | `Query - wrong shared secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `sharedSecret` is empty (mode `none`) Bruno skips this request. | no |
@@ -94,7 +94,5 @@ For a guardrail block (the guardrail cause below) the sentence is "I can't help 
 
 ## Fields that are not in the body
 
-- `related` is a list of links to documents found by the exact lookup. It can be `[]`. A failure of the
-  lookup does not change the status: the service answers without `related` links.
-- `lookupFault` (the lookup failure message) is written to the audit record only. It never appears in the body.
+- `related` is gone. The exact lookup and its links are retired (ADR-0024).
 - `steps` (the reason for a refusal) is written to the audit record only. It never appears in the body.

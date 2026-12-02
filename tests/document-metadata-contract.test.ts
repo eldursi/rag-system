@@ -1,12 +1,11 @@
 // The TypeScript half of `contracts/document-metadata.contract.json` (review #7). The Python half is
-// `ingestion/tests/test_document_metadata_contract.py`: both exporters write these keys.
+// `ingestion/tests/test_document_metadata_contract.py`: both importers write these keys.
 // This drives the real readers with the contract's key names, so a rename on either side fails a test.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { QueryVectorsCommand } from '@aws-sdk/client-s3vectors';
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { hybridRetriever, toPassage } from '../src/implementations/s3vectors/hybrid-retrieval.js';
-import { IDENTIFIER_KINDS } from '../src/core/entities/entities.js';
 import { synthIngestion } from './support/synth.js';
 
 const CONTRACT = JSON.parse(
@@ -41,9 +40,6 @@ describe('metadata contract: the TypeScript readers', () => {
     expect(Object.keys(query.input.filter as object)).toEqual([CONTRACT.filterKey]);
   });
 
-  it('the identifier kinds equal IDENTIFIER_KINDS', () => {
-    expect([...IDENTIFIER_KINDS]).toEqual(CONTRACT.identifierKinds);
-  });
 
   it('the vector index keeps url and title non-filterable, and the filter key and identifiers filterable', () => {
     const index = Object.values(synthIngestion().findResources('AWS::S3Vectors::Index'))[0]!;

@@ -16,7 +16,7 @@ describe('freshness Owner control', () => {
       'SET engaged = :engaged, reason = :reason, engagedAt = :now, pausedBy = :by',
     );
     // And a new removal must not inherit the last one's verification - see the cycle test below.
-    for (const stale of ['resumedAt', 'resumedBy', 'resumeVerification', 's3Verified', 'exactVerified', 'semanticVerified']) {
+    for (const stale of ['resumedAt', 'resumedBy', 'resumeVerification', 's3Verified', 'semanticVerified']) {
       expect(command.input.UpdateExpression, `pause must REMOVE ${stale}`).toContain(stale);
     }
     expect(command.input.UpdateExpression).toMatch(/\bREMOVE\b/);
@@ -26,7 +26,7 @@ describe('freshness Owner control', () => {
     expect(() => parseContentPause(['resume', '--table', 'freshness', '--by', 'Hiba'])).toThrow('--s3-verified');
     const request = parseContentPause([
       'resume', '--table', 'freshness', '--by', 'Hiba',
-      '--s3-verified', '--exact-verified', '--semantic-verified',
+      '--s3-verified', '--semantic-verified',
       '--verification-reference', 'incident-42',
     ]);
     const command = controlCommand(request, '2026-09-23T12:00:00Z');
@@ -78,7 +78,7 @@ describe('the pause record does not carry a previous removal forward', () => {
     expect(item.engaged, 'the second removal is active').toBe(true);
     expect(item.reason).toBe('withdraw runbook B');
     // The whole point: nothing here may suggest THIS removal has been checked.
-    for (const stale of ['s3Verified', 'exactVerified', 'semanticVerified', 'resumeVerification', 'resumedAt', 'resumedBy']) {
+    for (const stale of ['s3Verified', 'semanticVerified', 'resumeVerification', 'resumedAt', 'resumedBy']) {
       expect(item, `${stale} is evidence from the PREVIOUS removal`).not.toHaveProperty(stale);
     }
   });
@@ -91,7 +91,6 @@ describe('the pause record does not carry a previous removal forward', () => {
     expect(item.engaged).toBe(false);
     expect(item.resumeVerification).toBe('evidence://verified-removal-A');
     expect(item.s3Verified).toBe(true);
-    expect(item.exactVerified).toBe(true);
     expect(item.semanticVerified).toBe(true);
     // Resume deliberately keeps WHO paused and WHY - that history is the point of the record.
     expect(item.reason, 'the pause reason survives a resume').toBe('withdraw runbook A');
@@ -119,7 +118,7 @@ describe('the usage line names every flag the parser demands', () => {
 
   const COMPLETE: Record<string, readonly string[]> = {
     pause: ['pause', '--table', 't', '--by', 'op', '--reason', 'why'],
-    resume: ['resume', '--table', 't', '--by', 'op', '--s3-verified', '--exact-verified',
+    resume: ['resume', '--table', 't', '--by', 'op', '--s3-verified',
       '--semantic-verified', '--verification-reference', 'ref'],
   };
 

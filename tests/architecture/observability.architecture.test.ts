@@ -1,6 +1,6 @@
 // Architecture test file: locks the observability guarantees (D-76) - every Lambda/state-machine
 // log group has bounded retention (never-expire is a cost leak) and the operational failure signals
-// (API 5xx, Query Lambda health, exporter errors, sync failures) alarm to the shared ops-alerts SNS
+// (API 5xx, Query Lambda health, importer errors, sync failures) alarm to the shared ops-alerts SNS
 // topic.
 import { describe, it, expect } from 'vitest';
 import { Match } from 'aws-cdk-lib/assertions';
@@ -25,7 +25,7 @@ describe('architecture: observability - alarms + log retention (D-76)', () => {
     }
   });
 
-  // 1 shared ops topic, no second cost topic. The exporter alarms: architecture/alarm-names and architecture/sync-alarms.
+  // 1 shared ops topic, no second cost topic. The importer alarms: architecture/alarm-names and architecture/sync-alarms.
   it('owns the single ops topic', () => {
     ingestionT.resourceCountIs('AWS::SNS::Topic', 1);
   });

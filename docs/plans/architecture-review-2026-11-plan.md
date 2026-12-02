@@ -3,7 +3,7 @@
 **Status:** mostly built. This page keeps only the rows that are still open, with the reason for each.
 The ticket `Status:` and `Blocked by` lines in the ticket files (in the repository, not on this site) are
 authoritative for progress and order. Built rows are recorded in [the decision log](../decision-log.md).
-To build a row, follow `AGENTS.md`, "Workflow for a plan row".
+To build a row, follow `AGENTS.md`, "Workflow for a ticket".
 
 ## Owner decisions (2026-11-18): inputs, not open questions
 
@@ -14,23 +14,21 @@ To build a row, follow `AGENTS.md`, "Workflow for a plan row".
 | OD3 | A stale sync answers and warns; it never refuses every question. | [D-75](../decision-log.md#d-75). |
 | OD4 | Models are configuration. | [D-45](../decision-log.md#d-45). |
 | OD5 | Cost is very important. | Cost-reducing options win ties. |
-| OD6 | Prefer AWS managed services where OD1 allows. | Shapes R13 and R14. |
+| OD6 | Prefer AWS managed services where OD1 allows. | Shapes R14. |
 | OD7 | Stay on Knowledge Base + S3 Vectors because it is cheaper. | R14 measures retrieval levers instead of a new engine. |
 | OD8 | Batch updates are enough (twice a day, D-137); no webhooks. GitLab is gitlab.com. | Change-only polling. |
 | OD9 | Simplicity: remove anything without a user or without measured value. | R26. |
 
 ## Open rows
 
-Order: R13 (golden set) first; then R4, R14, R15 and the R26 parts; R27 (ticket 00f) last.
+Order: R4, R14, R15 and the R26 parts; R27 (ticket 00f) last.
 
 | ID | Change | Done when | Ticket |
 |---|---|---|---|
 | R1 (proof) | Model spend carries the `project=rag-system` tag. The tagged profile is built ([D-107](../decision-log.md#d-107)); only the bill evidence is open. | Cost Explorer shows Bedrock spend under `project=rag-system` after a dev query. | 02 |
 | R4 | Choose the generation model and the Non-answer check model on the golden set. | A recorded eval run per candidate in `eval/`; `modelArn` and `nonAnswerCheckModelArn` set from it. | 14 |
-| R13 | Owner golden set and calibrated pass marks. | `eval/company/pass_marks.json` has no PLACEHOLDER values; a scheduled run writes results and reports regressions. Evaluation does not block releases (D-213). | 13 |
 | R14 | Retrieval accuracy on S3 Vectors. Hybrid search is the only retrieval path (D-235). Measure Frankfurt reranking on the Converse path against it. Native query decomposition was removed with the earlier answer path (D-203). | Golden-set results with cost and p95 latency per lever; losers switched off. | 21 |
-| R15 (threshold) | Calibrate the 0.7 grounding threshold. The guardrail filters are built ([D-125](../decision-log.md#d-125)). | Threshold set from R13 data. | 14 |
-| R25 | Data-flow inventory: EU location, retention, deletion time, access role and source recertification per data class. | `docs/system/data-flow-inventory.md` covers each data class with all 5 fields. | 33 |
+| R15 (threshold) | Calibrate the 0.7 grounding threshold. The guardrail filters are built ([D-125](../decision-log.md#d-125)). | Threshold set from the company evaluation set (D-226). | 14 |
 | R26 (parts) | Keep the exact-ID table only if an identifier filter does not find every fixture; keep the runtime answerability judge only if the golden set shows it pays for its model call. | Each result recorded with evidence; a removal has a decision-log entry and no leftover code. | 39, 42 |
 | R27 (00f) | A verified dev deploy in a new account from a fresh clone. | Fresh clone, doctor PASS, preflight PASS, dev deploy, documented smoke result. | 00f |
 

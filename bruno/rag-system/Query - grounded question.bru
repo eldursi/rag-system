@@ -31,7 +31,7 @@ assert {
   res.body.citations.length: gte 1
   res.body.index: isDefined
   res.body.traceId: isString
-  res.body.related: isArray
+  res.body.related: isUndefined
 }
 
 tests {
@@ -48,7 +48,6 @@ tests {
 }
 
 docs {
-  Proves a normal question gets a cited answer. related can be [] (D-98): a lookup fault, or no identifier
-  in the question, gives an empty list, so this request only checks that it is an array.
+  Proves a normal question gets a cited answer. The response has no related field (D-268).
   It also captures sessionId (D-120): "Query - identifier" sends it back as x-rag-session-id, as a follow-up.
 }

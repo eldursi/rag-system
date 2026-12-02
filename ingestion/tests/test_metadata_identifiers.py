@@ -2,7 +2,7 @@
 
 Rules pinned here:
   * the attribute is ``identifiers``, type ``STRING_LIST``, and each element is ``Identifier.key``
-    (``kind#value``): the same key the exact table uses, from the same parser (``parse_identifiers``);
+    (``kind#value``), from the same parser (``parse_identifiers``);
   * a document without identifiers has no ``identifiers`` key: ``stringListValue`` needs 1 to 10 items
     (Bedrock API reference, ``MetadataAttributeValue``);
   * at most 10 identifiers, the first 10 in front-matter order;
@@ -16,8 +16,8 @@ import json
 import unittest
 
 from common.metadata import METADATA_MAX_BYTES, METADATA_MAX_KEYS, METADATA_OVER_CAP, check_budget
-from gitlab_export.content import MAX_METADATA_IDENTIFIERS, build_metadata, parse_identifiers
-from gitlab_export.models import SourceDoc
+from gitlab_import.content import MAX_METADATA_IDENTIFIERS, build_metadata, parse_identifiers
+from gitlab_import.models import SourceDoc
 
 SHA = "a" * 40
 # A realistic document near the budget before any identifier is added.
@@ -52,7 +52,7 @@ class IdentifiersAttribute(unittest.TestCase):
                                 "feature-flag#new_checkout_v2"],
             "type": "STRING_LIST",
         }})
-        # One source of truth: the elements are exactly the exact-table keys.
+        # One source of truth: the elements are exactly the identifier keys.
         self.assertEqual(attrs(source)["identifiers"]["value"]["stringListValue"],
                          [i.key for i in source.identifiers])
 
@@ -62,7 +62,7 @@ class IdentifiersAttribute(unittest.TestCase):
     def test_more_than_10_keeps_the_first_10_in_declared_order(self):
         declared = ", ".join(f"jira-key:ABC-{n}" for n in range(1, 13))
         source = doc(declared)
-        self.assertEqual(len(source.identifiers), 12)  # the exact table still gets all 12
+        self.assertEqual(len(source.identifiers), 12)  # the source declares all 12; the metadata file keeps 10
         self.assertEqual(MAX_METADATA_IDENTIFIERS, 10)
         self.assertEqual(attrs(source)["identifiers"]["value"]["stringListValue"],
                          [f"jira-key#ABC-{n}" for n in range(1, 11)])

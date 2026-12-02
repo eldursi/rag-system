@@ -1,11 +1,11 @@
 // IngestionStack, synthesized as `RagIngestionStack`: owns the Corpus - the Corpus bucket, the 2 source
-// exporters, exact-lookup table, the S3 Vectors Knowledge Base and its data sources, and the 2 Step
-// Functions sync machines (ADR-0022): ExportSource runs 1 execution per source (1 schedule each) and sends
-// 1 ingestion request per usable export to SQS; IngestSource runs 1 ingestion job at a time per KB.
+// importers, the system state table, the S3 Vectors Knowledge Base and its data sources, and the 2 Step
+// Functions sync machines (ADR-0022): ImportSource runs 1 execution per source (1 schedule each) and sends
+// 1 index request per usable import to SQS; IndexSource runs 1 ingestion job at a time per KB.
 //
-// Cross-stack surface, exactly what buildRetrievalStack() passes: exactTable,
-// freshnessTable, freshnessSources, the shared opsTopic, vectorIndexArn and embeddingModelArn. The data
-// source ids stay inside this stack (IngestSource uses them).
+// Cross-stack surface, exactly what buildRetrievalStack() passes:
+// systemStateTable, freshnessSources, the shared opsTopic, vectorIndexArn and embeddingModelArn. The data
+// source ids stay inside this stack (IndexSource uses them).
 import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { Effect, ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
@@ -19,11 +19,11 @@ import type { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
-import { SourceExportConstruct } from './constructs/source-export-construct.js';
-import { ExportSource } from './constructs/export-source-construct.js';
-import { IngestSource } from './constructs/ingest-source-construct.js';
+import { SourceImportConstruct } from './constructs/source-import-construct.js';
+import { ImportSource } from './constructs/import-source-construct.js';
+import { IndexSource } from './constructs/index-source-construct.js';
 import type { SyncBranch } from './constructs/sync-steps.js';
-import { SOURCE_LOCK, sourceExportSettings } from './constructs/sync-timing.js';
+import { sourceImportSettings } from './constructs/sync-timing.js';
 import { SourceMock } from './constructs/source-mock-construct.js';
 import { CONFLUENCE_PREFIX, CORPUS_PREFIX, ENV, INDEXED_PREFIXES, parseBoolean, parseCsv } from './config.js';
 import { assertEuWest1 } from './region.js';
@@ -41,8 +41,7 @@ export class IngestionStack extends Stack {
   readonly embeddingModelArn: string;
   readonly gitlabDataSourceId: string;
   readonly confluenceDataSourceId: string;
-  readonly exactTable: Table;
-  readonly freshnessTable: Table;
+  readonly systemStateTable: Table;
   readonly freshnessSources: readonly string[];
   // The 1 ops-alerts topic. RetrievalStack imports it, so every alarm lands in the same place.
   readonly opsTopic: ITopic;
@@ -78,21 +77,15 @@ export class IngestionStack extends Stack {
       autoDeleteObjects: removalPolicy === RemovalPolicy.DESTROY, // dev only; never empties a RETAIN bucket
     });
 
-    // Exact-lookup index (DynamoExactLookup). Composite key value `kind#value` stored under 'pk'.
-    this.exactTable = new Table(this, 'ExactIndexTable', {
-      partitionKey: { name: 'pk', type: AttributeType.STRING },
-      sortKey: { name: 'sk', type: AttributeType.STRING },
-      billingMode: BillingMode.PAY_PER_REQUEST,
-      removalPolicy,
-    });
     // Source freshness and the latched all-query Content pause are Corpus controls, so they
     // live with the corpus. RetrievalStack imports this narrow surface; the workflow writes only
     // verified completion records and QueryApi reads them before every answer path.
     // Point-in-time recovery in production only (RETAIN): the pause and the last complete syncs cannot be
     // rebuilt from the sources. Dev tables are disposable.
-    this.freshnessTable = new Table(this, 'FreshnessTable', {
+    this.systemStateTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'ttl', // Only daily counters receive TTL values (D-268).
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
     });
@@ -121,15 +114,15 @@ export class IngestionStack extends Stack {
       });
     }
 
-    // GitLab token for the exporter: populated by hand by the owner, manual rotation.
+    // GitLab token for the importer: populated by hand by the owner, manual rotation.
     const gitlabToken = new Secret(this, 'GitlabToken', {
-      description: 'GitLab personal access token (read_api) for the export Lambda (IngestionStack)',
+      description: 'GitLab personal access token (read_api) for the importer Lambda (IngestionStack)',
       // Populated by hand from a source owner, so losing it costs a conversation with GitLab admins,
       // not a re-sync. It follows the same removalPolicy as every other stateful resource here.
       removalPolicy,
     });
 
-    // When any source is configured, the 2 sync machines are the only callers of the exporters.
+    // When any source is configured, the 2 sync machines are the only callers of the importers.
     const allowedSpaces = parseCsv(this.node.tryGetContext('confluenceSpaces'));
     const workflowActive = allowedProjects.length > 0 || allowedSpaces.length > 0;
     this.freshnessSources = [
@@ -146,22 +139,20 @@ export class IngestionStack extends Stack {
       : undefined;
     if (mock && removalPolicy !== RemovalPolicy.DESTROY) throw new Error('context sourceMock=true is for dev only');
 
-    // Shared by both exporters: 1 lock item per source in the freshness table.
-    const exporterBase = {
+    // Shared by both importers: 1 lock item per source in the freshness table.
+    const importerBase = {
       corpusBucket,
       opsTopic: this.opsTopic,
-      controlTable: this.freshnessTable,
-      lockSeconds: SOURCE_LOCK.toSeconds(),
+      controlTable: this.systemStateTable,
     };
-    const sourceExportContext = this.node.tryGetContext('sourceExport');
+    const sourceImportContext = this.node.tryGetContext('sourceImport');
     const settings = {
-      gitlab: sourceExportSettings(sourceExportContext, 'gitlab'),
-      confluence: sourceExportSettings(sourceExportContext, 'confluence'),
+      gitlab: sourceImportSettings(sourceImportContext, 'gitlab'),
+      confluence: sourceImportSettings(sourceImportContext, 'confluence'),
     };
-    const gitlabIngestion = new SourceExportConstruct(this, 'Ingestion', {
-      ...exporterBase,
+    const gitlabImport = new SourceImportConstruct(this, 'GitLabImport', {
+      ...importerBase,
       secret: mock?.gitlabSecret ?? gitlabToken,
-      exactTable: this.exactTable,
       source: 'gitlab',
       settings: settings.gitlab,
       environment: {
@@ -172,11 +163,11 @@ export class IngestionStack extends Stack {
     });
 
     const confluenceSecret = new Secret(this, 'ConfluenceToken', {
-      description: 'Confluence Cloud credentials JSON {"email","token"} for the export Lambda (IngestionStack)',
+      description: 'Confluence Cloud credentials JSON {"email","token"} for the importer Lambda (IngestionStack)',
       removalPolicy,
     });
-    const confluenceIngestion = new SourceExportConstruct(this, 'ConfluenceIngestion', {
-      ...exporterBase,
+    const confluenceImport = new SourceImportConstruct(this, 'ConfluenceImport', {
+      ...importerBase,
       secret: mock?.confluenceSecret ?? confluenceSecret, // JSON {"email": "...", "token": "..."}: Confluence Cloud basic auth
       source: 'confluence',
       settings: settings.confluence,
@@ -187,10 +178,10 @@ export class IngestionStack extends Stack {
       allowlist: allowedSpaces,
     });
 
-    // The sync (ADR-0022), created only with a configured source. ExportSource runs 1 execution per
-    // source, each started by its own schedule; each usable export sends 1 ingestion request to SQS, and the consumer
-    // starts IngestSource for that source. IngestSource runs 1 ingestion job at a time per KB,
-    // commits and publishes the heartbeat. With no source there is no sync and no freshness alarm, and
+    // The sync (ADR-0022), created only with a configured source. ImportSource runs 1 execution per
+    // source, each started by its own schedule; each usable import sends 1 index request to SQS, and the consumer
+    // starts IndexSource for that source. IndexSource runs 1 ingestion job at a time per KB;
+    // FinaliseResult commits and publishes the last complete sync metric. With no source there is no sync and no freshness alarm, and
     // every answer reports `index.stale = true`.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
@@ -200,29 +191,31 @@ export class IngestionStack extends Stack {
       if (allowedSpaces.length > 0) {
         branches.push({ name: 'confluence', dataSourceId: this.confluenceDataSourceId });
       }
-      const ingest = new IngestSource(this, 'IngestSource', {
+      const indexSource = new IndexSource(this, 'IndexSource', {
         knowledgeBaseId: kb.knowledgeBaseId,
         sources: branches,
-        controlTable: this.freshnessTable,
+        controlTable: this.systemStateTable,
         opsTopic: this.opsTopic,
       });
       // The schedules stay off until the deployer turns them on with real credentials, and always with
       // the source mock (spec 2.1).
       const schedulesEnabled = parseBoolean(this.node.tryGetContext('syncSchedulesEnabled'), false, 'syncSchedulesEnabled');
       if (schedulesEnabled && mock) throw new Error('context syncSchedulesEnabled=true cannot be used with sourceMock=true');
-      const exportSource = new ExportSource(this, 'ExportSource', {
+      const importSource = new ImportSource(this, 'ImportSource', {
         sources: [
-          ...(allowedProjects.length > 0 ? [{ source: 'gitlab' as const, exportFn: gitlabIngestion.fn,
-            cleanupFn: gitlabIngestion.cleanupFn, scopes: allowedProjects, settings: settings.gitlab }] : []),
-          ...(allowedSpaces.length > 0 ? [{ source: 'confluence' as const, exportFn: confluenceIngestion.fn,
-            cleanupFn: confluenceIngestion.cleanupFn, scopes: allowedSpaces, settings: settings.confluence }] : []),
+          ...(allowedProjects.length > 0 ? [{ source: 'gitlab' as const, importFn: gitlabImport.fn,
+            cleanupFn: gitlabImport.cleanupFn, projectsOrSpaces: allowedProjects, settings: settings.gitlab }] : []),
+          ...(allowedSpaces.length > 0 ? [{ source: 'confluence' as const, importFn: confluenceImport.fn,
+            cleanupFn: confluenceImport.cleanupFn, projectsOrSpaces: allowedSpaces, settings: settings.confluence }] : []),
         ],
         topic: this.opsTopic,
-        requestQueue: ingest.queue,
-        controlTable: this.freshnessTable,
+        requestQueue: indexSource.queue,
+        controlTable: this.systemStateTable,
+        acceptFn: indexSource.acceptFn,
         schedulesEnabled,
       });
-      const machines = [exportSource.stateMachine, ingest.stateMachine];
+      const machines = [importSource.stateMachine, indexSource.stateMachine];
+      indexSource.grantOwnershipInspection(machines); // the holder of an ownership record runs in either machine
       denyRedrive(this, machines);
     }
   }
@@ -238,7 +231,7 @@ function denyRedrive(stack: Stack, machines: readonly StateMachine[]): void {
     statements: [new PolicyStatement({
       effect: Effect.DENY,
       actions: ['states:RedriveExecution'],
-      // `<machine>:*` the executions; `<machine>/*` the Distributed Map child executions of ExportSource.
+      // `<machine>:*` the executions; `<machine>/*` the Distributed Map child executions of ImportSource.
       resources: machines.flatMap((m) => [':*', '/*'].map((tail) => stack.formatArn({
         service: 'states', resource: 'execution', resourceName: `${m.stateMachineName}${tail}`, arnFormat: ArnFormat.COLON_RESOURCE_NAME,
       }))),

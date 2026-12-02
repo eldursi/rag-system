@@ -35,3 +35,4 @@ Facts today:
 ## Comments
 - 2026-11-26: code part built (D-166). The live test waits for real GitLab data (the dev GitLab token gives 401).
 - 2026-11-27: rewritten for the hybrid retriever (D-180). The old text planned a filtered Knowledge Base `Retrieve`.
+- 2026-12-02 doc audit: ADR-0023 and D-259 made the exact table permanent; this ticket is likely obsolete (owner to confirm). Ticket 00f is blocked by it.

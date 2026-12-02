@@ -1,3 +1,3 @@
-# Local development only. Both exporters run on the standard library plus the boto3 that the
+# Local development only. Both importers run on the standard library plus the boto3 that the
 # Lambda runtime bundles, so the deployment asset has no bundling step and does not ship this file.
 boto3==1.44.5

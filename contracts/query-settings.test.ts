@@ -7,9 +7,7 @@ import {
 } from './query-settings.js';
 
 const RESOURCES: QueryResources = {
-  exactTableName: 'exact',
-  costTableName: 'cost',
-  freshnessTableName: 'freshness',
+  systemStateTableName: 'system-state',
   freshnessRequiredSources: ['gitlab', 'confluence'],
   feedbackTableName: 'feedback',
   conversationTableName: 'conversations',
@@ -123,14 +121,14 @@ describe('query settings: 1 row per setting', () => {
 
   it('names a missing required variable at cold start', () => {
     const env = envOf(parseQueryContext(contextOf({})));
-    for (const name of ['EXACT_TABLE_NAME', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
+    for (const name of ['SYSTEM_STATE_TABLE_NAME', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = env;
       expect(() => readQuerySettings(partial)).toThrow(`missing required env var: ${name}`);
     }
   });
 
   it('refuses at synth an env variable no row lists, and a missing required one', () => {
-    expect(() => toQueryLambdaEnv(parseQueryContext(contextOf({})), { ...RESOURCES, costTableName: undefined as unknown as string }))
-      .toThrow(/COST_TABLE_NAME/);
+    expect(() => toQueryLambdaEnv(parseQueryContext(contextOf({})), { ...RESOURCES, systemStateTableName: undefined as unknown as string }))
+      .toThrow(/SYSTEM_STATE_TABLE_NAME/);
   });
 });

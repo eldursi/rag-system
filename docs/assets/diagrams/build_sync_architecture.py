@@ -1,18 +1,21 @@
 """Builds sync-architecture.svg: the AWS architecture of the document sync (ADR-0022).
 
 Official AWS Architecture Icons (aws-icons@3.2.0, in aws-icons/) are inlined, so the SVG stands alone.
-Run: python3 docs/assets/diagrams/build_sync_architecture.py
+Every state name in a label must match the synthesized ImportSource and IndexSource definitions.
+Run:
+  python3 docs/assets/diagrams/build_sync_architecture.py
+  <playwright chrome-headless-shell> --screenshot=docs/assets/diagrams/sync-architecture.png \
+    --window-size=1900,1130 --force-device-scale-factor=2 --hide-scrollbars \
+    file://$PWD/docs/assets/diagrams/sync-architecture.svg
+The binary is in ~/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/.
 """
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
-STAMP = datetime.now(timezone.utc)
-DEPLOYED = "02 December 2026, 10:02 UTC"  # update after each deploy the picture describes
 ICONS = HERE / "aws-icons"
 W, H = 1900, 1130
 FONT = "'Amazon Ember', Arial, Helvetica, sans-serif"
@@ -103,8 +106,8 @@ out.append("<defs>" + "".join(
 icon("AWSCloudlogo", 24, 18, 60)
 out.append(f'<line x1="98" y1="22" x2="98" y2="80" stroke="{INK}" stroke-width="2"/>')
 text(116, 50, "Queue-Driven Document Sync for Amazon Bedrock Knowledge Base", size=31, weight="bold")
-text(116, 76, "Independent export and ingestion executions per source; 1 shared queue; 1 Knowledge Base with 2 S3 data sources", size=16, color=MUTED)
-text(116, 97, f"Drawn {STAMP:%d %B %Y, %H:%M} UTC from the synthesized CDK templates of the code deployed to dev at {DEPLOYED} (ADR-0022, ADR-0023)", size=13, color=MUTED, weight="bold")
+text(116, 76, "Independent import and index executions per source; 1 shared queue; 1 Knowledge Base with 2 S3 data sources", size=16, color=MUTED)
+text(116, 97, "State names as in the synthesized ImportSource and IndexSource definitions (ADR-0022)", size=13, color=MUTED, weight="bold")
 for i, (kind, label) in enumerate((("data", "Data flow"), ("control", "Control flow"), ("monitor", "Monitoring"))):
     y = 22 + i * 22
     color, dash, width = STYLES[kind]
@@ -113,43 +116,41 @@ for i, (kind, label) in enumerate((("data", "Data flow"), ("control", "Control f
 box(1650, 80, 50, 16, fill="#FFFFFF", stroke=EXEC, r=4, width=2, dash="6 4")
 text(1712, 93, "1 execution", size=14, color=EXEC, weight="bold")
 
-# Source systems outside AWS, and the dev source mock.
+# Source systems outside AWS.
 text(85, 300, ["Source", "systems"], size=14, weight="bold", anchor="middle", color=MUTED)
-for y, name in ((330, "GitLab"), (680, "Confluence")):
+for y, name, unit in ((330, "GitLab", "approved projects"), (680, "Confluence", "approved spaces")):
     box(20, y, 130, 56, stroke="#8C9BAD")
     text(85, y + 26, name, size=16, weight="bold", anchor="middle")
-    text(85, y + 44, "approved scopes", size=12, anchor="middle", color=MUTED)
-box(14, 880, 146, 92, stroke="#A020C0", width=1.6, dash="6 4")
-text(24, 902, ["Dev only: source mock", "HTTP API + Lambda that", "stands in for both APIs", "(sourceMock=true)"], size=12, weight="first-bold", gap=16)
+    text(85, y + 44, unit, size=12, anchor="middle", color=MUTED)
 
 # AWS Cloud frame.
 box(170, 112, 1712, 1000, stroke=CONTROL, r=6, width=1.8)
 icon("AWSCloudlogo", 170, 112, 40)
 text(220, 138, "AWS Cloud (account, eu-west-1)", size=17, weight="bold")
 
-# Phase 1: 1 independent ExportSource execution per source (same definition).
-panel(190, 158, 690, 700, "Phase 1 - Export approved content", "1 ExportSource execution per source, from 1 reusable definition. No shared barrier.")
+# Phase 1: 1 independent ImportSource execution per source (same definition).
+panel(190, 158, 690, 700, "Phase 1 - Import approved content", "1 ImportSource execution per source, from 1 reusable definition. No shared barrier.")
 for y, src, unit in ((250, "gitlab", "project"), (575, "confluence", "space")):
     name = "GitLab" if src == "gitlab" else "Confluence"
     icon("AmazonEventBridgeScheduler", 215, y + 30, 48)
-    text(239, y + 98, ["Schedule", src, "(off by", "default)"], size=12, weight="first-bold", anchor="middle", gap=15)
-    execution(300, y, 570, 270, "ExportSource execution", f"source = {src}; same definition")
-    chip(310, y + 58, 95, 40, ["AddLock", "acquire lock"])
+    text(239, y + 98, ["Schedule", src, "03:00, 12:00", "UTC; failed", "start: DLQ"], size=12, weight="first-bold", anchor="middle", gap=15)
+    execution(300, y, 570, 270, "ImportSource execution", f"source = {src}; same definition")
+    chip(306, y + 58, 104, 56, ["AcquireImport", "Lambda: lock,", "or Skipped"])
     box(415, y + 58, 247, 190, fill="#FFF7FB", stroke=EXEC, r=8, width=1.4)
-    text(425, y + 76, "Distributed Map", size=13, weight="bold")
-    text(425, y + 93, [f"1 Standard child per {unit}", "concurrency setting, 1 to 40"], size=12, color=MUTED, gap=15)
+    text(425, y + 76, "ImportProjectsOrSpaces", size=13, weight="bold")
+    text(425, y + 93, [f"Distributed Map, 1 child per {unit}", "concurrency setting, 1 to 40"], size=12, color=MUTED, gap=15)
     for k in range(3):
         box(430 + 6 * k, y + 122 + 6 * k, 150, 44, fill="#FFFFFF", stroke=EXEC, r=6, width=1.1)
     text(456, y + 150, f"child: 1 {unit}", size=12, weight="bold")
-    text(456, y + 165, "done, more, wait, busy", size=11, color=MUTED)
+    text(456, y + 165, "ImportBatch loop", size=11, color=MUTED)
     icon("AWSLambda", 606, y + 116, 40)
-    text(626, y + 172, [name, "exporter", "Lambda"], size=11, weight="first-bold", anchor="middle", gap=13)
-    text(425, y + 222, ["each round calls the exporter", "and resumes from the checkpoint"], size=11, color=MUTED, gap=13)
-    chip(672, y + 58, 190, 40, ["CleanupRemovedScopes", "Lambda, in rounds"])
-    chip(672, y + 113, 190, 40, ["Completion", "evaluate the outcome"])
-    chip(672, y + 168, 190, 40, ["SendMessage to SQS", "eligible: ok or incomplete"])
-    text(674, y + 220, ["interrupted: release, no email", "failed: drain if needed,", "release and email"], size=11, color=MUTED, gap=12)
-    arrow([(405, y + 78), (413, y + 78)], "control")
+    text(626, y + 172, [name, "importer", "Lambda"], size=11, weight="first-bold", anchor="middle", gap=13)
+    text(425, y + 202, ["each ImportBatch call resumes", "from the checkpoint; repeats on", "more or retry; ends complete,", "failed or unsafe"], size=11, color=MUTED, gap=13)
+    chip(672, y + 58, 190, 40, ["CleanupRemovedContent", "Lambda; repeats on more"])
+    chip(672, y + 113, 190, 40, ["ImportResult?", "choose the ending"])
+    chip(672, y + 168, 190, 40, ["SendIndexRequest", "to SQS; lock stays held"])
+    text(674, y + 220, ["unsafe: drain 960 s, release;", "other failures: release at once;", "then 1 email, ImportFailed"], size=11, color=MUTED, gap=12)
+    arrow([(410, y + 78), (413, y + 78)], "control")
     arrow([(662, y + 78), (670, y + 78)], "control")
     arrow([(767, y + 98), (767, y + 111)], "control")
     arrow([(767, y + 153), (767, y + 166)], "control")
@@ -168,26 +169,26 @@ box(910, 345, 200, 66, fill="#FFFFFF", stroke="#C925D1", r=6, width=1.4)
 icon("AmazonDynamoDB", 916, 355, 30)
 text(954, 366, ["ExactIndexTable", "pk identifier, sk doc", "GitLab rows only"], size=11, weight="first-bold", gap=14)
 box(910, 470, 200, 92, fill="#FFFFFF", stroke="#7AA116", r=6, width=1.4)
-text(920, 488, ["ingestion-state/<source>/", "scopes/: 1 checkpoint", "per scope", "listings/: listing continuation", "not indexed"], size=11, weight="first-bold", gap=15)
+text(920, 488, ["ingestion-state/<source>/", "scopes/: 1 checkpoint per", "project or space", "listings/: saved listing", "not indexed"], size=11, weight="first-bold", gap=15)
 text(912, 790, ["Only gitlab/ and confluence/", "are indexed"], size=11, color=MUTED, gap=14)
 
-# Phase 2: 1 shared queue; 1 IngestSource execution per eligible source export.
-panel(1140, 158, 420, 700, "Phase 2 - Ingestion orchestration", "1 shared queue; 1 run per eligible source export.")
+# Phase 2: 1 shared queue; 1 IndexSource run per index request.
+panel(1140, 158, 420, 700, "Phase 2 - Indexing", "1 shared queue; 1 IndexSource run per index request.")
 text(1189, 372, ["SQS DLQ", "after 5 receives"], size=11, weight="first-bold", anchor="middle", gap=13)
 icon("AmazonSimpleQueueServiceQueue", 1171, 395, 36)
 icon("AmazonSimpleQueueService", 1165, 470, 48)
-text(1189, 538, ["Amazon SQS", "1 shared queue"], size=12, weight="first-bold", anchor="middle", gap=15)
+text(1189, 538, ["Amazon SQS", "index requests"], size=12, weight="first-bold", anchor="middle", gap=15)
 icon("AWSLambda", 1165, 590, 48)
 text(1189, 656, ["Consumer", "Lambda; event", "source mapping,", "batch 1"], size=11, weight="first-bold", anchor="middle", gap=13)
 arrow([(1189, 468), (1189, 433)], "control")
 arrow([(1189, 566), (1189, 588)], "control")
 for y, src in ((250, "gitlab"), (575, "confluence")):
-    execution(1280, y, 270, 275, "IngestSource execution", f"run {src}-<export id>")
-    chip(1290, y + 58, 250, 38, ["AcceptIngestionRequest (Lambda)", "check request, take over the lock"])
-    chip(1290, y + 104, 250, 52, ["Reconcile, start, wait and poll", "native calls; RenewLock while polling;", "busy Knowledge Base: wait 300 s"])
-    chip(1290, y + 162, 250, 52, ["CommitIngestion (Lambda)", "atomic freshness commit and lock", "release, then PublishHeartbeat"])
-    text(1292, y + 228, ["only if the job succeeds and the export", "is complete; else release, email if failed"], size=11, color=MUTED, gap=13)
-    text(1292, y + 254, ["Start unresolved after 10 checks: email;", "the lock stays for the Owner"], size=11, color=MONITOR, gap=13)
+    execution(1280, y, 270, 275, "IndexSource execution", f"run {src}-<import id>")
+    chip(1290, y + 58, 250, 38, ["AcceptIndexRequest (Lambda)", "check request, move lock to index#"])
+    chip(1290, y + 104, 250, 52, ["StartIngestionJob, RecordIndexJob", "busy: native retry 3 x 300 s; then", "WaitJob 60 s and GetJob to the end"])
+    chip(1290, y + 162, 250, 52, ["FinaliseResult (Lambda)", "commit Last complete sync and", "release lock in 1 transaction"])
+    text(1292, y + 228, ["commits only after a clean job and a", "complete import; else releases the lock"], size=11, color=MUTED, gap=13)
+    text(1292, y + 254, ["failure: 1 email; an uncertain start", "keeps the lock until the next import"], size=11, color=MONITOR, gap=13)
 arrow([(1213, 614), (1262, 614), (1262, 385), (1278, 385)], "control")
 arrow([(1262, 614), (1262, 710), (1278, 710)], "control")
 text(1236, 605, "Start", size=11, color=CONTROL, anchor="middle", weight="bold")
@@ -207,14 +208,14 @@ service("AmazonSimpleStorageServiceS3Vectors", 1600, 505, ["Amazon S3 Vectors", 
 # Control table.
 box(560, 870, 722, 84, stroke="#C925D1", width=2)
 icon("AmazonDynamoDB", 572, 884)
-text(640, 892, ["Amazon DynamoDB control table, per source: lock#<source> and source#<source>",
-                "Lock: ExportSource acquires; AcceptIngestionRequest takes ownership; IngestSource renews; release ends it",
-                "Freshness: last complete sync and partial status, written with the release in 1 transaction"], size=13, weight="first-bold", gap=19)
+text(640, 892, ["Amazon DynamoDB FreshnessTable, per source: lock#<source> and source#<source>",
+                "Source lock: AcquireImport takes; AcceptIndexRequest moves; FinaliseResult commits or releases",
+                "Last complete sync and partial status: written with the release in 1 transaction"], size=13, weight="first-bold", gap=19)
 
 # Observability band.
 box(190, 972, 1670, 120, fill="#FFF4EC", stroke="#F0A05A", width=2)
 text(210, 1014, "Observability", size=21, weight="bold")
-text(210, 1040, ["Failed runs, DLQ, held locks and", "a silent freshness heartbeat alarm"], size=14, color=MUTED, gap=18)
+text(210, 1040, ["Failure emails, DLQs, timeouts and", "a silent Last complete sync metric"], size=14, color=MUTED, gap=18)
 service("AmazonCloudWatch", 560, 1002, ["Amazon CloudWatch", "logs; timeout, abort, queue and DLQ", "alarms; freshness per source"])
 service("AmazonSimpleNotificationService", 1180, 1002, ["Amazon SNS", "ops alerts to email"])
 
@@ -237,16 +238,15 @@ arrow([(860, 763), (1136, 763), (1136, 510), (1163, 510)], "control")
 arrow([(1540, 380), (1598, 380)], "control")
 arrow([(1540, 712), (1598, 712)], "control")
 arrow([(500, 858), (500, 912), (558, 912)], "control", ["acquire, mark draining,", "release"], at=(420, 890))
-arrow([(1420, 858), (1420, 912), (1284, 912)], "control", ["take over, renew,", "commit + release"], at=(1352, 898))
+arrow([(1420, 858), (1420, 912), (1284, 912)], "control", ["move, record job,", "commit or release"], at=(1352, 898))
 
 # Monitoring.
 arrow([(300, 858), (300, 963), (480, 963), (480, 1040), (558, 1040)], "monitor", "logs, alarms", at=(390, 968))
-arrow([(1490, 858), (1490, 985), (588, 985), (588, 1000)], "monitor", "heartbeat (PutMetricData), alarms", at=(1000, 990))
+arrow([(1490, 858), (1490, 985), (588, 985), (588, 1000)], "monitor", "LastCompleteSyncUpdated metric, alarms", at=(1000, 990))
 arrow([(905, 1030), (1178, 1030)], "monitor", "alarm actions", at=(1040, 1035))
 arrow([(1555, 858), (1555, 1076), (1208, 1076), (1208, 1062)], "monitor", "failure emails from both machines", at=(1400, 1081))
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
        f'aria-label="AWS architecture of the queue-driven document sync">' + "".join(out) + "</svg>")
 (HERE / "sync-architecture.svg").write_text(svg, encoding="utf-8")
-(HERE / f"sync-architecture-{STAMP:%Y-%m-%dT%H%MZ}.svg").write_text(svg, encoding="utf-8")  # dated copy
 print(f"wrote {HERE / 'sync-architecture.svg'} ({len(svg) // 1024} KB)")

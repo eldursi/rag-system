@@ -20,7 +20,7 @@ def load_allowlist(filename: str, *, base_dir: Path | None = None) -> tuple[str,
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        raise RuntimeError(f"{filename} is missing from the deployment package (ADR-0010: no list, no export)") from None
+        raise RuntimeError(f"{filename} is missing from the deployment package (ADR-0010: no list, no import)") from None
     try:
         entries = json.loads(text)
     except ValueError:

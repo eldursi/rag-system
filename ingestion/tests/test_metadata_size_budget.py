@@ -1,8 +1,8 @@
-"""Every metadata file an exporter writes fits the engine's metadata budget.
+"""Every metadata file an importer writes fits the engine's metadata budget.
 
 A Bedrock KB on S3 Vectors fails the WHOLE ingestion job when one vector's metadata is over 1 KB or
-35 keys (D-25). The exporter writes the file successfully, so the run looks complete; Bedrock
-rejects it later and the source goes stale. The engine therefore holds back a document whose
+35 keys (D-25). The importer writes the file successfully, so the run looks complete; Bedrock
+rejects it later and the source goes unreadable. The engine therefore holds back a document whose
 metadata file is over ``METADATA_MAX_BYTES`` or ``METADATA_MAX_KEYS`` (``metadata.check_budget``).
 These tests call the REAL builders with realistic and worst-case documents: none may need that
 hold-back.
@@ -14,10 +14,10 @@ import pathlib
 import unittest
 
 from common.metadata import METADATA_MAX_BYTES, METADATA_MAX_KEYS
-from confluence_export.content import build_page_metadata
-from confluence_export.models import ConfluencePage
-from gitlab_export.content import build_metadata
-from gitlab_export.models import SourceDoc
+from confluence_import.content import build_page_metadata
+from confluence_import.models import ConfluencePage
+from gitlab_import.content import build_metadata
+from gitlab_import.models import SourceDoc
 
 SAMPLE_CORPORA = [pathlib.Path(__file__).resolve().parents[2] / d for d in ("sample-corpus", "sample-confluence")]
 LONG_TITLE = "Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook"

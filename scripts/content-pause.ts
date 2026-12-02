@@ -39,7 +39,7 @@ export function parseContentPause(args: readonly string[]): ContentPauseRequest 
       'Usage:\n'
       + '  content-pause.ts pause  --table <name> --by <name> --reason <text>\n'
       + '  content-pause.ts resume --table <name> --by <name> '
-      + '--s3-verified --exact-verified --semantic-verified --verification-reference <reference>',
+      + '--s3-verified --semantic-verified --verification-reference <reference>',
     );
   }
   const request = {
@@ -48,7 +48,7 @@ export function parseContentPause(args: readonly string[]): ContentPauseRequest 
     by: required(args, '--by'),
   } as const;
   if (action === 'pause') return { ...request, reason: required(args, '--reason') };
-  for (const flag of ['--s3-verified', '--exact-verified', '--semantic-verified']) {
+  for (const flag of ['--s3-verified', '--semantic-verified']) {
     if (!args.includes(flag)) throw new Error(`resume requires ${flag}`);
   }
   return { ...request, verificationReference: required(args, '--verification-reference') };
@@ -64,7 +64,7 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
       // Without it a second removal produced an item that read, simultaneously:
       //
       //   engaged: true, reason: "withdraw runbook B", engagedAt: <today>
-      //   s3Verified: true, exactVerified: true, semanticVerified: true
+      //   s3Verified: true, semanticVerified: true
       //   resumeVerification: "<reference from the LAST removal>", resumedAt: <last month>
       //
       // An Owner or auditor opening that item mid-incident sees an active pause that appears to
@@ -76,7 +76,7 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
       // and why is the history worth keeping. Evidence of a COMPLETED check is not.
       UpdateExpression:
         'SET engaged = :engaged, reason = :reason, engagedAt = :now, pausedBy = :by '
-        + 'REMOVE resumedAt, resumedBy, resumeVerification, s3Verified, exactVerified, semanticVerified',
+        + 'REMOVE resumedAt, resumedBy, resumeVerification, s3Verified, semanticVerified',
       ExpressionAttributeValues: { ':engaged': true, ':reason': request.reason, ':now': now, ':by': request.by },
     });
   }
@@ -85,7 +85,7 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
     TableName: request.tableName,
     Key: { pk: CONTENT_PAUSE_KEY },
     // Keep the original pause reason intact while recording explicit, source-projection checks.
-    UpdateExpression: 'SET engaged = :engaged, resumedAt = :now, resumedBy = :by, resumeVerification = :verification, s3Verified = :verified, exactVerified = :verified, semanticVerified = :verified',
+    UpdateExpression: 'SET engaged = :engaged, resumedAt = :now, resumedBy = :by, resumeVerification = :verification, s3Verified = :verified, semanticVerified = :verified',
     ExpressionAttributeValues: {
       ':engaged': false,
       ':now': now,

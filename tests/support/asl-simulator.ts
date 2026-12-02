@@ -8,6 +8,10 @@
 // behave the same in both. `$now()` returns `$$.State.EnteredTime`, so a run is repeatable.
 // Unsupported fields throw, so a new ASL feature fails loudly here instead of being skipped.
 // Unit tests: tests/asl-simulator.test.ts.
+// Variables (AWS, workflow-variables.html, "Variable scope"): each graph has its own scope. An inline Map
+// iteration or a Parallel branch reads the outer variables but assigns only its own; a Distributed Map child
+// reads none. A Choice applies the matched rule's Assign, or the top-level Assign only when the Default is
+// taken (state-choice.html). `$hash` is the Step Functions JSONata function (SHA-256, hex).
 // Not simulated: time (Wait, retry intervals, timeouts). A test raises `States.Timeout` itself.
 import { createHash } from 'node:crypto';
 import jsonata from 'jsonata';
@@ -16,7 +20,7 @@ import type { Template } from 'aws-cdk-lib/assertions';
 type Json = unknown;
 type Rule = Record<string, Json> & { Next?: string; Variable?: string; And?: Rule[]; Or?: Rule[]; Not?: Rule };
 type Retrier = { ErrorEquals: string[]; MaxAttempts?: number } & Record<string, Json>;
-type Catcher = { ErrorEquals: string[]; Next: string; ResultPath?: string | null; Output?: Json };
+type Catcher = { ErrorEquals: string[]; Next: string; ResultPath?: string | null; Output?: Json; Assign?: Json };
 
 export interface AslState {
   Type: string;
@@ -40,7 +44,7 @@ export interface AslState {
   Branches?: AslDefinition[];
   [key: string]: Json;
 }
-export interface AslDefinition { StartAt: string; States: Record<string, AslState> }
+export interface AslDefinition { QueryLanguage?: string; StartAt: string; States: Record<string, AslState> }
 
 /** Raised by a Task handler to fail that Task with an ASL error name. */
 export class TaskFailure extends Error {
@@ -66,7 +70,7 @@ const SUPPORTED = new Set([
   'Type', 'Next', 'End', 'Default', 'Choices', 'Resource', 'Parameters', 'ItemSelector', 'ResultSelector',
   'ResultPath', 'Result', 'Retry', 'Catch', 'TimeoutSeconds', 'Error', 'Cause', 'Comment', 'ItemsPath',
   'ItemProcessor', 'Iterator', 'MaxConcurrency', 'MaxConcurrencyPath', 'ProcessorConfig', 'Label', 'Branches', 'Seconds', 'SecondsPath', 'OutputPath',
-  'QueryLanguage', 'Arguments', 'Output',
+  'QueryLanguage', 'Arguments', 'Output', 'Assign', 'Items',
 ]);
 const UNCATCHABLE = 'States.Runtime';
 
@@ -158,13 +162,22 @@ function evaluate(template: Json, data: Json, context: Json, state: string): Jso
   return out;
 }
 
+// A variable scope: its own variables and, for an inline Map or Parallel, the scope it runs in.
+class Scope {
+  readonly own: Record<string, Json> = {};
+  constructor(private readonly outer?: Scope) {}
+  visible(): Record<string, Json> {
+    return { ...(this.outer?.visible() ?? {}), ...this.own };
+  }
+}
+
 // A JSONata state's field: every string `{% expr %}` is evaluated, everywhere in the value.
-function evalJsonata(template: Json, states: Record<string, Json>, state: string): Json {
-  if (Array.isArray(template)) return template.map((v) => evalJsonata(v, states, state));
+function evalJsonata(template: Json, states: Record<string, Json>, state: string, variables: Record<string, Json> = {}): Json {
+  if (Array.isArray(template)) return template.map((v) => evalJsonata(v, states, state, variables));
   if (template !== null && typeof template === 'object') {
     const out: Record<string, Json> = {};
     for (const [k, v] of Object.entries(template)) {
-      const value = evalJsonata(v, states, state);
+      const value = evalJsonata(v, states, state, variables);
       if (value !== undefined) out[k] = value;
     }
     return out;
@@ -173,7 +186,13 @@ function evalJsonata(template: Json, states: Record<string, Json>, state: string
   const context = states.context as { State: { EnteredTime: string } };
   let value: Json;
   try {
-    value = jsonata(template.slice(2, -2)).evaluate({}, { states, now: () => context.State.EnteredTime }) as Json;
+    value = jsonata(template.slice(2, -2)).evaluate({}, {
+      ...variables, states, now: () => context.State.EnteredTime,
+      hash: (text: string, algorithm: string) => {
+        if (algorithm !== 'SHA-256') throw new Error(`unsupported $hash algorithm ${algorithm}`);
+        return createHash('sha256').update(String(text)).digest('hex');
+      },
+    }) as Json;
   } catch (e) {
     throw new Failure('States.QueryEvaluationError', `${state}: ${(e as Error).message}`, state);
   }
@@ -230,36 +249,48 @@ class Simulator {
   constructor(private readonly handler: TaskHandler, private readonly maxSteps: number) {}
 
   // Runs 1 state graph to its end. Returns the output and the last state, or throws a Failure.
-  run(def: AslDefinition, input: Json, context: Json): { output: Json; end: { state: string; type: string } } {
+  run(def: AslDefinition, input: Json, context: Json, inheritedLanguage = 'JSONPath', outer?: Scope): { output: Json; end: { state: string; type: string } } {
     let name = def.StartAt;
     let data = input;
+    const scope = new Scope(outer);
+    const language = def.QueryLanguage ?? inheritedLanguage;
     for (;;) {
       if (++this.steps > this.maxSteps) throw new Error(`no end after ${this.maxSteps} steps: ${this.visited.slice(-5).join(' -> ')}`);
-      const s = def.States[name];
-      if (!s) throw new Error(`state ${name} does not exist`);
+      const declared = def.States[name];
+      if (!declared) throw new Error(`state ${name} does not exist`);
+      const s: AslState = { QueryLanguage: language, ...declared };
       for (const key of Object.keys(s)) if (!SUPPORTED.has(key)) throw new Error(`${name}: unsupported field ${key}`);
       this.visited.push(name);
-      if (s.Type === 'Succeed') return { output: data, end: { state: name, type: 'Succeed' } };
+      if (s.Type === 'Succeed') return { output: s.QueryLanguage === 'JSONata' && s.Output !== undefined
+        ? evalJsonata(s.Output, { input: data, context }, name, scope.visible()) : data, end: { state: name, type: 'Succeed' } };
       if (s.Type === 'Fail') throw new Failure(s.Error ?? 'States.Fail', String(s.Cause ?? ''), name);
       if (s.Type === 'Choice') {
         const choice = name;
-        const target = s.Choices!.find((r) => matches(r, data, context, choice))?.Next ?? s.Default;
+        const variables = scope.visible();
+        const selected = s.Choices!.find((r) => s.QueryLanguage === 'JSONata'
+          ? evalJsonata(r.Condition, { input: data, context }, choice, variables) === true : matches(r, data, context, choice));
+        // Mutually exclusive: the matched rule's Assign, or the top-level Assign on the Default path.
+        Object.assign(scope.own, evalJsonata((selected ? selected.Assign : s.Assign) ?? {}, { input: data, context }, name, variables));
+        const target = selected?.Next ?? s.Default;
         if (!target) throw new Failure('States.NoChoiceMatched', `${choice}: no rule matched and no Default`, choice);
         name = target;
         continue;
       }
       let next: string | undefined;
       try {
-        data = this.execute(name, s, data, context);
+        data = this.execute(name, s, data, context, scope);
         next = s.Next;
       } catch (e) {
         if (!(e instanceof Failure)) throw e;
         const c = (s.Catch ?? []).find((x) => errorMatches(x.ErrorEquals, e.error));
         if (!c) throw e;
         const errorOutput = { Error: e.error, Cause: e.cause };
+        const variables = scope.visible();
+        const assigned = evalJsonata(c.Assign ?? {}, { input: data, errorOutput, context }, name, variables);
         data = s.QueryLanguage === 'JSONata'
-          ? (c.Output === undefined ? errorOutput : evalJsonata(c.Output, { input: data, errorOutput, context }, name))
+          ? (c.Output === undefined ? errorOutput : evalJsonata(c.Output, { input: data, errorOutput, context }, name, variables))
           : writePath(data, c.ResultPath, errorOutput);
+        Object.assign(scope.own, assigned); // a Catch on a Map or Parallel assigns in the scope where that state runs
         name = c.Next;
         continue;
       }
@@ -269,14 +300,14 @@ class Simulator {
   }
 
   // Wait, Pass, Task, Map, Parallel: the state's result merged into its input by ResultPath.
-  private execute(name: string, s: AslState, data: Json, context: Json): Json {
-    if (s.QueryLanguage === 'JSONata') return this.executeJsonata(name, s, data, context);
+  private execute(name: string, s: AslState, data: Json, context: Json, scope: Scope): Json {
+    if (s.QueryLanguage === 'JSONata') return this.executeJsonata(name, s, data, context, scope);
     const effective = s.Parameters === undefined ? data : evaluate(s.Parameters, data, context, name);
     let result: Json;
     if (s.Type === 'Wait') return data;
     if (s.Type === 'Pass') result = s.Result ?? effective;
     else if (s.Type === 'Task') result = this.task(name, s, effective);
-    else if (s.Type === 'Parallel') result = s.Branches!.map((b) => this.run(b, effective, context).output);
+    else if (s.Type === 'Parallel') result = s.Branches!.map((b) => this.run(b, effective, context, 'JSONPath', scope).output);
     else if (s.Type === 'Map') {
       const items = mustRead(effective, s.ItemsPath ?? '$', context, name);
       if (!Array.isArray(items)) throw new Failure(UNCATCHABLE, `${name}: ItemsPath is not an array`, name);
@@ -284,7 +315,7 @@ class Simulator {
       result = items.map((value, index) => {
         const itemContext = { ...(context as object), Map: { Item: { Index: index, Value: value } } };
         const itemInput = s.ItemSelector === undefined ? value : evaluate(s.ItemSelector, effective, itemContext, name);
-        return this.run(processor, itemInput, itemContext).output;
+        return this.run(processor, itemInput, itemContext, 'JSONPath', childScope(s, scope)).output;
       });
     } else throw new Error(`${name}: unsupported state type ${s.Type}`);
     // A Parallel branch or a Map item that fails uncaught threw above: the parent state fails.
@@ -295,14 +326,27 @@ class Simulator {
 
   // JSONata Pass and Task: Arguments go to the handler; Output (default: the result, or the input for a
   // Pass) is the state output.
-  private executeJsonata(name: string, s: AslState, data: Json, context: Json): Json {
+  private executeJsonata(name: string, s: AslState, data: Json, context: Json, scope: Scope): Json {
     const states: Record<string, Json> = { input: data, context };
+    const variables = scope.visible();
     let result: Json;
-    if (s.Type === 'Pass') result = data;
-    else if (s.Type === 'Task') result = this.task(name, s, evalJsonata(s.Arguments ?? {}, states, name));
-    else throw new Error(`${name}: unsupported JSONata state type ${s.Type}`);
-    if (s.Output === undefined) return result;
-    const output = evalJsonata(s.Output, { ...states, result }, name);
+    if (s.Type === 'Wait') result = data;
+    else if (s.Type === 'Pass') result = data;
+    else if (s.Type === 'Task') result = this.task(name, s, evalJsonata(s.Arguments ?? {}, states, name, variables));
+    else if (s.Type === 'Map') {
+      const items = evalJsonata(s.Items, states, name, variables);
+      if (!Array.isArray(items)) throw new Failure('States.QueryEvaluationError', `${name}: Items is not an array`, name);
+      const inner = childScope(s, scope);
+      result = items.map((value, index) => {
+        const itemContext = { ...(context as object), Map: { Item: { Index: index, Value: value } } };
+        const itemInput = s.ItemSelector === undefined ? value
+          : evalJsonata(s.ItemSelector, { input: data, context: itemContext }, name, inner?.visible() ?? {});
+        return this.run(s.ItemProcessor!, itemInput, itemContext, 'JSONata', inner).output;
+      });
+    } else throw new Error(`${name}: unsupported JSONata state type ${s.Type}`);
+    const output = s.Output === undefined ? result : evalJsonata(s.Output, { ...states, result }, name, variables);
+    const assigned = evalJsonata(s.Assign ?? {}, { ...states, result }, name, variables);
+    Object.assign(scope.own, assigned);
     if (output === undefined) throw new Failure('States.QueryEvaluationError', `${name}: Output is undefined`, name);
     return output;
   }
@@ -324,6 +368,12 @@ class Simulator {
       }
     }
   }
+}
+
+// The outer scope a Map iteration reads: the enclosing scope for an inline Map, none for a Distributed Map.
+function childScope(s: AslState, scope: Scope): Scope | undefined {
+  const mode = (s.ItemProcessor?.ProcessorConfig as { Mode?: string } | undefined)?.Mode;
+  return mode === 'DISTRIBUTED' ? undefined : scope;
 }
 
 /** Runs a definition to its end. The context object holds a fixed execution unless overridden. */

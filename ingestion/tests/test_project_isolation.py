@@ -1,10 +1,10 @@
-"""Per-project isolation, driven through ``export_scope`` (``tests/support/runs.export_all``) on the shared engine.
+"""Per-project isolation, driven through ``import_batch`` (``tests/support/runs.import_all``) on the shared engine.
 
 A GitLab project or Confluence space that cannot be listed after retries keeps all its documents
-(no removal markers), is recorded ``stale`` in the sync state with its last good sync, and writes one
+(no removal markers), is recorded ``unreadable`` in the sync state with its last good sync, and writes one
 ``RAG_INGEST_PROJECT_STALE`` log line (alarmed through a metric filter). The other projects sync
 and the run stays complete, so the Last complete sync advances with ``partial = true``. The next run
-tries the project again; once it reads, the stale record goes and the next commit clears
+tries the project again; once it reads, the unreadable record goes and the next commit clears
 ``partial``. When every allowlisted project fails, the run still refuses the request.
 """
 from __future__ import annotations
@@ -16,14 +16,14 @@ from unittest import mock
 
 from common import engine
 from common.lock import DynamoSourceLock
-from confluence_export.adapter import ConfluenceAdapter
-from confluence_export.confluence_client import ConfluenceHttpSource
-from gitlab_export import content
-from gitlab_export.adapter import GitLabAdapter
+from confluence_import.adapter import ConfluenceAdapter
+from confluence_import.confluence_client import ConfluenceHttpSource
+from gitlab_import import content
+from gitlab_import.adapter import GitLabAdapter
 from tests.support.http_fakes import http_error, no_wait_retry, resp
-from tests.support.runs import SourceUnavailable, export_all, export_summary
+from tests.support.runs import SourceUnavailable, import_all, index_request
 from tests.support.sources import GitLabApi, gitlab_http_source, serving
-from tests.support.stores import Exact, Store, checkpoint_bytes, stored_state
+from tests.support.stores import Store, checkpoint_bytes, stored_state
 from tests.support.tables import FakeControlTable, acquire
 
 OK, BROKEN = "team/ok", "team/broken"
@@ -36,7 +36,7 @@ def gitlab_run(ok_files, broken_files, store, failing=None, last_sync=LAST_SNAPS
     """1 run over 2 projects; ``failing`` is the HTTP status of every request to BROKEN."""
     api = GitLabApi({OK: ok_files, BROKEN: broken_files}, failing={BROKEN: failing} if failing else None)
     with serving(api):
-        result = export_all(GitLabAdapter(gitlab_http_source(api)), store, Exact(), last_sync=last_sync)
+        result = import_all(GitLabAdapter(gitlab_http_source(api)), store, last_sync=last_sync)
     return result, api
 
 
@@ -58,23 +58,23 @@ class TestOneFailingProject(unittest.TestCase):
         self.assertEqual(store.objects[OK_KEY], b"# a v2\n")  # the healthy project syncs
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v1\n")  # the failing one keeps its documents
         self.assertIn(BROKEN_KEY, state(store).entries)  # and its stored state
-        self.assertEqual((result.marked_removed, result.stale), (0, 1))
-        self.assertTrue(result.export_complete)  # the run is still complete: the last complete sync advances
-        line = next(m for m in logs.output if engine.STALE_LOG_EVENT in m)
-        payload = json.loads(line.split(engine.STALE_LOG_EVENT, 1)[1])
-        self.assertEqual((payload["source"], payload["scope"], payload["lastGoodSync"]), ("gitlab", BROKEN, LAST_SNAPSHOT))
+        self.assertEqual((result.marked_removed, result.unreadable), (0, 1))
+        self.assertTrue(result.import_complete)  # the run is still complete: the last complete sync advances
+        line = next(m for m in logs.output if engine.LISTING_FAILED_LOG_EVENT in m)
+        payload = json.loads(line.split(engine.LISTING_FAILED_LOG_EVENT, 1)[1])
+        self.assertEqual((payload["source"], payload["projectOrSpace"], payload["lastGoodSync"]), ("gitlab", BROKEN, LAST_SNAPSHOT))
 
     def test_an_api_error_is_retried_before_the_project_is_marked_stale(self):
         store = both_synced()
         result, api = gitlab_run({"a.md": b"# a v1"}, {}, store, failing=503)
         self.assertEqual(api.project_reads.count(BROKEN), 4)  # 4 attempts
-        self.assertEqual(result.stale, 1)
+        self.assertEqual(result.unreadable, 1)
 
     def test_the_project_is_recorded_stale_with_its_last_good_sync(self):
         store = both_synced()
         gitlab_run({"a.md": b"# a v1"}, {}, store, failing=404)
-        record = state(store).stale[BROKEN]
-        self.assertEqual((record.scope, record.last_good_sync), (BROKEN, LAST_SNAPSHOT))
+        record = state(store).unreadable[BROKEN]
+        self.assertEqual((record.project_or_space, record.last_good_sync), (BROKEN, LAST_SNAPSHOT))
         self.assertIn("404", record.reason)
 
     def test_the_next_run_tries_it_again_and_keeps_the_first_last_good_sync(self):
@@ -82,8 +82,8 @@ class TestOneFailingProject(unittest.TestCase):
         gitlab_run({"a.md": b"# a v1"}, {}, store, failing=404)
         result, api = gitlab_run({"a.md": b"# a v1"}, {}, store, failing=404, last_sync="2026-11-18T03:00:00Z")
         self.assertIn(BROKEN, api.project_reads)  # tried again
-        self.assertEqual(result.stale, 1)
-        self.assertEqual(state(store).stale[BROKEN].last_good_sync, LAST_SNAPSHOT)
+        self.assertEqual(result.unreadable, 1)
+        self.assertEqual(state(store).unreadable[BROKEN].last_good_sync, LAST_SNAPSHOT)
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v1\n")
 
     def test_a_repaired_project_syncs_and_leaves_the_stale_record(self):
@@ -91,22 +91,22 @@ class TestOneFailingProject(unittest.TestCase):
         gitlab_run({"a.md": b"# a v1"}, {}, store, failing=404)
         result, _ = gitlab_run({"a.md": b"# a v1"}, {"b.md": b"# b v2"}, store)
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v2\n")
-        self.assertEqual(result.stale, 0)
-        self.assertEqual(state(store).stale, {})
-        self.assertNotIn(b"stale", checkpoint_bytes(store))  # absent when empty
+        self.assertEqual(result.unreadable, 0)
+        self.assertEqual(state(store).unreadable, {})
+        self.assertNotIn(b"unreadable", checkpoint_bytes(store))  # absent when empty
 
     def test_a_held_back_document_in_the_failing_project_is_kept(self):
         store = Store()
         gitlab_run({"a.md": b"# a"}, {"b.md": b"\xff"}, store)
-        self.assertIn(BROKEN_KEY, state(store).held_back)
+        self.assertIn(BROKEN_KEY, state(store).excluded)
         gitlab_run({"a.md": b"# a"}, {}, store, failing=404)
-        self.assertIn(BROKEN_KEY, state(store).held_back)
+        self.assertIn(BROKEN_KEY, state(store).excluded)
 
     def test_every_project_failing_still_fails_closed(self):
         store = both_synced()
         api = GitLabApi({OK: {}, BROKEN: {}}, failing={OK: 404, BROKEN: 404})
         with serving(api), self.assertRaises(SourceUnavailable):
-            export_all(GitLabAdapter(gitlab_http_source(api)), store, Exact())
+            import_all(GitLabAdapter(gitlab_http_source(api)), store)
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v1\n")
 
 
@@ -137,8 +137,8 @@ class TestOneFailingSpace(unittest.TestCase):
     def _run(self, store, failing=()):
         source = ConfluenceHttpSource(base_url="https://acme.atlassian.net", email="e", api_token="t",
                                       spaces=["OK", "GONE"], retry=no_wait_retry())
-        with mock.patch("confluence_export.confluence_client.urllib.request.urlopen", confluence_api(failing)):
-            return export_all(ConfluenceAdapter(source), store, None, last_sync=LAST_SNAPSHOT)
+        with mock.patch("confluence_import.confluence_client.urllib.request.urlopen", confluence_api(failing)):
+            return import_all(ConfluenceAdapter(source), store, last_sync=LAST_SNAPSHOT)
 
     def test_a_space_that_cannot_be_read_keeps_its_pages_and_is_stale(self):
         store = Store()
@@ -146,20 +146,20 @@ class TestOneFailingSpace(unittest.TestCase):
         gone_key = "confluence/GONE/GONE1.html"
         self.assertIn(gone_key, store.objects)
         result = self._run(store, failing=("GONE",))
-        self.assertEqual((result.marked_removed, result.stale), (0, 1))
-        self.assertTrue(result.export_complete)
+        self.assertEqual((result.marked_removed, result.unreadable), (0, 1))
+        self.assertTrue(result.import_complete)
         self.assertIn(gone_key, store.objects)
         stored = stored_state(store, ConfluenceAdapter(None))
-        self.assertEqual(stored.stale["GONE"].last_good_sync, LAST_SNAPSHOT)
+        self.assertEqual(stored.unreadable["GONE"].last_good_sync, LAST_SNAPSHOT)
         self.assertIn(gone_key, stored.entries)
 
 
 class TestPartialLastCompleteSync(unittest.TestCase):
-    """The commit path: ``partial`` is set while a project is stale and cleared after repair."""
+    """The commit path: ``partial`` is set while a project is unreadable and cleared after repair."""
 
     def _commit(self, table, result, job):
         acquire(table, "gitlab", job)
-        return DynamoSourceLock(table, lock_seconds=60).commit("gitlab", job, export_summary(result), job)
+        return DynamoSourceLock(table).commit("gitlab", job, index_request(result), job)
 
     def test_partial_is_true_with_a_stale_project_and_cleared_after_repair(self):
         table = FakeControlTable()
@@ -173,7 +173,7 @@ class TestPartialLastCompleteSync(unittest.TestCase):
 
     def test_the_last_snapshot_is_read_from_the_last_complete_sync(self):
         table = FakeControlTable()
-        lock = DynamoSourceLock(table, lock_seconds=60)
+        lock = DynamoSourceLock(table)
         self.assertEqual(lock.last_snapshot("gitlab"), "")  # first run: never synced
         table.items["source#gitlab"] = {"pk": "source#gitlab", "snapshotCapturedAt": LAST_SNAPSHOT}
         self.assertEqual(lock.last_snapshot("gitlab"), LAST_SNAPSHOT)

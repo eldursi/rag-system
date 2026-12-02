@@ -60,7 +60,7 @@ Open item: `deploy-production.ts` does not yet check `CI_COMMIT_REF_PROTECTED ==
 | Item | Where | Notes |
 |------|-------|-------|
 | `DEPLOYMENT_ENABLED=true` | Settings > CI/CD > Variables, **protected** | Without it, no production job exists. |
-| AWS identity | Protected variables or a role the job can assume | The YAML defines no `id_tokens` block and no role variable. The deployer must supply a short-lived identity: protected CI/CD variables, or a role the runner already has. OIDC needs an `id_tokens` block in the YAML, which is a code change: stop and report. The rights it needs are listed in `DEPLOYER.md`, section 2, item 7. |
+| AWS identity | Protected variables or a role the job can assume | The YAML defines no `id_tokens` block and no role variable. The deployer supplies a short-lived identity: protected CI/CD variables, or a role the runner has. OIDC needs a YAML change: stop and report. Rights: `DEPLOYER.md`, section 2, item 7. |
 | `EVAL_OBSERVATIONS` | Variable (optional) | Path of an observations file from a live run. Unset: `eval-gate` checks only that the gate can fail. |
 | `deployment/production.json` | In the repo | Must hold reviewed, non-placeholder facts. `DEPLOYER.md`, section 3, says how to fill it. |
 | Runner | GitLab project | Docker executor with network access to `docker.io`, `registry.npmjs.org`, `awscli.amazonaws.com` and the package registry. |
@@ -81,6 +81,7 @@ zensical build --strict                                # job: documentation
 ```
 
 The `eval-gate` job runs `python3 score.py` from `eval/` against `fixtures/evaluation_set.json`, `fixtures/pass_marks.json` and `fixtures/observations-below-pass-mark.json`. It expects exit code 1.
+When `EVAL_OBSERVATIONS` is set, the job also scores that run. A below-mark score fails the validate stage and can block deployment review. This conflicts with D-213, which says evaluation scores block no release. The pipeline has not run in the destination project. Resolve the conflict before relying on either behaviour.
 For the frontend job, run `cd frontend && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check`.
 
 Do not run `deploy:production` locally. Do not set `GITLAB_CI` yourself.

@@ -48,7 +48,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 |---|---|---|---|---|
 | 5.1 | Alert address for the company account (a team address or channel, not a person) and a named Owner for the 31 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
 | 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, nobody sees when answers get worse. A new thumbs-down emails the alarm inbox, at most 25 a day | | |
-| 5.3 | Baseline retrieval quality on a small real corpus before opening to all teams | The exact-match index has 0 rows until a real sync completes | | |
+| 5.3 | Baseline retrieval quality on a small real corpus before opening to all teams | The vector index has no real documents until a real sync completes | | |
 | 5.4 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync fails with HTTP 401 and emails the failure and freshness alarms | | |
 
 ## 6. Sync at company scale
@@ -65,8 +65,7 @@ The code is tested, but these facts need a live deploy. Record the date, the com
 | # | Check | What proves it | Checked on | Result |
 |---|---|---|---|---|
 | 7.1 | Mode `secret-header` only: another user's signed session id starts a new session | Send user A's `sessionId` with user B's `x-rag-user`. Worked when: status 200 and `sessionOwnerMismatch: true` in the audit record | | Not run: dev runs mode `none`. Covered by unit tests |
-| 7.2 | A sync reads the bundled allowlist | Start 1 sync with a real token. Worked when: the exporter log shows the scopes from `allowed-projects.json` (and `allowed-spaces.json` when Confluence is on) | | The package and the environment were checked on 2026-11-19; no sync with a real token has run |
+| 7.2 | A sync reads the bundled allowlist | Start 1 sync with a real token. Worked when: the importer log shows the scopes from `allowed-projects.json` (and `allowed-spaces.json` when Confluence is on) | | The package and the environment were checked on 2026-11-19; no sync with a real token has run |
 
 Related pages: `DEPLOYER.md` (its questions overlap rows 2.1, 2.2, 2.4, 4.1, 4.2 and 5.1),
-`docs/system/data-flow-inventory.md` (personal data),
-[AWS best practices check](archive/aws-best-practices-2026-11-18.md) (the Well-Architected gaps, a dated record).
+`docs/system/data-flow-inventory.md` (personal data).

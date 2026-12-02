@@ -1,95 +1,10 @@
 {
-  "_comment": [
-    "The sync protocol (resumable-per-scope-export): the ingestion request ExportSource sends to IngestSource,",
-    "the lock owner forms and the outcomes of ExportSource's native `Completion` state.",
-    "ExportSource calls 1 scope worker per Map item with {source, scope, owner}; it returns",
-    "{status: done|more|wait|busy, outcome?, waitSeconds?, heldBack, stale} (ingestion/common/scope_worker.py).",
-    "Rates, concurrency and round caps are settings: infra/constructs/sync-timing.ts `sourceExportSettings`."
-  ],
-  "version": 1,
-  "owners": {
-    "exportPrefix": "export#",
-    "ingestPrefix": "ingest#",
-    "maxLength": 87
+  "_comment": "ADR-0022 / D-265: one internal indexing request per eligible source import. No legacy protocol.",
+  "owners": {"importPrefix": "import#", "indexPrefix": "index#", "maxLength": 87},
+  "worker": {"statuses": ["more", "retry", "complete", "failed"], "failureErrors": ["ListingUnavailable", "DocumentReadFailed"]},
+  "indexRequest": {
+    "keys": ["source", "importId", "snapshotCapturedAt", "importComplete", "partial"],
+    "example": {"source": "gitlab", "importId": "run-1", "snapshotCapturedAt": "2026-11-19T03:00:04Z", "importComplete": true, "partial": false}
   },
-  "completion": {
-    "_comment": "ExportSource's native `Completion` state (JSONata) turns the scope results and the cleanup status into 1 outcome. tests/architecture/sync-machines checks it against this example.",
-    "outcomes": [
-      "ok",
-      "incomplete",
-      "interrupted",
-      "failed"
-    ],
-    "export": [
-      "exportComplete",
-      "snapshotCapturedAt",
-      "heldBack",
-      "stale"
-    ],
-    "example": {
-      "startedAt": "2026-11-19T03:00:04.123Z",
-      "results": [
-        {
-          "scope": "team/docs",
-          "outcome": "complete",
-          "heldBack": 1,
-          "stale": 0
-        }
-      ],
-      "cleanup": {
-        "status": "done"
-      },
-      "out": {
-        "outcome": "ok",
-        "export": {
-          "exportComplete": true,
-          "snapshotCapturedAt": "2026-11-19T03:00:04Z",
-          "heldBack": 1,
-          "stale": 0
-        }
-      }
-    }
-  },
-  "ingestionRequest": {
-    "_comment": "ADR-0022: the SQS message 1 source sends after its whole export. Any source uses it; the consumer and IngestSource check it.",
-    "version": 1,
-    "keys": [
-      "version",
-      "source",
-      "exportId",
-      "owner",
-      "outcome",
-      "export",
-      "exportStartedAt",
-      "requestedAt",
-      "correlationId"
-    ],
-    "outcomes": [
-      "ok",
-      "incomplete"
-    ],
-    "example": {
-      "version": 1,
-      "source": "gitlab",
-      "exportId": "run-1",
-      "owner": "export#run-1",
-      "outcome": "ok",
-      "export": {
-        "exportComplete": true,
-        "snapshotCapturedAt": "2026-11-19T03:00:04Z",
-        "heldBack": 1,
-        "stale": 0
-      },
-      "exportStartedAt": "2026-11-19T03:00:04.123Z",
-      "requestedAt": "2026-11-19T03:40:00.000Z",
-      "correlationId": "arn:aws:states:eu-west-1:111111111111:execution:ExportSource:run-1"
-    }
-  },
-  "opsAlertMessage": {
-    "keys": [
-      "source",
-      "error",
-      "execution"
-    ]
-  }
+  "opsAlertMessage": {"keys": ["source", "error", "execution"]}
 }

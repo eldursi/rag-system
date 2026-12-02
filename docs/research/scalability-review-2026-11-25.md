@@ -13,13 +13,13 @@
 
 | Area | First limit | Open rows |
 |---|---|---|
-| Ingestion | The dev sync fails on a GitLab 401, not a timeout. The batch weights are guesses. | ING-13, ING-3, ING-4 |
+| Ingestion | The dev sync fails on a GitLab 401, not a timeout. No real-size import has run. | ING-13 |
 | Knowledge base and generation | The daily cap bites first (125 a day since D-147). No load test exists. | KB-2 |
 | UI | No retry, no proxy-secret rotation, no `Retry-After` handling. | UI-3, UI-5 |
 
 ## 1 Ingestion
 
-Dev runs ExportAll and IngestAll since 2026-11-25 (D-133). The last dev failure was not a timeout.
+This page was written on 2026-11-25. Since then the sync design changed (D-259 to D-266, ADR-0022): ImportSource saves 1 checkpoint per project or space and resumes after a stop, and IndexSource indexes 1 source per index request. The rows about batch weights, batch planning, 1 big Sync State file and the Distributed Map (ING-3, ING-4, ING-7, ING-9, ING-10, ING-11) are built or void and are removed. Dev has not run the new design. The last dev failure was not a timeout.
 
 - **Last known dev failure (CONFIRMED, owner's OpsAlerts email).** The sync at 2026-11-24T15:00:00Z failed with
   `SourceUnavailable`: "cannot list any allowlisted scope: {'meridian/handbook': 'HTTP Error 401: Unauthorized'}".
@@ -28,16 +28,10 @@ Dev runs ExportAll and IngestAll since 2026-11-25 (D-133). The last dev failure 
 | ID | Suggestion | Why | Priority | Effort | Evidence | Status |
 |---|---|---|---|---|---|---|
 | ING-13 | Rotate or replace the dev GitLab token. Then confirm it can list `meridian/handbook`. | The 2026-11-24 15:00 UTC dev sync failed with HTTP 401 on `meridian/handbook`. No GitLab sync can succeed until this is fixed. | P0 | S | Owner's OpsAlerts email, 2026-11-24T15:00:00Z (`SourceUnavailable`) | CONFIRMED (live 2026-11-25): 17 of 17 sync executions, 2026-11-18 to 2026-11-25T03:00Z, failed on `meridian/handbook` HTTP 401; secret `GitlabTokenE4430C99-8cHJTQd7LPDa` `LastChangedDate` 2026-11-18T13:39:49Z |
-| ING-3 | Lower the guessed-weight risk now: lower `batchBudgetSeconds` or raise `newScopeCalls` in the contract. | The weights are guesses. 5 Confluence spaces of 1,000 pages need about 16.8 min, over the 900 s Lambda limit (T1). | P0 | S (1 number; both sides read it, D-131) | `contracts/sync-protocol.contract.json:23-26` | CONFIRMED (arithmetic); real sizes UNVERIFIED |
-| ING-4 | Deploy HEAD to dev (the 69e deploy), so ExportAll and IngestAll replace the old `SyncWorkflow`. After ING-13, run 1 real-size sync. Read `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` log lines. | At review, dev was stale: it fired `SyncWorkflowSyncSchedule` and `run_sync`, which HEAD deleted (D-135). A real run is the only way to move T1, T4, T5, T7 and T8 to CONFIRMED. Needs `aws login` first (X-3). | P0 | M | OpsAlerts email, 2026-11-24 (old rule and `run_sync` in the trace); D-133 ("built, not deployed"); `docs/archive/live-proof-2026-11-18.md` | **PARTLY DONE:** HEAD in dev; no real-size sync yet. Dev stale CONFIRMED (live 2026-11-25): `SyncWorkflowSyncMachine785C2C24` and 2 ENABLED `SyncSchedule` rules; HEAD `fc1f4bf` deployed 2026-11-25, ExportAll and IngestAll now exist; timing rows UNVERIFIED (no sync run, token 401) |
-| ING-5 | Pass the allowlisted path prefixes to GitLab `repository/tree` (`path=`), so the walk lists only the docs folders. | The recursive tree walk is paid on every call and is not in the weights. Above about 120,000 entries, listing alone passes 900 s (T4). | P1 | S | `ingestion/common/engine.py:494-497` (list all scopes first); `ingestion/gitlab_export/gitlab_client.py:40,145-160` | CONFIRMED (limit); repo sizes UNVERIFIED |
-| ING-6 | Set the pacer rate from the real GitLab plan. Read `RateLimit-Remaining` headers and slow down only when needed. | 80 calls/min is self-set. GitLab.com allows 2,000/min per user on paid plans (G6). Retry waits also eat the 900 s (T5). | P1 | S (after the owner states the plan) | `contracts/sync-protocol.contract.json:25`; `ingestion/common/retry.py:29`; `ingestion/common/http.py:17` | CONFIRMED (code); plan UNVERIFIED |
-| ING-7 | Store the measured calls per scope in the Sync State. Let `plan_batches` use them. Give a first-seen scope its own batch. | Batches come from guesses, not measurement (T1, G3). | P1 | M | `ingestion/common/protocol.py:48-65` | CONFIRMED (code) |
+| ING-5 | Pass the allowlisted path prefixes to GitLab `repository/tree` (`path=`), so the walk lists only the docs folders. | The recursive tree walk is paid on every call and is not in the weights. Above about 120,000 entries, listing alone passes 900 s (T4). | P1 | S | `ingestion/common/engine.py:494-497` (list all scopes first); `ingestion/gitlab_import/gitlab_client.py` | CONFIRMED (limit); repo sizes UNVERIFIED |
+| ING-6 | Set the pacer rate from the real GitLab plan. Read `RateLimit-Remaining` headers and slow down only when needed. | The default of 200 calls/min for GitLab is self-set (`SOURCE_IMPORT_DEFAULTS`); the 80 calls/min of 2026-11-25 is gone. GitLab.com allows 2,000/min per user on paid plans (G6). Retry waits also eat the 900 s (T5). | P1 | S (after the owner states the plan) | `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`); `ingestion/common/retry.py`; `ingestion/common/http.py:17` | CONFIRMED (code); plan UNVERIFIED |
 | ING-8 | GitLab change discovery: 1 `GET /groups/:id/projects?last_activity_after=...` per group, then `head`/`compare` only for returned projects. Keep a weekly full pass. | Steady state grows with corpus size: 3,000 projects = 9,000 calls (1.9 h) a run; 30,000 projects = 18.8 h, longer than the 12 h gap. | P2 | L | Ingestion report section 3; https://docs.gitlab.com/api/projects/ | CONFIRMED (arithmetic); corpus size UNVERIFIED |
-| ING-9 | Write the plan as JSONL to S3. Run a Distributed Map over it with `ItemReader`, `ItemBatcher` and `ToleratedFailurePercentage`. | Near 30,000 projects the `acquire` result (about 1.4 MB) passes the 256 KiB state limit (`States.DataLimitExceeded`, terminal). | P2 | L (ADR; fitness tests change) | `infra/constructs/sync-steps.ts:164` (`itemsPath: '$.lock.batches'`); https://docs.aws.amazon.com/step-functions/latest/dg/state-map-distributed.html | CONFIRMED (design); size UNVERIFIED |
-| ING-10 | Split a large Confluence space into several work items by page-id range. | 1 space of 3,000 pages is 1 batch at weight 450, but needs about 3,000 calls. It times out and blocks its source (T1, T3). | P2 | M | `contracts/sync-protocol.contract.json:26` | CONFIRMED (arithmetic); space sizes UNVERIFIED |
-| ING-11 | Measure the Sync State object size at real scale before you split it. | The whole state is 1 JSON object rewritten every 200 documents; at 30,000 documents it may be about 9 MB (T8). | P2 | S (measure) | `ingestion/common/engine.py:649-654` | UNVERIFIED (entry size assumed) |
-| ING-12 | Tune the exporter memory (512 MB) with Lambda Power Tuning after ING-4. | Never tuned (G9, earlier finding L5). | P2 | S | `infra/constructs/python-export-lambda.ts:56` | CONFIRMED (value); effect UNVERIFIED |
+| ING-12 | Tune the importer memory (512 MB) with Lambda Power Tuning after the first real-size import. | Never tuned (G9, earlier finding L5). | P2 | S | `infra/constructs/python-import-lambda.ts` | CONFIRMED (value); effect UNVERIFIED |
 
 Not recommended now: `IngestKnowledgeBaseDocuments` as a second write path (G8), and durable functions. Each step keeps the
 15 min Lambda limit, so durable functions do not fix per-call size.
@@ -96,9 +90,8 @@ Not a suggestion, a fact: the daily cap bites first.
 
 ## Do first
 
-1. **ING-13 and ING-4:** fix the dev GitLab token (401), then run 1 real-size sync. The sync turns most UNVERIFIED rows into facts.
-2. **ING-3:** lower the guessed batch weights in the contract until ING-7 measures them.
-3. **KB-2:** run 1 dev load test before the cap goes up.
+1. **ING-13:** fix the dev GitLab token (401), then run 1 real-size import. The import turns most UNVERIFIED rows into facts.
+2. **KB-2:** run 1 dev load test before the cap goes up.
 
 None of these crosses a one-way door.
 
@@ -110,12 +103,11 @@ None of these crosses a one-way door.
 - The metadata budget: 1 KB and 35 keys per vector under a Bedrock KB (D-25, D-44).
 - A custom generation prompt must keep `$search_results$` and `$output_format_instructions$`.
 
-Near-one-way: ING-7 changes the Sync State format. An older format fails closed (D-127), so it needs a one-time migration.
 Webhooks (a later option after ING-8) add a public endpoint; that is a security decision.
 
 ## Questions for the owner
 
 1. Which GitLab plan does the company use? It sets the real rate limit (ING-6).
-2. What are the largest GitLab repository (file count) and the largest Confluence space (page count)? They set ING-5 and ING-10.
+2. What are the largest GitLab repository (file count) and the largest Confluence space (page count)? They set ING-5.
 3. What is the peak number of questions per minute? It sets KB-9.
 4. Will the company Backstage host move to the new frontend system, and which Backstage release does it run (FE-4)?

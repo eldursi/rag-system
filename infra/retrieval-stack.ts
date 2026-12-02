@@ -27,8 +27,7 @@ import type { IngestionStack } from './ingestion-stack.js';
 export interface RetrievalStackProps extends StackProps {
   // Cross-stack inputs from IngestionStack.
   readonly isProd?: boolean; // production builds refuse the test MCP gateway (D-207)
-  readonly exactTable: ITable;
-  readonly freshnessTable: ITable;
+  readonly systemStateTable: ITable;
   readonly freshnessSources: readonly string[];
   // Hybrid search: the S3 Vectors index and the embedding model the KB uses.
   readonly vectorIndexArn: string;
@@ -58,14 +57,6 @@ export class RetrievalStack extends Stack {
       ? taggedProfile(this, 'NonAnswerCheckProfile', 'non-answer-check', nonAnswerCheckModelArn)
       : generationProfile && nonAnswerCheckModelArn ? generationProfile : undefined;
 
-    // Org-wide daily question counter and Spend stop (DynamoCostGuard, ADR-0007).
-    const costTable = new Table(this, 'CostTable', {
-      partitionKey: { name: 'pk', type: AttributeType.STRING },
-      billingMode: BillingMode.PAY_PER_REQUEST,
-      timeToLiveAttribute: 'ttl',
-      removalPolicy,
-    });
-
     // Follow-up conversations: 1 item per session (pk sessionId) holding its last
     // 3 turns, deleted by TTL 24 h after its last turn. Read and written by key only (GetItem, PutItem):
     // the query role has no Query or Scan.
@@ -79,7 +70,7 @@ export class RetrievalStack extends Stack {
     });
 
     // Feedback store (the /feedback endpoint): 1 item per answer (pk = traceId), harvested later into
-    // the evaluation set (ADR-0002). RETAIN in prod so verdicts survive a stack replacement.
+    // the evaluation set (D-226). RETAIN in prod so verdicts survive a stack replacement.
     const feedbackTable = new Table(this, 'FeedbackTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
@@ -107,11 +98,9 @@ export class RetrievalStack extends Stack {
       // The role must invoke the source profiles too (bedrock:InvokeModel on an application
       // profile also checks its source).
       modelSourceArns: [generationProfile, nonAnswerCheckProfile].flatMap((p) => (p ? [p.source] : [])),
-      costTable,
       feedbackTable,
       conversationTable,
-      exactTable: props.exactTable,
-      freshnessTable: props.freshnessTable,
+      systemStateTable: props.systemStateTable,
       freshnessSources: props.freshnessSources,
       auditLogGroup,
       opsTopic: props.opsTopic,
@@ -137,7 +126,7 @@ export class RetrievalStack extends Stack {
     // Money backstop: monthly Budgets alarm → Budget watcher → Spend stop item (D-84); the daily
     // budget and the anomaly monitor only alert the ops topic.
     new CostControlConstruct(this, 'CostControl', {
-      costTable,
+      systemStateTable: props.systemStateTable,
       opsTopic: props.opsTopic,
       dailyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('dailyBudgetUsd'), 'dailyBudgetUsd'),
       monthlyBudgetUsd: parseOptionalPositiveInteger(this.node.tryGetContext('monthlyBudgetUsd'), 'monthlyBudgetUsd'),
@@ -146,7 +135,7 @@ export class RetrievalStack extends Stack {
     });
 
     // A new thumbs-down emails the ops topic, at most 25 a day.
-    new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, capTable: costTable, opsTopic: props.opsTopic });
+    new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, capTable: props.systemStateTable, opsTopic: props.opsTopic });
 
     // Bedrock model invocation logging, opt-in: 1 setting per account and Region.
     if (parseOnOff(this.node.tryGetContext('invocationLogging'), 'invocationLogging')) {
@@ -219,8 +208,7 @@ export function buildRetrievalStack(app: App, ingestion: IngestionStack, isProd:
     terminationProtection: isProd,
     isProd,
     removalPolicy: isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
-    exactTable: ingestion.exactTable,
-    freshnessTable: ingestion.freshnessTable,
+    systemStateTable: ingestion.systemStateTable,
     freshnessSources: ingestion.freshnessSources,
     vectorIndexArn: ingestion.vectorIndexArn,
     embeddingModelArn: ingestion.embeddingModelArn,

@@ -177,11 +177,10 @@ export function makeFeedbackHandler(
   sharedSecret?: SharedSecret, // set only in secret-header mode
 ): (event: ApiGatewayProxyEvent) => Promise<ApiGatewayProxyResult> {
   return async (event) => {
-    const sourceIp = event.requestContext?.identity?.sourceIp;
     const origin = header(event, 'origin');
     const body = await apiEntryChecks(event, browserPolicy, sharedSecret);
     if (!body.ok) return json(body.error.status, { error: body.error.error, kind: body.error.kind }, origin, browserPolicy);
-    const response = await handleFeedback(feedback, body.value, sourceIp);
+    const response = await handleFeedback(feedback, body.value);
     return json(response.status, response.body, origin, browserPolicy);
   };
 }

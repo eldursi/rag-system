@@ -1,9 +1,9 @@
 """Spec 3.1 ``continuation``: a listing longer than 1 Lambda call finishes over several calls.
 
-Without it, every call listed its scope from the first page, so a tree or space that took longer than 1 call to
+Without it, every call listed its project_or_space from the first page, so a tree or space that took longer than 1 call to
 list could never finish, and a long ``Retry-After`` mid-listing threw the pages away. Now a paused listing is saved
 (``engine.listing_key``) and resumes at its next page; a finished listing is reused by later calls of the same
-scope and deleted when the scope is done. Each page is requested once. A paused listing marks nothing removed (F9).
+project_or_space and deleted when the project_or_space is done. Each page is requested once. A paused listing marks nothing removed (F9).
 """
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ from types import SimpleNamespace
 
 from common import engine
 from common.retry import WaitRequired
-from common.scope_checkpoint_store import CheckpointConflict
-from common.scope_worker import TIME_MARGIN_MS, export_one_scope
-from confluence_export.adapter import ConfluenceAdapter
-from gitlab_export.adapter import GitLabAdapter
-from gitlab_export.models import Diff
+from common.checkpoint_store import CheckpointConflict
+from common.import_worker import TIME_MARGIN_MS, import_batch
+from confluence_import.adapter import ConfluenceAdapter
+from gitlab_import.adapter import GitLabAdapter
+from gitlab_import.models import Diff
 from tests.support.sources import PROJECT, FakeConfluence, FakeGitLabProject, confluence_page
-from tests.support.stores import Exact, Store
+from tests.support.stores import Store
 
 PAGE = 2  # tree entries per page
 
@@ -61,20 +61,20 @@ class Checkpoints:
     def __init__(self):
         self.objects = {}
 
-    def read(self, scope):
-        return self.objects.get(scope, (None, None))
+    def read(self, project_or_space):
+        return self.objects.get(project_or_space, (None, None))
 
-    def write(self, scope, body, etag):
-        if self.objects.get(scope, (None, None))[1] != etag:
-            raise CheckpointConflict(scope)
+    def write(self, project_or_space, body, etag):
+        if self.objects.get(project_or_space, (None, None))[1] != etag:
+            raise CheckpointConflict(project_or_space)
         tag = str(len(json.dumps(sorted(self.objects))) + len(body) + (int(etag or 0) + 1))
-        self.objects[scope] = (body, tag)
+        self.objects[project_or_space] = (body, tag)
         return tag
 
 
 class Lock:
     def holder(self, source):
-        return {"lockOwner": "export#run"}
+        return {"lockOwner": "import#run", "lockExpiresAt": "2999-01-01T00:00:00Z"}
 
 
 class Call:
@@ -88,16 +88,16 @@ class Call:
         return TIME_MARGIN_MS + 1 if self.left >= 0 else TIME_MARGIN_MS
 
 
-def run_calls(adapter, store, checkpoints, source, scope, checks=1, limit=40):
+def run_calls(adapter, store, checkpoints, source, project_or_space, checks=1, limit=40):
     statuses = []
-    wiring = SimpleNamespace(adapter=adapter, store=store, exact=Exact())
+    wiring = SimpleNamespace(adapter=adapter, store=store)
     for n in range(limit):
-        out = export_one_scope({"source": source, "scope": scope, "owner": "export#run"}, Call(f"c{n}", checks),
+        out = import_batch({"source": source, "projectOrSpace": project_or_space, "owner": "import#run"}, Call(f"c{n}", checks),
                                source, wiring, Lock(), checkpoints)
         statuses.append(out["status"])
-        if out["status"] == "done":
+        if out["status"] in ("complete", "failed"):
             return statuses, out
-    raise AssertionError(f"no done after {limit} calls: {statuses}")
+    raise AssertionError(f"no final status after {limit} calls: {statuses}")
 
 
 FILES = {f"doc-{i}.md": f"# {i}" for i in range(9)}  # 5 tree pages
@@ -107,8 +107,8 @@ class TestGitLabTreeContinuation(unittest.TestCase):
     def test_a_tree_longer_than_1_call_finishes_and_each_page_is_read_once(self):
         source, store, checkpoints = PagedGitLab(FILES), Store(), Checkpoints()
         statuses, out = run_calls(GitLabAdapter(source), store, checkpoints, "gitlab", PROJECT)
-        self.assertEqual(statuses, ["more"] * 4 + ["done"])  # 1 page per call, then the fetch
-        self.assertEqual(out["outcome"], "complete")
+        self.assertEqual(statuses, ["more"] * 4 + ["complete"])  # 1 page per call, then the fetch
+        self.assertEqual(out, {"status": "complete", "partial": False})
         self.assertEqual(source.pages, ["1", "2", "3", "4", "5"])
         self.assertEqual(sum(1 for k in store.objects if k.endswith(".md")), 9)
         self.assertNotIn(engine.listing_key(GitLabAdapter(source), PROJECT), store.objects)  # spent
@@ -116,7 +116,7 @@ class TestGitLabTreeContinuation(unittest.TestCase):
     def test_a_long_retry_after_mid_listing_keeps_the_pages_read(self):
         source, store, checkpoints = PagedGitLab(FILES, wait_at="3"), Store(), Checkpoints()
         statuses, _ = run_calls(GitLabAdapter(source), store, checkpoints, "gitlab", PROJECT, checks=100)
-        self.assertEqual(statuses, ["wait", "done"])
+        self.assertEqual(statuses, ["retry", "complete"])
         self.assertEqual(source.pages, ["1", "2", "3", "4", "5"])  # pages 1 and 2 are not read again
 
     def test_later_calls_of_the_scope_reuse_the_finished_listing(self):
@@ -133,8 +133,8 @@ class TestGitLabTreeContinuation(unittest.TestCase):
         self.assertIn(gone, store.objects)
         source.push("s2", None, FILES)  # gone.md deleted at the source; the tree is walked again
         adapter = GitLabAdapter(source)
-        wiring = SimpleNamespace(adapter=adapter, store=store, exact=Exact())
-        out = export_one_scope({"source": "gitlab", "scope": PROJECT, "owner": "export#run"}, Call("p", 1),
+        wiring = SimpleNamespace(adapter=adapter, store=store)
+        out = import_batch({"source": "gitlab", "projectOrSpace": PROJECT, "owner": "import#run"}, Call("p", 1),
                                "gitlab", wiring, Lock(), checkpoints)
         self.assertEqual(out["status"], "more")  # paused mid-listing
         self.assertIn(gone, store.objects)  # not marked removed while the listing is unfinished
@@ -152,7 +152,7 @@ class TestCompareLargerThan1Call(unittest.TestCase):
         source.calls.clear()
         # 1 margin check per call: the 1st call fetches 25 of the 30 changed files and pauses.
         statuses, out = run_calls(GitLabAdapter(source), store, checkpoints, "gitlab", PROJECT, checks=1)
-        self.assertEqual((statuses[0], statuses[-1], out["outcome"]), ("more", "done", "complete"))
+        self.assertEqual((statuses[0], statuses[-1], out), ("more", "complete", {"status": "complete", "partial": False}))
         reads = [c[1] for c in source.calls if isinstance(c, tuple) and c[0] == "read"]
         self.assertEqual(sorted(reads), sorted(v2))  # each changed file once: the walk skipped the saved ones
         self.assertEqual([c for c in source.calls if isinstance(c, tuple) and c[0] == "compare"], [("compare", "s1", "s2")])
@@ -164,10 +164,10 @@ class TestConfluenceCursorContinuation(unittest.TestCase):
         pages = {"ENG": [confluence_page(i, "ENG") for i in range(1, 8)]}  # 4 pages of 2
         source, store, checkpoints = PagedConfluence(pages), Store(), Checkpoints()
         statuses, out = run_calls(ConfluenceAdapter(source), store, checkpoints, "confluence", "ENG")
-        self.assertEqual(statuses, ["more"] * 3 + ["done"])
+        self.assertEqual(statuses, ["more"] * 3 + ["complete"])
         self.assertEqual(source.cursors, [None, "2", "4", "6"])  # each cursor once
         self.assertEqual(sum(1 for k in store.objects if k.endswith(".html")), 7)
-        self.assertEqual(out["outcome"], "complete")
+        self.assertEqual(out, {"status": "complete", "partial": False})
 
 
 if __name__ == "__main__":

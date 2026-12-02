@@ -1,6 +1,6 @@
-// Both exporters run the shared ingestion engine, deployed once per source (D-50). The function
+// Both importers run the shared ingestion engine, deployed once per source (D-50). The function
 // logical ids are pinned on purpose: a changed id replaces the function and its log group. Each
-// exporter has its own role with only its own prefixes, secret and lock key, and its own alarm.
+// importer has its own role with only its own prefixes, secret and lock key, and its own alarm.
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { synthIngestion } from './support/synth.js';
@@ -13,18 +13,18 @@ const resources = (synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpa
 const policyOf = (fnId: string): Resource | undefined => Object.entries(resources)
   .find(([id, r]) => r.Type === 'AWS::IAM::Policy' && id.startsWith(`${fnId.replace(/[0-9A-F]{8}$/, '')}ServiceRoleDefaultPolicy`))?.[1];
 
-// Each exporter's checkpoint folder, read from the Python that writes it (D-175).
+// Each importer's checkpoint folder, read from the Python that writes it (D-175).
 const stateKey = (file: string): string =>
   /^STATE_PREFIX = "([^"]+)"/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
-const GITLAB_STATE = stateKey('gitlab_export/content.py');
-const CONFLUENCE_STATE = stateKey('confluence_export/content.py');
+const GITLAB_STATE = stateKey('gitlab_import/content.py');
+const CONFLUENCE_STATE = stateKey('confluence_import/content.py');
 
-const EXPORTERS = [
+const IMPORTERS = [
   {
     source: 'gitlab',
-    fn: 'IngestionExportFnB87E49AE',
-    handler: 'gitlab_export.handler.lambda_handler',
-    alarm: 'IngestionExportErrorsAlarm',
+    fn: 'GitLabImportFnFDB64264',
+    handler: 'gitlab_import.handler.lambda_handler',
+    alarm: 'GitLabImportErrorsAlarm',
     prefixes: ['/gitlab/*', `/${GITLAB_STATE}*`],
     secret: 'GitlabToken',
     otherPrefix: '/confluence/*',
@@ -32,9 +32,9 @@ const EXPORTERS = [
   },
   {
     source: 'confluence',
-    fn: 'ConfluenceIngestionExportFnF7FE3CAD',
-    handler: 'confluence_export.handler.lambda_handler',
-    alarm: 'ConfluenceIngestionExportErrorsAlarm',
+    fn: 'ConfluenceImportFn0EA6700B',
+    handler: 'confluence_import.handler.lambda_handler',
+    alarm: 'ConfluenceImportErrorsAlarm',
     prefixes: ['/confluence/*', `/${CONFLUENCE_STATE}*`],
     secret: 'ConfluenceToken',
     otherPrefix: '/gitlab/*',
@@ -43,7 +43,7 @@ const EXPORTERS = [
 ] as const;
 
 describe('shared ingestion engine: one deployment per source', () => {
-  for (const e of EXPORTERS) {
+  for (const e of IMPORTERS) {
     describe(e.source, () => {
       const fn = resources[e.fn];
       const policy = JSON.stringify(policyOf(e.fn)?.Properties ?? {});
@@ -78,18 +78,21 @@ describe('shared ingestion engine: one deployment per source', () => {
     });
   }
 
-  it('only the GitLab exporter may write the exact index', () => {
-    expect(JSON.stringify(policyOf(EXPORTERS[0].fn)!.Properties)).toContain('ExactIndexTable');
-    expect(JSON.stringify(policyOf(EXPORTERS[1].fn)!.Properties)).not.toContain('ExactIndexTable');
+  it('no importer writes a DynamoDB item: the exact index is retired (D-268)', () => {
+    for (const { fn } of IMPORTERS) {
+      const policy = JSON.stringify(policyOf(fn)!.Properties);
+      expect(policy).not.toContain('ExactIndexTable');
+      expect(policy).not.toMatch(/dynamodb:(PutItem|UpdateItem|DeleteItem|BatchWriteItem)/);
+    }
   });
 
-  it('ExportSource invokes exactly these two exporters; IngestSource invokes none (it uses sync_ingest, ADR-0022)', () => {
+  it('ImportSource invokes exactly these two importers; IndexSource invokes none (ADR-0022)', () => {
     const machines = Object.entries(resources).filter(([, r]) => r.Type === 'AWS::StepFunctions::StateMachine');
     expect(machines).toHaveLength(2);
     for (const [id, machine] of machines) {
       const definition = JSON.stringify(machine.Properties.DefinitionString);
-      const targets = [...new Set(definition.match(/[A-Za-z]*ExportFn[0-9A-F]{8}\b/g) ?? [])].sort();
-      expect(targets, id).toEqual(id.startsWith('ExportSource') ? EXPORTERS.map((e) => e.fn).sort() : []);
+      const targets = [...new Set(definition.match(/[A-Za-z]*ImportFn[0-9A-F]{8}\b/g) ?? [])].sort();
+      expect(targets, id).toEqual(id.startsWith('ImportSource') ? IMPORTERS.map((e) => e.fn).sort() : []);
     }
   });
 });

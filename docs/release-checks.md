@@ -8,7 +8,7 @@ The checks cover these parts of the system:
 
 | Area | What it checks |
 |---|---|
-| Query role IAM | Foundation models in 6 EU Regions; no DynamoDB `Scan` or `Query` |
+| Query role IAM | Foundation models in 6 EU Regions; no DynamoDB `Scan` or `Query`; SystemStateTable actions limited by key |
 | API endpoint and TLS | `REGIONAL` endpoint, TLS 1.2 or 1.3 only, access mode `BASIC` |
 | Feedback emails | A thumbs-down emails `OpsAlerts`, at most 25 a day |
 | Identifiers in the metadata file | The `STRING_LIST` attribute `identifiers` |
@@ -41,9 +41,9 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** `ROLE=$(aws lambda get-function-configuration --region eu-west-1 --function-name "$QUERY_FN" --query Role --output text)`, then `aws iam list-role-policies --role-name "${ROLE##*/}"` and `aws iam get-role-policy --role-name "${ROLE##*/}" --policy-name <NAME>` for each name
 
-**Expected:** The `bedrock:InvokeModel` statements name `foundation-model` ARNs in exactly 6 Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1, eu-central-1. No `*` Region. No `dynamodb:Scan` or `dynamodb:Query`.
+**Expected:** The `bedrock:InvokeModel` statements name `foundation-model` ARNs in exactly 6 Regions: eu-north-1, eu-west-3, eu-south-1, eu-south-2, eu-west-1, eu-central-1. No `*` Region. No `dynamodb:Scan` and no `dynamodb:Query` (ADR-0024). On SystemStateTable the role has `BatchGetItem` on `content-pause` and `source#<source>`, `GetItem` on `spend-stop` and `UpdateItem` on `count#*`, each with a `dynamodb:LeadingKeys` condition.
 
-**If it fails:** A `*` Region or a `Scan` action means an old template is live. Stop and report: the deploy did not apply.
+**If it fails:** A `*` Region, a `Scan` action, or any `Query` action means an old template is live. Stop and report: the deploy did not apply.
 
 ### IAM-3
 
@@ -51,7 +51,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Expected:** No events.
 
-**If it fails:** An event for the embedding model on `Retrieve` is a known open question `[VERIFY]`. Stop and report with the event.
+**If it fails:** An event for `InvokeModel` on the embedding model is a known open question `[VERIFY]`. Stop and report with the event.
 
 ### API-1
 
@@ -113,7 +113,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** `TRACE=<traceId from an answered /query>`, then `curl -sS -X POST -H 'Content-Type: application/json' -d "{\"traceId\":\"$TRACE\",\"verdict\":\"down\",\"category\":\"outdated\",\"comment\":\"release check fb-3\"}" "${RAG_BASE_URL}feedback"`. Or run the Bruno collection in `bruno/rag-system` (`bru run --env dev`): request 9, `Feedback - thumbs down`, sends it with the `traceId` of request 1
 
-**Expected:** HTTP 200 or another 2xx. In about 6 minutes, 1 email arrives with the attribute `source = feedback`. The subject has only the count. The body shows the `traceId`, `category` and `comment`. It shows no `sourceIp` and no question. Valid `category` keys: `not-factually-correct`, `outdated`, `missing-source`, `other` (`FEEDBACK_CATEGORIES`, `src/modules/interfaces/feedback.ts`). A 400 names the bad field.
+**Expected:** HTTP 200 or another 2xx. In about 6 minutes, 1 email arrives with the attribute `source = feedback`. The subject has only the count. The body shows the `traceId`, `category` and `comment`. It shows no IP address and no question. Valid `category` keys: `not-factually-correct`, `outdated`, `missing-source`, `other` (`FEEDBACK_CATEGORIES`, `src/modules/interfaces/feedback.ts`). A 400 names the bad field.
 
 **If it fails:** No email after 10 min: `DEPLOYER.md` section 6.
 
@@ -147,7 +147,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Expected:** `"indexMode":"ENHANCED"`. AWS CLI 2.36.43 hides `indexMode` in its normal output, so read the raw reply with `--debug`.
 
-**If it fails:** Any other mode, or a changed dimension or metric: stop and report. The index settings cannot change in place (`AGENTS.md`).
+**If it fails:** Any other mode, or a changed dimension or metric: stop and report. The dimension and the metric cannot change in place (`AGENTS.md`). The mode changes in place with the S3 Vectors `UpdateIndexMode` API (`DEPLOYER.md` section 6). It needs the `s3vectors:UpdateIndexMode` permission. It can set `ENHANCED` on any index, but `CLASSIC` only in a vector bucket created before 2026-09-30 (S3 Vectors API reference, read 2026-12-02).
 
 ### META-3
 
@@ -191,7 +191,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 ### REG-1
 
-**Run:** `DEPLOYER.md` section 5, checks 1 to 7.
+**Run:** `DEPLOYER.md` section 5, checks 1 to 9.
 
 **Expected:** Each check shows its "Worked when" result.
 

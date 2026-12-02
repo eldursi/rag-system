@@ -4,7 +4,7 @@
 import type { Result } from '../../core/result/result.js';
 import type { ConversationStoreError } from '../../core/errors/errors.js';
 
-// One question and the answer text the Converse path generated for it (citation markers removed);
+// One question and its final answer text, including citation markers;
 // '' when the turn was refused or blocked.
 export interface Turn {
   readonly question: string;

@@ -1,10 +1,10 @@
-"""The shared ingestion engine is the only writer of the source record.
+"""``common.lock`` is the only writer of the Last complete sync and the Python writer of the lock.
 
 The source record is the lock (``lock#<source>``) and the Last complete sync (``source#<source>``)
-on the control table. ExportSource takes the lock natively at export start (the contract's acquire
-condition); IngestSource then uses ``common.lock`` to COMMIT (one transaction: put the last complete sync,
-delete the lock on the condition that this run still owns it) or to RELEASE (delete the lock only if still owned). The item shape
-is pinned by ``contracts/source-record.contract.json``, which the TypeScript reader also tests.
+on the control table. 3 native Step Functions states also write the lock (MarkDraining, Release, RecordIndexJob). Ownership changes hands in ``tests/test_scheduled_ownership.py``; here IndexSource's
+finalisation uses ``common.lock`` to COMMIT (one transaction: put the last complete sync, delete the record on
+the condition that this run still owns it) or to RELEASE (delete it only if still owned). The item shape is
+pinned by ``contracts/source-record.contract.json``, which the TypeScript reader also tests.
 """
 from __future__ import annotations
 
@@ -20,13 +20,12 @@ from common.lock import (
     DynamoSourceLock,
     CommitSuperseded,
     LockLost,
-    SourceLocked,
     last_complete_sync_item,
 )
-from tests.support.runs import CONTRACTS, ENV, export_all, export_summary, invoke
+from tests.support.runs import CONTRACTS, import_all, index_request
 from tests.support.sources import FakeAdapter
-from tests.support.stores import Exact, Store
-from tests.support.tables import Cancelled, ConditionalCheckFailed, FakeControlTable, acquire
+from tests.support.stores import Store
+from tests.support.tables import Cancelled, FakeControlTable, acquire
 
 CONTRACT = json.loads((CONTRACTS / "source-record.contract.json").read_text("utf-8"))
 NOW = datetime(2026, 11, 18, 3, 0, 0, tzinfo=timezone.utc)
@@ -34,7 +33,7 @@ LATER = datetime(2026, 11, 18, 3, 40, 0, tzinfo=timezone.utc)
 
 
 class HoldingBackAdapter(FakeAdapter):
-    """``FakeAdapter`` whose ``broken`` keys fail permanently (held_back, run still complete)."""
+    """``FakeAdapter`` whose ``broken`` keys fail permanently (excluded, run still complete)."""
 
     def __init__(self, docs, broken=()):
         super().__init__(docs)
@@ -47,13 +46,13 @@ class HoldingBackAdapter(FakeAdapter):
 
 
 def _export(adapter, store) -> dict:
-    result = export_all(adapter, store, Exact())
-    return export_summary(result)
+    """The indexing request ImportSource sends after this import."""
+    return index_request(import_all(adapter, store))
 
 
 def _locked(table, owner="exec-1"):
     acquire(table, "gitlab", owner, now=NOW)
-    return DynamoSourceLock(table, lock_seconds=14400)
+    return DynamoSourceLock(table)
 
 
 class TestContract(unittest.TestCase):
@@ -62,14 +61,18 @@ class TestContract(unittest.TestCase):
     def test_the_last_complete_sync_item_matches_the_contract_example(self):
         example = CONTRACT["lastCompleteSync"]["example"]
         commit = example["commit"]
-        item = last_complete_sync_item(commit["source"], commit["export"], commit["jobId"], commit["indexedAt"])
+        item = last_complete_sync_item(commit["request"]["source"], commit["request"], commit["jobId"], commit["indexedAt"])
         self.assertEqual(item, example["item"])
         self.assertEqual(sorted(item), sorted(CONTRACT["lastCompleteSync"]["attributes"]))
 
     def test_the_lock_item_matches_the_contract(self):
+        # acquire_import writes every attribute except the 2 that ImportSource's native MarkDraining sets and
+        # the 1 that IndexSource's native RecordIndexJob sets.
         table = FakeControlTable()
-        _locked(table)
-        self.assertEqual(sorted(table.items["lock#gitlab"]), sorted(CONTRACT["lock"]["attributes"]))
+        run = {"Name": "run-1", "Id": "arn:execution:run-1", "StartTime": "2026-11-18T03:00:00.000Z"}
+        self.assertTrue(DynamoSourceLock(table, import_seconds=45000).acquire_import("gitlab", run, None, None, now=NOW))
+        self.assertEqual(sorted([*table.items["lock#gitlab"], "drainUntil", "draining", "indexJobId"]),
+                         sorted(CONTRACT["lock"]["attributes"]))
 
     def test_key_prefixes_match_the_contract(self):
         self.assertEqual(LOCK_PK_PREFIX, CONTRACT["lock"]["pkPrefix"])
@@ -78,7 +81,7 @@ class TestContract(unittest.TestCase):
 
 
 class TestCommitThroughTheEngine(unittest.TestCase):
-    """Last complete sync rules, driven from a real ``export_scope`` (``tests/support/runs.export_all``) summary with in-memory fakes."""
+    """Last complete sync rules, driven from a real ``import_batch`` (``tests/support/runs.import_all``) summary with in-memory fakes."""
 
     def test_a_held_back_document_sets_partial_and_the_next_clean_commit_clears_it(self):
         table, store = FakeControlTable(), Store()
@@ -119,7 +122,7 @@ class TestCommitRefusesAnotherOwner(unittest.TestCase):
     def test_a_lock_owned_by_another_run_refuses_and_writes_nothing(self):
         table = FakeControlTable()
         table.items["lock#gitlab"] = {"pk": "lock#gitlab", "lockOwner": "exec-2", "lockExpiresAt": "x", "acquiredAt": "x"}
-        lock = DynamoSourceLock(table, lock_seconds=14400)
+        lock = DynamoSourceLock(table)
         with self.assertRaises(LockLost):
             lock.commit("gitlab", "exec-1", _export(FakeAdapter({"x/a.md": "A"}), Store()), "job-1", now=LATER)
         self.assertNotIn("source#gitlab", table.items)
@@ -127,7 +130,7 @@ class TestCommitRefusesAnotherOwner(unittest.TestCase):
 
     def test_a_lock_that_is_gone_refuses(self):
         table = FakeControlTable()
-        lock = DynamoSourceLock(table, lock_seconds=14400)
+        lock = DynamoSourceLock(table)
         with self.assertRaises(LockLost):
             lock.commit("gitlab", "exec-1", _export(FakeAdapter({"x/a.md": "A"}), Store()), "job-1", now=LATER)
         self.assertEqual(table.items, {})
@@ -151,13 +154,13 @@ class TestCommitRefusesAnotherOwner(unittest.TestCase):
         _locked(table, "new")
         before = dict(table.items)
         with self.assertRaises(LockLost):
-            DynamoSourceLock(table, lock_seconds=14400).commit("gitlab", "old", export, "job-old", now=LATER)
+            DynamoSourceLock(table).commit("gitlab", "old", export, "job-old", now=LATER)
         self.assertEqual(table.items, before)
         self.assertEqual(table.items["lock#gitlab"]["lockOwner"], "new")
 
     def test_an_older_export_never_replaces_a_newer_last_complete_sync(self):
         # A replayed old completion record (ADR-0022): its run owns the lock again, but a newer
-        # export is already recorded. Nothing is written and the lock stays for the workflow to release.
+        # import is already recorded. Nothing is written and the lock stays for the workflow to release.
         table = FakeControlTable()
         export = _export(FakeAdapter({"x/a.md": "A"}), Store())
         newer = {**export, "snapshotCapturedAt": "2026-11-19T03:00:00Z"}
@@ -165,7 +168,7 @@ class TestCommitRefusesAnotherOwner(unittest.TestCase):
         _locked(table, "new").commit("gitlab", "new", newer, "job-new", now=LATER)
         _locked(table, "old")
         with self.assertRaises(CommitSuperseded):
-            DynamoSourceLock(table, lock_seconds=14400).commit("gitlab", "old", older, "job-old", now=LATER)
+            DynamoSourceLock(table).commit("gitlab", "old", older, "job-old", now=LATER)
         self.assertEqual(table.items["source#gitlab"]["jobId"], "job-new")
         self.assertEqual(table.items["lock#gitlab"]["lockOwner"], "old")
 
@@ -182,71 +185,15 @@ class TestCommitRefusesAnotherOwner(unittest.TestCase):
 
 
 class TestLocks(unittest.TestCase):
-    """1 lock item per source, 2 owner kinds (``export#<run>``, ``ingest#<run>``). The native acquire
-    (the contract's condition) refuses a live lock of any other owner."""
-
-    def test_export_and_ingest_owners_exclude_each_other(self):
-        for holder, other in (("export#run-1", "ingest#run-1"), ("ingest#run-1", "export#run-2"),
-                              ("export#run-1", "export#run-2"), ("ingest#run-1", "ingest#run-2")):
-            table = FakeControlTable()
-            acquire(table, "gitlab", holder, now=NOW)
-            with self.assertRaises(ConditionalCheckFailed):
-                acquire(table, "gitlab", other, now=NOW)
-            self.assertEqual(table.items["lock#gitlab"]["lockOwner"], holder)
+    """The commit by the ``index#<run>`` owner."""
 
     def test_commit_by_the_ingest_owner_writes_the_last_complete_sync_and_removes_the_lock_in_1_transaction(self):
         table = FakeControlTable()
-        acquire(table, "gitlab", "ingest#run-1")
-        export = {"exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04.123000Z", "heldBack": 0, "stale": 0}
-        item = DynamoSourceLock(table, lock_seconds=0).commit("gitlab", "ingest#run-1", export, "job-1")
+        acquire(table, "gitlab", "index#run-1")
+        request = {"source": "gitlab", "importId": "run-1", "snapshotCapturedAt": "2026-11-19T03:00:04Z",
+                   "importComplete": True, "partial": False}
+        item = DynamoSourceLock(table).commit("gitlab", "index#run-1", request, "job-1")
         self.assertFalse(item["partial"])
         self.assertEqual(table.transactions, 1)
-        self.assertEqual(table.items["source#gitlab"]["snapshotCapturedAt"], "2026-11-19T03:00:04.123000Z")
+        self.assertEqual(table.items["source#gitlab"]["snapshotCapturedAt"], "2026-11-19T03:00:04Z")
         self.assertNotIn("lock#gitlab", table.items)
-
-
-class TestTakeover(unittest.TestCase):
-    """IngestSource takes the export's lock over as ``ingest#<run>`` (ADR-0022, review finding 4)."""
-
-    EXPORT, INGEST = "export#run-1", "ingest#gitlab-run-1"
-
-    def _held(self, owner, expires="2999-01-01T00:00:00Z"):
-        table = FakeControlTable()
-        table.items["lock#gitlab"] = {"pk": "lock#gitlab", "lockOwner": owner, "lockExpiresAt": expires, "acquiredAt": "x"}
-        return table, DynamoSourceLock(table, lock_seconds=14400)
-
-    def test_the_export_owner_hands_over_and_the_expiry_is_renewed(self):
-        table, lock = self._held(self.EXPORT, expires="2026-11-18T04:00:00Z")
-        lock.take_over("gitlab", self.EXPORT, self.INGEST, now=NOW)
-        self.assertEqual(table.items["lock#gitlab"]["lockOwner"], self.INGEST)
-        self.assertEqual(table.items["lock#gitlab"]["lockExpiresAt"], "2026-11-18T07:00:00Z")
-
-    def test_a_retry_after_a_lost_response_succeeds(self):
-        table, lock = self._held(self.EXPORT)
-        lock.take_over("gitlab", self.EXPORT, self.INGEST, now=NOW)
-        lock.take_over("gitlab", self.EXPORT, self.INGEST, now=NOW)
-        self.assertEqual(table.items["lock#gitlab"]["lockOwner"], self.INGEST)
-
-    def test_a_second_run_for_the_same_export_is_refused_while_the_first_holds_it(self):
-        table, lock = self._held(self.INGEST)
-        with self.assertRaises(SourceLocked):
-            lock.take_over("gitlab", self.EXPORT, "ingest#replay-1", now=NOW)
-        self.assertEqual(table.items["lock#gitlab"]["lockOwner"], self.INGEST)
-
-    def test_a_newer_export_keeps_its_lock(self):
-        table, lock = self._held("export#run-2")
-        with self.assertRaises(SourceLocked):
-            lock.take_over("gitlab", self.EXPORT, self.INGEST, now=NOW)
-
-    def test_a_request_whose_export_no_longer_holds_the_lock_is_refused(self):
-        # Review 2026-12-02: a late request must not pair an old export record with newer S3 content.
-        # After a release or an expiry, recovery is a new export, not this request.
-        for table, lock in ((FakeControlTable(), None), self._held(self.INGEST, expires="2026-11-18T02:00:00Z")):
-            lock = lock or DynamoSourceLock(table, lock_seconds=14400)
-            with self.assertRaises(SourceLocked):
-                lock.take_over("gitlab", self.EXPORT, "ingest#replay-1", now=NOW)
-
-    def test_the_export_owner_still_hands_over_after_its_expiry_if_nobody_took_it(self):
-        table, lock = self._held(self.EXPORT, expires="2026-11-18T02:00:00Z")
-        lock.take_over("gitlab", self.EXPORT, self.INGEST, now=NOW)
-        self.assertEqual(table.items["lock#gitlab"]["lockOwner"], self.INGEST)

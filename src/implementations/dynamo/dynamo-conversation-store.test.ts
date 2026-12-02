@@ -45,7 +45,8 @@ describe('DynamoConversationStore (mock client, no AWS calls)', () => {
       return {};
     });
   };
-  const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'), turn(3, 'from A')], lastTurn: 3 };
+  // A live item: its TTL is after every `nowEpochSeconds` used below (D-268 ignores expired items).
+const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'), turn(3, 'from A')], lastTurn: 3, ttl: 9_999_999_999 };
 
   it('a lost race re-reads and appends the turn after the stored ones, in order, with the next number', async () => {
     const doc = conflicting(storedAfterA, 1);
@@ -87,7 +88,7 @@ describe('DynamoConversationStore (mock client, no AWS calls)', () => {
   });
 
   it('a malformed item is a typed error, not a partial history', async () => {
-    const read = await new DynamoConversationStore(client({ sessionId: 's-1', turns: [{ turnNumber: 'x', question: 'q' }] }), { tableName: 'conversations' }).recent('s-1');
+    const read = await new DynamoConversationStore(client({ sessionId: 's-1', turns: [{ turnNumber: 'x', question: 'q' }], ttl: 9_999_999_999 }), { tableName: 'conversations' }).recent('s-1');
     expect(!read.ok && read.error.kind).toBe('conversation/backend-unavailable');
   });
 

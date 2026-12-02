@@ -85,7 +85,7 @@ Schema notes for ticket 88:
 
 ## 3. Real-corpus cases: what we need from the owner
 
-The sample corpus has 10 invented documents. It cannot tell us how good answers are on real content. The launch gate needs real questions. ADR-0002 states a target of 100 to 150 cases for the real corpus, built from real queries and not invented ones.
+The sample corpus has 10 invented documents. It cannot tell us how good answers are on real content. The launch gate needs real questions. ADR-0002 (archived) states a target of 100 to 150 cases for the real corpus, built from real queries and not invented ones.
 
 Questions for the owner:
 
@@ -159,7 +159,7 @@ Current fact: raw `/feedback` records have a 30-day DynamoDB TTL (decision D-26,
 3. **`forbidSource` field.** Does the owner accept this new field (section 2)?
 4. **Judge bars.** Which Correctness and relevance bars go into `eval/bars.json` after the first measured run (section 4)?
 5. **Retention.** Keep 30 days with a 14-day harvest, or move to 90 days with an amended D-26 (section 5)?
-6. **Real-corpus size.** ADR-0002 says 100 to 150 cases. Is that still the target, given the owner rejected a hand-built golden set as the launch instrument (ADR-0002, amendment of 2026-07-12)? The agent treats the golden set as the CI regression gate only.
+6. **Real-corpus size.** ADR-0002 (archived) says 100 to 150 cases. Is that still the target, given the owner rejected a hand-built golden set as the launch instrument (ADR-0002 archived, amendment of 2026-07-12)? The agent treats the golden set as the CI regression gate only.
 7. **Sample-corpus role.** Do the sample cases stay in CI after real-corpus cases exist, or do they become a smoke set only?
 8. **Case id scheme.** The draft keeps the prefixes `f`, `e`, `m`, `r` and adds `s` for stale-or-deprecated. Is `s` acceptable?
 

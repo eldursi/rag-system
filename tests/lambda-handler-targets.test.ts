@@ -56,7 +56,7 @@ function exportsName(file: string, name: string): boolean {
 
 describe('every deployed Lambda handler string names a function that exists', () => {
   it('finds handlers and roots to check, so this cannot pass by matching nothing', () => {
-    // 3 distinct strings: 'handler' (the Node Lambdas) and the 2 Python exporters.
+    // 3 distinct strings: 'handler' (the Node Lambdas) and the 2 Python importers.
     expect(handlerStrings().length, 'no `handler:` strings found - the constructs changed shape').toBeGreaterThanOrEqual(3);
     expect(declaredRoots().length, 'no asset roots found - the constructs changed shape').toBeGreaterThan(2);
   });

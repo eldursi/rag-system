@@ -1,0 +1,98 @@
+// SourceImportConstruct: 1 importer Lambda for 1 text source (the `ingestion/` package, the source's
+// implementation on the shared engine, D-50). It writes employee-readable pages (ADR-0010) to the corpus
+// bucket with SHA-gated writes and marks removals. The ImportSource machine invokes it with 1 call
+// `{source, projectOrSpace, owner}` per Map item; it has no schedule of its own and starts no KB job.
+// The allowlist ships as a bundled file (D-121); `common/allowlist.py` refuses a missing or empty
+// list at cold start, so an importer with no approved project or space refuses the request.
+import type { IBucket } from 'aws-cdk-lib/aws-s3';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
+import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
+import { Construct } from 'constructs';
+import { CleanupSource } from './cleanup-source-construct.js';
+import { CONFLUENCE_PREFIX, CORPUS_PREFIX } from '../config.js';
+import { addLogEventAlarms, addPythonImportLambda, allowlistJson, grantSourceLock } from './python-import-lambda.js';
+import type { SourceImportSettings, SyncSource } from './sync-timing.js';
+
+// The fixed facts of each source.
+interface SourceImport {
+  // Used in alarm descriptions.
+  readonly label: string;
+  readonly handler: string;
+  // The allowlist file name the implementation reads (projects or spaces).
+  readonly allowlistFile: string;
+  // S3 keys this importer may read and write: its corpus prefix and its own sync state (D-175).
+  // Never the whole bucket and never the other source's state.
+  readonly objectKeyPatterns: readonly string[];
+}
+
+export const SOURCE_IMPORTS: Readonly<Record<SyncSource, SourceImport>> = {
+  gitlab: {
+    label: 'GitLab',
+    handler: 'gitlab_import.handler.lambda_handler',
+    allowlistFile: 'allowed-projects.json',
+    // The checkpoint folder is STATE_PREFIX in ingestion/gitlab_import/content.py.
+    objectKeyPatterns: [`${CORPUS_PREFIX}*`, 'ingestion-state/gitlab/*'],
+  },
+  confluence: {
+    label: 'Confluence',
+    handler: 'confluence_import.handler.lambda_handler',
+    allowlistFile: 'allowed-spaces.json',
+    // The checkpoint folder is STATE_PREFIX in ingestion/confluence_import/content.py.
+    objectKeyPatterns: [`${CONFLUENCE_PREFIX}*`, 'ingestion-state/confluence/*'],
+  },
+};
+
+export interface SourceImportConstructProps {
+  readonly source: SyncSource;
+  // Source-specific env vars (base URL, secret ARN). The construct adds the shared ones.
+  readonly environment: Readonly<Record<string, string>>;
+  // The approved projects or spaces.
+  readonly allowlist: readonly string[];
+  readonly corpusBucket: IBucket;
+  readonly secret: ISecret;
+  readonly opsTopic: ITopic;
+  // Holds the ownership record. ImportSource acquires it before the first importer call; the importer only
+  // reads it, before its first write and at every checkpoint (`LockLost`).
+  readonly controlTable: ITable;
+  // Rate and concurrency settings (spec 3.4).
+  readonly settings: SourceImportSettings;
+}
+
+export class SourceImportConstruct extends Construct {
+  readonly fn: LambdaFunction;
+  readonly cleanupFn: LambdaFunction;
+
+  constructor(scope: Construct, id: string, props: SourceImportConstructProps) {
+    super(scope, id);
+    const spec = SOURCE_IMPORTS[props.source];
+
+    const { fn } = addPythonImportLambda(this, {
+      fnId: 'Fn', // with the construct id: GitLabImportFn, ConfluenceImportFn
+      handler: spec.handler,
+      environment: {
+        S3_BUCKET: props.corpusBucket.bucketName,
+        ...props.environment,
+        SOURCE_NAME: props.source,
+        SYSTEM_STATE_TABLE_NAME: props.controlTable.tableName,
+        REQUESTS_PER_MINUTE: String(props.settings.requestsPerMinute),
+        CONCURRENCY: String(props.settings.concurrency),
+      },
+      reservedConcurrency: props.settings.concurrency,
+      bundledFiles: { [spec.allowlistFile]: allowlistJson(props.allowlist) },
+      opsTopic: props.opsTopic,
+      alarmDescription: `${spec.label} import failed`,
+    });
+    this.fn = fn;
+    this.cleanupFn = new CleanupSource(this, 'Cleanup', {
+      source: props.source, allowlist: props.allowlist, corpusBucket: props.corpusBucket, controlTable: props.controlTable,
+    }).fn;
+
+    // ListBucket stays bucket-wide: the grant helper adds no s3:prefix condition.
+    for (const pattern of spec.objectKeyPatterns) props.corpusBucket.grantReadWrite(fn, pattern);
+    props.secret.grantRead(fn);
+    grantSourceLock(fn, props.controlTable, props.source);
+    addLogEventAlarms(this, fn, props.opsTopic, props.source);
+  }
+}

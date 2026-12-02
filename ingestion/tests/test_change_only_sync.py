@@ -1,4 +1,4 @@
-"""Change-only sync, driven through ``export_scope`` (``tests/support/runs.export_all``) on the shared engine.
+"""Change-only sync, driven through ``import_batch`` (``tests/support/runs.import_all``) on the shared engine.
 
 GitLab: the project's default branch and HEAD SHA are compared with the sync state. An unchanged
 project costs 2 API calls. A moved HEAD is diffed with ``repository/compare?straight=true``; a
@@ -17,19 +17,19 @@ import unittest
 import urllib.parse
 from unittest import mock
 
-from common.engine import SyncState
-from confluence_export.adapter import ConfluenceAdapter
-from confluence_export.confluence_client import ConfluenceHttpSource
-from gitlab_export import content
-from gitlab_export.adapter import COMPARE_MAX_PATHS, GITLAB_DIFF_FILES_LIMIT, GitLabAdapter
-from gitlab_export.models import Diff
+from common.engine import ImportCheckpoint
+from confluence_import.adapter import ConfluenceAdapter
+from confluence_import.confluence_client import ConfluenceHttpSource
+from gitlab_import import content
+from gitlab_import.adapter import COMPARE_MAX_PATHS, GITLAB_DIFF_FILES_LIMIT, GitLabAdapter
+from gitlab_import.models import Diff
 from tests.support.http_fakes import no_wait_retry, resp
-from tests.support.runs import SourceUnavailable, export_all
+from tests.support.runs import SourceUnavailable, import_all
 from tests.support.sources import (
     PROJECT, FakeConfluence, FakeGitLabProject, GitLabApi, blob, confluence_page as page,
     confluence_page_key as page_key, gitlab_http_source, serving,
 )
-from tests.support.stores import Exact, Store, stored_state
+from tests.support.stores import Store, stored_state
 
 
 def key(path: str) -> str:
@@ -49,7 +49,7 @@ def renamed(old, new):
 
 
 def sync(source, store):
-    return export_all(GitLabAdapter(source), store, Exact())
+    return import_all(GitLabAdapter(source), store)
 
 
 def cursor(store):
@@ -72,7 +72,7 @@ class TestGitLabChangeOnly(unittest.TestCase):
         result = sync(self.gitlab, self.store)
         self.assertEqual(self.gitlab.calls, ["head"])  # no compare, no tree, no download
         self.assertEqual((self.store.puts, self.store.deletes), ([], []))  # not even the state
-        self.assertTrue(result.export_complete)
+        self.assertTrue(result.import_complete)
 
     def test_a_push_that_edits_deletes_and_renames_fetches_2_files_and_removal_markers_2(self):
         self.gitlab.push("s2", (changed("a.md"), deleted("b.md"), renamed("c.md", "d.md")),
@@ -113,7 +113,7 @@ class TestGitLabChangeOnly(unittest.TestCase):
         self.gitlab.push("s2", (changed("a.md"),), {"a.md": "# a v2", "b.md": "# b", "c.md": "# c"})
         self.gitlab.unreadable = {"a.md"}
         result = sync(self.gitlab, self.store)
-        self.assertFalse(result.export_complete)
+        self.assertFalse(result.import_complete)
         self.assertEqual(cursor(self.store)["sha"], "s1")
         self.assertEqual(self.store.objects[key("a.md")], b"# a\n")  # kept
         self.gitlab.unreadable = set()
@@ -126,15 +126,15 @@ class TestGitLabChangeOnly(unittest.TestCase):
     def test_a_held_back_file_advances_the_sha_and_stays_held_back_while_untouched(self):
         self.gitlab.push("s2", (changed("bad.md"),), {**self.gitlab.files, "bad.md": b"\xff"})
         result = sync(self.gitlab, self.store)
-        self.assertEqual((result.held_back, result.export_complete), (1, True))
+        self.assertEqual((result.excluded, result.import_complete), (1, True))
         self.assertEqual(cursor(self.store)["sha"], "s2")
-        held_back = stored_state(self.store, GitLabAdapter(None)).held_back
-        self.assertEqual(held_back[key("bad.md")].version, blob(b"\xff"))
+        excluded = stored_state(self.store, GitLabAdapter(None)).excluded
+        self.assertEqual(excluded[key("bad.md")].version, blob(b"\xff"))
         self.gitlab.calls.clear()
         self.gitlab.push("s3", (changed("a.md"),), {**self.gitlab.files, "a.md": "# a v2"})
         result = sync(self.gitlab, self.store)
         self.assertEqual(self.gitlab.reads, ["a.md"])
-        self.assertEqual(result.held_back, 1)
+        self.assertEqual(result.excluded, 1)
         # A later walk skips it too: its blob id is unchanged.
         self.gitlab.calls.clear()
         self.gitlab.push("s4", None, self.gitlab.files)
@@ -143,14 +143,14 @@ class TestGitLabChangeOnly(unittest.TestCase):
 
 
 class TestCompareSizeCap(unittest.TestCase):
-    """A compare reports paths without blob ids, so a scope resumed after a timeout would fetch the
+    """A compare reports paths without blob ids, so a project_or_space resumed after a timeout would fetch the
     same paths again forever. Over the cap, the adapter walks the tree instead (blob ids)."""
 
     def _list(self, changed_paths):
         gitlab = FakeGitLabProject({"f0.md": "# f0"})
         gitlab.push("s2", tuple(changed(f"f{i}.md") for i in range(changed_paths)), gitlab.files)
-        prior = SyncState(cursors={content.s3_key_for(PROJECT, ""): {"defaultBranch": "main", "sha": "s1"}})
-        return GitLabAdapter(gitlab).list_scope_resumable(prior, PROJECT, None, lambda: False)[0], gitlab
+        prior = ImportCheckpoint(cursors={content.s3_key_for(PROJECT, ""): {"defaultBranch": "main", "sha": "s1"}})
+        return GitLabAdapter(gitlab).list_documents(prior, PROJECT, None, lambda: False)[0], gitlab
 
     def test_a_compare_at_the_cap_is_used(self):
         changes, gitlab = self._list(COMPARE_MAX_PATHS)
@@ -269,7 +269,7 @@ class TestGitLabClient(unittest.TestCase):
 
 # --- Confluence ----------------------------------------------------------------------------------
 def confluence_sync(source, store):
-    return export_all(ConfluenceAdapter(source), store, None)
+    return import_all(ConfluenceAdapter(source), store)
 
 
 class TestConfluenceChangeOnly(unittest.TestCase):
@@ -376,7 +376,7 @@ class TestConfluenceClient(unittest.TestCase):
         source = ConfluenceHttpSource(base_url=base_url, email="e", api_token="t", spaces=["ENG"],
                                       retry=no_wait_retry())
         store = Store()
-        with mock.patch("confluence_export.confluence_client.urllib.request.urlopen", api.urlopen):
+        with mock.patch("confluence_import.confluence_client.urllib.request.urlopen", api.urlopen):
             confluence_sync(source, store)
         return api.urls, store
 

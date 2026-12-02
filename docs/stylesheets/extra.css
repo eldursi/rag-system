@@ -7,6 +7,7 @@ body {
   --docs-line: #e4e7ec;
   --docs-accent: #2563eb;
   --docs-accent-soft: #eff6ff;
+  --docs-diagram-group: #f3f8ff;
   --docs-code-bg: #f1f5f9;
   --docs-code-ink: #243047;
   --docs-note: #eff6ff;
@@ -30,6 +31,7 @@ body[data-md-color-scheme="slate"] {
   --docs-line: #344054;
   --docs-accent: #93c5fd;
   --docs-accent-soft: #1e3a5f;
+  --docs-diagram-group: #14233a;
   --docs-code-bg: #0b1220;
   --docs-code-ink: #e2e8f0;
   --docs-note: #172554;
@@ -315,18 +317,25 @@ body,
   background: var(--docs-note);
 }
 
+/* Diagrams keep their natural size (mermaid-init.js turns off useMaxWidth); a wide one scrolls in its box. */
 .md-typeset .mermaid {
   max-width: 100%;
+  overflow-x: auto;
   border: 1px solid var(--docs-line);
   border-radius: 0.5rem;
   padding: 1rem;
-  background: var(--docs-surface);
+  background: var(--docs-paper);
   box-shadow: none;
-  --md-default-fg-color--lightest: transparent;
-  --md-mermaid-label-bg-color: var(--docs-surface);
+  --md-default-fg-color--lightest: var(--docs-diagram-group);
+  --md-mermaid-label-bg-color: var(--docs-paper);
   --md-mermaid-sequence-label-fg-color: var(--docs-ink);
   --md-mermaid-sequence-label-bg-color: var(--docs-accent-soft);
   --md-mermaid-sequence-loop-fg-color: var(--docs-ink);
+}
+
+.md-typeset .mermaid:focus-visible {
+  outline: 2px solid var(--docs-accent);
+  outline-offset: 2px;
 }
 
 .md-typeset .rag-status-callout {

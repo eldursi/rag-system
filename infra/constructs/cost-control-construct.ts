@@ -1,6 +1,6 @@
 // CostControlConstruct: the money backstop (ADR-0007 layer 3). The MONTHLY AWS Budget at 100%
 // ACTUAL publishes to an SNS topic; a Budget watcher Lambda engages the Spend stop (a DynamoDB item
-// in the cost table). The daily budget, the monthly 50/80% ACTUAL and 100% FORECASTED notifications
+// in the system state table). The daily budget, the monthly 50/80% ACTUAL and 100% FORECASTED notifications
 // and a Cost Anomaly Detection subscription only alert the ops topic (D-84). The real-time question
 // cap and the Spend stop check live in the DynamoCostGuard implementation: Budgets data updates up to 3
 // times a day, so this construct is a backstop, not a real-time limit.
@@ -27,13 +27,14 @@ import {
 } from '../config.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { SPEND_STOP_KEY } from '../../contracts/runtime-constants.js';
 import { opsLogGroup } from './log-retention.js';
 import { logEventAlarm, opsAlarm } from './ops-alarm.js';
 
 const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'lambdas', 'budget-watcher', 'index.ts');
 
 export interface CostControlConstructProps {
-  readonly costTable: ITable;
+  readonly systemStateTable: ITable;
   // Daily cost alert (USD, context `dailyBudgetUsd`). Alert only: it never trips the Spend stop.
   readonly dailyBudgetUsd?: number;
   // Monthly cost ceiling (USD, context `monthlyBudgetUsd`). 100% ACTUAL trips the Spend stop.
@@ -75,7 +76,7 @@ export class CostControlConstruct extends Construct {
       bundling: { externalModules: [] }, // bundle the pinned DynamoDB SDK
       logGroup: watcherLogs,
       environment: {
-        COST_TABLE_NAME: props.costTable.tableName,
+        SYSTEM_STATE_TABLE_NAME: props.systemStateTable.tableName,
         // The Budget watcher VALIDATES before engaging: the delivery must arrive from this topic and carry
         // an AWS Budgets notification naming this account. Conditioning the topic policy narrows
         // who can deliver; this is the check that decides whether to trip, and it is the half that
@@ -84,7 +85,13 @@ export class CostControlConstruct extends Construct {
         EXPECTED_ACCOUNT_ID: account,
       },
     });
-    props.costTable.grant(watcher, 'dynamodb:PutItem'); // it only writes the Spend stop item
+    watcher.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:PutItem'], resources: [props.systemStateTable.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [SPEND_STOP_KEY] },
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
+    }));
     topic.addSubscription(new LambdaSubscription(watcher));
 
     // AWS Budgets must be allowed to publish to the topic (the service, not an account principal).

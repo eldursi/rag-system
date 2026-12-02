@@ -7,20 +7,42 @@ MCP is a standard way for AI tools to call outside tools. The test gateway is a 
 endpoint in front of `POST /query` ([D-207](decision-log.md#d-207)). It offers 1 tool, `ask_the_docs`, with 1 input,
 `text`. The gateway is an Amazon Bedrock AgentCore Gateway. It speaks MCP version 2025-03-26 only.
 
+## How the gateway reaches the documents
+
+1. The coding tool calls `ask_the_docs` on the AgentCore Gateway.
+2. The gateway sends the question to the API Gateway REST API at `POST /query`.
+3. The query Lambda embeds the question and searches the S3 Vectors index directly.
+4. The answer path applies its grounding checks and returns an answer with citations, or a refusal.
+
+The Bedrock Knowledge Base indexes the source documents into S3 Vectors. The gateway does not call the
+Knowledge Base directly. The API path also applies the existing audit, freshness and question-limit controls.
+See `infra/constructs/mcp-gateway-construct.ts` and `src/implementations/s3vectors/hybrid-retrieval.ts`.
+
+A company gateway could expose the same `POST /query` endpoint. Its authentication and corpus access require
+an approved company design. The test gateway is not that production design.
+
+AWS also supports a direct AgentCore Gateway Knowledge Base target. AWS limits that target to managed
+Knowledge Bases ([AWS documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-gateway-target.html)).
+This system uses a `VECTOR` Knowledge Base, so that target does not apply to the current design.
+
 ## Connect
 
 ![A coding tool calls the dev gateway and the query API](assets/slides/mcp-route.png)
 
 [View the steps](assets/slides/mcp-route.gif)
 
-The dev gateway URL is:
+The gateway exists only when a developer deploys it with `--context mcpGateway=true`. Its URL is the stack
+output `GatewayUrl` of `RagRetrievalStack`. Read it, and use it as `<URL>` below:
 
-```text
-https://rag-ask-the-docs-test-suzrfvdfj9.gateway.bedrock-agentcore.eu-west-1.amazonaws.com/mcp
+```bash
+aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
+  --query "Stacks[0].Outputs[?OutputKey=='GatewayUrl'].OutputValue" --output text
 ```
 
-**Claude Code.** Proven on 2026-11-27: the status is Connected, and 1 call returned "90 days hot, then 1 year
-cold, then deleted" with 1 citation.
+If the command prints nothing, no gateway exists in that account. Ask a developer to deploy it
+(see [Deploy and remove](#deploy-and-remove-developer)).
+
+**Claude Code.**
 
 1. Run `claude mcp add --transport http rag-docs <URL>`. Add `--scope user` to use it in all projects.
 2. Start a new session and run `/mcp`. The server `rag-docs` must show Connected.

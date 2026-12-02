@@ -5,7 +5,7 @@
 
 - **Sources:** GitLab repositories (Markdown files) and Confluence spaces (pages). There is no Jira source.
 - **Settings:** CDK context values (non-secret) plus 1 Secrets Manager secret per source (the token).
-- **To add or remove a source scope:** change the setting and redeploy. No code changes.
+- **To add or remove a project or space:** change the setting and redeploy. No code changes.
 
 > **Index only employee-readable content that its Content owner approved (ADR-0010).** Every source is closed by
 > default: an unset list means that source does not run. Get the Content owner's OK before you add a
@@ -26,11 +26,11 @@
 Check with `pnpm run deploy:review --config deployment/production.json`. It lists every unconfigured
 field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 
-## How ingestion flows
+## How the sync flows
 
-- Each source has an exporter Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
+- Each source has an importer Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
 - The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
-- 2 Standard Step Functions machines run the sync: ExportSource (1 execution per source) drives the exporters, then IngestSource indexes.
+- 2 Standard Step Functions machines run the sync: ImportSource (1 execution per source) drives the importers, then IndexSource indexes.
 - Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents get a removal marker.
   Old vectors can remain until a successful indexing job. For urgent removal, use the
   [Content pause procedure](RUNBOOK.md#content-pause-blocks-every-answer).
@@ -39,59 +39,74 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
-  S["EventBridge Scheduler<br/>1 schedule per source, twice a day"] --> EA["ExportSource<br/>1 execution per source, 1 child per scope"]
-  EA --> X["Exporters write changed files only<br/>(SHA gate) and mark removals"]
-  X --> B["S3 corpus bucket<br/>gitlab/ and confluence/"]
-  B --> IA["IngestSource<br/>StartIngestionJob, 1 source at a time"]
-  IA --> P{"Poll every 60 s:<br/>job in a final state?"}
-  P -->|"COMPLETE, 0 failed,<br/>export complete"| OK["Commit the last complete sync"]
-  P -->|"COMPLETE, 0 failed,<br/>export incomplete"| REL["Release the lock, no email<br/>freshness alarm after about 22 h"]
-  P -->|"FAILED, STOPPED<br/>or failed documents"| AL["Email to OpsAlerts"]
+  S["EventBridge Scheduler<br/>1 schedule per source, 03:00 and 12:00 UTC<br/>off until syncSchedulesEnabled"] --> EA["ImportSource<br/>1 execution per source"]
+  EA --> AQ{"AcquireImport:<br/>does another run own the source?"}
+  AQ -->|"yes"| SK["Skipped, no email"]
+  AQ -->|"no"| X["1 child per project or space<br/>Importers write changed files only (SHA gate)<br/>and mark removals in the S3 corpus bucket"]
+  X --> CL["CleanupRemovedContent"]
+  CL --> IR{"Import result"}
+  IR -->|"unsafe, unrepaired<br/>or every project unreadable"| IF["Release, 1 email, ImportFailed<br/>(after a 960 s drain when unsafe)"]
+  IR -->|"otherwise"| SQ["SendIndexRequest"]
+  SQ --> Q["SQS queue"]
+  Q --> CO["Consumer Lambda"]
+  CO --> IA["IndexSource"]
+  IA --> SJ["AcceptIndexRequest,<br/>StartIngestionJob"]
+  SJ --> P{"Poll every 60 s:<br/>job in a final state?"}
+  SJ -->|"start rejected"| REL2["Release, 1 email"]
+  SJ -->|"start or status unknown"| KEEP["Keep ownership, 1 email"]
+  P -->|"COMPLETE, 0 failed,<br/>import complete"| OK["FinaliseResult writes the<br/>last complete sync"]
+  P -->|"COMPLETE, 0 failed,<br/>import incomplete"| REL["Release ownership, no email<br/>freshness alarm after about 22 h"]
+  P -->|"FAILED, STOPPED<br/>or failed documents"| AL["Release, 1 email to OpsAlerts"]
 
   classDef good fill:#6fcf8633,stroke:#1f8a43,stroke-width:2px
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   classDef bad fill:#f08a9633,stroke:#b8323f,stroke-width:2px
   class OK good
-  class REL warn
-  class AL bad
+  class SK,REL warn
+  class IF,AL,REL2,KEEP bad
 ```
 
 Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
-`infra/constructs/export-source-construct.ts`; `infra/constructs/ingest-source-construct.ts`. An incomplete export sends
-no email: `IngestSourceSourceFreshnessAlarm<source>` fires after about 22 h without a new last complete sync
+`infra/constructs/import-source-construct.ts`; `infra/constructs/index-source-construct.ts`. An incomplete import sends
+no email: `IndexSourceSourceFreshnessAlarm<source>` fires after about 22 h without a new last complete sync
 (`FRESHNESS_ALARM_WINDOW_HOURS`).
 
 ### Sizing: what 1 run covers
 
-- ExportSource starts 1 child execution per scope (project or space). Step Functions starts the next scope
-  when a child ends. The setting `sourceExport.<source>.concurrency` (default 1, at most 40) sets how many run at once.
-- Each child loops a worker call of up to 15 minutes (the Lambda maximum). The worker returns `done`, `more`,
-  `wait` or `busy`. A scope ends `incomplete` after `maxRoundsPerScope` rounds (default 8).
+- ImportSource starts 1 child execution per project or space. Step Functions starts the next one
+  when a child ends. The setting `sourceImport.<source>.concurrency` (default 1, at most 40) sets how many run at once.
+- Each child loops an importer call of up to 15 minutes (the Lambda maximum). The importer returns `more`, `retry`,
+  `complete` or `failed`. There is no round cap: AWS's 25,000-event history limit is the backstop (D-265).
 - The rate limits are settings, not measured numbers: `requestsPerMinute` 200 for GitLab and 300 for Confluence.
-  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
+  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY].
 - Only changed documents are read. After the first sync, an unchanged project or space costs few calls.
-- The list size does not bound the run: each child execution has its own history. Synth refuses a setting
-  whose worst case passes a limit (D-257 to D-261).
+- The list size does not bound the run: each child execution has its own history. Synth refuses a list whose
+  state data passes 200,000 bytes (see "Long project and space lists").
 - The schedules are off until the setting `syncSchedulesEnabled` is `true`. Turn it on only after a manual
   sync with real tokens completes.
-- To resume sooner than the next scheduled run, start ExportSource by hand, once per source. A failed run
-  removed its lock. IngestSource then runs as `<source>-<name>`.
+- ImportSource times out after 12 hours. Saved progress survives. The source stays owned for 12 h 30 min from the
+  start, plus a 960 s drain. A 03:00 run that times out at 15:00 frees the source at about 15:46. The 12:00 run
+  skips it, and the next import starts at 03:00 the next day. A first import loses about 1 day per timeout.
+- To resume sooner than the next scheduled run, start ImportSource by hand, once per source. A source that another
+  run owns is skipped. IndexSource then runs as `<source>-<name>`.
 
 ```bash
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "<name>" --input '{"source":"gitlab"}'
 ```
 
-**When a scope times out.** The worker saves a checkpoint per scope
-(`ingestion-state/<source>/scopes/<scope>.json`). The alarm `IngestionExportDurationAlarm` (GitLab) or
-`ConfluenceIngestionExportDurationAlarm` warns at 80 % of the timeout.
+**When an importer call times out.** The importer saves a checkpoint per project or space
+(`ingestion-state/<source>/scopes/<project or space>.json`). The alarm `GitLabImportDurationAlarm` (GitLab) or
+`ConfluenceImportDurationAlarm` warns at 840 s of the 900 s timeout.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
-  T1["1 worker call times out"] --> T2["Only that scope is incomplete"]
-  T2 --> T3["The other scopes still run"]
-  T3 --> T4["The source is ingested<br/>with no new last complete sync"]
-  T4 --> T5["The next run goes on<br/>from the scope checkpoint"]
+  T1["1 importer call times out"] --> T2["The child returns unsafe writes<br/>(ReturnUnsafeWrites)"]
+  T2 --> CL["CleanupRemovedContent still runs,<br/>then ImportResult sees unsafe"]
+  CL --> T3["The parent marks draining,<br/>waits 960 s and releases"]
+  T3 --> T4["1 email, ImportFailed,<br/>no index request"]
+  T4 --> T5["The next run goes on<br/>from the checkpoints"]
+  CL -.-> M["MarkDraining fails: 1 email, no release,<br/>the source stays owned until expiry plus 960 s"]
 
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class T2 warn
@@ -102,27 +117,33 @@ flowchart TD
 - **Where the lists live.** Only in `deployment/production.json` (`gitlabProjects`, `confluenceSpaces`).
   The checked-in file keeps placeholder lists; the real lists stay in the copy that the company pipeline deploys.
 - **How they reach the Lambda.** A list is not an environment variable: a Lambda allows 4 KB of
-  environment variables in total, and 960 project paths are about 47 KB. `deploy:production` passes each
+  environment variables in total, and a long list is far larger. `deploy:production` passes each
   list as 1 `--context` value (`contextArguments` in `infra/deployment-config.ts`, no shell). CDK writes it
-  into the exporter package as `allowed-projects.json` or `allowed-spaces.json`. The exporter reads the
+  into the importer package as `allowed-projects.json` or `allowed-spaces.json`. The importer reads the
   file when it starts.
 - **A change needs a redeploy.** The list is part of the deployed code. The next sync uses the new list
   and puts a removal marker on the documents of a removed project or space.
-- **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the exporter fail
-  when it starts, and `IngestionExportErrorsAlarm` or `ConfluenceIngestionExportErrorsAlarm` fires. The
-  exporter never falls back to "index everything".
+- **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the importer fail
+  when it starts, and `GitLabImportErrorsAlarm` or `ConfluenceImportErrorsAlarm` fires. The
+  importer never falls back to "index everything".
 
 | List size | Fits? | Source |
 |---|---|---|
-| 960 GitLab paths | Yes. About 47 KB in the file and on the CDK command line. 1 child execution per project. | `tests/export-allowlist-synth.test.ts` |
-| About 2,500 project paths | The limit of 1 command-line argument, about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. Past that, stop and report. | - |
+| 880 GitLab paths of 48 characters | Yes. State data is 4,096 + 2 x 44,881 + 120 x 880 = 199,458 bytes, under 200,000. | `checkImportPayload` (`infra/constructs/sync-timing.ts`) |
+| 960 GitLab paths of 48 characters | No. State data is about 217,000 bytes, so synth refuses it. A list of 960 paths fits only when the paths average 39 characters or less. | `tests/export-allowlist-synth.test.ts` uses short names |
+| About 2,500 project paths | No. The state data limit binds first. The limit of 1 command-line argument, about 128 KB on Linux, binds later [VERIFY: Linux kernel limit, not an AWS number]. | - |
+
+The estimate is `4096 + 2 x (list bytes) + 120 x (entries)`. If synth refuses a list, stop and report.
 
 To count and size a list before a deploy (no AWS call):
 
 ```bash
 jq '.context.gitlabProjects | length' deployment/production.json
 jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
+jq '.context.gitlabProjects | 4096 + 2 * (tojson | utf8bytelength) + 120 * length' deployment/production.json
 ```
+
+The third command prints the estimate. It must be 200,000 or less. Use `.context.confluenceSpaces` for Confluence.
 
 ---
 
@@ -153,7 +174,7 @@ jq -r '.context.gitlabProjects | join(",")' deployment/production.json | wc -c
 - Use a group or project access token of a service account (a bot user), role Reporter, not a person's token.
   For several projects, use a group access token on a group that holds all of them.
 - Scope **`read_api`** only. `read_repository` is not enough: GitLab limits it to Git-over-HTTP and the
-  repository files API, and the exporter also calls `/projects/:id` and `/repository/tree`
+  repository files API, and the importer also calls `/projects/:id` and `/repository/tree`
   ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/), checked 2026-11-18).
 - gitlab.com tokens expire after at most 365 days. The sync then fails with HTTP 401 until the token is replaced.
 

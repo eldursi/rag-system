@@ -11,6 +11,7 @@ import type { ILogGroup } from 'aws-cdk-lib/aws-logs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
+import { CONTENT_PAUSE_KEY, SPEND_STOP_KEY } from '../../contracts/runtime-constants.js';
 import { SESSION_HEADER } from '../../contracts/http-headers.js';
 import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
@@ -52,15 +53,12 @@ export interface QueryApiConstructProps {
   // The source profiles that modelArn and nonAnswerCheckModelArn were copied from. Invoking an
   // application profile also needs bedrock:InvokeModel on its source.
   readonly modelSourceArns?: readonly string[];
-  readonly costTable: ITable;
-  // Required, no fallback to costTable: the freshness table from IngestionStack.
-  readonly freshnessTable: ITable;
+  readonly systemStateTable: ITable;
   readonly freshnessSources?: readonly string[];
-  // /feedback verdict store (harvested into the evaluation set, ADR-0002).
+  // /feedback verdict store (harvested into the evaluation set, D-226).
   readonly feedbackTable: ITable;
   // Converse-path follow-up conversations: GetItem the session, PutItem it back.
   readonly conversationTable: ITable;
-  readonly exactTable: ITable;
   readonly auditLogGroup: ILogGroup;
   // The hybrid retriever's index ARN and the KB's embedding model from IngestionStack ->
   // VECTOR_INDEX_ARN, EMBEDDING_MODEL_ARN. Both are required: synth fails without them.
@@ -81,8 +79,8 @@ export class QueryApiConstruct extends Construct {
     super(scope, id);
     const stack = Stack.of(this);
     // Fail at synth, not at runtime. (Untyped callers and JS bypass the required props, so check the value too.)
-    if (!props.freshnessTable) throw new Error('QueryApiConstruct: freshnessTable is required');
-    const freshnessTable = props.freshnessTable;
+    if (!props.systemStateTable) throw new Error('QueryApiConstruct: systemStateTable is required');
+    const systemStateTable = props.systemStateTable;
     const freshnessSources = props.freshnessSources ?? [];
     // The hybrid retriever needs the index and the KB's embedding model.
     if (!props.vectorIndexArn || !props.embeddingModelArn) {
@@ -123,9 +121,7 @@ export class QueryApiConstruct extends Construct {
       // localhost, so the bundle needs no Secrets Manager SDK client (src/implementations/secrets).
       ...(sharedSecret ? { paramsAndSecrets: ParamsAndSecretsLayerVersion.fromVersion(ParamsAndSecretsVersions.V1_0_103) } : {}),
       environment: toQueryLambdaEnv(settings, {
-        exactTableName: props.exactTable.tableName,
-        costTableName: props.costTable.tableName,
-        freshnessTableName: freshnessTable.tableName,
+        systemStateTableName: systemStateTable.tableName,
         freshnessRequiredSources: freshnessSources,
         feedbackTableName: props.feedbackTable.tableName,
         conversationTableName: props.conversationTable.tableName,
@@ -138,29 +134,22 @@ export class QueryApiConstruct extends Construct {
       }),
     });
 
-    // Least-privilege data access.
-    // Freshness uses BatchGetItem. Exact lookup queries the identifier partition.
-    queryFn.addToRolePolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['dynamodb:BatchGetItem'],
-        resources: [freshnessTable.tableArn],
-      }),
-    );
-    queryFn.addToRolePolicy(new PolicyStatement({
-      actions: ['dynamodb:Query'],
-      resources: [props.exactTable.tableArn],
-    }));
-    // GetItem (Spend stop, strongly consistent) + UpdateItem (day counter); no transaction (D-138).
-    queryFn.addToRolePolicy(
-      new PolicyStatement({
-        effect: Effect.ALLOW,
-        actions: ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
-        resources: [props.costTable.tableArn],
-      }),
-    );
+    // D-268: shared physical storage, independent access patterns and key-restricted actions.
+    for (const [actions, keys] of [
+      [['dynamodb:BatchGetItem'], [CONTENT_PAUSE_KEY, ...freshnessSources.map(source => `source#${source}`)]],
+      [['dynamodb:GetItem'], [SPEND_STOP_KEY]],
+      [['dynamodb:UpdateItem'], ['count#*']],
+    ]) {
+      queryFn.addToRolePolicy(new PolicyStatement({
+        actions, resources: [systemStateTable.tableArn],
+        conditions: {
+          'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': keys },
+          Null: { 'dynamodb:LeadingKeys': 'false' },
+        },
+      }));
+    }
     props.auditLogGroup.grantWrite(queryFn); // CreateLogStream + PutLogEvents on the audit group
-    props.feedbackTable.grantWriteData(queryFn); // PutItem for /feedback verdicts
+    queryFn.addToRolePolicy(new PolicyStatement({ actions: ['dynamodb:PutItem'], resources: [props.feedbackTable.tableArn] }));
     // Only the 2 calls DynamoConversationStore makes (a strongly consistent GetItem, a PutItem).
     queryFn.addToRolePolicy(new PolicyStatement({
       effect: Effect.ALLOW,

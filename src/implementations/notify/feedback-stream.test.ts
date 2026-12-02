@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { toFeedbackChanges } from './feedback-stream.js';
 
 describe('toFeedbackChanges', () => {
-  it('reads the key, both verdicts and the optional fields', () => {
+  it('reads the key, both verdicts and the optional fields, and drops a stored sourceIp', () => {
     const changes = toFeedbackChanges({
       Records: [
         {
@@ -24,7 +24,7 @@ describe('toFeedbackChanges', () => {
     expect(changes).toEqual([
       {
         traceId: 't-1', verdict: 'down', oldVerdict: 'up', timestamp: '2026-11-26T10:00:00Z',
-        category: 'outdated', comment: 'old page', sourceIp: '203.0.113.7',
+        category: 'outdated', comment: 'old page',
       },
       { traceId: 't-2', verdict: 'down' },
     ]);

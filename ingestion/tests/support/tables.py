@@ -10,7 +10,6 @@ from common.engine import utc_iso
 
 SOURCE_RECORD = json.loads(
     (pathlib.Path(__file__).resolve().parents[3] / "contracts" / "source-record.contract.json").read_text("utf-8"))
-ACQUIRE_CONDITION = SOURCE_RECORD["lock"]["conditions"]["acquire"]
 
 
 class ConditionalCheckFailed(Exception):
@@ -32,6 +31,21 @@ class Cancelled(Exception):
         }
 
 
+class EmptyValueMap(Exception):
+    """Stands in for botocore's ClientError when a request sends an empty ExpressionAttributeValues map:
+    DynamoDB rejects it with ValidationException ("ExpressionAttributeValues must not be empty")."""
+
+    def __init__(self) -> None:
+        super().__init__("ExpressionAttributeValues must not be empty")
+        self.response = {"Error": {"Code": "ValidationException"}}
+
+
+def refuse_empty_values(values) -> None:
+    """Like DynamoDB: the argument may be omitted, but a map that is sent must not be empty."""
+    if values is not None and not values:
+        raise EmptyValueMap()
+
+
 class FakeTable:
     """A table of 1 item that EVALUATES the condition expression it is given, so the tests check
     the expression the lock really sends, not a copy of the lock rules. It models DynamoDB's
@@ -50,6 +64,8 @@ class FakeTable:
     def _evaluate(self, expression: str, values: dict) -> bool:
         if expression is None:
             return True
+        if " AND " in expression:
+            return all(self._evaluate(part, values) for part in expression.split(" AND "))
         self.conditions.append(expression)
         held = self.item
         for clause in [c.strip() for c in expression.split(" OR ")]:
@@ -78,12 +94,14 @@ class FakeTable:
         return False
 
     def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        refuse_empty_values(ExpressionAttributeValues)
         if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
             raise ConditionalCheckFailed()
         self.item = dict(Item)
         self.puts.append(dict(Item))
 
     def delete_item(self, Key, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
+        refuse_empty_values(ExpressionAttributeValues)
         if not self._evaluate(ConditionExpression, ExpressionAttributeValues or {}):
             raise ConditionalCheckFailed()
         self.deletes.append(dict(Key))
@@ -104,6 +122,7 @@ class FakeControlTable:
         self.meta = types.SimpleNamespace(client=types.SimpleNamespace(transact_write_items=self._transact))
 
     def _allowed(self, pk: str, condition, values) -> bool:
+        refuse_empty_values(values)
         return FakeTable(self.items.get(pk))._evaluate(condition, values or {})
 
     def put_item(self, Item, ConditionExpression=None, ExpressionAttributeValues=None):  # noqa: N803
@@ -154,12 +173,13 @@ def held_table(owner: str, source: str) -> FakeControlTable:
 
 
 def acquire(table, source: str, owner: str, now: datetime | None = None, seconds: int = 14400) -> None:
-    """ExportSource's native lock acquire: 1 conditional PutItem with the contract's acquire condition.
-    Raises ``ConditionalCheckFailed`` when another owner holds a live lock."""
+    """Seed ``source`` as held by ``owner``, for tests of the commit, release and owner checks. The
+    acquisition rules themselves are tested through ``DynamoSourceLock.acquire_import``
+    (``tests/test_scheduled_ownership.py``). Raises ``ConditionalCheckFailed`` when another owner holds it."""
     moment = now or datetime.now(timezone.utc)
     table.put_item(
         Item={"pk": f"lock#{source}", "lockOwner": owner,
               "lockExpiresAt": utc_iso(moment + timedelta(seconds=seconds)), "acquiredAt": utc_iso(moment)},
-        ConditionExpression=ACQUIRE_CONDITION,
+        ConditionExpression="attribute_not_exists(pk) OR lockOwner = :me",
         ExpressionAttributeValues={":me": owner},
     )

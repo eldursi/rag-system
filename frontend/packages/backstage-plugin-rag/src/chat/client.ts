@@ -12,7 +12,6 @@ import type {
   RagErrorKind,
   RagCitation,
   RagIndexStatus,
-  RagRelatedLink,
   RagError,
   RagFeedbackInput,
   RagFeedbackResult,
@@ -187,7 +186,6 @@ function toRagAnswer(body: unknown): RagAnswer | null {
     answer: body.answer,
     citations: toRagCitations(body.citations),
     index: toRagIndex(body.index),
-    ...toRagRelated(body.related),
     refused: typeof body.refused === 'boolean' ? body.refused : false,
     traceId: typeof body.traceId === 'string' ? body.traceId : '',
     ...(typeof body.sessionId === 'string' && body.sessionId !== '' ? { sessionId: body.sessionId } : {}),
@@ -206,18 +204,6 @@ function toRagIndex(value: unknown): RagIndexStatus | undefined {
     return undefined;
   }
   return { updatedAt, stale, partial };
-}
-
-/** Related links: an entry without a string title and url is dropped. The key is absent when none remain. */
-function toRagRelated(value: unknown): { related?: RagRelatedLink[] } {
-  if (!Array.isArray(value)) return {};
-  const related: RagRelatedLink[] = [];
-  for (const entry of value) {
-    if (isRecord(entry) && typeof entry.title === 'string' && typeof entry.url === 'string') {
-      related.push({ title: entry.title, url: entry.url });
-    }
-  }
-  return related.length > 0 ? { related } : {};
 }
 
 /** Citations are evidence: a malformed entry is dropped rather than rendered as a broken card. */

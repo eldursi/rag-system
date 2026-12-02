@@ -37,21 +37,6 @@ const sampleAnswer: RagAnswer = {
   traceId: 'trace-1',
 };
 
-describe('RagClient.query: related links', () => {
-  it('keeps well-formed related entries and drops malformed ones', async () => {
-    const body = {
-      ...sampleAnswer,
-      related: [{ title: 'SRE-204', url: 'https://wiki.example.com/a', extra: 1 }, { title: 'no url' }, 'x'],
-    };
-    const { fetchImpl } = fakeFetch(() => jsonResponse(200, body));
-    const client = new RagClient({ apiBaseUrl: () => 'https://api.example.com', fetchImpl });
-
-    const result = await client.query('SRE-204?');
-
-    expect(result.ok && result.answer.related).toEqual([{ title: 'SRE-204', url: 'https://wiki.example.com/a' }]);
-  });
-});
-
 describe('RagClient.query', () => {
   it('returns ok:true with the answer on a 2xx response', async () => {
     const { fetchImpl } = fakeFetch(() => jsonResponse(200, sampleAnswer));

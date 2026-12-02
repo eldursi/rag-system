@@ -1,32 +1,39 @@
-// The 1 home for the sync machines' timing numbers (infra/constructs/sync-timing.ts). Each test pins
+// The 1 home for the sync machines' timing numbers (infra/constructs/sync-timing.ts, D-265). Each test pins
 // a number or a relation between numbers; architecture/sync-cadence checks the deployed values.
 import { describe, it, expect } from 'vitest';
+import type { RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
 import {
-  SYNC_TIMING, SOURCE_LOCK, HEALTHY_RUN_HOURS, RETRIERS, EXPORTER_BUSY_RETRY,
-  LAMBDA_SERVICE_RETRY, SNS_RETRY, GET_JOB_RETRY, INGEST_STEP_RETRY, COMPLETION_RETRY,
-  SYNC_SCHEDULE_HOURS_UTC, SYNC_SCHEDULE_EXPRESSION, DYNAMO_LOCK_RETRY, retryWaitSeconds, checkExportBounds, exportDeadlineSeconds, ingestHistoryBound, sourceExportSettings, SOURCE_EXPORT_DEFAULTS,
+  SYNC_TIMING, IMPORT_LOCK, INDEX_LOCK, HEALTHY_RUN_HOURS, IMPORT_THROTTLE_RETRY, CONTROL_RETRY, SEND_RETRY,
+  INDEX_CAPACITY_RETRY, TRANSIENT_INDEX_READ_ERRORS, SYNC_SCHEDULE_HOURS_UTC, SYNC_SCHEDULE_EXPRESSION, DYNAMO_LOCK_RETRY,
+  checkImportPayload, indexHistoryBound, INDEX_HISTORY, sourceImportSettings, SOURCE_IMPORT_DEFAULTS, STATE_DATA_LIMIT_BYTES,
 } from '../infra/constructs/sync-timing.js';
 
-const DAY = 86_400;
+/** The longest total wait of a retrier: every interval at its maximum (no jitter), capped by maxDelay. */
+function retryWaitSeconds(r: RetryProps): number {
+  let total = 0;
+  for (let i = 0; i < (r.maxAttempts ?? 3); i++) {
+    const wait = (r.interval?.toSeconds() ?? 1) * (r.backoffRate ?? 2) ** i;
+    total += r.maxDelay ? Math.min(wait, r.maxDelay.toSeconds()) : wait;
+  }
+  return total;
+}
 
-describe('sync timing', () => {
-  it('both machines time out after 24 h; the ExportBatch Task timeout is above the Lambda timeout', () => {
-    expect(SYNC_TIMING.exportTimeout.toSeconds()).toBe(DAY);
-    expect(SYNC_TIMING.ingestTimeout.toSeconds()).toBe(DAY);
-    expect(SYNC_TIMING.exporterLambdaTimeout.toSeconds()).toBe(900);
-    expect(SYNC_TIMING.exportBatchTaskTimeout.toSeconds()).toBeGreaterThan(SYNC_TIMING.exporterLambdaTimeout.toSeconds());
+describe('sync timing (D-265)', () => {
+  it('ImportSource times out after 12 h, IndexSource after 24 h; the importer Task timeout is above the Lambda timeout', () => {
+    expect(SYNC_TIMING.importTimeout.toSeconds()).toBe(43_200);
+    expect(SYNC_TIMING.indexTimeout.toSeconds()).toBe(86_400);
+    expect(SYNC_TIMING.importerLambdaTimeout.toSeconds()).toBe(900);
+    expect(SYNC_TIMING.importBatchTaskTimeout.toSeconds()).toBeGreaterThan(SYNC_TIMING.importerLambdaTimeout.toSeconds());
   });
 
-  // ADR-0022: the hold spans export, queue handoff and ingestion; IngestSource renews it at TakeLock.
-  it('SOURCE_LOCK outlives every machine timeout plus the queue handoff plus 1 exporter call, and is 90,000 s', () => {
-    const longestMachine = Math.max(SYNC_TIMING.exportTimeout.toSeconds(), SYNC_TIMING.ingestTimeout.toSeconds());
-    expect(SOURCE_LOCK.toSeconds()).toBeGreaterThan(
-      longestMachine + SYNC_TIMING.queueHandoff.toSeconds() + SYNC_TIMING.exporterLambdaTimeout.toSeconds(),
-    );
-    expect(SOURCE_LOCK.toSeconds()).toBe(90_000);
+  // Plan section 1: fixed expiries, never extended.
+  it('import ownership: start + 12 h + 30 min (45,000 s); index ownership: start + 24 h', () => {
+    expect(IMPORT_LOCK.toSeconds()).toBe(45_000);
+    expect(IMPORT_LOCK.toSeconds()).toBe(SYNC_TIMING.importTimeout.toSeconds() + SYNC_TIMING.queueHandoff.toSeconds());
+    expect(INDEX_LOCK.toSeconds()).toBe(SYNC_TIMING.indexTimeout.toSeconds());
   });
 
-  it('the queue handoff bound covers every SQS receive', () => {
+  it('the queue handoff covers every SQS receive', () => {
     expect(SYNC_TIMING.queueHandoff.toSeconds()).toBeGreaterThanOrEqual(
       SYNC_TIMING.maxReceiveCount * SYNC_TIMING.queueVisibility.toSeconds(),
     );
@@ -34,35 +41,35 @@ describe('sync timing', () => {
     expect(SYNC_TIMING.queueVisibility.toSeconds()).toBeGreaterThanOrEqual(6 * SYNC_TIMING.consumerTimeout.toSeconds());
   });
 
-  it('EXPORTER_BUSY_RETRY waits longer than 1 exporter call, with no jitter (section 3.4)', () => {
-    expect(retryWaitSeconds(EXPORTER_BUSY_RETRY)).toBe(1_050);
-    expect(retryWaitSeconds(EXPORTER_BUSY_RETRY)).toBeGreaterThan(SYNC_TIMING.exporterLambdaTimeout.toSeconds());
-    expect(EXPORTER_BUSY_RETRY.jitterStrategy).toBe('NONE');
-    expect(EXPORTER_BUSY_RETRY.errors).toEqual(['Lambda.TooManyRequestsException']);
+  it('IMPORT_THROTTLE_RETRY waits longer than 1 importer call, with no jitter, and retries only a refused call', () => {
+    expect(retryWaitSeconds(IMPORT_THROTTLE_RETRY)).toBe(1_050);
+    expect(retryWaitSeconds(IMPORT_THROTTLE_RETRY)).toBeGreaterThan(SYNC_TIMING.importerLambdaTimeout.toSeconds());
+    expect(IMPORT_THROTTLE_RETRY.jitterStrategy).toBe('NONE');
+    expect(IMPORT_THROTTLE_RETRY.errors).toEqual(['Lambda.TooManyRequestsException']);
   });
 
-  it('drainWait outlasts 1 exporter call (spec 9.2), and the native lock retrier never retries an answer', () => {
+  it('drainWait outlasts 1 importer call, and the native ownership retrier never retries an answer', () => {
     expect(SYNC_TIMING.drainWait.toSeconds()).toBe(960);
-    expect(SYNC_TIMING.drainWait.toSeconds()).toBeGreaterThan(SYNC_TIMING.exporterLambdaTimeout.toSeconds());
+    expect(SYNC_TIMING.drainWait.toSeconds()).toBeGreaterThan(SYNC_TIMING.importerLambdaTimeout.toSeconds());
     expect(DYNAMO_LOCK_RETRY.errors).not.toContain('DynamoDB.ConditionalCheckFailedException');
     expect(DYNAMO_LOCK_RETRY.errors).not.toContain('States.ALL');
     expect(retryWaitSeconds(DYNAMO_LOCK_RETRY)).toBe(30);
   });
 
-  it('the 6 retriers have the maximum waits of the design table (ADR-0022)', () => {
-    expect(RETRIERS.length).toBe(6);
-    expect([LAMBDA_SERVICE_RETRY, SNS_RETRY, INGEST_STEP_RETRY, COMPLETION_RETRY].map(retryWaitSeconds))
-      .toEqual([14, 14, 35, 35]);
+  it('the bounded retriers: control Lambdas 14 s, sends 35 s, capacity refusals 900 s', () => {
+    expect([CONTROL_RETRY, SEND_RETRY, INDEX_CAPACITY_RETRY].map(retryWaitSeconds)).toEqual([14, 35, 900]);
+    expect(CONTROL_RETRY.errors).not.toContain('States.ALL');
   });
 
-  it('GetIngestionJob: 30 s timeout, as StartIngestionJob; its retrier waits at most 75 s, with full jitter (D-136)', () => {
+  // Plan section 5: a transient GetIngestionJob error is retried by the next poll, not at once.
+  it('GetIngestionJob: 30 s timeout; its transient errors have no retrier of their own', () => {
     expect(SYNC_TIMING.getJobTimeout.toSeconds()).toBe(30);
-    expect(GET_JOB_RETRY.maxAttempts).toBe(4);
-    expect(GET_JOB_RETRY.jitterStrategy).toBe('FULL');
-    expect(retryWaitSeconds(GET_JOB_RETRY)).toBe(75);
+    expect(SYNC_TIMING.pollInterval.toSeconds()).toBe(60);
+    expect(TRANSIENT_INDEX_READ_ERRORS).toContain('States.Timeout');
+    expect(TRANSIENT_INDEX_READ_ERRORS).not.toContain('States.ALL');
   });
 
-  it('each ExportSource schedule runs at 03:00 and 12:00 UTC (KB-8, D-137)', () => {
+  it('each ImportSource schedule runs at 03:00 and 12:00 UTC (KB-8, D-137)', () => {
     expect(SYNC_SCHEDULE_HOURS_UTC).toEqual([3, 12]);
     expect(SYNC_SCHEDULE_EXPRESSION).toBe('cron(0 3,12 * * ? *)');
   });
@@ -71,77 +78,36 @@ describe('sync timing', () => {
     expect(HEALTHY_RUN_HOURS).toBe(4);
   });
 
-  it('ExportSource settings: defaults per source, context overrides, concurrency at most 40 (spec 3.4, 5)', () => {
-    expect(sourceExportSettings(undefined, 'gitlab')).toEqual(SOURCE_EXPORT_DEFAULTS.gitlab);
-    expect(sourceExportSettings({ confluence: { concurrency: 5 } }, 'confluence').concurrency).toBe(5);
-    expect(() => sourceExportSettings({ gitlab: { concurrency: 41 } }, 'gitlab')).toThrow(/inline Map limit 40/);
-    expect(() => sourceExportSettings({ gitlab: { concurrency: 0 } }, 'gitlab')).toThrow(/positive integer/);
-    expect(() => sourceExportSettings({ gitlab: { speed: 1 } }, 'gitlab')).toThrow(/not a setting/);
+  it('ImportSource settings: defaults per source, context overrides, concurrency at most 40 (spec 3.4, 5)', () => {
+    expect(sourceImportSettings(undefined, 'gitlab')).toEqual(SOURCE_IMPORT_DEFAULTS.gitlab);
+    expect(sourceImportSettings({ confluence: { concurrency: 5 } }, 'confluence').concurrency).toBe(5);
+    expect(() => sourceImportSettings({ gitlab: { concurrency: 41 } }, 'gitlab')).toThrow(/application cap 40/);
+    expect(() => sourceImportSettings({ gitlab: { concurrency: 0 } }, 'gitlab')).toThrow(/positive integer/);
+    expect(() => sourceImportSettings({ gitlab: { speed: 1 } }, 'gitlab')).toThrow(/not a setting/);
+    expect(() => sourceImportSettings({ gitlab: { maxRoundsPerScope: 8 } }, 'gitlab')).toThrow(/not a setting/);
   });
 
-  it('F16: the history bound is per child execution (rounds, not scopes); 960 and 5,000 scopes fit', () => {
-    const settings = SOURCE_EXPORT_DEFAULTS.gitlab;
+  it('the parent state data holds the list and 1 result per item (256 KiB quota, 200,000 bytes with headroom)', () => {
     const names = (n: number) => Array.from({ length: n }, (_, i) => `company/team-${i % 40}/project-${i}`);
-    expect(() => checkExportBounds('gitlab', names(960), settings)).not.toThrow();
-    expect(() => checkExportBounds('gitlab', names(960), { ...settings, maxRoundsPerScope: 700 })).toThrow(/child execution history \d+ events is over 20000/);
-  });
-
-  it('the parent state data must hold the scope list and 1 result per scope (256 KiB cap)', () => {
+    expect(() => checkImportPayload('gitlab', names(960))).not.toThrow();
     const long = Array.from({ length: 2_000 }, (_, i) => `company/${'d'.repeat(30)}/team/project-${i}`);
-    expect(() => checkExportBounds('gitlab', long, SOURCE_EXPORT_DEFAULTS.gitlab)).toThrow(/bytes of state data/);
-  });
-
-  it('counts UTF-8 and JSON escaping in both the input and result names', () => {
-    const names = Array.from({ length: 600 }, (_, i) => `${i}/${'\\"界'.repeat(35)}`);
-    expect(() => checkExportBounds('gitlab', names, SOURCE_EXPORT_DEFAULTS.gitlab)).toThrow(/bytes of state data/);
-  });
-
-  it('reserves space for large counts and fixed workflow data', () => {
-    const names = Array.from({ length: 1800 }, (_, i) => `p${String(i).padStart(7, '0')}`);
-    expect(() => checkExportBounds('gitlab', names, SOURCE_EXPORT_DEFAULTS.gitlab)).toThrow(/bytes of state data/);
-  });
-
-  it('bounds the serialized parent state near the limit, including escaped names and large counts', () => {
-    const scopes = Array.from({ length: 960 }, (_, i) => `${String(i).padStart(4, '0')}/${'x'.repeat(45)}`);
-    expect(() => checkExportBounds('gitlab', scopes, SOURCE_EXPORT_DEFAULTS.gitlab)).not.toThrow();
-    // Extend the input until the real synth guard reports its estimate.
-    let estimate = 0;
-    while (!estimate && scopes.length < 2_000) {
-      scopes.push(`${scopes.length}/team/\\"界${'x'.repeat(35)}`);
-      try {
-        checkExportBounds('gitlab', scopes, SOURCE_EXPORT_DEFAULTS.gitlab);
-      } catch (error) {
-        const match = /need about (\d+) bytes of state data/.exec(String(error));
-        if (!match) throw error;
-        estimate = Number(match[1]);
-      }
-    }
-    const count = Number.MAX_SAFE_INTEGER;
+    expect(() => checkImportPayload('gitlab', long)).toThrow(/over 200000/);
+    // The estimate covers the real parent state: the list twice (input and results), each result's fields.
+    const list = names(960);
     const state = {
-      source: 'gitlab',
-      functionArn: `arn:aws:lambda:eu-west-1:123456789012:function:${'exporter'.repeat(8)}`,
-      cleanupArn: `arn:aws:lambda:eu-west-1:123456789012:function:${'cleanup'.repeat(8)}`,
-      scopes, concurrency: 40, maxRounds: 8, maxWait: 3600, cleanupRound: 8,
-      maxCleanupRounds: 8, deadlineSeconds: 72000, deadline: '2026-12-02T23:00:00Z',
-      results: scopes.map((scope) => ({ scope, outcome: 'incomplete', heldBack: count, stale: count })),
+      source: 'gitlab', functionArn: `arn:aws:lambda:eu-west-1:123456789012:function:${'importer'.repeat(8)}`,
+      cleanupArn: `arn:aws:lambda:eu-west-1:123456789012:function:${'cleanup'.repeat(8)}`, projectsOrSpaces: list, concurrency: 40,
+      acquired: true, results: list.map((projectOrSpace) => ({ projectOrSpace, status: 'unsafe', error: 'Lambda.TooManyRequestsException' })),
       cleanup: { status: 'done', unrepaired: 0 },
-      summary: { outcome: 'incomplete', export: { exportComplete: false,
-        snapshotCapturedAt: '2026-12-02T03:00:00Z', heldBack: count, stale: count } },
     };
-    const actual = Buffer.byteLength(JSON.stringify(state));
-    expect(estimate).toBeGreaterThan(200_000);
-    expect(estimate).toBeLessThan(201_000);
-    expect(estimate).toBeGreaterThanOrEqual(actual);
+    const estimate = 4096 + 2 * Buffer.byteLength(JSON.stringify(list)) + list.length * 120;
+    expect(estimate).toBeGreaterThanOrEqual(Buffer.byteLength(JSON.stringify(state)));
+    expect(STATE_DATA_LIMIT_BYTES).toBeLessThan(256 * 1024);
   });
 
-  it('spec 9.7: the export deadline leaves the tail (1 call, 1 wait, cleanup, drain, 10 min) inside the 24 h timeout', () => {
-    const s = SOURCE_EXPORT_DEFAULTS.gitlab;
-    expect(exportDeadlineSeconds(s)).toBe(86_400 - 960 - 3_600 - 8 * 960 - 960 - 600);
-    expect(() => checkExportBounds('gitlab', ['a/b'], { ...s, maxWaitSeconds: 80_000 })).toThrow(/export deadline/);
+  it('history: IndexSource stays under the 25,000-event quota (.claude/reports/d265-history-bounds.md)', () => {
+    expect(INDEX_HISTORY).toEqual({ eventsPerPoll: 9, fixedEvents: 78 });
+    expect(indexHistoryBound()).toBe(1_440 * 9 + 78);
+    expect(indexHistoryBound()).toBeLessThan(25_000);
   });
-
-  it('history: IngestSource stays under 80 % of the 25,000-event quota', () => {
-    expect(ingestHistoryBound()).toBe(13_160);
-    expect(ingestHistoryBound()).toBeLessThan(20_000);
-});
 });

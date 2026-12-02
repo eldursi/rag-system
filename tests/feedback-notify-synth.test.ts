@@ -11,6 +11,12 @@ const opsTopicId = Object.keys(ingestionTemplate.findResources('AWS::SNS::Topic'
 const opsTopicExport = Object.values(ingestionTemplate.toJSON().Outputs as Record<string, { Value: unknown; Export?: { Name: string } }>)
   .find((o) => JSON.stringify(o.Value) === JSON.stringify({ Ref: opsTopicId }))!.Export!.Name;
 const OPS_TOPIC = { 'Fn::ImportValue': opsTopicExport };
+// The notification cap lives in the ingestion stack's system state table (D-268), read through its exports.
+const exportOf = (value: unknown) => Object.values(ingestionTemplate.toJSON().Outputs as Record<string, { Value: unknown; Export?: { Name: string } }>)
+  .find((o) => JSON.stringify(o.Value) === JSON.stringify(value))!.Export!.Name;
+const stateTableId = Object.keys(ingestionTemplate.findResources('AWS::DynamoDB::Table')).find((id) => id.startsWith('FreshnessTable'))!;
+const STATE_TABLE_NAME = { 'Fn::ImportValue': exportOf({ Ref: stateTableId }) };
+const STATE_TABLE_ARN = { 'Fn::ImportValue': exportOf({ 'Fn::GetAtt': [stateTableId, 'Arn'] }) };
 const resources = (type: string) => t.findResources(type);
 const logicalId = (type: string, prefix: string): string => {
   const ids = Object.keys(resources(type)).filter((id) => id.startsWith(prefix));
@@ -47,7 +53,7 @@ describe('feedback notifier', () => {
   it('the topic ARN, the cap table and the default cap of 25 reach the Lambda', () => {
     const env = resources('AWS::Lambda::Function')[notifyFnId()]!.Properties.Environment.Variables;
     expect(env.OPS_TOPIC_ARN).toEqual(OPS_TOPIC);
-    expect(env.CAP_TABLE_NAME).toEqual({ Ref: logicalId('AWS::DynamoDB::Table', 'CostTable') });
+    expect(env.SYSTEM_STATE_TABLE_NAME).toEqual(STATE_TABLE_NAME);
     expect(env.FEEDBACK_NOTIFY_DAILY_MAX).toBe('25');
     expect(env.CONVERSATION_TABLE_NAME).toBeUndefined();
   });
@@ -61,8 +67,8 @@ describe('feedback notifier', () => {
     expect(writes).toEqual([{
       Action: 'dynamodb:UpdateItem',
       Effect: 'Allow',
-      Resource: { 'Fn::GetAtt': [logicalId('AWS::DynamoDB::Table', 'CostTable'), 'Arn'] },
-      Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['notify-cap#*'] } },
+      Resource: STATE_TABLE_ARN,
+      Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['notify-cap#*'] }, Null: { 'dynamodb:LeadingKeys': 'false' } },
     }]);
   });
 

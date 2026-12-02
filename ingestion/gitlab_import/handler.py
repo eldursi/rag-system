@@ -1,0 +1,48 @@
+"""Lambda entry point for the GitLab importer: the wiring file that wires the GitLab adapter.
+
+Each project_or_space call runs in the shared ``common.handler.run_import``.
+Building clients here has no network side effects except reading the token secret.
+"""
+from __future__ import annotations
+
+import json
+
+from common.aws_adapters import S3ObjectStore
+from common.handler import Wiring, run_import
+
+from .adapter import GitLabAdapter
+from .config import Config
+from .gitlab_client import GitLabHttpSource
+
+
+def _gitlab_token(secrets_client, secret_arn: str) -> str:
+    resp = secrets_client.get_secret_value(SecretId=secret_arn)
+    secret = resp.get("SecretString") or ""
+    # Allow either a raw token or a JSON blob {"token": "..."}.
+    try:
+        parsed = json.loads(secret)
+        if isinstance(parsed, dict) and "token" in parsed:
+            return str(parsed["token"])
+    except (ValueError, TypeError):
+        pass
+    return secret
+
+
+def _build(session, retry=None) -> Wiring:
+    """``retry``: the rate-limited policy of 1 project_or_space call (``common.handler.worker_retry``)."""
+    cfg = Config.from_env()
+    token = _gitlab_token(session.client("secretsmanager"), cfg.gitlab_token_secret_arn)
+    source = GitLabHttpSource(
+        base_url=cfg.gitlab_base_url,
+        token=token,
+        allowed_projects=cfg.allowed_projects,
+        retry=retry,
+    )
+    return Wiring(
+        adapter=GitLabAdapter(source),
+        store=S3ObjectStore(session.client("s3"), cfg.s3_bucket),
+    )
+
+
+def lambda_handler(event, context):  # noqa: ANN001 - Lambda signature
+    return run_import(event, context, _build)

@@ -10,7 +10,7 @@ Check the lock files before changing a package. Follow the owner approval rule f
 | Language | Where | Runtime |
 |---|---|---|
 | TypeScript | The query Lambda (`src/`), the CDK stacks (`infra/`), the scripts (`scripts/`), the chat UIs and the 2 Backstage plugins (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts`) |
-| Python | The 2 exporter Lambdas that copy GitLab and Confluence pages into S3 (`ingestion/`), and the offline evaluation suite (`eval/`) | Python 3.14 (`.python-version`; `Runtime.PYTHON_3_14` in `infra/constructs/python-export-lambda.ts`) |
+| Python | The Python Lambdas that import GitLab and Confluence pages into S3 and run the index steps (`ingestion/`), and the offline evaluation suite (`eval/`) | Python 3.14 (`.python-version`; `Runtime.PYTHON_3_14` in `infra/constructs/python-import-lambda.ts`) |
 
 ### Why these 2 languages
 
@@ -21,7 +21,7 @@ Check the lock files before changing a package. Follow the owner approval rule f
 | TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. An architecture test blocks the modules from importing implementations (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/architecture/no-aws-in-core.architecture.test.ts` |
 | TypeScript | **CDK is TypeScript first.** Other languages reach CDK through a translation layer (jsii). The CDK tests synthesize the stacks in the same run as the Lambda tests. | `tests/architecture/` |
 | TypeScript | **Backstage plugins are TypeScript.** Backstage is a TypeScript and React platform. | `frontend/packages/backstage-plugin-rag*` |
-| Python | **No packaging step.** The exporters only read web APIs and write to S3 and DynamoDB. They use only the standard library (`urllib` for HTTP) and `boto3`, which the Lambda runtime includes. The source is zipped as it is, with no pip and no Docker. | `Code.fromAsset` in `infra/constructs/python-export-lambda.ts`; `ingestion/requirements.txt` |
+| Python | **No packaging step.** The importers use only the standard library (`urllib`) and `boto3`, which the Lambda runtime includes. The source is zipped as it is, with no pip and no Docker. | `Code.fromAsset` in `infra/constructs/python-import-lambda.ts`; `ingestion/requirements.txt` |
 | Python | **Only standard imports.** `ingestion/` imports only standard-library modules, the repo's own packages and `boto3`. `boto3` is imported lazily, so the unit tests run without it. | `ingestion/common/handler.py` |
 
 ### The cost of 2 languages
@@ -69,7 +69,7 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 | Requirements file | Lockfile | Installed by | What it serves |
 |---|---|---|---|
 | `requirements-docs.txt` | none (pip) | `pip install -r` | The Zensical docs site (`zensical`) |
-| `ingestion/requirements.txt` | none (pip) | `pip install -r` | Local parity only for the Python ingestion Lambdas (`boto3==1.44.5`); the deployed Lambdas ship no third-party packages and use the runtime's own `boto3` |
+| `ingestion/requirements.txt` | none (pip) | `pip install -r` | Local parity only for the Python Lambdas (`boto3==1.44.5`); the deployed Lambdas ship no third-party packages and use the runtime's own `boto3` |
 
 ---
 
@@ -81,7 +81,7 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 | Node (CI) | `node:24` image | `.gitlab-ci.yml` |
 | Node (frontend floor) | `engines.node >= 24` | `frontend/package.json` |
 | Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts`, `feedback-notify-construct.ts` |
-| Python (Lambda runtime) | `Runtime.PYTHON_3_14` | `infra/constructs/python-export-lambda.ts` |
+| Python (Lambda runtime) | `Runtime.PYTHON_3_14` | `infra/constructs/python-import-lambda.ts` |
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
 | Linter | ESLint 10 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
@@ -101,9 +101,9 @@ pinned SDK version ships, not the runtime's.
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Rerank` (`src/implementations/bedrock/converse-generation.ts`; the Rerank client in `client.ts`) |
-| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (Non-answer check, Converse path) and `InvokeModel` (the hybrid query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
+| `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answer, rewrite and Non-answer check) and `InvokeModel` (the query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`) |
-| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / exact lookup / freshness check / feedback / the feedback email's daily counter / conversation turns |
+| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / freshness check / feedback / the feedback email's daily counter / conversation turns |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so implementations never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
 | `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/implementations/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`) |
 | `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
@@ -173,7 +173,7 @@ site renders offline.
 
 | Package | Pin | Why |
 |---|---|---|
-| `boto3` | `==1.44.5` | **Local development parity only.** The deployed Lambdas ship with *no* third-party packages: stdlib `urllib` for GitLab/Confluence + the Lambda runtime's bundled boto3. `Code.fromAsset` zips the source with no bundling step (`infra/constructs/python-export-lambda.ts`). |
+| `boto3` | `==1.44.5` | **Local development parity only.** The deployed Lambdas ship with *no* third-party packages: stdlib `urllib` for GitLab/Confluence + the Lambda runtime's bundled boto3. `Code.fromAsset` zips the source with no bundling step (`infra/constructs/python-import-lambda.ts`). |
 
 Tests use stdlib `unittest` + in-memory fakes - no extra test dependencies.
 
@@ -190,17 +190,52 @@ Tests use stdlib `unittest` + in-memory fakes - no extra test dependencies.
 
 ## Risk notes
 
-Severity is the reviewer's judgement (INFERRED): High = a change can lose data or break production;
-Medium = a version mismatch can break a build; Low = upkeep only.
+These are the reviewer's judgement (INFERRED). High means a change can lose data or break production. Medium means a version mismatch can break a build. Low means upkeep only.
 
-| # | Risk | Package | Severity | Mitigation today |
-|---|---|---|---|---|
-| 1 | **S3 Vectors is L1-only and is the production vector store.**<br>It uses raw CloudFormation (`CfnVectorBucket`, `CfnIndex`): no L2 construct, no CDK-level checks.<br>The file still carries `[VERIFY]` marks.<br>Chunking cannot change after the data source exists.<br>A change to `nonFilterableMetadataKeys` **replaces the index**.<br>This is the highest-impact dependency in the repo. | `aws-cdk-lib` (`infra/constructs/s3-vectors-kb-construct.ts`) | High | The settings that cannot change in place, in root `AGENTS.md` |
-| 2 | **Material-UI v4 in the Backstage plugin.**<br>It is the legacy v4 line; `@mui/*` v5+ replaces it.<br>The targeted Backstage version forces this choice.<br>So that part of the frontend is on an unmaintained UI toolkit. | `@material-ui/core 4.12.4`, `@material-ui/icons 4.11.3` | Medium | Review row FE-10 (replace after FE-4) |
-| 3 | **Node 24 for build and run.**<br>CI builds and tests on `node:24`.<br>The frontend floor is `>=24`.<br>Every Node Lambda is pinned to `NODEJS_24_X`.<br>Bundling runs on the CI or laptop Node.<br>So a Node API missing from the Lambda runtime fails only at cold start, not in `pnpm run check`. | Node.js | Low | Same major on all 3 |
-| 4 | **The frontend has older tooling than the root.**<br>The root has `vitest 5.1.1` and TypeScript 6.0.3.<br>The frontend workspace has `vitest 2.1.9` and TypeScript 5.9.3.<br>The frontend upgrade is not done. | `vitest`, `typescript` | Low | Review row FE-8 |
-| 5 | **Every Node Lambda bundles its own AWS SDK.**<br>`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and `FeedbackNotifyFn`.<br>The pinned `@aws-sdk/*` clients go *into* each artifact.<br>Effects: larger cold-start artifacts.<br>An AWS SDK CVE needs a **redeploy of every function**, not only a runtime rollover. | `@aws-sdk/*` | Low | Deliberate: the pinned SDK version ships |
-| 6 | **`boto3==1.44.5` is a pin that nothing deploys.**<br>It is for local parity only.<br>The deployed Python Lambdas use the boto3 of the `PYTHON_3_14` runtime.<br>So local tests and production use different SDK versions, by design.<br>This is safe while the calls are long-stable S3, DynamoDB and Secrets Manager operations.<br>A newer API can break it. | `boto3` | Low | Use only long-stable APIs |
-| 7 | **Vendored Mermaid has no dependency tracking.**<br>A 3.4 MB minified bundle sits in `docs/javascripts/`.<br>`pnpm audit` and Dependabot-style tools cannot see it.<br>A refresh is a manual re-vendor.<br>The vendored woff2 fonts are the same.<br>It is real third-party code with no update path except memory. | `mermaid.min.js` 11.16.0, fonts | Low | Acceptable for an internal docs site |
-| 8 | **The root lint is thin.**<br>`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`.<br>The only enforced rule is the no-AWS-imports-in-core ban.<br>Root lint excludes `frontend/**`.<br>`frontend/` has its own ESLint 9 config, with the `jsx-a11y` and `react-hooks` plugins. | `eslint`, `typescript-eslint` | Low | `tests/architecture/no-aws-in-core.architecture.test.ts` |
-| 9 | **XSS safety of the answer is a dependency default.**<br>`AnswerView` renders the model's answer with `react-markdown`.<br>The answer comes from employee-written documents.<br>`react-markdown` escapes raw HTML unless a plugin turns it back on.<br>Checked 2026-11-27: no `rehype-raw`, no `dangerouslySetInnerHTML`, no `skipHtml` override in `frontend/**/src`.<br>Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser.<br>That is stored XSS from a 1-line dependency change. | `react-markdown ^10.1.0` | High | Review notes; no test, because nothing has happened yet |
+### 1. S3 Vectors is L1-only (High)
+
+S3 Vectors is the production vector store. CDK has no L2 construct for it, so `infra/constructs/s3-vectors-kb-construct.ts` uses raw `CfnVectorBucket` and `CfnIndex`.
+CDK makes no checks on them. Chunking cannot change after the data source exists. A change to `nonFilterableMetadataKeys` replaces the index.
+This is the highest-impact dependency in the repo. Mitigation: the list of settings that cannot change in place, in root `AGENTS.md`.
+
+### 2. Material-UI v4 in the Backstage plugin (Medium)
+
+`@material-ui/core 4.12.4` and `@material-ui/icons 4.11.3` are the legacy v4 line. The targeted Backstage version forces this choice.
+That part of the frontend uses an unmaintained UI toolkit. Mitigation: review row FE-10 (replace after FE-4).
+
+### 3. Node 24 for build and run (Low)
+
+CI builds on `node:24`, the frontend floor is `>=24`, and every Node Lambda uses `NODEJS_24_X`. Bundling runs on the CI or laptop Node.
+A Node API that the Lambda runtime lacks fails at cold start, not in `pnpm run check`. Mitigation: the same major version everywhere.
+
+### 4. The frontend has older tooling than the root (Low)
+
+The root has `vitest 5.1.1` and TypeScript 6.0.3. The frontend has `vitest 2.1.9` and TypeScript 5.9.3. The frontend upgrade is not done. Mitigation: review row FE-8.
+
+### 5. Every Node Lambda bundles its own AWS SDK (Low)
+
+`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and `FeedbackNotifyFn`. The pinned `@aws-sdk/*` clients go into each artifact.
+The artifacts are larger. An AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. This is deliberate: the pinned SDK version ships.
+
+### 6. `boto3==1.44.5` is a pin that nothing deploys (Low)
+
+The pin is for local parity only. The deployed Python Lambdas use the boto3 of the `PYTHON_3_14` runtime, so local tests and production use different SDK versions by design.
+This is safe while the calls are long-stable S3, DynamoDB and Secrets Manager operations. A newer API can break it. Mitigation: use only long-stable APIs.
+
+### 7. Vendored Mermaid has no dependency tracking (Low)
+
+A 3.4 MB minified bundle sits in `docs/javascripts/`, and the vendored woff2 fonts are the same. `pnpm audit` and Dependabot-style tools cannot see them.
+A refresh is a manual re-vendor. This is acceptable for an internal docs site.
+
+### 8. The root lint is thin (Low)
+
+`typescript-eslint` is installed, but the root `eslint.config.mjs` sets `rules: {}` for `**/*.ts`. The only enforced rule is the ban on AWS imports in core.
+Root lint excludes `frontend/**`. `frontend/` has its own ESLint 9 config with the `jsx-a11y` and `react-hooks` plugins.
+Mitigation: `tests/architecture/no-aws-in-core.architecture.test.ts`.
+
+### 9. XSS safety of the answer is a dependency default (High)
+
+`AnswerView` renders the model's answer with `react-markdown` (`^10.1.0`). The answer comes from employee-written documents. `react-markdown` escapes raw HTML unless a plugin turns it back on.
+Checked 2026-11-27: `frontend/**/src` has no `rehype-raw`, no `dangerouslySetInnerHTML` and no `skipHtml` override.
+Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser: stored XSS from a 1-line dependency change.
+Mitigation: review notes. No test exists, because nothing has happened yet.

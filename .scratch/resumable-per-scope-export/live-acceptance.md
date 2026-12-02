@@ -29,8 +29,8 @@ The first export rewrites every mock document once (no per-scope checkpoints yet
 `ingestion-state/<source>/state.json` objects.
 
 ```bash
-EXPORT_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'ExportSourceMachine')].stateMachineArn" --output text)
-INGEST_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'IngestSourceMachine')].stateMachineArn" --output text)
+EXPORT_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'ImportSourceMachine')].stateMachineArn" --output text)
+INGEST_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'IndexSourceMachine')].stateMachineArn" --output text)
 start() { aws stepfunctions start-execution --state-machine-arn "$EXPORT_SM" --name "$1-$(date -u +%H%M%S)" --input "{\"source\":\"$1\"}"; }
 ```
 
@@ -38,7 +38,7 @@ start() { aws stepfunctions start-execution --state-machine-arn "$EXPORT_SM" --n
 
 | # | Check | How | Pass when |
 |---|---|---|---|
-| L1 | Both sources export on their own (F1) | `start gitlab; start confluence` | 2 executions `SUCCEEDED`; 2 SQS requests; 2 IngestSource runs `<source>-<id>`; both last complete syncs move |
+| L1 | Both sources export on their own (F1) | `start gitlab; start confluence` | 2 executions `SUCCEEDED`; 2 SQS requests; 2 IndexSource runs `<source>-<id>`; both last complete syncs move |
 | L2 | A failing source does not stop the other (F1, F18) | Start GitLab; while its child runs, overwrite `lock#gitlab` `lockOwner` with `export#manual`; start Confluence | GitLab: workers raise `LockLost`, `MarkDraining`, `DrainBeforeRelease` (960 s), 1 email, no request; Confluence succeeds. Then delete the manual lock item |
 | L3 | Lock held → `Skipped` (F10) | Put `lock#gitlab` with another owner, `start gitlab` | `Skipped`, no Lambda call |
 | L4 | Distributed Map at concurrency 5 (F17) | Redeploy with `--context gitlabProjects=meridian/handbook,mock/p1,...,mock/p20 --context 'sourceExport={"gitlab":{"concurrency":5}}' --context sourceMockLatencyMs=5000`; `start gitlab` | `aws stepfunctions describe-map-run`: `maxConcurrency` 5, 21 items; at most 5 child executions `RUNNING` at once (`list-executions --map-run-arn`); the 20 unknown projects end stale; outcome `ok`, commit `partial = true` (D-261) |
@@ -46,7 +46,7 @@ start() { aws stepfunctions start-execution --state-machine-arn "$EXPORT_SM" --n
 | L6 | Durable `Retry-After` (F5) | Redeploy with `--context sourceMockRetryAfterSeconds=900`; `start gitlab` | The child history shows `WaitForSource` 900 s and a later round; outcome `ok` |
 | L7 | Wait over `maxWaitSeconds` (F6) | `sourceMockRetryAfterSeconds=900` with `'sourceExport={"gitlab":{"maxWaitSeconds":600}}'` | Scope `incomplete`; request sent; last complete sync unchanged |
 | L8 | Children after a parent stop | During L4, `aws stepfunctions stop-execution` on the parent | Record the child statuses (the AWS docs do not say). Either way: no write after the release (owner check) |
-| L9 | Busy Knowledge Base (F13) and its error name | Start an ingestion job on the GitLab data source by hand; `start gitlab` | IngestSource visits `WaitCapacity`, then adopts nothing and starts after the manual job ends; record the error name (`BedrockAgent.ConflictException`?) |
+| L9 | Busy Knowledge Base (F13) and its error name | Start an ingestion job on the GitLab data source by hand; `start gitlab` | IndexSource visits `WaitCapacity`, then adopts nothing and starts after the manual job ends; record the error name (`BedrockAgent.ConflictException`?) |
 | L10 | Old request refused (F14) | Replay an old request (runbook "Replay an ingestion request") after a newer export | `LockLost`; last complete sync unchanged |
 | L11 | Unresolved start recovery (spec 9.3) | Put `lock#confluence` with `lockOwner` `ingest#drill`; run runbook "Recover an unresolved ingestion start" steps 1 and 3 with run name `drill` | Step 3 deletes the item; with another owner it fails `ConditionalCheckFailedException` |
 | L12 | Exact lookup on the new table | Ask a question naming an identifier in the mock corpus (Bruno `query`) | `related` links come back; the query role has `dynamodb:Query` only on the exact table |

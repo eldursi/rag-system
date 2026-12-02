@@ -13,8 +13,7 @@ import type { CapStep, NotifyCap, OpsMessage, OpsNotifier } from '../interfaces/
 export const MAX_LISTED_REPORTS = 5;
 export const RUNBOOK_SECTION = 'docs/RUNBOOK.md, "Feedback emails"';
 
-// 1 stream change, already read from the DynamoDB images by the implementation. `sourceIp` is read too, so
-// the tests can prove it never reaches the message.
+// 1 stream change, already read from the DynamoDB images by the implementation.
 export interface FeedbackChange {
   readonly traceId: string;
   readonly verdict?: string; // new image
@@ -22,7 +21,6 @@ export interface FeedbackChange {
   readonly timestamp?: string;
   readonly category?: string;
   readonly comment?: string;
-  readonly sourceIp?: string;
 }
 
 export interface ThumbsDown {

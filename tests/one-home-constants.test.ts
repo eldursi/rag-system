@@ -16,7 +16,7 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
   ['infra/lambdas/budget-watcher/index.ts', "'spend-stop'"],
   ['infra/constructs/cost-control-construct.ts', "'spend-stop'"],
   // The source union: home SyncSource in infra/constructs/sync-timing.ts
-  ['infra/constructs/python-export-lambda.ts', "'gitlab' | 'confluence'"],
+  ['infra/constructs/python-import-lambda.ts', "'gitlab' | 'confluence'"],
   // The notify daily max and key prefix: home contracts/runtime-constants.ts
   ['infra/constructs/feedback-notify-construct.ts', '= 25;'],
   ['infra/constructs/feedback-notify-construct.ts', "'notify-cap#"],

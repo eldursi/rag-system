@@ -35,9 +35,6 @@ export interface QueryAuditEvent {
   // What retrieval returned, so a retrieval failure can be told apart from a generation failure:
   // keys, scores where the generation path has them, cited flags. Absent when generation never ran.
   readonly retrievedSources?: readonly RetrievedSource[];
-  // Why the exact lookup failed, when it did. The answer went out without `related` links,
-  // so this is the only record that the links were withheld rather than absent.
-  readonly lookupFault?: string;
   // The lowercase hex SHA-256 of the session id this turn ended in, so an Owner can read a
   // conversation turn by turn. Never the raw id or the caller's header: whoever holds a raw id
   // could continue the conversation.

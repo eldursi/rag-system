@@ -1,6 +1,6 @@
 // SourceMock (infra/constructs/source-mock-construct.ts, infra/lambdas/source-mock): fake GitLab and
 // Confluence APIs for a dev sync test. The paths below are the ones the Python clients build
-// (ingestion/gitlab_export/gitlab_client.py, ingestion/confluence_export/confluence_client.py).
+// (ingestion/gitlab_import/gitlab_client.py, ingestion/confluence_import/confluence_client.py).
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { handler, rateLimited } from '../infra/lambdas/source-mock/index.js';
 import { synthIngestion } from './support/synth.js';
@@ -37,7 +37,7 @@ describe('SourceMock GitLab', () => {
     expect(Buffer.from(String(file.body.content), 'base64').toString()).toContain('# Onboarding');
   });
 
-  it('returns 404 for another project and for compare, so the exporter walks the tree', async () => {
+  it('returns 404 for another project and for compare, so the importer walks the tree', async () => {
     expect((await call('/gitlab/api/v4/projects/other%2Frepo')).status).toBe(404);
     expect((await call(`${PROJECT}/repository/compare`, { from: 'x', to: SHA })).status).toBe(404);
   });
@@ -75,15 +75,15 @@ describe('SourceMock 429 windows (spec 6)', () => {
 });
 
 describe('SourceMock wiring', () => {
-  const exporterEnv = (context: Record<string, string>) => {
+  const importerEnv = (context: Record<string, string>) => {
     const fns = Object.values(synthIngestion(context).findResources('AWS::Lambda::Function')) as { Properties: { Environment?: { Variables?: Record<string, unknown> } } }[];
-    return fns.map((f) => f.Properties.Environment?.Variables ?? {}).filter((v) => 'REQUESTS_PER_MINUTE' in v) // the exporters, not the cleanup Lambdas;
+    return fns.map((f) => f.Properties.Environment?.Variables ?? {}).filter((v) => 'REQUESTS_PER_MINUTE' in v) // the importers, not the cleanup Lambdas;
   };
 
-  it('points both exporters at the mock only with the flag', () => {
-    const off = exporterEnv({ gitlabProjects: 'meridian/handbook', confluenceSpaces: 'ENG' });
+  it('points both importers at the mock only with the flag', () => {
+    const off = importerEnv({ gitlabProjects: 'meridian/handbook', confluenceSpaces: 'ENG' });
     expect(off.map((v) => v.GITLAB_BASE_URL ?? v.CONFLUENCE_BASE_URL)).toEqual(['https://gitlab.com', 'https://example.atlassian.net']);
-    const on = exporterEnv({ gitlabProjects: 'meridian/handbook', confluenceSpaces: 'ENG', sourceMock: 'true' });
+    const on = importerEnv({ gitlabProjects: 'meridian/handbook', confluenceSpaces: 'ENG', sourceMock: 'true' });
     expect(JSON.stringify(on)).toContain('/gitlab');
     expect(JSON.stringify(on)).toContain('/confluence');
     expect(JSON.stringify(on)).not.toContain('https://gitlab.com');

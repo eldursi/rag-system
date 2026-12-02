@@ -37,8 +37,8 @@ describe('newThumbsDown', () => {
 
 describe('buildNotice', () => {
   const sample = () => buildNotice(newThumbsDown([
-    down('2', { comment: 'COMMENT-TEXT', category: 'outdated', sourceIp: '203.0.113.7' }),
-    down('1', { sourceIp: '203.0.113.7' }),
+    down('2', { comment: 'COMMENT-TEXT', category: 'outdated' }),
+    down('1', { }),
   ]), TABLE);
 
   it('(c) has the count, the time range, the traceIds, the category beside the comment, the table', () => {

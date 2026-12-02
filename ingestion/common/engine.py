@@ -2,60 +2,58 @@
 
 Adapter contract. A source is an adapter (``SourceAdapter`` below) with 2 operations:
 
-1. ``list_scope_resumable`` - given the stored sync state, report which documents of 1 project
+1. ``list_documents`` - given the stored sync state, report which documents of 1 project
    or space to fetch (``Changes.refs``) and which object keys the source proved still exist
    (``Changes.seen_keys``). It MUST raise rather than return a partial listing: a key missing from
    ``seen_keys`` is marked removed.
-2. ``fetch(ref)`` - read one document and return it rendered (body, metadata file, exact-index
-   identifiers), or ``None`` when it could not be read. An unread document keeps its stored
+2. ``fetch(ref)`` - read one document and return it rendered (body and metadata file), or ``None`` when it could not be read. An unread document keeps its stored
    object and makes the run incomplete, so the workflow withholds the Last complete sync (F3).
 
 Engine owns. SHA-gated writes of bodies and metadata files (unchanged bytes are never rewritten,
-I1), exact-index rows (each document has its own row per identifier),
-removal markers, completeness, and the sync state, which it encodes in 1 format for every source
-(``encode_state``, ``decode_state``). It starts no KB ingestion job and writes no source record:
-the IngestSource machine starts the job, and ``common.lock`` is the only writer of the lock and the
-Last complete sync.
+I1), removal markers, completeness, and the sync state, which it encodes in 1 format for every source
+(``encode_checkpoint``, ``decode_checkpoint``). It starts no KB ingestion job and writes no source record:
+the IndexSource machine starts the job. The source lock has 2 kinds of writer: ``common.lock`` (called by
+the acceptance and FinaliseResult Lambdas) and 3 native Step Functions states (MarkDraining and Release in
+ImportSource, RecordIndexJob in IndexSource). Only ``common.lock`` writes the Last complete sync.
 
 Failure policy. Transient HTTP errors are retried inside the source clients (``common.retry``); a
 document that still fails makes ``fetch`` return ``None`` (unread). A permanent failure (not
 UTF-8) makes ``fetch`` raise ``PermanentDocumentError``; the engine raises it itself, before any
 write, for a body over 1 MB and for a metadata file that is malformed or over the KB metadata budget
 (``check_document``, ``metadata.check_budget``). The engine
-holds back the document (``SyncState.held_back``, keyed by the change token in
+holds back the document (``ImportCheckpoint.excluded``, keyed by the change token in
 ``Changes.versions``), keeps its stored object, logs one ``RAG_INGEST_HELD_BACK`` line, and skips
 ``fetch`` while that token is unchanged. A held-back document does not make the run incomplete.
 When it has a stored object, that object is an older version the source has replaced: the engine
-sets ``deprecated: true`` in its stored metadata file, so the retrieval filter drops it, and
-deletes its exact rows. Nothing is ever marked removed because it could not be read.
+sets ``deprecated: true`` in its stored metadata file, so the retrieval filter drops it. Nothing is ever marked removed because it could not be read.
 
-Stale scopes. When one scope (a GitLab project or Confluence space) cannot be listed, the adapter
-raises ``ScopeUnreadable``. The engine keeps that scope's stored keys and stored cursor, records it
-in ``SyncState.stale`` with its last good sync, logs one ``RAG_INGEST_PROJECT_STALE`` line, and
+Stale projects_or_spaces. When one project_or_space (a GitLab project or Confluence space) cannot be listed, the adapter
+raises ``ListingUnavailable``. The engine keeps that project_or_space's stored keys and stored cursor, records it
+in ``ImportCheckpoint.unreadable`` with its last good sync, logs one ``RAG_INGEST_PROJECT_STALE`` line, and
 still reports the run complete; the batch result counts it, so the commit records ``partial = true``.
-When every scope is stale, ExportSource reports a source outage.
+When every project_or_space is unreadable, ImportSource reports a source outage.
 
-Confirmed deletions. A stored key that a listed scope no longer reports (a GitLab compare
+Confirmed deletions. A stored key that a listed project_or_space no longer reports (a GitLab compare
 ``deleted`` or rename, a path missing from a walked tree, a Confluence page id missing from every
 configured space) is marked removed in the run's first checkpoint, even when another document of that
-scope is unread: completeness withholds the cursor and the last complete sync, never a confirmed removal marker.
+project_or_space is unread: completeness withholds the cursor and the last complete sync, never a confirmed removal marker.
 
 Change-only. An adapter lists only what changed since the stored sync state. A key in
 ``seen_keys`` but not in ``refs`` keeps its stored entry (and its held-back record), so nothing is
 fetched for it. ``StateEntry.version`` holds the source's change token (GitLab blob id, Confluence
-page version). Per scope
+page version). Per project_or_space
 (a key prefix ending in "/") the adapter reports a cursor in ``Changes.cursors``; the engine stores
 it only when no document under that prefix was left unread. The state is written only when its
 encoded bytes change (I1).
 
-Scopes and checkpoints. ``export_scope`` exports a bounded part of 1 scope (1 project or space) under
-its checkpoint claim (spec 3.1, 9.1); each scope has its own checkpoint. Inside a scope it saves the
+Scopes and checkpoints. ``import_batch`` imports a bounded part of 1 project_or_space (1 project or space) under
+its checkpoint claim (spec 3.1, 9.1); each project_or_space has its own checkpoint. Inside a project_or_space it saves the
 checkpoint every ``checkpoint_every`` fetched documents, so a call that stops (the time margin, a crash,
-a Lambda timeout) keeps every saved document and the next call resumes from there; the scope keeps its
+a Lambda timeout) keeps every saved document and the next call resumes from there; the project_or_space keeps its
 old cursor until it ends. Before every write it calls ``assert_owner``, which raises when the source
-lock changed hands, so nothing is written after that. A scope that left the allowlist is removed by
-``common.cleanup_removed_scopes``. ``time.monotonic`` is not read here; the worker's time margin
-(``common.scope_worker``) decides when a call stops.
+lock changed hands, so nothing is written after that. A project_or_space that left the allowlist is removed by
+``common.cleanup_removed_content``. ``time.monotonic`` is not read here; the worker's time margin
+(``common.import_worker``) decides when a call stops.
 """
 from __future__ import annotations
 
@@ -75,34 +73,34 @@ log = logging.getLogger(__name__)
 METADATA_SUFFIX = ".metadata.json"
 MAX_DOCUMENT_BYTES = 1024 * 1024  # a larger document is held back
 BODY_OVER_CAP = "over 1 MB"  # the hold-back reason for a larger body
-HELD_BACK_LOG_EVENT = "RAG_INGEST_HELD_BACK"  # matched by the exporter's metric filter
-STALE_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the exporter's metric filter
-SCOPE_DONE_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per scope call (common.scope_worker)
-# Save the sync state after every 200 fetched documents in a scope. A timeout can lose at most
+EXCLUDED_DOCUMENT_LOG_EVENT = "RAG_INGEST_HELD_BACK"  # matched by the importer's metric filter
+LISTING_FAILED_LOG_EVENT = "RAG_INGEST_PROJECT_STALE"  # matched by the importer's metric filter
+IMPORT_BATCH_LOG_EVENT = "RAG_INGEST_SCOPE_DONE"  # 1 line per project_or_space call (common.import_worker)
+# Save the sync state after every 200 fetched documents in a project_or_space. A timeout can lose at most
 # the documents fetched since the last save.
 CHECKPOINT_EVERY_DOCUMENTS = 200
-STATE_VERSION = 1
+CHECKPOINT_VERSION = 1
 
 
 class PermanentDocumentError(Exception):
     """A document that fails the same way until it changes. ``fetch`` raises it; the engine
     holds back the document instead of retrying it every run."""
 
-    def __init__(self, reason: str, scope: str, path: str, version: str = "") -> None:
-        super().__init__(f"{scope}/{path}: {reason}")
+    def __init__(self, reason: str, project_or_space: str, path: str, version: str = "") -> None:
+        super().__init__(f"{project_or_space}/{path}: {reason}")
         # ``version`` is the change token read with the document (a GitLab blob id), used when the
         # listing did not report one (a compare lists paths only).
-        self.reason, self.scope, self.path, self.version = reason, scope, path, version
+        self.reason, self.project_or_space, self.path, self.version = reason, project_or_space, path, version
 
 
-def readable_text(raw: bytes, scope: str, path: str, version: str = "") -> str:
+def readable_text(raw: bytes, project_or_space: str, path: str, version: str = "") -> str:
     """Decode one document, or raise ``PermanentDocumentError`` (over 1 MB, or not UTF-8)."""
     if len(raw) > MAX_DOCUMENT_BYTES:
-        raise PermanentDocumentError(BODY_OVER_CAP, scope, path, version)
+        raise PermanentDocumentError(BODY_OVER_CAP, project_or_space, path, version)
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        raise PermanentDocumentError("not UTF-8", scope, path, version) from None
+        raise PermanentDocumentError("not UTF-8", project_or_space, path, version) from None
 
 
 def check_document(doc: "Document") -> None:
@@ -110,20 +108,19 @@ def check_document(doc: "Document") -> None:
     over the budget (``metadata.check_budget``), whatever the source."""
     reason = BODY_OVER_CAP if len(doc.body.encode("utf-8")) > MAX_DOCUMENT_BYTES else metadata.check_budget(doc.metadata_json)
     if reason is not None:
-        raise PermanentDocumentError(reason, doc.scope, doc.path, doc.version)
+        raise PermanentDocumentError(reason, doc.project_or_space, doc.path, doc.version)
 
 
 @dataclass(frozen=True)
 class Identifier:
-    """A deterministic exact-lookup key, written to the DynamoDB exact index."""
+    """A declared identifier retained in source metadata for evaluation drafting."""
 
     kind: str
     value: str
 
     @property
     def key(self) -> str:
-        # Composite key - MUST match DynamoExactLookup.identifierKey in
-        # src/implementations/dynamo/dynamo-exact-lookup.ts (`${kind}#${value}`).
+        # The metadata representation used by evaluation drafting.
         return f"{self.kind}#{self.value}"
 
 
@@ -134,13 +131,10 @@ class Document:
     key: str  # object key of the body; also the document's key in the sync state
     body: str  # Markdown (GitLab) or HTML (Confluence) text; encoded as UTF-8 when written
     metadata_json: str  # serialized ``<key>.metadata.json``
-    identifiers: tuple[Identifier, ...] = ()  # exact-index rows this document claims
-    exact_eligible: bool = True  # False drops its identifiers (deprecated or empty content)
-    origin: object = None  # the adapter's own record, handed to the exact index to build a row
     version: str = ""  # the source's change token, kept in the sync state
     label: str = ""  # the source's own name for the document, kept in the sync state
     parent: str = ""  # the source's parent of the document (Confluence parent page id), kept in the sync state
-    scope: str = ""  # GitLab project or Confluence space, for a held-back document
+    project_or_space: str = ""  # GitLab project or Confluence space, for a held-back document
     path: str = ""  # GitLab file path or Confluence page id, for a held-back document
 
 
@@ -153,11 +147,11 @@ class Changes:
     # The source's change token per ref, known before fetching (GitLab blob id, Confluence page
     # version). A held-back document whose token is unchanged is not fetched again.
     versions: Mapping[str, str] = field(default_factory=dict)
-    # Projects or spaces that could not be listed after retries: scope -> reason. Only the engine
+    # Projects or spaces that could not be listed after retries: project_or_space -> reason. Only the engine
     # sets it (``_list_resumable``), with each one's stored keys in ``seen_keys``.
-    stale_scopes: Mapping[str, str] = field(default_factory=dict)
-    # The source's new cursor per scope key prefix. Kept at its prior value while a document under
-    # that prefix is unread. A scope absent here loses its stored cursor.
+    unreadable_projects_or_spaces: Mapping[str, str] = field(default_factory=dict)
+    # The source's new cursor per project_or_space key prefix. Kept at its prior value while a document under
+    # that prefix is unread. A project_or_space absent here loses its stored cursor.
     cursors: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
 
@@ -169,38 +163,37 @@ class StateEntry:
     body_sha: str
     metadata_sha: str
     version: str = ""
-    identifiers: tuple[Identifier, ...] = ()  # only the identifiers actually indexed
     label: str = ""
     parent: str = ""
 
 
 @dataclass(frozen=True)
-class HeldBack:
+class ExcludedDocument:
     """A document that failed permanently at ``version`` (blob id or page version)."""
 
     key: str
     version: str
     reason: str
-    scope: str  # GitLab project or Confluence space
+    project_or_space: str  # GitLab project or Confluence space
     path: str  # GitLab file path or Confluence page id
 
     def to_json(self) -> dict:
-        return {"version": self.version, "reason": self.reason, "scope": self.scope, "path": self.path}
+        return {"version": self.version, "reason": self.reason, "projectOrSpace": self.project_or_space, "path": self.path}
 
     @classmethod
-    def from_json(cls, key: str, raw: object) -> "HeldBack":
+    def from_json(cls, key: str, raw: object) -> "ExcludedDocument":
         """Raises ValueError on a malformed record, so state decoding refuses the request."""
-        fields = ("version", "reason", "scope", "path")
+        fields = ("version", "reason", "projectOrSpace", "path")
         if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in fields):
             raise ValueError(f"invalid held-back record for {key}")
         return cls(key, *(raw[f] for f in fields))
 
 
 @dataclass(frozen=True)
-class StaleScope:
+class UnreadableProjectOrSpace:
     """A project or space that could not be listed; its documents are kept as they were."""
 
-    scope: str  # GitLab project or Confluence space
+    project_or_space: str  # GitLab project or Confluence space
     reason: str
     last_good_sync: str  # UTC ISO snapshot time of the last good sync; "" when unknown
 
@@ -208,46 +201,45 @@ class StaleScope:
         return {"reason": self.reason, "lastGoodSync": self.last_good_sync}
 
     @classmethod
-    def from_json(cls, scope: str, raw: object) -> "StaleScope":
+    def from_json(cls, project_or_space: str, raw: object) -> "UnreadableProjectOrSpace":
         """Raises ValueError on a malformed record, so state decoding refuses the request."""
         if not isinstance(raw, dict) or any(not isinstance(raw.get(f), str) for f in ("reason", "lastGoodSync")):
-            raise ValueError(f"invalid stale record for {scope}")
-        return cls(scope, raw["reason"], raw["lastGoodSync"])
+            raise ValueError(f"invalid unreadable record for {project_or_space}")
+        return cls(project_or_space, raw["reason"], raw["lastGoodSync"])
 
 
-def stored_keys_under(state: "SyncState", prefixes) -> frozenset[str]:
+def stored_keys_under(state: "ImportCheckpoint", prefixes) -> frozenset[str]:
     """The stored document and held-back record keys under any of ``prefixes``: what an adapter keeps for
-    a stale or unchanged project or space. Each prefix ends with "/", so ``team/a/`` never matches
+    a unreadable or unchanged project or space. Each prefix ends with "/", so ``team/a/`` never matches
     ``team/ab/``."""
-    return frozenset(k for k in (*state.entries, *state.held_back) if any(k.startswith(p) for p in prefixes))
+    return frozenset(k for k in (*state.entries, *state.excluded) if any(k.startswith(p) for p in prefixes))
 
 
 @dataclass
-class SyncState:
-    """What the last run left: per-document entries, held-back documents, stale scopes and cursors."""
+class ImportCheckpoint:
+    """What the last run left: per-document entries, held-back documents, unreadable projects_or_spaces and cursors."""
 
     entries: dict[str, StateEntry] = field(default_factory=dict)
-    held_back: dict[str, HeldBack] = field(default_factory=dict)
-    stale: dict[str, StaleScope] = field(default_factory=dict)  # scope -> stale record
-    cursors: dict[str, dict[str, str]] = field(default_factory=dict)  # scope key prefix -> cursor
+    excluded: dict[str, ExcludedDocument] = field(default_factory=dict)
+    unreadable: dict[str, UnreadableProjectOrSpace] = field(default_factory=dict)  # project_or_space -> unreadable record
+    cursors: dict[str, dict[str, str]] = field(default_factory=dict)  # project_or_space key prefix -> cursor
 
 
 class SourceAdapter(Protocol):
     name: str  # equals SOURCE_NAME and the lock key suffix
-    state_prefix: str  # the source's checkpoint folder (scopes/ below it), outside every indexed prefix
+    checkpoint_prefix: str  # the source's checkpoint folder (projects_or_spaces/ below it), outside every indexed prefix
     key_prefix: str  # every object key of the source starts with it, for example "gitlab/"
-    scopes: tuple[str, ...]  # the allowlisted projects or spaces (ADR-0010)
+    projects_or_spaces: tuple[str, ...]  # the allowlisted projects or spaces (ADR-0010)
     cursor_fields: tuple[str, ...]  # the non-empty string fields of every stored cursor
     optional_cursor_fields: tuple[str, ...]  # string fields a stored cursor may also hold
-    identifier_kinds: frozenset[str]  # the exact-index identifier kinds the source may store
 
-    def scope_prefix(self, scope: str) -> str:
-        """The key prefix of a scope's documents, ending in "/"; also its cursor key."""
+    def document_prefix(self, project_or_space: str) -> str:
+        """The key prefix of a project_or_space's documents, ending in "/"; also its cursor key."""
         ...
 
-    def list_scope_resumable(self, state: SyncState, scope: str, listing: dict | None, should_stop):
-        """List 1 project or space. Raises ``ScopeUnreadable`` when it cannot be listed; the engine
-        then keeps that scope's stored keys and cursor and records it as stale."""
+    def list_documents(self, state: ImportCheckpoint, project_or_space: str, listing: dict | None, should_stop):
+        """List 1 project or space. Raises ``ListingUnavailable`` when it cannot be listed; the engine
+        then keeps that project_or_space's stored keys and cursor and records it as unreadable."""
         ...
 
     def fetch(self, ref: object) -> Document | None: ...
@@ -263,31 +255,25 @@ class ObjectStore(Protocol):
         ...
 
 
-class ExactIndex(Protocol):
-    def put_identifier(self, identifier: Identifier, document_key: str, origin: object) -> None: ...
-
-    def delete_identifier(self, identifier: Identifier, document_key: str) -> None: ...
-
-
 class StateCorruptError(RuntimeError):
-    """Stored sync state that cannot safely drive removal markers or exact-row ownership: the run
+    """Stored sync state that cannot safely drive removal markers: the run
     stops before it asks the source anything (the request is refused)."""
 
 
-class ScopeUnreadable(Exception):
+class ListingUnavailable(Exception):
     """A source client could not read one project or space after retries. The adapter lets it
-    propagate; ``export_scope`` keeps the scope and marks it stale."""
+    propagate; ``import_batch`` keeps the project_or_space and marks it unreadable."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 
 
-def encode_state(state: SyncState) -> bytes:
+def encode_checkpoint(state: ImportCheckpoint) -> bytes:
     """The persisted sync state, the same layout for every source. Sorted, compact JSON, so the
-    same state gives the same bytes (I1). The held-back and stale records are absent when empty."""
+    same state gives the same bytes (I1). The held-back and unreadable records are absent when empty."""
     payload: dict = {
-        "version": STATE_VERSION,
+        "version": CHECKPOINT_VERSION,
         "entries": {
             e.key: {
                 "body_sha": e.body_sha,
@@ -295,29 +281,28 @@ def encode_state(state: SyncState) -> bytes:
                 "version": e.version,
                 "label": e.label,
                 "parent": e.parent,
-                "identifiers": [{"kind": i.kind, "value": i.value} for i in e.identifiers],
             }
             for e in state.entries.values()
         },
         "cursors": {prefix: dict(cursor) for prefix, cursor in state.cursors.items()},
     }
-    if state.held_back:
-        payload["held_back"] = {key: q.to_json() for key, q in state.held_back.items()}
-    if state.stale:
-        payload["stale"] = {scope: s.to_json() for scope, s in state.stale.items()}
+    if state.excluded:
+        payload["excluded"] = {key: q.to_json() for key, q in state.excluded.items()}
+    if state.unreadable:
+        payload["unreadable"] = {project_or_space: s.to_json() for project_or_space, s in state.unreadable.items()}
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def decode_state(adapter: SourceAdapter, raw: bytes | None) -> SyncState:
-    """Read what ``encode_state`` wrote; ``None`` is a first run. Anything else that does not
+def decode_checkpoint(adapter: SourceAdapter, raw: bytes | None) -> ImportCheckpoint:
+    """Read what ``encode_checkpoint`` wrote; ``None`` is a first run. Anything else that does not
     parse (another format version, a key outside the source's prefix, a malformed record) raises
-    ``StateCorruptError``: treating it as empty would forget what to mark removed and which exact
-    rows the source owns. To start again, delete the state object once."""
+    ``StateCorruptError``: treating it as empty would forget what to mark removed.
+    To start again, delete the state object once."""
     if raw is None:
-        return SyncState()
+        return ImportCheckpoint()
     try:
         payload = json.loads(raw.decode("utf-8"))
-        if not isinstance(payload, dict) or payload.get("version") != STATE_VERSION:
+        if not isinstance(payload, dict) or payload.get("version") != CHECKPOINT_VERSION:
             raise ValueError("unsupported shape or version")
         if "quarantined" in payload:
             # An older release stored the held-back documents under this name. Reading the state
@@ -325,16 +310,16 @@ def decode_state(adapter: SourceAdapter, raw: bytes | None) -> SyncState:
             raise ValueError("the held-back documents are stored under the old name 'quarantined'")
         entries = {key: _entry(adapter, key, e) for key, e in _object(payload, "entries").items()}
         cursors = {prefix: _cursor(adapter, prefix, c) for prefix, c in _object(payload, "cursors").items()}
-        raw_held_back = _object(payload, "held_back")
+        raw_held_back = _object(payload, "excluded")
         if any(not key.startswith(adapter.key_prefix) for key in raw_held_back):
             raise ValueError("a held-back key is outside the source prefix")
-        held_back = {key: HeldBack.from_json(key, q) for key, q in raw_held_back.items()}
-        stale = {scope: StaleScope.from_json(scope, s) for scope, s in _object(payload, "stale").items()}
+        excluded = {key: ExcludedDocument.from_json(key, q) for key, q in raw_held_back.items()}
+        unreadable = {project_or_space: UnreadableProjectOrSpace.from_json(project_or_space, s) for project_or_space, s in _object(payload, "unreadable").items()}
     except (ValueError, UnicodeDecodeError) as exc:
         raise StateCorruptError(
             f"{adapter.name} sync state is corrupt ({exc}); refusing to sync"
         ) from exc
-    return SyncState(entries=entries, held_back=held_back, stale=stale, cursors=cursors)
+    return ImportCheckpoint(entries=entries, excluded=excluded, unreadable=unreadable, cursors=cursors)
 
 
 def _object(payload: dict, name: str) -> dict:
@@ -357,22 +342,13 @@ def _entry(adapter: SourceAdapter, key: str, raw: object) -> StateEntry:
     if not _strings(raw, ("body_sha", "metadata_sha"), True) or not _strings(raw, ("version", "label", "parent"), False):
         raise ValueError(f"entry {key} is missing a string field")
     return StateEntry(
-        key=key, body_sha=raw["body_sha"], metadata_sha=raw["metadata_sha"], version=raw["version"],
-        identifiers=_identifiers(adapter, raw.get("identifiers")), label=raw["label"], parent=raw["parent"],
+        key=key, body_sha=raw["body_sha"], metadata_sha=raw["metadata_sha"], version=raw["version"], label=raw["label"], parent=raw["parent"],
     )
-
-
-def _identifiers(adapter: SourceAdapter, raw: object) -> tuple[Identifier, ...]:
-    if not isinstance(raw, list) or any(
-        not _strings(i, ("kind", "value"), True) or i["kind"] not in adapter.identifier_kinds for i in raw
-    ):
-        raise ValueError("invalid identifier list")
-    return tuple(Identifier(i["kind"], i["value"]) for i in raw)
 
 
 def _cursor(adapter: SourceAdapter, prefix: str, raw: object) -> dict[str, str]:
     if not prefix.startswith(adapter.key_prefix) or not prefix.endswith("/"):
-        raise ValueError(f"cursor {prefix} is not a scope prefix of the source")
+        raise ValueError(f"cursor {prefix} is not a project_or_space prefix of the source")
     optional = set(raw) & set(adapter.optional_cursor_fields) if isinstance(raw, dict) else set()
     if (
         not _strings(raw, adapter.cursor_fields, True)
@@ -383,19 +359,6 @@ def _cursor(adapter: SourceAdapter, prefix: str, raw: object) -> dict[str, str]:
     return dict(raw)
 
 
-EXACT_MARKER = "exact:"
-
-
-def exact_marker(identifier: Identifier, document_key: str) -> str:
-    """An in-flight claim entry for 1 exact row (spec 9.1): repair deletes that row."""
-    return EXACT_MARKER + json.dumps([identifier.kind, identifier.value, document_key], separators=(",", ":"))
-
-
-def parse_exact_marker(marker: str) -> tuple[Identifier, str]:
-    kind, value, document_key = json.loads(marker[len(EXACT_MARKER):])
-    return Identifier(kind, value), document_key
-
-
 def metadata_key(key: str) -> str:
     # Bedrock S3 connector convention: metadata file is "<object-key>.metadata.json".
     return key + METADATA_SUFFIX
@@ -403,7 +366,7 @@ def metadata_key(key: str) -> str:
 
 def content_type_for(key: str) -> str:
     """Every key the engine writes is a Markdown or HTML body, a JSON metadata file or the JSON sync state."""
-    if key.endswith(".md"):
+    if key.lower().endswith(".md"):
         return "text/markdown; charset=utf-8"
     if key.endswith(".html"):
         return "text/html; charset=utf-8"
@@ -426,7 +389,6 @@ class DocPlan:
     metadata_sha: str
     write_body: bool
     write_metadata: bool
-    indexed_identifiers: tuple[Identifier, ...] = ()
 
     @property
     def unchanged(self) -> bool:
@@ -439,12 +401,10 @@ class SyncPlan:
 
     docs: tuple[DocPlan, ...]
     removal_markers: tuple[StateEntry, ...]
-    identifier_puts: tuple[tuple[Identifier, Document], ...]
-    identifier_deletes: tuple[tuple[Identifier, str], ...]
 
 
-def _plan_sync(documents, prior: SyncState, seen_keys) -> SyncPlan:
-    """Decide what to write, which exact rows to put or delete, and what to mark removed."""
+def _plan_sync(documents, prior: ImportCheckpoint, seen_keys) -> SyncPlan:
+    """Decide what to write and what to mark removed."""
     by_key: dict[str, DocPlan] = {}
     for doc in documents:
         body_sha, metadata_sha = content_sha(doc.body), content_sha(doc.metadata_json)
@@ -456,27 +416,8 @@ def _plan_sync(documents, prior: SyncState, seen_keys) -> SyncPlan:
             write_body=entry is None or entry.body_sha != body_sha,
             write_metadata=entry is None or entry.metadata_sha != metadata_sha,
         )
-    puts, deletes = _plan_identifiers(documents, by_key, prior, seen_keys)
     removal_markers = tuple(e for k, e in prior.entries.items() if k not in seen_keys)
-    return SyncPlan(tuple(by_key.values()), removal_markers, puts, deletes)
-
-
-def _plan_identifiers(documents, by_key, prior: SyncState, seen_keys):
-    """Plan each document's rows without reading another document's identifiers."""
-    puts = []
-    deletes = []
-    for doc in documents:
-        plan = by_key[doc.key]
-        desired = doc.identifiers if doc.exact_eligible else ()
-        old = prior.entries.get(doc.key)
-        previous = old.identifiers if old else ()
-        by_key[doc.key] = replace(plan, indexed_identifiers=desired)
-        puts.extend((ident, doc) for ident in desired if ident not in previous or not plan.unchanged)
-        deletes.extend((ident, doc.key) for ident in previous if ident not in desired)
-    for key, entry in prior.entries.items():
-        if key not in seen_keys:
-            deletes.extend((ident, key) for ident in entry.identifiers)
-    return tuple(puts), tuple(deletes)
+    return SyncPlan(tuple(by_key.values()), removal_markers)
 
 
 @dataclass(frozen=True)
@@ -485,54 +426,54 @@ class CheckpointPlan:
 
     sync: SyncPlan
     seen: frozenset[str]  # keys that still exist: never marked removed
-    held: frozenset[str]  # unread or not fetched yet: their scope keeps its prior cursor
-    held_back: dict[str, HeldBack]  # the held-back records the next state keeps
+    held: frozenset[str]  # unread or not fetched yet: their project_or_space keeps its prior cursor
+    excluded: dict[str, ExcludedDocument]  # the held-back records the next state keeps
     withdraw: tuple[str, ...]  # stored documents whose newer version is held back, sorted
 
 
 def plan_checkpoint(
-    *, prior: SyncState, documents, changes: Changes, unread, pending,
-    held_back: Mapping[str, HeldBack], superseded,
+    *, prior: ImportCheckpoint, documents, changes: Changes, unread, pending,
+    excluded: Mapping[str, ExcludedDocument], superseded,
 ) -> CheckpointPlan:
     """Pure: plan 1 checkpoint of a run against the state saved last (``prior``).
 
     ``documents`` were fetched since the last checkpoint; ``unread`` fetched as None; ``pending``
-    are refs not fetched yet; ``held_back`` is every held-back record so far; ``superseded`` the
+    are refs not fetched yet; ``excluded`` is every held-back record so far; ``superseded`` the
     keys held back since the last checkpoint. Seen rules: a key the adapter saw, an unread or pending
-    key, and a held-back record the adapter listed, saw, or that sits in a stale scope are seen;
+    key, and a held-back record the adapter listed, saw, or that sits in a unreadable project_or_space are seen;
     every other stored key is marked removed and every other held-back record is dropped. A
-    superseded key that is stored and seen is withdrawn (``deprecated`` metadata, no exact rows)."""
+    superseded key that is stored and seen is withdrawn (``deprecated`` metadata)."""
     held = frozenset(unread) | frozenset(pending)
-    in_stale_scope = {k for k, q in held_back.items() if q.scope in changes.stale_scopes}
+    in_stale_scope = {k for k, q in excluded.items() if q.project_or_space in changes.unreadable_projects_or_spaces}
     seen = frozenset(changes.seen_keys | held | (
-        set(held_back) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
+        set(excluded) & (set(changes.refs) | changes.seen_keys | in_stale_scope)
     ))
     return CheckpointPlan(
         sync=_plan_sync(list(documents), prior, seen),
         seen=seen,
         held=held,
-        held_back={k: q for k, q in held_back.items() if k in seen},
+        excluded={k: q for k, q in excluded.items() if k in seen},
         withdraw=tuple(sorted(set(superseded) & set(prior.entries) & seen)),
     )
 
 
 def finish_state(
-    plan: CheckpointPlan, prior: SyncState, withdrawn_shas: Mapping[str, str | None],
-    stale: Mapping[str, StaleScope], cursors: Mapping[str, Mapping[str, str]],
+    plan: CheckpointPlan, prior: ImportCheckpoint, withdrawn_shas: Mapping[str, str | None],
+    unreadable: Mapping[str, UnreadableProjectOrSpace], cursors: Mapping[str, Mapping[str, str]],
     prior_cursors: Mapping[str, dict[str, str]],
-) -> SyncState:
+) -> ImportCheckpoint:
     """Pure: the full state saved after a checkpoint.
 
     Entries: each fetched document's new entry; a seen but unfetched document keeps its stored
     entry; a key marked removed is dropped. A withdrawn key keeps its entry with no identifiers and
     no claims, and the metadata SHA in ``withdrawn_shas`` (None: no metadata file stored, the old SHA
-    stays). Cursors: a scope's new cursor from ``cursors``, unless a held key is under its prefix:
+    stays). Cursors: a project_or_space's new cursor from ``cursors``, unless a held key is under its prefix:
     then its cursor from the run start (``prior_cursors``), or none."""
     entries: dict[str, StateEntry] = {}
     for d in plan.sync.docs:
         doc = d.document
         entries[doc.key] = StateEntry(
-            doc.key, d.body_sha, d.metadata_sha, doc.version, d.indexed_identifiers, doc.label, doc.parent
+            doc.key, d.body_sha, d.metadata_sha, doc.version, doc.label, doc.parent
         )
     for key in plan.seen:
         if key not in entries and key in prior.entries:
@@ -540,7 +481,7 @@ def finish_state(
     for key in plan.withdraw:
         entry = prior.entries[key]
         entries[key] = replace(
-            entry, identifiers=(), metadata_sha=withdrawn_shas.get(key) or entry.metadata_sha
+            entry, metadata_sha=withdrawn_shas.get(key) or entry.metadata_sha
         )
     next_cursors: dict[str, dict[str, str]] = {}
     for prefix, cursor in cursors.items():
@@ -548,72 +489,72 @@ def finish_state(
             next_cursors[prefix] = dict(cursor)
         elif prefix in prior_cursors:
             next_cursors[prefix] = prior_cursors[prefix]
-    return SyncState(entries=entries, held_back=dict(plan.held_back), stale=dict(stale), cursors=next_cursors)
+    return ImportCheckpoint(entries=entries, excluded=dict(plan.excluded), unreadable=dict(unreadable), cursors=next_cursors)
 
 
 @dataclass(frozen=True)
-class SyncResult:
+class ImportResult:
     """The one result type for every source."""
 
     written: int = 0  # document bodies (re)written
     marked_removed: int = 0
-    export_complete: bool = True
+    import_complete: bool = True
     incomplete: int = 0  # listed documents left unread (kept at their stored state)
-    held_back: int = 0  # documents held back after this run
-    stale: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
+    excluded: int = 0  # documents held back after this run
+    unreadable: int = 0  # projects or spaces that could not be listed (kept; the run stays complete)
 
 
 @dataclass(frozen=True)
-class ScopeResult:
-    """1 scope worker call (spec 2.2): ``done``, ``more`` (time margin reached, refs still pending) or
+class BatchResult:
+    """1 project_or_space worker call (spec 2.2): ``done``, ``more`` (time margin reached, refs still pending) or
     ``wait`` (the source asked for a wait longer than the call can sleep)."""
 
     status: str
-    result: SyncResult
+    result: ImportResult
     wait_seconds: int = 0
 
 
-def export_scope(adapter: SourceAdapter, store: ObjectStore, exact: ExactIndex | None,
-                 scope: str, claim, assert_owner: Callable[[], None], last_sync: str = "",
+def import_batch(adapter: SourceAdapter, store: ObjectStore,
+                 project_or_space: str, claim, assert_owner: Callable[[], None], last_sync: str = "",
                  checkpoint_every: int = CHECKPOINT_EVERY_DOCUMENTS,
-                 should_stop: Callable[[], bool] = lambda: False) -> ScopeResult:
-    """Export a bounded part of one scope under a conditional checkpoint claim.
+                 should_stop: Callable[[], bool] = lambda: False) -> BatchResult:
+    """Import a bounded part of one project_or_space under a conditional checkpoint claim.
 
     The caller must acquire the claim and complete any required repair first. Each call lists the
-    scope again; the listing skips every document already saved at its listed version, and the cursor
-    moves only when no ref is pending, so a scope larger than 1 call finishes over several calls.
+    project_or_space again; the listing skips every document already saved at its listed version, and the cursor
+    moves only when no ref is pending, so a project_or_space larger than 1 call finishes over several calls.
     ``should_stop`` is asked after each checkpoint (the time margin): pending refs stay seen and
     unread, so nothing is marked removed for them. A ``WaitRequired`` from the source saves the
     documents fetched so far and returns ``wait``."""
     assert_owner()
-    if scope not in adapter.scopes:
-        raise ValueError(f"scope is not approved: {scope}")
-    if claim.scope != scope:
-        raise ValueError('claim belongs to another scope')
+    if project_or_space not in adapter.projects_or_spaces:
+        raise ValueError(f"project_or_space is not approved: {project_or_space}")
+    if claim.project_or_space != project_or_space:
+        raise ValueError('claim belongs to another project_or_space')
     raw_state = json.dumps(claim.state, sort_keys=True, separators=(',', ':')).encode('utf-8')
-    prior = decode_state(adapter, raw_state)
-    prefix = adapter.scope_prefix(scope)
-    if (any(not key.startswith(prefix) for key in (*prior.entries, *prior.held_back))
+    prior = decode_checkpoint(adapter, raw_state)
+    prefix = adapter.document_prefix(project_or_space)
+    if (any(not key.startswith(prefix) for key in (*prior.entries, *prior.excluded))
             or any(key != prefix for key in prior.cursors)
-            or any(key != scope for key in prior.stale)):
-        raise ValueError('scope checkpoint contains another scope')
-    key = listing_key(adapter, scope)
+            or any(key != project_or_space for key in prior.unreadable)):
+        raise ValueError('project_or_space checkpoint contains another project_or_space')
+    key = listing_key(adapter, project_or_space)
     raw_listing = store.get(key)
     try:
-        changes, listing, listing_wait = _list_resumable(adapter, prior, scope, raw_listing, should_stop)
+        changes, listing, listing_wait = _list_resumable(adapter, prior, project_or_space, raw_listing, should_stop)
     except WaitRequired as wait:  # nothing written yet: the checkpoint stays as it was
         claim.finish(dict(claim.state))
-        return ScopeResult("wait", _scope_result(None, prior, {}), wait.seconds)
+        return BatchResult("wait", _scope_result(None, prior, {}), wait.seconds)
     if changes is None:  # the listing paused (time margin or a long Retry-After): save it, process nothing yet
         _save_listing(store, key, raw_listing, listing, assert_owner)
         claim.finish(dict(claim.state))
-        return ScopeResult("wait" if listing_wait else "more", _scope_result(None, prior, {}), listing_wait)
-    # 1 unreadable scope is stale (D-74): it keeps everything; the run stays complete and the commit is partial.
-    # Every scope stale is a source outage: ExportSource's completion fails it.
-    stale = {name: _stale(adapter.name, name, reason,
-                          prior.stale[name].last_good_sync if name in prior.stale else last_sync)
-             for name, reason in changes.stale_scopes.items()}
-    run = _Run(adapter, store, exact, changes, prior, raw_state, stale, claim, assert_owner)
+        return BatchResult("wait" if listing_wait else "more", _scope_result(None, prior, {}), listing_wait)
+    # 1 unreadable project_or_space is unreadable (D-74): it keeps everything; the run stays complete and the commit is partial.
+    # Every project_or_space unreadable is a source outage: ImportSource's completion fails it.
+    unreadable = {name: _stale(adapter.name, name, reason,
+                          prior.unreadable[name].last_good_sync if name in prior.unreadable else last_sync)
+             for name, reason in changes.unreadable_projects_or_spaces.items()}
+    run = _Run(adapter, store, changes, prior, raw_state, unreadable, claim, assert_owner)
     keys = list(changes.refs)
     status, wait_seconds = "done", 0
     for i in range(0, len(keys), checkpoint_every):
@@ -630,30 +571,30 @@ def export_scope(adapter: SourceAdapter, store: ObjectStore, exact: ExactIndex |
             break
     if status == "done":
         run.checkpoint(())
-        if raw_listing is not None:  # the scope is complete: its listing is spent
+        if raw_listing is not None:  # the project_or_space is complete: its listing is spent
             assert_owner()
             store.delete(key)
     else:  # more calls follow: keep the finished listing, so they list nothing again
         _save_listing(store, key, raw_listing, listing, assert_owner)
     assert_owner()
-    claim.finish(json.loads(encode_state(run.state)))
-    return ScopeResult(status, _scope_result(run, run.state, stale), wait_seconds)
+    claim.finish(json.loads(encode_checkpoint(run.state)))
+    return BatchResult(status, _scope_result(run, run.state, unreadable), wait_seconds)
 
 
-def listing_key(adapter, scope: str) -> str:
-    """A scope's saved listing (spec 3.1 ``continuation``): beside the checkpoints, outside every indexed prefix.
+def listing_key(adapter, project_or_space: str) -> str:
+    """A project_or_space's saved listing (spec 3.1 ``continuation``): beside the checkpoints, outside every indexed prefix.
     It is large (every listed file), so it is written only when a call pauses, never at each checkpoint."""
-    return f"{adapter.state_prefix}listings/{quote(scope, safe='')}.json"
+    return f"{adapter.checkpoint_prefix}listings/{quote(project_or_space, safe='')}.json"
 
 
-def _list_resumable(adapter, prior: SyncState, scope: str, raw_listing: bytes | None, should_stop):
-    """Return the listing, its continuation and wait time. An unreadable scope is stale."""
+def _list_resumable(adapter, prior: ImportCheckpoint, project_or_space: str, raw_listing: bytes | None, should_stop):
+    """Return the listing, its continuation and wait time. An unreadable project_or_space is unreadable."""
     try:
-        return adapter.list_scope_resumable(prior, scope, json.loads(raw_listing) if raw_listing else None, should_stop)
-    except ScopeUnreadable as exc:
-        prefix = adapter.scope_prefix(scope)
+        return adapter.list_documents(prior, project_or_space, json.loads(raw_listing) if raw_listing else None, should_stop)
+    except ListingUnavailable as exc:
+        prefix = adapter.document_prefix(project_or_space)
         return Changes(
-            refs={}, seen_keys=stored_keys_under(prior, [prefix]), stale_scopes={scope: exc.reason},
+            refs={}, seen_keys=stored_keys_under(prior, [prefix]), unreadable_projects_or_spaces={project_or_space: exc.reason},
             cursors={prefix: prior.cursors[prefix]} if prefix in prior.cursors else {},
         ), None, 0
 
@@ -667,33 +608,33 @@ def _save_listing(store, key: str, raw_listing: bytes | None, listing: dict | No
         store.put(key, encoded)
 
 
-def _scope_result(run, state: SyncState, stale) -> SyncResult:
+def _scope_result(run, state: ImportCheckpoint, unreadable) -> ImportResult:
     if run is None:
-        return SyncResult(export_complete=False, held_back=len(state.held_back), stale=len(state.stale))
-    return SyncResult(written=run.written, marked_removed=run.marked_removed,
-                      export_complete=not run.unread and not run.pending, incomplete=len(run.unread),
-                      held_back=len(state.held_back), stale=len(stale))
+        return ImportResult(import_complete=False, excluded=len(state.excluded), unreadable=len(state.unreadable))
+    return ImportResult(written=run.written, marked_removed=run.marked_removed,
+                      import_complete=not run.unread and not run.pending, incomplete=len(run.unread),
+                      excluded=len(state.excluded), unreadable=len(unreadable))
 
 
 class _Run:
     """One run's progress. Each ``checkpoint`` is a complete engine step on its own: it plans the
     documents fetched since the last one against the state saved last (``plan_checkpoint``), does
     the writes and deletes, builds the next state (``finish_state``) and saves it. Refs not fetched
-    yet count as seen and unread, so nothing of theirs is marked removed and their scope keeps its
+    yet count as seen and unread, so nothing of theirs is marked removed and their project_or_space keeps its
     prior cursor."""
 
-    def __init__(self, adapter, store, exact, changes: Changes, prior: SyncState, raw_state, stale,
+    def __init__(self, adapter, store, changes: Changes, prior: ImportCheckpoint, raw_state, unreadable,
                  claim=None, assert_owner=lambda: None) -> None:
-        self.adapter, self.store, self.exact, self.changes = adapter, store, exact, changes
+        self.adapter, self.store, self.changes = adapter, store, changes
         self.prior_cursors = prior.cursors
-        self.state, self.raw_state, self.stale = prior, raw_state, stale
+        self.state, self.raw_state, self.unreadable = prior, raw_state, unreadable
         self.claim, self.assert_owner = claim, assert_owner
         self.pending = set(changes.refs)
         self.documents: list[Document] = []
         self.unread: set[str] = set()
-        self.held_back = dict(prior.held_back)
+        self.excluded = dict(prior.excluded)
         self.superseded: set[str] = set()  # held back in this step: their stored version is withdrawn
-        self.written = 0  # bodies written, for the result and the scope lines
+        self.written = 0  # bodies written, for the result and the project_or_space lines
         self.marked_removed = 0
 
     def fetch(self, keys, done=None) -> None:
@@ -706,7 +647,7 @@ class _Run:
 
     def _fetch_one(self, key) -> None:
         version = self.changes.versions.get(key)
-        held = self.held_back.get(key)
+        held = self.excluded.get(key)
         if held is not None and held.version == version:
             return  # failed permanently at this version: not fetched again
         try:
@@ -714,32 +655,25 @@ class _Run:
             if doc is not None:
                 check_document(doc)  # never write what fails or is skipped by the ingestion job
         except PermanentDocumentError as exc:
-            self.held_back[key] = _hold_back(self.adapter.name, key, version or exc.version, exc)
+            self.excluded[key] = _hold_back(self.adapter.name, key, version or exc.version, exc)
             self.superseded.add(key)
             return
         if doc is None:
             self.unread.add(key)
         else:
             self.documents.append(doc)
-            self.held_back.pop(key, None)
+            self.excluded.pop(key, None)
 
     def checkpoint(self, keys) -> None:
         self.pending -= set(keys)
         plan = plan_checkpoint(
             prior=self.state, documents=self.documents, changes=self.changes, unread=self.unread,
-            pending=self.pending, held_back=self.held_back, superseded=self.superseded,
+            pending=self.pending, excluded=self.excluded, superseded=self.superseded,
         )
         sync = plan.sync
-        if self.exact is None and (sync.identifier_puts or sync.identifier_deletes):
-            raise ValueError(f"{self.adapter.name} has exact-index work but no exact index")
-
-        # Every step runs under the scope claim (spec 9.1): mark the step's keys in flight first.
+        # Every step runs under the project_or_space claim (spec 9.1): mark the step's keys in flight first.
         self.assert_owner()
         inflight = {d.document.key for d in sync.docs if d.write_body or d.write_metadata}
-        inflight.update(key for _, key in sync.identifier_deletes)
-        inflight.update(doc.key for _, doc in sync.identifier_puts)
-        # A row put in a torn step may be listed by no stored entry: record it, so repair can delete it.
-        inflight.update(exact_marker(ident, doc.key) for ident, doc in sync.identifier_puts)
         inflight.update(entry.key for entry in sync.removal_markers)
         inflight.update(plan.withdraw)
         if inflight:
@@ -755,15 +689,7 @@ class _Run:
                 self.assert_owner()
                 self.store.put(metadata_key(doc.key), doc.metadata_json.encode("utf-8"))
 
-        # Deletes never touch a key another document still owns.
-        for ident, key in sync.identifier_deletes:
-            self.assert_owner()
-            self.exact.delete_identifier(ident, key)
-        for ident, doc in sync.identifier_puts:
-            self.assert_owner()
-            self.exact.put_identifier(ident, doc.key, doc.origin)
-
-        # Removal markers delete the objects only; their identifiers are already in identifier_deletes.
+        # Remove both corpus objects under the document claim.
         for entry in sync.removal_markers:
             self.assert_owner()
             self.store.delete(entry.key)
@@ -772,21 +698,18 @@ class _Run:
         self.marked_removed += len(sync.removal_markers)
 
         # A stored document whose newer version is held back keeps its object, but its metadata
-        # file says ``deprecated`` (the retrieval filter drops it) and its exact rows go.
+        # file says ``deprecated`` (the retrieval filter drops it).
         withdrawn_shas = {}
         for key in plan.withdraw:
-            for ident in self.state.entries[key].identifiers:
-                self.assert_owner()
-                self.exact.delete_identifier(ident, key)
             self.assert_owner()
             withdrawn_shas[key] = self._mark_deprecated(key)
 
-        state = finish_state(plan, self.state, withdrawn_shas, self.stale, self.changes.cursors, self.prior_cursors)
-        encoded = encode_state(state)
+        state = finish_state(plan, self.state, withdrawn_shas, self.unreadable, self.changes.cursors, self.prior_cursors)
+        encoded = encode_checkpoint(state)
         self.assert_owner()
         self.claim.checkpoint(json.loads(encoded))
         self.raw_state = encoded
-        self.state, self.held_back, self.documents, self.superseded = state, plan.held_back, [], set()
+        self.state, self.excluded, self.documents, self.superseded = state, plan.excluded, [], set()
 
     def _mark_deprecated(self, key: str) -> str | None:
         """Set ``deprecated: true`` in the stored metadata file of ``key``; return the SHA of the metadata file
@@ -801,20 +724,20 @@ class _Run:
         return content_sha(marked)
 
 
-def _stale(source: str, scope: str, reason: str, last_good_sync: str) -> StaleScope:
-    """Record one stale scope and write its structured log line (alarmed through OpsAlerts)."""
-    log.error("%s %s", STALE_LOG_EVENT, json.dumps(
-        {"source": source, "scope": scope, "reason": reason, "lastGoodSync": last_good_sync}
+def _stale(source: str, project_or_space: str, reason: str, last_good_sync: str) -> UnreadableProjectOrSpace:
+    """Record one unreadable project_or_space and write its structured log line (alarmed through OpsAlerts)."""
+    log.error("%s %s", LISTING_FAILED_LOG_EVENT, json.dumps(
+        {"source": source, "projectOrSpace": project_or_space, "reason": reason, "lastGoodSync": last_good_sync}
     ))
-    return StaleScope(scope, reason, last_good_sync)
+    return UnreadableProjectOrSpace(project_or_space, reason, last_good_sync)
 
 
-def _hold_back(source: str, key: str, version: str, exc: PermanentDocumentError) -> HeldBack:
+def _hold_back(source: str, key: str, version: str, exc: PermanentDocumentError) -> ExcludedDocument:
     """Record one held-back document and write its one structured log line (alarmed through OpsAlerts)."""
-    log.error("%s %s", HELD_BACK_LOG_EVENT, json.dumps(
-        {"source": source, "scope": exc.scope, "path": exc.path, "reason": exc.reason}
+    log.error("%s %s", EXCLUDED_DOCUMENT_LOG_EVENT, json.dumps(
+        {"source": source, "projectOrSpace": exc.project_or_space, "path": exc.path, "reason": exc.reason}
     ))
-    return HeldBack(key, version, exc.reason, exc.scope, exc.path)
+    return ExcludedDocument(key, version, exc.reason, exc.project_or_space, exc.path)
 
 
 def utc_iso(moment: datetime) -> str:

@@ -68,7 +68,7 @@ export class S3VectorsKbConstruct extends Construct {
   readonly embeddingModelArn: string;
   // One data source PER prefix: the classic S3 data source allows AT MOST ONE inclusion prefix
   // ("array with a maximum of one item" - CFN docs). Keyed by the
-  // prefix so each exporter triggers StartIngestionJob on ITS OWN data source.
+  // prefix so IndexSource starts each source's ingestion job on ITS OWN data source.
   readonly dataSourceIds: Readonly<Record<string, string>>;
 
   constructor(scope: Construct, id: string, props: S3VectorsKbConstructProps) {

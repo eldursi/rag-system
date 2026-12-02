@@ -14,7 +14,6 @@ import {
   GUARDRAIL_BLOCK_TEXT,
   RAG_BACKEND_ERROR_KINDS,
   RAG_INDEX_FIELDS,
-  RAG_RELATED_LINK_FIELDS,
   errorTitle,
   errorTone,
   feedbackCategoryLabel,
@@ -25,7 +24,6 @@ const contract = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../../contracts/query-response.contract.json'), 'utf8'),
 ) as {
   errorKinds: string[];
-  relatedLinkFields: string[];
   indexFields: string[];
   feedbackCategories: string[];
   guardrailBlockText: string;
@@ -54,9 +52,10 @@ describe('guardrail block text contract (client side)', () => {
   });
 });
 
-describe('/query related-link contract (client side)', () => {
-  it('RAG_RELATED_LINK_FIELDS is exactly the contract related-link fields', () => {
-    expect([...RAG_RELATED_LINK_FIELDS].sort()).toEqual([...contract.relatedLinkFields].sort());
+// D-268: related links are retired; the response contract no longer lists them.
+describe('/query has no related links (client side)', () => {
+  it('the contract names no related-link fields', () => {
+    expect(contract).not.toHaveProperty('relatedLinkFields');
   });
 });
 

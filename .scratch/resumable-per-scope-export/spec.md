@@ -1,3 +1,5 @@
+> **Superseded in part.** The current record is [D-265](../../docs/decision-log.md#d-265) and [ADR-0022](../../docs/adr/0022-queue-driven-ingestion-after-each-source-export.md) (import and index names, scheduled ownership recovery). Read those first.
+
 # Spec: resumable per-scope export, 1 execution per source
 
 Status: **approved** (2026-12-02): architecture, Lambda boundaries and D1. The owner review added 7 correctness
@@ -60,6 +62,14 @@ flowchart TD
 - Both schedules stay **disabled** while dev uses the source mock or invalid credentials.
 
 ### 2.2 1 scope: resumable loop in 1 child execution
+
+**Child responsibility:** export 1 GitLab project or 1 Confluence space to S3. To do that, the child:
+
+1. Checks the time and remaining attempts.
+2. Invokes the exporter Lambda.
+3. Checks whether the export is finished.
+4. Continues, waits, or stops as appropriate.
+5. Returns the outcome to the parent.
 
 Each scope runs as its own Standard child execution of the Distributed Map: 1 item, 1 scope, its own 25,000-event
 history. At most `concurrency` child executions run at once; Step Functions starts the next scope when 1 ends. There

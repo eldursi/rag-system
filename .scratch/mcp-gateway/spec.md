@@ -2,7 +2,7 @@
 
 Status: plan of 2026-11-27, trimmed after a lean review the same day. Status lives in each ticket under
 `issues/`, numbered in build order. Take the lowest-numbered ticket with `Status: ready-for-agent` whose
-`Blocked by` tickets are done. Research (primary sources, read 2026-11-27): `research-2026-11-27.md`.
+`Blocked by` tickets are done.
 Parent ticket: `../architecture-review-2026-11/issues/76-mcp-server-through-agentcore-gateway.md`.
 
 ## Problem

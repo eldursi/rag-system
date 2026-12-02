@@ -1,4 +1,4 @@
-"""The dev seed metadata files (``sample-corpus/**/*.md.metadata.json``) are what the real exporter writes.
+"""The dev seed metadata files (``sample-corpus/**/*.md.metadata.json``) are what the real importer writes.
 
 ``scripts/gen_seed_metadata.py`` runs each sample page through ``GitLabHttpSource`` (fed GitLab-shaped
 JSON replies instead of HTTP), the GitLab adapter and the engine. There is no second copy of the
@@ -18,7 +18,7 @@ def _on_disk() -> dict[str, bytes]:
 
 
 class SeedMetadataTest(unittest.TestCase):
-    def test_the_committed_metadata_files_equal_the_exporter_output(self):
+    def test_the_committed_metadata_files_equal_the_importer_output(self):
         self.assertEqual(_on_disk(), load_script("gen_seed_metadata").generate())
 
     def test_every_sample_page_has_a_metadata_file_with_a_date(self):

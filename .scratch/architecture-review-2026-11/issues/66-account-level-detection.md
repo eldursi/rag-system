@@ -2,7 +2,7 @@
 
 Status: ready-for-human
 Blocked by: none
-Plan row: AWS best-practices check 2026-11-18 (`docs/archive/aws-best-practices-2026-11-18.md`), section 4 item 3; rows SEC04, SEC08 (logs), GENSEC03
+Plan row: AWS best-practices check 2026-11-18 (deleted 2026-12-02), section 4 item 3; rows SEC04, SEC08 (logs), GENSEC03
 Spec: ../spec.md (Implementation Decisions)
 
 ## What to build

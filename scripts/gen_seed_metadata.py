@@ -1,9 +1,9 @@
-"""Build the dev GitLab seed metadata files: run the sample pages through the real exporter.
+"""Build the dev GitLab seed metadata files: run the sample pages through the real importer.
 
 Input: ``sample-corpus/**/*.md``. Each page declares ``title:``, an optional ``identifiers:``, a
 ``status: deprecated`` where it applies, and a ``date:`` in front matter, as a GitLab author would.
 Each page goes through the production path: ``GitLabHttpSource`` (fed GitLab-shaped JSON replies
-instead of HTTP), ``GitLabAdapter`` and ``common.local_export.export_locally`` (the Lambda's scope path, in memory). The ``.metadata.json`` objects the
+instead of HTTP), ``GitLabAdapter`` and ``common.local_import.import_locally`` (the Lambda's scope path, in memory). The ``.metadata.json`` objects the
 engine writes for project ``meridian/handbook`` land next to each page as ``<page>.md.metadata.json``,
 so the seed metadata files equal what a real sync writes. The seed deploys the ``.md`` files as they are.
 
@@ -21,10 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ingestion"))
 
 from common import engine
-from common.local_export import export_locally  # noqa: E402
-from gitlab_export import content  # noqa: E402
-from gitlab_export.adapter import GitLabAdapter  # noqa: E402
-from gitlab_export.gitlab_client import GitLabHttpSource  # noqa: E402
+from common.local_import import import_locally  # noqa: E402
+from gitlab_import import content  # noqa: E402
+from gitlab_import.adapter import GitLabAdapter  # noqa: E402
+from gitlab_import.gitlab_client import GitLabHttpSource  # noqa: E402
 
 CORPUS = ROOT / "sample-corpus"
 # The seed deploys sample-corpus/<path> under gitlab/<PROJECT>/<path> (infra SeedCorpus), so the
@@ -47,16 +47,6 @@ class _MemoryStore:
 
     def delete(self, key: str) -> None:
         self.objects.pop(key, None)
-
-
-class _NoExactRows:
-    """The engine needs an exact index for declared identifiers; the metadata files do not use it."""
-
-    def put_identifier(self, identifier, document_key, origin) -> None:
-        pass
-
-    def delete_identifier(self, identifier, document_key) -> None:
-        pass
 
 
 def _pages() -> dict[str, bytes]:
@@ -90,9 +80,9 @@ def generate() -> dict[str, bytes]:
     """Every metadata file the engine writes for the sample pages, keyed by its path below ``sample-corpus/``."""
     adapter = GitLabAdapter(_source(_pages()))
     store = _MemoryStore()
-    result = export_locally(adapter, store, _NoExactRows())
-    if not result.export_complete or result.held_back:
-        raise SystemExit(f"seed export incomplete: held_back={result.held_back} stale={result.stale}")
+    result = import_locally(adapter, store)
+    if not result.import_complete or result.excluded:
+        raise SystemExit(f"seed export incomplete: excluded={result.excluded} stale={result.stale}")
     prefix = content.s3_key_for(PROJECT, "")
     return {k.removeprefix(prefix): v for k, v in store.objects.items()
             if k.startswith(prefix) and k.endswith(engine.METADATA_SUFFIX)}
@@ -105,7 +95,7 @@ def main(argv: list[str]) -> int:
         if on_disk != objects:
             print("sample-corpus/ metadata files are stale: run python3 scripts/gen_seed_metadata.py")
             return 1
-        print(f"sample-corpus/ metadata files match the exporter ({len(objects)} metadata files)")
+        print(f"sample-corpus/ metadata files match the importer ({len(objects)} metadata files)")
         return 0
     for rel in set(on_disk) - set(objects):
         (CORPUS / rel).unlink()

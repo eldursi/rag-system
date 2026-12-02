@@ -1,6 +1,6 @@
 // Architecture test (ADR-0016/0017): evidence resources live in RagIngestionStack, serving resources in
 // RagRetrievalStack, and neither drifts into the other. The sync machines' paths are pinned in
-// architecture/sync-machines (ExportSource), ingest-source-construct.test.ts (IngestSource) and architecture/source-record.
+// architecture/sync-machines (ImportSource), index-source-construct.test.ts (IndexSource) and architecture/source-record.
 import { describe, it, expect } from 'vitest';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { definitions } from '../support/asl-simulator.js';
@@ -10,7 +10,7 @@ import { synthIngestion, synthRetrieval, synthStacks } from '../support/synth.js
 const configuredTemplate = (): Template => synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
 
 // ARCHITECTURE TEST (ADR-0016/0017, author-owned): the two-stack split. IngestionStack owns the corpus,
-// the exact index, and the S3 Vectors Knowledge Base; RetrievalStack owns /query serving.
+// the system state table, and the S3 Vectors Knowledge Base; RetrievalStack owns /query serving.
 // Resources must never drift across the boundary.
 describe('architecture: stack ownership (ADR-0016/0017)', () => {
   const { ingestionTemplate: template, retrievalTemplate } = synthStacks();
@@ -77,18 +77,18 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     template.resourceCountIs('AWS::ApiGateway::RestApi', 0);
   });
 
-  // Verifies the evidence spine is present: corpus bucket, exact table, source-freshness/pause
-  // control table, export Lambda. The control table remains evidence-owned so the sync
-  // workflow can write verified last complete syncs without reversing the stack dependency.
+  // Verifies the evidence spine is present: corpus bucket, the system state table (source records, locks,
+  // the Content pause, the Spend stop and counters; ADR-0024), importer Lambda. The table remains evidence-owned
+  // so the sync workflow can write verified last complete syncs without reversing the stack dependency.
   it('IngestionStack owns the evidence spine', () => {
-    template.resourceCountIs('AWS::DynamoDB::Table', 2);
+    template.resourceCountIs('AWS::DynamoDB::Table', 1);
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    // The exporters have no dead-letter queue (D-135): the machines invoke them synchronously.
+    // The importers have no dead-letter queue (D-135): the machines invoke them synchronously.
     template.resourceCountIs('AWS::SQS::Queue', 0);
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'confluence_export.handler.lambda_handler',
+      Handler: 'confluence_import.handler.lambda_handler',
     });
   });
 
@@ -145,9 +145,9 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     retrievalTemplate.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
   });
 
-  // With no exporter configured there is no state machine; with exporters, 2 Standard machines own
-  // the sync (ADR-0022): ExportSource (exports, 1 execution per source) and IngestSource (ingestion job, commit).
-  it('ExportSource and IngestSource are the only sync owners when exporters are configured', () => {
+  // With no importer configured there is no state machine; with importers, 2 Standard machines own
+  // the sync (ADR-0022): ImportSource (imports, 1 execution per source) and IndexSource (ingestion job, commit).
+  it('ImportSource and IndexSource are the only sync owners when importers are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
 
     const t = configuredTemplate();
@@ -155,27 +155,30 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     for (const machine of Object.values(t.findResources('AWS::StepFunctions::StateMachine'))) {
       expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min (ADR-0016)
     }
-    expect(Object.keys(definitions(t)).map((id) => /^(ExportSource|IngestSource)/.exec(id)?.[1]).sort()).toEqual(['ExportSource', 'IngestSource']);
+    // The construct ids are ImportSource and IndexSource, the names the docs use (D-266).
+    expect(Object.keys(definitions(t)).map((id) => /^(ImportSource|IndexSource)/.exec(id)?.[1]).sort()).toEqual(['ImportSource', 'IndexSource']);
   });
 
-  // The control table also holds the Content pause. Each exporter's engine writes only its
+  // The control table also holds the Content pause. Each importer's engine writes only its
   // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
-  // exporter bug clear an Owner's pause or write the other source's last complete sync.
-  // Ticket 01: the exporters write no source record. ExportSource writes only the lock items, natively;
-  // only sync_ingest writes a last complete sync.
-  it('exporters write no source record; ExportSource writes only the lock items; only CommitIngestion writes the last complete sync', () => {
+  // importer bug clear an Owner's pause or write the other source's last complete sync.
+  // Ticket 01, D-265: the importers write no source record. ImportSource only marks draining and releases the
+  // ownership items; the acceptance Lambda writes only them; only FinaliseResult (FinaliseFn) writes a last complete sync.
+  it('importers write no source record; ImportSource and the acceptance Lambda write only the ownership items; only FinaliseFn writes the last complete sync', () => {
     const policies = Object.entries(configuredTemplate().findResources('AWS::IAM::Policy'));
     const writes = policies.flatMap(([id, policy]) =>
       ((policy.Properties.PolicyDocument.Statement ?? []) as unknown[])
-        .filter((st) => JSON.stringify(st).includes('dynamodb:PutItem') && JSON.stringify(st).includes('FreshnessTable'))
+        .filter((st) => /dynamodb:(PutItem|UpdateItem|DeleteItem)/.test(JSON.stringify(st)) && JSON.stringify(st).includes('FreshnessTable'))
         .map((st) => ({ id, text: JSON.stringify(st) })));
-    expect(writes.filter((w) => /^(Ingestion|ConfluenceIngestion)ExportFn/.test(w.id))).toEqual([]);
-    const exportMachine = writes.filter((w) => w.id.startsWith('ExportSourceMachineRole'));
-    expect(exportMachine).toHaveLength(1);
-    expect(exportMachine[0]!.text).toContain('"lock#gitlab","lock#confluence"');
-    expect(exportMachine[0]!.text).not.toContain('source#');
+    expect(writes.filter((w) => /^(GitLab|Confluence)ImportFn/.test(w.id))).toEqual([]);
+    for (const prefix of ['ImportSourceMachineRole', 'IndexSourceAcceptFn']) {
+      const owned = writes.filter((w) => w.id.startsWith(prefix));
+      expect(owned, prefix).toHaveLength(1);
+      expect(owned[0]!.text).toContain('"lock#gitlab","lock#confluence"');
+      expect(owned[0]!.text).not.toContain('source#');
+    }
     const lastSync = writes.filter((w) => w.text.includes('source#'));
-    expect(lastSync.map((w) => w.id)).toEqual([expect.stringMatching(/^IngestSourceCommit/)]);
+    expect(lastSync.map((w) => w.id)).toEqual([expect.stringMatching(/^IndexSourceFinalise/)]);
     for (const { text } of writes) {
       expect(text).not.toContain('lock#*');
       expect(text).not.toContain('source#*');

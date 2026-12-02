@@ -2,11 +2,11 @@
 Covers pagination, malformed replies, https base-url validation and the ``.md`` filter."""
 import unittest
 
-from gitlab_export.adapter import GitLabAdapter
-from gitlab_export.gitlab_client import GitLabHttpSource
-from tests.support.runs import SourceUnavailable, export_all
+from gitlab_import.adapter import GitLabAdapter
+from gitlab_import.gitlab_client import GitLabHttpSource
+from tests.support.runs import SourceUnavailable, import_all
 from tests.support.sources import GitLabApi, gitlab_http_source, read_listing, serving
-from tests.support.stores import Exact, Store
+from tests.support.stores import Store
 
 PROJECT = "team/repo"
 
@@ -42,7 +42,7 @@ class TestGitLabHttpSource(unittest.TestCase):
     def test_enumeration_failure_raises_fail_closed(self):
         api = GitLabApi({PROJECT: {}}, failing={PROJECT: OSError("gitlab down")})
         with serving(api), self.assertRaises(SourceUnavailable):
-            export_all(GitLabAdapter(gitlab_http_source(api)), Store(), Exact())
+            import_all(GitLabAdapter(gitlab_http_source(api)), Store())
 
     def test_consumes_only_dot_md(self):
         # Owner constraint: ONLY `.md` is consumed. A `.markdown` file and every non-Markdown blob

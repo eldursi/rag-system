@@ -6,7 +6,7 @@ import { createFakeRouter } from '../../compose.js';
 import { FakeAuditLog } from '../../implementations/fake/fake-audit-log.js';
 import { Router } from '../router/router.js';
 import { FakeAnswerGeneration } from '../../implementations/fake/fake-answer-generation.js';
-import { FakeExactLookup } from '../../implementations/fake/fake-exact-lookup.js';
+
 import { FakeCostGuard } from '../../implementations/fake/fake-cost-guard.js';
 import { FakeGrounding } from '../../implementations/fake/fake-grounding.js';
 import { FakeFreshnessCheck } from '../../implementations/fake/fake-freshness-check.js';
@@ -37,7 +37,7 @@ describe('handleQuery (on fakes)', () => {
       // relying on a Bedrock mock whose transport behaviour may hide the failure mode.
       freshnessCheck: { authorizeAnswering: () => new Promise(() => {}) },
       generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
@@ -145,7 +145,7 @@ describe('handleQuery (on fakes)', () => {
         ...FakeAnswerGeneration.defaultDraft(),
         text: 'Logs are kept forever.',
       }),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy({
         async check(_query, answerText) {
@@ -182,7 +182,7 @@ describe('handleQuery (on fakes)', () => {
       generation: new ConverseGeneration(converseReply('This request cannot be processed.'), {
         retriever: oneResult, modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy({
         async check(_query, answerText) {
@@ -210,7 +210,7 @@ describe('handleQuery (on fakes)', () => {
       generation: new ConverseGeneration(converseReply('The passages do not say what the capital of {ADDRESS} is.'), {
         retriever: oneResult, modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
       }),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
@@ -321,13 +321,7 @@ describe('handleQuery (on fakes)', () => {
     expect('kind' in over.body && over.body.kind).toBe('cost/over-cap');
   });
 
-  it('sends an empty related list when no identifier was found', async () => {
-    const res = await handleQuery(createFakeRouter(), new FakeAuditLog(), {
-      text: 'how do our services depend on each other?',
-    });
-    if (!('answer' in res.body)) throw new Error('expected an answer body');
-    expect(res.body.related).toEqual([]);
-  });
+  
 
   // Verifies audit logging refuses the request, because an internal no-identity endpoint must not
   // answer queries that cannot be recorded.
@@ -358,7 +352,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
     return new Router({
       freshnessCheck: { authorizeAnswering: async () => ({ ok: false as const, error: error as never }) },
       generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
@@ -437,7 +431,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
     return new Router({
       freshnessCheck: { authorizeAnswering: async () => { throw new TypeError(message); } },
       generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
@@ -482,7 +476,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
     const never = new Router({
       freshnessCheck: { authorizeAnswering: () => new Promise(() => {}) },
       generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),
     });
@@ -496,7 +490,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
 
 
 // A flagged answer has to be diagnosable. The feedback control sends {traceId, verdict, comment}
-// (ADR-0002 harvesting); an Owner then looks the traceId up in the audit trail, which under
+// (D-226 harvesting); an Owner then looks the traceId up in the audit trail, which under
 // ADR-0019 is the ONLY record - there is no per-user audit in the no-SSO MVP.
 //
 // It used to say "answered" and nothing about the evidence. That cannot distinguish "retrieval
@@ -546,7 +540,7 @@ describe('the audit record can explain the answer it recorded', () => {
     const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { vectorOnly: true as const } };
     const router = (grounded: boolean) => new Router({
       generation: new FakeAnswerGeneration(draft),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       freshnessCheck: new FakeFreshnessCheck(),
       answerPolicy: new AnswerPolicy(new FakeGrounding(grounded)),
@@ -569,7 +563,7 @@ describe('the audit record can explain the answer it recorded', () => {
       const router = new Router({
         generation: new FakeAnswerGeneration(),
         conversation: new Conversation(new FakeConversationStore({}, { save: true })),
-        exactLookup: new FakeExactLookup(),
+        
         costGuard: new FakeCostGuard(),
         freshnessCheck: new FakeFreshnessCheck(),
         answerPolicy: new AnswerPolicy(new FakeGrounding(grounded)),
@@ -653,7 +647,7 @@ describe('non-answer check continuing unchecked is audited (L4)', () => {
     const router = new Router({
       freshnessCheck: new FakeFreshnessCheck(),
       generation: new FakeAnswerGeneration(),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard: new FakeCostGuard(),
       answerPolicy: new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], true)),
     });
@@ -687,7 +681,7 @@ describe('conversations on the Converse path', () => {
     const router = new Router({
       generation: new ConverseGeneration(model, { retriever, modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test' }),
       conversation: new Conversation(store),
-      exactLookup: new FakeExactLookup(),
+      
       costGuard,
       freshnessCheck: new FakeFreshnessCheck(),
       answerPolicy: new AnswerPolicy(new FakeGrounding()),

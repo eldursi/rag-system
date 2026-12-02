@@ -16,12 +16,12 @@ const CONTRACT = JSON.parse(
   lastCompleteSync: {
     pkPrefix: string;
     attributes: string[];
-    example: { commit: { source: string; indexedAt: string }; item: Record<string, unknown> };
+    example: { commit: { request: { source: string }; indexedAt: string }; item: Record<string, unknown> };
   };
 };
 
 const { example } = CONTRACT.lastCompleteSync;
-const SOURCE = example.commit.source;
+const SOURCE = example.commit.request.source;
 // One hour after the example run was indexed: inside the 48-hour warning threshold.
 const NOW = Date.parse(example.commit.indexedAt) + 60 * 60 * 1_000;
 

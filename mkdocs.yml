@@ -81,7 +81,6 @@ nav:
   - Deploy:
       - Deployer guide, company account: deployer-guide.md
       - Dev account from a laptop: deploy-dev-from-a-laptop.md
-      - Dev deploy and test, copy and paste: dev-deploy-and-test.md
       - Ask the docs from an AI coding tool (test gateway): connect-ai-coding-tool.md
       - Release checks after a deploy: release-checks.md
       - Sources and tokens: 13_connecting_data_sources.md
@@ -94,8 +93,6 @@ nav:
       - Owner checklist: owner-checklist.md
       - Decision log: decision-log.md
       - ADRs:
-          - 0001 No self-managed search fallback: adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
-          - 0002 Trial first, general use after bars: adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
           - 0005 Org-wide cost cap only: adr/0005-org-wide-cost-cap-only-no-per-team-breakdown.md
           - 0007 Cost control, cap and budgets: adr/0007-cost-control-mechanism-query-count-cap.md
           - 0008 Grounding with a graceful refusal: adr/0008-grounding-graceful-refusal-provisional-threshold.md
@@ -116,27 +113,17 @@ nav:
       - RAG quality roadmap: 14_rag_quality_roadmap.md
   - Dated records:
       - Live seam tests 2026-11-26: archive/live-proof-2026-11-26.md
-      - Live proof 2026-11-18: archive/live-proof-2026-11-18.md
-      - AWS best practices check 2026-11-18: archive/aws-best-practices-2026-11-18.md
-      - Sync diagram for slides: diagrams/README.md
       - Research for open decisions:
           - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
           - Why not native AWS?: research/why-not-native-aws-2026-11-25.md
-          - KB ingestion orchestration: research/kb-ingestion-orchestration-2026-11-18.md
           - Guardrail tiers, Rerank, S3 Vectors: research/bedrock-guardrail-rerank-s3vectors-2026-11-18.md
           - Backstage to API, Entra ID: research/backstage-entra-m2m-auth-2026-11-25.md
           - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
       - Archive:
           - Decision log archive: archive/decision-log-archive.md
-          - ADR-0013 AWS-free skeleton first: archive/adr/0013-allow-aws-free-skeleton-before-bakeoff-gate.md
           - ADR-0015 S3 Vectors bake-off: archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
-          - Deploy 8 verification 2026-11-18: archive/verification-2026-11-18.md
-          - Final Improvements: archive/plans/final-improvements-plan.md
-          - Metadata cap plan: archive/plans/metadata-cap-plan.md
-
-exclude_docs: |
-  # Notes marked CONFIDENTIAL: kept in the repo, not published on the site.
-  research/internal/
+          - ADR-0001 No self-managed search fallback: archive/adr/0001-early-eval-is-the-risk-control-not-a-self-managed-fallback.md
+          - ADR-0002 One release, eval gates nothing: archive/adr/0002-defer-eval-harness-keep-week-one-smoke-test.md
 
 validation:
   nav:

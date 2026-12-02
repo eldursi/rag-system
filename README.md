@@ -5,8 +5,8 @@ Internal, org-wide question answering over approved GitLab Markdown and Confluen
 
 - **Ask:** Users ask questions in Backstage (a chat widget plus a backend plugin). They get grounded answers with citations, or a refusal.
 - **Follow-ups:** a follow-up question continues the same conversation.
-- **Engine:** hybrid (vector plus keyword) search on the S3 Vectors index that a Bedrock Knowledge Base fills, then a Bedrock `Converse` call with an `eu.` Claude profile and a guardrail.
-- **Sync:** a twice-daily sync exports changed Markdown and page text. A large first sync resumes across runs.
+- **Engine:** vector plus keyword search on the S3 Vectors index that a Bedrock Knowledge Base fills, then a Bedrock `Converse` call with an `eu.` Claude profile and a guardrail.
+- **Sync:** a twice-daily sync imports changed Markdown and page text. A large first sync resumes across runs.
 - **Limits:** an org-wide daily question cap, a monthly budget that sets the Spend stop, and OpsAlerts alarms limit cost and failure.
 - **Code:** interfaces and their AWS implementations in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in Python.
 
@@ -25,7 +25,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 |---|---|
 | `infra/` | AWS CDK app: `RagIngestionStack`, `RagRetrievalStack` (`infra/app.ts`) and their constructs |
 | `src/` | The query Lambda (`POST /query`, `POST /feedback`) and the feedback-email Lambda: core, modules, implementations. Unit tests sit next to the code |
-| `ingestion/` | Python exporters (GitLab, Confluence) on 1 shared engine |
+| `ingestion/` | Python importers (GitLab, Confluence) on 1 shared engine |
 | `eval/` | Answer and refusal regression harness through `/query` |
 | `frontend/` | The 2 Backstage plugins: the chat widget (frontend) and the backend plugin that forwards to the API |
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
@@ -56,13 +56,12 @@ zensical build --strict                                         # the only check
 
 ## Deploy and operate
 
-- **Company account:** [`DEPLOYER.md`](DEPLOYER.md). Production deploys run only in GitLab CI, behind a manual approval.
+- **Company account:** [`DEPLOYER.md`](DEPLOYER.md). Production deploys run only in GitLab CI, behind a manual approval. The pipeline file `.gitlab-ci.yml` exists but has not run, because the remote of this repository is GitHub.
 - **Dev account from a laptop:** [`docs/deploy-dev-from-a-laptop.md`](docs/deploy-dev-from-a-laptop.md). `./scripts/deploy-dev.sh` is the only laptop deploy path.
 - **Sources and tokens:** [`docs/13_connecting_data_sources.md`](docs/13_connecting_data_sources.md).
 - **Checks before access opens, and rollback:** [`docs/manual-cdk-deployment.md`](docs/manual-cdk-deployment.md).
 - **Operations (alarms, Spend stop, re-ingest, rollback):** [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 - **Backstage install:** [`frontend/packages/backstage-plugin-rag/README.md`](frontend/packages/backstage-plugin-rag/README.md).
-- **What the first dev deploy proved (dated record):** [`docs/archive/live-proof-2026-11-18.md`](docs/archive/live-proof-2026-11-18.md).
 
 Stacks deploy to eu-west-1 only. The model is configuration: `RagRetrievalStack` needs `modelArn` (an
 `eu.` inference profile ARN) on every deploy.

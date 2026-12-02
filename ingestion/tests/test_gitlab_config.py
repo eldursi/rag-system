@@ -7,11 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gitlab_export.config import Config
+from gitlab_import.config import Config
 
 _ENV = {
     "S3_BUCKET": "bucket",
-    "EXACT_TABLE_NAME": "exact",
     "GITLAB_TOKEN_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:1:secret:x",
 }
 

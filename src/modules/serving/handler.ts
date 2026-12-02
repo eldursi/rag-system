@@ -6,7 +6,7 @@ import { err, match, ok, type Result } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
 import type { Answer, Question } from '../../core/entities/entities.js';
 import { errorMessage, type AppError, type AuditLogError } from '../../core/errors/errors.js';
-import type { QueryOutcome, RelatedLink, Router } from '../router/router.js';
+import type { QueryOutcome, Router } from '../router/router.js';
 import type { AuditLog, QueryAuditEvent } from '../interfaces/audit-log.js';
 import type { IndexStatus } from '../interfaces/freshness-check.js';
 import { withRequestDeadline } from './request-deadline.js';
@@ -49,8 +49,6 @@ export interface AnswerBody extends ResponseDiagnostics {
   readonly answer: string;
   readonly citations: Answer['citations'];
   readonly refused: boolean;
-  // Documents the exact lookup found that the answer does not cite: links, never citations.
-  readonly related: readonly RelatedLink[];
   // Share of retrieved passages the answer actually cited, 0–100. 0 on a refusal (nothing cited)
   // or when no context was retrieved.
   readonly contextUsagePercent: number;
@@ -99,7 +97,6 @@ function statusForError(error: AppError): number {
     case 'retrieval/invalid-query': // our query-shaping/backend-contract bug, NOT a caller error
     case 'retrieval/backend-unavailable':
     case 'retrieval/permanent': // permanent backend/config/permission failure (AccessDenied / wrong KB)
-    case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'grounding/backend-unavailable':
     case 'audit/backend-unavailable':
@@ -134,7 +131,6 @@ function messageForError(error: AppError): string {
       return 'That question could not be processed. Try rephrasing it.';
     case 'retrieval/permanent':
     case 'retrieval/backend-unavailable':
-    case 'lookup/backend-unavailable':
     case 'cost/backend-unavailable':
     case 'freshness/backend-unavailable':
     case 'grounding/backend-unavailable':
@@ -224,7 +220,6 @@ function toResponse(served: RoutedQuery): QueryResponse {
         answer: answer.text,
         citations: answer.citations,
         refused: answer.refused,
-        related: outcome.related ?? [],
         contextUsagePercent: contextUsagePercent(outcome),
         index: outcome.index ?? UNKNOWN_INDEX,
         ...(served.conversation ? { sessionId: served.conversation.token } : {}),
@@ -263,7 +258,6 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     contextUsagePercent: answer ? contextUsagePercent(outcome) : undefined,
     latencyMs,
     retrievedSources: outcome.retrievedSources,
-    lookupFault: outcome.lookupFault,
     // A hash of the engine's session id, never the raw id or token.
     sessionHash: conversation?.hash,
     sessionRestarted: conversation?.restarted,

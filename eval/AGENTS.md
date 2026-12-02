@@ -2,7 +2,7 @@
 
 A quality measure over `../sample-corpus/` and the Confluence sample pages in `../sample-confluence/`, or over the
 company corpus with the company set (below). It blocks nothing (D-213); the sample cases and pass marks are
-placeholders (ADR-0002). Every case goes through the deployed `/query`, so the
+placeholders (D-213). Every case goes through the deployed `/query`, so the
 scores describe what users get (D-83). Rules: see the root AGENTS.md.
 
 ## What it scores
@@ -85,6 +85,6 @@ DRAFT_MODEL_ARN=<eu. Haiku inference profile ARN> python3 eval/draft_evaluation_
 - A live run spends real model calls and the org-wide daily cap. A 429 is the cap, the Spend stop or the stage
   throttle (body `kind` `request/rate-limited`, D-143), not a regression; the runner names which from the `kind`.
 - In API protection mode `secret-header` the runner sends no header and gets 403 (ADR-0020). Run it against a `none` deployment.
-- The `exact-identifier` label does not measure the exact lookup alone: a case can pass through hybrid search alone.
+- The `exact-identifier` label measures hybrid search on Identifier questions. There is no exact lookup (ADR-0024).
   Read the overall rate until the owner curates the set (D-226).
 - Without `--judge` the scorer needs no AWS and no boto3 (the CI `eval-gate` job relies on it). An Eval judge error makes the run inconclusive (exit 2).

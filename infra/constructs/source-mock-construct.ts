@@ -1,6 +1,6 @@
 // SourceMock: fake GitLab and Confluence APIs for a dev sync test (context `sourceMock=true`, dev only).
 // 1 HTTP API and 1 Lambda with fixed data (`infra/lambdas/source-mock`). It holds no real content and
-// ignores credentials, so the exporters get 2 fake secrets from here instead of the real ones.
+// ignores credentials, so the importers get 2 fake secrets from here instead of the real ones.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Duration, SecretValue } from 'aws-cdk-lib';

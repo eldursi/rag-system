@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from confluence_export.config import Config
+from confluence_import.config import Config
 
 _FULL_ENV = {
     "S3_BUCKET": "bucket",

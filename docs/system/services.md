@@ -1,7 +1,8 @@
 # Services
 
-Every cloud service, model and SaaS integration this system uses, with the concrete resources
-declared in the CDK stacks and the file that declares them.
+This page lists every cloud service, model and SaaS integration the system uses, with the resources the CDK
+stacks declare and the file that declares each one. A developer reads it to find where a resource is built.
+An owner on call reads it to find what a name in the AWS console is.
 
 The regional stacks deploy to **`eu-west-1`** (AGENTS.md rule 1). EU inference profiles can route model
 calls to other EU Regions. The optional reranker runs in `eu-central-1`. CloudFront and AWS Budgets are
@@ -15,7 +16,7 @@ global services used from the regional stacks.
 
 | Stack (CFN name) | Built by | Role |
 |---|---|---|
-| `RagIngestionStack` | `infra/ingestion-stack.ts` | Ingestion - corpus, exporters, **S3 Vectors KB**, the 2 sync machine definitions, their schedules and the ingestion queue, shared ops SNS |
+| `RagIngestionStack` | `infra/ingestion-stack.ts` | Ingestion - corpus, importers, **S3 Vectors KB**, the 2 sync machine definitions (ImportSource, IndexSource), their schedules and the index request queue, shared ops SNS |
 | `RagRetrievalStack` | `infra/retrieval-stack.ts` | Answering - `/query` + `/feedback`, cost guard, guardrails, audit, the conversation table, the feedback email |
 | `RagDocsStack` | `infra/web-stack.ts` | Published Zensical site (added only by `--context docsStack=true`; needs `site/`) |
 
@@ -39,7 +40,7 @@ Declared in `infra/constructs/s3-vectors-kb-construct.ts`, fully native CloudFor
 |---|---|---|
 | `VectorBucket` | `AWS::S3Vectors::VectorBucket` (`CfnVectorBucket`) | The vector store. Deletes only when empty |
 | `VectorIndex` | `AWS::S3Vectors::Index` (`CfnIndex`) | `dataType: float32`, `dimension: 1024`, `distanceMetric: cosine`; `nonFilterableMetadataKeys: ['AMAZON_BEDROCK_TEXT','AMAZON_BEDROCK_METADATA','url','title','commit']`. Full-text (BM25) search on `AMAZON_BEDROCK_TEXT`, set by `TextSearchConfig` |
-| `TextSearchConfig` | `AwsCustomResource` (CDK-provided Lambda, `installLatestAwsSdk: true`, log group `TextSearchConfigLogs`) | Calls S3 Vectors `UpdateMetadataConfiguration` to add the full-text field on the index. Its role may call only that action, on this index. The CloudFormation update handler for this field fails in eu-west-1, so the custom resource stands in until it works |
+| `TextSearchConfig` | `AwsCustomResource` (CDK-provided Lambda, `installLatestAwsSdk: true`, log group `TextSearchConfigLogs`) | Calls S3 Vectors `UpdateMetadataConfiguration` to add the full-text field on the index. Its role may call only that action, on this index. The CloudFormation handler for this field fails in eu-west-1 |
 | `KnowledgeBase` | `AWS::Bedrock::KnowledgeBase` | name **`rag-s3v-kb`**, `type: VECTOR`, `storageConfiguration.type: S3_VECTORS`; embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2 (it cannot change in place: a change replaces the KB) |
 | `KbRole` | IAM role assumed by `bedrock.amazonaws.com` (scoped by `aws:SourceAccount` and `ArnLike aws:SourceArn` on `knowledge-base/*`) | `s3vectors:` Get/List/Put/Query/DeleteVectors + GetVectorBucket/GetIndex on this bucket+index; `bedrock:InvokeModel` on the embedding model; S3 read on the indexed prefixes only |
 | `CorpusDataSource-gitlab` | `AWS::Bedrock::DataSource` | name `rag-s3v-kb-s3-gitlab-sem`, inclusion prefix `gitlab/` |
@@ -53,8 +54,7 @@ after data-source creation; a change must also change the `-sem` name suffix.
 > There is **no OpenSearch Serverless collection, no Aurora/pgvector, no Pinecone**. The vector store
 > is S3 Vectors, and `docs/13_connecting_data_sources.md` states it: the deploy needs no OpenSearch and no reranker
 > credential. Hybrid search (keyword plus vector) runs on the S3 Vectors index itself (`QueryVectors`).
-> The optional Rerank step on the Converse path is a Bedrock API call under the query
-> role, not a separate store or credential.
+> The optional Rerank step is a Bedrock API call under the query role, not a separate store or credential.
 
 ### 2. Amazon Bedrock — Guardrails
 A guardrail is a Bedrock filter that checks text. There are 2, both in
@@ -85,32 +85,32 @@ Each version description names the tier, so a tier change cuts new versions.
   The KB `Retrieve` call is not used either (D-235): retrieval is the hybrid `QueryVectors` call, which keeps a
   `$ne` filter on `deprecated` for freshness.
 - `ApplyGuardrail`, `Converse` - `src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check}.ts`.
-- `Converse` and `Rerank` - `src/implementations/bedrock/converse-generation.ts`,
-  the 1 answer path. `Converse`
-  carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
+- `Converse` and `Rerank` - `src/implementations/bedrock/converse-generation.ts`, the only answer path.
+  `Converse` carries the input-output guardrail. A follow-up adds 1 `Converse` call that rewrites the question
   (`NON_ANSWER_CHECK_MODEL_ARN`, else `MODEL_ARN`). `Rerank` runs only when
   `rerankerModelArn` is set, through a client pinned to eu-central-1 (`RERANK_REGION`,
   `contracts/runtime-constants.ts`): eu-west-1 has no Rerank. `bedrock:Rerank` has no resource
   type, so the query role gets it on `*`, and only when a reranker is set.
 - `InvokeModel` on the Knowledge Base's embedding model (`EMBEDDING_MODEL_ARN`) - `src/implementations/s3vectors/hybrid-retrieval.ts`,
-  in mode `hybrid` (the default on Converse): 1 embedding of the question per request.
-- `StartIngestionJob`, `GetIngestionJob`, `ListIngestionJobs` - `infra/constructs/ingest-source-construct.ts` (IngestSource). A
-  `ConflictException` or `ServiceQuotaExceededException` from `StartIngestionJob` sends the run to `WaitCapacity` (300 s),
-  because Bedrock allows 1 active ingestion job across the Knowledge Base. `ListIngestionJobs` finds the job of an
-  unresolved start by its description, the run name.
-  `ConflictException` or `ServiceQuotaExceededException` from `StartIngestionJob` is retried
-  (`KB_BUSY_RETRY`), then the source is skipped; no code calls `ListIngestionJobs`.
+  1 embedding of the question per request.
+- `StartIngestionJob`, `GetIngestionJob` - `infra/constructs/index-source-construct.ts` (IndexSource). Bedrock allows
+  1 active ingestion job across the Knowledge Base. A `ConflictException`, `ServiceQuotaExceededException` or
+  `ThrottlingException` from `StartIngestionJob` is retried 3 times, 300 s apart (`INDEX_CAPACITY_RETRY`,
+  `infra/constructs/sync-timing.ts`). If the start still fails, `FinaliseResult` decides the outcome.
+- `ListIngestionJobs` - the acceptance Lambda and `FinaliseResult` (`ingestion/common/inspection.py`). Each runs 1 complete
+  inspection of the active jobs (filter `STATUS`) before a recovery or a release. There is no job search by description.
+  `GetIngestionJob`: the acceptance Lambda reads the recorded job (`indexJobId`) instead, when the record names one.
 
 ### 4. Amazon S3
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The Corpus bucket. Prefixes: `gitlab/` and `confluence/` (indexed), `ingestion-state/` (1 checkpoint per scope, `ingestion-state/<source>/scopes/<scope>.json`, and the listing continuation `ingestion-state/<source>/listings/<scope>.json`). `S3_MANAGED` encryption, `BLOCK_ALL` public access, `enforceSSL`, auto-delete only in dev. It is versioned, so a lost or overwritten scope checkpoint can be restored; old versions expire after 30 days. Versioning cannot be turned off later, only suspended |
+| `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The Corpus bucket. `gitlab/` and `confluence/` hold the indexed documents. `ingestion-state/` holds checkpoints (`<source>/scopes/`) and saved listings (`<source>/listings/`). `S3_MANAGED` encryption, `BLOCK_ALL`, `enforceSSL`. Versioned; old versions expire after 30 days. Auto-delete is dev only |
 | `SeedCorpus` | RagIngestionStack, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` - dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
 ### 5. Amazon S3 Vectors
 See §1 - `CfnVectorBucket` + `CfnIndex` in `infra/constructs/s3-vectors-kb-construct.ts`. This is the
-system's vector database. The query Lambda calls `QueryVectors` on the index directly in mode `hybrid`
+system's vector database. The query Lambda calls `QueryVectors` on the index directly
 (`src/implementations/s3vectors/hybrid-retrieval.ts`): the question vector plus a
 full-text search on `AMAZON_BEDROCK_TEXT`, fused by S3 Vectors with RRF, with `deprecated` pages filtered out.
 While the full-text field is `BUILDING`, it runs vector-only and the audit record says `hybridFallback: true`.
@@ -122,11 +122,9 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CostTable` | `RagRetrievalStack` | Org-wide question counter + the Spend stop item (`pk='spend-stop'`); `ttl` expires daily-counter items after two days. Each Question increments the counter atomically through `src/implementations/dynamo/dynamo-cost-guard.ts`. It also holds the feedback email's daily counter, `pk = notify-cap#<UTC date>` (`src/implementations/dynamo/dynamo-notify-cap.ts`) |
-| `ExactIndexTable` | `RagIngestionStack` | Exact-lookup index: `pk` = `kind#value`, `sk` = document key, 1 row per identifier and document. GitLab writes it. The query Lambda reads it with `Query` (`Limit` 3), never `Scan` ([ADR-0023](../adr/0023-exact-index-per-document.md); `src/implementations/dynamo/dynamo-exact-lookup.ts`) |
-| `FreshnessTable` | `RagIngestionStack`, imported by `RagRetrievalStack` | Per-source last complete sync, the Content pause item and the Source lock (`lock#<source>`). The query Lambda reads it strongly consistently and blocks answering only when the Content pause is set; a missing, stale (older than `indexWarnAfterHours`, default 48) or partial last complete sync still answers and shows in `index`. |
+| `FreshnessTable` (SystemStateTable) | `RagIngestionStack`, imported by `RagRetrievalStack` | 1 item per key: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`, `notify-cap#<date>`. Only counters get a `ttl` (2 days). Production has point-in-time recovery ([ADR-0024](../adr/0024-three-dynamodb-tables.md)) |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
-| `ConversationTable` | `RagRetrievalStack` only | Follow-ups on the Converse path: 1 item per session (`sessionId`), the last 3 turns, with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
+| `ConversationTable` | `RagRetrievalStack` only | Follow-ups: 1 item per session (`sessionId`), the last 3 turns, with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |
@@ -134,19 +132,19 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/implementations/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `CostControl/BudgetWatcher` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the Spend stop item |
 | `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/implementations/notify/feedback-notify-entry.ts` | The feedback email. The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
-| `Ingestion/ExportFn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.exporterLambdaTimeout`), 512 MB, reserved concurrency from `sourceExport.gitlab.concurrency` (default 1) | `infra/constructs/source-export-construct.ts` (`SourceExportConstruct`, source `gitlab`) → `ingestion/gitlab_export/handler.py` | GitLab export, invoked by each scope child of ExportSource (`ExportScope`, `ingestion/common/scope_worker.py`). Saves the scope checkpoint every 25 documents and returns `done`, `more`, `wait` or `busy` |
-| `ConfluenceIngestion/ExportFn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency from `sourceExport.confluence.concurrency` (default 1) | `infra/constructs/source-export-construct.ts` (source `confluence`) → `ingestion/confluence_export/handler.py` | Confluence page export, invoked the same way when spaces are configured |
-| `Ingestion/Cleanup/Fn`, `ConfluenceIngestion/Cleanup/Fn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/cleanup_removed_scopes/handler.py` | `CleanupRemovedScopes`: removes the documents of scopes that are no longer approved, in bounded rounds |
-| `IngestSource/Consumer` | `PYTHON_3_14`, 30 s | `infra/constructs/ingest-source-construct.ts` → `ingestion/sync_consumer/handler.py` | Reads 1 ingestion request from SQS (batch 1) and starts the IngestSource run `<source>-<export id>` |
-| `IngestSource/AcceptFn`, `IngestSource/CommitFn` | `PYTHON_3_14`, 30 s | `infra/constructs/ingest-source-construct.ts` → `ingestion/accept_ingestion_request/handler.py`, `ingestion/commit_ingestion/handler.py` | `AcceptIngestionRequest`: checks the request and takes over the lock. `CommitIngestion`: the last complete sync and the lock release in 1 transaction |
+| `GitLabImport/Fn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.importerLambdaTimeout`), 512 MB, reserved concurrency from `sourceImport.gitlab.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (`SourceImportConstruct`, source `gitlab`) → `ingestion/gitlab_import/handler.py` | GitLab importer (the construct id keeps `ImportFn`), invoked by each project child of ImportSource (`ImportBatch`, `ingestion/common/import_worker.py`). Saves the checkpoint every 25 documents and returns `more`, `retry`, `complete` or `failed` |
+| `ConfluenceImport/Fn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency from `sourceImport.confluence.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (source `confluence`) → `ingestion/confluence_import/handler.py` | Confluence page importer, invoked the same way when spaces are configured |
+| `GitLabImport/Cleanup/Fn`, `ConfluenceImport/Cleanup/Fn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/cleanup_removed_content/handler.py` | `CleanupRemovedContent`: removes the documents of projects and spaces that are no longer approved. Returns `done` or `more`, and `unrepaired`: the number of projects or spaces whose checkpoint still has a claim. No round cap |
+| `IndexSource/Consumer` | `PYTHON_3_14`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/index_consumer/handler.py` | Reads 1 index request from SQS (batch 1) and starts the IndexSource run `<source>-<import id>` |
+| `IndexSource/AcceptFn`, `IndexSource/FinaliseFn` | `PYTHON_3_14`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/accept_index_request/handler.py`, `ingestion/finalise_index/handler.py` | `AcceptFn` (acceptance Lambda): `acquireImport` takes the source lock for ImportSource; `acceptIndexRequest` checks the 5-key request and moves the lock to `index#<name>`. `FinaliseFn` (`FinaliseResult`): every final index outcome, and the commit with the lock delete in 1 transaction |
 | `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`): runs the Evaluation set through `/query` and reads the audit records |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 | `AwsCustomResource` provider | CDK-provided | `infra/constructs/invocation-logging-construct.ts` (`aws-cdk-lib/custom-resources`) | Opt-in (context `invocationLogging=on`): calls `PutModelInvocationLoggingConfiguration` |
 | `AwsCustomResource` provider (`TextSearchConfig`) | CDK-provided | `infra/constructs/s3-vectors-kb-construct.ts` | Always: calls S3 Vectors `UpdateMetadataConfiguration` to turn on full-text search on the index |
 
-The 2 Python Lambdas are 2 `SourceExportConstruct`s with ids `Ingestion` and `ConfluenceIngestion`.
-Each builds its Lambda with `addPythonExportLambda` (`infra/constructs/python-export-lambda.ts`), so the
-logical IDs of the Lambdas, log groups and alarms stay the same.
+The 2 Python importers are 2 `SourceImportConstruct`s with ids `GitLabImport` and `ConfluenceImport`.
+Each builds its Lambda with `addPythonImportLambda` (`infra/constructs/python-import-lambda.ts`). The construct ids
+and so the logical IDs of the Lambdas, log groups and alarms keep their old `Export` and `Ingest` names.
 
 ### 8. Amazon API Gateway (REST)
 `infra/constructs/query-api-construct.ts`: `QueryApi/QueryApi` - `RestApi` named
@@ -180,12 +178,12 @@ Gateway. A request without the right `x-rag-shared-secret` header gets 403 `requ
 Via `opsAlarm()` (`infra/constructs/ops-alarm.ts`), each wired to the ops SNS topic on both ALARM and OK.
 The ids below are the logical ids pinned in `tests/architecture/alarm-names.architecture.test.ts`.
 
-- `RagIngestionStack` (18): `S3VectorsKbKbIngestionFailureAlarm`; per exporter, `IngestionExportErrorsAlarm`,
-  `IngestionExportDurationAlarm`, `IngestionHeldBackAlarm`, `IngestionStaleProjectAlarm` and the 4
-  `ConfluenceIngestion...` twins; per sync machine, `ExportSource` and `IngestSource` with
-  `TimedOutExecutionsAlarm` and `AbortedExecutionsAlarm` (a failed run sends its own email instead);
-  `ExportSourceScheduleDlqAlarm`; `IngestSourceDlqAlarm`, `IngestSourceQueueAgeAlarm`;
-  `IngestSourceSourceFreshnessAlarmgitlab` and `IngestSourceSourceFreshnessAlarmconfluence`.
+- `RagIngestionStack` (18): `S3VectorsKbKbIngestionFailureAlarm`; per importer, `GitLabImportErrorsAlarm`,
+  `GitLabImportDurationAlarm`, `GitLabImportHeldBackAlarm`, `GitLabImportStaleProjectAlarm` and the 4
+  `ConfluenceImport...` twins; per sync machine, `ImportSource` and `IndexSource` with
+  `TimedOutExecutionsAlarm` (for ImportSource: the 12 h timeout) and `AbortedExecutionsAlarm` (no alarm covers a failed run; a failed run sends its own email);
+  `ImportSourceScheduleDlqAlarm`; `IndexSourceDlqAlarm`, `IndexSourceQueueAgeAlarm`;
+  `IndexSourceSourceFreshnessAlarmgitlab` and `IndexSourceSourceFreshnessAlarmconfluence`.
 - `RagRetrievalStack` (13): `QueryApiApi5xxAlarm`, `QueryApiQueryFnErrorsAlarm`, `QueryApiQueryFnThrottlesAlarm`,
   `QueryApiQueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `ObservabilityBedrockThrottlesAlarm`,
   `ObservabilityRefusalRateAlarm`, `ObservabilityAuditDeliveryFailedAlarm`, `CostControlBudgetWatcherErrorsAlarm`,
@@ -199,58 +197,65 @@ These alarms fire on the first event:
   `cost/over-cap` and `retrieval/permanent`, Sum >= 1 in 5 min.
 - `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the Budget watcher got a
   delivery it cannot read as a Budgets message (`RAG_BUDGET_WATCHER_UNRECOGNISED`).
-- Per exporter (`addLogEventAlarms` in `infra/constructs/python-export-lambda.ts`, through `logEventAlarm` in
-  `ops-alarm.ts`): held-back document (`RAG_INGEST_HELD_BACK`) and stale project or space (`RAG_INGEST_PROJECT_STALE`);
-  and from `addPythonExportLambda` the `ExportDurationAlarm` (`Duration` Maximum at 720 s, 80 % of the timeout).
+- Per importer (`addLogEventAlarms` in `infra/constructs/python-import-lambda.ts`, through `logEventAlarm` in
+  `ops-alarm.ts`): excluded document (`RAG_INGEST_HELD_BACK`) and unreadable project or space (`RAG_INGEST_PROJECT_STALE`);
+  and from `addPythonImportLambda` the `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` (`Duration` Maximum at 840 s: above the worker stop point at
+  780 s, below the 900 s timeout, D-266).
 
 ### 11. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
-| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. A supplied `opsAlertEmail` context creates an email subscription; the checked-in production value is deliberately non-routable and AWS email confirmation is still required. `FeedbackNotifyFn` also publishes the thumbs-down emails here, with the attribute `source = feedback`. |
+| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. Context `opsAlertEmail` creates an email subscription; AWS email confirmation is still required. The checked-in production value is non-routable. `FeedbackNotifyFn` also publishes thumbs-down emails here (attribute `source = feedback`). |
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → Budget watcher; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 12. Amazon SQS
-The sync machines invoke the exporters synchronously, so the exporters have no DLQ.
-The sync schedules share a DLQ, `ExportSource/ScheduleDlq`, with `ExportSourceScheduleDlqAlarm`
-(`infra/constructs/export-source-construct.ts`).
-The sources share 1 ingestion request queue, `IngestSource/Requests` (Standard, 14 days, SSL enforced, batch 1).
-A request that fails 5 receives goes to its DLQ, `IngestSource/Dlq` (14 days), with `IngestSourceDlqAlarm`.
-`IngestSourceQueueAgeAlarm` fires when the oldest request waits over 1 h (`infra/constructs/ingest-source-construct.ts`).
+The sync machines invoke the importers synchronously, so the importers have no DLQ.
+The sync schedules share a DLQ, `ImportSource/ScheduleDlq`, with `ImportSourceScheduleDlqAlarm`
+(`infra/constructs/import-source-construct.ts`).
+The sources share 1 index request queue, `IndexSource/Requests` (Standard, 14 days, SSL enforced, batch 1).
+A request that fails 5 receives goes to its DLQ, `IndexSource/Dlq` (14 days), with `IndexSourceDlqAlarm`.
+`IndexSourceQueueAgeAlarm` fires when the oldest request waits over 1 h (`infra/constructs/index-source-construct.ts`).
 The feedback email has a failure destination, `FeedbackNotify/FailureQueue` (`FeedbackNotifyFailureQueue`):
 14 days, SQS-managed encryption, SSL enforced. It gets only the shard and sequence numbers of a stream batch
 that failed 3 times, no item data (`infra/constructs/feedback-notify-construct.ts`).
 
 ### 13. Amazon EventBridge Scheduler
-1 schedule per source, `ExportSource/Schedule-gitlab` and `ExportSource/Schedule-confluence` (`CfnSchedule`), twice a day
-in UTC ([times](architecture.md#the-ingestion-path-end-to-end)) - flexible window off, 2 retries within
-1 h, then the DLQ. Each starts 1 ExportSource execution with input `{"source":"<name>"}`. The schedules are off
+1 schedule per source, `ImportSource/Schedule-gitlab` and `ImportSource/Schedule-confluence` (`CfnSchedule`), twice a day
+in UTC ([times](architecture.md#the-ingestion-path-end-to-end)). The flexible window is off. A failed start retries 2 times within
+1 h, then goes to the DLQ. Each starts 1 ImportSource execution with input `{"source":"<name>"}`. The schedules are off
 until the setting `syncSchedulesEnabled` is `true`; with `sourceMock=true` that setting fails synth. Their role
-(`ExportSource/ScheduleRole`, trusted only for this account) may start ExportSource and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is
+(`ImportSource/ScheduleRole`, trusted only for this account) may start ImportSource and send to the DLQ, nothing else. It exists when at least one GitLab project or Confluence space is
 configured. The sync uses no EventBridge rule, because AWS calls scheduled rules a legacy feature.
 The opt-in eval schedule (context `evalSchedule`) uses 1 EventBridge `Rule`
 (`infra/constructs/evaluation-schedule-construct.ts`).
 
 ### 14. AWS Step Functions
-2 reusable **Standard** state machine definitions (Express's 5-minute cap is too short for ingestion-job polling), each with
-a 24-hour timeout (a backstop) and `ERROR`-level execution logs ([ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md) and
-[D-256 to D-262](../decision-log.md) hold the design). Created only when at least one exporter is configured.
-- `ExportSource/Machine` (`infra/constructs/export-source-construct.ts`): each source runs as its own execution, with no
-  barrier between sources. `Route` → `Config-<source>` → `AddLock` (native DynamoDB put) → `ExportScopes` (a Distributed
-  Map, 1 Standard child per scope, loop in `infra/constructs/scope-export-steps.ts`) → `CleanupRemovedScopes` →
-  `Completion` (native) → `Usable?` → `SendIngestionRequest` (SQS). Its release states (`ReleaseInterrupted`,
-  `ReleaseAfterError`) are native DynamoDB deletes. A Map or cleanup error goes through `MarkDraining` and `DrainBeforeRelease` first.
-- `IngestSource/Machine` (`infra/constructs/ingest-source-construct.ts`): 1 run per ingestion request,
-  started by the consumer. `AcceptIngestionRequest` → `ListIngestionJobs` → `StartIngestionJob` (deterministic
-  `ClientToken`) → poll with `RenewLock` → only a complete export with a successful job and zero document failures
-  reaches `CommitIngestion` → `PublishHeartbeat`. The commit invokes the commit Lambda, which writes the last complete sync
-  and removes the lock in one transaction; no machine writes a DynamoDB item for it.
+2 reusable **Standard** state machine definitions (Express's 5-minute cap is too short for ingestion-job polling), with
+`ERROR`-level execution logs ([ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md) and
+[D-256 to D-266](../decision-log.md) hold the design). Created only when at least one importer is configured.
+The CDK construct ids and AWS state machine names are `ImportSource` and `IndexSource` (D-266).
+- `ImportSource/Machine` = **ImportSource** (`infra/constructs/import-source-construct.ts`; 14 states; 12 h timeout, a backstop):
+  each source runs as its own execution, with no barrier between sources. `SelectSource` → `AcquireImport` (the
+  acceptance Lambda checks ownership) → `Acquired?` (or `Skipped`) → `ImportProjectsOrSpaces` (a Distributed Map, 1 Standard
+  child per project or space; the 5-state child is in `infra/constructs/import-batch-steps.ts`) → `CleanupRemovedContent` →
+  `ImportResult?` → `SendIndexRequest` (SQS) → `RequestSent`. An unsafe import marks the record draining (`MarkDraining`),
+  waits 960 s (`DrainBeforeRelease`), then runs `Release` and `NotifyFailure` and ends in the Fail state `ImportFailed`.
+  Unsafe means a child call that may still write, unrepaired claims, a failed Map Run or a cleanup error.
+  Any other failure goes to `Release` at once. If `MarkDraining` fails, the run keeps ownership and sends the email.
+- `IndexSource/Machine` = **IndexSource** (`infra/constructs/index-source-construct.ts`; 10 states; 24 h timeout, a backstop):
+  1 run per index request, started by the consumer. `AcceptIndexRequest` → `StartIngestionJob` (deterministic
+  `ClientToken`) → `RecordIndexJob` (native DynamoDB update: the job id on the source lock) → `WaitJob` / `GetJob` (60 s poll, no renewal) → `Finished?` → `FinaliseResult` → `Done`, or
+  `Notify` and `Failed` (Fail state `IndexFailed`). `FinaliseResult` invokes the finalise Lambda, which writes the last
+  complete sync and removes the source lock in one transaction and then publishes the freshness metric (best
+  effort); `RecordIndexJob` is IndexSource's only DynamoDB write. ImportSource writes in `MarkDraining` and `Release`.
 - The managed policy `SyncNoRedrive` (`infra/ingestion-stack.ts`) denies `states:RedriveExecution` on
-  both machines' executions, because a redrive resets the machine timeout and breaks the lock; the deployer attaches it to the Owner's roles.
+  both machines' executions and on the Map children, because a redrive resets the machine timeout; the deployer attaches it to the Owner's roles.
+- 1 new IAM policy resource, `IndexSourceOwnershipInspection` (`states:DescribeExecution` only on the 2 machines' executions, for the acceptance Lambda), is an
+  owner-accepted deviation from "no new infrastructure" (D-265). Nothing is deployed, and the dev mock acceptance of the amended design has not run.
 
 ### 15. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in `RagIngestionStack`
-(`infra/ingestion-stack.ts`) - created with random placeholder values by CDK, populated after deploy with
-`put-secret-value`. Rotation is manual (`docs/13_connecting_data_sources.md`).
+(`infra/ingestion-stack.ts`). CDK creates them with random placeholder values; `put-secret-value` fills them after deploy. Rotation is manual (`docs/13_connecting_data_sources.md`).
 `ProxySecret` in `RagRetrievalStack`, only in `apiProtection` mode `secret-header`: CDK
 generates a value. The query Lambda reads it once per cold start through the Parameters and Secrets
 Lambda Extension (`src/implementations/secrets/extension-secret.ts`). After a rotation, warm Lambdas keep
@@ -270,7 +275,7 @@ project tag in a management account. Context `anomalyMonitorArn` reuses an exist
 OpsAlerts at once (`IMMEDIATE`).
 
 **Scoped to this project, not to the account.** Both budgets carry
-`costFilters: { TagKeyValue: ['user:project$rag-system'] }` - AWS Budgets tag-filter grammar
+`costFilters: { TagKeyValue: ['user:project$rag-system'] }`. This is the AWS Budgets tag-filter grammar
 `user:<TagKey>$<TagValue>`, built from `COST_TAG_KEY` / `COST_TAG_VALUE` / `COST_TAG_FILTER` in
 `infra/config.ts`. The matching tag is stamped on **every** resource in **every** stack by
 `Tags.of(app).add(COST_TAG_KEY, COST_TAG_VALUE)` in `buildApp()` (`infra/app.ts`). The filter is
@@ -296,8 +301,9 @@ The distribution domain is emitted as the `Site/Url` stack output.
 The stacks use roles and inline policies throughout. The code documents the notable scoping decisions in-file.
 The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike aws:SourceArn` condition on `knowledge-base/*` (confused-deputy guard).
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
-S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each exporter gets only its own checkpoints and listings: `ingestion-state/gitlab/*` or `ingestion-state/confluence/*` (`objectKeyPatterns` in `SOURCE_EXPORTS`, `infra/constructs/source-export-construct.ts`).
-`FeedbackNotifyFn` may call `dynamodb:UpdateItem` on `CostTable` only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the Spend stop or the question counter.
+S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each importer gets only its own checkpoints and listings: `ingestion-state/gitlab/*` or `ingestion-state/confluence/*` (`objectKeyPatterns` in `SOURCE_IMPORTS`, `infra/constructs/source-import-construct.ts`).
+`FeedbackNotifyFn` may call `dynamodb:UpdateItem` on SystemStateTable only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the Spend stop or the question counter.
+The query role may read `content-pause`, `source#<source>` and `spend-stop` and update only `count#*`. The Budget watcher may put only `spend-stop`.
 The query role has `dynamodb:GetItem` and `dynamodb:PutItem` on `ConversationTable` only, and `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN, never a wildcard, and only when hybrid runs.
 The `TextSearchConfig` custom resource may call only `s3vectors:UpdateMetadataConfiguration`, on that index.
 
@@ -322,9 +328,9 @@ anything for it. Not a runtime dependency.
 
 | Identifier (exact string as found) | Role | Where |
 |---|---|---|
-| `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it; `parseEmbeddingModelArn` (`infra/config.ts`) accepts only a foundation-model ARN in eu-west-1. A change replaces the Knowledge Base and needs a full re-ingest. Output dimension 1024 matching the index. The query Lambda embeds the question with the same model (`EMBEDDING_MODEL_ARN`, passed from `RagIngestionStack`) | `infra/constructs/s3-vectors-kb-construct.ts` |
-| *(context `rerankerModelArn`, no default)* | **Reranker**, Converse path only, when set. A foundation-model ARN in eu-central-1 | `src/implementations/bedrock/converse-generation.ts`, `infra/model-region-check.ts` |
-| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation** - the dev deploy helper's default `MODEL_PROFILE_ID` (models are configuration, AGENTS.md rule 2). The helper resolves it to an ARN and passes it as `--context modelArn`; `MODEL_ARN` overrides it. `RagRetrievalStack` copies the profile into a tagged application inference profile, so model spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). Feeds `Converse`, the follow-up rewrite when no `nonAnswerCheckModelArn` is set, **and** the Non-answer check (same `MODEL_ARN`) | `scripts/deploy-dev.sh` |
+| `amazon.titan-embed-text-v2:0` | **Embedding** for the S3 Vectors KB, the default. Context `embeddingModelArn` replaces it (`parseEmbeddingModelArn` accepts only an eu-west-1 foundation-model ARN) and replaces the Knowledge Base. Dimension 1024. The query Lambda embeds with the same model (`EMBEDDING_MODEL_ARN`) | `infra/constructs/s3-vectors-kb-construct.ts` |
+| *(context `rerankerModelArn`, no default)* | **Reranker**, only when set. A foundation-model ARN in eu-central-1 | `src/implementations/bedrock/converse-generation.ts`, `infra/model-region-check.ts` |
+| `eu.anthropic.claude-haiku-4-5-20251001-v1:0` | **Generation.** The dev default `MODEL_PROFILE_ID`; `MODEL_ARN` overrides it (AGENTS.md rule 2). The deploy helper passes it as `--context modelArn`. `RagRetrievalStack` copies it into a tagged profile, so spend carries `project=rag-system` ([D-107](../decision-log.md#d-107)). It runs `Converse`, the Non-answer check and the rewrite | `scripts/deploy-dev.sh` |
 
 **No reranking model is used unless `rerankerModelArn` is set.** The accuracy levers in code are hybrid search
 (the only retriever, D-235), the
@@ -341,9 +347,9 @@ anything for it. Not a runtime dependency.
 
 | Integration | Purpose | Credentials |
 |---|---|---|
-| **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily export of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, removal markers on removal, exact-lookup rows. Stdlib `urllib` client (`ingestion/gitlab_export/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
-| **Atlassian Confluence Cloud** | Twice-daily export of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
-| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget. `@internal/plugin-rag-backend` (backend): needs a Backstage user sign-in, then forwards to the RAG API with a hashed `x-rag-user`, and on `/query` the `x-rag-session-id` of a follow-up. The API itself does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode). See the plugin README |
+| **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily import of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, removal markers on removal. Stdlib `urllib` client (`ingestion/gitlab_import/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
+| **Atlassian Confluence Cloud** | Twice-daily import of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
+| **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget. `@internal/plugin-rag-backend` (backend): needs a Backstage sign-in, then forwards to the RAG API with a hashed `x-rag-user` and, for a follow-up, `x-rag-session-id`. The API does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
 
 ---
@@ -394,20 +400,20 @@ version parameter, which is infrastructure, not app config.
 
 | Required at cold start | Optional |
 |---|---|
-| `EXACT_TABLE_NAME`, `COST_TABLE_NAME`, `DAILY_CAP`, `FRESHNESS_TABLE_NAME`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
+| `SYSTEM_STATE_TABLE_NAME`, `DAILY_CAP`, `INDEX_WARN_AFTER_HOURS`, `GUARDRAIL_ID`, `GUARDRAIL_VERSION`, `IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN`, `MODEL_ARN` (`required-at-cold-start`: synth runs without it, a cold start fails) | `FRESHNESS_REQUIRED_SOURCES` (empty = no source, D-206), `TRUSTED_ORIGINS`, `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `API_PROTECTION` (`none` default), `API_PROTECTION_SECRET_ARN` (required when `secret-header`) |
 
-**Budget watcher Lambda**: `COST_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
+**Budget watcher Lambda**: `SYSTEM_STATE_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
 
-**GitLab export Lambda** (`ingestion/gitlab_export/config.py`; the 2 rate settings are read in `ingestion/common/handler.py`)
-`S3_BUCKET`, `EXACT_TABLE_NAME`, `GITLAB_BASE_URL`,
-`GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `CONTROL_TABLE_NAME`,
-`SOURCE_LOCK_SECONDS`, `REQUESTS_PER_MINUTE`, `CONCURRENCY` (from context `sourceExport.<source>`), `AWS_REGION`. The exporter has no path-prefix setting;
-every `.md` path in an approved project is exported.
+**GitLab importer Lambda** (`ingestion/gitlab_import/config.py`; the 2 rate settings are read in `ingestion/common/handler.py`)
+`S3_BUCKET`, `GITLAB_BASE_URL`,
+`GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
+`REQUESTS_PER_MINUTE`, `CONCURRENCY` (from context `sourceImport.<source>`; only these 2 keys), `AWS_REGION`. The importer has no path-prefix setting;
+every `.md` path in an approved project is imported.
 The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (Lambda env vars hold 4 KB in total).
 
-**Confluence export Lambda** (`ingestion/confluence_export/config.py`)
-`S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `SOURCE_NAME`, `CONTROL_TABLE_NAME`,
-`SOURCE_LOCK_SECONDS`, `REQUESTS_PER_MINUTE`, `CONCURRENCY`, `AWS_REGION`.
+**Confluence importer Lambda** (`ingestion/confluence_import/config.py`)
+`S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
+`REQUESTS_PER_MINUTE`, `CONCURRENCY`, `AWS_REGION`.
 The space allowlist is the bundled file `allowed-spaces.json`.
 
 **Owner / script environment**: `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `REGION`,
@@ -446,7 +452,7 @@ no tag can partition them:
 | Shared thing | Why it stays shared | Effect if the co-tenant is busy |
 |---|---|---|
 | **Bedrock throughput quotas** (model/inference-profile requests-per-minute and tokens-per-minute) | Applied **per account + region**, not per stack or per tag | `Converse` and the question embedding can be **throttled** by project-agent's Bedrock traffic - seen as retrieval errors / raised latency, not as a budget breach |
-| **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the Budget watcher itself; each exporter reserves 1 instance |
+| **Lambda concurrency** (the account's regional concurrent-execution pool) | A single per-account pool; `QueryFn`'s reserved concurrency of 20 *carves out* of it but also *caps* it | Co-tenant bursts can exhaust the unreserved pool and throttle the sync machines' other tasks and the Budget watcher itself; each importer reserves `sourceImport.<source>.concurrency` instances (default 1, maximum 40) |
 | **Service quotas generally** (CloudFormation stacks, S3 buckets, Secrets Manager secrets, SNS topics…) | Per account | Quota exhaustion by either project fails the other's deploy |
 | **IAM** | One account, one set of principals | An over-broad deploy role in either project can reach the other's resources |
 
@@ -459,7 +465,7 @@ Separate AWS accounts are the only real fix for these; the tag filter is deliber
 
 This list records what the system does not use, so nobody adds it by assumption.
 The system has **no OpenSearch Serverless**, **no Aurora/pgvector**, **no
-Pinecone/Neptune/RDS vector store** and **no reranking model by default** (the Converse
+Pinecone/Neptune/RDS vector store** and **no reranking model by default** (the answer
 path calls Bedrock Rerank only when `rerankerModelArn` is set). It has **no Cognito or SSO on `/query`** and no IP
 allowlist (ADR-0019). It has **no WAF** and **no KMS CMK by default**
 (S3-managed encryption today; a CMK for the audit log is ticket 66). The opt-in invocation logging

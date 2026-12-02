@@ -80,10 +80,10 @@ describe('the corpus bucket keeps prior versions of the sync state', () => {
 // D-115: point-in-time recovery (PITR: DynamoDB keeps a continuous backup for 35 days, so a table
 // can be restored to any second in that window) is on in production for the 2 tables whose rows
 // cannot be rebuilt: FeedbackTable (user verdicts) and FreshnessTable (the Content pause, sync
-// last complete syncs, locks). CostTable (a daily counter) and ExactIndexTable (rebuilt by the next sync)
-// stay without it.
+// last complete syncs, locks, the Spend stop and the counters: the system state table, D-268).
+// ConversationTable (24 h follow-up windows) stays without it. These 3 are the only tables (D-268).
 describe('point-in-time recovery on the tables that cannot be rebuilt (D-115)', () => {
-  const TABLES = ['FeedbackTable', 'FreshnessTable', 'CostTable', 'ExactIndexTable'];
+  const TABLES = ['FeedbackTable', 'FreshnessTable', 'ConversationTable'];
 
   function pitrByTable(isProd: boolean): Record<string, boolean> {
     const { ingestionTemplate, retrievalTemplate } = synthStacks(SOURCES, isProd);
@@ -105,8 +105,7 @@ describe('point-in-time recovery on the tables that cannot be rebuilt (D-115)', 
     expect(pitrByTable(true)).toEqual({
       FeedbackTable: true,
       FreshnessTable: true,
-      CostTable: false,
-      ExactIndexTable: false,
+      ConversationTable: false,
     });
   });
 
@@ -114,8 +113,7 @@ describe('point-in-time recovery on the tables that cannot be rebuilt (D-115)', 
     expect(pitrByTable(false)).toEqual({
       FeedbackTable: false,
       FreshnessTable: false,
-      CostTable: false,
-      ExactIndexTable: false,
+      ConversationTable: false,
     });
   });
 });

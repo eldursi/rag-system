@@ -19,7 +19,7 @@ export interface OpsAlarmProps {
   readonly alarmDescription: string;
   // Default NOT_BREACHING: a quiet error metric must not pin the alarm in ALARM. An alarm whose
   // subject is silence (a heartbeat, anything published only on success) must pass BREACHING, or it
-  // sits in OK through the silence it should catch (example: SourceFreshnessAlarm, ingest-all-construct.ts).
+  // sits in OK through the silence it should catch (example: SourceFreshnessAlarm, index-source-construct.ts).
   readonly treatMissingData?: TreatMissingData;
 }
 

@@ -16,28 +16,28 @@ export const GUARDRAIL_BLOCK_TEXT = "I can't help with this request.";
 // Resolves internal Evidence citations into caller-facing ResponseCitations. Drops a citation whose
 // passageRef does not resolve to a real passage, and lists each supporting source once however
 // many answer spans reference it.
-function resolveCitations(evidence: Evidence): ResponseCitation[] {
-  const seen = new Set<number>();
-  // An engine may emit the same source as several passages with distinct passageRefs. Collapse by
-  // content (source + title + text) so each distinct source appears once.
-  const seenContent = new Set<string>();
+function resolveCitations(evidence: Evidence): { citations: ResponseCitation[]; markers: { end: number; number: number }[] } {
+  const seen = new Map<string, number>();
   const out: ResponseCitation[] = [];
+  const markers: { end: number; number: number }[] = [];
   for (const c of evidence.citations) {
-    if (seen.has(c.passageRef)) continue;
     const passage = evidence.passages[c.passageRef];
     if (!passage) continue; // a citation that does not resolve to a passage is never returned
-    seen.add(c.passageRef);
-    const contentKey = `${passage.sourceUri ?? ''}␟${passage.title ?? ''}␟${passage.text}`;
-    if (seenContent.has(contentKey)) continue; // same source content already listed once
-    seenContent.add(contentKey);
-    out.push({
-      snippet: passage.text,
-      ...(passage.title ? { title: passage.title } : {}),
-      ...(passage.sourceUri ? { sourceUri: passage.sourceUri } : {}),
-      ...(passage.modifiedAt !== undefined ? { modifiedAt: passage.modifiedAt } : {}),
-    });
+    const key = passage.sourceUri ? `uri:${passage.sourceUri}` : `content:${passage.title ?? ''}␟${passage.text}`;
+    let number = seen.get(key);
+    if (number === undefined) {
+      number = out.length + 1;
+      seen.set(key, number);
+      out.push({
+        snippet: passage.text,
+        ...(passage.title ? { title: passage.title } : {}),
+        ...(passage.sourceUri ? { sourceUri: passage.sourceUri } : {}),
+        ...(passage.modifiedAt !== undefined ? { modifiedAt: passage.modifiedAt } : {}),
+      });
+    }
+    if (!markers.some((m) => m.end === c.endIndex && m.number === number)) markers.push({ end: c.endIndex, number });
   }
-  return out;
+  return { citations: out, markers };
 }
 
 // On a failed check it returns a graceful refusal (a valid Answer with refused=true), never an
@@ -55,7 +55,7 @@ export class AnswerPolicy {
     // on empty content or pass vacuously. An answer with no resolvable citation must not ship either.
     // The implementation's steps (for example `guardrail-intervened/input`) are carried on the refusal, so
     // the audit record keeps its kind.
-    const citations = resolveCitations(evidence);
+    const { citations, markers } = resolveCitations(evidence);
     if (answerText.trim() === '' || evidence.passages.length === 0 || citations.length === 0) {
       const text = evidence.guardrailBlocked ? GUARDRAIL_BLOCK_TEXT : REFUSAL_TEXT;
       return ok({ text, citations: [], refused: true, ...(evidence.steps ? { steps: evidence.steps } : {}) });
@@ -83,9 +83,17 @@ export class AnswerPolicy {
       // Let the request continue unchecked, but not silently: the audit record keeps the outage.
       if (!judged.ok) {
         const steps = [{ step: 0, type: judged.error.kind, detail: judged.error.message }];
-        return ok({ text: answerText, citations, refused: false, steps });
+        return ok({ text: addMarkers(answerText, markers), citations, refused: false, steps });
       }
     }
-    return ok({ text: answerText, citations, refused: false });
+    return ok({ text: addMarkers(answerText, markers), citations, refused: false });
   }
+}
+
+function addMarkers(text: string, markers: readonly { end: number; number: number }[]): string {
+  let result = text;
+  for (const marker of [...markers].reverse()) {
+    result = `${result.slice(0, marker.end)} [${marker.number}]${result.slice(marker.end)}`;
+  }
+  return result;
 }

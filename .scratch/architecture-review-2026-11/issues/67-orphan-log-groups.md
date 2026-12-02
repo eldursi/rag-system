@@ -2,7 +2,7 @@
 
 Status: ready-for-human
 Blocked by: none
-Plan row: AWS best-practices check 2026-11-18 (`docs/archive/aws-best-practices-2026-11-18.md`), rows COST03 and SUS04-BP01
+Plan row: AWS best-practices check 2026-11-18 (deleted 2026-12-02), rows COST03 and SUS04-BP01
 Spec: ../spec.md (Implementation Decisions)
 
 ## What to build

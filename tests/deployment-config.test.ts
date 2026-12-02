@@ -60,12 +60,12 @@ describe('production deployment configuration', () => {
   });
 
   // D-75: the stale-index threshold is optional reviewed context; unset -> the stack default (48).
-  it('validates and emits sourceExport as JSON when present (spec 3.4)', () => {
-    const withExport = (v: unknown) => ({ ...valid, context: { ...valid.context, sourceExport: v } });
-    expect(contextArguments(parseDeploymentConfig(withExport({ gitlab: { concurrency: 3 } })))).toContain('sourceExport={"gitlab":{"concurrency":3}}');
-    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('sourceExport');
+  it('validates and emits sourceImport as JSON when present (spec 3.4)', () => {
+    const withExport = (v: unknown) => ({ ...valid, context: { ...valid.context, sourceImport: v } });
+    expect(contextArguments(parseDeploymentConfig(withExport({ gitlab: { concurrency: 3 } })))).toContain('sourceImport={"gitlab":{"concurrency":3}}');
+    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('sourceImport');
     expect(() => parseDeploymentConfig(withExport({ jira: {} }))).toThrow(/not a source/);
-    expect(() => parseDeploymentConfig(withExport({ gitlab: { concurrency: 41 } }))).toThrow(/inline Map limit/);
+    expect(() => parseDeploymentConfig(withExport({ gitlab: { concurrency: 41 } }))).toThrow(/application cap/);
   });
 
   it('validates and emits indexWarnAfterHours when present (D-75)', () => {

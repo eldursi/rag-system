@@ -7,7 +7,8 @@ find the line: names stay correct after a refactor, line numbers do not
 
 If a symbol is not found, the code moved: search for it and trust the code. Which languages the code
 uses and why, and every dependency, are in [dependencies.md](dependencies.md). The full list of interfaces
-and the words for them are in [architecture.md](architecture.md), section 2 and section 7.
+and the words for them are in [architecture.md](architecture.md), section 2 and section 7. The sync is not on this
+path: read [The ingestion path, end to end](architecture.md#the-ingestion-path-end-to-end).
 
 Some words used below:
 
@@ -22,7 +23,7 @@ Some words used below:
 
 ### 1. Browser
 
-The chat widget in Backstage sends `{text}`. A follow-up also sends the last answer's `sessionId` in the `x-rag-session-id` header. The view-model turns the reply into what the screen shows, including the index age and the "Related pages" list.
+The chat widget in Backstage sends `{text}`. A follow-up also sends the last answer's `sessionId` in the `x-rag-session-id` header. The view-model turns the reply into what the screen shows, including the index age.
 
 **Code:** `frontend/packages/backstage-plugin-rag/src/chat/client.ts` `RagClient.query`; `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts` `addTurn`; `frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts` `toAnswerView`
 
@@ -62,15 +63,15 @@ In mode `secret-header` it opens the caller's signed session id and signs the re
 
 ### 6. Answer path
 
-Classifies the question once, then runs the 1 answer path: freshness check, cost guard, exact lookup, generation, answer policy.
+Runs the 1 answer path: freshness check, cost guard, generation, answer policy.
 
-**Code:** `src/modules/router/router.ts` `Router.run`; `src/modules/router/classifier.ts` `detectIdentifiers`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering`
+**Code:** `src/modules/router/router.ts` `Router.run`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering`
 
-**If it stops:** Content pause: 503. A stale index still answers and warns. A lookup fault only drops the related links.
+**If it stops:** Content pause: 503. A stale index still answers and warns.
 
 ### 7. Cost guard
 
-1 strongly consistent read checks the Spend stop; 1 conditional update counts the question.
+1 strongly consistent read checks the Spend stop (`pk=spend-stop`); 1 conditional update counts the question (`pk=count#<date>`). Both items live in SystemStateTable.
 
 **Code:** `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer`
 
@@ -94,7 +95,7 @@ Resolves the citations, runs the 1 grounding check, then the Non-answer check.
 
 ### 10. Audit
 
-Writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. The Converse path adds `hybridFallback` and `sessionSaveFailed`. An answered question needs its audit record: no audit record, no answer.
+Writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. It can also add `hybridFallback` and `sessionSaveFailed`. An answered question needs its audit record: no audit record, no answer.
 
 **Code:** `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery`
 
@@ -108,7 +109,7 @@ the feedback email (AGENTS.md rule 3).
 
 ### AnswerGeneration: how an answer is generated
 
-The interface has 1 method: `generate(question)` returns a Draft (text, Evidence, retrieved sources).
+The interface has 1 method: `generate(question, history)` returns a Draft (text, Evidence, retrieved sources).
 It has 2 implementations:
 
 - `ConverseGeneration` (`src/implementations/bedrock/converse-generation.ts`): the 1 production implementation (D-203). It retrieves, runs an optional Rerank in eu-central-1, then
@@ -165,12 +166,11 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 | Add a response or audit field | `QueryOutcome` in `src/modules/router/router.ts`, then `toResponse` or `toAuditRecord` in `handler.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts` |
 | Change what an answer shows | `frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts` (the chat widget renders it) | `frontend/packages/backstage-plugin-rag/test/chat/answer-view.test.ts` |
 | Add an AWS resource | `infra/constructs/` | A new or extended test in `tests/architecture/` (rule 9) |
-| Add a document source | 1 source adapter in `ingestion/<source>_export/adapter.py` (`list_scope_resumable`, `fetch`); follow `ingestion/AGENTS.md`, "Adding a source". | `ingestion/tests/test_engine.py`, `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`, `tests/ingestion-engine-synth.test.ts` |
-| Add a kind of identifier for related links | `src/modules/router/classifier.ts` (`detectIdentifiers`) | `src/modules/router/classifier.test.ts` |
+| Add a document source | 1 source adapter in `ingestion/<source>_import/adapter.py` (`list_documents`, `fetch`); follow `ingestion/AGENTS.md`, "Adding a source". | `ingestion/tests/test_engine.py`, `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`, `tests/ingestion-engine-synth.test.ts` |
 | Add an API protection mode | `infra/api-protection.ts` (`MODES`), the API entry check in `src/implementations/serving/lambda-handler.ts` (`hasSharedSecret`), the plugin side in `frontend/packages/backstage-plugin-rag-backend/src/router.ts` (`createRouter`). A new mode needs an ADR. | `tests/api-protection.test.ts`, `tests/architecture/query-api.architecture.test.ts` |
 | Add a query Lambda setting | 1 row in `contracts/query-settings.ts`; written by `toQueryLambdaEnv`, read by `readQuerySettings` | `tests/architecture/env-contract.architecture.test.ts` |
-| Change a sync timeout, retrier, lock duration or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts` (there is no in-Lambda time budget, [D-133](../decision-log.md#d-133)); the per-source rate, concurrency and round settings in `sourceExportSettings` (context `sourceExport.<source>`) | `tests/sync-timing.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/scope-export-steps.test.ts`, `ingestion/tests/test_scope_worker.py` |
+| Change a sync timeout, retrier, ownership expiry or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts`; the per-source rate and concurrency settings in `sourceImportSettings` (context `sourceImport.<source>`). Inside the Lambdas: `TIME_MARGIN_MS` (120 s) and `CHECKPOINT_EVERY` (25) in `ingestion/common/import_worker.py`; `TIME_MARGIN_MS` (60 s) and `CLEANUP_BATCH` (500) in `ingestion/cleanup_removed_content/handler.py` | `tests/sync-timing.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/import-batch-steps.test.ts`, `ingestion/tests/test_import_worker.py`, `ingestion/tests/test_cleanup_handler.py` |
 | Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-guardrails.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/architecture/guardrail-version.architecture.test.ts` (block "output PII list and its version fingerprint (D-118)") |
 | Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `contracts/http-headers.ts`, read in `src/implementations/serving/lambda-handler.ts`; `src/modules/conversation/conversation.ts` (the window and what is stored), the rewrite in `src/implementations/bedrock/converse-generation.ts` and `TTL_SECONDS` in `src/implementations/dynamo/dynamo-conversation-store.ts`; the client in `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts`, `src/implementations/serving/lambda-handler.test.ts`, `src/modules/conversation/conversation.test.ts`, `src/implementations/bedrock/converse-generation.test.ts`, `src/implementations/dynamo/dynamo-conversation-store.test.ts` |
-| Change the approved projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the exporter package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-export-lambda.ts`) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
+| Change the approved projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the importer package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-import-lambda.ts`) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
 | Add or rename an alarm | 1 of the 9 alarm files in `infra/constructs/` (AGENTS.md, "Alarms"), plus a row in `docs/RUNBOOK.md` | `tests/architecture/alarm-names.architecture.test.ts` |

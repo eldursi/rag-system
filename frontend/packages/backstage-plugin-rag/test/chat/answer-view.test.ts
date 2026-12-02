@@ -77,27 +77,6 @@ describe('toAnswerView: guardrail block', () => {
   });
 });
 
-describe('toAnswerView: related links', () => {
-  it('maps related to label and href; a non-http URL stays text; none gives an empty list', () => {
-    const view = toAnswerView(
-      answer({
-        related: [
-          { title: ' SRE-204 ', url: 'https://wiki.example.com/a' },
-          { title: 'Local', url: 's3://corpus/x.md' },
-        ],
-      }),
-    );
-    if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.related).toEqual([
-      { label: 'SRE-204', href: 'https://wiki.example.com/a' },
-      { label: 'Local', href: null },
-    ]);
-    const none = toAnswerView(answer());
-    if (none.kind !== 'answer') throw new Error('expected an answer view');
-    expect(none.related).toEqual([]);
-  });
-});
-
 describe('toErrorView', () => {
   const err = (kind: RagError['kind'], message = 'backend text'): RagError => ({ error: message, kind });
 

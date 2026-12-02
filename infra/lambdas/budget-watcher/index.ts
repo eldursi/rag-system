@@ -1,6 +1,6 @@
 // Budget watcher Lambda (ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic; when the
 // MONTHLY cost budget reaches 100% ACTUAL it engages the Spend stop by writing the Spend stop item
-// in the cost table (pk=SPEND_STOP_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
+// in the system state table (pk=SPEND_STOP_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
 // on that item then blocks every later answer (D-138).
 //
 // It validates the message before it engages. The topic policy narrows who can deliver; this check
@@ -163,15 +163,15 @@ export async function handleBudgetEvent(
   return { engaged: true, budgetName: check.budgetName };
 }
 
-const TABLE = process.env.COST_TABLE_NAME ?? '';
-const PK = 'pk'; // the cost table's partition key, as in DynamoCostGuard
+const TABLE = process.env.SYSTEM_STATE_TABLE_NAME ?? '';
+const PK = 'pk'; // the system state table's partition key, as in DynamoCostGuard
 const BUDGET_TOPIC_ARN = process.env.BUDGET_TOPIC_ARN ?? '';
 const EXPECTED_ACCOUNT_ID = process.env.EXPECTED_ACCOUNT_ID ?? '';
 const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 // SNS-triggered entry point. Thin wrapper: read env, delegate to the injectable core.
 export async function handler(event: unknown): Promise<void> {
-  if (!TABLE) throw new Error('COST_TABLE_NAME not set');
+  if (!TABLE) throw new Error('SYSTEM_STATE_TABLE_NAME not set');
   await handleBudgetEvent(
     doc,
     {

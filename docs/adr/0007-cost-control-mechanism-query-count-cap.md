@@ -20,7 +20,7 @@ no transaction:
 
 - **Every attempt counts.** A retry with the same client request key and the same question uses a new unit.
   Request keys only link audit records. A unit limits admitted runs, not dollars.
-- **The cap value.** Context `dailyCap`, else env `DAILY_CAP`, else `DEFAULT_DAILY_CAP` = 40 (`infra/config.ts`).
+- **The cap value.** Context `dailyCap`, else env `DAILY_CAP`, else `DEFAULT_DAILY_CAP` = 40 (`contracts/query-settings.ts`).
   Only dev uses the default. Production must set `dailyCap` in `deployment/production.json` (125 today);
   `parseDeploymentConfig` refuses a production config without it.
 - **Retries.** The counter update makes 1 SDK attempt. The code retries it only on a throttling error, with full
@@ -29,7 +29,7 @@ no transaction:
 - **Accepted gap.** The state can change between the read and the update: 1 round trip, a few milliseconds. In
   that gap at most 1 question per running Lambda passes.
 
-**Layer 2: the Spend stop.** A DynamoDB item in the cost table, not an SSM parameter. An operator sets
+**Layer 2: the Spend stop.** A DynamoDB item (`pk=spend-stop`) in SystemStateTable, not an SSM parameter (amended 2026-12-02, ADR-0024; it was the cost table). An operator sets
 `engaged`, or the Budget watcher Lambda sets it (layer 3). Answers stop on the next request.
 
 **Layer 3: AWS Budgets (late, authoritative money backstop).** `infra/constructs/cost-control-construct.ts`.

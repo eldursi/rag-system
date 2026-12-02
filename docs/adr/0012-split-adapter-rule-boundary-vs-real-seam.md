@@ -15,20 +15,20 @@ double, not a production adapter.
 2. **Real seam.** A port is a real seam only if it has 2 or more production adapters. A fake never counts.
    No port is a real seam today.
 
-**Classification today** (`src/modules/ports/`):
+**Classification today** (`src/modules/interfaces/`):
 
-- Boundary ports: `AnswerGenerationPort` (1 production adapter, `ConverseGeneration`, since
-  [D-203](../decision-log.md#d-203); a second engine is a new adapter behind it), `ExactLookupPort`, `CostGuardPort`, `AuditLogPort`, `FreshnessGatePort`, `GroundingPort`,
-  `AnswerabilityPort`, `FeedbackPort`, `ConversationStorePort`, and `NotifyCapPort` and `OpsNotifierPort`
-  (`feedback-notify-port.ts`). Each hides DynamoDB,
+- Boundary ports: `AnswerGeneration` (1 production adapter, `ConverseGeneration`, since
+  [D-203](../decision-log.md#d-203); a second engine is a new adapter behind it), `CostGuard`, `AuditLog`, `FreshnessCheck`, `Grounding`,
+  `NonAnswerCheck`, `Feedback`, `ConversationStore`, and `NotifyCap` and `OpsNotifier`
+  (`feedback-notify.ts`). Each hides DynamoDB,
   Bedrock, CloudWatch or SNS. Their seams are hypothetical; we keep the interface and the fake and do not treat them
   as substitution points.
 - Ingestion is Python. GitLab and Confluence are 2 source adapters on 1 engine (`ingestion/common/engine.py`,
-  `ingestion/<source>_export/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.
+  `ingestion/<source>_import/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.
 
-`tests/fitness/port-fake-coverage.fitness.test.ts` pins the rule: every port in `src/modules/ports` has a fake in
-`src/adapters/fake`. `ConverseGeneration` and `FakeAnswerGeneration` share 1 suite in
-`src/adapters/bedrock/answer-generation-seam.test.ts`, so the fake keeps the real Draft shape.
+`tests/architecture/interface-fake-coverage.architecture.test.ts` pins the rule: every interface in
+`src/modules/interfaces` that declares a method has a fake in `src/implementations/fake`. `ConverseGeneration` and
+`FakeAnswerGeneration` share 1 suite in `src/implementations/bedrock/answer-generation-fake-contract.test.ts`, so the fake keeps the real Draft shape.
 
 ## Why
 
@@ -43,7 +43,7 @@ boundary concern) and real substitution in production (a seam). "1 real adapter 
 - 2026-11-18: Confluence became a custom exporter on the shared engine (D-50). `ingestion/common/ports.py` was
   deleted (D-88). `RetrievalPort` became `AnswerGenerationPort` (D-68). Jira and `LiveDataPort` were deleted (D-47).
 - 2026-11-25: `BedrockRetrieval`, the legacy `RagStack` and `NoopFeedback` were deleted (D-109, D-127).
-- 2026-11-27: `adapters.fitness.test.ts` was replaced by `tests/fitness/port-fake-coverage.fitness.test.ts`, which derives the
+- 2026-11-27: `adapters.fitness.test.ts` was replaced by `tests/architecture/interface-fake-coverage.architecture.test.ts`, which derives the
   port and fake lists from the folders ([D-201](../decision-log.md#d-201)). The rule is unchanged.
 - 2026-11-27: the `RetrieveAndGenerate` rollback adapter was deleted, so `AnswerGenerationPort` became a boundary
   port with 1 production adapter ([D-203](../decision-log.md#d-203)).

@@ -24,7 +24,7 @@ assert {
   res.status: eq 200
   res.body.refused: eq true
   res.body.citations.length: eq 0
-  res.body.related: isArray
+  res.body.related: isUndefined
 }
 
 tests {

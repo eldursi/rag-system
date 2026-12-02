@@ -1,7 +1,7 @@
 // Fake GitLab and Confluence REST APIs for a dev sync test (context `sourceMock=true`, dev only).
 // Fixed, read-only data: GitLab project `meridian/handbook` and Confluence space `ENG`.
-// It answers only the calls the exporters make (ingestion/gitlab_export/gitlab_client.py,
-// ingestion/confluence_export/confluence_client.py). It ignores credentials.
+// It answers only the calls the importers make (ingestion/gitlab_import/gitlab_client.py,
+// ingestion/confluence_import/confluence_client.py). It ignores credentials.
 
 interface HttpEvent {
   rawPath: string;
@@ -41,7 +41,7 @@ function gitlab(rest: string, q: Record<string, string>, origin: string): HttpRe
     if (text === undefined || q.ref !== SHA) return notFound();
     return json({ content: Buffer.from(text).toString('base64'), blob_id: `blob-${path}`, last_commit_id: SHA });
   }
-  return notFound(); // `compare` included: the exporter then walks the tree
+  return notFound(); // `compare` included: the importer then walks the tree
 }
 
 function confluence(rest: string, q: Record<string, string>, origin: string): HttpResult {

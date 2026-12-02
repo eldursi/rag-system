@@ -5,16 +5,9 @@ The Owner receives sync alerts. The system does not notify the Content owner whe
 
 ## How a change reaches answers
 
-<div role="region" aria-label="On each scheduled run, changed documents are detected, written, removed and indexed. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="On each scheduled run, changed documents are detected, written, removed and indexed" style="width: 1200px; max-width: none;"></a>
-</div>
 
-Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/sync-path.gif)
-
-<div role="region" aria-label="IngestSource indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestSource indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="IndexSource indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IndexSource indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -32,20 +25,20 @@ flowchart LR
 2. The Deployer adds the project or space to the approved source list and deploys the change.
 3. The Content owner saves a Markdown file in GitLab or a page in Confluence.
 4. The next scheduled sync reads changed content. There is no webhook. GitLab and Confluence sync as 2 separate runs, so 1 source never waits for the other.
-5. When a source has exported, it sends 1 ingestion request. A Knowledge Base ingestion job then indexes the content.
+5. When a source has imported, it sends 1 index request. A Knowledge Base ingestion job then indexes the content.
    The Knowledge Base runs 1 job at a time, so the 2 sources index in turn. A successful job makes the change available to answers.
 
 The sync starts at 03:00 and 12:00 UTC. The longest schedule gap is 15 hours.
 The system assumes a healthy run takes up to 4 hours. Together, these give a **19-hour healthy-run estimate**.
 This is not a deadline. A skipped run, a failure, a first import, or a longer indexing job can extend the wait.
-The first import of about 960 projects is estimated at 6 hours for export, plus indexing.
+The first import of about 960 projects takes longer. Nobody has measured how long, and indexing adds more time.
 
 Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deployer guide](../deployer-guide.md).
 
 ## Changed, deleted and deprecated pages
 
 - **Changed:** the sync writes a new copy when the content changes. Employees can receive the new content after indexing.
-- **Deleted or renamed:** the exporter marks the old page removed. Its vectors remain until a Knowledge Base job completes.
+- **Deleted or renamed:** the importer marks the old page removed. Its vectors remain until a Knowledge Base job completes.
 - **Deprecated:** GitLab front matter can contain `deprecated: true` or `status: deprecated`. Confluence uses the `deprecated` label.
   The default retrieval setting excludes a deprecated page after its updated metadata is indexed.
 - **Exact identifiers:** GitLab authors can add identifiers in front matter. Each document keeps its own rows, so 2 pages can share an identifier. Up to 3 matches appear under “Related pages”.
@@ -53,14 +46,14 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 
 ## When a sync cannot update a page
 
-- **A page cannot be read temporarily:** the old copy stays. The export is incomplete and the last complete sync does not advance.
-- **A page is held back:** a page over 1 MB, invalid UTF-8, or metadata over the cap is held back.
+- **A page cannot be read temporarily:** the old copy stays. The import is incomplete and the last complete sync does not advance.
+- **A page is excluded:** a page over 1 MB, invalid UTF-8, or metadata over the cap is excluded.
   The old copy stays, but its metadata is marked deprecated and its exact identifiers are removed.
-  The exporter retries the page after its source version changes. The index reports a partial update, and the Owner receives an alarm.
+  The importer retries the page after its source version changes. The index reports a partial update, and the Owner receives an alarm.
 - **A project or space cannot be listed:** its old content remains. Answers can still use that content.
-  The index reports a partial update and the Owner receives an alarm. If every scope is stale, the exporter fails.
+  The index reports a partial update and the Owner receives an alarm. If every project or space is unreadable, the import fails and the Owner receives an email.
 - **The indexing job fails:** the last complete sync does not advance. The Owner receives a failure alert.
-- **Another run holds the source lock:** that source is skipped and waits for a later sync. The other source is not affected.
+- **Another run owns the source:** that source is skipped and waits for a later sync. The other source is not affected.
 
 After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the docs may be out of date.
 An old or partial index does not stop answers. See [failure modes](failure-modes.md) and the [Runbook](../RUNBOOK.md#content-pause-blocks-every-answer).

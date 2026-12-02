@@ -1,0 +1,54 @@
+# ADR-0024 - Three DynamoDB tables
+
+- **Status:** accepted 2026-12-02; owner-approved implementation, not deployed.
+- **Decision:** D-268; supersedes ADR-0023 and the lazy conversation-expiry decision in D-180.
+
+## Rule today
+
+The application uses SystemStateTable, ConversationTable and FeedbackTable.
+SystemStateTable reuses the existing `FreshnessTable` construct identity and physical table.
+It has only `pk`, on-demand billing, production PITR and TTL on `ttl`.
+Only counters receive TTL values. Ownership expiry remains separate from physical deletion.
+
+The existing key families remain unchanged:
+
+- `lock#<source>` and `source#<source>`;
+- `content-pause` and `spend-stop`;
+- `count#<date>` and `notify-cap#<date>`.
+
+Ownership, freshness, question limits and notification limits keep separate application components.
+IAM restricts each action to its required keys. Freshness commits and conditional ownership release remain atomic.
+The D-265 workflows keep their 14 / 5 / 10 responsibilities.
+
+Exact lookup and deterministic related links are retired.
+Hybrid retrieval supplies evidence for generation, grounding and citations.
+The owner accepts losing aliases that exist only in stripped front matter.
+Existing identifier metadata remains available for evaluation drafting. No replacement alias processing is added.
+Document checkpoints, versions, pagination and S3 repair information remain durable.
+
+Conversations keep 3 turns and expire logically after 24 hours of inactivity.
+Reads return no history when `ttl` is expired, missing or invalid.
+The Conversation module starts a new session; its next save uses the new session ID.
+Physical TTL deletion can occur later. Requests admitted before expiry can finish normally.
+
+Feedback keeps its table, stream, notifications and 30-day TTL.
+The writer receives only `PutItem` and stores no source IP.
+Query audit IP handling remains unchanged.
+
+## Why
+
+Exact lookup contributes only optional links, with no demonstrated additional MVP value.
+Its row ownership, checkpoint fields and repair operations create unnecessary document consistency work.
+The operational records already use independent keys and need no secondary indexes.
+Conversation and feedback storage preserve existing functionality and distinct data lifetimes.
+
+## Cutover and consequences
+
+The owner approves permanent deletion of ExactIndexTable and CostTable during the future reviewed deployment.
+Required spending-stop and counter records must move first. No orphaned tables or compatibility framework remain.
+SystemStateTable, ConversationTable and FeedbackTable must keep their resource identities.
+Existing development policies delete removed tables; production retention needs an explicit reviewed adjustment.
+
+Follow the [cutover procedure](../dynamodb-cutover.md).
+It accounts for indexing requests, running executions, checkpoint repair and pending feedback notifications.
+No deployment, live migration or deletion forms part of local implementation.

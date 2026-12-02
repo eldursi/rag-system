@@ -155,10 +155,8 @@ const row = <T, const R extends Omit<Row<T>, 'codec'>>(codec: Codec<T>, rest: R)
 
 // In env order: toQueryLambdaEnv writes the variables in this order.
 export const QUERY_SETTINGS = {
-  exactTableName: row(text, { env: 'EXACT_TABLE_NAME', presence: 'required', readBy: 'DynamoExactLookup' }),
-  costTableName: row(text, { env: 'COST_TABLE_NAME', presence: 'required', readBy: 'DynamoCostGuard' }),
+  systemStateTableName: row(text, { env: 'SYSTEM_STATE_TABLE_NAME', presence: 'required', readBy: 'DynamoCostGuard, DynamoFreshnessCheck' }),
   dailyCap: row(int(1), { env: 'DAILY_CAP', context: 'dailyCap', presence: 'required', default: DEFAULT_DAILY_CAP, readBy: 'DynamoCostGuard' }),
-  freshnessTableName: row(text, { env: 'FRESHNESS_TABLE_NAME', presence: 'required', readBy: 'DynamoFreshnessCheck' }),
   // Set by the stack from context gitlabProjects and confluenceSpaces.
   freshnessRequiredSources: row(csv, {
     env: 'FRESHNESS_REQUIRED_SOURCES', presence: 'optional', coldStartDefault: [],

@@ -30,14 +30,13 @@ The Gateway's own Knowledge Base tool needs a Managed KB, which is closed (D-149
 ## Comments
 - 2026-11-27 (owner): the work moves to `.scratch/mcp-gateway/` (`spec.md` and tickets 01-03). Decisions: a
   test AgentCore Gateway, opt-in inside `RagRetrievalStack`, an API Gateway stage target in the same account, no sign-in
-  for now (dev only), Cursor and Kiro first; the company gateway replaces ours later. Fresh research of
-  2026-11-27: `.scratch/mcp-gateway/research-2026-11-27.md`. Start there, not with the notes below.
+  for now (dev only), Cursor and Kiro first; the company gateway replaces ours later. The research note of 2026-11-27 is deleted; D-162 holds the outcome.
 - 2026-11-25 (D-152): owner: "If it's a custom MCP that I write, it should be fine." Unblocked. Own-server code with `modelcontextprotocol/typescript-sdk` (v2.4.0, 2026-10-23) was the other option; AgentCore Gateway was chosen later (D-162).
 - 2026-11-25 (D-151): owner asked whether Backstage should call the Gateway too, long term. Answer: yes, once MCP is allowed, 1 Gateway can front both (Backstage through an HTTP passthrough target, agents through MCP), with 1 Entra ID token check. API Gateway must then accept only the Gateway (IAM), or there are 2 doors. Not before MCP is allowed.
 - 2026-11-25 (late evening, D-154): owner: not MVP ("the MCP isn't MVP right now"); first clients Cursor and Kiro; AgentCore Gateway or our own code with the MCP TypeScript SDK: undecided. The identity provider for MCP clients is part of the shelved Entra work (ticket 77), a to-do. Plan and diagrams: the handoff of 2026-11-25 18:14, sections 3.3, 7 and 8 (Phase B).
 - 2026-11-25 (night, D-155): the plan for when this ticket starts (moved here from the session handoff of 2026-11-25
   18:14, so it lives in the repo). Facts with links: `docs/research/why-not-x-and-aws-samples-2026-11-25.md`
-  (Gateway case), `docs/archive/research/well-architected-proposal-2026-11-25.md` (diagrams, SEC02-BP02, SEC09-BP03),
+  (Gateway case), D-153 (the deleted well-architected proposal; SEC02-BP02, SEC09-BP03),
   `docs/research/backstage-entra-m2m-auth-2026-11-25.md` (Entra token claims).
   - B0, owner gate (1 batch): the first client (Cursor or Kiro, D-154); the identity provider (Entra ID, which needs
     2 app registrations and an Entra admin; Cognito; or IAM); "one way in": production API mode `secret-header`, with

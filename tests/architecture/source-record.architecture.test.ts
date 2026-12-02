@@ -1,9 +1,11 @@
-// Architecture test (D-70, ticket 01): `source#<source>` has 1 writer, ingestion/common/lock.py (through
-// sync_ingest). `lock#<source>` has 2: ExportSource takes and releases the export lock natively, with the
-// conditions of contracts/source-record.contract.json; lock.py takes it over and commits or releases it for
-// IngestSource. IngestSource commits only after a COMPLETE job with zero failed documents and a complete
-// export (ADR-0022). A usable export hands its lock to IngestSource.
-// The assertions read the synthesized state graph, so a second, laxer path to the commit fails here.
+// Architecture test (D-70, ADR-0022 as amended by D-265): `source#<source>` has 1 writer,
+// ingestion/common/lock.py, called only by FinaliseResult. `lock#<source>` has 2: lock.py acquires and takes
+// over ownership (the acceptance Lambda) and commits or releases it (FinaliseResult); ImportSource only marks
+// it draining and releases it natively, with the conditions of contracts/source-record.contract.json.
+// IndexSource's only own write is RecordIndexJob: `indexJobId` on its own record, on the same condition
+// (owner order 2026-12-02, ADR-0022). A request that was sent keeps ownership for IndexSource.
+// The commit decision (COMPLETE job, 0 failed documents, complete import) is tested in
+// ingestion/tests/test_finalise_index.py; here the assertions read the synthesized state graph.
 import { describe, it, expect } from 'vitest';
 import { synthIngestion } from '../support/synth.js';
 import sourceRecord from '../../contracts/source-record.contract.json' with { type: 'json' };
@@ -24,7 +26,7 @@ const template = synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpace
 
 // The states of 1 machine, Parallel branches flattened in. Each CloudFormation token becomes its own
 // JSON text (quotes swapped), so 2 states that name the same function compare equal.
-function states(machine: 'ExportSource' | 'IngestSource'): Record<string, State> {
+function states(machine: 'ImportSource' | 'IndexSource'): Record<string, State> {
   const found = Object.entries(template.findResources('AWS::StepFunctions::StateMachine')).filter(([id]) => id.startsWith(machine));
   expect(found.length).toBe(1);
   const parts = (found[0]![1].Properties.DefinitionString as { 'Fn::Join': [string, unknown[]] })['Fn::Join'][1];
@@ -46,60 +48,52 @@ function into(all: Record<string, State>, target: string): string[] {
   return from;
 }
 
-const OWNER = (kind: string) => `States.Format('${kind}#{}', $$.Execution.Name)`;
+const IMPORT_OWNER = "{% 'import#' & $states.context.Execution.Name %}";
 
-describe('architecture: the writers of the source record (D-70, ADR-0022, ticket 01)', () => {
-  const ingest = states('IngestSource');
-  const exportSource = states('ExportSource');
+describe('architecture: the writers of the source record (D-70, D-265)', () => {
+  const ingest = states('IndexSource');
+  const importSource = states('ImportSource');
+  const dynamo = (all: Record<string, State>) => Object.entries(all).filter(([, s]) => (s.Resource ?? '').includes(':dynamodb:'));
 
-  it('IngestSource writes only its own lock (renew, release), on the owner condition; ExportSource has only the lock writes, with the contract conditions', () => {
-    const dynamo = (all: Record<string, State>) => Object.entries(all).filter(([, s]) => (s.Resource ?? '').includes(':dynamodb:'));
-    expect(dynamo(ingest).map(([n]) => n).sort()).toEqual(['ReleaseFailedJob', 'ReleaseIncomplete', 'ReleaseRefusedStart', 'RenewLock']);
-    for (const [name, st] of dynamo(ingest)) {
-      const args = (st.Parameters ?? st.Arguments) as { ConditionExpression: string; ExpressionAttributeValues: unknown };
-      expect(args.ConditionExpression, name).toBe('lockOwner = :me');
-      expect(JSON.stringify(args.ExpressionAttributeValues), name).toContain('ingest#');
-    }
-    const writes = Object.fromEntries(dynamo(exportSource).map(([n, s]) => [n, s]));
-    expect(Object.keys(writes).sort()).toEqual(['AddLock', 'MarkDraining', 'ReleaseAfterError', 'ReleaseInterrupted']);
+  it('IndexSource only records its job id; ImportSource only marks draining and releases; all on the contract condition', () => {
+    expect(dynamo(ingest).map(([n]) => n)).toEqual(['RecordIndexJob']);
+    const record = ingest.RecordIndexJob!;
+    expect(record.Resource).toBe('arn:aws:states:::dynamodb:updateItem');
+    expect(record.Arguments).toMatchObject({
+      UpdateExpression: 'SET indexJobId = :job', ConditionExpression: sourceRecord.lock.conditions.release,
+      ExpressionAttributeValues: { ':me': { S: "{% 'index#' & $states.context.Execution.Name %}" } },
+    });
+    expect(into(ingest, 'RecordIndexJob')).toEqual(['StartIngestionJob.Next']);
+    const writes = Object.fromEntries(dynamo(importSource));
+    expect(Object.keys(writes).sort()).toEqual(['MarkDraining', 'Release']);
     expect(writes.MarkDraining!.Resource).toBe('arn:aws:states:::dynamodb:updateItem');
-    expect((writes.MarkDraining!.Parameters as { ConditionExpression: string }).ConditionExpression).toBe(sourceRecord.lock.conditions.release);
-    expect(writes.AddLock!.Resource).toBe('arn:aws:states:::dynamodb:putItem');
-    expect((writes.AddLock!.Arguments as { ConditionExpression: string }).ConditionExpression).toBe(sourceRecord.lock.conditions.acquire);
-    for (const name of ['ReleaseAfterError', 'ReleaseInterrupted']) {
-      expect(writes[name]!.Resource).toBe('arn:aws:states:::dynamodb:deleteItem');
-      expect((writes[name]!.Parameters as { ConditionExpression: string }).ConditionExpression).toBe(sourceRecord.lock.conditions.release);
-      expect((writes[name]!.Parameters as { ExpressionAttributeValues: unknown }).ExpressionAttributeValues).toEqual({ ':me': { 'S.$': OWNER('export') } });
+    expect(writes.Release!.Resource).toBe('arn:aws:states:::dynamodb:deleteItem');
+    for (const name of ['MarkDraining', 'Release']) {
+      const args = writes[name]!.Arguments as { ConditionExpression: string; ExpressionAttributeValues: { ':me': unknown } };
+      expect(args.ConditionExpression, name).toBe(sourceRecord.lock.conditions.release);
+      expect(args.ExpressionAttributeValues[':me'], name).toEqual({ S: IMPORT_OWNER });
     }
-    expect(JSON.stringify(exportSource)).not.toContain('source#');
+    expect(JSON.stringify(importSource)).not.toContain('source#');
   });
 
-  // The commit decision (COMPLETE, 0 failed documents, complete export) is native Choices before CommitIngestion.
-  it('CommitIngestion runs only after GetJob read a COMPLETE job with 0 failed documents of a complete export', () => {
-    expect(into(ingest, 'CommitIngestion')).toEqual(['CompleteExport?.Choices[0]']);
-    expect(into(ingest, 'CompleteExport?')).toEqual(['SuccessfulJob?.Choices[0]']);
-    expect(into(ingest, 'SuccessfulJob?')).toEqual(['JobEnded?.Choices[0]']);
-    expect(into(ingest, 'JobEnded?')).toEqual(['GetJob.Next']);
-  });
-
-  it('IngestSource has 2 Lambda steps; an unknown job outcome holds the lock (D-134)', () => {
-    // Every Lambda step sends the run (`step` in ingest-source-construct.ts).
-    const steps = Object.entries(ingest).filter(([, s]) => s.Type === 'Task' && 'run.$' in ((s.Parameters ?? {}) as object));
-    expect(steps.map(([n]) => n).sort()).toEqual(['AcceptIngestionRequest', 'CommitIngestion']);
-    expect(ingest.GetJob!.Catch?.at(-1)?.Next).toBe('Notify');
+  it('IndexSource has 2 Lambda steps; only FinaliseResult can commit, and it runs only after the 1 start or a job read', () => {
+    const lambdas = Object.entries(ingest).filter(([, s]) => s.Type === 'Task' && (s.Resource ?? '').includes(':lambda:'));
+    expect(lambdas.map(([n]) => n).sort()).toEqual(['AcceptIndexRequest', 'FinaliseResult']);
+    expect(into(ingest, 'FinaliseResult').sort()).toEqual(['Finished?.Choices[2]', 'GetJob.Catch[1]', 'StartIngestionJob.Catch[0]']);
+    expect(into(ingest, 'StartIngestionJob')).toEqual(['AcceptIndexRequest.Next']);
     expect(ingest.Notify!.Next).toBe('Failed');
   });
 
-  it('ExportSource releases only after an error or an interrupted export; a usable export keeps the lock for IngestSource', () => {
-    expect(into(exportSource, 'ReleaseInterrupted')).toEqual(['Usable?.Choices[1]']);
-    expect(into(exportSource, 'ReleaseAfterError').sort()).toEqual([
-      'AddLock.Catch[1]', 'CompletionFailed.Next', 'DrainBeforeRelease.Next', 'SendIngestionRequest.Catch[0]',
+  it('ImportSource releases only after an error; a request that was sent keeps ownership for IndexSource', () => {
+    expect(into(importSource, 'Release').sort()).toEqual([
+      'AcquireImport.Catch[0]', 'DrainBeforeRelease.Next', 'ImportResult?.Default', 'SendIndexRequest.Catch[0]',
     ]);
-    expect(into(exportSource, 'MarkDraining').sort()).toEqual(['CleanupRemovedScopes.Catch[0]', 'ExportScopes.Catch[0]']);
-    expect(into(exportSource, 'DrainBeforeRelease').sort()).toEqual(['MarkDraining.Catch[0]', 'MarkDraining.Next']);
-    expect(exportSource.SendIngestionRequest!.Next).toBe('RequestSent');
-    // The request carries the owner that took the lock.
-    const body = (exportSource.SendIngestionRequest!.Parameters as { MessageBody: Record<string, unknown> }).MessageBody;
-    expect(body['owner.$']).toBe(OWNER('export'));
+    expect(into(importSource, 'MarkDraining').sort()).toEqual([
+      'CleanupRemovedContent.Catch[0]', 'ImportProjectsOrSpaces.Catch[0]', 'ImportResult?.Choices[1]',
+    ]);
+    expect(into(importSource, 'DrainBeforeRelease')).toEqual(['MarkDraining.Next']); // a failed mark keeps ownership
+    expect(importSource.MarkDraining!.Catch!.map((c) => c.Next)).toEqual(['NotifyFailure']);
+    expect(importSource.SendIndexRequest!.Next).toBe('RequestSent');
+    expect(importSource.RequestSent!.Type).toBe('Succeed');
   });
 });

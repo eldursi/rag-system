@@ -44,8 +44,8 @@ Also run the operational-readiness drill in [RUNBOOK.md](RUNBOOK.md).
 The production job deploys with `--context env=prod`. It turns on 2 protections:
 
 - **Termination protection** on the stacks, so an accidental `cdk destroy` fails.
-- **`RETAIN`** on every data store: the corpus bucket, the exact table, the S3 Vectors bucket and
-  index, and the Knowledge Base. A stack replacement then keeps your data.
+- **`RETAIN`** on every data store: the corpus bucket, SystemStateTable, the S3 Vectors bucket and
+  index, the Knowledge Base, and the feedback and conversation tables. A stack replacement then keeps your data.
 
 ## Stop conditions and rollback
 
@@ -65,8 +65,8 @@ resources after a rollback (`RemovalPolicy.RETAIN` in `infra/`):
 
 | Stack | Resources kept in production |
 |---|---|
-| `RagIngestionStack` | `CorpusBucket`, `ExactIndexTable`, `FreshnessTable`, the S3 Vectors `VectorBucket` and `VectorIndex`, the Knowledge Base role, the Knowledge Base **`rag-s3v-kb`** and its data sources, `GitlabToken`, `ConfluenceToken` |
-| `RagRetrievalStack` | `CostTable`, `FeedbackTable`, the log group **`/rag/audit-retrieval`** |
+| `RagIngestionStack` | `CorpusBucket`, `FreshnessTable` (SystemStateTable, ADR-0024), the S3 Vectors `VectorBucket` and `VectorIndex`, the Knowledge Base role, the Knowledge Base **`rag-s3v-kb`** and its data sources, `GitlabToken`, `ConfluenceToken` |
+| `RagRetrievalStack` | `FeedbackTable`, `ConversationTable` (it holds question text), the log group **`/rag/audit-retrieval`** |
 
 The 2 names in bold are fixed. A second deploy fails while they exist. All other names are
 generated, so a second deploy makes new ones next to the old ones. Before deletion, identify each retained

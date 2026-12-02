@@ -1,9 +1,9 @@
-"""Build the dev Confluence seed: run the hand-written sample pages through the real exporter.
+"""Build the dev Confluence seed: run the hand-written sample pages through the real importer.
 
 Input: ``sample-confluence/pages.json`` and ``sample-confluence/bodies/<id>.html`` (page bodies in the
 style of the REST v2 ``body-format=export_view``). Each page goes through the production path:
 ``ConfluenceHttpSource.read_page`` (fed a v2-shaped JSON reply instead of HTTP), ``ConfluenceAdapter`` and
-``common.local_export.export_locally`` (the Lambda's scope path, in memory). The objects the engine writes under ``confluence/`` land in
+``common.local_import.import_locally`` (the Lambda's scope path, in memory). The objects the engine writes under ``confluence/`` land in
 ``sample-confluence/corpus/`` with the same keys, so the seed bytes equal what a real sync writes.
 
 Run from the repo root:  python3 scripts/gen_confluence_samples.py [--check]
@@ -19,11 +19,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ingestion"))
 
 from common import engine
-from common.local_export import export_locally  # noqa: E402
-from confluence_export import content  # noqa: E402
-from confluence_export.adapter import ConfluenceAdapter  # noqa: E402
-from confluence_export.confluence_client import ConfluenceHttpSource  # noqa: E402
-from confluence_export.models import PageSummary  # noqa: E402
+from common.local_import import import_locally  # noqa: E402
+from confluence_import import content  # noqa: E402
+from confluence_import.adapter import ConfluenceAdapter  # noqa: E402
+from confluence_import.confluence_client import ConfluenceHttpSource  # noqa: E402
+from confluence_import.models import PageSummary  # noqa: E402
 
 SAMPLES = ROOT / "sample-confluence"
 CORPUS = SAMPLES / "corpus"
@@ -96,9 +96,9 @@ def generate() -> dict[str, bytes]:
     spec = json.loads((SAMPLES / "pages.json").read_text(encoding="utf-8"))
     adapter = ConfluenceAdapter(_SampleSource(spec))
     store = _MemoryStore()
-    result = export_locally(adapter, store, None)
-    if not result.export_complete or result.held_back:
-        raise SystemExit(f"sample export incomplete: held_back={result.held_back} stale={result.stale}")
+    result = import_locally(adapter, store)
+    if not result.import_complete or result.excluded:
+        raise SystemExit(f"sample export incomplete: excluded={result.excluded} stale={result.stale}")
     return {k.removeprefix(content.PAGE_PREFIX): v for k, v in store.objects.items()
             if k.startswith(content.PAGE_PREFIX)}
 
@@ -111,7 +111,7 @@ def main(argv: list[str]) -> int:
         if on_disk != objects:
             print("sample-confluence/corpus/ is stale: run python3 scripts/gen_confluence_samples.py")
             return 1
-        print(f"sample-confluence/corpus/ matches the exporter ({len(objects)} objects)")
+        print(f"sample-confluence/corpus/ matches the importer ({len(objects)} objects)")
         return 0
     for rel in set(on_disk) - set(objects):
         (CORPUS / rel).unlink()

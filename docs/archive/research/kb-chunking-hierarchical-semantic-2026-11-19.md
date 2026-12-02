@@ -4,7 +4,7 @@
 
 We read every source below on 2026-11-19. Repo files: `AGENTS.md` ("One-way doors"),
 `infra/constructs/s3-vectors-kb-construct.ts`, D-22, D-25, D-44 and D-126 in `docs/decision-log.md`,
-and `docs/research/confluence-rendered-html-vs-markdown-2026-11-19.md`. AWS skill: `amazon-bedrock`
+(deleted 2026-12-02: `confluence-rendered-html-vs-markdown-2026-11-19.md`). AWS skill: `amazon-bedrock`
 (AWS docs MCP). We changed no code and no AWS state.
 
 Owner, 2026-11-19 (1): "I think we need hierarchical and semantic chunking. Can we do both? Including

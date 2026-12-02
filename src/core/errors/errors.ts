@@ -11,8 +11,6 @@ export type RetrievalError =
   | { kind: 'retrieval/invalid-query'; message: string }
   | { kind: 'retrieval/permanent'; message: string };
 
-// A missed identifier is omitted from the lookup result, not an error.
-export type LookupError = { kind: 'lookup/backend-unavailable'; message: string };
 
 export type CostGuardError =
   | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit (ADR-0007)
@@ -59,7 +57,6 @@ export const errorName = (e: unknown): string => (e as { name?: string } | null)
 // Answer policy consumes it and lets the request continue unchecked.
 export type AppError =
   | RetrievalError
-  | LookupError
   | CostGuardError
   | FreshnessError
   | GroundingError
@@ -73,7 +70,6 @@ export const APP_ERROR_KINDS = [
   'retrieval/timeout',
   'retrieval/invalid-query',
   'retrieval/permanent',
-  'lookup/backend-unavailable',
   'cost/over-cap',
   'cost/spend-stop',
   'cost/backend-unavailable',

@@ -1,9 +1,10 @@
 # Alternatives and cost
 
-This page answers 2 questions:
+This page is for the owner who judges the engine choice and the cost. It answers 3 questions:
 
 1. Why did we build on a Bedrock Knowledge Base with S3 Vectors, and not on one of the AWS options?
-2. What does it cost, what stops a runaway bill, and how do the documents stay fresh?
+2. What does a question cost, and what brakes limit the spend?
+3. What keeps the documents fresh when a sync step fails?
 
 Prices are the pricing research of **2026-11-18**. Code facts match the code in this repository.
 
@@ -30,9 +31,9 @@ Some words used below:
 
 | Topic | Decision | Source |
 |---|---|---|
-| Engine | KB plus S3 Vectors, chosen to own the vector store, not for cost. | Owner 2026-11-18; [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
+| Engine | KB plus S3 Vectors, chosen to own the vector store, not for cost. | Owner 2026-11-18; [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); D-149 |
 | Managed KB | Closed. The store must be our own S3 vector bucket. The reason is owning the store, not cost. | [D-149](../decision-log.md#d-149), ADR-0017 amendment |
-| Confluence connector | Since 2026-09-30, no new Confluence connector can feed a customer-managed KB. | [managed-services review](../archive/research/managed-services-review-2026-11-18.md) |
+| Confluence connector | Since 2026-09-30, no new Confluence connector can feed a customer-managed KB. | D-149 |
 | Amazon Q Business | Closed. | [D-149](../decision-log.md#d-149) |
 | MCP | Only our own MCP server, later, not MVP. | [D-152](../decision-log.md#d-152) |
 | Frameworks | None is banned by name. The code test of AGENTS.md rule 11 decides. | AGENTS.md rule 11 |
@@ -44,7 +45,6 @@ Reviews of 2026-11-25:
 
 - [Why not native AWS](../research/why-not-native-aws-2026-11-25.md).
 - [Why not X](../research/why-not-x-and-aws-samples-2026-11-25.md).
-- The measured cost of 1 question: [cost of 1 request](../archive/research/cost-per-request-2026-11-25.md).
 
 How we compare (INFERRED):
 
@@ -62,8 +62,8 @@ Business.
 | Option | What it gives that we lack | Why we did not choose it | Decision |
 |---|---|---|---|
 | **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is hybrid (keyword plus vector), with no reranker by default. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
-| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule: S3 Vectors in eu-west-1). AWS does not say where its own managed models run. So the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
-| **KB on OpenSearch Serverless** | Hybrid search through the KB. AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. Our code calls the S3 Vectors hybrid query itself instead. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 amendment (hybrid search facts); ADR-0017 (lowest running cost) |
+| **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule). AWS does not say where its managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
+| **KB on OpenSearch Serverless** | AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. Our code calls the S3 Vectors hybrid query itself instead. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 (archived) amendment (hybrid search facts); ADR-0017 (lowest running cost) |
 | **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users. AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)) |
 | **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | No cite-or-refuse gate, no Content pause and no hard Daily question cap.<br>By default, anyone with the URL can sign up.<br>It defaults Bedrock to us-east-1.<br>AWS support for the Application Builder ends 2027-02-28; AWS points to native Bedrock KB.<br>`aws-genai-llm-chatbot` is archived.<br>VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds. |
 
@@ -86,7 +86,7 @@ Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
 ## The cost model
 
-This projection covers the current answer path: Converse with hybrid search. It replaces the estimates of
+This projection covers the answer path: 1 `Converse` call over a hybrid search (D-203, D-235). It replaces the estimates of
 the removed `RetrieveAndGenerate` path. Prices are the AWS Price List API (`GetProducts`, eu-west-1, list
 price, no free tier, no discount), read on **2026-12-01**.
 
@@ -230,11 +230,15 @@ From the pricing research of 2026-11-18. Not re-read on 2026-12-01.
 
 [View the steps](../assets/slides/cost-timeline.gif)
 
+Why 3 brakes: billing data arrives hours late, so no budget can stop spend in real time. The daily question cap is the real-time brake.
+The monthly budget is the slow brake. When it reaches 100 % actual, it sets the Spend stop. The Spend stop is 1 DynamoDB item that closes `/query` until a person clears it.
+A person can also set it by hand at any time. All 3 brakes limit answers only. None of them limits the cost of the sync.
+
 | Brake | Values | How it works | Where |
 |---|---|---|---|
-| **Daily question cap** | Context `dailyCap`, per UTC day. Values: `DEPLOYER.md`, "The file, filled". | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
+| **Daily question cap** | Context `dailyCap`, per UTC day. Values: `DEPLOYER.md`, "The file, filled". | Past the cap, the API returns 429 and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`contracts/query-settings.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
 | **Spend stop** | 1 DynamoDB item | It closes `/query`. Setting it by hand always works (`docs/RUNBOOK.md`, "Spend stop"). | `DynamoCostGuard.authorizeAnswer` |
-| **Monthly budget that sets the Spend stop** | Context `monthlyBudgetUsd`, at least `dailyCap` × 30 × 0.07. Values: `DEPLOYER.md`, "The file, filled". The daily budget only emails. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual starts the Budget watcher, which sets the Spend stop. The daily budget and a Cost Anomaly alert at 10 USD only email. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
+| **Monthly budget that sets the Spend stop** | Context `monthlyBudgetUsd`, at least `dailyCap` × 30 × 0.07. Values: `DEPLOYER.md`, "The file, filled". The daily budget only emails. | Filtered on the `project` tag. Alerts at 50 % and 80 % actual and 100 % forecast. 100 % actual starts the Budget watcher, which sets the Spend stop. A Cost Anomaly alert at 10 USD only emails. | `deployment/production.json` (`monthlyBudgetUsd`); `infra/config.ts`; `infra/constructs/cost-control-construct.ts` |
 
 Other guards:
 
@@ -253,34 +257,34 @@ What is still missing:
 | **Rejected requests still cost a little** | They read the freshness record and write an audit event. | Ticket 55 (caller fairness) |
 | **Tagged spend not yet proven** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. | Ticket 02; `[VERIFY]` that it shows |
 | **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The Daily question cap is the real-time brake. | INFERRED |
-| **Ingestion is not capped** | The budget alerts and the Spend stop do not stop a large first sync. | none |
+| **The sync is not capped** | The budget and the Spend stop close `/query` only. They do not stop import or indexing, so a large first sync still runs. | none |
 
 ## Sync resilience
 
-The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). 2 Step Functions state
-machines own it: ExportSource (1 execution per source), then IngestSource. Each takes the Source lock in turn (1 item per
-source). The limits at company size are in the picture
-[sync path at company size](non-functional-requirements.md#sync-path-at-company-size).
+The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). 2 Step Functions state machines run it.
+ImportSource runs 1 execution per source and imports changed content. It then sends 1 index request, and IndexSource indexes the content.
+Both machines use 1 source lock per source, with a fixed expiry and no renewal (D-265). The design is in [system diagrams](diagrams.md) and the [architecture reference](architecture.md).
+The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size).
 
 What keeps the sync going when something fails:
 
 | # | Failure | What happens | Source |
 |---|---|---|---|
-| 1 | Nothing changed | Only changes are fetched. GitLab compares the stored commit with the new HEAD; Confluence compares page versions. An unchanged GitLab project costs 2 API calls. | `ingestion/gitlab_export/adapter.py` |
-| 2 | 1 bad file | Transient errors are retried: 4 attempts, 180 s wait budget per run. A permanently bad file is held back until its content changes. The source goes on. | `ingestion/common/retry.py` |
-| 3 | 1 project the token cannot read | The project goes stale and keeps its documents. The answer carries `index.partial: true`. The other projects go on. | `ingestion/common/engine.py` |
-| 4 | A large first sync | ExportSource runs 1 Standard child execution per scope, `concurrency` at a time (default 1, maximum 40). The exporter works in rounds and saves 1 checkpoint per scope, so a timeout loses little. The time of a first GitLab import of about 960 projects depends on `requestsPerMinute` and `concurrency`. It is not measured. | `failure-modes.md` D3.10; `sourceExportSettings` (`infra/constructs/sync-timing.ts`) |
-| 5 | 1 scope runs out of rounds or time | The other scopes still run. The scope ends `incomplete` and the export sends its ingestion request. If the export ends `interrupted`, the lock is removed, with no email and no ingestion request. The next run goes on from the scope checkpoints. | `infra/constructs/export-source-construct.ts` (`Completion`) |
-| 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, its document is held back as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/metadata.py`) |
-| 7 | 1 source fails | Each source runs in its own ExportSource execution, so a GitLab failure cannot affect Confluence. The old GitLab failure path was proven live before this change. The per-source separation is proven by an architecture test only: dev has no Confluence space. | `infra/constructs/export-source-construct.ts` |
-| 8 | A job ends half-way | The engine writes the last complete sync and `partial` and releases the Source lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lock.py` |
-| 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a held-back newer version stop being cited. A project the token can no longer list stays an Owner step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
+| 1 | Nothing changed | Only changes are fetched. GitLab compares the stored commit with the new HEAD; Confluence compares page versions. An unchanged GitLab project costs 2 API calls. | `ingestion/gitlab_import/adapter.py` |
+| 2 | 1 bad file | Transient errors are retried: 4 attempts, with a 180 s wait budget per importer call. A permanently bad file is excluded until its content changes. The source goes on. | `ingestion/common/retry.py` |
+| 3 | 1 project the token cannot read | The project is unreadable and keeps its documents. The answer carries `index.partial: true`. The other projects go on. If every project is unreadable, the import fails and sends 1 email. | `ingestion/common/engine.py` |
+| 4 | A large first sync | ImportSource saves 1 checkpoint per project or space, so a timeout loses little. The time of a first import of about 960 projects is not measured. It depends on `requestsPerMinute` and `concurrency`. | `failure-modes.md` D3.10; `SOURCE_IMPORT_DEFAULTS` (`infra/constructs/sync-timing.ts`) |
+| 5 | An unsafe import | An unsafe import (a call that may still write, an unrepaired claim, a failed Map Run or a cleanup error) marks the lock draining, waits 960 s, releases it and sends 1 email. Other failures release at once. | `infra/constructs/import-source-construct.ts` (`MarkDraining`, `DrainBeforeRelease`) |
+| 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, its document is excluded as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/metadata.py`) |
+| 7 | 1 source fails | Each source runs in its own ImportSource execution, so a GitLab failure cannot affect Confluence. An architecture test proves the separation. Dev has no Confluence space, so no live run proves it. | `infra/constructs/import-source-construct.ts` |
+| 8 | A job ends half-way | IndexSource writes the last complete sync and `partial` and deletes the source lock only after a clean job on a complete import. It does this in 1 DynamoDB transaction. The dev acceptance run of this design has not run. | `ingestion/common/lock.py`, `ingestion/finalise_index/` |
+| 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and an excluded newer version stop being cited. A project the token can no longer list stays an Owner step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
 | 10 | The index is old | Past 48 hours (the `indexWarnAfterHours` default, `contracts/query-settings.ts`), every answer shows a warning. Only the Content pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
 
 No webhook is used:
 
 - With a twice-daily sync, a webhook adds a public route and a GitLab Premium dependency, and no speed.
-- No AWS service has a GitLab connector, so the GitLab exporter stays.
+- No AWS service has a GitLab connector, so the GitLab importer stays.
 
 ## Sources (read 2026-11-18)
 
@@ -291,6 +295,6 @@ No webhook is used:
 - Anthropic: Contextual Retrieval (2024-09-19); Anthropic API prices; Bedrock Legacy models.
 - GitHub READMEs: `bedrock-chat`, `generative-ai-application-builder-on-aws`, `aws-genai-llm-chatbot`,
   `generative-ai-cdk-constructs`.
-- In this repo: [managed-services review](../archive/research/managed-services-review-2026-11-18.md),
-  [ADR-0015](../archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md),
+- In this repo: D-149,
+  [ADR-0015 (archived)](../archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md),
   [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md).

@@ -2,8 +2,8 @@
 import unittest
 
 from common.engine import content_sha, metadata_key
-from gitlab_export import content
-from gitlab_export.models import Identifier, SourceDoc
+from gitlab_import import content
+from gitlab_import.models import Identifier, SourceDoc
 
 
 class TestNormalizeAndSha(unittest.TestCase):
@@ -21,12 +21,6 @@ class TestNormalizeAndSha(unittest.TestCase):
     def test_empty_body_normalizes_to_empty(self):
         self.assertEqual(content.normalize("\n\n  \n"), "")
 
-    def test_exact_eligible_needs_a_live_document_with_a_body(self):
-        def doc(md):
-            return SourceDoc("p.md", "r", "sha", md, "http://u", "Title")
-        self.assertTrue(content.is_exact_eligible(doc("# Body")))
-        self.assertFalse(content.is_exact_eligible(doc("---\ntitle: T\n---\n  \n")))
-        self.assertFalse(content.is_exact_eligible(doc("---\ndeprecated: true\n---\n# Body")))
 
 
 class TestFrontMatter(unittest.TestCase):

@@ -80,7 +80,7 @@ cleanup() {
   if (( PAUSE_SET )); then
     warn "the script stopped while the test pause was set: lifting it now"
     (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --by "${USER:-try-it}" \
-      --s3-verified --exact-verified --semantic-verified \
+      --s3-verified --semantic-verified \
       --verification-reference "$RUN_ID test pause, no removal") || warn "could not lift the pause: run the resume command in docs/RUNBOOK.md"
   fi
   rm -rf "$WORK_DIR"
@@ -118,7 +118,6 @@ if cits:
 print("  refused:    %s" % str(b.get("refused")).lower())
 idx = b.get("index") or {}
 print("  index:      stale=%s partial=%s updatedAt=%s" % (str(idx.get("stale")).lower(), str(idx.get("partial")).lower(), idx.get("updatedAt")))
-print("  related:    %d link(s)" % len(b.get("related") or []))
 print("  traceId:    %s" % b.get("traceId"))
 ' "$1"
 }
@@ -135,9 +134,9 @@ print("" if v is None else (json.dumps(v) if isinstance(v, (list, dict)) else st
 ' "$1" "$2"
 }
 
-# cost_count: today's question counter in the cost table (0 when no question was asked today).
+# cost_count: today's question counter in the system state table (0 when no question was asked today).
 cost_count() {
-  aws dynamodb get-item --region "$REGION" --table-name "$COST_TABLE" --consistent-read \
+  aws dynamodb get-item --region "$REGION" --table-name "$STATE_TABLE" --consistent-read \
     --key "{\"pk\":{\"S\":\"count#$(date -u +%F)\"}}" --output json 2>/dev/null \
     | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("Item",{}).get("count",{}).get("N","0"))' \
     2>/dev/null || echo -1
@@ -205,7 +204,7 @@ fi
 say "account:  $ACCOUNT"
 API_URL="$(aws cloudformation describe-stacks --region "$REGION" --stack-name "$RETRIEVAL_STACK" \
   --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text 2>/dev/null || true)"
-COST_TABLE="$(stack_resource "$RETRIEVAL_STACK" AWS::DynamoDB::Table CostTable 2>/dev/null || true)"
+STATE_TABLE="$(stack_resource "$INGESTION_STACK" AWS::DynamoDB::Table FreshnessTable 2>/dev/null || true)"
 QUERY_FN="$(stack_resource "$RETRIEVAL_STACK" AWS::Lambda::Function QueryApiQueryFn 2>/dev/null || true)"
 DAILY_CAP="$(aws lambda get-function-configuration --region "$REGION" --function-name "$QUERY_FN" \
   --query 'Environment.Variables.DAILY_CAP' --output text 2>/dev/null || echo '?')"
@@ -261,7 +260,7 @@ pause
 # ── 4 ───────────────────────────────────────────────────────────────────────
 stage "Same question twice"
 say "This step sends 1 question twice and reads the daily counter after each call."
-note "The response does not show the counter, so the step reads it from the cost table ($COST_TABLE)."
+note "The response does not show the counter, so the step reads it from the system state table ($STATE_TABLE)."
 C0="$(cost_count)"
 post_query "$OUT_OF_CORPUS_QUESTION" q4a; H1="$HTTP"
 C1="$(cost_count)"
@@ -270,7 +269,7 @@ C2="$(cost_count)"
 say "counter before: $C0, after call 1 (HTTP $H1): $C1, after call 2 (HTTP $H2): $C2"
 say "call 1 spent $((C1 - C0)) question(s); call 2 spent $((C2 - C1)) question(s)."
 if (( C0 < 0 || C1 < 0 || C2 < 0 )); then
-  fail "Same question twice" "could not read the counter in $COST_TABLE"
+  fail "Same question twice" "could not read the counter in $STATE_TABLE"
 elif [[ "$H1" != 200 || "$H2" != 200 ]]; then
   fail "Same question twice" "HTTP $H1 and $H2, expected 200 and 200"
 elif (( C2 - C1 == 0 )); then
@@ -414,7 +413,7 @@ else
   [[ "$HTTP" == 503 && "$KIND" == content/paused ]] || PAUSE_OK=0
   say "lifting the pause ..."
   (cd "$REPO_ROOT" && pnpm run --silent content-pause resume --table "$PAUSE_TABLE" --by "${USER:-try-it}" \
-    --s3-verified --exact-verified --semantic-verified \
+    --s3-verified --semantic-verified \
     --verification-reference "$RUN_ID test pause, no removal") | sed 's/^/  /' && PAUSE_SET=0
   post_query "$OUT_OF_CORPUS_QUESTION" q8b
   say "after the pause: HTTP $HTTP"
@@ -432,8 +431,8 @@ pause
 # ── 9 ───────────────────────────────────────────────────────────────────────
 stage "Optional: run 1 sync"
 say "This step starts the sync (the job that copies the docs into the index) and follows it for 3 minutes."
-say "It starts ExportSource for GitLab. A finished export sends an ingestion request to SQS, which starts IngestSource to index that source."
-SYNC_ARN="$(stack_resource "$INGESTION_STACK" AWS::StepFunctions::StateMachine ExportSourceMachine 2>/dev/null || true)"
+say "It starts ImportSource for GitLab. A finished import sends an index request to SQS, which starts IndexSource to index that source."
+SYNC_ARN="$(stack_resource "$INGESTION_STACK" AWS::StepFunctions::StateMachine ImportSourceMachine 2>/dev/null || true)"
 note "state machine: $SYNC_ARN"
 if ! confirm "Start 1 sync in dev now?"; then
   skip "Sync run" "not chosen"
@@ -462,7 +461,7 @@ for e in ev:
         print("  failure:    %s %s" % (d.get("error", ""), d.get("cause", "")[:200]))
 ' "$WORK_DIR/sfn.json"
     case "$STATUS" in
-      SUCCEEDED) pass "Sync run" "ExportSource SUCCEEDED; IngestSource run gitlab-$RUN_ID indexes next (Step Functions console)" ;;
+      SUCCEEDED) pass "Sync run" "ImportSource SUCCEEDED; IndexSource run gitlab-$RUN_ID indexes next (Step Functions console)" ;;
       RUNNING) fail "Sync run" "still RUNNING after 3 minutes; check it in the Step Functions console" ;;
       *) fail "Sync run" "$STATUS (see the state path and the failure above)" ;;
     esac

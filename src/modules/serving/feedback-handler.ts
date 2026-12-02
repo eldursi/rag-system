@@ -33,7 +33,7 @@ function field(body: unknown, name: string): unknown {
 // traceId, bad verdict, unknown category, a category on an up-vote, a comment that is not a string
 // or is over-long); 502 if the store is unavailable; 200 on success. Feedback never blocks or alters
 // an answer, so failures here are isolated to this endpoint.
-export async function handleFeedback(feedback: Feedback, body: unknown, sourceIp?: string): Promise<FeedbackResponse> {
+export async function handleFeedback(feedback: Feedback, body: unknown): Promise<FeedbackResponse> {
   const traceId = field(body, 'traceId');
   const verdict = field(body, 'verdict');
   const category = field(body, 'category');
@@ -64,7 +64,6 @@ export async function handleFeedback(feedback: Feedback, body: unknown, sourceIp
     verdict,
     ...(category ? { category } : {}),
     ...(comment ? { comment } : {}),
-    ...(sourceIp ? { sourceIp } : {}),
     timestamp: new Date().toISOString(),
   });
 

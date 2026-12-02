@@ -77,27 +77,28 @@ The rule that a Source may enter the Corpus only if its Content owner approves i
 ### Sync
 
 **Sync**:
-1 refresh of the Corpus: an Export, then an Ingestion job. A Sync touches only documents that are new, changed or removed.
+1 refresh of the Corpus: an Import, then an Ingestion job (the index run). A Sync touches only documents that are new, changed or removed.
 _Avoid_: incremental sync, sync run, refresh (exception: the chat's reader-facing freshness lines say "refreshed", D-243)
 
-**Export**:
+**Import**:
 The step that copies changed documents from a Source into the Corpus bucket.
+_Avoid_: export, scope export
 
-**Ingestion request**:
-The SQS message a usable Export sends last, after all its writes (`ingestionRequest` in the sync contract). It
+**Index request**:
+The SQS message a usable import sends last, after all its writes (`indexRequest` in the sync contract). It
 starts the Ingestion job of that Source (ADR-0022). Any Source sends the same versioned message.
-_Avoid_: manifest, completion record, trigger
+_Avoid_: ingestion request, manifest, completion record, trigger
 
 **Ingestion job**:
 The step where the Knowledge Base reads the Corpus bucket and updates the index.
 _Avoid_: indexing run, ingest
 
 **Sync machine**:
-1 of the 2 workflows that run a Sync: ExportSource runs the Export of 1 Source, IngestSource runs 1 Ingestion job per Ingestion request.
+1 of the 2 workflows that run a Sync: ImportSource runs the Import of 1 Source, IndexSource runs 1 Ingestion job per Index request. The CDK construct ids are `ImportSource` and `IndexSource` (D-266), so the AWS console and alarm names use the same words.
 _Avoid_: sync workflow, pipeline
 
 **Sync State**:
-The record of what 1 Source looked like at its last Export, so the next Export asks only for what changed.
+The record of what 1 Source looked like at its last Import, so the next Import asks only for what changed.
 _Avoid_: manifest, catalogue, database
 
 **Removal marker**:
@@ -106,27 +107,27 @@ For urgent removal, use the Content pause procedure in `docs/RUNBOOK.md`.
 _Avoid_: tombstone, soft delete, deletion flag
 
 **Held-back document**:
-A document that an Export does not send to the index, because its metadata is too large for the Knowledge Base.
+A document that an Import does not send to the index (`excluded` in the code). Causes: its metadata is too large for the Knowledge Base, it is not UTF-8, its body is over 1 MB, or its metadata file is malformed. Alarm and metric names keep "HeldBack".
 _Avoid_: quarantine, quarantined document
 
-**Export Completeness**:
-Whether an Export read every document that the Source listed. An incomplete Export keeps what it could not read and must not move the Last complete sync.
-_Avoid_: partial sync, successful export
+**Import completeness**:
+Whether an Import read every document that the Source listed (`importComplete` in the index request). An incomplete Import keeps what it could not read and must not move the Last complete sync.
+_Avoid_: partial sync, export completeness
 
 **Last complete sync**:
 The time when the system last captured 1 Source completely and indexed it with no failures. It is not the time of the last attempt.
 _Avoid_: source watermark, watermark, last sync time, last run timestamp
 
 **Source lock**:
-A sign that 1 run puts on 1 Source, so that no other run works on that Source at the same time. It expires by itself, so a crashed run cannot block the Source forever.
+A sign that 1 run puts on 1 Source, so that no other run works on that Source at the same time. It has a fixed expiry. The next schedule takes over only after the holder run ended and the recovery is safe (ADR-0022).
 _Avoid_: lease, hold, mutex, single-flight
 
 **Skip**:
-A run leaves 1 Source alone because another run has its Source lock. A Skip is not a failure.
+A run leaves 1 Source alone because another run has its Source lock, or because an indexing job of that Source is still active or its state could not be read. A Skip is not a failure.
 _Avoid_: conflict, locked failure
 
 **Run**:
-1 start of 1 Sync machine: an ExportSource run (1 Source) or an IngestSource run.
+1 start of 1 Sync machine: an ImportSource run (1 Source) or an IndexSource run.
 _Avoid_: execution (except in AWS Step Functions text), sync run, job (an Ingestion job is a Knowledge Base step)
 
 **Index age**:
@@ -141,12 +142,12 @@ _Avoid_: expired (for the Index age)
 A Source has a held-back document, or a project or space it could not read. The system still answers, with a warning.
 _Avoid_: degraded
 
-**Scope round**:
-1 call of the exporter for 1 scope (1 GitLab project or 1 Confluence space). It returns done, more, wait or busy. The next round resumes from the checkpoint of that scope.
-_Avoid_: batch, batch plan, page, chunk
+**Checkpoint**:
+The saved progress of 1 project or space during an Import. The next importer call resumes from it.
+_Avoid_: scope round, scope, batch plan, page, chunk
 
 **Rate limit**:
-The most calls per second that an Export makes to 1 Source.
+The most calls per minute that the Imports of 1 Source make together (`requestsPerMinute`, shared by its concurrent imports).
 _Avoid_: pacer
 
 ### Retrieval
@@ -176,14 +177,8 @@ The Passages that back 1 Answer, with the Citations that point into them. It hol
 _Avoid_: context, chunks, results, sources
 
 **Identifier**:
-An exact string that names a thing, for example a Jira-style key, an error code, a feature-flag name, a route, or a service or repo name.
-
-**Exact index**:
-The lookup table from Identifiers to the documents that contain them.
-
-**Exact Match**:
-A document that the Exact index links to an Identifier in the Question. It never answers the Question; the system shows it as a related link.
-_Avoid_: keyword hit, lookup result
+An exact string that names a thing, for example a Jira-style key, an error code, a feature-flag name, a route, or a service or repo name. Hybrid search finds documents that contain it; there is no separate lookup.
+_Avoid_: exact index, exact match, related link (retired terms, ADR-0024)
 
 ### Answering
 

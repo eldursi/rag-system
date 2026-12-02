@@ -10,7 +10,7 @@ writes an answer from them, and checks the answer before it returns it.
 
 The system is 2 stacks. A stack is one group of AWS resources that is deployed together (ADR-0016).
 
-- `RagIngestionStack` holds the source copies in S3, the exporters, the 2 sync machines (ExportSource and IngestSource) and the
+- `RagIngestionStack` holds the source copies in S3, the importers, the 2 sync machines (ImportSource and IndexSource) and the
   Knowledge Base. The Knowledge Base is the Bedrock service that cuts documents into chunks,
   turns them into embeddings and searches them. Its vector store is S3 Vectors (ADR-0017).
 - `RagRetrievalStack` holds the query Lambda, the guardrails, the cost guard and the audit log.
@@ -18,7 +18,7 @@ The system is 2 stacks. A stack is one group of AWS resources that is deployed t
 The query Lambda runs 1 fixed pipeline (`src/modules/router/router.ts`):
 
 ```
-freshness check → cost guard → exact lookup → generate (AnswerGeneration) → Answer policy
+freshness check → cost guard → generate (AnswerGeneration) → Answer policy
 ```
 
 ## The answer interface: `AnswerGeneration`
@@ -29,7 +29,7 @@ engine and its test fake sit behind it and return the same thing: a **Draft**.
 
 | Implementation | When it runs | What it does |
 |---|---|---|
-| `ConverseGeneration` | Always (the 1 production implementation, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`, vector plus keyword). Then an optional Rerank, then `Converse` with the input-output guardrail in the call. It gets the answered turns of the Conversation from the Router and rewrites a follow-up for retrieval. `Conversation` (`src/modules/conversation/`) saves the turn after the Answer policy. |
+| `ConverseGeneration` | Always (the 1 production implementation, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`), an optional Rerank, then `Converse` with the input-output guardrail. It rewrites a follow-up for retrieval. `Conversation` (`src/modules/conversation/`) saves the turn after the Answer policy. |
 | `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
 `src/compose.ts` wires the implementation. It is the wiring file of the query Lambda; the only other
@@ -42,7 +42,7 @@ control (AGENTS.md rule 5).
 ## The chain from question to answer
 
 ```
-Question → Identifiers → Draft (text + Evidence + steps) → Answer (+ ResponseCitations)
+Question → Draft (text + Evidence + steps) → Answer (+ ResponseCitations)
 ```
 
 The Knowledge Base owns chunking and ranking. Our domain is about routing, evidence handling and
@@ -55,13 +55,12 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
 | Concept | Definition | Built by |
 |---|---|---|
 | **Question** | What a User asks: text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
-| **Identifiers** | The Identifiers that the classifier finds in the Question. | ours (classifier) |
+| **Identifier** | An exact string that names a thing. Hybrid search finds it in the page text; there is no separate lookup (ADR-0024). GitLab front matter can declare identifiers as metadata, for evaluation drafting. | ours |
 | **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | Knowledge Base result, wrapped by us |
 | **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | Knowledge Base result, wrapped by us |
 | **Draft** | What an implementation hands the Answer policy: the generated text, its Evidence and its steps. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each implementation) |
 | **Step** | 1 diagnostic step in a Draft or Answer (code type `Step`, field `steps`), for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never into the response. | ours |
 | **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it now: an answer with no cited passage is refused, and the non-answer check checks the rest (ADR-0008 amendment). | ours (Answer policy) |
-| **ExactMatch** | A fixed link from an Identifier to a document, found in the exact index. It is returned as a `related` link, never as the answer. | ours (DynamoDB) |
 | **Answer** | The response the Answer policy releases: text, ResponseCitations, and a `refused` flag. | ours (Answer policy) |
 | **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | Knowledge Base shape, surfaced by us |
 | **ResponseCitation** | The citation the User sees: a title and a URL (the wire also carries a snippet and a date; the chat shows only the link). The User can check C1 with it. | ours (Answer policy) |
@@ -83,7 +82,7 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
 - **F1 - Freshness:** a removal marker takes effect after a successful indexing job. Until then, old vectors can
   still appear in answers. Use the [urgent withdrawal procedure](RUNBOOK.md#content-pause-blocks-every-answer) when access must stop
   immediately. A stale index still answers, but the answer says `stale` or `partial`.
-- **I1 - Incremental ingestion:** the exporters write an S3 object only when its content really
+- **I1 - Incremental ingestion:** the importers write an S3 object only when its content really
   changed (a SHA check). So we never start a re-embed of an unchanged document. How fast the
   Knowledge Base stops returning a deleted document is AWS behaviour, not ours to guarantee
   (NFR-FRESH-07).
@@ -98,43 +97,101 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 |---|---|
 | **Developer, Deployer** | AGENTS.md "Two roles". The Deployer starts at `DEPLOYER.md` and may change only the settings it lists. |
 | **Owner** | Works from `docs/RUNBOOK.md`; alarms go to `opsAlertEmail`. Allowed on the GitLab `production` environment; reads the `deployment:review` diff (`DEPLOYER.md` section 4). |
-| **Run** | 1 Step Functions execution of ExportSource (1 Source) or IngestSource (`infra/constructs/export-source-construct.ts`, `ingest-source-construct.ts`). |
-| **Index age, Stale, Partial** | The `/query` response field `index: { updatedAt, stale, partial }`. `updatedAt` is the oldest Last complete sync, or `null` if a Source never synced. `stale` is true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48) (D-75). `partial` is true when a Source has a held-back document or a project or space it could not read (D-74). |
-| **Ingestion** | `RagIngestionStack` (ADR-0016): the exporters, the 2 Sync machines, the Corpus bucket and the Knowledge Base. |
+| **Run** | 1 Step Functions execution of ImportSource (1 Source) or IndexSource (`infra/constructs/import-source-construct.ts`, `index-source-construct.ts`). |
+| **Index age, Stale, Partial** | The `/query` response field `index: { updatedAt, stale, partial }`. The details are below. | |
+| **Ingestion** | `RagIngestionStack` (ADR-0016): the importers, the 2 Sync machines, the Corpus bucket and the Knowledge Base. |
 | **Answering** | `RagRetrievalStack` (ADR-0016): the query Lambda, the guardrails, the cost guard and the audit log. |
 | **Metadata file** | `<file>.metadata.json`, the AWS term. The Knowledge Base on S3 Vectors caps it at 1 KB and 35 keys (AGENTS.md, "Cannot change in place"). |
-| **Allowlist** | CDK context `gitlabProjects` and `confluenceSpaces`. They ship as `allowed-projects.json` and `allowed-spaces.json` in the exporter's deployment package, not as environment variables, so a change needs a redeploy. A missing, empty or malformed file stops the exporter at start. |
-| **Sync State** | 1 checkpoint per scope (a GitLab project or a Confluence space): `ingestion-state/<source>/scopes/<scope>.json` (`ingestion/common/scope_checkpoint_store.py`). A listing per scope sits at `ingestion-state/<source>/listings/<scope>.json`. Each exporter reads and writes only its own source's prefix. Per GitLab project: default branch and HEAD SHA. Per Confluence page: version, space, parent and title. Per document: change token, content fingerprints and indexed Identifiers. |
-| **Removal marker** | Written by the ingestion engine (`ingestion/common/engine.py`) for stored documents that the Source no longer lists. |
-| **Export Completeness** | A file that was listed but could not be fetched is kept, with no removal marker, and makes the Export incomplete. |
-| **Last complete sync** | Written only when the Ingestion job that the run started ended in success with no document failures, and the Export was complete. Answering reads it before every Question. Every Answer and Refusal reports the oldest one as `index.updatedAt`. It never pauses answering: the response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a Source could not update some content (D-75). Only the Content pause stops answering. |
-| **Source lock** | 1 DynamoDB item per Source, `lock#<source>`. The `lockOwner` field names the machine and run: `export#<run>` or `ingest#<run>`. ExportSource adds it in a native DynamoDB state and holds it while it exports; IngestSource takes it over while the Ingestion job reads (D-133, ADR-0022). It lasts 24 h 30 min, longer than each machine's 24 h timeout plus 1 exporter call, so a lapsed lock means the holder stopped (D-28). `CommitIngestion` in IngestSource releases it in the same transaction that writes the Last complete sync. Code: `ingestion/common/lock.py`, `DynamoSourceLock`, `lockOwner`, `LockLost`. |
-| **Held-back document** | The exporter holds back a document whose metadata file is over 921 bytes or 30 keys (AGENTS.md, "Cannot change in place"). Alarm `IngestionHeldBackAlarm`. |
-| **Rate limit** | The `requestsPerMinute` setting per source, in `sourceExport.<source>` (`infra/constructs/sync-timing.ts`). |
-| **Skip** | The run ends in the state `Skipped`, writes nothing for that Source and sends no email. A busy Knowledge Base also causes a Skip. |
-| **Scope round** | ExportSource runs 1 Standard child execution per scope. The `ExportScope` state calls the exporter Lambda in rounds, and each round returns `done`, `more`, `wait` or `busy`. Settings `maxRoundsPerScope` (8) and `maxWaitSeconds` (3600) bound it (D-256 to D-262). The old batch plan is removed. |
-| **Knowledge Base** | Amazon Bedrock Knowledge Base on S3 Vectors (ADR-0017), declared as native CloudFormation (AGENTS.md rule 12). Semantic chunking (ADR-0021). It has no hybrid search or reranker of its own on S3 Vectors, so Answering calls the index directly. An option, off by default, reranks with Bedrock Rerank in eu-central-1, because eu-west-1 has no Rerank. |
+| **Allowlist** | CDK context `gitlabProjects` and `confluenceSpaces`. They ship as `allowed-projects.json` and `allowed-spaces.json` in the importer's deployment package, not as environment variables, so a change needs a redeploy. A missing, empty or malformed file stops the importer at start. |
+| **Sync State** | 1 checkpoint per project or space, with a claim that makes resume after a crash safe. The details are below. | |
+| **Removal marker** | The engine (`ingestion/common/engine.py`) deletes the object and its metadata file for documents that the Source no longer lists. No marker object exists; the name is historic. |
+| **Import completeness** | A file that was listed but could not be fetched is kept, with no removal marker, and makes the import incomplete (`importComplete: false` in the index request). |
+| **Last complete sync** | Written only when the Ingestion job ended in success with no document failures, and the import was complete. The details are below. |
+| **Source lock** | 1 DynamoDB item per Source, `lock#<source>`, with the owner `import#<run>` or `index#<run>` (ADR-0022, D-265). The details are below. | |
+| **Held-back document** | The importer excludes a document (`excluded` in the code) whose metadata file is over 921 bytes or 30 keys, or that is not UTF-8, is over 1 MB or has a malformed metadata file (AGENTS.md). Alarm `GitLabImportHeldBackAlarm`. |
+| **Rate limit** | The `requestsPerMinute` setting per source, in `sourceImport.<source>` (`infra/constructs/sync-timing.ts`). |
+| **Skip** | The run ends in the state `Skipped`, writes nothing for that Source and sends no email. A source that another run owns, or an active source indexing job, causes a Skip. |
+| **Checkpoint** (call of the importer) | ImportSource runs 1 Standard child execution per project or space (the Map state `ImportProjectsOrSpaces`). The details are below. | |
+| **Knowledge Base** | Amazon Bedrock Knowledge Base on S3 Vectors (ADR-0017), declared as native CloudFormation (AGENTS.md rule 12), with semantic chunking (ADR-0021). The details are below. | |
 | **Hybrid search** | 1 S3 Vectors `QueryVectors` call: BM25 keyword search on the field `AMAZON_BEDROCK_TEXT` plus vector search, merged with reciprocal rank fusion. While that field is still building, the search runs on vectors only and the audit record says `hybridFallback`. |
-| **Exact index** | A DynamoDB table that the ingestion engine fills. The classifier (`src/modules/router/classifier.ts`) matches Identifiers loosely, so a false match costs 1 lookup that finds nothing. |
-| **Conversation** | `ConversationTable` keeps the last 3 turns, a refused turn with an empty answer; only answered turns reach the model (retention: [data-flow inventory](system/data-flow-inventory.md)). A follow-up is rewritten into a standalone Question for retrieval. |
-| **Session id** | The API returns it as `sessionId`; the chat UI sends it back in the header `x-rag-session-id`. In mode `secret-header` it is a signed session id (the id plus an HMAC) that only the same signed-in user can use; in mode `none` it is the raw id (D-122). The audit record keeps only its SHA-256 (`sessionHash`). "New conversation" in the chat UI drops it. |
-| **Guardrail** | The input-output Bedrock guardrail, sent in the `Converse` call by `ConverseGeneration`: 3 content filters at MEDIUM and an output PII mask (not NAME, EMAIL, PHONE, USERNAME) (D-118, D-125). A block becomes an empty Draft with `Evidence.guardrailBlocked`, refused with `GUARDRAIL_BLOCK_TEXT`. Grounding runs on a second Bedrock guardrail through `ApplyGuardrail`; it is not part of this term. |
+| **SystemStateTable** | The shared DynamoDB table for operational records (CDK id `FreshnessTable`, env `SYSTEM_STATE_TABLE_NAME`). Keys: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`, `notify-cap#<date>` (ADR-0024). |
+| **Conversation** | `ConversationTable` keeps the last 3 turns, a refused turn with an empty answer; only answered turns reach the model. A session expires 24 h after its last turn (retention: [data-flow inventory](system/data-flow-inventory.md)). A follow-up is rewritten into a standalone Question for retrieval. |
+| **Session id** | The API returns it as `sessionId`; the chat UI sends it back in the header `x-rag-session-id`. The details are below. | |
+| **Guardrail** | The input-output Bedrock guardrail, sent in the `Converse` call by `ConverseGeneration` (D-118, D-125). The details are below. | |
 | **Audit record** | 1 JSON line per request in the log group `/rag/audit-retrieval` (retention: [data-flow inventory](system/data-flow-inventory.md)). It holds the `steps` list (code type `Step`) and `retrievedSources`, the retrieved keys with scores and a `cited` flag (code type `RetrievedSource`). |
 | **Trace id** | `traceId` in the `/query` response and in `POST /feedback`. |
 | **Feedback** | `POST /feedback` (`src/modules/serving/feedback-handler.ts`). A thumbs-down sends an email through `FeedbackNotifyFn` (D-167). |
 | **Backstage backend** | `frontend/packages/backstage-plugin-rag-backend`. In mode `secret-header` it sends the header `x-rag-shared-secret` (ADR-0020). |
 | **Chat UI** | The Backstage chat widget builds its screen from the answer view-model (`frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts`). |
 | **Test MCP gateway** | An Amazon Bedrock AgentCore Gateway in front of `POST /query` in dev. It offers the MCP tool `ask_the_docs`, has no sign-in, and stays until the company gateway exists (D-207). How to connect: `docs/connect-ai-coding-tool.md`. |
-| **Spend stop** | The item `pk=spend-stop` in `CostTable`. While set, every Question gets HTTP 429 `cost/spend-stop` ("Paused: spending limit"). It stops answering, not the Sync. Set and clear by hand: `docs/RUNBOOK.md`. |
+| **Spend stop** | The item `pk=spend-stop` in SystemStateTable. While set, every Question gets HTTP 429 `cost/spend-stop` ("Paused: spending limit"). It stops answering, not the Sync. Set and clear by hand: `docs/RUNBOOK.md`. |
 | **Budget watcher** | The Lambda in `infra/lambdas/budget-watcher/` reads the AWS Budgets notification and sets the Spend stop at 100 % of the monthly budget. |
-| **Content pause** | The item `pk=content-pause` in `FreshnessTable`, set and cleared with `pnpm run content-pause pause` and `resume`. While set, every Question gets HTTP 503 `content/paused` ("Paused for a content fix"). |
-| **Daily question cap** | 1 atomic counter per UTC day in `src/implementations/dynamo/dynamo-cost-guard.ts` (ADR-0005, ADR-0007). See invariant B1. |
+| **Content pause** | The item `pk=content-pause` in SystemStateTable, set and cleared with `pnpm run content-pause pause` and `resume`. While set, every Question gets HTTP 503 `content/paused` ("Paused for a content fix"). |
+| **Daily question cap** | 1 atomic counter per UTC day, `pk=count#<date>` in SystemStateTable, in `src/implementations/dynamo/dynamo-cost-guard.ts` (ADR-0005, ADR-0007). See invariant B1. |
 | **Non-answer check** | `BedrockNonAnswerCheck` asks a model for 1 word, ANSWERED or not, after Grounding passes (ADR-0008). Env `NON_ANSWER_CHECK=off` turns it off; its model is context `nonAnswerCheckModelArn`, else `modelArn`. If the check itself fails, the answer goes through. |
-| **Evaluation** | `eval/`. 3 parts: an Evaluation set, scoring with an optional Eval judge, and a Pass mark per category. It calls only `/query`. The sample set holds 28 starter cases over the sample corpus (`eval/evaluation_set.json`, `eval/pass_marks.json`). The Deployer saves the company set in `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`; the runner and `score.py` use them when they exist (D-226). The scores block nothing (D-213). |
+| **Evaluation** | `eval/`. 3 parts: an Evaluation set, scoring with an optional Eval judge, and a Pass mark per category. It calls only `/query`. The details are below. | |
+
+### Details of the long terms
+
+The table rows above stay short. Each term below has its full facts in a list.
+
+**Index age, Stale, Partial**
+
+- `updatedAt` is the oldest Last complete sync, or `null` if a Source never synced.
+- `stale` is true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48) (D-75).
+- `partial` is true when a Source has an excluded document or a project or space it could not read (D-74).
+
+**Sync State**
+
+- Each checkpoint holds a claim: `invocation`, `expiresAt`, `inFlight`.
+- Path: `ingestion-state/<source>/scopes/<project or space>.json` (`ingestion/common/checkpoint_store.py`). A saved listing sits at `ingestion-state/<source>/listings/<project or space>.json`.
+- Each importer reads and writes only its own source's prefix.
+- Per GitLab project: default branch and HEAD SHA. Per Confluence page: version, space, parent and title. Per document: change token and content fingerprints.
+
+**Last complete sync**
+
+- Answering reads it before every Question. Every Answer and Refusal reports the oldest one as `index.updatedAt`.
+- It never pauses answering. The response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a Source could not update some content (D-75).
+- Only the Content pause stops answering.
+
+**Source lock**
+
+- The `lockOwner` field names the machine and run. `AcquireImport` (acceptance Lambda, `acquireImport`) takes the lock at each schedule or skips. IndexSource moves it to `index#<run>`.
+- Expiry is fixed and nothing renews it: import 45,000 s from its start (12 h + 30 min queue handoff), index 86,400 s from the IndexSource start.
+- The next schedule recovers a lock whose holder ended. An index holder qualifies once its recorded job (`indexJobId`, written by `RecordIndexJob`) has ended. With no recorded job, 1 complete Bedrock inspection must find no active job. An import holder qualifies after its expiry plus the 960 s drain.
+- `FinaliseResult` releases the lock conditionally, or commits the Last complete sync and deletes the lock in 1 transaction.
+- Code: `ingestion/common/lock.py`, `DynamoSourceLock`, `lockOwner`, `LockLost`.
+
+**Checkpoint (call of the importer)**
+
+- The `ImportBatch` state calls the importer Lambda in calls. Each call returns `more`, `retry`, `complete` or `failed`.
+- No call cap exists. The 12 h parent timeout normally ends a child first, and AWS's 25,000-event history limit is the backstop (D-265).
+- The old batch plan and "scope round" are removed.
+
+**Knowledge Base**
+
+- It has no hybrid search or reranker of its own on S3 Vectors, so Answering calls the index directly.
+- An option, off by default, reranks with Bedrock Rerank in eu-central-1, because eu-west-1 has no Rerank.
+
+**Session id**
+
+- In mode `secret-header` it is a signed session id (the id plus an HMAC) that only the same signed-in user can use. In mode `none` it is the raw id (D-122).
+- The audit record keeps only its SHA-256 (`sessionHash`). "New conversation" in the chat UI drops it.
+- A session with an expired (`ttl <= now`), missing or invalid `ttl` has no history. The next turn starts a new session id with a fresh 24 h `ttl` (D-268).
+
+**Guardrail**
+
+- It has 3 content filters at MEDIUM and an output PII mask (not NAME, EMAIL, PHONE, USERNAME).
+- A block becomes an empty Draft with `Evidence.guardrailBlocked`, refused with `GUARDRAIL_BLOCK_TEXT`.
+- Grounding runs on a second Bedrock guardrail through `ApplyGuardrail`; it is not part of this term.
+
+**Evaluation**
+
+- The sample set holds 28 starter cases over the sample corpus (`eval/evaluation_set.json`, `eval/pass_marks.json`).
+- The Deployer saves the company set in `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`. That folder exists only in the company copy of this repository. The runner and `score.py` use the files when they exist (D-226).
+- D-213 says scores block nothing, but the current CI `eval-gate` can fail on supplied observations and block review. See `docs/ci-pipeline.md`.
 
 ## What stays ours, and why
 
-- **Identifier extraction** - it finds Identifiers for the exact lookup. It picks no path: there is only 1.
-- **ExactMatch** - meaning-based search is weak on exact strings such as error codes and keys.
 - **The Answer policy** - the 1 place that decides whether an answer leaves the system.
 - **Daily question cap, Removal marker, Last complete sync** - the cost and freshness guarantees.

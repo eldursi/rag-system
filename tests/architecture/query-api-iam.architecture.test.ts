@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { EU_INFERENCE_REGIONS } from '../../infra/config.js';
-import { policyStatements, synthRetrieval } from '../support/synth.js';
+import { synthRetrieval } from '../support/synth.js';
 
 const template = (context: Record<string, unknown> = {}): Template => synthRetrieval(context);
 
@@ -36,15 +36,24 @@ describe('architecture: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
     expect(new Set(regions)).toEqual(new Set(EU_INFERENCE_REGIONS));
   });
 
-  // ADR-0023 amends D-164: Query is restricted to the exact table.
-  it('grants Query only on the exact table and no Scan', () => {
-    const t = template();
+  // ADR-0024 (D-268): no exact table, so no Query and no Scan. On the shared system state table each action is
+  // limited to its key family: reads of the pause, source and Spend stop items; updates of count#* only.
+  it('limits every system state table action to its key family, with no Query and no Scan', () => {
+    const t = template({ gitlabProjects: 'team/repo', confluenceSpaces: 'ENG' });
     const json = JSON.stringify(t.toJSON());
     expect(json).not.toContain('dynamodb:Scan');
-    expect(json).toContain('dynamodb:BatchGetItem');
-    const query = policyStatements(t).filter((s) =>
-      (Array.isArray(s.Action) ? s.Action : [s.Action]).includes('dynamodb:Query'));
-    expect(query).toHaveLength(1);
-    expect(JSON.stringify(query[0].Resource)).toContain('ExactIndexTable');
+    expect(json).not.toContain('dynamodb:Query');
+    const queryRole = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('QueryApiQueryFn'))
+      .flatMap(([, p]) => (p as any).Properties.PolicyDocument.Statement as any[]);
+    const onStateTable = queryRole.filter((s) => JSON.stringify(s.Resource).includes('FreshnessTable'));
+    const keysOf = (action: string) => onStateTable
+      .filter((s) => [s.Action].flat().includes(action))
+      .map((s) => ({ keys: Object.values(s.Condition ?? {}).map((c: any) => c['dynamodb:LeadingKeys']).find(Array.isArray), nullCheck: s.Condition?.Null }));
+    expect(keysOf('dynamodb:BatchGetItem')).toEqual([{ keys: ['content-pause', 'source#gitlab', 'source#confluence'], nullCheck: { 'dynamodb:LeadingKeys': 'false' } }]);
+    expect(keysOf('dynamodb:GetItem')).toEqual([{ keys: ['spend-stop'], nullCheck: { 'dynamodb:LeadingKeys': 'false' } }]);
+    expect(keysOf('dynamodb:UpdateItem')).toEqual([{ keys: ['count#*'], nullCheck: { 'dynamodb:LeadingKeys': 'false' } }]);
+    const actions = new Set(onStateTable.flatMap((s) => [s.Action].flat()));
+    expect(actions).toEqual(new Set(['dynamodb:BatchGetItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem']));
   });
 });

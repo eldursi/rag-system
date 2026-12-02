@@ -5,7 +5,6 @@ import { Router } from './modules/router/router.js';
 import { AnswerPolicy } from './modules/answering/answer-policy.js';
 import { Conversation } from './modules/conversation/conversation.js';
 import { FakeAnswerGeneration } from './implementations/fake/fake-answer-generation.js';
-import { FakeExactLookup } from './implementations/fake/fake-exact-lookup.js';
 import { FakeCostGuard } from './implementations/fake/fake-cost-guard.js';
 import { FakeGrounding } from './implementations/fake/fake-grounding.js';
 import { FakeFreshnessCheck, type FakeFreshnessState } from './implementations/fake/fake-freshness-check.js';
@@ -17,7 +16,6 @@ import { ConverseGeneration } from './implementations/bedrock/converse-generatio
 import { makeBedrockRerankClient, makeBedrockRuntimeClient } from './implementations/bedrock/client.js';
 import { hybridRetriever } from './implementations/s3vectors/hybrid-retrieval.js';
 import { makeS3VectorsClient } from './implementations/s3vectors/client.js';
-import { DynamoExactLookup } from './implementations/dynamo/dynamo-exact-lookup.js';
 import { DynamoCostGuard } from './implementations/dynamo/dynamo-cost-guard.js';
 import { DynamoFreshnessCheck } from './implementations/dynamo/dynamo-freshness-check.js';
 import { makeDynamoDocumentClient, makeDynamoReadClient } from './implementations/dynamo/client.js';
@@ -40,7 +38,6 @@ export interface FakeAppOptions {
 export function createFakeRouter(opts: FakeAppOptions = {}): Router {
   return new Router({
     generation: new FakeAnswerGeneration(),
-    exactLookup: new FakeExactLookup(),
     costGuard: new FakeCostGuard(opts.dailyCap),
     freshnessCheck: new FakeFreshnessCheck(opts.freshnessState),
     answerPolicy: new AnswerPolicy(new FakeGrounding(opts.grounded ?? true, opts.groundingSteps)),
@@ -103,16 +100,15 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     generation,
     // Follow-up conversations, saved after the Answer policy.
     conversation: new Conversation(new DynamoConversationStore(docClient, { tableName: settings.conversationTableName })),
-    exactLookup: new DynamoExactLookup(docClient, { tableName: settings.exactTableName }),
     costGuard: new DynamoCostGuard(
       docClient,
-      { tableName: settings.costTableName, dailyCap: settings.dailyCap },
+      { tableName: settings.systemStateTableName, dailyCap: settings.dailyCap },
       dynamoReadClient,
     ),
     // The sources whose index age each response reports. None (the dev default, D-206) leaves the age
     // unknown: every response says `updatedAt: null` and `stale: true`.
     freshnessCheck: new DynamoFreshnessCheck(dynamoReadClient, {
-      tableName: settings.freshnessTableName,
+      tableName: settings.systemStateTableName,
       requiredSources: settings.freshnessRequiredSources,
       indexWarnAfterHours: settings.indexWarnAfterHours,
     }),

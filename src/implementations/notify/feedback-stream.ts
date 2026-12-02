@@ -15,7 +15,7 @@ export interface DynamoStreamEvent {
 }
 
 const s = (image: Image | undefined, name: string): string | undefined => image?.[name]?.S;
-const NEW_IMAGE_FIELDS = ['verdict', 'timestamp', 'category', 'comment', 'sourceIp'] as const;
+const NEW_IMAGE_FIELDS = ['verdict', 'timestamp', 'category', 'comment'] as const;
 
 export function toFeedbackChanges(event: DynamoStreamEvent): FeedbackChange[] {
   return (event.Records ?? []).flatMap((r) => {

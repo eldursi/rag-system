@@ -23,6 +23,7 @@ Rules: see the root AGENTS.md.
   runs vector-only and the audit record says `hybridFallback`.
 - `implementations/dynamo/dynamo-conversation-store.ts` - the `ConversationStore` implementation: 1 item per
   session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and a conditional `PutItem` only (D-234).
+  A read returns no history when `ttl` is expired (`ttl <= now`), missing or not a number; the Conversation then starts a new session id (D-268).
 - `compose.ts` - the wiring file of the query Lambda (rule 3 names 2 wiring files). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readQuerySettings` (`../contracts/query-settings.ts`, D-104), which also gives the API entry its
   trusted origins. A new setting is 1 row in that file. No other file in `src/` reads `process.env`, except the
@@ -30,9 +31,9 @@ Rules: see the root AGENTS.md.
 
 ## Entry points
 - Lambda: `implementations/serving/entry.ts` → `implementations/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
-- `FeedbackNotifyFn`: `implementations/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own wiring file and reads its own env vars (`CAP_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query settings.
+- `FeedbackNotifyFn`: `implementations/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own wiring file and reads its own env vars (`SYSTEM_STATE_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query settings.
 - API entry order (`apiEntryChecks` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
-- Pipeline (`modules/router/router.ts`): freshness check → cost guard → exact lookup → open the conversation → generate → Answer policy → record the turn.
+- Pipeline (`modules/router/router.ts`): freshness check → cost guard → open the conversation → generate → Answer policy → record the turn.
 
 ## Replaceable parts
 - `AnswerGeneration` hides the answer engine: 1 production implementation, `ConverseGeneration`, and the fake `FakeAnswerGeneration`.
@@ -56,13 +57,13 @@ Rules: see the root AGENTS.md.
   `../frontend/packages/backstage-plugin-rag/src/chat/types.ts`, in 1 change.
 - A new response field goes on `QueryOutcome` first, then into the projection that reads it.
 - Query settings `presence`: `required` fails synth and cold start; `required-at-cold-start` (`MODEL_ARN`) may be absent at synth, because the dev default sets no model.
-- Exact-lookup hits are `related` links, never citations. A lookup fault lets the answer continue without it: no `related`, and the fault goes to `lookupFault` on the audit record only (D-98).
+- There is no exact lookup and no `related` field (ADR-0024). Every answer comes from hybrid search.
 - `ConverseGeneration` sends the input-output guardrail in-call; it does no grounding, which stays the one check in `AnswerPolicy`.
   `ConverseGeneration` guards only the question as guard content; an output intervention goes on to grounding.
   A guardrail block is an empty Draft with `Evidence.guardrailBlocked`; `AnswerPolicy.finalise` refuses it with `GUARDRAIL_BLOCK_TEXT`, not `REFUSAL_TEXT`.
 - Module tests can import `implementations/fake/`; production module code cannot.
-- The daily question cap (`implementations/dynamo/dynamo-cost-guard.ts`) makes 1 strongly consistent Spend stop `GetItem`,
-  then 1 conditional counter `UpdateItem`; no transaction (D-138). `statusForError` (`modules/serving/handler.ts`) maps
+- The daily question cap (`implementations/dynamo/dynamo-cost-guard.ts`) makes 1 strongly consistent Spend stop `GetItem` (`pk=spend-stop`),
+  then 1 conditional counter `UpdateItem` (`pk=count#<date>`), both in SystemStateTable (`SYSTEM_STATE_TABLE_NAME`); no transaction (D-138). `statusForError` (`modules/serving/handler.ts`) maps
   `cost/over-cap` and `cost/spend-stop` to 429.
 - The query Lambda times out at 25 s; the API entry keeps `QUERY_DEADLINE_AUDIT_RESERVE_MS` (4 s) for the audit write.
 - Conversations: the API entry carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`

@@ -83,8 +83,9 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
     secret to Backstage (section 4, step 9).
 
 Also tell the owner, in the same message, what comes after the deploy: once a sync has completed, you
-draft about 30 questions from the company pages and send them to the owner to approve 1 by 1 (section 5,
-check 8). The owner sets the pass marks after the first run. The scores measure quality; they block nothing.
+draft candidates from up to 30 pages and 5 page pairs, then send them to the owner to approve 1 by 1
+(section 5, check 8). The owner sets the pass marks after the first run. D-213 says scores block nothing;
+the current CI configuration can block review when supplied scores fail (section 5, check 8).
 
 Do not ask anything else. Every other value on this page follows from a rule.
 
@@ -212,12 +213,13 @@ Do each check below. Write down every value: section 3 uses them.
      GitLab ignores it. Do not edit it.
 
 8. **Lambda concurrency in the account.**
-   - The stacks reserve 22 concurrent Lambda instances: 20 for the query Lambda and 1 for each exporter.
-   - 1 per exporter is on purpose: a 2nd call to a running exporter is refused, and the sync relies on that.
-   - AWS lets you reserve up to the unreserved account concurrency minus 100. So the account limit must be at least 122.
+   - The stacks reserve Lambda instances: 20 for the query Lambda, and `sourceImport.<source>.concurrency` for each
+     importer (default 1, at most 40; section 3, `sourceImport`).
+   - AWS keeps 100 instances unreserved. So the account limit must be at least 20 + the gitlab `concurrency` +
+     the confluence `concurrency` + 100. With the defaults, that is 122.
    - A new account can start with 10.
    - Check: `aws lambda get-account-settings --region eu-west-1 --query "AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]" --output text`
-   - Worked when: the second number is at least 122 (before the first deploy).
+   - Worked when: the second number is at least the sum above (before the first deploy). With the defaults, it is 122.
    - If it is lower, the person with AWS admin rights requests a quota increase (Service Quotas, AWS Lambda, "Concurrent
      executions"). Wait for it before the deploy, or the deploy fails.
 
@@ -227,7 +229,7 @@ Do each check below. Write down every value: section 3 uses them.
 
 Edit only `deployment/production.json`. Fill it as below. Never put a token in it. After the first sync you
 also make the 2 company evaluation files, `eval/company/evaluation_set.json` and `eval/company/pass_marks.json`
-(section 5, check 8). Change nothing else in the repository.
+(section 5, check 8). The folder `eval/company/` does not exist in this repository: you create it in the company copy. Change nothing else in the repository.
 
 ### The file, filled
 
@@ -287,11 +289,12 @@ Replace each `<…>` by the rule below the block.
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, check 6 says.
 - `syncSchedulesEnabled`: leave it out for the first deploy. Add `true` only after a manual sync with the real
   tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
-- `sourceExport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
-  `requestsPerMinute` (default 200 and 300), `concurrency` (default 1, at most 40), `maxRoundsPerScope` (8),
-  `maxWaitSeconds` (3,600), `maxCleanupRounds` (8). **Every default is provisional and unmeasured:** no real-size
-  run exists yet (spec 6). Example: `"sourceExport": {"gitlab": {"concurrency": 5}}`. Synth refuses a value
-  outside its limits. See `deployment/README.md`.
+- `sourceImport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
+  `requestsPerMinute` (default 200 and 300) and `concurrency` (default 1, at most 40). **`requestsPerMinute` must be at least
+  25 x `concurrency` (D-267).** At the default rates, GitLab `concurrency` is at most 8 (200 a minute) and Confluence at most
+  12 (300 a minute). **Every default is provisional
+  and unmeasured:** no real-size run exists yet (spec 6). Example: `"sourceImport": {"gitlab": {"concurrency": 5}}`. Synth refuses a value
+  outside its limits, with an error that names the setting (for example `context sourceImport.gitlab.concurrency`). A higher `concurrency` raises the account minimum in section 2, check 8. See `deployment/README.md`.
 - Keep the other values as shown. Leave every other optional key out. Never set
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
@@ -327,6 +330,50 @@ flowchart TD
   D --> E["Steps 9 and 10: Deployer steps<br/>email, tokens, cost tag"]
   D -.->|"fails"| F["Step 8: read the first<br/>CREATE_FAILED event"]
 ```
+
+### Before you update an account that already has the stacks (D-266)
+
+The D-266 rename replaces the 2 sync state machines. `DescribeExecution` is allowed only on the new machines. A
+`lock#<source>` item that an old execution left behind then blocks that source: the ownership check cannot read the
+old execution. A first deploy in a new account has no such item and needs none of this.
+
+Preferred: recreate the stacks (greenfield, D-266). Delete and deploy again, as the Owner decides.
+
+Otherwise, 4 steps before section 4, step 7:
+
+1. Confirm that no sync runs. Both commands must print nothing:
+
+   ```bash
+   for SM in $(aws stepfunctions list-state-machines \
+     --query "stateMachines[?contains(name,'ExportSource') || contains(name,'IngestSource')].stateMachineArn" --output text); do
+     aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING --query "executions[].executionArn" --output text
+   done
+   ```
+
+2. Find the system state table (SystemStateTable; its CDK id stays `FreshnessTable`, ADR-0024):
+
+   ```bash
+   SYSTEM_STATE_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+     --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
+   ```
+
+3. Dry run. List the items with the key expression that step 4 uses. Read the list: it must hold only `lock#gitlab` and `lock#confluence`.
+
+   ```bash
+   LOCKS=$(mktemp)
+   aws dynamodb scan --table-name "$SYSTEM_STATE_TABLE" --consistent-read \
+     --filter-expression "begins_with(pk, :p)" --expression-attribute-values '{":p":{"S":"lock#"}}' \
+     --query "Items[].pk.S" --output text | tr '\t' '\n' > "$LOCKS"
+   cat "$LOCKS"
+   ```
+
+4. Delete exactly the listed items, then deploy (section 4, step 7):
+
+   ```bash
+   while read -r PK; do
+     aws dynamodb delete-item --table-name "$SYSTEM_STATE_TABLE" --key "{\"pk\":{\"S\":\"$PK\"}}"
+   done < "$LOCKS"
+   ```
 
 1. **Put this repository into the company GitLab.** Push this repository to the GitLab project from
    owner answer 9. If the project does not exist, the owner creates it and gives you access. Make its
@@ -434,7 +481,7 @@ flowchart TD
      an existing token file. If a command fails, stop, unset `TOKEN` and inspect any existing file before
      removing it and retrying. On Linux and in CloudShell use `shred -u` instead of `rm -P`.
    - Worked when: each `put-secret-value` call prints a `VersionId`.
-   - Until the tokens are in, every sync fails with HTTP 401 and sends 1 email, "RAG sync: export failed".
+   - Until the tokens are in, every sync fails with HTTP 401 and sends 1 email, "RAG sync: import failed".
      That is expected.
    - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
@@ -501,42 +548,55 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      and the second, with that ARN, prints `rag-system`.
 
 2. **A sync completes.** The sync copies the approved pages into the search index. It runs as 2
-   state machines: ExportSource (1 run per source) and IngestSource. Start ExportSource once per source,
-   after the tokens are in. A first import of about 960 GitLab projects takes hours to export, plus the
+   state machines: ImportSource (1 run per source) and IndexSource. Start ImportSource once per source,
+   after the tokens are in. A first import of about 960 GitLab projects takes hours, plus the
    indexing. No throughput figure is measured yet.
 
    ```mermaid
    sequenceDiagram
      participant DP as Deployer
-     participant EX as ExportSource
+     participant EX as ImportSource
      participant Q as SQS queue
-     participant IS as IngestSource
+     participant CO as Consumer Lambda
+     participant IS as IndexSource
      participant KB as Knowledge Base
      DP->>EX: start-execution, input {"source": "gitlab"}
-     EX->>Q: 1 ingestion request
-     Q->>IS: start, name gitlab-RUN
-     IS->>KB: 1 ingestion job, 1 at a time
+     EX->>EX: AcquireImport, 1 child per project, CleanupRemovedContent
+     EX->>Q: SendIndexRequest, 1 message
+     Q->>CO: 1 message
+     CO->>IS: start, name gitlab-RUN
+     IS->>KB: StartIngestionJob, poll every 60 s
      KB-->>IS: COMPLETE
+     IS->>IS: FinaliseResult writes the last complete sync
    ```
+
+   Any failure ends in 1 email to `OpsAlerts`: "RAG sync: import failed" or "RAG sync: index failed".
 
    ```bash
    RUN="manual-$(date -u +%Y%m%dT%H%M%SZ)"
-   EXPORT_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
-     --query "stateMachines[?contains(name,'ExportSourceMachine')].stateMachineArn" --output text)
-   INGEST_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
-     --query "stateMachines[?contains(name,'IngestSourceMachine')].stateMachineArn" --output text)
-   aws stepfunctions start-execution --region eu-west-1 --state-machine-arn "$EXPORT_SM" \
+   IMPORT_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
+     --query "stateMachines[?contains(name,'ImportSourceMachine')].stateMachineArn" --output text)
+   INDEX_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
+     --query "stateMachines[?contains(name,'IndexSourceMachine')].stateMachineArn" --output text)
+   aws stepfunctions start-execution --region eu-west-1 --state-machine-arn "$IMPORT_SM" \
      --name "$RUN" --input '{"source":"gitlab"}'
-   # Later: ExportSource first, then the IngestSource run named gitlab-$RUN.
-   aws stepfunctions describe-execution --region eu-west-1 --query status --output text \
-     --execution-arn "${EXPORT_SM/:stateMachine:/:execution:}:$RUN"
-   aws stepfunctions describe-execution --region eu-west-1 --query status --output text \
-     --execution-arn "${INGEST_SM/:stateMachine:/:execution:}:gitlab-$RUN"
+   # Later: the ImportSource run first, then the IndexSource run named gitlab-$RUN.
+   aws stepfunctions describe-execution --region eu-west-1 --query "[status,output]" --output text \
+     --execution-arn "${IMPORT_SM/:stateMachine:/:execution:}:$RUN"
+   aws stepfunctions describe-execution --region eu-west-1 --query "[status,output]" --output text \
+     --execution-arn "${INDEX_SM/:stateMachine:/:execution:}:gitlab-$RUN"
    ```
 
-   - Worked when: both commands print `SUCCEEDED`. `RUNNING` means wait and ask again.
-     `ExecutionDoesNotExist` for IngestSource while ExportSource runs means wait. `FAILED` means go to
-     section 6. Repeat with `{"source":"confluence"}` and a new run name for Confluence.
+   The state machine names start with `ImportSourceMachine` and `IndexSourceMachine`.
+
+   - Worked when: the IndexSource command prints `SUCCEEDED`, and its output holds `"finalised":{"status":"indexed"`.
+     That status means the run wrote the last complete sync of the source.
+   - `RUNNING` means wait and ask again. `ExecutionDoesNotExist` for IndexSource while ImportSource runs means wait.
+   - ImportSource prints `SUCCEEDED` when it skips the run. A skipped run has `"acquired":false` in its output.
+     It means another run owns the source, and IndexSource never starts. Wait for the other run to end, then start again.
+   - IndexSource also prints `SUCCEEDED` for `"status":"released"` with `"reason":"importIncomplete"`. A document
+     could not be read, so the run wrote no last complete sync. Go to section 6, row "A freshness alarm stays in `ALARM`".
+   - `FAILED` means go to section 6. Repeat with `{"source":"confluence"}` and a new run name for Confluence.
    - When a sync completes with the real tokens, set `"syncSchedulesEnabled": true` in
      `deployment/production.json` and deploy again. The 2 schedules stay off until then.
 
@@ -565,14 +625,14 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 
    - Worked when: the email from section 4, step 9 is confirmed.
    - Some alarms can still be in `ALARM`, and that is expected:
-     - A freshness alarm (`IngestSourceSourceFreshnessAlarmgitlab`, `IngestSourceSourceFreshnessAlarmconfluence`)
+     - A freshness alarm (`IndexSourceSourceFreshnessAlarmgitlab`, `IndexSourceSourceFreshnessAlarmconfluence`)
        before the first completed sync of its source. If it stays in `ALARM` more than 4 hours after check 2
-       printed `SUCCEEDED`, follow section 6.
+       ended, follow section 6.
    - Any other alarm in `ALARM`: read its row in [docs/RUNBOOK.md][runbook], "Alarms & audit", then stop and report.
 
 5. **Redrive is denied.** The stack creates the managed policy `SyncNoRedrive`. It denies
    `states:RedriveExecution` on both sync machines. A redrive resets the machine
-   timeout, and the source locks rely on that timeout. Step Functions has no resource policy. So the
+   timeout, and the fixed ownership expiry relies on that timeout. Step Functions has no resource policy. So the
    person with AWS admin rights attaches this policy to every role that the Owner or the Deployer uses.
    - Find it: `aws cloudformation describe-stack-resources --region eu-west-1 --stack-name RagIngestionStack --query "StackResources[?contains(LogicalResourceId,'SyncNoRedrive')].PhysicalResourceId" --output text`
    - Worked when: the person with AWS admin rights confirms that the policy is attached to those roles.
@@ -592,9 +652,11 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 7. **A thumbs-down sends 1 email.** A User gives 1 thumbs-down in Backstage.
    - Worked when: 1 email (its subject gives the report count) arrives at `opsAlertEmail` within about 6 minutes.
 
-8. **The Evaluation over the company pages.** Do this check after check 2 printed `SUCCEEDED`. It
+8. **The Evaluation over the company pages.** Do this check after check 2 shows `"status":"indexed"` for a source. It
    builds the Evaluation set: questions from the company pages with known good answers, each approved
-   by the owner. Its scores measure quality; they block nothing. Mode `none` only: in mode
+   by the owner. D-213 says its scores must block nothing. The current CI `eval-gate` can fail when
+   `EVAL_OBSERVATIONS` is set, which can block deployment review. Report this conflict; do not assume
+   the pipeline enforces D-213. Mode `none` only: in mode
    `secret-header` the runner sends no secret and gets 403. Then do steps 1 to 4, skip step 5, and report that.
    Each case asks 1 question of the Daily question cap. You need Python 3 with `boto3`, `bedrock:InvokeModel` on the
    draft profile and on its model in each EU Region that the profile routes to, and `logs:FilterLogEvents`
@@ -616,6 +678,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
       ```
 
       - Worked when: it prints `wrote evaluation-set-candidates.md: … candidates`.
+      - `--pages 30 --pairs 5` samples up to 30 pages and 5 page pairs, not 30 approved cases. The owner decides the final count.
    3. Send `evaluation-set-candidates.md` to the owner. The owner approves, edits or removes each case.
       Each `expectAnswerContains` must name every fact that must be right: names, numbers, flags.
    4. Write the approved cases into `eval/company/evaluation_set.json`, in the shape of
@@ -623,6 +686,8 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
       Commit both files on a new branch, as in section 4, step 2. Never commit `company-corpus/` or the
       candidates file. The pipeline checks the shape of both files.
    5. Run the Evaluation and score it. Both commands use the company files.
+
+      Each case uses 1 question from the shared daily cap. The checked-in production cap is 125. If the set exceeds the remaining allowance, plan multiple UTC days or obtain an approved cap change before the run.
 
       ```bash
       RAG_BASE_URL="$RAG_BASE_URL" RAG_AUDIT_LOG_GROUP=/rag/audit-retrieval EVAL_OBSERVATIONS_OUT=run.json \
@@ -663,14 +728,16 @@ before it and a random suffix after it.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `Limit exceeded` on the anomaly monitor | An AWS-services Cost Anomaly monitor exists already | Set `anomalyMonitorArn` (section 2, check 6), then section 4, step 8 |
-| Sync 401 in `AddLock` or `ExportScope` (ExportSource run for `gitlab`) | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
-| Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, check 5 |
-| `"partial":true` in `index` | A project or space path is wrong, a token cannot read it, or a document is held back. The alarm shows which: `IngestionStaleProjectAlarm` or `IngestionHeldBackAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionHeldBackAlarm`) | Find the item in the exporter's log: `RAG_INGEST_PROJECT_STALE` names the project or space, `RAG_INGEST_HELD_BACK` names the document. A wrong path: fix `deployment/production.json`, then section 4, step 2. A token that cannot read it: section 4, step 9. A held-back document: report it. The Content owner fixes it at the source. |
-| A freshness alarm stays in `ALARM` more than 4 hours after section 5, check 2 printed `SUCCEEDED` | That source has no verified last complete sync: the run skipped it, or its ingestion job did not end `COMPLETE` with 0 document failures | Follow the alarm's row in [docs/RUNBOOK.md][runbook], "Alarms & audit". If the fix is not a token or a value in `deployment/production.json`, stop and report. |
+| The importer log of `gitlab` shows `RAG_INGEST_PROJECT_STALE`, and the email "RAG sync: import failed" names `ListingUnavailable` | The GitLab token is missing, wrong, or lacks `read_api`. A 401 does not fail `ImportBatch`. | Section 4, step 9, then section 5, check 2 |
+| The same signs for Confluence | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, check 5 |
+| `"partial":true` in `index`, and `RAG_INGEST_PROJECT_STALE` in the importer log names a project or space | The path is wrong. Alarm: `GitLabImportStaleProjectAlarm` (Confluence: `ConfluenceImportStaleProjectAlarm`) | Fix `deployment/production.json`, then section 4, step 2. |
+| `"partial":true` in `index`, and `RAG_INGEST_PROJECT_STALE` gives an HTTP 401 or 403 reason | A token cannot read the project or space. Same alarm | Section 4, step 9. |
+| `"partial":true` in `index`, and `RAG_INGEST_HELD_BACK` in the importer log names a document | The importer excluded the document. Alarm: `GitLabImportHeldBackAlarm` (Confluence: `ConfluenceImportHeldBackAlarm`) | Report it. The Content owner fixes it at the source. |
+| A freshness alarm stays in `ALARM` more than 4 hours after section 5, check 2 ended | That source has no verified last complete sync. The run skipped it (`"acquired":false`), the import was incomplete, or the ingestion job did not end `COMPLETE` with 0 document failures. | Follow the alarm's row in [docs/RUNBOOK.md][runbook], "Alarms & audit". If the fix is not a token or a value in `deployment/production.json`, stop and report. |
 | 403 `request/forbidden` from Backstage | Backstage has no shared secret, or the wrong one | Section 4, step 9 |
-| `ExportScope` times out for the same scope on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 scope holds more work than 1 worker call can do | None: the run saves each scope checkpoint (`ingestion-state/<source>/scopes/<scope>.json`), and the next run goes on from there. If the same scope times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
-| A deploy to existing stacks fails with `Cannot update export RagIngestionStack:ExportsOutputRef... as it is in use by RagRetrievalStack`, and `RagIngestionStack` shows `UPDATE_ROLLBACK_COMPLETE` | The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example `ExactIndexTable` after its key change (D-262). CloudFormation refuses to change an export that another stack uses, and rolls back. Nothing changed. A first deploy into a new account cannot show this. | Stop and report (section 8). Do not delete a stack: that loses the Spend stop and the API URL. The fix is a code change: a 2-step deploy that keeps the old export for 1 deploy. |
-| The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |
+| `ImportBatch` times out for the same project or space on every run (`Task timed out after 900.00 seconds`; `GitLabImportDurationAlarm` fired first) | 1 project or space holds more work than 1 importer call can do. The timeout fails the whole source run: the run waits 960 s, releases the source and sends the email "RAG sync: import failed". | None. The importer saves its checkpoint (`ingestion-state/<source>/scopes/<project or space>.json`), and the next run goes on from there. If the same project or space times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
+| A deploy to existing stacks fails with `Cannot update export RagIngestionStack:ExportsOutputRef... as it is in use by RagRetrievalStack`, and `RagIngestionStack` shows `UPDATE_ROLLBACK_COMPLETE` | The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable (CDK id `FreshnessTable`) after a key change. CloudFormation refuses to change a used export and rolls back. A first deploy cannot show this. | Stop and report (section 8). Do not delete a stack, because that loses the API URL, and a replaced SystemStateTable loses the Spend stop and the Content pause. The fix is a code change: a 2-step deploy that keeps the old export for 1 deploy. |
+| The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 20 + both importer `concurrency` values + 100 (section 2, check 8) | Request the quota increase, then deploy again |
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, check 7) |
 | `review artifact was created for a different git revision`, or `<path>/deployment-review.json is not a valid review artifact` | The review is for another revision, or it expired | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
@@ -685,9 +752,9 @@ before it and a random suffix after it.
 ## 7. Where the details live
 
 - **Cursor and MCP:** Cursor is the intended coding client, but its connection has not been tested.
-  The test gateway is development-only and is not currently deployed. Production builds refuse it.
+  The test gateway is development-only and exists only when a developer deploys it. Production builds refuse it.
   A company gateway needs client identity, access controls and approval before use.
-  See [the test gateway guide](docs/connect-ai-coding-tool.md).
+  See `docs/connect-ai-coding-tool.md`.
 - `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the shared secret (section 4, step 9).
 - [docs/manual-cdk-deployment.md][manual-cdk]: the checks before access opens, and the cleanup after a failed first deploy, for the person with AWS admin rights.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.

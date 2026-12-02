@@ -1,5 +1,5 @@
 // Architecture test (D-109): the 2 target stacks wire the corpus bucket to the native KB data sources and the
-// exporters. Budget wiring is pinned in architecture/cost-controls; the sync schedule in architecture/sync-cadence.
+// importers. Budget wiring is pinned in architecture/cost-controls; the sync schedule in architecture/sync-cadence.
 import { describe, it, expect } from 'vitest';
 import type { Template } from 'aws-cdk-lib/assertions';
 import { synthRetrieval, synthStacks } from '../support/synth.js';
@@ -38,8 +38,8 @@ describe('architecture: corpus → KB data source → ingestion wiring', () => {
     configured.ingestion.resourceCountIs('Custom::CDKBucketDeployment', 0);
   });
 
-  it('wires the text exporters without a DLQ', () => {
-    for (const handler of ['gitlab_export.handler.lambda_handler', 'confluence_export.handler.lambda_handler']) {
+  it('wires the text importers without a DLQ', () => {
+    for (const handler of ['gitlab_import.handler.lambda_handler', 'confluence_import.handler.lambda_handler']) {
       dev.ingestion.hasResourceProperties('AWS::Lambda::Function', {
         Runtime: 'python3.14',
         Handler: handler,

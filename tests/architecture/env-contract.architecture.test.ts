@@ -3,7 +3,7 @@
 // This synthesizes the real stack and boots the real wiring file with its env. A dropped
 // optional variable changes behaviour silently, so the guards below name each one.
 import { describe, it, expect } from 'vitest';
-import { SOURCE_LOCK } from '../../infra/constructs/sync-timing.js';
+import { IMPORT_LOCK, INDEX_LOCK, SYNC_TIMING } from '../../infra/constructs/sync-timing.js';
 import { PLATFORM_ENV, QUERY_ENV_NAMES, queryLambdaEnvironment } from '../../contracts/query-settings.js';
 import { createProductionApp } from '../../src/compose.js';
 import {
@@ -114,23 +114,21 @@ describe('architecture: the one answer path (D-180, D-203)', () => {
   });
 });
 
-// SOURCE_LOCK is derived from the longest machine timeout plus a margin, so an expired lock means the
-// holder has stopped. A hard-coded fallback on the construct prop would still compile, so this checks
-// the synthesized value.
-describe('architecture: the deployed lock duration is SOURCE_LOCK', () => {
-  it('every exporter locks its source for exactly SOURCE_LOCK', () => {
+// D-265: ownership expiries are fixed from an execution start, and only the acceptance Lambda writes them.
+// A hard-coded fallback on the construct would still compile, so this checks the synthesized values.
+describe('architecture: the deployed ownership expiries are IMPORT_LOCK and INDEX_LOCK (D-265)', () => {
+  it('the acceptance Lambda alone carries the expiries; no importer carries a lock length', () => {
     const template = synthIngestion(PRODUCTION_CONTEXT);
-    const locked = Object.values(template.findResources('AWS::Lambda::Function')).filter(
-      (fn) => (fn as any).Properties?.Environment?.Variables?.SOURCE_LOCK_SECONDS !== undefined,
-    );
-    // GitLab and Confluence. If this ever drops to zero the assertion below would vacuously pass.
-    expect(locked.length, 'exporters that take a source lock').toBeGreaterThanOrEqual(2);
-    for (const fn of locked) {
-      const vars = (fn as any).Properties.Environment.Variables;
-      expect(vars.SOURCE_LOCK_SECONDS).toBe(String(SOURCE_LOCK.toSeconds()));
-      // Leasing is only meaningful against the control table; they are set together by contract.
-      expect(vars.CONTROL_TABLE_NAME, 'lock duration without a control table').toBeDefined();
-    }
+    const vars = Object.values(template.findResources('AWS::Lambda::Function'))
+      .map((fn) => (fn as any).Properties?.Environment?.Variables ?? {});
+    const owners = vars.filter((v) => v.IMPORT_OWNERSHIP_SECONDS !== undefined);
+    expect(owners, 'Lambdas that write ownership expiries').toHaveLength(1);
+    expect(owners[0]).toMatchObject({
+      IMPORT_OWNERSHIP_SECONDS: String(IMPORT_LOCK.toSeconds()), INDEX_OWNERSHIP_SECONDS: String(INDEX_LOCK.toSeconds()),
+      DRAIN_SECONDS: String(SYNC_TIMING.drainWait.toSeconds()),
+    });
+    expect(owners[0].SYSTEM_STATE_TABLE_NAME, 'ownership expiries without a control table').toBeDefined();
+    expect(vars.filter((v) => v.SOURCE_LOCK_SECONDS !== undefined)).toEqual([]);
   });
 });
 

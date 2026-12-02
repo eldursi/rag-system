@@ -32,9 +32,9 @@ export class DynamoConversationStore implements ConversationStore {
       const out = (await this.client.send(
         new GetCommand({ TableName: this.config.tableName, Key: { sessionId }, ConsistentRead: true }),
       )) as { Item?: Record<string, unknown> };
-      // TTL deletion is lazy (usually within a few days); until then the session continues. The
-      // owner accepted that, so a read does not check the TTL.
-      if (!out.Item) return ok([]);
+      // Physical TTL deletion is asynchronous. Expired records never continue a session (D-268).
+      const ttl = out.Item?.ttl;
+      if (!out.Item || typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= this.nowSec()) return ok([]);
       const raw = out.Item.turns;
       const turns = Array.isArray(raw) ? raw.map(toTurn) : [undefined];
       if (turns.some((t) => t === undefined)) return err({ kind: 'conversation/backend-unavailable', message: 'malformed conversation item' });

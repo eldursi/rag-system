@@ -1,5 +1,14 @@
 # ADR-0023 - Exact index rows per document
 
+- **Status:** retired 2026-12-02 by [ADR-0024](0024-three-dynamodb-tables.md), owner decision D-268.
+
+## Rule today
+
+Exact lookup and deterministic related links are retired. Hybrid retrieval supplies answer evidence.
+The following section records the former design.
+
+## Former rule
+
 The exact index uses `pk = <kind>#<value>` and `sk = <document key>`. Each document owns its own rows.
 The query Lambda may call `dynamodb:Query` on the exact table only; it must not call `Scan`. The reader
 uses a strongly consistent query and returns up to 3 links per identifier in sort-key order.

@@ -2,16 +2,6 @@
 // chunking and ranking, so this models routing, evidence handling and answer policy, not
 // retrieval internals.
 
-// Identifiers the exact lookup resolves deterministically (semantic search is weak here); a hit
-// becomes a `related` link on the answer. `contracts/document-metadata.contract.json` pins the list
-// against the ingestion copy.
-export const IDENTIFIER_KINDS = ['jira-key', 'feature-flag', 'route', 'service-repo'] as const;
-export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
-export interface Identifier {
-  readonly kind: IdentifierKind;
-  readonly value: string;
-}
-
 export interface Question {
   readonly text: string;
   readonly sourceIp?: string; // for the audit record (ADR-0019)
@@ -106,9 +96,3 @@ export interface Answer {
   readonly steps?: readonly Step[];
 }
 
-// An exact-index hit: a `related` link, never Evidence (D-98).
-export interface ExactMatch {
-  readonly identifier: Identifier;
-  readonly title?: string;
-  readonly sourceUri?: string;
-}

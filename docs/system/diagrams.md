@@ -33,6 +33,8 @@ These diagrams are the current CDK and runtime design, not proof of deployed res
 
 ## The system on AWS
 
+1 picture shows both paths across the AWS services: the question path and the sync path.
+
 <div role="region" aria-label="The question and sync paths across AWS services. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
   <a href="../assets/slides/architecture-full.png"><img src="../assets/slides/architecture-full.png" alt="The question and sync paths across AWS services" style="width: 1200px; max-width: none;"></a>
 </div>
@@ -58,83 +60,43 @@ flowchart TD
         APIGW["API Gateway REST, REGIONAL<br/>POST /query, POST /feedback<br/>no authorizer, apiProtection none by default"]
         QFN["Lambda QueryFn<br/>Node 24, 25 s, reserved concurrency 20"]
         BR["Bedrock - Converse with the tagged eu. model profile,<br/>input-output guardrail in the call,<br/>grounding guardrail ApplyGuardrail, Non-answer check"]
-        CONV[("DynamoDB ConversationTable<br/>last 3 turns")]
-        COST[("DynamoDB CostTable<br/>day counter, Spend stop")]
+        CONV[("DynamoDB ConversationTable<br/>last 3 turns, logical 24 h expiry")]
         FB[("DynamoDB FeedbackTable")]
         AUD["CloudWatch Logs<br/>/rag/audit-retrieval"]
     end
     subgraph ing["RagIngestionStack"]
         VI["S3 Vectors index<br/>vector plus full-text search"]
-        EXT[("DynamoDB ExactIndexTable")]
-        FRESH[("DynamoDB FreshnessTable<br/>last complete syncs, Content pause")]
+        STATE[("DynamoDB SystemStateTable<br/>source records, Content pause,<br/>Spend stop, question counters")]
     end
     RRK["Bedrock Rerank, eu-central-1<br/>optional, rerankerModelArn"]
 
-    BS -->|"POST /query"| APIGW --> QFN
+    BS -->|"POST /query, POST /feedback<br/>(shared secret header in mode secret-header)"| APIGW --> QFN
     AIT -.->|"MCP, tool ask_the_docs"| MCPGW -.->|"POST /query"| APIGW
     QFN -->|"QueryVectors, hybrid"| VI
     QFN -->|"embed, Converse,<br/>ApplyGuardrail"| BR
     QFN -.->|"optional"| RRK
     QFN -->|"GetItem, PutItem"| CONV
-    QFN -->|"cap check"| COST
-    QFN -->|"exact lookup"| EXT
-    QFN -->|"read"| FRESH
+    QFN -->|"read pause, source records<br/>and Spend stop, update count"| STATE
     QFN -->|"verdicts"| FB
     QFN -->|"1 audit record"| AUD
 ```
 
 **Part 2 of 3 - the sync (`RagIngestionStack`).** The sync machines and the queue exist only when at least 1
 source is configured (context `gitlabProjects` or `confluenceSpaces`). Each source has its own schedule and its
-own **ExportSource** execution. The 2 executions share no step and wait for each other never. Each exporter is
-1 `SourceExportConstruct` (`infra/constructs/source-export-construct.ts`). After its export, a source sends
-1 ingestion request to 1 shared queue. **IngestSource** then indexes the sources in turn.
+own **ImportSource** execution. The 2 executions share no step, and neither waits for the other. After a safe import,
+a source sends 1 index request to 1 shared queue. A consumer Lambda then starts 1 **IndexSource** run, which indexes
+the source. A scheduled import skips while a running import or an active indexing job of its source holds the source lock.
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    GL["GitLab Markdown<br/>outside AWS"]
-    CF["Confluence Cloud pages<br/>outside AWS"]
-    subgraph ing["RagIngestionStack"]
-        subgraph lg["Lane gitlab - independent execution"]
-            SCHG["EventBridge Scheduler<br/>Schedule-gitlab, 03:00 and 12:00 UTC"]
-            EAG["Step Functions ExportSource<br/>1 execution, 1 child per project"]
-            EXG["Lambdas, Python<br/>GitLab exporter and cleanup"]
-        end
-        subgraph lc["Lane confluence - independent execution"]
-            SCHC["EventBridge Scheduler<br/>Schedule-confluence, 03:00 and 12:00 UTC"]
-            EAC["Step Functions ExportSource<br/>1 execution, 1 child per space"]
-            EXC["Lambdas, Python<br/>Confluence exporter and cleanup"]
-        end
-        SEC["Secrets Manager<br/>GitlabToken, ConfluenceToken"]
-        S3["S3 corpus bucket<br/>gitlab/, confluence/, ingestion-state/"]
-        EXT[("DynamoDB ExactIndexTable<br/>GitLab rows only")]
-        FRESH[("DynamoDB FreshnessTable<br/>Source lock, last complete sync")]
-        Q["SQS ingestion request queue<br/>1 queue, DLQ after 5 receives"]
-        CONS["Lambda consumer<br/>1 IngestSource run per request"]
-        IS["Step Functions IngestSource<br/>1 ingestion job at a time"]
-        KB["Bedrock Knowledge Base<br/>SEMANTIC chunking, embedding model<br/>from context, default Titan V2"]
-        VI["S3 Vectors index"]
-    end
+Look at the 2 dashed boxes per row: each box is 1 execution. Read the rows from left to right: import, store,
+index request, indexing. The DynamoDB box below them holds the source lock that passes from ImportSource to IndexSource.
+The orange band shows where failures surface: 1 email per failed run, and the freshness alarm per source.
 
-    SCHG --> EAG --> EXG
-    SCHC --> EAC --> EXC
-    GL --> EXG
-    CF --> EXC
-    EXG -.->|"read token"| SEC
-    EXC -.-> SEC
-    EXG -->|"changed documents,<br/>metadata files, checkpoints"| S3
-    EXC --> S3
-    EXG -->|"identifier rows"| EXT
-    EAG -->|"adds and removes lock"| FRESH
-    EAC --> FRESH
-    EAG -->|"1 ingestion request<br/>after the export"| Q
-    EAC -->|"1 ingestion request<br/>after the export"| Q
-    Q --> CONS --> IS
-    IS -->|"takes over the lock,<br/>commits, releases"| FRESH
-    IS -->|"StartIngestionJob"| KB
-    KB -->|"reads"| S3
-    KB -->|"writes vectors"| VI
-```
+<div role="region" aria-label="The sync on AWS: 1 ImportSource execution and 1 IndexSource run per source, 1 shared queue, 1 Knowledge Base. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/diagrams/sync-architecture.svg"><img src="../assets/diagrams/sync-architecture.svg" alt="The sync on AWS: 1 ImportSource execution and 1 IndexSource run per source, 1 shared queue, 1 Knowledge Base" style="width: 1900px; max-width: none;"></a>
+</div>
+
+Scroll horizontally or open the image to read the diagram. The image is built by
+`docs/assets/diagrams/build_sync_architecture.py`; [section 6](#6-sync-machines-state-by-state) shows every state.
 
 **Part 3 of 3 - alarms, money and the feedback email.** Both stacks publish to 1 SNS topic, `OpsAlerts`,
 created in `RagIngestionStack`.
@@ -148,17 +110,18 @@ flowchart TD
         BUD["AWS Budgets<br/>monthly trips, daily alerts"]
         BT["SNS BudgetAlarmTopic"]
         CB["Lambda Budget watcher"]
-        COST[("DynamoDB CostTable<br/>Spend stop item")]
         AN["Cost Anomaly Detection"]
         CWA["CloudWatch alarms<br/>and 1 dashboard"]
     end
     subgraph ing["RagIngestionStack"]
         OPS["SNS OpsAlerts<br/>email from context opsAlertEmail"]
+        STATE[("DynamoDB SystemStateTable<br/>spend-stop, notify-cap counters")]
     end
     ONCALL["Owner email"]
 
     FB --> FN --> OPS
-    BUD -->|"100 percent of the<br/>monthly budget"| BT --> CB --> COST
+    FN -->|"notify-cap counter"| STATE
+    BUD -->|"100 percent of the<br/>monthly budget"| BT --> CB -->|"spend-stop"| STATE
     BUD -.->|"other notices"| OPS
     AN -.-> OPS
     CWA --> OPS
@@ -241,7 +204,6 @@ graph LR
         PR["AnswerGeneration - generate returns Draft"]
         PFG["FreshnessCheck"]
         PC["CostGuard"]
-        PE["ExactLookup"]
         PG["Grounding"]
         PA["NonAnswerCheck"]
         PAU["AuditLog"]
@@ -256,7 +218,6 @@ graph LR
     SRV --> PAU
     RTR --> PFG
     RTR --> PC
-    RTR --> PE
     RTR --> PR
     RTR --> CNV
     CNV --> PCS2
@@ -276,7 +237,6 @@ graph LR
         PR["AnswerGeneration - generate returns Draft"]
         PFG["FreshnessCheck"]
         PC["CostGuard"]
-        PE["ExactLookup"]
         PG["Grounding"]
         PA["NonAnswerCheck"]
         PAU["AuditLog"]
@@ -290,7 +250,6 @@ graph LR
         ACS["dynamo/dynamo-conversation-store.ts - GetItem and PutItem"]
         AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
-        A3["dynamo/dynamo-exact-lookup.ts"]
         A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
         A6["bedrock/bedrock-non-answer-check.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
@@ -305,7 +264,6 @@ graph LR
     ACS -.implements.-> PCS
     AFG -.implements.-> PFG
     A4 -.implements.-> PC
-    A3 -.implements.-> PE
     A5 -.implements.-> PG
     A6 -.implements.-> PA
     A8 -.implements.-> PAU
@@ -326,7 +284,6 @@ graph LR
         A0["bedrock/converse-generation.ts - the 1 answer path - retriever, optional Rerank, Converse with the guardrail"]
         AFG["dynamo/dynamo-freshness-check.ts"]
         A4["dynamo/dynamo-cost-guard.ts"]
-        A3["dynamo/dynamo-exact-lookup.ts"]
         A5["bedrock/guardrails-grounding.ts - ApplyGuardrail"]
         A6["bedrock/bedrock-non-answer-check.ts"]
         A8["cloudwatch/cloudwatch-audit-log.ts"]
@@ -341,7 +298,6 @@ graph LR
     CMP --> ACS
     CMP --> AFG
     CMP --> A4
-    CMP --> A3
     CMP --> A5
     CMP --> A6
     CMP --> A8
@@ -368,7 +324,7 @@ graph TD
     end
 
     subgraph implementations["Implementations - src/implementations, AWS confined here"]
-        ACAP["dynamo/dynamo-notify-cap.ts - 1 counter per UTC day in CostTable"]
+        ACAP["dynamo/dynamo-notify-cap.ts - 1 counter per UTC day in SystemStateTable"]
         ASNS["sns/sns-ops-notifier.ts - publish to OpsAlerts"]
     end
 
@@ -409,8 +365,8 @@ graph TD
 ## 2. Deployment
 
 AWS resources and the one-way stack dependency. `RagRetrievalStack`
-imports 6 values from `RagIngestionStack`: the exact table, the control table
-(freshness, pause, lock), the configured source list, the shared OpsAlerts topic, and for hybrid
+imports 5 values from `RagIngestionStack`: SystemStateTable
+(source lock and source records, Content pause, Spend stop, counters), the configured source list, the shared OpsAlerts topic, and for hybrid
 search the vector index ARN and the KB's embedding model ARN.
 
 A plain `cdk synth` builds 2 stacks. The context flag `--context docsStack=true` adds `RagDocsStack`.
@@ -423,45 +379,49 @@ V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22).
 
 ### Sync resources
 
-**Part 1 of 11 - the sync machines and the exporters.** The 2 sources run as 2 independent ExportSource
-executions of 1 reusable machine definition. IngestSource is 1 reusable definition. Its runs are started by the queue.
+**Part 1 of 11 - the sync machines and the importers.** The 2 sources run as 2 independent ImportSource
+executions of 1 reusable machine definition. IndexSource is 1 reusable definition. The consumer Lambda starts its runs
+from the queue. Look at the 2 lanes: each has its own schedule, execution, importer and cleanup Lambda. The queue,
+the acceptance Lambda, IndexSource and the Knowledge Base are shared. The resources exist only when context
+`gitlabProjects` or `confluenceSpaces` is set (`infra/ingestion-stack.ts`). A schedule that cannot start ImportSource
+puts the event on `ScheduleDlq` (part 3). Each importer has reserved concurrency `sourceImport.<source>.concurrency`.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
-    subgraph ing["RagIngestionStack - owns the Corpus"]
-        direction TB
-        subgraph lg["Lane gitlab"]
-            SCHG["EventBridge Scheduler - Schedule-gitlab, 03:00 and 12:00 UTC"]
-            SFG["Step Functions ExportSource - execution for gitlab, 1 Distributed Map child per project"]
-            LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency from sourceExport.gitlab.concurrency"]
-            LGC["Lambda - GitLab cleanup of removed projects, 15 min"]
-        end
-        subgraph lc["Lane confluence"]
-            SCHC["EventBridge Scheduler - Schedule-confluence, 03:00 and 12:00 UTC"]
-            SFC["Step Functions ExportSource - execution for confluence, 1 Distributed Map child per space"]
-            LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency from sourceExport.confluence.concurrency"]
-            LCC["Lambda - Confluence cleanup of removed spaces, 15 min"]
-        end
-        Q["SQS ingestion request queue - 1 shared queue, 14 days, DLQ after 5 receives"]
-        CONS["Lambda consumer - batch 1, starts IngestSource run source-export id"]
-        SFI["Step Functions IngestSource - 1 run per request, accept, ingestion job, commit, 24 hour timeout"]
-        KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
+    subgraph lg["Lane gitlab"]
+        SCHG["EventBridge Scheduler - Schedule-gitlab, 03:00 and 12:00 UTC"]
+        SFG["Step Functions ImportSource - execution for gitlab, 1 child per project, 12 h timeout"]
+        LGL["Lambdas - GitLab importer and GitLab cleanup, 15 min each"]
     end
+    subgraph lc["Lane confluence"]
+        SCHC["EventBridge Scheduler - Schedule-confluence, 03:00 and 12:00 UTC"]
+        SFC["Step Functions ImportSource - execution for confluence, 1 child per space, 12 h timeout"]
+        LCF["Lambdas - Confluence importer and Confluence cleanup, 15 min each"]
+    end
+    ACC["Lambda - acceptance, actions acquireImport and acceptIndexRequest, 30 s"]
+    Q["SQS index request queue - SendIndexRequest of each ImportSource, 14 days, DLQ after 5 receives"]
+    CONS["Lambda consumer - batch 1, starts IndexSource run source-import id"]
+    SFI["Step Functions IndexSource - 1 run per index request, 24 h timeout"]
+    FIN["Lambda FinaliseResult - commit or release, 30 s"]
+    KB["Bedrock Knowledge Base - 1 data source per prefix"]
 
     SCHG -->|"start"| SFG
     SCHC -->|"start"| SFC
-    SFG -->|"one call per round,<br/>cleanup"| LGL
-    SFG --> LGC
-    SFC -->|"one call per round,<br/>cleanup"| LCF
-    SFC --> LCC
-    SFG -->|"ingestion request"| Q
-    SFC -->|"ingestion request"| Q
+    SFG -->|"ImportBatch,<br/>cleanup"| LGL
+    SFC -->|"ImportBatch,<br/>cleanup"| LCF
+    SFG -->|"AcquireImport"| ACC
+    SFC --> ACC
+    SFG --> Q
+    SFC --> Q
     Q --> CONS -->|"start run"| SFI
-    SFI -->|"StartIngestionJob<br/>and poll"| KB
+    SFI -->|"AcceptIndexRequest"| ACC
+    SFI -->|"StartIngestionJob,<br/>poll"| KB
+    SFI -->|"FinaliseResult"| FIN
 ```
 
-**Part 2 of 11 - what the exporters and the Knowledge Base use.**
+**Part 2 of 11 - what the importers and the Knowledge Base use.** Follow the arrows out of the 2 importer Lambdas:
+they write the corpus and the checkpoints to S3 and read the source lock before each write. The Knowledge Base reads the 2 indexed prefixes and writes the vectors.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -469,24 +429,21 @@ graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction LR
         BUCK["S3 corpus bucket - gitlab/, confluence/ indexed, ingestion-state/ scopes/ and listings/ not indexed - versioned, old versions expire after 30 days"]
-        EXT["DynamoDB ExactIndexTable - pk identifier, sk document, GitLab rows only"]
-        FRESH["DynamoDB control table - lock and source items, pause"]
+        FRESH["DynamoDB SystemStateTable - Source lock and source records, Content pause, Spend stop, counters"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT"]
         TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
-        LGL["Lambda - GitLab exporter and cleanup, engine plus GitLab implementation, 15 min"]
-        LCF["Lambda - Confluence exporter and cleanup, engine plus Confluence implementation, 15 min"]
+        LGL["Lambda - GitLab importer and cleanup, engine plus GitLab implementation, 15 min"]
+        LCF["Lambda - Confluence importer and cleanup, engine plus Confluence implementation, 15 min"]
         GLT["Secrets Manager GitlabToken - read_api token, filled by hand"]
         CFT["Secrets Manager ConfluenceToken - email and token JSON, filled by hand"]
     end
 
     TSC -->|"turns on<br/>full-text search"| VB
-
     LGL -->|"changed bodies, metadata files,<br/>1 checkpoint per project"| BUCK
     LCF -->|"1 checkpoint per space"| BUCK
-    LGL -->|"identifier rows"| EXT
-    LGL -.->|"reads lock"| FRESH
-    LCF --> FRESH
+    LGL -.->|"reads the Source lock"| FRESH
+    LCF -.-> FRESH
     KB --> VB
     KB --> BUCK
     LGL -.->|"read token"| GLT
@@ -500,20 +457,20 @@ graph LR
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction LR
-        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min"]
-        SFN["Step Functions ExportSource - 1 execution per source, 24 hour timeout"]
-        SFI["Step Functions IngestSource - 1 run per request, 24 hour timeout"]
-        DLQ["SQS ScheduleDlq - a schedule that could not start ExportSource"]
-        QDLQ["SQS IngestSourceDlq - a request the consumer could not start"]
+        LGL["Lambda - GitLab importer, engine plus GitLab implementation, 15 min"]
+        LCF["Lambda - Confluence importer, engine plus Confluence implementation, 15 min"]
+        SFN["Step Functions ImportSource - 1 execution per source, 12 hour timeout"]
+        SFI["Step Functions IndexSource - 1 run per request, 24 hour timeout"]
+        DLQ["SQS ScheduleDlq - a schedule that could not start ImportSource"]
+        QDLQ["SQS IndexSourceDlq - a request the consumer could not start"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
         OPS["SNS OpsAlerts"]
     end
 
-    LGL -.->|"errors,<br/>duration,<br/>held back,<br/>stale project"| OPS
+    LGL -.->|"errors,<br/>duration,<br/>excluded documents,<br/>unreadable project or space"| OPS
     LCF -.-> OPS
-    SFN -.->|"failed export email,<br/>timed out, aborted"| OPS
-    SFI -.->|"failed ingest email, timed<br/>out, aborted, no<br/>heartbeat, queue age"| OPS
+    SFN -.->|"failed import email,<br/>timed out, aborted"| OPS
+    SFI -.->|"failed index email, timed<br/>out, aborted, stale<br/>freshness, queue age"| OPS
     DLQ -.-> OPS
     QDLQ -.-> OPS
     KB -.->|"documents failed<br/>in an ingestion<br/>job"| OPS
@@ -584,22 +541,18 @@ graph LR
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
-        EXT["DynamoDB ExactIndexTable"]
-        FRESH["DynamoDB control table - lock and source items, pause"]
+        FRESH["DynamoDB SystemStateTable - source records, Content pause, Spend stop, count counters"]
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
         QFN["Lambda QueryFn - answer path, Node 24, reserved concurrency 20"]
-        COST["DynamoDB CostTable - daily counter, Spend stop"]
         FB["DynamoDB FeedbackTable"]
-        CONV["DynamoDB ConversationTable - last 3 turns per session"]
+        CONV["DynamoDB ConversationTable - last 3 turns per session, logical 24 h expiry"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
     end
 
-    QFN -->|"authorize"| COST
-    QFN -->|"lookup"| EXT
-    QFN -->|"read Content pause and<br/>last complete syncs"| FRESH
-    QFN -->|"verdicts"| FB
+    QFN -->|"read Content pause, last complete syncs<br/>and Spend stop, update count"| FRESH
+    QFN -->|"PutItem verdicts"| FB
     QFN -->|"GetItem and PutItem<br/>- follow-up turns"| CONV
     QFN -->|"audit record"| AUD
 ```
@@ -637,17 +590,17 @@ graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
         FB["DynamoDB FeedbackTable - NEW_AND_OLD_IMAGES stream"]
         FNF["Lambda FeedbackNotifyFn - Node 24, 30 s, batch 25, window 300 s, 2 retries"]
-        COST["DynamoDB CostTable - 1 notify-cap counter per UTC day, at most 25"]
         FQ["SQS FeedbackNotifyFailureQueue - failed batches, 14 days"]
         ALM["CloudWatch FeedbackNotifyErrorsAlarm - 1 error in 5 min"]
     end
 
     subgraph ing["RagIngestionStack - owns the Corpus"]
         OPS["SNS OpsAlerts"]
+        STATE["DynamoDB SystemStateTable - 1 notify-cap counter per UTC day, at most 25"]
     end
 
     FB -->|"stream, verdict<br/>down only"| FNF
-    FNF -->|"1 conditional<br/>UpdateItem per email"| COST
+    FNF -->|"1 conditional<br/>UpdateItem per email"| STATE
     FNF -.->|"a batch that<br/>fails 3 times"| FQ
     FNF -.->|"Errors"| ALM
     FNF -->|"1 email per batch,<br/>source = feedback"| OPS
@@ -661,10 +614,10 @@ graph TD
 graph TD
     subgraph ing["RagIngestionStack - owns the Corpus"]
         OPS["SNS OpsAlerts"]
+        STATE["DynamoDB SystemStateTable - Spend stop item"]
     end
 
     subgraph ret["RagRetrievalStack - owns the judgment"]
-        COST["DynamoDB CostTable - daily counter, Spend stop"]
         BRK["Lambda Budget watcher - its log group and errors feed 3 alarms"]
         BUDG["AWS Budgets monthly - 100 percent starts the Budget watcher, tag-scoped"]
         BSNS["SNS BudgetAlarmTopic - Budget watcher topic"]
@@ -673,7 +626,7 @@ graph TD
     end
 
     BUDG --> BSNS --> BRK
-    BRK -->|"set Spend<br/>stop item"| COST
+    BRK -->|"PutItem spend-stop<br/>only"| STATE
     BRK -.->|"Spend stop set,<br/>unrecognised message,<br/>Budget watcher errors"| OPS
     BUDG -.->|"50 and 80 percent,<br/>forecast 100 percent"| OPS
     DBUD -.->|"100 percent"| OPS
@@ -712,109 +665,101 @@ graph TD
 
 ## 3. Sequence: document ingestion
 
-The sync follows ADR-0022 and ADR-0023 ([D-256 to D-262](../decision-log.md)). One scheduled run for one
+The sync follows ADR-0022 as amended by D-265 ([D-256 to D-265](../decision-log.md)). One scheduled run for one
 source `n` (`gitlab` or `confluence`). Each source has its own schedule. Each schedule starts 1
-**ExportSource** execution with input `{"source":"n"}`. The 2 executions run on their own, with no step
-that waits for the other. When a source has exported, it sends 1 ingestion request to 1 shared SQS queue.
-A consumer Lambda starts 1 **IngestSource** run per request.
+**ImportSource** execution with input `{"source":"n"}`. The 2 executions run on their own, with no step
+that waits for the other. When a source has imported, it sends 1 index request to 1 shared SQS queue.
+A consumer Lambda starts 1 **IndexSource** run per request.
 
-Each ExportSource execution splits its source into scopes (a GitLab project or a Confluence space). A Distributed Map
-(a Step Functions state that runs many child executions) runs 1 child execution per scope. Each scope has
-its own checkpoint file, so a scope can stop and resume over several Lambda calls. Every exporter call runs the
-one engine (`ingestion/common/engine.py`) through `export_scope`. ExportSource adds and removes the Source
-lock, `lock#n`, in native DynamoDB states. The exporter only reads it. A run that finds the lock held skips
-the source and sends no email. No clock decides anything except the export deadline, which stops new rounds
-and lets the execution end before its 24 hour timeout.
+Each ImportSource execution splits its source into projects or spaces (a GitLab project or a Confluence space). A
+Distributed Map (a Step Functions state that runs many child executions) runs 1 child execution per project or space.
+Each project or space has its own checkpoint file, so it can stop and resume over several Lambda calls. Every importer
+call runs the one engine (`ingestion/common/engine.py`). The source lock, `lock#n`, names the owner of the source:
+`import#<run>` or `index#<run>`. `AcquireImport` checks it first. A run that finds the source held skips it and
+sends no email. The expiry is fixed: 45,000 s from the import start. Nothing renews it.
 
-Knowledge Base ingestion is sequential: Bedrock allows 1 active ingestion job across the Knowledge Base. So
-the 2 exports run at the same time, but IngestSource waits (`WaitCapacity`, 300 s) while the other source indexes.
+The 2 imports run at the same time; only their ingestion jobs can collide. The docs say that Bedrock allows 1 active
+ingestion job per Knowledge Base (Service Quotas: default 1, not adjustable). `StartIngestionJob` retries a refused start 3 times, 300 s apart. If the
+start still fails, the run sends 1 email. It keeps the source lock while the job of its own data source is active,
+and releases it otherwise. The next scheduled import starts over.
 
 Withdrawn content stops being cited. The Confluence implementation also lists the pages that
-carry the `deprecated` label in each space. When a stored document's newer version is held back,
+carry the `deprecated` label in each space. When a stored document's newer version is an excluded document,
 the engine sets `deprecated: true` in its stored metadata file. A metadata file is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
-<div role="region" aria-label="On each scheduled run, changed documents are detected, written, removed and indexed. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path.png"><img src="../assets/slides/sync-path.png" alt="On each scheduled run, changed documents are detected, written, removed and indexed" style="width: 1200px; max-width: none;"></a>
-</div>
-
-Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/sync-path.gif)
-
-
-<div role="region" aria-label="IngestSource indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestSource indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
-</div>
-
-Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/sync-path-2.gif)
-
-**Part 1 of 7 - ExportSource takes the lock.**
+**Part 1 of 7 - ImportSource takes the source lock or skips.** Look at the 3 endings of `AcquireImport`: the run
+continues, skips with no email, or fails with 1 email when the acceptance Lambda itself fails.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 130, "actorMargin": 30, "messageMargin": 25}}}%%
 sequenceDiagram
     participant EB as EventBridge Scheduler
-    participant EA as ExportSource
-    participant DDB as DynamoDB lock and source record
+    participant EA as ImportSource
+    participant AC as Acceptance Lambda
+    participant DDB as DynamoDB source lock and source record
+    participant SNS as SNS OpsAlerts
 
     EB->>EA: Schedule-n starts 1 execution - source n
-    EA->>EA: Route, then Config-n - scopes, concurrency, limits fixed at synth - an unknown source fails at UnknownSource
-    EA->>DDB: AddLock - native conditional put of lock#n, owner export#run
-    alt lock held by another run
+    EA->>EA: SelectSource - the projects or spaces, concurrency and limits are fixed at synth
+    EA->>AC: AcquireImport - scheduled lock check
+    AC->>DDB: conditional put of lock#n, owner import#run, expiry 45,000 s
+    alt previous execution still running, or a source indexing job is active
         EA->>EA: Skipped - no email
-    else lock taken
-        EA->>EA: the export deadline is set - execution start plus deadlineSeconds
-        Note over EA: the scopes follow in part 2
+    else source lock taken
+        Note over EA: the projects or spaces follow in part 2
+    else the acceptance Lambda fails after 3 retries
+        EA->>DDB: Release - only if this run is the owner
+        EA->>SNS: NotifyFailure - email RAG sync - import failed, then ImportFailed
     end
 ```
 
-**Part 2 of 7 - ExportScopes runs 1 child execution per scope.**
+**Part 2 of 7 - ImportProjectsOrSpaces runs 1 child execution per project or space.** Each child calls the importer
+until it gets a final answer. Look at the last block: only an accepted result is normal, and anything else is unsafe.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 130, "actorMargin": 30, "messageMargin": 25}}}%%
 sequenceDiagram
-    participant EA as ExportSource
-    participant CH as Child execution of 1 scope
-    participant EX as Exporter Lambda - engine plus implementation
+    participant EA as ImportSource
+    participant CH as Child execution of 1 project or space
+    participant EX as Importer Lambda - engine plus implementation
 
-    EA->>CH: ExportScopes - Distributed Map, at most sourceExport.n.concurrency children at once
-    loop each round, up to maxRoundsPerScope
-        CH->>CH: CheckDeadline - past the deadline the scope ends incomplete
-        CH->>EX: ExportScope - source, scope, owner
-        EX-->>CH: done, more, wait or busy
-        alt wait
-            CH->>CH: WaitForSource - Retry-After, then the next round
-        else busy
-            CH->>CH: WaitScopeBusy - 60 s, then the next round
+    EA->>CH: ImportProjectsOrSpaces - Distributed Map, at most sourceImport.n.concurrency children at once
+    loop until the importer returns complete or failed
+        CH->>EX: ImportBatch - source, project or space, owner
+        EX-->>CH: more, retry, complete or failed
+        alt retry
+            CH->>CH: WaitForRetryAfter - retryAfterSeconds, then the next call
         else more
-            CH->>CH: the next round
+            CH->>CH: the next call
         end
     end
-    CH-->>EA: scope, outcome, heldBack, stale
-    Note over EA,CH: a Lambda timeout ends only that scope - killed
+    alt complete with partial, or failed with ListingUnavailable or DocumentReadFailed
+        CH-->>EA: ReturnImportResult - project or space, status, partial or error
+    else an error after the throttle retries, or a result the Choice does not accept
+        CH-->>EA: ReturnUnsafeWrites - status unsafe, a call may still write
+    end
 ```
 
-**Part 3 of 7 - 1 exporter call works on 1 scope.**
+**Part 3 of 7 - 1 importer call works on 1 project or space.** Read it top to bottom: the lock check, the claim on
+the checkpoint, the repair of a stopped call, then the 4 ways the call ends.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant EX as Exporter Lambda - engine plus implementation
+    participant EX as Importer Lambda - engine plus implementation
     participant SRC as GitLab or Confluence API
     participant S3 as S3 corpus, checkpoints and listings
-    participant DDB as DynamoDB lock and source record
+    participant DDB as DynamoDB source lock and source record
 
-    EX->>DDB: read lock#n - LockLost if another owner or draining
-    EX->>S3: claim ingestion-state/n/scopes/scope.json - conditional write
+    EX->>DDB: read lock#n - LockLost if another owner, expired or draining
+    EX->>S3: claim ingestion-state/n/scopes/project-or-space.json - conditional write
     opt a stopped call left a claim
-        EX->>S3: repair the torn pair - delete body, metadata file and exact rows
+        EX->>S3: repair the torn pair - delete body and metadata file
     end
-    EX->>S3: read ingestion-state/n/listings/scope.json - the saved listing, if any
-    EX->>SRC: list_scope_resumable - changes of this scope only
+    EX->>S3: read ingestion-state/n/listings/project-or-space.json - the saved listing, if any
+    EX->>SRC: list the changes of this project or space only
     opt Confluence -
         EX->>SRC: list the space's content labels, then the pages labelled deprecated
     end
@@ -823,125 +768,135 @@ sequenceDiagram
         EX->>S3: save the listing, release the claim
         EX-->>EX: return more
     else the source asks for a wait
-        EX-->>EX: return wait with waitSeconds
+        EX-->>EX: return retry with retryAfterSeconds
+    else the project or space cannot be listed
+        EX-->>EX: return failed - ListingUnavailable, the project or space is unreadable
+    else a listed document cannot be read
+        EX-->>EX: return failed - DocumentReadFailed, the import is incomplete
     else every document is handled
         EX->>S3: Removal markers for removed documents, final checkpoint, delete the listing
-        EX-->>EX: return done - complete or incomplete
+        EX-->>EX: return complete - partial or not
     end
 ```
 
-**Part 4 of 7 - the engine handles each changed document.**
+**Part 4 of 7 - the engine handles each changed document.** Each write comes after an owner check, so a call that
+lost the source lock writes nothing more. A document that fails a check is held back, not written.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant EX as Exporter Lambda - engine plus implementation
+    participant EX as Importer Lambda - engine plus implementation
     participant SRC as GitLab or Confluence API
     participant S3 as S3 corpus and checkpoints
-    participant DDB as DynamoDB exact rows and source record
+    participant DDB as DynamoDB source lock
 
     loop each changed document
+        EX->>DDB: check the owner of lock#n - LockLost stops the call
+        EX->>S3: record the in-flight keys in the claim
         EX->>SRC: fetch
         alt not UTF-8, over 1 MiB, or metadata file malformed or over the metadata budget
-            EX->>EX: hold back, log RAG_INGEST_HELD_BACK
+            EX->>EX: exclude the document, log RAG_INGEST_HELD_BACK
             opt an older version is stored -
                 EX->>S3: set deprecated true in its stored metadata file
-                EX->>DDB: delete its exact rows (GitLab only)
             end
         else readable
             EX->>S3: put body and metadata file only if SHA changed
-            EX->>DDB: put identifier rows - pk identifier, sk document (GitLab only)
         end
         opt every 25 documents
-            EX->>DDB: re-read lock#n
-            EX->>S3: save the scope checkpoint
+            EX->>S3: save the project or space checkpoint
         end
     end
 ```
 
-**Part 5 of 7 - ExportSource cleans up, ends the source and sends the ingestion request.**
+**Part 5 of 7 - ImportSource cleans up, then sends the index request or fails.** After the Map,
+`CleanupRemovedContent` runs, also when a child returned `unsafe`. `ImportResult?` then picks 1 of 3 endings. Look at
+which failures wait 960 s (the drain) and which release the source lock at once.
 
 ```mermaid
-%%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
-sequenceDiagram
-    participant EA as ExportSource
-    participant CL as Cleanup Lambda
-    participant DDB as DynamoDB lock
-    participant Q as SQS ingestion request queue
-    participant SNS as SNS OpsAlerts
-
-    Note over EA,DDB: every scope child has ended
-    loop CleanupRemovedScopes - until done, up to maxCleanupRounds
-        EA->>CL: remove the documents of scopes no longer approved
-        CL-->>EA: done or more
-    end
-    EA->>EA: Completion - ok, incomplete, interrupted or failed
-    alt ok or incomplete
-        EA->>Q: SendIngestionRequest - the lock stays for IngestSource
-        Note over Q: a consumer starts IngestSource run n-export id
-    else interrupted - a scope was killed
-        EA->>DDB: ReleaseInterrupted - no email
-    else failed
-        opt the Map or the cleanup failed
-            EA->>DDB: MarkDraining, then DrainBeforeRelease waits 960 s
-        end
-        EA->>DDB: ReleaseAfterError
-        EA->>SNS: NotifyFailure - email RAG sync - export failed, then ExportFailed
-    end
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40}}}%%
+flowchart TD
+    MAP["ImportProjectsOrSpaces<br/>every child has ended"] --> CL["CleanupRemovedContent<br/>cleanup Lambda, no round cap"]
+    CL --> IR{"ImportResult?"}
+    IR -->|"cleanup returns more"| CL
+    IR -->|"a child unsafe, or unrepaired > 0"| MD["MarkDraining<br/>draining and drainUntil on lock#n"]
+    IR -->|"safe import, complete or incomplete"| SR["SendIndexRequest<br/>1 message to SQS"]
+    IR -->|"every project or space unreadable,<br/>or an invalid result"| RL["Release<br/>delete lock#n if owner"]
+    SR --> RS(["RequestSent<br/>the lock stays for IndexSource"])
+    MD --> DR["DrainBeforeRelease<br/>wait 960 s"] --> RL
+    RL --> NF["NotifyFailure<br/>email RAG sync - import failed"] --> IF(["ImportFailed"])
+    MAP -.->|"Map Run failed"| MD
+    CL -.->|"error"| MD
+    SR -.->|"send failed after 3 tries"| RL
+    MD -.->|"error: no wait, no release,<br/>lock kept to expiry plus 960 s"| NF
 ```
 
-**Part 6 of 7 - the consumer starts IngestSource, which takes over the lock and runs the ingestion job.**
+- A safe import, complete or incomplete, sends 1 index request. It has 5 keys: `source`, `importId`,
+  `snapshotCapturedAt`, `importComplete` and `partial`. ImportSource then ends, and IndexSource takes over the same
+  source lock.
+- A listed document that cannot be read makes the import incomplete. That sends no email. The request carries
+  `importComplete=false`, so the Last complete sync does not move.
+- `unrepaired` counts approved projects or spaces whose checkpoint still has a claim. A value over 0 drains.
+- 1 unreadable project or space keeps its documents (D-74), and the import completes with `partial=true`. When every
+  project or space is unreadable, the import fails with `ListingUnavailable`.
+
+Nothing stops an execution or a job. See ADR-0022 and D-265.
+
+**Part 6 of 7 - the consumer starts IndexSource, which takes over the source lock and runs the ingestion job.** Follow
+the run from the queue to the poll loop. The 2 failure notes show which errors end the run at once.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant Q as SQS ingestion request queue
+    participant Q as SQS index request queue
     participant CO as Consumer Lambda
-    participant IS as IngestSource
-    participant AC as Accept Lambda
+    participant IS as IndexSource
+    participant AC as Acceptance Lambda
+    participant DDB as DynamoDB source lock
     participant KB as Bedrock Knowledge Base
 
-    Q->>CO: 1 message, batch 1 - the ingestion request
-    CO->>IS: start run source-export id - a duplicate request starts nothing new
-    IS->>AC: AcceptIngestionRequest - check the request, take over the lock, owner ingest#run
-    loop until the job starts - ListIngestionJobs first
-        IS->>KB: StartIngestionJob - ClientToken SHA-256 of the run name
-        alt the Knowledge Base is busy with the other source
-            IS->>IS: WaitCapacity - 300 s
-        else the start result is unknown
-            IS->>KB: ListIngestionJobs - adopt the job whose description is the run name, up to 10 checks
-        end
-    end
+    Q->>CO: 1 message, batch 1 - the index request
+    CO->>IS: start run source-import id - a duplicate request starts nothing new
+    IS->>AC: AcceptIndexRequest - check the request, move lock#n from import#id to index#name
+    Note over IS,AC: LockLost, RequestRejected or a Lambda error after 3 retries - Notify, IndexFailed
+    IS->>KB: StartIngestionJob - ClientToken SHA-256 of the run name
+    Note over IS,KB: Conflict, ServiceQuotaExceeded or Throttling - native retry 3 times, 300 s apart. Any start error that remains goes to FinaliseResult in part 7
+    IS->>DDB: RecordIndexJob - save indexJobId on lock#n
+    Note over IS,DDB: a failed save - Notify, IndexFailed, the lock is kept
     loop until terminal - no poll limit
         IS->>IS: WaitJob - 60 s
-        IS->>IS: RenewLock - extend the lock expiry
-        IS->>KB: GetJob - 30 s timeout, retries on a timeout or a transient error
+        IS->>KB: GetJob - a transient error waits for the next poll, any other error goes to FinaliseResult
     end
     Note over IS,KB: the job ended - the outcome follows in part 7
 ```
 
-**Part 7 of 7 - IngestSource acts on the outcome of the job.**
+**Part 7 of 7 - FinaliseResult acts on the outcome of the job.** Only the first branch moves the Last complete sync.
+The 2 branches after it end the run with no email. Every other branch sends 1 email.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant IS as IngestSource
-    participant CM as Commit Lambda
-    participant DDB as DynamoDB source record and lock
+    participant IS as IndexSource
+    participant FR as FinaliseResult Lambda
+    participant DDB as DynamoDB source record and source lock
     participant SNS as SNS OpsAlerts
 
-    alt COMPLETE with zero failed documents and export complete
-        IS->>CM: CommitIngestion
-        CM->>DDB: one TransactWriteItems - put source item, delete lock item if owner
+    IS->>FR: FinaliseResult - the job status and the request
+    alt COMPLETE with zero failed documents and import complete
+        FR->>DDB: one TransactWriteItems - put source item, delete lock item if owner
         Note over DDB: source item holds snapshotCapturedAt, indexedAt, jobId, partial
-        IS->>IS: PublishHeartbeat - metric for SourceFreshnessAlarm
-    else COMPLETE but export incomplete
-        IS->>DDB: ReleaseIncomplete - last complete sync not moved, no email
-    else FAILED, STOPPED or failed documents
-        IS->>DDB: ReleaseFailedJob
-        IS->>SNS: Notify - email RAG sync - ingest failed
-    else the start stays unresolved after 10 checks
-        IS->>SNS: Notify - email, the lock stays for the Owner
+        FR->>FR: publish LastCompleteSyncUpdated - best effort, after the commit
+    else the same, but a newer import is already recorded
+        FR->>DDB: superseded - release, no email
+    else COMPLETE with zero failed documents but import incomplete
+        FR->>DDB: release - last complete sync not moved, no email
+    else FAILED, STOPPED, failed documents, or a definitive start rejection with no active job on this source's data source
+        FR->>DDB: release - last complete sync not moved
+        IS->>SNS: Notify - email RAG sync - index failed
+    else uncertain start, unreadable status, active job on this data source, or failed inspection
+        FR->>DDB: keep the source lock - the next schedule inspects Bedrock
+        IS->>SNS: Notify - email RAG sync - index failed
+    else the FinaliseResult Lambda fails after 3 retries
+        IS->>SNS: Notify - email RAG sync - index failed, the lock is kept
     end
 ```
 
@@ -949,12 +904,19 @@ sequenceDiagram
 
 ## 4. Sequence: question to answer
 
+This section follows 1 question from API Gateway to the response. The first picture shows the AWS services that 1
+query Lambda run calls.
+
+<div role="region" aria-label="Answer generation on AWS: API Gateway, the steps of 1 query Lambda run, S3 Vectors, Bedrock and the DynamoDB tables. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/diagrams/answer-generation.svg"><img src="../assets/diagrams/answer-generation.svg" alt="Answer generation on AWS: API Gateway, the steps of 1 query Lambda run, S3 Vectors, Bedrock and the DynamoDB tables" style="width: 1900px; max-width: none;"></a>
+</div>
+
 [![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
 
 [View the steps](../assets/slides/no-agent-loop.gif)
 
 The answer path, the same for every Question:
-Content pause check, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
+Content pause check, cost guard, generate, Answer policy, and one `QueryOutcome`. The
 serving module projects that outcome twice: the audit record first (if that write fails, the request is refused), then the
 response. A stale index answers and says so in `index`; only the Content pause blocks.
 
@@ -970,11 +932,11 @@ Key behaviours:
 - **Converse with hybrid search, the 1 answer path.** The implementation embeds the question
   and calls S3 Vectors `QueryVectors` with a vector and a keyword part. Then it runs an optional Rerank
   in eu-central-1, then Converse.
-- **A failed exact lookup does not stop the answer (D-98).** A lookup fault does not stop the Question. The answer
-  ships without `related` links, and the audit record keeps the fault in `lookupFault`.
 - **Follow-up questions.** A follow-up sends the last answer's `sessionId` in the
   header `x-rag-session-id`. The Conversation module reads the last 3 turns from
-  `ConversationTable`, and `ConverseGeneration` rewrites the question for retrieval. In mode
+  `ConversationTable`, and `ConverseGeneration` rewrites the question for retrieval. A session expires
+  logically 24 h after its last turn: an expired, missing or invalid `ttl` gives no history and a new session id
+  (D-268). In mode
   `secret-header` the `sessionId` is a session id signed for the signed-in User (`x-rag-user`); a session id
   signed for anyone else starts a new Conversation. The audit record keeps only `sessionHash`, a SHA-256 of the id.
 
@@ -1033,8 +995,8 @@ sequenceDiagram
 sequenceDiagram
     participant L as QueryFn - lambda-handler and handleQuery
     participant R as Router.run
-    participant DF as DynamoDB control table
-    participant DC as DynamoDB cost table
+    participant DF as DynamoDB SystemStateTable - pause and source records
+    participant DC as DynamoDB SystemStateTable - spend-stop and count
 
     opt secret-header mode and a session token sent -
         L->>L: openSession - a session id signed for another User starts a new Conversation
@@ -1051,29 +1013,24 @@ sequenceDiagram
             DC-->>R: blocked
             Note over R: outcome is cost/over-cap or cost/spend-stop with index
         else allowed - one unit used
-            Note over R,DC: lookup and generation follow in part 3
+            Note over R,DC: generation follows in part 3
         end
     end
 ```
 
-**Part 3 of 4 - the exact lookup and the generation: Converse with hybrid search.**
+**Part 3 of 4 - the generation: Converse with hybrid search.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
     participant R as Router.run - with Conversation and ConverseGeneration
-    participant DX as DynamoDB exact index
     participant CT as DynamoDB ConversationTable
     participant B as Bedrock eu-west-1 - models
     participant SV as S3 Vectors index
     participant RR as Bedrock Rerank - eu-central-1
 
-    opt question has identifiers
-        R->>DX: exact lookup
-        DX-->>R: matches, or a fault - kept as lookupFault, no related links -
-    end
     opt a sessionId was sent
-        R->>CT: GetItem - the last 3 turns, a fault starts a new session
+        R->>CT: GetItem - the last 3 turns, an expired ttl or a fault starts a new session
         R->>B: Converse - rewrite the follow-up into a standalone question, for retrieval only
     end
     R->>B: InvokeModel - embed the question with the KB's embedding model
@@ -1105,14 +1062,13 @@ sequenceDiagram
         R->>B: does the answer answer the Question - on a fault the answer continues, with a step -
     end
     R->>CT: PutItem - record the turn after the gate, a refused turn with an empty answer, a fault sets sessionSaveFailed
-    R->>R: uncited exact hits become related links
-    R-->>L: one QueryOutcome - result, index, related, retrievedSources, lookupFault
-    L->>A: toAuditRecord - outcome, status, citedUris, retrievedSources, steps, lookupFault, latencyMs, sessionHash, hybridFallback, sessionSaveFailed
+    R-->>L: one QueryOutcome - result, index, retrievedSources
+    L->>A: toAuditRecord - outcome, status, citedUris, retrievedSources, steps, latencyMs, sessionHash, hybridFallback, sessionSaveFailed
     alt audit write fails
         L->>L: log audit-delivery-failed - AuditDeliveryFailedAlarm -
         L-->>U: 502 - the request is refused
     else audit written
-        L-->>U: toResponse - answer or Refusal, citations, related, index, traceId, sessionId
+        L-->>U: toResponse - answer or Refusal, citations, index, traceId, sessionId
     end
 ```
 
@@ -1124,67 +1080,68 @@ One GitLab Markdown file from its project to the moment it can be
 cited. Everything left of `StartIngestionJob` is code in this repository; everything right of it
 is managed by Bedrock and configured by us.
 
-**Part 1 of 3 - the changed file is read and checked.**
+**Part 1 of 3 - the changed file is read and checked.** The importer reads only what changed since the checkpoint.
+Look at the 2 exits to "Held back": a file that fails a check is not written, and an older stored version is withdrawn.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    HEAD["Project HEAD SHA differs from the scope checkpoint"]
+    HEAD["Project HEAD SHA differs from the project checkpoint"]
     CMPR["GitLab compare - changed paths only"]
     SRC["Changed file - repo/docs/guide.md"]
     READ["fetch - UTF-8 and at most 1 MiB"]
-    QUAR["Held back - kept, alarm, not fetched until its blob changes - a stored older version is marked deprecated"]
+    QUAR["Held back - not written, logged - a stored older version gets deprecated true"]
     NORM["normalize text, parse front matter"]
+    META["metadata file - at most 921 bytes and 30 keys"]
     SHA["body SHA and metadata SHA"]
-    GATE{"SHA differs from the scope checkpoint"}
-    IDX["DynamoDB exact rows - 1 row per identifier and document"]
 
     HEAD --> CMPR --> SRC --> READ
-    READ -->|"permanent failure"| QUAR
-    READ -->|"readable"| NORM --> SHA --> GATE
-    SHA -->|"metadata file over 921 bytes<br/>or 30 keys"| QUAR
-    NORM -->|"declared identifiers"| IDX
+    READ -->|"not UTF-8 or too large"| QUAR
+    READ -->|"readable"| NORM --> META
+    META -->|"over the budget or malformed"| QUAR
+    META -->|"fits"| SHA
 ```
 
-**Part 2 of 3 - the file is written to S3 and the ingestion job starts.**
+**Part 2 of 3 - the file is written to S3, and the index request starts the ingestion job.** The SHA gate skips an
+unchanged file. Follow the arrows after the checkpoint: the job starts only after the whole import and its cleanup.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    GATE{"SHA differs from the scope checkpoint"}
+    GATE{"SHA differs from the project checkpoint"}
     SKIP["Skip - no rewrite and no re-embed"]
     BODY["S3 object - gitlab/repo/docs/guide.md"]
     SIDE["S3 metadata file - .metadata.json, typed attributes"]
-    STATE["Scope checkpoint - ingestion-state/gitlab/scopes/"]
-    IA["IngestSource machine - after ExportSource"]
-    JOB["StartIngestionJob on the prefix data source"]
+    STATE["Project checkpoint - ingestion-state/gitlab/scopes/"]
+    REQ["ImportSource - after the Map and CleanupRemovedContent, SendIndexRequest"]
+    Q["SQS index request queue, consumer Lambda"]
+    IA["IndexSource run - AcceptIndexRequest"]
+    JOB["StartIngestionJob on the gitlab/ data source"]
 
     GATE -->|"unchanged"| SKIP
     GATE -->|"changed"| BODY
     GATE -->|"changed"| SIDE
     BODY --> STATE
     SIDE --> STATE
-    IA --> JOB
+    STATE --> REQ --> Q --> IA --> JOB
 ```
 
-**Part 3 of 3 - Bedrock indexes the file and a question can cite it.**
+**Part 3 of 3 - Bedrock indexes the file and a question can cite it.** Everything after `StartIngestionJob` is
+managed by Bedrock.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    JOB["StartIngestionJob on the prefix data source"]
-    IDX["DynamoDB exact rows - 1 row per identifier and document"]
+    JOB["StartIngestionJob on the gitlab/ data source"]
     CHUNK["Bedrock chunking - SEMANTIC, 512 tokens, buffer 1, breakpoint 95, ADR-0021"]
     EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions"]
     VEC["S3 Vectors record - embedding plus metadata"]
     QRY["QueryVectors - hybrid - top k 12, deprecated filtered"]
     CITE["Citation - title, sourceUri, modifiedAt"]
-    REL["related link - title and url, not a citation"]
 
     JOB -.managed by Bedrock.-> CHUNK
     CHUNK --> EMB --> VEC
     VEC --> QRY --> CITE
-    IDX -.exact hit the answer does not cite.-> REL
 ```
 
 **2 constraints on this flow are hard to reverse.** Chunking is fixed when the data source is created. A
@@ -1195,241 +1152,140 @@ when the index is created. A change replaces the index. Both are replacements, n
 
 ## 6. Sync machines, state by state
 
-<div role="region" aria-label="Each source runs its own ExportSource execution, 1 child execution per scope. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/export-source.png"><img src="../assets/slides/export-source.png" alt="Each source runs its own ExportSource execution, 1 child execution per scope" style="width: 1200px; max-width: none;"></a>
+This section is the owner of the 2 sync state machines. Every box name is a state name in the synthesized definition
+([D-256 to D-266](../decision-log.md) hold the design). The AWS console shows the same names: the CDK construct ids
+are `ImportSource` and `IndexSource`.
+
+- ImportSource: `infra/constructs/import-source-construct.ts`. 1 execution per source, input `{"source":"n"}`, 12 h
+  timeout. It has 14 top-level states. Its child execution (`infra/constructs/import-batch-steps.ts`) has 5 states.
+- IndexSource: `infra/constructs/index-source-construct.ts`. 1 run per index request, 24 h timeout. It has 10 states.
+
+<div role="region" aria-label="The import phase on AWS: 1 ImportSource execution per source, 1 child per project or space, the S3 corpus and the 3 endings. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/diagrams/sync-import.svg"><img src="../assets/diagrams/sync-import.svg" alt="The import phase on AWS: 1 ImportSource execution per source, 1 child per project or space, the S3 corpus and the 3 endings" style="width: 1900px; max-width: none;"></a>
 </div>
 
-Scroll horizontally or open the image to read the diagram.
+**ImportSource.** Solid arrows are the normal path; dotted arrows are caught errors. Look at the 3 endings:
+`Skipped` and `RequestSent` succeed, and every path through `Release` ends in `ImportFailed` with 1 email.
 
-[View the steps](../assets/slides/export-source.gif)
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+flowchart TD
+  SS["SelectSource"] --> AI["AcquireImport<br/>acceptance Lambda"]
+  AI --> AQ{"Acquired?"}
+  AQ -->|no| SK(["Skipped<br/>no email"])
+  AQ -->|yes| MAP["ImportProjectsOrSpaces<br/>Distributed Map, 1 child per project or space"]
+  MAP --> CL["CleanupRemovedContent<br/>cleanup Lambda"]
+  CL --> IR{"ImportResult?"}
+  IR -->|cleanup more| CL
+  IR -->|unsafe or unrepaired| MD["MarkDraining"]
+  IR -->|safe| SR["SendIndexRequest<br/>SQS"]
+  IR -->|every project or space unreadable,<br/>or invalid result| RL["Release"]
+  SR --> RS(["RequestSent<br/>lock kept for IndexSource"])
+  MD --> DR["DrainBeforeRelease<br/>960 s"] --> RL
+  RL --> NF["NotifyFailure<br/>RAG sync - import failed"] --> IF(["ImportFailed"])
+  AI -.error.-> RL
+  MAP -.Map Run failed.-> MD
+  CL -.error.-> MD
+  SR -.send failed after 3 retries.-> RL
+  MD -.error - no release, lock kept.-> NF
+```
 
-<div role="region" aria-label="IngestSource indexes 1 source and records its last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/ingest-source.png"><img src="../assets/slides/ingest-source.png" alt="IngestSource indexes 1 source and records its last complete sync" style="width: 1200px; max-width: none;"></a>
+**The ImportSource child execution, 1 per project or space.** `ImportProjectsOrSpaces` starts 1 child for each
+project or space. Each child calls the importer until it gets a final answer. Look at the 2 endings: the parent drains
+when any child ends in `ReturnUnsafeWrites`, because a call may still write.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40}}}%%
+flowchart TD
+  IB["ImportBatch<br/>importer Lambda"] --> IC{"ImportComplete?"}
+  IC -->|more| IB
+  IC -->|retry| WR["WaitForRetryAfter"] --> IB
+  IC -->|complete, or failed ListingUnavailable<br/>or DocumentReadFailed| RIR(["ReturnImportResult"])
+  IC -->|anything else| RU(["ReturnUnsafeWrites"])
+  IB -.error after throttle retries.-> RU
+```
+
+<div role="region" aria-label="The index phase on AWS: the index request queue, 1 IndexSource run per request, the Bedrock ingestion job and the FinaliseResult outcomes. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/diagrams/sync-index.svg"><img src="../assets/diagrams/sync-index.svg" alt="The index phase on AWS: the index request queue, 1 IndexSource run per request, the Bedrock ingestion job and the FinaliseResult outcomes" style="width: 1900px; max-width: none;"></a>
 </div>
 
-Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/ingest-source.gif)
-
-These are the Step Functions states of the 2 reusable sync machine definitions
-([D-256 to D-262](../decision-log.md) hold the design). Each source runs ExportSource as its own execution.
-
-- ExportSource: `infra/constructs/export-source-construct.ts`. 1 execution per source, input `{"source":"n"}`.
-  The 2 sources share no state and no wait. The scope loop is `infra/constructs/scope-export-steps.ts`.
-- IngestSource: `infra/constructs/ingest-source-construct.ts`. 1 run per ingestion request. The runs share the Knowledge
-  Base, which allows 1 active ingestion job, so they index 1 source after the other.
-
-ExportSource adds and removes the Source lock in native DynamoDB states. Its Lambda states call the exporter
-Lambda (`ExportScope`) and the cleanup Lambda (`CleanupRemovedScopes`) of source `n`.
-
-ExportSource, with the states of 1 source `n`:
-
-**Part 1 of 3 - the lock, the scopes and the cleanup.**
+**IndexSource.** The consumer Lambda starts 1 run per index request. `Finished?` sends an ended job (COMPLETE, FAILED
+or STOPPED) to `FinaliseResult`, then reads its outcome. Look at where each error goes: an error before
+the job exists or a failed save of the job id goes straight to `Notify`. A start or status error goes to
+`FinaliseResult`, which decides whether the source lock is released or kept.
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
+%%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40}}}%%
 flowchart TD
-    ROUTE{Route<br/>on source}
-    UNK[UnknownSource - Fail]
-    CFG[Config-n<br/>fixed at synth]
-    ADD[AddLock<br/>native conditional put]
-    SKIP[Skipped - no email]
-    MAP[ExportScopes<br/>Distributed Map, 1 child per scope,<br/>concurrency from sourceExport.n]
-    CLEAN[CleanupRemovedScopes<br/>cleanup Lambda]
-    CMORE{CleanupMore?<br/>up to maxCleanupRounds}
-    COMP[Completion<br/>see part 3]
-    MD[MarkDraining]
-    DRAIN[DrainBeforeRelease<br/>wait 960 s]
-    RAE[ReleaseAfterError]
-
-    ROUTE -->|known| CFG --> ADD
-    ROUTE -->|otherwise| UNK
-    ADD -->|lock taken| MAP --> CLEAN --> CMORE
-    CMORE -->|more| CLEAN
-    CMORE -->|done| COMP
-    ADD -.held by another run.-> SKIP
-    ADD -.other error.-> RAE
-    MAP -.child error,<br/>for example LockLost.-> MD
-    CLEAN -.error.-> MD
-    MD --> DRAIN --> RAE
+  AR["AcceptIndexRequest<br/>acceptance Lambda: lock import# to index#"] --> SJ["StartIngestionJob<br/>retry Conflict, Quota, Throttling 3 x 300 s"]
+  SJ --> RJ["RecordIndexJob<br/>indexJobId on lock#source"]
+  RJ --> WJ["WaitJob 60 s"] --> GJ["GetJob"] --> FN{"Finished?"}
+  FN -->|job running| WJ
+  FN ---->|job ended| FR["FinaliseResult<br/>FinaliseResult Lambda"]
+  SJ -.start error.-> FR
+  GJ -.transient error.-> WJ
+  GJ -.other error.-> FR
+  FR --> FN
+  FN -->|indexed, superseded,<br/>import incomplete| DN(["Done"])
+  FN -->|any other outcome| NT["Notify<br/>RAG sync - index failed"]
+  AR -.error - LockLost, RequestRejected.-> NT
+  RJ -.error, lock kept.-> NT
+  FR -.Lambda error.-> NT
+  NT --> FL(["Failed: IndexFailed"])
 ```
 
-**Part 2 of 3 - the child execution of 1 scope.** The Map starts 1 child per scope. Each child loops up to
-`maxRoundsPerScope` rounds.
+**The outcomes of FinaliseResult.** This table matches the outcome branches in section 3, part 7. "Kept" means
+that the next scheduled `AcquireImport` makes 1 Bedrock read and then recovers the source lock.
 
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    CD[CheckDeadline]
-    PD{PastDeadline?}
-    SPD[ScopePastDeadline<br/>outcome incomplete]
-    EXS[ExportScope<br/>exporter Lambda]
-    SB{ScopeBusy?}
-    WSB[WaitScopeBusy<br/>60 s]
-    CC[CheckScopeCounts]
-    VC{ValidScopeCounts}
-    SR{ScopeResult}
-    SC[ScopeComplete<br/>complete or incomplete]
-    INC[IncrementScopeRound]
-    RL{ScopeRoundLimit}
-    SI[ScopeIncomplete]
-    WOC{WaitOrContinue}
-    WFS[WaitForSource<br/>waitSeconds]
-    KILL[ScopeKilled<br/>Lambda timeout]
-    INV[InvalidScopeResult - Fail]
-
-    CD --> PD
-    PD -->|yes| SPD
-    PD -->|no| EXS --> SB
-    SB -->|busy| WSB --> INC
-    SB -->|otherwise| CC --> VC
-    VC -->|yes| SR
-    VC -->|no| INV
-    SR -->|done| SC
-    SR -->|more or wait| INC
-    SR -->|otherwise| INV
-    INC --> RL
-    RL -->|round at the limit| SI
-    RL -->|otherwise| WOC
-    WOC -->|wait within maxWait| WFS --> CD
-    WOC -->|wait too long| SI
-    WOC -->|otherwise| CD
-    EXS -.->|"Sandbox.Timedout,<br/>Lambda.Unknown,<br/>States.Timeout"| KILL
-```
-
-**Part 3 of 3 - the outcome and the release.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    COMP[Completion<br/>native Pass]
-    USE{Usable?}
-    SEND[SendIngestionRequest<br/>SQS, the lock stays]
-    SENT[RequestSent]
-    RI[ReleaseInterrupted]
-    INT[Interrupted - no email]
-    CF[CompletionFailed]
-    RAE[ReleaseAfterError]
-    NF[NotifyFailure - 1 email]
-    EF[ExportFailed]
-
-    COMP --> USE
-    USE -->|ok or incomplete| SEND --> SENT
-    USE -->|interrupted| RI --> INT
-    USE -->|failed or otherwise| CF --> RAE
-    SEND -.error after retries.-> RAE
-    RAE --> NF --> EF
-```
-
-IngestSource, with the states of 1 run for 1 source `n`:
-
-**Part 1 of 3 - accept the request, then find or start the job.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    AIR[AcceptIngestionRequest<br/>check the request,<br/>take over the lock]
-    IM[InitialMode]
-    RS[ResetJobSearch]
-    LIST[ListIngestionJobs]
-    EV{EvaluateJobSearch}
-    WC[WaitCapacity<br/>300 s]
-    ADOPT[AdoptJob]
-    SJ[StartIngestionJob<br/>ClientToken SHA-256]
-    RR[ReleaseRefusedStart]
-    MU[MarkUnresolvedStart]
-    WU[WaitUnresolved<br/>30 s]
-    CU[CountUnresolved]
-    MORE{MoreUnresolvedChecks?<br/>fewer than 10}
-    SU[StartUnresolved]
-    NF[Notify<br/>1 email]
-    WJ[WaitJob<br/>part 2]
-
-    AIR --> IM --> RS --> LIST --> EV
-    AIR -.error.-> NF
-    EV -->|another run's job is active| WC --> RS
-    EV -->|a job has this run's name| ADOPT --> WJ
-    EV -->|otherwise| SJ --> WJ
-    EV -->|start unresolved, no match| CU --> MORE
-    MORE -->|yes| WU
-    MORE -->|no| SU --> NF
-    SJ -.KB busy.-> WC
-    SJ -.throttled.-> RS
-    SJ -.refused: validation,<br/>access, not found.-> RR --> NF
-    SJ -.unknown error.-> MU --> WU --> RS
-```
-
-**Part 2 of 3 - the poll.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    WJ[WaitJob<br/>60 s]
-    RN[RenewLock<br/>extend the lock expiry]
-    GJ[GetJob<br/>30 s timeout]
-    JE{JobEnded?}
-    LL[LockLost]
-    NF[Notify<br/>1 email]
-    OUT[SuccessfulJob?<br/>part 3]
-
-    WJ --> RN --> GJ --> JE
-    JE -->|no| WJ
-    JE -->|COMPLETE, FAILED or STOPPED| OUT
-    GJ -.timeout or transient error<br/>after retries.-> WJ
-    GJ -.other error.-> NF
-    RN -.lock not mine.-> LL --> NF
-```
-
-**Part 3 of 3 - the outcome of the job and the end of the run.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    SJ{SuccessfulJob?}
-    CE{CompleteExport?}
-    CI[CommitIngestion<br/>last complete sync + lock delete]
-    PH[PublishHeartbeat]
-    RI[ReleaseIncomplete<br/>no email]
-    JF[IngestionJobFailed]
-    RFJ[ReleaseFailedJob]
-    NF[Notify<br/>1 email]
-    HF[HeartbeatFailed]
-    DN[Done]
-    FL[Failed]
-
-    SJ -->|COMPLETE,<br/>zero failed documents| CE
-    SJ -->|otherwise| JF --> RFJ --> NF --> FL
-    CE -->|yes| CI --> PH --> DN
-    CE -->|no| RI --> DN
-    CI -.error.-> NF
-    PH -.error after retries.-> HF --> NF
-```
+| Input | Outcome | Source lock | Email | Run ends |
+|---|---|---|---|---|
+| Job COMPLETE, 0 failed documents, import complete | `indexed`: Last complete sync written | deleted | no | `Done` |
+| The same, but a newer import is already recorded | `superseded` | released | no | `Done` |
+| Job COMPLETE, 0 failed documents, import incomplete | `released`, `importIncomplete` | released | no | `Done` |
+| Job FAILED or STOPPED | `released`, `jobFailed` | released | yes | `Failed` |
+| Job COMPLETE with failed documents | `released`, `documentsFailed` | released | yes | `Failed` |
+| Definitive start error, no active job on this source's data source | `released`, `startRejected` | released | yes | `Failed` |
+| Definitive start error, a job is active on this data source | `retained`, `activeJob` | kept | yes | `Failed` |
+| Uncertain start error | `retained`, `uncertainStart` | kept | yes | `Failed` |
+| Unreadable job status | `retained`, `unreadableStatus` | kept | yes | `Failed` |
+| The data source cannot be inspected | `retained`, `inspectionFailed` | kept | yes | `Failed` |
 
 **Justification.**
 
-- The last complete sync heartbeat feeds `SourceFreshnessAlarm-n`, which fires when the heartbeat stops. That 1 alarm
-  covers a failed, timed-out, aborted, incomplete or often skipped run, and a schedule that never fired.
+- `FinaliseResult` publishes `LastCompleteSyncUpdated` after the commit, best effort. When the publish fails, it logs
+  `RAG_SYNC_METRIC_FAILED`, sets `metricPublished: false` and still succeeds. `SourceFreshnessAlarm-n` fires when that
+  metric stops. That 1 alarm covers a failed, timed-out, aborted, incomplete or often skipped run, and a schedule that
+  never fired.
 - Separate alarms watch each machine's timed-out and aborted runs, the schedule DLQ, the age of the oldest
-  request in the queue and the queue's DLQ. A failed ExportSource run sends its own email, so it has no
-  failed-run alarm.
-- A failed source never stops the other one. The 2 ExportSource executions share no state.
-- ExportSource sends an ingestion request only when the export is usable. A held lock is a skip, not a failure.
-  ExportSource does not wait for IngestSource.
-- A busy Knowledge Base is not a failure. IngestSource waits 300 s and checks again, because Bedrock allows 1
-  active ingestion job across the Knowledge Base.
-- A start that IngestSource cannot resolve does not prove that the job stopped. IngestSource lists the jobs and adopts
-  the one with its run name. After 10 checks it sends 1 email and keeps the lock for the Owner ([D-134](../decision-log.md#d-134)).
-- A scope that times out ends `killed`. The other scopes run on. `Completion` then gives `interrupted`: the lock
-  is removed, no email is sent and no ingestion request is sent.
-- A child failure fails the Map. A failed Map does not stop the exporter calls it already started. So
-  `MarkDraining` makes every later lock check fail, and `DrainBeforeRelease` waits 960 s (the exporter timeout
-  plus 60 s) before the release. A failed acquire or a request that cannot be sent releases at once, because
-  no exporter call can still run.
-- A request whose send result is unknown is retried with the same body. The consumer's fixed run name
-  (`<source>-<export id>`) makes a duplicate harmless. After the release, IngestSource's takeover refuses a
-  request that did arrive.
-- `AcceptIngestionRequest` is the 1 trust boundary: it rejects a malformed request and a lock that the
-  request's owner no longer holds.
+  request in the queue and the queue's DLQ. A failed ImportSource run sends its own email, so it has no
+  failed-run alarm. The timed-out ImportSource alarm means the 12 h timeout.
+- A failed source never stops the other one. The 2 ImportSource executions share no state.
+- ImportSource sends an index request after a safe import. An owned source is a skip, not a failure.
+  ImportSource does not wait for IndexSource.
+- An active Knowledge Base job can block a start. The docs say that Bedrock allows 1 active ingestion job per
+  Knowledge Base (Service Quotas: default 1, not adjustable). After 3 retries, IndexSource keeps the source lock only while its own data source has
+  an active job. A scheduled import skips while a source job is active.
+- An uncertain start does not prove that the job stopped. IndexSource keeps the source lock. The next schedule makes
+  1 Bedrock read: `GetIngestionJob` of the recorded job, or, with no recorded job, `ListIngestionJobs` of the active jobs.
+  With no running job it takes over. A failed read skips.
+- An unsafe import marks draining: a child that may still write, unrepaired claims, a failed Map Run or a cleanup
+  error. `DrainBeforeRelease` waits 960 s (the importer Lambda timeout plus 60 s) before the release. No importer call
+  can still write after that. Then ImportSource sends 1 email and ends in `ImportFailed`.
+- Any other import failure releases at once: an `AcquireImport` error, an invalid result, every project or space
+  unreadable, or a failed send. Then ImportSource sends 1 email and ends in `ImportFailed`.
+- If `MarkDraining` fails, ImportSource does not wait or release. It sends 1 email and keeps the source lock until the
+  expiry plus the drain.
+- `SendIndexRequest` retries a failed send 3 times with the same body. If the send still fails, ImportSource
+  releases the source lock, sends 1 email and ends in `ImportFailed`. A request that did arrive is then refused by
+  `AcceptIndexRequest` (`LockLost`), so a second email, "index failed", is expected. The consumer's fixed run name
+  (`<source>-<import id>`) makes a duplicate request harmless.
+- `AcceptIndexRequest` is the 1 trust boundary: it rejects a malformed request and a source lock that another
+  owner holds (`LockLost`). It moves the lock from `import#<importId>` to `index#<name>`.
+- Limitation: a very large cleanup workload can reach the 25,000-event history limit. The parent then fails, sends no
+  index request and does not release. Saved progress survives. The next schedule resumes after the expiry and the drain.
+  Every per-state event count is `[VERIFY]`.
+- Redrive is denied on both machines and on the Map children (`SyncNoRedrive`).
+- Dev mock acceptance of this design has not run, and nothing is deployed.
 
 ---
 
@@ -1445,8 +1301,8 @@ org-wide Daily question cap. Every Question counts the same. The cap is context 
 flowchart TB
     Q[Question] --> GATE[Cost guard: strong read of the Spend stop<br/>then 1 conditional counter update]
     KS[(Spend stop item: set)] -.strongly consistent GetItem.-> GATE
-    GATE -->|over cap or Spend stop| BLOCK[429 - no lookup, no model call]
-    GATE -->|under cap| GEN[Exact lookup, generate, Answer policy]
+    GATE -->|over cap or Spend stop| BLOCK[429 - no model call]
+    GATE -->|under cap| GEN[Generate, Answer policy]
     BLOCK -.CapReached alarm<br/>when over cap.-> OPS[OpsAlerts]
 ```
 
@@ -1465,7 +1321,7 @@ flowchart TB
 **Justification.**
 
 - **Org-wide cap only, no per-team breakdown (ADR-0005).**
-- The Spend stop is a DynamoDB item. The cost guard reads it with a strongly consistent `GetItem` before the
+- The Spend stop is the item `spend-stop` in SystemStateTable. The cost guard reads it with a strongly consistent `GetItem` before the
   conditional counter update, with no transaction. The cap stays exact. The gap between the read and the
   update is 1 round trip ([D-138](../decision-log.md#d-138)).
 - Model spend reaches the tag-scoped budget, because each model is called through an application inference
@@ -1496,7 +1352,7 @@ flowchart TD
     CTX[CDK context: modelArn, nonAnswerCheckModelArn,<br/>apiProtection none or secret-header,<br/>indexWarnAfterHours,<br/>rerankerModelArn,<br/>guardrailTier, embeddingModelArn] --> SYN{cdk synth}
     ENVC[contracts/query-settings.ts<br/>every QueryFn setting] --> SYN
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
-    SYN -->|unknown apiProtection<br/>or guardrailTier,<br/>env var not in the contract| STOP[synth fails]
+    SYN -->|unknown apiProtection<br/>or guardrailTier,<br/>env var not in the contract,<br/>sourceImport concurrency over 40,<br/>syncSchedulesEnabled with sourceMock| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
     PRE[deploy-dev.sh --checks /<br/>pnpm run deploy:review] --> RES{check_model_region<br/>GetInferenceProfile destinations}
     RES -->|all in<br/>EU_INFERENCE_REGIONS| DEP[deploy]

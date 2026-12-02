@@ -26,7 +26,7 @@ function dailyMax(): number {
 }
 
 const deps = {
-  cap: new DynamoNotifyCap(makeDynamoDocumentClient(), { tableName: required('CAP_TABLE_NAME') }),
+  cap: new DynamoNotifyCap(makeDynamoDocumentClient(), { tableName: required('SYSTEM_STATE_TABLE_NAME') }),
   notifier: new SnsOpsNotifier(makeSnsClient(), { topicArn: required('OPS_TOPIC_ARN') }),
   tableName: required('FEEDBACK_TABLE_NAME'),
   dailyMax: dailyMax(),

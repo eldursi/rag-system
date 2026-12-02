@@ -1,33 +1,27 @@
 # Deploy to a dev account from a laptop
 
-> **Start page for the company account: `DEPLOYER.md` (repo root).** This page is for a laptop deploy to a dev account only. Never use it for the company account.
+> **Company account: start at `DEPLOYER.md` (repo root).** This page is for a laptop deploy to a dev account only. Never use it for the company account.
 
-This page takes a fresh clone to a working dev deploy in a new dev AWS account. A coding agent or a
-person can follow it from top to bottom.
+This page is for a developer, or a coding agent, who deploys the RAG system to a dev AWS account from a laptop.
+It gives the copy-and-paste path first, then the test steps, then the first-time setup of a new account, then the background.
 
-Every step has a command or a named action by a person. Every step ends with a **Worked when** line that a
-command can check. If a check fails, stop at that step. Do not go on.
+Run every command from the repo root, in 1 zsh terminal. Every step ends with a **Worked when** line that a command can check.
+If a check fails, stop at that step. For a guided option, run `scripts/try-it.sh` (see `scripts/README-try-it.md`).
 
-The page has 2 parts:
+Pick your case:
 
-1. **The procedure** (Steps 1 to 15). Follow it in order.
-2. **Reference** (after Step 15): deploys with real sources, the docs site, and the quick check
-   against a real corpus.
-
-**The stacks already exist in the account?** Skip the procedure. Use
-[Redeploy an account that already has the stacks](#redeploy-an-account-that-already-has-the-stacks).
-For a short copy-paste runbook with the mock sources, see [Dev deploy and test, copy and paste](dev-deploy-and-test.md).
+- **The stacks `RagIngestionStack` and `RagRetrievalStack` exist:** go to [Deploy](#deploy).
+- **A new account:** do [First-time setup of a new account](#first-time-setup-of-a-new-account) (Steps 1 to 8), then Deploy.
 
 ---
 
-## Redeploy an account that already has the stacks
+## Deploy
 
-Use this section when `RagIngestionStack` and `RagRetrievalStack` already exist, for example after you pull new code.
-Run every command from the repo root, in 1 terminal.
+Use this section when both stacks exist, for example after you pull new code.
 
 **Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy.
 A value that you leave out goes back to its default. For example, a deploy without the source settings deletes the
-2 sync machines (ExportSource and IngestSource). Pass the same settings every time.
+2 sync machines (ImportSource and IndexSource). Pass the same settings every time.
 
 1. Sign in. The session lasts some hours; sign in again when a command says the credentials expired.
 
@@ -55,6 +49,27 @@ A value that you leave out goes back to its default. For example, a deploy witho
    deploy deletes the alert subscription.
 
 3. Write down your settings once, as a zsh array. Use the values that the account had at its last deploy.
+   Pick 1 of the 3 variants.
+
+   **Mock sources.** The mock replaces GitLab and Confluence with 2 small fake sources. It needs no token and no
+   `confluenceBaseUrl`. The allowlist must name the mock project and space. The mock cannot combine with
+   `syncSchedulesEnabled=true`, so you start each sync by hand.
+
+   ```bash
+   CTX=(
+     --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
+       --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+     --context sourceMock=true
+     --context gitlabProjects=meridian/handbook
+     --context confluenceSpaces=ENG
+   )
+   ```
+
+   Optional mock switches: add `--context sourceMockSlowGitlab=true`, `--context sourceMockLatencyMs=<ms>` (maximum 20000),
+   or `--context sourceMockRetryAfterSeconds=<s>` to the array.
+
+   **Real sources.** Use this only with Content owner approval. Put each token into its secret first:
+   see [Put a token into its secret](13_connecting_data_sources.md#put-a-token-into-its-secret). Do not paste a token in the terminal.
 
    ```bash
    CTX=(
@@ -66,13 +81,16 @@ A value that you leave out goes back to its default. For example, a deploy witho
    )
    ```
 
+   **No source.** Keep only the `anomalyMonitorArn` line. The deploy uploads the sample corpus (see
+   [What a no-source deploy gives you](#what-a-no-source-deploy-gives-you)).
+
    - `anomalyMonitorArn`: an account holds 1 AWS-services Cost Anomaly monitor. The stack subscribes to the
      existing one. Without it, the pre-deploy checks fail with
      `the account already holds an AWS-services Cost Anomaly monitor`.
-   - The source settings create the 2 sync machines. Without a source, the stack has no sync machines, by design
-     (`infra/ingestion-stack.ts`). The token secrets exist either way.
+   - A source setting creates the 2 sync machines. With no source, the stack has no sync machines, by design
+     (`infra/ingestion-stack.ts`). With a source set, the deploy removes the sample corpus. The token secrets exist either way.
 
-   **Worked when:** `print -l -- $CTX` shows `anomalyMonitorArn=arn:aws:ce::...`, not `None`.
+   **Worked when:** `print -l -- $CTX` shows `anomalyMonitorArn=arn:aws:ce::...`, not `None`. A real-sources array has no `sourceMock` line.
 
 4. Run the pre-deploy checks:
 
@@ -82,7 +100,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
 
    **Worked when:** the last line is `pre-deploy checks: all checks passed`. A FAIL line has a `fix:` line under it.
 
-5. Preview. This runs `cdk diff` and changes nothing:
+5. Preview. On an account with the old sync machines, do [the lock step](#before-step-5-on-an-account-that-already-has-the-stacks-d-266) first. This runs `cdk diff` and changes nothing:
 
    ```bash
    ./scripts/deploy-dev.sh $CTX
@@ -97,6 +115,8 @@ A value that you leave out goes back to its default. For example, a deploy witho
    ./scripts/deploy-dev.sh --deploy $CTX
    ```
 
+   With no terminal attached (an agent session), CDK cannot ask. After you read the Step 5 diff, add `--yes`.
+
 7. Check the result:
 
    ```bash
@@ -104,32 +124,73 @@ A value that you leave out goes back to its default. For example, a deploy witho
    aws stepfunctions list-state-machines --query "stateMachines[].name" --output text
    ```
 
-   **Worked when:** both stacks show `UPDATE_COMPLETE`. With a source set, the second command lists the
-   ExportSource and IngestSource machines. Then run the quick check (Step 13).
+   **Worked when:** both stacks show `UPDATE_COMPLETE` (`CREATE_COMPLETE` on a first deploy). With a source set, the second command lists
+   the ImportSource and IndexSource machines (`ImportSourceMachine...` and `IndexSourceMachine...` in AWS). Then run the [Test](#test) steps.
+
+### Before step 5 on an account that already has the stacks (D-266)
+
+The D-266 rename replaces the 2 sync state machines. `DescribeExecution` is allowed only on the new machines, so a
+`lock#<source>` item from an old execution blocks that source. Preferred in dev: recreate both stacks (greenfield).
+Otherwise run these 4 steps before step 5.
+
+1. Confirm that no sync runs. Both commands must print nothing:
+
+   ```bash
+   for SM in $(aws stepfunctions list-state-machines \
+     --query "stateMachines[?contains(name,'ExportSource') || contains(name,'IngestSource')].stateMachineArn" --output text); do
+     aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING --query "executions[].executionArn" --output text
+   done
+   ```
+
+2. Find the system state table (SystemStateTable; its CDK id stays `FreshnessTable`, ADR-0024):
+
+   ```bash
+   SYSTEM_STATE_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+     --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
+   ```
+
+3. Dry run. List the items with the key expression that step 4 uses. The list must hold only `lock#<source>` items:
+
+   ```bash
+   LOCKS=$(mktemp)
+   aws dynamodb scan --table-name "$SYSTEM_STATE_TABLE" --consistent-read \
+     --filter-expression "begins_with(pk, :p)" --expression-attribute-values '{":p":{"S":"lock#"}}' \
+     --query "Items[].pk.S" --output text | tr '\t' '\n' > "$LOCKS"
+   cat "$LOCKS"
+   ```
+
+4. Delete exactly the listed items:
+
+   ```bash
+   while read -r PK; do
+     aws dynamodb delete-item --table-name "$SYSTEM_STATE_TABLE" --key "{\"pk\":{\"S\":\"$PK\"}}"
+   done < "$LOCKS"
+   ```
 
 ### If step 6 fails with "Cannot update export ... in use by RagRetrievalStack"
 
 The full message is `Cannot update export RagIngestionStack:ExportsOutputRef<name> as it is in use by RagRetrievalStack`.
-The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads. The first case is `ExactIndexTable`:
-its key change (D-262) replaces the table. CloudFormation refuses the change and rolls `RagIngestionStack` back.
+The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable
+(CDK id `FreshnessTable`) after a key change. CloudFormation refuses the change and rolls `RagIngestionStack` back.
 Nothing changed. Deploying the stacks in another order does not help: `RagRetrievalStack` depends on
 `RagIngestionStack`, so the ingestion stack always deploys first.
 
 Dev only. In the company account, stop and report (`DEPLOYER.md`, section 6).
 
-1. Check the Spend stop. Step 2 deletes `CostTable`, and a new table starts without the latch:
+1. Check the Spend stop and the Content pause. A replaced SystemStateTable starts without both latches:
 
    ```bash
-   COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
-     --query "StackResources[?contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
-   aws dynamodb get-item --table-name "$COST_TABLE" --key '{"pk":{"S":"spend-stop"}}'
+   SYSTEM_STATE_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+     --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
+   aws dynamodb get-item --table-name "$SYSTEM_STATE_TABLE" --key '{"pk":{"S":"spend-stop"}}'
+   aws dynamodb get-item --table-name "$SYSTEM_STATE_TABLE" --key '{"pk":{"S":"content-pause"}}'
    ```
 
-   **Worked when:** the command prints nothing (no Spend stop). If it prints an item, set the Spend stop again after
-   step 3 ([RUNBOOK.md](RUNBOOK.md), "Cost cap").
+   **Worked when:** both commands print nothing (no latch is set). If one prints an engaged item, set that latch again after
+   step 3 ([RUNBOOK.md](RUNBOOK.md), "Spend stop" and "Content pause").
 
-2. Delete `RagRetrievalStack`. This removes the import. It also deletes the query API, the conversation, feedback and
-   cost tables, and the `/rag/audit-retrieval` log group. `RagIngestionStack` keeps the corpus and the Knowledge Base.
+2. Delete `RagRetrievalStack`. This removes the import. It also deletes the query API, the conversation and feedback
+   tables, and the `/rag/audit-retrieval` log group. `RagIngestionStack` keeps the corpus and the Knowledge Base.
 
    ```bash
    aws cloudformation wait stack-rollback-complete --stack-name RagIngestionStack
@@ -139,29 +200,160 @@ Dev only. In the company account, stop and report (`DEPLOYER.md`, section 6).
 
 3. Run steps 4 to 7 again with the same `$CTX`.
 
-   **Worked when:** both stacks show `UPDATE_COMPLETE` or `CREATE_COMPLETE`. The API URL is new: read it again (Step 13),
-   and update the Bruno `baseUrl` and any Backstage `rag.apiBaseUrl`.
+   **Worked when:** both stacks show `UPDATE_COMPLETE` or `CREATE_COMPLETE`. The API URL is new: read it again
+   ([Test, Quick check](#quick-check)), and update the Bruno `baseUrl` and any Backstage `rag.apiBaseUrl`.
 
-4. Fill the new exact table. A sync writes exact rows only for changed documents, so the new table stays empty
-   for unchanged ones (ADR-0023). Delete the sync state of each source, then start ExportSource once per source.
-   The next run then reads every document again:
+### Go back to no source
 
-   ```bash
-   CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
-     --query "StackResources[?ResourceType=='AWS::S3::Bucket' && contains(LogicalResourceId,'CorpusBucket')].PhysicalResourceId" --output text)
-   aws s3 rm "s3://$CORPUS_BUCKET/ingestion-state/gitlab/" --recursive --dryrun   # read the list first
-   aws s3 rm "s3://$CORPUS_BUCKET/ingestion-state/gitlab/" --recursive
-   EXPORT_SM=$(aws stepfunctions list-state-machines \
-     --query "stateMachines[?contains(name,'ExportSourceMachine')].stateMachineArn" --output text)
-   aws stepfunctions start-execution --state-machine-arn "$EXPORT_SM" --input '{"source":"gitlab"}'
-   ```
+A deploy with the anomaly monitor only destroys the 2 sync machines.
 
-   Repeat with `confluence` for a Confluence source. **Worked when:** the ExportSource and IngestSource runs end
-   `SUCCEEDED`, and an identifier question gets a `related` link `[VERIFY: not yet run in dev]`.
+```bash
+CTX=(
+  --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
+    --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+)
+./scripts/deploy-dev.sh $CTX
+./scripts/deploy-dev.sh --deploy $CTX
+```
+
+**Worked when:** `aws stepfunctions list-state-machines --query "stateMachines[].name" --output text` lists no ImportSource or IndexSource machine.
 
 ---
 
-## Roles
+## Test
+
+Run the quick check after each deploy. Run the Bruno collection and a sync when you changed query or sync code.
+
+### Quick check
+
+The check asks 2 questions that count against the daily question cap (default 40). Run it once.
+With the mock, run [A sync](#a-sync) first, so the mock pages are in the index.
+
+1. Read the API URL and run the check.
+
+   ```bash
+   export RAG_BASE_URL=$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
+     --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)
+   pnpm run quick-check
+   ```
+
+   **Worked when:** the output ends with the lines below. The numbers after `citations=` and `latencyMs=`
+   can differ. A test in this repository (`tests/deploy-guide.test.ts`) checks these lines against the quick check
+   script.
+
+<!-- EXPECTED-QUICK-CHECK-RESULT -->
+```text
+PASS  grounded /query returns 200 - status=200
+PASS  grounded answer is NOT refused - refused=false
+PASS  grounded answer has >=1 citation - citations=1
+PASS  response v2 envelope present (latencyMs/traceId) - latencyMs=4547 traceId=<id>
+PASS  out-of-corpus /query is honestly refused - refused=true status=200
+PASS  empty text -> 400 - status=400
+PASS  POST /feedback accepts a verdict (200) - status=200
+Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
+QUICK CHECK OK
+```
+
+The default grounded question is about the sample corpus (the incident-response runbook). With a source set, the deploy
+does not upload the sample corpus, so set both questions before you run the check:
+
+```bash
+export RAG_QUICK_CHECK_GROUNDED_Q="<a question your indexed corpus answers>"
+export RAG_QUICK_CHECK_OUT_OF_CORPUS_Q="<a question it certainly does not>"
+```
+
+Left unset against a real corpus, 3 checks fail (200, not refused, citations) for a document that was never indexed.
+The script then says "the deploy works: the corpus most likely cannot answer this question".
+For the mock, use `How long is each team on call?` and `What is the capital of France?`. The mock content is:
+
+- GitLab `README.md`: "The team ships every Tuesday". GitLab `docs/onboarding.md`: laptop on day 1, buddy for 2 weeks.
+- Confluence "Engineering overview": 4 teams. Confluence "On-call rota": each team is on call 1 week at a time.
+
+Any other result means a real fault. Common ones:
+
+- A transport error or a `status=404`: the URL is wrong or the stack is not ready.
+- A `status=429`: the Daily question cap is spent. Wait for the next UTC day.
+- A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
+  has no IP allowlist (ADR-0019), so a 403 with no body comes from a proxy in front of it.
+- `grounded answer is NOT refused` fails with "the endpoint ANSWERED and chose to refuse": the index holds no page that answers
+  the question. For the sample corpus, the Knowledge Base ingestion job (Step 13) did not complete. For a source, no sync completed.
+- A `status=502`: the query Lambda did not start. Read its log and report the first error line:
+
+  ```bash
+  QUERY_FN=$(aws lambda list-functions --region eu-west-1 \
+    --query "Functions[?contains(FunctionName,'QueryFn')].FunctionName | [0]" --output text)
+  LOG_GROUP=$(aws lambda get-function-configuration --region eu-west-1 --function-name "$QUERY_FN" \
+    --query LoggingConfig.LogGroup --output text)
+  aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep -i error
+  ```
+
+- Different `FAIL` lines: report the full output.
+
+### Bruno
+
+1. Put the API URL in the dev environment. Keep the trailing slash. Do not commit the file.
+
+   ```bash
+   echo "$RAG_BASE_URL"
+   ${EDITOR:-nano} bruno/rag-system/environments/dev.bru
+   ```
+
+   **Worked when:** `baseUrl` in `dev.bru` equals the printed URL.
+
+2. Run the collection. It uses 4 questions of the daily cap.
+
+   ```bash
+   cd bruno/rag-system && bru run --env dev; cd ../..
+   ```
+
+   **Worked when:** every request passes. With the mock, the grounded and identifier requests ask about the sample pages,
+   so they can fail. That is expected.
+
+### A sync
+
+A sync needs a source. ImportSource reads 1 source and sends an index request to a queue.
+The queue starts IndexSource, which runs as `<source>-<run name>`.
+[13_connecting_data_sources.md](13_connecting_data_sources.md) describes the flow and the real-source details.
+
+1. Start ImportSource for GitLab with a named run.
+
+   ```bash
+   RUN="manual-$(date -u +%Y%m%dT%H%M%SZ)"
+   IMPORT_SM=$(aws stepfunctions list-state-machines \
+     --query "stateMachines[?contains(name,'ImportSourceMachine')].stateMachineArn" --output text)
+   INDEX_SM=$(aws stepfunctions list-state-machines \
+     --query "stateMachines[?contains(name,'IndexSourceMachine')].stateMachineArn" --output text)
+   aws stepfunctions start-execution --state-machine-arn "$IMPORT_SM" \
+     --name "$RUN" --input '{"source":"gitlab"}'
+   ```
+
+   **Worked when:** the command prints an `executionArn`.
+
+2. Check both runs. Run this again until both print `SUCCEEDED`.
+
+   ```bash
+   aws stepfunctions describe-execution --query status --output text \
+     --execution-arn "${IMPORT_SM/:stateMachine:/:execution:}:$RUN"
+   aws stepfunctions describe-execution --query status --output text \
+     --execution-arn "${INDEX_SM/:stateMachine:/:execution:}:gitlab-$RUN"
+   ```
+
+   **Worked when:** both lines print `SUCCEEDED`. `RUNNING` means wait. `ExecutionDoesNotExist` for IndexSource
+   while ImportSource runs also means wait. `FAILED` means stop and read [RUNBOOK.md](RUNBOOK.md).
+
+3. Repeat step 1 with a new `RUN` and the input `{"source":"confluence"}`. The IndexSource run is then `confluence-$RUN`.
+
+---
+
+## First-time setup of a new account
+
+Use this part for a fresh clone and a new dev AWS account. A coding agent or a person can follow it from top to bottom.
+Steps 1 to 8 prepare the machine and the account. Steps 9 to 12 deploy with the [Deploy](#deploy) commands.
+Steps 13 to 15 prove it.
+
+A step marked HUMAN ONLY needs a person with AWS admin rights. Report any point where you had to guess, ask or read code.
+
+### Roles
 
 | Role | Does | Does not |
 |---|---|---|
@@ -204,10 +396,10 @@ Optional settings for after this guide, each set only when the person with AWS a
   because CloudFormation has no tier setting for it. Unset means `classic`.
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
   Unset means Titan Text Embeddings V2. **Cannot change in place:** a change later replaces the
-  Knowledge Base and every document must be ingested again. The model must output 1024 dimensions.
+  Knowledge Base and every document must be indexed again. The model must output 1024 dimensions.
 
-Do not set `gitlabProjects`, `confluenceSpaces`, `env=prod`, or any other context value. Sources need
-Content owner approval, `apiProtection` stays at its default `none` for this guide (the quick check sends no
+The first deploy of a new account sets no `gitlabProjects`, `confluenceSpaces`, `env=prod` or other context value.
+Sources need Content owner approval, `apiProtection` stays at its default `none` for this guide (the quick check sends no
 secret header), and production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
@@ -221,30 +413,15 @@ account, use one email address from the person with AWS admin rights.
 **DEPLOYER-FILL: CI.** How other repos deploy to this account. This guide does not use CI. For the
 company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 
----
+### What a no-source deploy gives you
 
-## Rules that protect the account
-
-- The dev deploy script is the only deploy path. Do not run `cdk deploy` or
-  `pnpm run deploy:production` yourself.
-- Production deploys run only in GitLab CI. Do not set `GITLAB_CI`.
-- Deploy only `RagIngestionStack` and `RagRetrievalStack`. The script names them. Never use `--all`.
-- Use a dev or sandbox account. Do not index company data in it.
-- Everything lands in eu-west-1. The code refuses any other region.
-
----
-
-## What a no-source deploy gives you
-
-This guide deploys with no document source. The deploy uploads a small sample corpus (`sample-corpus/`)
+A deploy with no document source uploads a small sample corpus (`sample-corpus/`)
 to the corpus bucket. With no source, nothing indexes it, so Step 13 starts 1 Knowledge Base ingestion job
 by hand. After that job, `/query` answers questions about the sample pages.
 
 With no source, every answer reports the index age as unknown (`updatedAt: null`, `stale: true`), because
 no sync has run (D-206). Real answers need an approved source and 1 completed sync: see
-"Deploy with real sources" below.
-
----
+[Deploy](#deploy), Step 3, "Real sources".
 
 ## Part 1: Prepare the machine
 
@@ -285,29 +462,21 @@ zensical build --strict
 **Worked when:** all 5 commands exit 0. Record the test counts that `pnpm run check` and the two Python
 suites print.
 
----
-
 ## Part 2: Prepare the account
 
 ### Step 4: Sign in to the new account
 
-```bash
-export AWS_PROFILE=<PROFILE>
-export AWS_REGION=eu-west-1
-export AWS_DEFAULT_REGION=eu-west-1
-aws sts get-caller-identity --query Account --output text
-```
-
-If the CDK later says `Unable to resolve AWS account`, run
-`eval "$(aws configure export-credentials --profile <PROFILE> --format env)"`.
+Sign in as in [Deploy](#deploy), Step 1, with `AWS_PROFILE=<PROFILE>` for the new account.
 
 The deploying principal needs broad create rights (CloudFormation, IAM, S3, Bedrock, DynamoDB,
 Lambda, API Gateway, Step Functions, Secrets Manager, SNS, Budgets). For a dev account an
 AWS admin role is simplest. A least-privilege deploy policy is an open item.
 
-**Worked when:** the command prints the 12-digit account id that the person with AWS admin rights gave you.
+**Worked when:** `aws sts get-caller-identity --query Account --output text` prints the 12-digit account id that the person with AWS admin rights gave you.
 
 ### Step 5: Set the deploy inputs
+
+A new account has no alert subscription to read, so type the values:
 
 ```bash
 export EXPECTED_ACCOUNT_ID=<12-digit account id from the person with AWS admin rights>
@@ -375,18 +544,13 @@ account conventions above, if any. Bootstrap is once per account and Region.
 aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --query "Stacks[0].StackStatus" --output text
 ```
 
----
-
 ## Part 3: Deploy
 
 ### Step 9: Run the pre-deploy checks
 
-```bash
-./scripts/deploy-dev.sh --checks
-```
-
-It reads the inputs from Step 5. It prints one `PASS`, `FAIL` or `WARN` line per check, with
-a `fix:` line under each FAIL. All checks are reads except 1 model probe per model:
+Run `./scripts/deploy-dev.sh --checks` ([Deploy](#deploy), Step 4). For the first deploy, `CTX` is empty
+or holds the `anomalyMonitorArn` line only. The script reads the inputs from Step 5. It prints one `PASS`, `FAIL` or `WARN` line per check,
+with a `fix:` line under each FAIL. All checks are reads except 1 model probe per model:
 
 - The lifecycle check reads `aws bedrock get-foundation-model` for each base model. A `LEGACY` model
   is a FAIL: Bedrock can refuse it even when its availability says `AVAILABLE`. The fix is to choose
@@ -403,7 +567,7 @@ a `fix:` line under each FAIL. All checks are reads except 1 model probe per mod
 - The query API check (check 4d) reads the live API with `aws apigateway get-rest-api`. Before the
   first deploy it is a `PASS` ("no query API yet"). It is a `FAIL` on an `EDGE` API without
   `--context queryApiMigration=regional-first`, and on that flag when the API already has the new TLS policy.
-  See "Redeploy of an existing dev API" below.
+  See "Redeploy of an existing dev API" under "After this guide".
 
 **Worked when:** the last line is `pre-deploy checks: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
@@ -413,14 +577,8 @@ and a `FAIL` only when the account already holds a monitor and none is configure
 
 ### Step 10: Preview
 
-```bash
-./scripts/deploy-dev.sh
-```
-
-With no flag, the script runs `cdk diff` and creates nothing.
-
-If Step 9 told you to pass an existing monitor, add it to every `deploy-dev.sh` command, for example
-`./scripts/deploy-dev.sh --deploy --context anomalyMonitorArn=arn:aws:ce::<account id>:anomalymonitor/<uuid>`.
+Run the preview ([Deploy](#deploy), Step 5). With no flag, the script runs `cdk diff` and creates nothing.
+If Step 9 told you to pass an existing monitor, add it to every `deploy-dev.sh` command through `CTX`.
 
 **Worked when:** it prints the model Region check, then a list of resources to create. Stop if the
 list shows a stack other than `RagIngestionStack` or `RagRetrievalStack`, or any resource it replaces
@@ -428,16 +586,9 @@ or destroys. In a new account there is nothing to replace.
 
 ### Step 11: Deploy. HUMAN ONLY: approve the security prompt
 
-```bash
-./scripts/deploy-dev.sh --deploy
-```
-
-The script runs the pre-deploy checks again and stops on a FAIL. Then it runs `cdk deploy` with
+Run the deploy ([Deploy](#deploy), Step 6). The script runs the pre-deploy checks again and stops on a FAIL. Then it deploys with
 `--require-approval any-change`. CDK pauses and asks before it creates IAM or security changes. The
-Deployer reads the change and answers `y`. An agent must not answer for the Deployer.
-
-With no terminal attached (an agent session), CDK cannot ask and the deploy stops at the prompt. The
-Deployer who has read the Step 10 diff then adds `--yes`: `./scripts/deploy-dev.sh --deploy --yes`.
+Deployer reads the change and answers `y`. An agent must not answer for the Deployer. The `--yes` rule in Deploy, Step 6 applies.
 
 The deploy takes 15 to 30 minutes. If it fails, read the first error and check both stack states.
 Resolve any rollback or retained-resource issue before you retry. Stop and report if the recovery is unclear.
@@ -460,13 +611,11 @@ link. Until then the alarms have nowhere to go.
 aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='$OPS_ALERT_EMAIL'].SubscriptionArn" --output text
 ```
 
----
-
 ## Part 4: Prove it
 
 ### Step 13: Index the sample corpus, then run the quick check
 
-First, start 1 ingestion job for the sample corpus and wait until it completes (1 to 3 minutes):
+First, start 1 Knowledge Base ingestion job for the sample corpus and wait until it completes (1 to 3 minutes):
 
 ```bash
 aws cloudformation list-stack-resources --region eu-west-1 --stack-name RagIngestionStack \
@@ -487,67 +636,16 @@ aws bedrock-agent get-ingestion-job --region eu-west-1 --knowledge-base-id "$KB"
   --ingestion-job-id "$JOB" --query 'ingestionJob.[status,statistics]'
 ```
 
-Run the last command again until the status is `COMPLETE`.
+Run the last command again until the status is `COMPLETE`. Then run the [quick check](#quick-check) once.
 
-**Worked when:** the status is `COMPLETE`, `numberOfNewDocumentsIndexed` is 11 and
-`numberOfDocumentsFailed` is 0.
-
-Then run the quick check.
-
-Each run asks 2 questions that count against the Daily question cap, which defaults to 40. Run it once.
-
-```bash
-RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?starts_with(OutputKey,'QueryApiEndpoint')].OutputValue | [0]" --output text)" pnpm run quick-check
-```
-
-**Worked when:** the output ends with the lines below. The numbers after `citations=` and `latencyMs=`
-can differ. A test in this repository (`tests/deploy-guide.test.ts`) checks these lines against the quick check
-script.
-
-<!-- EXPECTED-QUICK-CHECK-RESULT -->
-```text
-PASS  grounded /query returns 200 - status=200
-PASS  grounded answer is NOT refused - refused=false
-PASS  grounded answer has >=1 citation - citations=1
-PASS  response v2 envelope present (latencyMs/traceId) - latencyMs=4547 traceId=<id>
-PASS  out-of-corpus /query is honestly refused - refused=true status=200
-PASS  empty text -> 400 - status=400
-PASS  POST /feedback accepts a verdict (200) - status=200
-Guarded attempts consumed by this run: 2 (org-wide daily cap defaults to 40)
-QUICK CHECK OK
-```
-
-With a source configured (for example `--context gitlabProjects=<group>/<project>`, after Content owner
-approval), the deploy does not upload the sample corpus, and it deletes a sample corpus it uploaded
-before. The grounded checks then pass only after the first completed sync of that source `[VERIFY]`.
-
-Any other result means a real fault. Common ones:
-
-- A transport error or a `status=404`: the URL is wrong or the stack is not ready.
-- A `status=429`: the Daily question cap is spent. Wait for the next UTC day.
-- A `status=403`: something in front of the API refuses the request. Report it. API Gateway itself
-  has no IP allowlist (ADR-0019), so a 403 with no body comes from a proxy in front of it.
-- `grounded answer is NOT refused` fails with "the endpoint ANSWERED and chose to refuse": the ingestion
-  job above did not complete, or indexed 0 documents.
-- A `status=502`: the query Lambda did not start. Read its log (below) and report the first error line.
-- Different `FAIL` lines: report the full output.
-
-To read the query Lambda log after a 502:
-
-```bash
-QUERY_FN=$(aws lambda list-functions --region eu-west-1 \
-  --query "Functions[?contains(FunctionName,'QueryFn')].FunctionName | [0]" --output text)
-LOG_GROUP=$(aws lambda get-function-configuration --region eu-west-1 --function-name "$QUERY_FN" \
-  --query LoggingConfig.LogGroup --output text)
-aws logs tail "$LOG_GROUP" --region eu-west-1 --since 30m | grep -i error
-```
+**Worked when:** the ingestion job status is `COMPLETE`, `numberOfNewDocumentsIndexed` is 11 and
+`numberOfDocumentsFailed` is 0, and the quick check prints `QUICK CHECK OK`.
 
 ### Step 14: HUMAN ONLY: activate the cost-allocation tag
 
 The budget filters on the `project` tag. Until the tag is active, the budget matches no spend and
-protects nothing. Only the AWS Organizations management account, or a standalone account,
-can activate it. "Why this matters" in the Reference part explains the risk.
+protects nothing (ADR-0018). Only the AWS Organizations management account, or a standalone account,
+can activate it.
 
 1. Open **Billing and Cost Management**, then **Cost allocation tags**, then **User-defined**.
 2. Select `project`, then **Activate**.
@@ -574,7 +672,26 @@ point where you had to guess, ask a question or read code. Write "none" if there
 
 ---
 
-## When something goes wrong
+## Background, limits and trade-offs
+
+### Rules that protect the account
+
+- The dev deploy script is the only deploy path. Do not run `cdk deploy` or
+  `pnpm run deploy:production` yourself.
+- Production deploys run only in GitLab CI. Do not set `GITLAB_CI`.
+- Deploy only `RagIngestionStack` and `RagRetrievalStack`. The script names them. Never use `--all`.
+- Use a dev or sandbox account. Do not index company data in it.
+- Everything lands in eu-west-1. The code refuses any other region.
+
+### Why `deploy-dev.sh` is the only laptop path
+
+`RagRetrievalStack` needs `modelArn` on every deploy, or the query Lambda fails at cold start
+(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it. It passes extra
+`--context key=value` arguments on to CDK. Every query Lambda setting, with the context key that sets
+it, is in `contracts/query-settings.ts`. The stacks and what each holds are in
+[services.md](system/services.md).
+
+### When something goes wrong
 
 | What you see | Meaning | Action |
 |---|---|---|
@@ -583,26 +700,23 @@ point where you had to guess, ask a question or read code. Write "none" if there
 | `Environment ... has not been bootstrapped` | Step 8 ran against another account. | Run Step 8 again. |
 | The diff shows a replace or destroy | You are not in an empty account. | Stop. Check Step 4. |
 | Deploy fails on a Bedrock resource | Model access is missing. | Step 6, then run Step 11 again. |
+| `Cannot update export ... in use by RagRetrievalStack` | A replaced resource is still imported. | [The recovery above](#if-step-6-fails-with-cannot-update-export-in-use-by-ragretrievalstack). |
 | A fix needs a code change | Outside the deployer role. | Stop and report. |
 
 If the account, the region, the stack list or the diff is not what you expect, stop before you run
 `--deploy`.
 
----
-
-## What it costs
+### What it costs
 
 The guards (budgets, Daily question cap, Spend stop) are described in [RUNBOOK.md](RUNBOOK.md), "Cost cap".
 The monthly budget works only after Step 14. Until the tag is active, nothing sets the Spend stop.
 
-## Tear down
+### Tear down
 
 See [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)". The first destroy can end with `DELETE_FAILED`: delete the
 S3 Vectors index first, then run it again. Never destroy a stack that holds real data.
 
----
-
-## After this guide
+### After this guide
 
 - **Backstage.** Install the 2 Backstage plugins with
   the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
@@ -611,15 +725,16 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 - **Redeploy of an existing dev API that is still `EDGE`.** This applies only to a dev
   API created before the API became `REGIONAL`. A first deploy has no `EDGE` API, so the company account
   (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
-  1 update, so the change takes 2 deploys. The pre-deploy checks read the live API and fails on an `EDGE` API
+  1 update, so the change takes 2 deploys. The pre-deploy checks read the live API and fail on an `EDGE` API
   with this fix:
   1. Deploy with `--context queryApiMigration=regional-first`. This turns the REST API from `EDGE` into
      `REGIONAL` and keeps the old policy `TLS_1_0`.
   2. Deploy again without that context. This sets TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`,
      access mode `BASIC`).
+
   The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
-  stays, so the URL is expected to stay the same `[VERIFY]`. After that deploy, read the API URL again from the
-  stack output `QueryApiEndpoint...` (the command in Step 13). If it differs from the URL that Backstage
+  stays, so the URL is expected to stay the same `[VERIFY]`. After that deploy, read the API URL again
+  ([Quick check](#quick-check)). If it differs from the URL that Backstage
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
 - **Optional: the secret header (ADR-0020).** Do this only when the person with AWS admin rights asks for it. The
@@ -627,20 +742,16 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 - **Sources and tokens.** The Owner decides which sources to connect, after the Content owner approves.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
-  "Deploy with real sources" below has the deploy command.
+  [Deploy](#deploy), Step 3, has the deploy settings. With real sources the 2 sync machines exist and the sample corpus turns off.
+  Their schedules stay off until `--context syncSchedulesEnabled=true`; set it only after a manual sync with real tokens completes.
 - **Production.** Follow `DEPLOYER.md`.
 - **Access.** A green deploy is not a decision to open access. The checks before access opens are in
   [manual-cdk-deployment.md](manual-cdk-deployment.md), "Checks before access opens".
 
----
+### Test MCP gateway (optional)
 
-# Reference
-
-The sections below are for the developer and for a reader who wants the reasons. The deployer needs
-none of them to finish Steps 1 to 15.
-
-## Test MCP gateway (optional)
 A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs through the tool `ask_the_docs` (D-207).
+
 1. Add it: `./scripts/deploy-dev.sh --deploy --context mcpGateway=true`.
 2. Read the MCP URL from the stack output `GatewayUrl` of `RagRetrievalStack`.
 3. Add the URL to Cursor (`.cursor/mcp.json`) or Kiro (`.kiro/settings/mcp.json`) as a remote MCP server.
@@ -649,42 +760,7 @@ A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs thr
 To connect a tool, see [Ask the docs from an AI coding tool](connect-ai-coding-tool.md).
 Anyone with the URL can ask (no sign-in), the same as the API URL today (ADR-0019). A production build refuses the flag.
 
-## Why `deploy-dev.sh` is the only laptop path
-
-`RagRetrievalStack` needs `modelArn` on every deploy, or the query Lambda fails at cold start
-(`missing required env var: MODEL_ARN`). `./scripts/deploy-dev.sh` always passes it. It passes extra
-`--context key=value` arguments on to CDK. Every query Lambda setting, with the context key that sets
-it, is in `contracts/query-settings.ts`. The stacks and what each holds are in
-[services.md](system/services.md).
-
-The cost tag (Step 14) matters because until it is active the budget filter matches no spend and the
-Budget watcher never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-projects-cost-allocation-tag.md)).
-
-## Deploy with real sources (developer, after Content owner approval)
-
-1. Deploy with the sources set, so the token secrets exist. The 2 Step Functions sync machines (ExportSource, IngestSource) exist once any
-   source is configured, and the seed corpus turns off. Their schedules stay off until
-   `--context syncSchedulesEnabled=true`; set it only after a manual sync with real tokens completes.
-
-   ```bash
-   ./scripts/deploy-dev.sh --deploy \
-     --context gitlabProjects=group/repo-a,group/repo-b \
-     --context confluenceSpaces=ENG,OPS
-   ```
-
-2. Put each token into its secret through a file, never as a command argument. The safe commands are
-   in [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
-3. Start 1 sync and check it, as [13_connecting_data_sources.md](13_connecting_data_sources.md) describes.
-
-The manual equivalent of the script, for the developer only, is a diff and a deploy with the same
-context values:
-
-```bash
-pnpm exec cdk diff RagIngestionStack RagRetrievalStack --context env=dev --context modelArn=<eu. inference profile ARN>
-pnpm exec cdk deploy RagIngestionStack RagRetrievalStack --require-approval any-change --context env=dev --context modelArn=<eu. inference profile ARN>
-```
-
-## Publish the docs site (S3 and CloudFront)
+### Publish the docs site (S3 and CloudFront)
 
 The optional stack `RagDocsStack` is added only by an explicit flag (`docsStack=true`), never
 because a build folder exists, so a plain `cdk synth` is unaffected. Build the site first:
@@ -696,18 +772,3 @@ pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval ne
 
 It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat UI:
 the chat runs only inside Backstage.
-
-## The quick check against a real corpus
-
-The quick check asks a grounded question about the sample corpus (the incident-response runbook). A
-real deployment has no sample corpus, so override both questions:
-
-```bash
-RAG_BASE_URL="<QueryApiEndpoint>" \
-  RAG_QUICK_CHECK_GROUNDED_Q="<a question your indexed corpus answers>" \
-  RAG_QUICK_CHECK_OUT_OF_CORPUS_Q="<a question it certainly does not>" pnpm run quick-check
-```
-
-Left unset against a real corpus, 3 checks fail (200, not refused, citations) for a document that was
-never indexed. The script then says "the deploy works: the corpus most likely cannot answer this
-question".

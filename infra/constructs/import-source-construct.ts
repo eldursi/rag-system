@@ -1,0 +1,277 @@
+// ImportSource (ADR-0022 as amended by D-265): 1 JSONata definition with 14 top-level states; 1 EventBridge
+// Scheduler schedule per source starts 1 execution with input `{"source": "<name>"}`. No execution waits for
+// another source. An eligible import sends 1 indexing request to IndexSource's SQS queue.
+// Tests: tests/architecture/sync-machines.architecture.test.ts (paths, in the ASL simulator),
+// tests/architecture/sync-cadence.architecture.test.ts (schedules), tests/architecture/sync-alarms.architecture.test.ts.
+//
+// Path rules:
+// - SelectSource reads the source's configuration from the definition (D2); an unknown source fails there,
+//   before any call.
+// - AcquireImport is the scheduled ownership check: the acceptance Lambda acquires ownership for this
+//   execution (expiry fixed at the execution start + 12 h + 30 min) or answers false, and the run skips.
+// - Release happens at once only where no importer call can still run. After an unsafe item, unrepaired
+//   claims or a failed Map Run, MarkDraining refuses every later owner check and the path waits `drainWait`.
+//   If MarkDraining fails, the path keeps ownership and emails; the next schedule recovers after expiry + drain.
+// - A successful request keeps ownership for IndexSource's acceptance (the queue handoff allowance).
+// - A request whose send result is unknown is followed by a release. A request that did arrive is then
+//   refused by IndexSource's acceptance (owner condition), so no indexing runs on a released record.
+import { Duration, Stack } from 'aws-cdk-lib';
+import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
+import type { IFunction } from 'aws-cdk-lib/aws-lambda';
+import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
+import { Queue, type IQueue } from 'aws-cdk-lib/aws-sqs';
+import type { ITopic } from 'aws-cdk-lib/aws-sns';
+import {
+  Choice, Condition, DefinitionBody, DistributedMap, Fail, LogLevel, Pass, ProvideItems, QueryLanguage, StateMachine,
+  StateMachineType, Succeed, Wait, WaitTime,
+} from 'aws-cdk-lib/aws-stepfunctions';
+import { LambdaInvoke, SqsSendMessage } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { TaskInput, Timeout } from 'aws-cdk-lib/aws-stepfunctions';
+import { Construct } from 'constructs';
+import sourceRecord from '../../contracts/source-record.contract.json' with { type: 'json' };
+import { opsLogGroup } from './log-retention.js';
+import { executionAlarms, opsAlarm } from './ops-alarm.js';
+import { buildImportProcessor } from './import-batch-steps.js';
+import { EXECUTION, IMPORT_OWNER, INDEX_REQUEST, ISO_SECONDS, jsonataState, notify } from './sync-steps.js';
+import {
+  checkImportPayload, CONTROL_RETRY, DYNAMO_LOCK_RETRY, IMPORT_THROTTLE_RETRY, SEND_RETRY, SYNC_SCHEDULE_EXPRESSION,
+  SYNC_TIMING, type SourceImportSettings, type SyncSource,
+} from './sync-timing.js';
+
+export interface ImportSourceProps {
+  /** 1 entry per configured source. */
+  readonly sources: readonly {
+    readonly source: SyncSource;
+    readonly importFn: IFunction;
+    readonly cleanupFn: IFunction;
+    /** The allowlist: 1 Map item (1 child execution) per GitLab project or Confluence space. */
+    readonly projectsOrSpaces: readonly string[];
+    readonly settings: SourceImportSettings;
+  }[];
+  readonly topic: ITopic;
+  /** IndexSource's request queue (ADR-0022). */
+  readonly requestQueue: IQueue;
+  /** Holds the `lock#<source>` ownership records. */
+  readonly controlTable: ITable;
+  /** IndexSource's acceptance Lambda: its `acquireImport` action is the scheduled ownership check (D-265). */
+  readonly acceptFn: IFunction;
+  /** Off while dev uses the source mock or the credentials are not real (context `syncSchedulesEnabled`). */
+  readonly schedulesEnabled: boolean;
+}
+
+const RELEASE_CONDITION = sourceRecord.lock.conditions.release;
+const LOCK_KEY = { pk: { S: "{% 'lock#' & $states.input.source %}" } };
+const RESULTS = '$states.input.results';
+const CLEANUP = '$states.input.cleanup';
+const isCount = (v: string) => `($type(${v}) = 'number' and ${v} >= 0 and ${v} = $floor(${v}))`;
+/** Every child answered (complete or failed, ADR-0022 child contract) and cleanup finished with a count. */
+const VALID = `$type(${RESULTS}) = 'array' and $count(${RESULTS}) > 0 and ${CLEANUP}.status = 'done' and ${isCount(`${CLEANUP}.unrepaired`)}`
+  + ` and $count(${RESULTS}[status = 'unsafe']) = 0 and ${CLEANUP}.unrepaired = 0`
+  + ` and $count(${RESULTS}[status != 'complete' and status != 'failed']) = 0`;
+const LISTING = "(status = 'failed' and error = 'ListingUnavailable')";
+/** D-74: unreadable projects or spaces are excluded, so the import stays complete but becomes partial. */
+const IMPORT_COMPLETE = `$count(${RESULTS}[status = 'complete' or ${LISTING}]) = $count(${RESULTS})`;
+const PARTIAL = `$count(${RESULTS}[(status = 'complete' and partial = true) or ${LISTING}]) > 0`;
+/** Every item unreadable is a source outage, not a partial import. */
+const ALL_UNREADABLE = `$count(${RESULTS}[${LISTING}]) = $count(${RESULTS})`;
+
+export class ImportSource extends Construct {
+  readonly stateMachine: StateMachine;
+
+  constructor(scope: Construct, id: string, props: ImportSourceProps) {
+    super(scope, id);
+    const { sources, topic, requestQueue, controlTable, acceptFn } = props;
+
+    // Ends and the 1 failure email.
+    const importFailed = Fail.jsonata(this, 'ImportFailed', { error: 'ImportFailed' });
+    const skipped = Succeed.jsonata(this, 'Skipped');
+    const requestSent = Succeed.jsonata(this, 'RequestSent');
+    const notifyFailure = notify(this, 'NotifyFailure', { topic, subject: 'RAG sync: import failed', source: '{% $states.input.source %}' });
+    notifyFailure.addCatch(importFailed).next(importFailed);
+    const keepInput = '{% $states.input %}';
+    const assignError = { error: '{% $states.errorOutput.Error %}' };
+
+    // Native release on the owner condition. A record that is no longer ours is left alone; the email still goes.
+    const release = jsonataState(this, 'Release', {
+      Type: 'Task', Resource: 'arn:aws:states:::dynamodb:deleteItem',
+      Arguments: {
+        TableName: controlTable.tableName, Key: LOCK_KEY, ConditionExpression: RELEASE_CONDITION,
+        ExpressionAttributeValues: { ':me': { S: IMPORT_OWNER } },
+      },
+      Output: keepInput, TimeoutSeconds: SYNC_TIMING.shortTaskTimeout.toSeconds(),
+    });
+    release.addRetry(DYNAMO_LOCK_RETRY);
+    release.addCatch(notifyFailure, { errors: ['DynamoDB.ConditionalCheckFailedException'], outputs: keepInput });
+    release.addCatch(notifyFailure, { outputs: keepInput, assign: assignError });
+    release.next(notifyFailure);
+
+    // A call that may still write: refuse every later owner check, then outlast 1 importer call.
+    const drain = Wait.jsonata(this, 'DrainBeforeRelease', { time: WaitTime.duration(SYNC_TIMING.drainWait) });
+    drain.next(release);
+    const markDraining = jsonataState(this, 'MarkDraining', {
+      Type: 'Task', Resource: 'arn:aws:states:::dynamodb:updateItem',
+      Arguments: {
+        TableName: controlTable.tableName, Key: LOCK_KEY,
+        UpdateExpression: 'SET draining = :true, drainUntil = :until',
+        ConditionExpression: RELEASE_CONDITION,
+        ExpressionAttributeValues: {
+          ':me': { S: IMPORT_OWNER }, ':true': { BOOL: true },
+          ':until': { S: `{% $fromMillis($toMillis($now()) + ${SYNC_TIMING.drainWait.toMilliseconds()}, ${ISO_SECONDS}) %}` },
+        },
+      },
+      Output: keepInput, TimeoutSeconds: SYNC_TIMING.shortTaskTimeout.toSeconds(),
+    });
+    markDraining.addRetry(DYNAMO_LOCK_RETRY);
+    // Not marked: a wait would fence no importer call that starts late, so keep ownership and email; the next
+    // schedule recovers it after its expiry and the drain allowance (approved design, owner order 2026-12-02).
+    // The email keeps the original error and adds that MarkDraining failed (`opsAlertMessage` has no extra key).
+    markDraining.addCatch(notifyFailure, {
+      outputs: keepInput,
+      assign: {
+        error: `{% $error & ' (MarkDraining failed with ' & $states.errorOutput.Error & ': the source lock stays held until its expiry plus ${SYNC_TIMING.drainWait.toSeconds()} s)' %}`,
+      },
+    });
+    markDraining.next(drain);
+
+    // The indexing request (`indexRequest`, 5 keys): sent once, after every item and cleanup. A retry sends
+    // the same body; the consumer's fixed run name makes a duplicate harmless.
+    const body: Record<string, string> = {
+      source: '{% $states.input.source %}',
+      importId: '{% $states.context.Execution.Name %}',
+      snapshotCapturedAt: `{% $fromMillis($toMillis($states.context.Execution.StartTime), ${ISO_SECONDS}) %}`,
+      importComplete: `{% ${IMPORT_COMPLETE} %}`,
+      partial: `{% ${PARTIAL} %}`,
+    };
+    if (Object.keys(body).join() !== INDEX_REQUEST.keys.join()) throw new Error('the indexing request does not match the contract keys');
+    const sendRequest = SqsSendMessage.jsonata(this, 'SendIndexRequest', {
+      queue: requestQueue, messageBody: TaskInput.fromObject(body), outputs: keepInput,
+    });
+    sendRequest.addRetry(SEND_RETRY);
+    sendRequest.addCatch(release, { outputs: keepInput, assign: assignError }); // every call has returned: no drain
+    sendRequest.next(requestSent);
+
+    // Cleanup of removed projects or spaces, after the Map, under ownership, before the request. It continues on
+    // `more` with no round cap: the execution-history quota is the backstop, and saved progress survives.
+    const cleanup = jsonataState(this, 'CleanupRemovedContent', {
+      Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke',
+      Arguments: { FunctionName: '{% $states.input.cleanupArn %}', Payload: { source: '{% $states.input.source %}', owner: IMPORT_OWNER } },
+      TimeoutSeconds: SYNC_TIMING.importBatchTaskTimeout.toSeconds(),
+      Output: '{% $merge([$states.input, {"cleanup": $states.result.Payload}]) %}',
+    });
+    cleanup.addRetry(IMPORT_THROTTLE_RETRY);
+    cleanup.addCatch(markDraining, { outputs: keepInput, assign: assignError });
+    const result = Choice.jsonata(this, 'ImportResult?', {
+      // The Default path: a malformed result, or every project or space unreadable.
+      assign: { error: `{% ${VALID} and ${ALL_UNREADABLE} ? 'ListingUnavailable' : 'InvalidImportResult' %}` },
+    })
+      .when(Condition.jsonata(`{% ${CLEANUP}.status = 'more' %}`), cleanup)
+      .when(Condition.jsonata(`{% $count(${RESULTS}[status = 'unsafe']) > 0 or (${isCount(`${CLEANUP}.unrepaired`)} and ${CLEANUP}.unrepaired > 0) %}`), markDraining, {
+        assign: { error: `{% ($e := ${RESULTS}[status = 'unsafe'].error; $count($e) > 0 ? $e[0] : 'UnrepairedClaims') %}` },
+      })
+      .when(Condition.jsonata(`{% ${VALID} and $not(${ALL_UNREADABLE}) %}`), sendRequest)
+      .otherwise(release);
+    cleanup.next(result);
+
+    // 1 Distributed Map item per project or space: each runs as its own Standard child execution with its own
+    // history. MaxConcurrency comes from the source configuration. A child never fails on a worker error; a
+    // failed Map Run may leave children running, so that path marks draining and drains first.
+    const importItems = DistributedMap.jsonata(this, 'ImportProjectsOrSpaces', {
+      items: ProvideItems.jsonata('{% $states.input.projectsOrSpaces %}'),
+      itemSelector: {
+        functionArn: '{% $states.input.functionArn %}', source: '{% $states.input.source %}',
+        projectOrSpace: '{% $states.context.Map.Item.Value %}', owner: IMPORT_OWNER,
+      },
+      mapExecutionType: StateMachineType.STANDARD,
+      jsonataMaxConcurrency: '{% $states.input.concurrency %}',
+      label: 'ImportProjectsOrSpaces',
+      outputs: '{% $merge([$states.input, {"results": $states.result}]) %}',
+    }).itemProcessor(buildImportProcessor(this));
+    importItems.addCatch(markDraining, { outputs: keepInput, assign: assignError });
+    importItems.next(cleanup);
+
+    // The scheduled ownership check (plan section 3): acquire, or skip this schedule without an email.
+    const acquire = LambdaInvoke.jsonata(this, 'AcquireImport', {
+      lambdaFunction: acceptFn,
+      payload: TaskInput.fromObject({ action: 'acquireImport', source: '{% $states.input.source %}', execution: EXECUTION }),
+      retryOnServiceExceptions: false,
+      taskTimeout: Timeout.duration(SYNC_TIMING.shortTaskTimeout),
+      outputs: '{% $merge([$states.input, {"acquired": $states.result.Payload.acquired}]) %}',
+    });
+    acquire.addRetry(CONTROL_RETRY);
+    // An earlier attempt may have written the record: release (owner condition), no drain, email.
+    acquire.addCatch(release, { outputs: keepInput, assign: assignError });
+    acquire.next(Choice.jsonata(this, 'Acquired?').when(Condition.jsonata('{% $states.input.acquired = true %}'), importItems).otherwise(skipped));
+
+    // SelectSource: the configuration of each source is fixed at synth (D2). An unknown source has no entry,
+    // so the lookup is undefined and the state fails with States.QueryEvaluationError before any call.
+    const config: Record<string, unknown> = {};
+    for (const { source: name, importFn, cleanupFn, projectsOrSpaces, settings } of sources) {
+      checkImportPayload(name, projectsOrSpaces);
+      config[name] = {
+        source: name, functionArn: importFn.functionArn, cleanupArn: cleanupFn.functionArn,
+        projectsOrSpaces: [...projectsOrSpaces], concurrency: settings.concurrency,
+      };
+    }
+    const select = Pass.jsonata(this, 'SelectSource', {
+      outputs: `{% $lookup(${JSON.stringify(config)}, $states.input.source) %}`,
+    });
+    select.next(acquire);
+
+    this.stateMachine = new StateMachine(this, 'Machine', {
+      queryLanguage: QueryLanguage.JSONATA,
+      definitionBody: DefinitionBody.fromChainable(select),
+      timeout: SYNC_TIMING.importTimeout,
+      logs: { destination: opsLogGroup(this, 'Logs'), level: LogLevel.ERROR },
+    });
+    // Each execution calls its own importer and cleanup by ARN, so the grant names every one.
+    this.stateMachine.addToRolePolicy(new PolicyStatement({
+      actions: ['lambda:InvokeFunction'], resources: sources.flatMap((s) => [s.importFn.functionArn, s.cleanupFn.functionArn]),
+    }));
+    // The ownership records only. ForAllValues is true for a request with no LeadingKeys; the Null condition
+    // keeps the grant closed for a key-less action.
+    this.stateMachine.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:UpdateItem', 'dynamodb:DeleteItem'], resources: [controlTable.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': sources.map((s) => `lock#${s.source}`) },
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
+    }));
+    executionAlarms(this, this.stateMachine, topic, 'ImportSource');
+
+    // D9: 1 EventBridge Scheduler schedule per source, UTC, flexible window off, 2 retries inside 1 h,
+    // then the DLQ. Scheduler sends to the DLQ with the schedule's execution role. If Scheduler cannot
+    // start the machine, no execution exists to fail: the DLQ alarm is the only signal.
+    const dlq = new Queue(this, 'ScheduleDlq', { retentionPeriod: Duration.days(14) });
+    const role = new Role(this, 'ScheduleRole', {
+      // Confused-deputy guard: only schedules of this account may assume the role.
+      assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
+        conditions: { StringEquals: { 'aws:SourceAccount': Stack.of(this).account } },
+      }),
+    });
+    role.addToPolicy(new PolicyStatement({ actions: ['states:StartExecution'], resources: [this.stateMachine.stateMachineArn] }));
+    role.addToPolicy(new PolicyStatement({ actions: ['sqs:SendMessage'], resources: [dlq.queueArn] }));
+    for (const { source: name } of sources) {
+      const schedule = new CfnSchedule(this, `Schedule-${name}`, {
+        scheduleExpression: SYNC_SCHEDULE_EXPRESSION,
+        scheduleExpressionTimezone: 'UTC',
+        flexibleTimeWindow: { mode: 'OFF' },
+        state: props.schedulesEnabled ? 'ENABLED' : 'DISABLED',
+        target: {
+          arn: this.stateMachine.stateMachineArn,
+          roleArn: role.roleArn,
+          input: JSON.stringify({ source: name }),
+          retryPolicy: { maximumRetryAttempts: 2, maximumEventAgeInSeconds: Duration.hours(1).toSeconds() },
+          deadLetterConfig: { arn: dlq.queueArn },
+        },
+      });
+      schedule.node.addDependency(role); // the role's policy exists before the first run
+    }
+    opsAlarm(this, 'ScheduleDlqAlarm', {
+      topic,
+      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
+      threshold: 1,
+      alarmDescription: 'EventBridge Scheduler could not start ImportSource - events in the sync schedule DLQ',
+    });
+  }
+}

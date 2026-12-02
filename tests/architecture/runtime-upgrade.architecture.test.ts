@@ -8,7 +8,7 @@ describe('architecture: supported Lambda runtime baseline', () => {
   it('uses Node.js 24 and Python 3.14 for target-stack functions', () => {
     const { ingestionTemplate, retrievalTemplate } = synthStacks({}, true);
 
-    for (const handler of ['gitlab_export.handler.lambda_handler', 'confluence_export.handler.lambda_handler']) {
+    for (const handler of ['gitlab_import.handler.lambda_handler', 'confluence_import.handler.lambda_handler']) {
       ingestionTemplate.hasResourceProperties('AWS::Lambda::Function', { Handler: handler, Runtime: 'python3.14' });
     }
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
