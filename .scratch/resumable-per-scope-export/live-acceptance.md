@@ -1,61 +1,73 @@
-# Live acceptance: resumable per-scope export (dev, source mock)
+# Live acceptance: resumable per-scope import (dev, source mock)
 
-For the owner. Every check here needs the dev deploy. Schedules stay disabled throughout (`syncSchedulesEnabled`
-is never set; the mock refuses it). Account `284455008985`, eu-west-1. Prepared 2026-12-02 from 3 read-only previews.
+For the owner. Every check here runs in the dev account `284455008985`, eu-west-1, on the source mock.
+Schedules stay disabled throughout (`syncSchedulesEnabled` is never set; the mock refuses it).
+Updated 2026-12-02 for the deployed design: ImportSource and IndexSource (D-265, D-266), the 3 tables (ADR-0024).
 
-## 0. Deploy
+## 0. Deploy (done 2026-12-02)
 
-Greenfield: no data is kept. D-259 replaces the exact-lookup table, and RagRetrievalStack imports its ARN and name;
-CloudFormation refuses to change an export that another stack imports. So remove RagRetrievalStack first, then
-deploy both stacks. The query API gets a new URL: update the Backstage configuration after the deploy.
+Dev runs commit `ca8b0d8`. It was deployed in the cutover order (`docs/dynamodb-cutover.md`):
+RagRetrievalStack first, then RagIngestionStack. Both schedules are `DISABLED`.
+
+Checks L4, L6 and L13 change only the ingestion stack. Redeploy it alone with extra context:
 
 ```bash
 export OPS_ALERT_EMAIL='<the ops alert address>'   # without it the diff deletes the alert subscription
+export EXPECTED_ACCOUNT_ID=284455008985
 CTX=(--context sourceMock=true --context gitlabProjects=meridian/handbook --context confluenceSpaces=ENG
      --context anomalyMonitorArn=arn:aws:ce::284455008985:anomalymonitor/514745a1-8f13-4d71-8701-26ccc41fda87)
+DEPLOY_STACKS=RagIngestionStack ./scripts/deploy-dev.sh "${CTX[@]}" <extra context> --exclusively            # preview
+DEPLOY_STACKS=RagIngestionStack ./scripts/deploy-dev.sh --deploy "${CTX[@]}" <extra context> --exclusively   # deploy
 ```
 
-The anomaly monitor context is what the last dev deploy used; without it the retrieval stack tries to create a 2nd
-Cost Anomaly monitor.
-
-1. `npx cdk destroy RagRetrievalStack` (dev only).
-2. `./scripts/deploy-dev.sh "${CTX[@]}"` (preview), read the diff, then the same with `--deploy`. Expected
-   ingestion diff: replaces `ExactIndexTable`; adds 2 cleanup Lambdas, the Accept and Commit Lambdas and the
-   Distributed Map policy; deletes only `IngestSource/StepsFn` (the retired `sync_ingest`) and its role, policy and
-   log group. No `[-]` on the SNS subscription.
-3. Check: both schedules `DISABLED` (`aws scheduler list-schedules`).
-
-The first export rewrites every mock document once (no per-scope checkpoints yet). Delete the unused
-`ingestion-state/<source>/state.json` objects.
+Without the anomaly monitor context, the retrieval stack tries to create a 2nd Cost Anomaly monitor.
 
 ```bash
-EXPORT_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'ImportSourceMachine')].stateMachineArn" --output text)
-INGEST_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'IndexSourceMachine')].stateMachineArn" --output text)
-start() { aws stepfunctions start-execution --state-machine-arn "$EXPORT_SM" --name "$1-$(date -u +%H%M%S)" --input "{\"source\":\"$1\"}"; }
+IMPORT_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'ImportSourceMachine')].stateMachineArn" --output text)
+INDEX_SM=$(aws stepfunctions list-state-machines --query "stateMachines[?contains(name,'IndexSourceMachine')].stateMachineArn" --output text)
+STATE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+  --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
+start() { aws stepfunctions start-execution --state-machine-arn "$IMPORT_SM" --name "$1-$(date -u +%H%M%S)" --input "{\"source\":\"$1\"}"; }
 ```
+
+The deployed states, read from the live definitions:
+
+- ImportSource (14): `SelectSource`, `AcquireImport`, `Acquired?`, `Skipped`, `ImportProjectsOrSpaces` (Distributed
+  Map), `CleanupRemovedContent`, `ImportResult?`, `Release`, `DrainBeforeRelease` (960 s), `MarkDraining`,
+  `NotifyFailure`, `ImportFailed`, `SendIndexRequest`, `RequestSent`.
+- Map item (5): `ImportBatch`, `ImportComplete?`, `WaitForRetryAfter`, `ReturnUnsafeWrites`, `ReturnImportResult`.
+- IndexSource (10): `AcceptIndexRequest`, `StartIngestionJob`, `RecordIndexJob`, `WaitJob` (60 s), `GetJob`,
+  `Finished?`, `FinaliseResult`, `Notify`, `Failed`, `Done`.
+
+The source lock is the item `lock#<source>` in the system state table. Its owner is `import#<run>` or `index#<run>`.
 
 ## 1. Checks, in order
 
-| # | Check | How | Pass when |
-|---|---|---|---|
-| L1 | Both sources export on their own (F1) | `start gitlab; start confluence` | 2 executions `SUCCEEDED`; 2 SQS requests; 2 IndexSource runs `<source>-<id>`; both last complete syncs move |
-| L2 | A failing source does not stop the other (F1, F18) | Start GitLab; while its child runs, overwrite `lock#gitlab` `lockOwner` with `export#manual`; start Confluence | GitLab: workers raise `LockLost`, `MarkDraining`, `DrainBeforeRelease` (960 s), 1 email, no request; Confluence succeeds. Then delete the manual lock item |
-| L3 | Lock held → `Skipped` (F10) | Put `lock#gitlab` with another owner, `start gitlab` | `Skipped`, no Lambda call |
-| L4 | Distributed Map at concurrency 5 (F17) | Redeploy with `--context gitlabProjects=meridian/handbook,mock/p1,...,mock/p20 --context 'sourceExport={"gitlab":{"concurrency":5}}' --context sourceMockLatencyMs=5000`; `start gitlab` | `aws stepfunctions describe-map-run`: `maxConcurrency` 5, 21 items; at most 5 child executions `RUNNING` at once (`list-executions --map-run-arn`); the 20 unknown projects end stale; outcome `ok`, commit `partial = true` (D-261) |
-| L5 | Events per round | `aws stepfunctions get-execution-history` of 1 child execution with several rounds (L6) | Record events per round and per retry; set `HISTORY_EVENTS_PER_ROUND` in `infra/constructs/sync-timing.ts` |
-| L6 | Durable `Retry-After` (F5) | Redeploy with `--context sourceMockRetryAfterSeconds=900`; `start gitlab` | The child history shows `WaitForSource` 900 s and a later round; outcome `ok` |
-| L7 | Wait over `maxWaitSeconds` (F6) | `sourceMockRetryAfterSeconds=900` with `'sourceExport={"gitlab":{"maxWaitSeconds":600}}'` | Scope `incomplete`; request sent; last complete sync unchanged |
-| L8 | Children after a parent stop | During L4, `aws stepfunctions stop-execution` on the parent | Record the child statuses (the AWS docs do not say). Either way: no write after the release (owner check) |
-| L9 | Busy Knowledge Base (F13) and its error name | Start an ingestion job on the GitLab data source by hand; `start gitlab` | IndexSource visits `WaitCapacity`, then adopts nothing and starts after the manual job ends; record the error name (`BedrockAgent.ConflictException`?) |
-| L10 | Old request refused (F14) | Replay an old request (runbook "Replay an ingestion request") after a newer export | `LockLost`; last complete sync unchanged |
-| L11 | Unresolved start recovery (spec 9.3) | Put `lock#confluence` with `lockOwner` `ingest#drill`; run runbook "Recover an unresolved ingestion start" steps 1 and 3 with run name `drill` | Step 3 deletes the item; with another owner it fails `ConditionalCheckFailedException` |
-| L12 | Exact lookup on the new table | Ask a question naming an identifier in the mock corpus (Bruno `query`) | `related` links come back; the query role has `dynamodb:Query` only on the exact table |
-| L13 | Removed scope (F7) | Redeploy without `mock/p1..p20`; `start gitlab` | Their checkpoints (and any listing) are deleted; `meridian/handbook` untouched |
+| # | Check | How | Pass when | Status |
+|---|---|---|---|---|
+| L1 | Both sources import on their own (F1) | `start gitlab; start confluence` | 2 ImportSource runs `SUCCEEDED`; 2 IndexSource runs `<source>-<run>`; both `source#<source>` records move; no `lock#` item stays; both DLQs empty | **Pass**, 2026-12-02 (runs `*-3table-*`) |
+| L2 | A failing source does not stop the other (F1, F18) | `start gitlab`; while its Map item runs, set `lock#gitlab` `lockOwner` to `import#manual`; `start confluence` | GitLab: the worker raises `LockLost`, then `MarkDraining`, `DrainBeforeRelease` (960 s), `NotifyFailure` (1 email), no `SendIndexRequest`. Confluence succeeds. Then delete the manual lock item | Open |
+| L3 | Lock held → `Skipped` (F10) | Put `lock#gitlab` with another owner and a future `lockExpiresAt`; `start gitlab` | The run ends in `Skipped`; no Lambda call | Open |
+| L4 | Distributed Map at concurrency 5 (F17) | Redeploy with `--context gitlabProjects=meridian/handbook,mock/p1,...,mock/p20 --context 'sourceImport={"gitlab":{"concurrency":5}}' --context sourceMockLatencyMs=5000`; `start gitlab` | `describe-map-run`: `maxConcurrency` 5, 21 items; at most 5 child executions `RUNNING` at once (`list-executions --map-run-arn`); the 20 unknown projects end unreadable; the source record has `partial = true` (D-261) | Open |
+| L5 | History events (D-265 history bounds) | `get-execution-history` of each run | 1-round runs, 2026-12-02: ImportSource 31 events, its Map item 11, IndexSource 35 (gitlab) and 38 (confluence) with 1 poll. Still open: events per extra round (L6) and per extra poll, to replace the [VERIFY] estimates in D-265 | Partly done |
+| L6 | Durable `Retry-After` (F5) | Redeploy with `--context sourceMockRetryAfterSeconds=900`; `start gitlab` | The Map item history shows `WaitForRetryAfter` for 900 s and a later `ImportBatch`; the run succeeds | Open |
+| L7 | Children after a parent stop | During L4, `aws stepfunctions stop-execution` on the parent | Record the child statuses (the AWS docs do not say). Either way: no write after the release (owner check) | Open, [VERIFY] |
+| L8 | Busy Knowledge Base (F13) and its error name | Start an ingestion job on the GitLab data source by hand; `start gitlab` | `StartIngestionJob` retries the refusal (up to 3 times, 300 s apart, `INDEX_CAPACITY_RETRY`) and starts after the manual job ends. Record the error name (`BedrockAgent.ConflictException`?) | Open, [VERIFY] |
+| L9 | Old request refused (F14) | After a newer import, replay an older request (RUNBOOK "Replay an index request") | `AcceptIndexRequest` ends with `LockLost`; the source record does not move | Open |
+| L10 | Hand release of a lock | Put `lock#confluence` with `lockOwner` `index#drill`; run a conditional delete on `lockOwner = index#drill` (RUNBOOK "Concurrent-sync safety") | The delete succeeds. With another owner in the condition it fails with `ConditionalCheckFailedException` | Open |
+| L11 | Removed scope (F7) | After L4, redeploy without `mock/p1..p20`; `start gitlab` | Their checkpoints (and any saved listing) are deleted; `meridian/handbook` is untouched | Open |
+| L12 | The 3 tables | Questions, feedback, Spend stop, Content pause, an expired conversation | **Pass**, 2026-12-02: 3 tables with TTL; `count#` and `notify-cap#` get a ttl; no `related`; feedback has no `sourceIp`; an expired session gets a new id | **Pass** |
 
-F12 (lost start answer) cannot be forced live; it stays covered by the simulator (`ingest-source-construct`).
-Listing continuation cannot be shown with the mock (1 small tree); it stays covered by `test_resumable_listing`.
+Removed from the earlier list: the `maxWaitSeconds` check (the setting no longer exists; a `Retry-After` wait ends
+only at the 12-hour import timeout) and the exact-lookup check (retired, ADR-0024).
+
+F12 (a lost start answer) cannot be forced live; the simulator covers it (`index-source-construct`).
+Listing continuation cannot be shown with the mock (1 small tree); `test_resumable_listing` covers it.
 
 ## 2. After the checks
 
-Record the results under `## Comments` of each ticket, set `HISTORY_EVENTS_PER_ROUND`, mark each `[VERIFY]` in
-D-260 as confirmed or not, and delete `ingestion-state/<source>/state.json` in the dev bucket.
+1. Record the results under `## Comments` of each ticket.
+2. Replace the [VERIFY] event counts in D-265 with the L5 numbers.
+3. Record the L7 and L8 results in D-265 and in `docs/system/failure-modes.md`.
+4. Delete `ingestion-state/<source>/state.json` in the dev corpus bucket. No code reads these objects any more.
+5. Redeploy the ingestion stack with the base context only, so dev is back to the 1-project mock.
