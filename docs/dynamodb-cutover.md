@@ -142,6 +142,16 @@ The application rename must not change these historical table export names.
    - `RagIngestionStack:ExportsOutputFnGetAttExactIndexTable87449505Arn4992CB19`.
 6. Create and review the IngestionStack change set. Require only the approved ExactIndexTable deletion.
 7. Execute IngestionStack. Remove the obsolete exact exports and install importers without exact-row operations.
+   This also replaces the sync machines: ImportSource and IndexSource replace ExportSource and IngestSource.
+
+In dev, `scripts/deploy-dev.sh` deploys both stacks producer-first by default. Use `DEPLOY_STACKS` to deploy 1 stack:
+
+```bash
+DEPLOY_STACKS=RagRetrievalStack ./scripts/deploy-dev.sh <the usual --context flags> --exclusively            # preview
+DEPLOY_STACKS=RagRetrievalStack ./scripts/deploy-dev.sh --deploy <the usual --context flags> --exclusively   # deploy
+```
+
+Then repeat with `DEPLOY_STACKS=RagIngestionStack`.
 
 Do not use the normal combined producer-first deployment order for this one-time cutover.
 Do not remove an export while another stack imports it.

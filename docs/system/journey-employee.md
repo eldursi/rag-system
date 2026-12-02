@@ -21,7 +21,6 @@ Scroll horizontally or open the image to read the diagram.
 5. Ask a follow-up in the same conversation, or select "New conversation" to start again.
 
 The system searches approved pages and checks the draft against its sources. If it cannot support an answer, it returns a refusal.
-It can show "Related pages" that match an identifier in the question. These links are separate from citations.
 
 The system uses the last 3 turns for a follow-up. Conversation data becomes eligible for deletion 24 hours after the last turn.
 Deletion is asynchronous, so the data can remain longer. See [personal data and retention](data-flow-inventory.md).

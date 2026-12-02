@@ -8,8 +8,8 @@ date: 2026-04-25
 **Status:** Internal · **Owner:** Engineering Enablement
 
 A directory of active production feature flags. **Note:** each flag's authoritative owner doc is its
-service page - this register links to them rather than re-declaring the flag identifiers, so the
-exact-lookup index points at the owning service (one identifier, one owner).
+service page - this register links to them rather than re-declaring the flag identifiers, so each
+identifier has 1 owning page.
 
 ## Active flags
 | Flag | Owner | Service | State |

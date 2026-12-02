@@ -341,11 +341,12 @@ Preferred: recreate the stacks (greenfield, D-266). Delete and deploy again, as 
 
 Otherwise, 4 steps before section 4, step 7:
 
-1. Confirm that no sync runs. Both commands must print nothing:
+1. Confirm that no sync runs. The command must print nothing. It matches the current machines (ImportSource,
+   IndexSource) and the older ones (ExportSource, IngestSource):
 
    ```bash
    for SM in $(aws stepfunctions list-state-machines \
-     --query "stateMachines[?contains(name,'ExportSource') || contains(name,'IngestSource')].stateMachineArn" --output text); do
+     --query "stateMachines[?contains(name,'Source')].stateMachineArn" --output text); do
      aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING --query "executions[].executionArn" --output text
    done
    ```

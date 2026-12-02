@@ -48,6 +48,6 @@ Stage 8 adds 2 more calls if you choose it.
 ## Changes it makes
 
 Stages 1 to 7 only read from AWS, apart from the questions they spend.
-Stage 8 writes the pause item in the freshness table with the commands in `docs/RUNBOOK.md` ("Content pause").
+Stage 8 writes the pause item in the system state table with the commands in `docs/RUNBOOK.md` ("Content pause").
 Stage 9 starts 1 ImportSource run for GitLab. Its index request starts 1 IndexSource run, `gitlab-<run name>`.
 The wizard never prints a secret.

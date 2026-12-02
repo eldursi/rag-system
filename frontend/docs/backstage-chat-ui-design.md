@@ -130,13 +130,9 @@ Each question stays above its answer, so the result region shows the whole conve
 "New conversation" button follows the last turn. It stops any request in flight and forgets the
 turns and the session. Driven by: `useRagConversation().conversation.turns`.
 
-### 3.4 Related links
+### 3.4 Related links (retired)
 
-The contract fixes `relatedLinkFields` (`title`, `url`).
-`toRagAnswer` keeps each entry with a string `title` and `url`; `toAnswerView` returns `related: {label, href}[]`.
-`AnswerView` shows a plain "Related pages" list of links after the citations, only when the list is not empty.
-It shows on a grounded answer only, not on a refusal.
-They look like plain links, not numbered cards. A related link is never a citation.
+The answer view has no related links. The API response has no `related` field (ADR-0024).
 
 ### 3.5 Refusal
 

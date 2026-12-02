@@ -41,8 +41,8 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 - **Deleted or renamed:** the importer marks the old page removed. Its vectors remain until a Knowledge Base job completes.
 - **Deprecated:** GitLab front matter can contain `deprecated: true` or `status: deprecated`. Confluence uses the `deprecated` label.
   The default retrieval setting excludes a deprecated page after its updated metadata is indexed.
-- **Exact identifiers:** GitLab authors can add identifiers in front matter. Each document keeps its own rows, so 2 pages can share an identifier. Up to 3 matches appear under “Related pages”.
-  For example, `identifiers: service-repo:payments-api` identifies a service. The [architecture reference](architecture.md#stage-1-ingestion-ours-python) explains the index.
+- **Identifiers:** GitLab authors can add identifiers in front matter, for example `identifiers: service-repo:payments-api`.
+  The metadata file keeps them for evaluation drafting. Answers do not use them: hybrid search finds an identifier in the page text (ADR-0024).
 
 ## When a sync cannot update a page
 
