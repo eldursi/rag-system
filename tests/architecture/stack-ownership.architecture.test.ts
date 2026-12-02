@@ -146,8 +146,8 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
   });
 
   // With no exporter configured there is no state machine; with exporters, 2 Standard machines own
-  // the sync: ExportAll (exports, then starts IngestAll) and IngestAll (ingestion job, commit).
-  it('ExportAll and IngestAll are the only sync owners when exporters are configured', () => {
+  // the sync (ADR-0022): ExportAll (exports, completion records) and IngestSource (ingestion job, commit).
+  it('ExportAll and IngestSource are the only sync owners when exporters are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
 
     const t = configuredTemplate();
@@ -155,34 +155,29 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     for (const machine of Object.values(t.findResources('AWS::StepFunctions::StateMachine'))) {
       expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min (ADR-0016)
     }
-    expect(Object.keys(definitions(t)).map((id) => /^(ExportAll|IngestAll)/.exec(id)?.[1]).sort()).toEqual(['ExportAll', 'IngestAll']);
+    expect(Object.keys(definitions(t)).map((id) => /^(ExportAll|IngestSource)/.exec(id)?.[1]).sort()).toEqual(['ExportAll', 'IngestSource']);
   });
 
   // The control table also holds the Content pause. Each exporter's engine writes only its
   // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
   // exporter bug clear an Owner's pause or write the other source's last complete sync.
-  it('exporters can write only their own source record on the control table', () => {
-    const policies = Object.values(configuredTemplate().findResources('AWS::IAM::Policy'));
-    const lockStatements = policies.flatMap((policy) => {
-      const statements = (policy as { Properties?: { PolicyDocument?: { Statement?: unknown[] } } })
-        .Properties?.PolicyDocument?.Statement ?? [];
-      return statements.filter((st) => JSON.stringify(st).includes('dynamodb:DeleteItem'));
-    });
-
-    const scoped = lockStatements.filter((st) => JSON.stringify(st).includes('LeadingKeys'));
-    expect(scoped.length).toBeGreaterThanOrEqual(2); // one per exporter
-
-    // Each exporter gets its OWN key, never a wildcard. A shared `lock#*` would let either
-    // exporter take, forge or delete the other source's lock - defeating across sources the
-    // mutual exclusion the lock provides within one.
-    const keys = scoped.map((st) => JSON.stringify(st));
+  // ADR-0022: each exporter writes only its OWN lock; only sync_ingest writes a last complete sync.
+  it('exporters can write only their own lock; only sync_ingest writes the last complete sync', () => {
+    const policies = Object.entries(configuredTemplate().findResources('AWS::IAM::Policy'));
+    const writes = policies.flatMap(([id, policy]) =>
+      ((policy.Properties.PolicyDocument.Statement ?? []) as unknown[])
+        .filter((st) => JSON.stringify(st).includes('dynamodb:PutItem') && JSON.stringify(st).includes('FreshnessTable'))
+        .map((st) => ({ id, text: JSON.stringify(st) })));
+    // A shared `lock#*` would let either exporter take, forge or delete the other source's lock.
     for (const [own, other] of [['gitlab', 'confluence'], ['confluence', 'gitlab']]) {
-      const mine = keys.filter((t) => t.includes(`lock#${own}`));
-      expect(mine.length).toBe(1);
-      expect(mine[0]).toContain(`source#${own}`);
-      expect(mine[0]).not.toContain(`#${other}`);
+      const exporter = writes.filter((w) => !w.id.startsWith('IngestSource') && w.text.includes(`lock#${own}`));
+      expect(exporter).toHaveLength(1);
+      expect(exporter[0]!.text).not.toContain(`#${other}`);
+      expect(exporter[0]!.text).not.toContain('source#');
     }
-    for (const text of keys) {
+    const lastSync = writes.filter((w) => w.text.includes('source#'));
+    expect(lastSync.map((w) => w.id)).toEqual([expect.stringMatching(/^IngestSourceStepsFnServiceRole/)]);
+    for (const { text } of writes) {
       expect(text).not.toContain('lock#*');
       expect(text).not.toContain('source#*');
       // ForAllValues is true when the request carries no values at all; Null closes that on Allow.

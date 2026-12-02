@@ -50,6 +50,50 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     expect(calls[0]!.input).toEqual({ token: createHash('sha256').update('ingest#exec-1-source').digest('hex') });
   });
 
+  it('evaluates States.JsonToString and States.StringToJson (the completion record, ADR-0022)', () => {
+    const def: AslDefinition = {
+      StartAt: 'Call',
+      States: {
+        Call: {
+          Type: 'Task', Resource: 'arn:aws:lambda:eu-west-1:1:function:f', End: true,
+          Parameters: { 'body.$': 'States.JsonToString($.record)' },
+          ResultSelector: { 'parsed.$': 'States.StringToJson($.Body)' },
+        },
+      },
+    };
+    const calls: TaskCall[] = [];
+    const run = simulate(def, (c) => { calls.push(c); return { Body: '{"a":[1]}' }; }, { input: { record: { b: 'x' } } });
+    expect(calls[0]!.input).toEqual({ body: '{"b":"x"}' });
+    expect(run.output).toEqual({ parsed: { a: [1] } });
+  });
+
+  it('reads [*] in a ResultSelector, applies OutputPath, and evaluates States.ArrayContains (ADR-0022, ExportAll)', () => {
+    const def: AslDefinition = {
+      StartAt: 'Map',
+      States: {
+        Map: {
+          Type: 'Map', ItemsPath: '$.items', ResultSelector: { 'outcomes.$': '$[*].outcome' }, ResultPath: '$.result', Next: 'Check',
+          ItemProcessor: { StartAt: 'Item', States: { Item: { Type: 'Pass', Parameters: { 'outcome.$': '$.o', drop: 1 }, OutputPath: '$', End: true } } },
+        },
+        Check: { Type: 'Pass', Parameters: { 'failed.$': "States.ArrayContains($.result.outcomes, 'failed')" }, OutputPath: '$.failed', End: true },
+      },
+    };
+    expect(simulate(def, () => ({}), { input: { items: [{ o: 'ok' }, { o: 'failed' }] } }).output).toBe(true);
+    expect(simulate(def, () => ({}), { input: { items: [{ o: 'ok' }] } }).output).toBe(false);
+  });
+
+  it('compares 2 paths with StringEqualsPath (ADR-0022, FindOwnJob)', () => {
+    const def: AslDefinition = {
+      StartAt: 'Same?',
+      States: {
+        'Same?': { Type: 'Choice', Choices: [{ Variable: '$.a', StringEqualsPath: '$.b', Next: 'Yes' }], Default: 'No' },
+        Yes: { Type: 'Succeed' }, No: { Type: 'Fail', Error: 'No' },
+      },
+    };
+    expect(simulate(def, () => ({}), { input: { a: 'x', b: 'x' } }).status).toBe('SUCCEEDED');
+    expect(simulate(def, () => ({}), { input: { a: 'x', b: 'y' } }).status).toBe('FAILED');
+  });
+
   it('applies ResultSelector to the raw result, then ResultPath onto the state input', () => {
     const run = simulate(def, () => ({ Job: { Id: 'j-1' } }), { input: { list: ['a'] } });
     expect(run.status).toBe('SUCCEEDED');

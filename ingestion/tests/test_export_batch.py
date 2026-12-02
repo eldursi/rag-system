@@ -94,7 +94,7 @@ class TestBatchScopeFilter(unittest.TestCase):
         # OLD left the allowlist; OPS changed but is in another batch.
         adapter, source = confluence({"ENG": pages("ENG", 2), "OPS": pages("OPS", 2, version=2)})
         out = export_batch(held_table(OWNER, "confluence"), adapter, self.store, ["ENG"])
-        self.assertEqual(out, {"index": 0, "complete": True, "heldBack": 0, "stale": 0})
+        self.assertEqual(out, {"index": 0, "complete": True, "heldBack": 0, "stale": 0, "killed": False})
         self.assertEqual(source.reads, [])  # ENG unchanged; OPS not in this batch
         state = stored_state(self.store, adapter)
         self.assertIn("confluence/OPS/", state.cursors)

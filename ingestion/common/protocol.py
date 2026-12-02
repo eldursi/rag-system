@@ -1,18 +1,19 @@
 """The exporter side of the sync protocol.
 
-The ExportAll and IngestAll machines invoke the exporter Lambda with an ``action``. The shapes are pinned by ``contracts/sync-protocol.contract.json``, which ships in the
+The ExportAll machine invokes the exporter Lambda with an ``action`` (IngestSource uses ``sync_ingest``). The shapes are pinned by ``contracts/sync-protocol.contract.json``, which ships in the
 package root as ``sync-protocol.contract.json`` (``PROTOCOL_FILE``); the TypeScript ExportAll bound
 reads the same file. Every action first checks the event ``source`` against ``SOURCE_NAME``.
 
 - ``acquire {owner, source, plan}``: take this run's lock on ``lock#<source>`` (owner
-  ``export#<run>`` or ``ingest#<run>``; a retry by the same owner succeeds). Held by another owner:
-  ``{acquired: false, heldBy}`` and 1 ``RAG_SYNC_SOURCE_SKIPPED`` line. With ``plan: true`` it
-  also returns the batch plan (``plan_batches``).
+  ``export#<run>``; a retry by the same owner succeeds). Held by another owner: raises
+  ``SourceBusy`` and logs 1 ``RAG_SYNC_SOURCE_SKIPPED`` line. With ``plan: true`` it also returns the
+  batch plan (``plan_batches``).
 - ``exportBatch {owner, source, index, scopes}``: export 1 batch (``engine.export_batch``) with a
   request rate limit at the contract rate. Raises ``ScopeNotAllowed`` for a name outside the bundled
   allowlist and ``LockLost`` when the lock is not this run's. Returns ``batch_result``.
-- ``summarise {startedAt, batches}``: pure; turns the batch results into 1 outcome.
-- ``release`` and ``commit``: ``common.lock.settle_source``.
+- ``summarise {owner, source, startedAt, batches}``: turns the batch results into 1 outcome and settles the
+  export: an outcome that is not ingested (``interrupted``, ``failed``) releases the lock (ADR-0022).
+- ``release``: ``common.lock.settle_source``.
 
 Nothing here reads a clock to decide anything.
 """
@@ -65,8 +66,9 @@ def plan_batches(scopes, known, plan: dict, source: str) -> list[dict]:
 
 def batch_result(index: int, complete: bool, held_back: int, stale: int) -> dict:
     """The ``exportBatch`` result: at most 128 bytes (contract ``batchResultMaxBytes``). The other
-    counts go only to the ``RAG_INGEST_SCOPE_DONE`` lines."""
-    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale}
+    counts go only to the ``RAG_INGEST_SCOPE_DONE`` lines. ``killed`` is true only in the result the
+    sync machine writes for a batch that timed out (``BatchTimedOut``)."""
+    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale, "killed": False}
 
 
 def _count(value) -> bool:
@@ -87,10 +89,14 @@ def summarise(started_at, batches) -> dict:
     captured = utc_iso(started)
     if not isinstance(batches, list) or not batches or not all(
         isinstance(b, dict) and _count(b.get("index")) and type(b.get("complete")) is bool
-        and _count(b.get("heldBack")) and _count(b.get("stale"))
+        and _count(b.get("heldBack")) and _count(b.get("stale")) and type(b.get("killed")) is bool
         for b in batches
     ):
         return {"outcome": "failed"}
+    # A killed batch may have left a body without its new metadata file (ADR-0022). Do not ingest;
+    # the next export rewrites the pair, because the checkpoint state is written after its objects.
+    if any(b["killed"] for b in batches):
+        return {"outcome": "interrupted"}
     complete = all(b["complete"] for b in batches)
     return {"outcome": "ok" if complete else "incomplete", "export": {
         "exportComplete": complete,
@@ -100,15 +106,21 @@ def summarise(started_at, batches) -> dict:
     }}
 
 
+USABLE_OUTCOMES = ("ok", "incomplete")  # the outcomes that send an ingestion request
+
+
 def run_action(event: dict, env, table_factory, build, session) -> dict:
     """Dispatch 1 protocol action. ``build(session, retry)`` returns the source wiring."""
     action, source = event["action"], env.get("SOURCE_NAME", "")
     if event.get("source") != source:
         raise ValueError(f"event source {event.get('source')!r} is not this Lambda's SOURCE_NAME {source!r}")
-    if action in ("commit", "release"):
+    if action == "release":
         return settle_source(table_factory, env, event)
     if action == "summarise":
-        return summarise(event.get("startedAt"), event.get("batches"))
+        result = summarise(event.get("startedAt"), event.get("batches"))
+        if result["outcome"] not in USABLE_OUTCOMES:  # nothing will be ingested: settle the export now
+            settle_source(table_factory, env, {**event, "action": "release"})
+        return result
     if action not in ("acquire", "exportBatch"):
         raise ValueError(f"unknown action {action!r}")
 
@@ -120,6 +132,10 @@ def run_action(event: dict, env, table_factory, build, session) -> dict:
     if action == "acquire":
         return _acquire(lock, source, owner, event.get("plan") is True, protocol, build, session)
     return _export_batch(lock, source, owner, event, protocol, build, session)
+
+
+class SourceBusy(Exception):
+    """Another run holds the source lock: this run skips the source (normal, no email)."""
 
 
 def _acquire(lock: DynamoSourceLock, source, owner, plan, protocol, build, session) -> dict:
@@ -137,7 +153,7 @@ def _acquire(lock: DynamoSourceLock, source, owner, plan, protocol, build, sessi
         log.info("%s %s", SKIPPED_LOG_EVENT, json.dumps(
             {"source": source, "heldBy": held.get(OWNER_ATTR, ""), "lockExpiresAt": held.get(EXPIRES_ATTR, "")}
         ))
-        return {"acquired": False, "heldBy": held.get(OWNER_ATTR, "")}
+        raise SourceBusy(f"{source} is held by {held.get(OWNER_ATTR, '')}")
     if not plan:
         return {"acquired": True}
     wiring = build(session)

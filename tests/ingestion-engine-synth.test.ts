@@ -83,13 +83,13 @@ describe('shared ingestion engine: one deployment per source', () => {
     expect(JSON.stringify(policyOf(EXPORTERS[1].fn)!.Properties)).not.toContain('ExactIndexTable');
   });
 
-  it('each sync machine (ExportAll, IngestAll) invokes exactly these two exporters', () => {
-    const machines = Object.values(resources).filter((r) => r.Type === 'AWS::StepFunctions::StateMachine');
+  it('ExportAll invokes exactly these two exporters; IngestSource invokes none (it uses sync_ingest, ADR-0022)', () => {
+    const machines = Object.entries(resources).filter(([, r]) => r.Type === 'AWS::StepFunctions::StateMachine');
     expect(machines).toHaveLength(2);
-    for (const machine of machines) {
+    for (const [id, machine] of machines) {
       const definition = JSON.stringify(machine.Properties.DefinitionString);
       const targets = [...new Set(definition.match(/[A-Za-z]*ExportFn[0-9A-F]{8}\b/g) ?? [])].sort();
-      expect(targets).toEqual(EXPORTERS.map((e) => e.fn).sort());
+      expect(targets, id).toEqual(id.startsWith('ExportAll') ? EXPORTERS.map((e) => e.fn).sort() : []);
     }
   });
 });

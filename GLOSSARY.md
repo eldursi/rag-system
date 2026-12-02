@@ -83,12 +83,17 @@ _Avoid_: incremental sync, sync run, refresh (exception: the chat's reader-facin
 **Export**:
 The step that copies changed documents from a Source into the Corpus bucket.
 
+**Ingestion request**:
+The SQS message a usable Export sends last, after all its writes (`ingestionRequest` in the sync contract). It
+starts the Ingestion job of that Source (ADR-0022). Any Source sends the same versioned message.
+_Avoid_: manifest, completion record, trigger
+
 **Ingestion job**:
 The step where the Knowledge Base reads the Corpus bucket and updates the index.
 _Avoid_: indexing run, ingest
 
 **Sync machine**:
-1 of the 2 workflows that run a Sync: ExportAll runs the Exports, IngestAll runs the Ingestion jobs.
+1 of the 2 workflows that run a Sync: ExportAll runs the Exports, IngestSource runs 1 Ingestion job per Ingestion request.
 _Avoid_: sync workflow, pipeline
 
 **Sync State**:
@@ -121,7 +126,7 @@ A run leaves 1 Source alone because another run has its Source lock. A Skip is n
 _Avoid_: conflict, locked failure
 
 **Run**:
-1 start of 1 Sync machine: an ExportAll run or an IngestAll run.
+1 start of 1 Sync machine: an ExportAll run or an IngestSource run.
 _Avoid_: execution (except in AWS Step Functions text), sync run, job (an Ingestion job is a Knowledge Base step)
 
 **Index age**:

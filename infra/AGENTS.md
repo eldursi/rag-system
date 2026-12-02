@@ -7,7 +7,7 @@ Rules: see the root AGENTS.md.
   `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true`.
 - `ingestion-stack.ts` - Ingestion: the Corpus bucket, S3 Vectors KB, exporters (1 `SourceExportConstruct` per
   configured source, `constructs/source-export-construct.ts`, configs in `SOURCE_EXPORTS`), the 2 sync machines
-  (ExportAll, IngestAll), the `SyncNoRedrive` managed policy, ops topic.
+  (ExportAll, IngestSource, ADR-0022), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - Answering: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`), cost guard, audit log, dashboard, the `ConversationTable` (Converse-path follow-ups:
   pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream,
@@ -86,20 +86,21 @@ Rules: see the root AGENTS.md.
   refuses the endpoint type and the enhanced TLS policy in 1 update. `deploy-dev.sh --checks` check 4d reads the live API.
   `deployment/production.json` cannot carry the flag: a new API gets the end state in 1 deploy.
 - `SOURCE_LOCK_SECONDS` is `SOURCE_LOCK` (`constructs/sync-timing.ts`): the longer machine timeout (24 h) plus
-  30 min. Keep one lock number.
+  the 30 min queue handoff plus 30 min (ADR-0022). Keep one lock number.
 - Every sync timeout, retrier, lock number, the schedule hours and
   the freshness window live in `SYNC_TIMING` and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda
-  timeout too); the shared states are built by `constructs/sync-steps.ts` (`exporterCall`, `releaseLock`, `notify`,
-  `exportBranch`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
-  Scheduler schedule; `constructs/ingest-all-construct.ts` (`IngestAllConstruct`) is the ingest machine with the
-  freshness alarms. Pinned by `../tests/architecture/sync-machines.architecture.test.ts` and `../tests/ingest-all-construct.test.ts`.
+  timeout too); the shared states are built by `constructs/sync-steps.ts` (`exportSource`, the 1 Map item per source, and
+  `notify`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
+  Scheduler schedule; `constructs/ingest-source-construct.ts` (`IngestSource`) is the 11-state ingest machine, the `sync_ingest` Lambda (`../ingestion/sync_ingest`), its SQS request queue, DLQ,
+  consumer (`../ingestion/sync_consumer`) and the freshness alarms (ADR-0022). Pinned by
+  `../tests/architecture/sync-machines.architecture.test.ts` and `../tests/ingest-source-construct.test.ts`.
   The batch plan numbers (rate limits, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
   (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package.
 - Each exporter has `reservedConcurrentExecutions: 1`, so a 2nd call to a running exporter is refused: the account needs a Lambda concurrency limit of at
   least 122 (`../DEPLOYER.md`, section 2, check 8).
 - Alarms are defined in 9 files in `constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
   `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`,
-  `ingest-all-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 3 per sync machine), `s3-vectors-kb-construct.ts`.
+  `ingest-source-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 2 per sync machine), `s3-vectors-kb-construct.ts`.
   Full table: `../docs/system/architecture.md`, "CloudWatch alarms". A new or renamed alarm updates
   `../tests/architecture/alarm-names.architecture.test.ts` and its `../docs/RUNBOOK.md` row (D-114, D-115).
 - `model-region-check.ts` runs in `../scripts/deploy-dev.sh --checks` and `pnpm run deploy:review`.
@@ -114,7 +115,7 @@ Rules: see the root AGENTS.md.
   `allowed-projects.json` and `allowed-spaces.json` in the package root. Never put a list in `environment`.
   Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `ingestion/common/allowlist.py`.
 - `addPythonExportLambda` owns the exporter timeout: `EXPORT_TIMEOUT` (`SYNC_TIMING.exporterLambdaTimeout`), 15 min,
-  the Lambda maximum. The lock (24 h 30 min) must stay at least 10 times that timeout.
+  the Lambda maximum. The lock (25 h) must stay at least 10 times that timeout.
 - The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-guardrails.ts` (6 types; no `NAME`, `EMAIL`,
   `PHONE` or `USERNAME`, D-125). Content filter strengths are `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH`;
   the version description fingerprints both lists.

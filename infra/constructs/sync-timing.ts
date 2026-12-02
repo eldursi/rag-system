@@ -2,7 +2,7 @@
 // Lambda reads a clock: these numbers are
 // fixed timeouts and retry waits, and the bounds below prove they fit together.
 // Tests: tests/sync-timing.test.ts, tests/architecture/sync-cadence.architecture.test.ts. Used by ExportAll
-// (export-all-construct.ts), IngestAll (ingest-all-construct.ts) and the exporters.
+// (export-all-construct.ts), IngestSource (ingest-source-construct.ts) and the exporters (ADR-0022).
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
 import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
@@ -16,22 +16,36 @@ export const SYNC_TIMING = {
   shortTaskTimeout: Duration.seconds(30),
   /** Backstops only: no healthy run reaches them (section 6.1). */
   exportAllTimeout: Duration.hours(24),
-  ingestAllTimeout: Duration.hours(24),
+  ingestTimeout: Duration.hours(24),
   /** At least 1 exporter call (15 min) plus a margin: a call can outlive its machine's timeout. */
   lockMargin: Duration.minutes(30),
   pollInterval: Duration.seconds(60),
-  /** IngestAll's `StartIngestionJob` and `GetIngestionJob` Tasks (section 4.3; 30 s for both since D-136). */
+  /** IngestSource waits this long when a job runs on any data source of the KB (AWS sample: 300 s). */
+  capacityWait: Duration.seconds(300),
+  /**
+   * The longest time from an ingestion request to IngestSource's `TakeOver` (ADR-0022): SQS tries
+   * `maxReceiveCount` times, each up to `queueVisibility`. Past it the request is in the DLQ and no
+   * ingestion runs; a later takeover of an expired lock is still safe (the holder has stopped).
+   */
+  queueHandoff: Duration.minutes(30),
+  consumerTimeout: Duration.seconds(30),
+  /** 6 x the consumer timeout (AWS: Lambda with SQS). */
+  queueVisibility: Duration.seconds(180),
+  maxReceiveCount: 5,
+  /** IngestSource's `StartIngestionJob`, `GetIngestionJob` and `ListIngestionJobs` Tasks (section 4.3; 30 s for both since D-136). */
   startJobTimeout: Duration.seconds(30),
   getJobTimeout: Duration.seconds(30),
 } as const;
 
 /**
- * The lock expiry (section 6.2). A hold starts and ends inside 1 execution, and after a machine
- * timeout 1 exporter call can run 900 s more, so an expired lock proves its holder has stopped.
+ * The lock expiry (section 6.2, ADR-0022). A hold lasts from the export's `AddLock` to IngestSource's
+ * commit or release. IngestSource renews it at `TakeOver`, so it must cover 1 machine
+ * timeout plus the queue handoff before the renewal, and after a machine timeout 1 exporter call
+ * can run 900 s more. So an expired lock proves its holder has stopped.
  */
 export const SOURCE_LOCK = Duration.seconds(
-  Math.max(SYNC_TIMING.exportAllTimeout.toSeconds(), SYNC_TIMING.ingestAllTimeout.toSeconds()) +
-    SYNC_TIMING.lockMargin.toSeconds(),
+  Math.max(SYNC_TIMING.exportAllTimeout.toSeconds(), SYNC_TIMING.ingestTimeout.toSeconds()) +
+    SYNC_TIMING.lockMargin.toSeconds() + SYNC_TIMING.queueHandoff.toSeconds(),
 );
 
 /** A steady-state run is under 1 h. The freshness alarm window derives from this (section 6.3). */
@@ -82,21 +96,8 @@ export const SNS_RETRY: RetryProps = {
   errors: ['States.TaskFailed'],
   maxAttempts: 3, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
 };
-export const START_JOB_THROTTLE_RETRY: RetryProps = {
-  errors: ['BedrockAgent.ThrottlingException'],
-  maxAttempts: 3, interval: Duration.seconds(10), backoffRate: 2, jitterStrategy: JitterType.NONE,
-};
-export const KB_BUSY_RETRY: RetryProps = {
-  errors: ['BedrockAgent.ConflictException', 'BedrockAgent.ServiceQuotaExceededException'],
-  maxAttempts: 6, interval: Duration.seconds(30), backoffRate: 2, maxDelay: Duration.seconds(300),
-  jitterStrategy: JitterType.FULL,
-};
-export const METRIC_RETRY: RetryProps = {
-  errors: ['States.ALL'],
-  maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
-};
 /**
- * IngestAll's `GetIngestionJob` only (D-136): it only reads, so a retry is safe. 4 retries, at most
+ * IngestSource's `GetIngestionJob` and `ListIngestionJobs` (D-136): it only reads, so a retry is safe. 4 retries, at most
  * 5 + 10 + 20 + 40 = 75 s of wait. Past it the error still goes to `NotifyHold` (D-134). The Bedrock API
  * reference lists `InternalServerException` for GetIngestionJob; `ServiceUnavailable` only as a common
  * error, so the Step Functions name `BedrockAgent.ServiceUnavailableException` is [VERIFY].
@@ -107,13 +108,22 @@ export const GET_JOB_RETRY: RetryProps = {
   maxAttempts: 4, interval: Duration.seconds(5), backoffRate: 2, maxDelay: Duration.seconds(60),
   jitterStrategy: JitterType.FULL,
 };
-/** IngestAll's `commit` only (section 4.3): idempotent (D-70), so 2 retries are safe. Not in RETRIERS (the 6 of section 6.1). */
-export const COMMIT_RETRY: RetryProps = {
-  errors: ['States.TaskFailed'],
-  maxAttempts: 2, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
+/** ExportAll's `SendIngestionRequest` (ADR-0022): the same body on every attempt; the consumer's fixed run name makes a duplicate harmless. Not in RETRIERS. */
+export const COMPLETION_RETRY: RetryProps = {
+  errors: ['States.ALL'],
+  maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+/**
+ * IngestSource's `sync_ingest` steps (ADR-0022): each step is idempotent, so a timeout, a refused call
+ * or an AWS error inside the step (`ClientError`) is retried. The named outcomes (`RequestRejected`,
+ * `LockLost`, `StartRefused`, `IngestionJobFailed`, `HeartbeatFailed`) are final. Not in RETRIERS.
+ */
+export const INGEST_STEP_RETRY: RetryProps = {
+  errors: ['States.Timeout', 'Sandbox.Timedout', 'Lambda.Unknown', 'Lambda.TooManyRequestsException', 'ClientError'],
+  maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
 };
 export const RETRIERS = [
-  EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY,
+  EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, GET_JOB_RETRY, INGEST_STEP_RETRY, COMPLETION_RETRY,
 ] as const;
 
 /** The longest total wait of a retrier: every retry at its full, capped backoff (no jitter). */
@@ -167,12 +177,12 @@ const INGEST_ALL_FIXED_EVENTS = 200;
 
 /**
  * The most history events per execution. ExportAll: the worst plan, 1 batch per scope.
- * IngestAll: 60 s polls for the whole 24 h timeout. AWS caps a history at 25,000 events.
+ * IngestSource: 60 s polls for the whole 24 h timeout. AWS caps a history at 25,000 events.
  * `GET_JOB_RETRY` (D-136) does not raise the bound: a retried poll adds events more slowly than
  * a 60 s poll, because each failed attempt takes up to 30 s plus its retry wait.
  */
 export function historyBound(scopes: number): { exportAll: number; ingestAll: number } {
-  const polls = SYNC_TIMING.ingestAllTimeout.toSeconds() / SYNC_TIMING.pollInterval.toSeconds();
+  const polls = SYNC_TIMING.ingestTimeout.toSeconds() / SYNC_TIMING.pollInterval.toSeconds();
   return {
     exportAll: scopes * EVENTS_PER_BATCH + EXPORT_ALL_FIXED_EVENTS,
     ingestAll: polls * EVENTS_PER_POLL + INGEST_ALL_FIXED_EVENTS,

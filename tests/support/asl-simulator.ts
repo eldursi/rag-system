@@ -58,7 +58,7 @@ export interface SimulateOptions { input?: Json; context?: Record<string, Json>;
 const SUPPORTED = new Set([
   'Type', 'Next', 'End', 'Default', 'Choices', 'Resource', 'Parameters', 'ItemSelector', 'ResultSelector',
   'ResultPath', 'Result', 'Retry', 'Catch', 'TimeoutSeconds', 'Error', 'Cause', 'Comment', 'ItemsPath',
-  'ItemProcessor', 'Iterator', 'MaxConcurrency', 'Branches', 'Seconds',
+  'ItemProcessor', 'Iterator', 'MaxConcurrency', 'Branches', 'Seconds', 'OutputPath',
 ]);
 const UNCATCHABLE = 'States.Runtime';
 
@@ -83,8 +83,17 @@ class Failure {
 
 function readPath(data: Json, path: string, context: Json): Json {
   const root = path.startsWith('$$') ? context : data;
+  return walkKeys(root, path.replace(/^\$\$?/, '').split(/\.|(?=\[)/).filter(Boolean));
+}
+
+// `[*]` maps the rest of the path over an array (ResultSelector paths, e.g. `$[*].outcome`).
+function walkKeys(root: Json, keys: string[]): Json {
   let cur = root;
-  for (const key of path.replace(/^\$\$?/, '').split(/\.|(?=\[)/).filter(Boolean)) {
+  for (const [i, key] of keys.entries()) {
+    if (key === '[*]') {
+      if (!Array.isArray(cur)) return undefined;
+      return cur.map((el) => walkKeys(el, keys.slice(i + 1)));
+    }
     const index = /^\[(\d+)\]$/.exec(key);
     if (index) {
       if (!Array.isArray(cur) || Number(index[1]) >= cur.length) return undefined;
@@ -108,6 +117,16 @@ function intrinsic(expr: string, data: Json, context: Json, state: string): Json
   if (hash) {
     const inner = hash[1]!.startsWith('States.') ? intrinsic(hash[1]!, data, context, state) : mustRead(data, hash[1]!, context, state);
     return createHash('sha256').update(String(inner)).digest('hex');
+  }
+  const contains = /^States\.ArrayContains\((\$[^,()]*),\s*'([^']*)'\)$/.exec(expr);
+  if (contains) {
+    const list = mustRead(data, contains[1]!, context, state);
+    return Array.isArray(list) && list.includes(contains[2]);
+  }
+  const json = /^States\.(StringToJson|JsonToString)\((\$[^,()]*)\)$/.exec(expr);
+  if (json) {
+    const value = mustRead(data, json[2]!, context, state);
+    return json[1] === 'StringToJson' ? JSON.parse(String(value)) as Json : JSON.stringify(value);
   }
   const m = /^States\.Format\('((?:[^'\\]|\\.)*)',\s*(.+)\)$/.exec(expr);
   if (!m) throw new Error(`${state}: unsupported intrinsic ${expr}`);
@@ -149,6 +168,7 @@ function matches(rule: Rule, data: Json, context: Json, state: string): boolean 
   if (v === undefined) throw new Failure(UNCATCHABLE, `${state}: Choice reads missing path ${rule.Variable}`, state);
   if ('BooleanEquals' in rule) return v === rule.BooleanEquals;
   if ('StringEquals' in rule) return v === rule.StringEquals;
+  if ('StringEqualsPath' in rule) return v === readPath(data, String(rule.StringEqualsPath), context);
   if ('NumericEquals' in rule) return v === rule.NumericEquals;
   throw new Error(`${state}: unsupported Choice rule ${JSON.stringify(rule)}`);
 }
@@ -223,7 +243,8 @@ class Simulator {
     } else throw new Error(`${name}: unsupported state type ${s.Type}`);
     // A Parallel branch or a Map item that fails uncaught threw above: the parent state fails.
     if (s.ResultSelector !== undefined) result = evaluate(s.ResultSelector, result, context, name);
-    return writePath(data, s.ResultPath, result);
+    const merged = writePath(data, s.ResultPath, result);
+    return s.OutputPath === undefined ? merged : mustRead(merged, String(s.OutputPath), context, name);
   }
 
   // Retry: each retrier counts its own attempts (default MaxAttempts 3); the first retrier whose
@@ -253,6 +274,7 @@ export function simulate(def: AslDefinition, handler: TaskHandler, opts: Simulat
       Id: 'arn:aws:states:eu-west-1:111111111111:execution:Machine:exec-1',
       StartTime: '2026-11-19T03:00:04.123Z',
     },
+    State: { EnteredTime: '2026-11-19T03:40:00.000Z' },
     ...opts.context,
   };
   const sim = new Simulator(handler, opts.maxSteps ?? 10_000);

@@ -1,23 +1,40 @@
-// Sync steps: the shared state builders of the 2 sync machines (D-133). ExportAll puts 1
-// `exportBranch` per source in its Parallel state; IngestAll uses `exporterCall`, `releaseLock` and
-// `notify`. Tests: tests/architecture/sync-machines.architecture.test.ts.
-// Rules: every exporter Task has a 30 s attempt timeout, LAMBDA_SERVICE_RETRY and
+// Sync steps: the shared pieces of the 2 sync machines (D-133, ADR-0022). `exportSource` is the 1 Map
+// item ExportAll runs for every configured source; `notify` is the 1 email both machines send.
+// Tests: tests/architecture/sync-machines.architecture.test.ts.
+// Rules: every exporter Task has a 30 s attempt timeout (ExportBatch: 960 s), LAMBDA_SERVICE_RETRY and
 // EXPORTER_BUSY_RETRY (section 3.4: with reserved concurrency 1, a refused call never ran, so the
 // retry is safe); every Choice comparison sits behind IsPresent; every email holds only the source,
 // the error name and the execution ARN (D26).
 import {
-  Choice, Condition, JsonPath, Map, Pass, TaskInput, Timeout, type IChainable,
+  Choice, Condition, CustomState, JsonPath, Map, Pass, TaskInput, type IChainable, type RetryProps,
 } from 'aws-cdk-lib/aws-stepfunctions';
-import { LambdaInvoke, SnsPublish } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { SnsPublish, SqsSendMessage } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import type { IQueue } from 'aws-cdk-lib/aws-sqs';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
 import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
-import { EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, SYNC_TIMING } from './sync-timing.js';
+import { COMPLETION_RETRY, EXPORTER_BUSY_RETRY, LAMBDA_SERVICE_RETRY, SNS_RETRY, SYNC_TIMING } from './sync-timing.js';
+
+// The last complete sync heartbeat (D-40). The DynamoDB last complete sync is what /query reads, but a CloudWatch alarm
+// cannot read an item, so sync_ingest publishes this metric after the commit only, and the
+// freshness alarm watches its SILENCE.
+export const SYNC_METRIC_NAMESPACE = 'RagIngestion/Sync';
+export const LAST_COMPLETE_SYNC_METRIC_NAME = 'LastCompleteSyncUpdated';
+
+/** 1 configured source: its name, its exporter Lambda and its KB data source. */
+export interface SyncBranch {
+  readonly name: string; // e.g. 'gitlab'
+  readonly exportFn: IFunction;
+  readonly dataSourceId: string;
+}
+
+/** The ingestion request every source sends (ADR-0022): `ingestionRequest` in the sync contract. */
+export const INGESTION_REQUEST = syncProtocol.ingestionRequest;
 
 /** The value of each `exportBatch` result field when the batch timed out (`BatchTimedOut`). */
 const TIMED_OUT_VALUES: Readonly<Record<string, unknown>> = {
-  index: JsonPath.numberAt('$.index'), complete: false, heldBack: 0, stale: 0,
+  index: JsonPath.numberAt('$.payload.index'), complete: false, heldBack: 0, stale: 0, killed: true,
 };
 
 /**
@@ -31,60 +48,17 @@ export function timedOutBatchResult(outKeys: readonly string[]): Record<string, 
   }));
 }
 
-export interface ExporterCallProps {
-  readonly exportFn: IFunction;
-  /** The exporter action payload (section 5.2). JsonPath values are allowed. */
-  readonly payload: Record<string, unknown>;
-  readonly resultPath?: string;
-  readonly resultSelector?: Record<string, unknown>;
-}
-
-/** A short exporter action (`acquire`, `summarise`, `release`, `commit`). */
-export function exporterCall(scope: Construct, id: string, props: ExporterCallProps): LambdaInvoke {
-  const task = new LambdaInvoke(scope, id, {
-    lambdaFunction: props.exportFn,
-    payloadResponseOnly: true,
-    payload: TaskInput.fromObject(props.payload),
-    retryOnServiceExceptions: false, // replaced by the 2 retriers below
-    taskTimeout: Timeout.duration(SYNC_TIMING.shortTaskTimeout),
-    resultPath: props.resultPath,
-    resultSelector: props.resultSelector,
-  });
-  task.addRetry(LAMBDA_SERVICE_RETRY);
-  task.addRetry(EXPORTER_BUSY_RETRY);
-  return task;
-}
-
-export interface ReleaseLockProps {
-  readonly exportFn: IFunction;
-  readonly source: string;
-  /** A JsonPath expression, for example `States.Format('export#{}', $$.Execution.Name)`. */
-  readonly owner: string;
-}
-
-/**
- * Removes this run's hold on `lock#<source>`. The exporter deletes the lock only when `owner` holds
- * it, so a release after another run took over does nothing. Used for every release state:
- * `RemoveLock-<s>`, `ReleaseLockOnFailure-<s>`, `ReleaseOnAbort-<s>`, IngestAll's `ReleaseLock`.
- */
-export function releaseLock(scope: Construct, id: string, props: ReleaseLockProps): LambdaInvoke {
-  return exporterCall(scope, id, {
-    exportFn: props.exportFn,
-    payload: { action: 'release', owner: props.owner, source: props.source },
-    resultPath: JsonPath.DISCARD,
-  });
-}
-
 export interface NotifyProps {
   readonly topic: ITopic;
-  /** Fixed per state, for example `RAG sync: export failed (gitlab)`. */
+  /** Fixed per state, for example `RAG sync: export failed`. */
   readonly subject: string;
+  /** A literal or a JsonPath. */
   readonly source: string;
 }
 
 /**
  * 1 OpsAlerts email (section 5.5): `{source, error, execution}`, no Cause and no state. It reads
- * `$.error.Error`, so every path into it must set `$.error` (a Catch, or the seed in `exportBranch`).
+ * `$.error.Error`, so every path into it must set `$.error` (a Catch).
  */
 export function notify(scope: Construct, id: string, props: NotifyProps): SnsPublish {
   const task = new SnsPublish(scope, id, {
@@ -101,112 +75,134 @@ export function notify(scope: Construct, id: string, props: NotifyProps): SnsPub
   return task;
 }
 
-export interface ExportBranchProps {
-  readonly source: string;
-  readonly exportFn: IFunction;
-  readonly topic: ITopic;
+/** The export owner: 1 per ExportAll run, the same for every source (each source has its own lock). */
+export const EXPORT_OWNER = "States.Format('export#{}', $$.Execution.Name)";
+
+interface ExporterTaskOptions {
+  /** The whole payload from this path (ExportBatch), instead of a payload object. */
+  readonly payloadPath?: string;
+  /** Without it, the result is discarded. */
+  readonly resultPath?: string;
+  /** The Task output is the Lambda's answer itself (ExportBatch: the batch result). */
+  readonly outputPayload?: boolean;
+  readonly timeoutSeconds?: number;
+  readonly retries?: readonly RetryProps[];
 }
 
 /**
- * 1 ExportAll Parallel branch (section 4.2, 12 states). It adds the export hold, exports every
- * batch of the plan in order, summarises, removes the hold, and ends in a Pass with the outcome:
- * `{source, outcome, export}`, `{source, outcome: "skipped"}` or `{source, outcome: "failed"}`.
- * It never fails the Parallel state.
+ * 1 exporter action on the item's own exporter Lambda. The function comes from `$.functionArn`, which
+ * only ExportAll's `Sources` Pass writes (configuration, D2); the payload carries the action.
  */
-export function exportBranch(scope: Construct, props: ExportBranchProps): IChainable {
-  const { source: s, exportFn, topic } = props;
-  const owner = JsonPath.format('export#{}', JsonPath.stringAt('$$.Execution.Name'));
+function exporterTask(scope: Construct, id: string, payload: Record<string, unknown>, opts: ExporterTaskOptions = {}): CustomState {
+  const state: Record<string, unknown> = {
+    Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke', // eu-west-1 only (rule 1)
+    Parameters: opts.payloadPath
+      ? { 'FunctionName.$': '$.functionArn', 'Payload.$': opts.payloadPath }
+      : { 'FunctionName.$': '$.functionArn', Payload: payload },
+    TimeoutSeconds: opts.timeoutSeconds ?? SYNC_TIMING.shortTaskTimeout.toSeconds(),
+  };
+  if (opts.outputPayload) state.OutputPath = '$.Payload';
+  else {
+    state.ResultSelector = { 'out.$': '$.Payload' };
+    state.ResultPath = opts.resultPath ?? null;
+  }
+  const task = new CustomState(scope, id, { stateJson: state });
+  for (const retry of opts.retries ?? [LAMBDA_SERVICE_RETRY, EXPORTER_BUSY_RETRY]) task.addRetry(retry);
+  return task;
+}
 
-  const failed = new Pass(scope, `Failed-${s}`, { parameters: { source: s, outcome: 'failed' } });
-  const skipped = new Pass(scope, `Skipped-${s}`, { parameters: { source: s, outcome: 'skipped' } });
+export interface ExportSourceProps {
+  readonly topic: ITopic;
+  /** IngestSource's request queue (ADR-0022). */
+  readonly requestQueue: IQueue;
+}
 
-  const notifyFailure = notify(scope, `NotifyFailure-${s}`, { topic, subject: `RAG sync: export failed (${s})`, source: s });
+/**
+ * The ExportAll Map item for 1 source (input `{name, functionArn}`). It takes the source lock, exports
+ * every batch of the plan in order, and summarises. `summarise` settles the export: a usable outcome
+ * (`ok`, `incomplete`) keeps the lock and sends 1 ingestion request, which hands the lock to
+ * IngestSource; `interrupted` and `failed` release the lock inside `summarise`. A held lock is
+ * `Skipped` (no email). Any error releases the lock once and sends 1 email. The item never fails, so 1
+ * source never stops another. It ends with `{source, outcome}`.
+ */
+export function exportSource(scope: Construct, props: ExportSourceProps): IChainable {
+  const source = JsonPath.stringAt('$.name');
+  const failed = new Pass(scope, 'Failed', { parameters: { source, outcome: 'failed' } });
+  const notifyFailure = notify(scope, 'NotifyFailure', { topic: props.topic, subject: 'RAG sync: export failed', source });
   notifyFailure.addCatch(failed, { resultPath: JsonPath.DISCARD }).next(failed);
+  const releaseOnError = exporterTask(scope, 'ReleaseOnError', { action: 'release', 'owner.$': EXPORT_OWNER, 'source.$': '$.name' });
+  releaseOnError.addCatch(notifyFailure, { resultPath: JsonPath.DISCARD }).next(notifyFailure);
+  const toRelease = { resultPath: '$.error' };
 
-  const releaseOnFailure = releaseLock(scope, `ReleaseLockOnFailure-${s}`, { exportFn, source: s, owner });
-  releaseOnFailure.addCatch(notifyFailure, { resultPath: '$.error' }).next(notifyFailure);
+  const done = new Pass(scope, 'Done', { parameters: { source, outcome: JsonPath.stringAt('$.summary.out.outcome') } });
+  const skipped = new Pass(scope, 'Skipped', { parameters: { source, outcome: 'skipped' } });
 
-  const done = new Pass(scope, `Done-${s}`, {
-    parameters: { source: s, outcome: JsonPath.stringAt('$.summary.outcome'), export: JsonPath.objectAt('$.summary.export') },
+  // The ingestion request (ADR-0022, `ingestionRequest` in the contract): sent once, after every
+  // batch, document, metadata file and checkpoint of this export. A retry sends the same body
+  // ($$.State.EnteredTime is fixed across retries), and the consumer's fixed run name makes the
+  // duplicate harmless.
+  const request: Record<string, unknown> = {
+    version: INGESTION_REQUEST.version, source, owner: JsonPath.format('export#{}', JsonPath.stringAt('$$.Execution.Name')),
+    exportId: JsonPath.stringAt('$$.Execution.Name'),
+    outcome: JsonPath.stringAt('$.summary.out.outcome'),
+    export: JsonPath.objectAt('$.summary.out.export'),
+    exportStartedAt: JsonPath.stringAt('$$.Execution.StartTime'),
+    requestedAt: JsonPath.stringAt('$$.State.EnteredTime'),
+    correlationId: JsonPath.stringAt('$$.Execution.Id'),
+  };
+  const missing = INGESTION_REQUEST.keys.filter((k) => !(k in request));
+  if (missing.length > 0 || Object.keys(request).length !== INGESTION_REQUEST.keys.length) {
+    throw new Error(`the ingestion request does not match the contract keys: ${missing.join(', ')}`);
+  }
+  const sendRequest = new SqsSendMessage(scope, 'SendIngestionRequest', {
+    queue: props.requestQueue, messageBody: TaskInput.fromObject(request), resultPath: JsonPath.DISCARD,
   });
-  const removeLock = releaseLock(scope, `RemoveLock-${s}`, { exportFn, source: s, owner });
-  removeLock.addCatch(notifyFailure, { resultPath: '$.error' }).next(done);
+  sendRequest.addRetry(COMPLETION_RETRY);
+  sendRequest.addCatch(releaseOnError, toRelease).next(done);
 
-  const outcome = '$.summary.outcome';
-  const sourceOutcome = new Choice(scope, `SourceOutcome?-${s}`)
-    .when(
-      Condition.and(
-        Condition.isPresent(outcome),
-        Condition.or(Condition.stringEquals(outcome, 'ok'), Condition.stringEquals(outcome, 'incomplete')),
-        Condition.isPresent('$.summary.export'),
-      ),
-      removeLock,
-    )
-    .otherwise(releaseOnFailure);
+  const outcome = '$.summary.out.outcome';
+  const usable = new Choice(scope, 'Usable?')
+    .when(Condition.and(
+      Condition.isPresent(outcome), Condition.isPresent('$.summary.out.export'),
+      Condition.or(...INGESTION_REQUEST.outcomes.map((o) => Condition.stringEquals(outcome, o))),
+    ), sendRequest)
+    .otherwise(done);
 
-  const summarise = exporterCall(scope, `Summarise-${s}`, {
-    exportFn,
-    payload: {
-      action: 'summarise', owner, source: s,
-      startedAt: JsonPath.stringAt('$$.Execution.StartTime'),
-      batches: JsonPath.listAt('$.lock.batches'),
-    },
-    resultPath: '$.summary',
-  });
-  summarise.addCatch(releaseOnFailure, { resultPath: '$.error' }).next(sourceOutcome);
+  const summarise = exporterTask(scope, 'Summarise', {
+    action: 'summarise', 'owner.$': EXPORT_OWNER, 'source.$': '$.name',
+    'startedAt.$': '$$.Execution.StartTime', 'batches.$': '$.batches',
+  }, { resultPath: '$.summary' });
+  summarise.addCatch(releaseOnError, toRelease).next(usable);
 
-  // A Lambda timeout is a normal error here (D7), so no Lambda service retry: the call may have
-  // run. Only a refused call (it never ran) is retried.
-  const exportBatch = new LambdaInvoke(scope, `ExportBatch-${s}`, {
-    lambdaFunction: exportFn,
-    payloadResponseOnly: true,
-    retryOnServiceExceptions: false,
-    taskTimeout: Timeout.duration(SYNC_TIMING.exportBatchTaskTimeout),
+  // 1 call per batch, in plan order. D-136 and ADR-0022: a timeout ends only this batch; the Pass returns
+  // the contract's `exportBatch.out` fields with `killed: true`, later batches still run, and `summarise`
+  // gives `interrupted` (no ingestion; the next export repairs a torn body and metadata pair). A Lambda
+  // timeout is `Sandbox.Timedout` (`Lambda.Unknown` in older runtimes); a Task timeout is `States.Timeout`.
+  // A refused call never ran, so only that is retried. Every other error (for example `LockLost`) fails
+  // the Map and releases the lock.
+  const exportBatch = exporterTask(scope, 'ExportBatch', {}, {
+    payloadPath: '$.payload', outputPayload: true,
+    timeoutSeconds: SYNC_TIMING.exportBatchTaskTimeout.toSeconds(), retries: [EXPORTER_BUSY_RETRY],
   });
-  exportBatch.addRetry(EXPORTER_BUSY_RETRY);
-  // D-136 (ING-1): a timeout ends only this batch. The Pass returns the contract's `exportBatch.out`
-  // fields (`batch_result`, ingestion/common/protocol.py) with `complete: false`, so later batches still run, `summarise`
-  // gives `incomplete` and IngestAll ingests without a last complete sync (D-27). The checkpoint keeps the
-  // progress (D7). A Lambda timeout is `Sandbox.Timedout` (`Lambda.Unknown` in older runtimes); a Task
-  // timeout is `States.Timeout`, which `States.TaskFailed` does not match. Every other error (for
-  // example `LockLost`) still fails the Map and releases the lock. A Task timeout can leave the call
-  // running; the next batch then waits in EXPORTER_BUSY_RETRY (reserved concurrency 1).
-  const batchTimedOut = new Pass(scope, `BatchTimedOut-${s}`, {
-    parameters: timedOutBatchResult(syncProtocol.actions.exportBatch.out),
-  });
+  const batchTimedOut = new Pass(scope, 'BatchTimedOut', { parameters: timedOutBatchResult(syncProtocol.actions.exportBatch.out) });
   exportBatch.addCatch(batchTimedOut, { errors: ['Sandbox.Timedout', 'Lambda.Unknown', 'States.Timeout'], resultPath: JsonPath.DISCARD });
-  // 1 iteration per batch, in plan order. The results replace the plan, so the state never holds both.
-  const exportBatches = new Map(scope, `ExportBatches-${s}`, {
-    itemsPath: '$.lock.batches',
+  const exportBatches = new Map(scope, 'ExportBatches', {
+    itemsPath: '$.lock.out.batches',
     maxConcurrency: 1,
     itemSelector: {
-      action: 'exportBatch', owner, source: s,
-      index: JsonPath.numberAt('$$.Map.Item.Value.index'),
-      scopes: JsonPath.listAt('$$.Map.Item.Value.scopes'),
+      functionArn: JsonPath.stringAt('$.functionArn'),
+      payload: {
+        action: 'exportBatch', owner: JsonPath.format('export#{}', JsonPath.stringAt('$$.Execution.Name')), source,
+        index: JsonPath.numberAt('$$.Map.Item.Value.index'), scopes: JsonPath.listAt('$$.Map.Item.Value.scopes'),
+      },
     },
-    resultPath: '$.lock.batches',
+    resultPath: '$.batches',
   }).itemProcessor(exportBatch);
-  exportBatches.addCatch(releaseOnFailure, { resultPath: '$.error' }).next(summarise);
+  exportBatches.addCatch(releaseOnError, toRelease).next(summarise);
 
-  const lockAcquired = '$.lock.acquired';
-  const acquired = new Choice(scope, `Acquired?-${s}`)
-    .when(
-      Condition.and(Condition.isPresent(lockAcquired), Condition.booleanEquals(lockAcquired, true), Condition.isPresent('$.lock.batches[0]')),
-      exportBatches,
-    )
-    .when(Condition.and(Condition.isPresent(lockAcquired), Condition.booleanEquals(lockAcquired, false)), skipped)
-    .otherwise(releaseOnFailure);
-
-  const addLock = exporterCall(scope, `AddLock-${s}`, {
-    exportFn,
-    payload: { action: 'acquire', owner, source: s, plan: true },
-    // `error` seeds the error name for the paths that reach NotifyFailure from a Choice default,
-    // not from a Catch. Without it NotifyFailure would read a missing `$.error.Error`, and
-    // Step Functions ends the execution with States.Runtime, which no Catch can take.
-    resultSelector: { lock: JsonPath.objectAt('$'), error: { Error: 'UnexpectedResult' } },
-    resultPath: '$',
-  });
-  addLock.addCatch(skipped, { errors: ['Lambda.TooManyRequestsException'], resultPath: JsonPath.DISCARD });
-  addLock.addCatch(releaseOnFailure, { resultPath: '$.error' });
-  return addLock.next(acquired);
+  const addLock = exporterTask(scope, 'AddLock', { action: 'acquire', 'owner.$': EXPORT_OWNER, 'source.$': '$.name', plan: true }, { resultPath: '$.lock' });
+  // Another run holds the lock, or the exporter refused the call (it is running for another run): skip.
+  addLock.addCatch(skipped, { errors: ['SourceBusy', 'Lambda.TooManyRequestsException'], resultPath: JsonPath.DISCARD });
+  addLock.addCatch(releaseOnError, toRelease);
+  return addLock.next(exportBatches);
 }

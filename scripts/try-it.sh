@@ -432,7 +432,7 @@ pause
 # ── 9 ───────────────────────────────────────────────────────────────────────
 stage "Optional: run 1 sync"
 say "This step starts the sync (the job that copies the docs into the index) and follows it for 3 minutes."
-say "It starts ExportAll. ExportAll then starts IngestAll with the same name, which indexes the docs."
+say "It starts ExportAll. Each finished export sends an ingestion request to SQS, which starts IngestSource to index that source."
 SYNC_ARN="$(stack_resource "$INGESTION_STACK" AWS::StepFunctions::StateMachine ExportAllMachine 2>/dev/null || true)"
 note "state machine: $SYNC_ARN"
 if ! confirm "Start 1 sync in dev now?"; then
@@ -462,7 +462,7 @@ for e in ev:
         print("  failure:    %s %s" % (d.get("error", ""), d.get("cause", "")[:200]))
 ' "$WORK_DIR/sfn.json"
     case "$STATUS" in
-      SUCCEEDED) pass "Sync run" "ExportAll SUCCEEDED; IngestAll run $RUN_ID indexes next (Step Functions console)" ;;
+      SUCCEEDED) pass "Sync run" "ExportAll SUCCEEDED; IngestSource runs <source>-$RUN_ID index next (Step Functions console)" ;;
       RUNNING) fail "Sync run" "still RUNNING after 3 minutes; check it in the Step Functions console" ;;
       *) fail "Sync run" "$STATUS (see the state path and the failure above)" ;;
     esac

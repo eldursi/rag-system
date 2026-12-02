@@ -141,26 +141,25 @@ export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic
   });
 }
 
-// grantSourceLock: the source lock. Each exporter gets only its OWN keys, `lock#<source>` and
-// `source#<source>` (the engine is the only writer of both: the commit puts the last complete sync and deletes
-// the lock in 1 TransactWriteItems, which DynamoDB authorizes per action as PutItem and DeleteItem).
-// Never a `lock#*` wildcard, never the whole control table: it also holds the Owner's removal
-// `pause` item and the other source's record, which an exporter bug must not be able to clear.
+// grantSourceLock: each exporter gets only its OWN lock, `lock#<source>` (acquire, release), and may read
+// its own last complete sync, `source#<source>` (the stale-scope record, D-74). It cannot write the last
+// complete sync: only sync_ingest commits (ADR-0022). Never a `lock#*` wildcard, never the whole control
+// table: it also holds the Owner's removal `pause` item and the other source's record.
 export function grantSourceLock(
   fn: LambdaFunction,
   controlTable: ITable,
   source: SyncSource,
 ): void {
-  fn.addToRolePolicy(
-    new PolicyStatement({
-      actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
-      resources: [controlTable.tableArn],
-      conditions: {
-        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': [`lock#${source}`, `source#${source}`] },
-        // ForAllValues is TRUE for a request with no LeadingKeys at all. The 3 actions always carry
-        // keys; this keeps the grant closed if a key-less action (Scan, PartiQL) is ever added.
-        Null: { 'dynamodb:LeadingKeys': 'false' },
-      },
-    }),
-  );
+  // ForAllValues is TRUE for a request with no LeadingKeys at all. The actions always carry keys; the
+  // Null condition keeps the grant closed if a key-less action (Scan, PartiQL) is ever added.
+  const keys = (leading: string[]) => ({
+    'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': leading },
+    Null: { 'dynamodb:LeadingKeys': 'false' },
+  });
+  fn.addToRolePolicy(new PolicyStatement({
+    actions: ['dynamodb:PutItem', 'dynamodb:DeleteItem'], resources: [controlTable.tableArn], conditions: keys([`lock#${source}`]),
+  }));
+  fn.addToRolePolicy(new PolicyStatement({
+    actions: ['dynamodb:GetItem'], resources: [controlTable.tableArn], conditions: keys([`lock#${source}`, `source#${source}`]),
+  }));
 }

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   SYNC_TIMING, SOURCE_LOCK, HEALTHY_RUN_HOURS, RETRIERS, EXPORTER_BUSY_RETRY,
-  LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY, GET_JOB_RETRY,
+  LAMBDA_SERVICE_RETRY, SNS_RETRY, GET_JOB_RETRY, INGEST_STEP_RETRY, COMPLETION_RETRY,
   SYNC_SCHEDULE_HOURS_UTC, SYNC_SCHEDULE_EXPRESSION, retryWaitSeconds, exportBoundSeconds, historyBound, SYNC_PLAN,
 } from '../infra/constructs/sync-timing.js';
 
@@ -14,15 +14,26 @@ const DAY = 86_400;
 describe('sync timing', () => {
   it('both machines time out after 24 h; the ExportBatch Task timeout is above the Lambda timeout', () => {
     expect(SYNC_TIMING.exportAllTimeout.toSeconds()).toBe(DAY);
-    expect(SYNC_TIMING.ingestAllTimeout.toSeconds()).toBe(DAY);
+    expect(SYNC_TIMING.ingestTimeout.toSeconds()).toBe(DAY);
     expect(SYNC_TIMING.exporterLambdaTimeout.toSeconds()).toBe(900);
     expect(SYNC_TIMING.exportBatchTaskTimeout.toSeconds()).toBeGreaterThan(SYNC_TIMING.exporterLambdaTimeout.toSeconds());
   });
 
-  it('SOURCE_LOCK outlives every machine timeout plus 1 exporter call (24 h + 900 s), and is 88,200 s', () => {
-    const longestMachine = Math.max(SYNC_TIMING.exportAllTimeout.toSeconds(), SYNC_TIMING.ingestAllTimeout.toSeconds());
-    expect(SOURCE_LOCK.toSeconds()).toBeGreaterThan(longestMachine + SYNC_TIMING.exporterLambdaTimeout.toSeconds());
-    expect(SOURCE_LOCK.toSeconds()).toBe(88_200);
+  // ADR-0022: the hold spans export, queue handoff and ingestion; IngestSource renews it at TakeLock.
+  it('SOURCE_LOCK outlives every machine timeout plus the queue handoff plus 1 exporter call, and is 90,000 s', () => {
+    const longestMachine = Math.max(SYNC_TIMING.exportAllTimeout.toSeconds(), SYNC_TIMING.ingestTimeout.toSeconds());
+    expect(SOURCE_LOCK.toSeconds()).toBeGreaterThan(
+      longestMachine + SYNC_TIMING.queueHandoff.toSeconds() + SYNC_TIMING.exporterLambdaTimeout.toSeconds(),
+    );
+    expect(SOURCE_LOCK.toSeconds()).toBe(90_000);
+  });
+
+  it('the queue handoff bound covers every SQS receive', () => {
+    expect(SYNC_TIMING.queueHandoff.toSeconds()).toBeGreaterThanOrEqual(
+      SYNC_TIMING.maxReceiveCount * SYNC_TIMING.queueVisibility.toSeconds(),
+    );
+    // AWS (Lambda with SQS): visibility timeout at least 6 times the function timeout.
+    expect(SYNC_TIMING.queueVisibility.toSeconds()).toBeGreaterThanOrEqual(6 * SYNC_TIMING.consumerTimeout.toSeconds());
   });
 
   it('EXPORTER_BUSY_RETRY waits longer than 1 exporter call, with no jitter (section 3.4)', () => {
@@ -32,10 +43,10 @@ describe('sync timing', () => {
     expect(EXPORTER_BUSY_RETRY.errors).toEqual(['Lambda.TooManyRequestsException']);
   });
 
-  it('the 6 retriers have the maximum waits of the design table', () => {
+  it('the 6 retriers have the maximum waits of the design table (ADR-0022)', () => {
     expect(RETRIERS.length).toBe(6);
-    expect([LAMBDA_SERVICE_RETRY, SNS_RETRY, START_JOB_THROTTLE_RETRY, KB_BUSY_RETRY, METRIC_RETRY].map(retryWaitSeconds))
-      .toEqual([14, 14, 70, 1_050, 35]);
+    expect([LAMBDA_SERVICE_RETRY, SNS_RETRY, INGEST_STEP_RETRY, COMPLETION_RETRY].map(retryWaitSeconds))
+      .toEqual([14, 14, 35, 35]);
   });
 
   it('GetIngestionJob: 30 s timeout, as StartIngestionJob; its retrier waits at most 75 s, with full jitter (D-136)', () => {

@@ -40,13 +40,14 @@ export function opsAlarm(scope: Construct, id: string, props: OpsAlarmProps): Al
   return alarm;
 }
 
-// The 3 execution alarms of 1 sync machine: `FailedExecutionsAlarm`, `TimedOutExecutionsAlarm`,
-// `AbortedExecutionsAlarm`. `metricFailed()` is ExecutionsFailed ONLY. A machine timeout is not
-// catchable in-machine and is its own metric, so without the 2nd alarm a stuck run would page nobody.
+// The 2 execution alarms of 1 sync machine: `TimedOutExecutionsAlarm` and `AbortedExecutionsAlarm`. A
+// machine timeout or a manual stop is not catchable in-machine, so without them a stuck run would page nobody.
 export function executionAlarms(scope: Construct, machine: StateMachine, topic: ITopic, name: string): void {
   const period = { period: Duration.hours(6) };
+  // No failed-execution alarm (ADR-0022): every failure path of the sync machines sends its own email,
+  // which names the source and the error, so an alarm would be a 2nd email for the same failure. A
+  // timeout or an abort ends the run without that email, so both keep an alarm.
   const alarms = [
-    { id: 'FailedExecutionsAlarm', metric: machine.metricFailed(period), what: 'a failed execution' },
     { id: 'TimedOutExecutionsAlarm', metric: machine.metricTimedOut(period), what: 'an execution that hit its timeout (not catchable in-machine)' },
     { id: 'AbortedExecutionsAlarm', metric: machine.metricAborted(period), what: 'an aborted execution (a manual stop leaves its source locks until they expire)' },
   ];

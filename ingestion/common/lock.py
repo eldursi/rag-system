@@ -3,14 +3,15 @@
 Two overlapping executions must never both write, or an older snapshot can overwrite newer
 documents in the Corpus bucket. There is 1 lock item per source, and each workflow takes its own lock on it and releases it:
 
-* ExportAll takes an ``export#<run>`` lock (the ``acquire`` action) before its first write and
-  removes it at the end of that source's branch. ``exportBatch`` re-reads the lock before its first
-  read and at every checkpoint (``LockLost``).
-* IngestAll takes an ``ingest#<run>`` lock before it starts the job; the commit removes it in the
-  same transaction as the last complete sync, so a run that lost ownership can never mark its source fresh.
-* Expiry is safe by construction rather than by timing luck: the lock (``SOURCE_LOCK``, 24 h 30
-  min) outlives each machine's 24 h timeout plus 1 exporter call, so a lapsed lock proves the
-  holder has stopped, not merely slowed down.
+* ExportAll takes an ``export#<run>`` lock (the ``acquire`` action) before its first write.
+  ``exportBatch`` re-reads the lock before its first read and at every checkpoint (``LockLost``).
+  A usable export keeps the lock and sends its ingestion request; a failed or interrupted one releases it.
+* IngestSource takes it over as ``ingest#<run>`` (the ``takeover`` action, ADR-0022) before it starts the
+  job; the commit removes it in the same transaction as the last complete sync, so a run that lost
+  ownership can never mark its source fresh.
+* Expiry is safe by construction rather than by timing luck: the lock (``SOURCE_LOCK``, 25 h)
+  outlives each machine's 24 h timeout plus the queue handoff plus 1 exporter call, so a lapsed lock
+  proves the holder has stopped, not merely slowed down.
 
 One writer: this module is the only writer of the source record - the lock
 (`lock#<source>`) and the Last complete sync (`source#<source>`). The sync machines write no
@@ -48,6 +49,11 @@ _RELEASE_CONDITION = f"{OWNER_ATTR} = :me"
 # reserved concurrency 1: a retry can never run beside the first call, and `acquire` writes no S3
 # object.
 _ACQUIRE_CONDITION = f"attribute_not_exists(pk) OR {EXPIRES_ATTR} <= :now OR {_RELEASE_CONDITION}"
+# IngestSource's takeover (ADR-0022): only from the export that sent the request, or by this run itself (a
+# retry). Never a free or expired lock: then the request may be older than the S3 content (review
+# 2026-12-02), and the recovery is a new export. The owner becomes ``ingest#<run>``, so a 2nd run for the
+# same export is refused.
+_TAKEOVER_CONDITION = f"{OWNER_ATTR} = :export OR {OWNER_ATTR} = :me"
 
 
 class SourceLocked(Exception):
@@ -65,6 +71,12 @@ class LockLost(Exception):
     read or at a checkpoint, so nothing more is written. ``commit`` raises it when the lock is owned
     by another run, or gone: the transaction is all-or-nothing, so nothing was written. It is
     raised (not returned) so the workflow alerts and fails."""
+
+
+class CommitSuperseded(Exception):
+    """A newer export is already the Last complete sync, so this older one is not recorded. Only a
+    replayed ingestion request can get here (ADR-0022). Nothing was written; the workflow releases
+    the lock and ends without an alert."""
 
 
 def _is_conditional_failure(exc: Exception) -> bool:
@@ -142,6 +154,24 @@ class DynamoSourceLock:
         log.info("acquired %s lock for %s until %s", source, owner, expires_at)
         return expires_at
 
+    def take_over(self, source: str, export_owner: str, owner: str, now: datetime | None = None) -> str:
+        """Move the lock from ``export_owner`` to ``owner`` and renew its expiry, in 1 conditional
+        write, or raise :class:`SourceLocked`. A retry by ``owner`` succeeds."""
+        moment = now or datetime.now(timezone.utc)
+        expires_at = utc_iso(moment + timedelta(seconds=self._lock_seconds))
+        try:
+            self._table.put_item(
+                Item={"pk": f"{LOCK_PK_PREFIX}{source}", OWNER_ATTR: owner, EXPIRES_ATTR: expires_at, "acquiredAt": utc_iso(moment)},
+                ConditionExpression=_TAKEOVER_CONDITION,
+                ExpressionAttributeValues={":me": owner, ":export": export_owner},
+            )
+        except Exception as exc:  # noqa: BLE001 - re-raised unless it is the conditional failure
+            if _is_conditional_failure(exc):
+                raise SourceLocked(f"{export_owner} no longer holds the {source} lock (free, expired or another run's); {owner} cannot take it over") from exc
+            raise
+        log.info("%s took over the %s lock from %s until %s", owner, source, export_owner, expires_at)
+        return expires_at
+
     def commit(self, source: str, owner: str, export: dict, job_id: str, now: datetime | None = None) -> dict:
         """Record the last complete sync and release the lock in one transaction, only while ``owner``
         still holds the lock. Raises :class:`LockLost` (nothing written) otherwise.
@@ -158,7 +188,15 @@ class DynamoSourceLock:
         try:
             self._table.meta.client.transact_write_items(
                 TransactItems=[
-                    {"Put": {"TableName": table_name, "Item": item}},
+                    {
+                        "Put": {
+                            "TableName": table_name,
+                            "Item": item,
+                            # The Last complete sync only moves forward (ADR-0022).
+                            "ConditionExpression": "attribute_not_exists(pk) OR snapshotCapturedAt <= :captured",
+                            "ExpressionAttributeValues": {":captured": item["snapshotCapturedAt"]},
+                        }
+                    },
                     {
                         "Delete": {
                             "TableName": table_name,
@@ -172,6 +210,8 @@ class DynamoSourceLock:
         except Exception as exc:  # noqa: BLE001 - re-raised unless the lock Delete's condition failed
             if not _is_ownership_cancellation(exc):
                 raise
+            if exc.response["CancellationReasons"][0].get("Code") == "ConditionalCheckFailed":
+                raise CommitSuperseded(f"a newer {source} export is already the last complete sync") from exc
             # A retry is only ours while no other run holds the lock (review 2026-11-18): a
             # delayed retry after a new run acquired it must not report the old commit as fresh.
             lock = self._table.get_item(Key={"pk": f"{LOCK_PK_PREFIX}{source}"}, ConsistentRead=True).get("Item")
@@ -210,7 +250,7 @@ class DynamoSourceLock:
 
 
 def settle_source(table_factory, env, event) -> dict:
-    """The workflow's two entry points after the export: ``commit`` or ``release``.
+    """The exporter's ``release`` (``commit`` belongs to ``sync_ingest``, ADR-0022).
 
     The source comes from this Lambda's own ``SOURCE_NAME``, never from the event, so a branch can
     only settle its own source. ``owner`` is the execution name the lock was taken for.
@@ -223,9 +263,6 @@ def settle_source(table_factory, env, event) -> dict:
         raise ValueError(f"{action} needs SOURCE_NAME, CONTROL_TABLE_NAME and the lock owner")
     # The lock duration only matters when acquiring; commit and release never take a lock.
     lock = DynamoSourceLock(table_factory(table_name), lock_seconds=0)
-    if action == "commit":
-        item = lock.commit(source, owner, event["export"], event["jobId"])
-        return {"committed": True, "partial": item["partial"]}
     if action == "release":
         lock.release(source, owner)
         return {"released": True}

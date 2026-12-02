@@ -30,7 +30,7 @@ class Wiring:
 
 
 def run_export(event, context, build: Callable[..., Wiring]) -> dict:  # noqa: ANN001 - Lambda shapes
-    """Run 1 sync protocol action (``common.protocol``). ExportAll and IngestAll always send
+    """Run 1 sync protocol action (``common.protocol``). ExportAll and IngestSource always send
     ``action``; an event without one is refused."""
     import boto3  # lazy import keeps unit tests boto3-free
 

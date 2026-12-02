@@ -42,11 +42,11 @@ A third source needs all of these, in 1 change:
    it to `SyncSource` in `../infra/constructs/sync-timing.ts`, which `SOURCE_EXPORTS` and `grantSourceLock` use.
 3. A `SOURCE_EXPORTS` entry (handler, allowlist file, S3 keys) in `../infra/constructs/source-export-construct.ts`.
 4. In `../infra/ingestion-stack.ts`: a `SourceExportConstruct`, a `branches` entry (`SyncBranch[]`, from
-   `ingest-all-construct.ts`) and a data source id.
+   `sync-steps.ts`) and a data source id.
 5. Its prefix in `INDEXED_PREFIXES` (`../infra/config.ts`).
 6. Extended tests: `../tests/architecture/sync-alarms`, `sync-cadence`, `sync-machines` and `alarm-names`
    (`*.architecture.test.ts`; +5 alarms per source: ExportErrors, ExportDuration, HeldBack, StaleProject and
-   `IngestAllSourceFreshnessAlarm<source>`), `../tests/ingest-all-construct.test.ts`,
+   `IngestSourceSourceFreshnessAlarm<source>`), `../tests/ingest-source-construct.test.ts`,
    `../tests/ingestion-engine-synth.test.ts`, `tests/test_engine.py`.
 
 ## Rules for this area
@@ -88,7 +88,12 @@ A third source needs all of these, in 1 change:
   format version refuses the request: delete the object once and the next run rebuilds it.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.
-- The exporters start no KB ingestion job: IngestAll does (D-133).
+- The exporters start no KB ingestion job: IngestSource does, started by the ingestion request on SQS (ADR-0022).
+- `sync_consumer/handler.py` - the SQS consumer: 1 ingestion request starts 1 IngestSource run named
+  `<source>-<export id>` (ADR-0022). Tests: `tests/test_sync_consumer.py`.
+- `sync_ingest/handler.py` - IngestSource's 3 steps: `prepareIngestion` (checks the request: the 1 trust boundary;
+  takes the lock over), `startOrResumeIngestion`, `finaliseIngestion` (commit or release, heartbeat). Only it commits
+  a last complete sync. The request check: `common/ingestion_request.py`. Tests: `tests/test_sync_ingest.py`.
 - `RAG_INGEST_SCOPE_DONE` gives the real calls, HTTP 429s and time per scope of a batch; `RAG_SYNC_SOURCE_SKIPPED`
   means another run holds the source's lock (normal, no email).
 - `acquire` takes a lock that is free, expired, or already held by the same run (a retried call). This is safe

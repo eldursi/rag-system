@@ -52,18 +52,14 @@ class TestEveryActionMatchesItsExample(unittest.TestCase):
         example, out = self._run("release", holder="export#run-1")
         self.assertEqual(out, example["out"])
 
-    def test_commit(self):
-        example, out = self._run("commit", holder="ingest#run-1")
-        self.assertEqual(out, example["out"])
-
-    def test_the_summarise_output_is_the_export_of_a_usable_ingest_all_input_entry(self):
-        entry = PROTOCOL["ingestAllInput"]["example"]["sources"][0]
-        self.assertEqual(entry["export"], ACTIONS["summarise"]["example"]["out"]["export"])
-        self.assertEqual(ACTIONS["commit"]["example"]["in"]["export"], entry["export"])
+    def test_the_ingestion_request_carries_the_summarise_export(self):
+        request = PROTOCOL["ingestionRequest"]
+        self.assertEqual(sorted(request["example"]), sorted(request["keys"]))
+        self.assertEqual(request["example"]["export"], ACTIONS["summarise"]["example"]["out"]["export"])
 
 
 def batch(index=0, complete=True, held_back=0, stale=0):
-    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale}
+    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale, "killed": False}
 
 
 STARTED = "2026-11-19T03:00:04.123Z"

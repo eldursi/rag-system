@@ -1,5 +1,6 @@
-// ExportAll: the export sync machine (D-133). 1 Parallel branch per source (`exportBranch`), then 1
-// `StartIngestAll` with the same execution name. It is started by 1 EventBridge Scheduler schedule
+// ExportAll: the export sync machine (D-133, ADR-0022). 1 Map item per configured source (`exportSource`).
+// Each usable export sends 1 ingestion request to IngestSource's SQS queue, for that source alone:
+// no source waits for another. It is started by 1 EventBridge Scheduler schedule
 // with its own role, DLQ and DLQ alarm, and has the 3 execution alarms. Tests: tests/architecture/sync-machines.architecture.test.ts,
 // tests/architecture/sync-cadence.architecture.test.ts, tests/architecture/sync-alarms.architecture.test.ts.
 import { Duration, Stack } from 'aws-cdk-lib';
@@ -7,20 +8,20 @@ import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
-import { LogLevel, Choice, Condition, DefinitionBody, Fail, JsonPath, Parallel, StateMachine, Succeed, TaskInput, type IStateMachine } from 'aws-cdk-lib/aws-stepfunctions';
-import { StepFunctionsStartExecution } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { LogLevel, Choice, Condition, DefinitionBody, Fail, JsonPath, Map, Pass, Result, StateMachine, Succeed } from 'aws-cdk-lib/aws-stepfunctions';
+import type { IQueue } from 'aws-cdk-lib/aws-sqs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { opsLogGroup } from './log-retention.js';
 import { executionAlarms, opsAlarm } from './ops-alarm.js';
-import { notify, exportBranch, releaseLock } from './sync-steps.js';
-import { SNS_RETRY, SYNC_SCHEDULE_EXPRESSION, SYNC_TIMING } from './sync-timing.js';
+import { exportSource, notify } from './sync-steps.js';
+import { SYNC_SCHEDULE_EXPRESSION, SYNC_TIMING } from './sync-timing.js';
 
 export interface ExportAllProps {
-  /** 1 entry per source, in configured order (the IngestAll input keeps this order). */
+  /** 1 entry per configured source. */
   readonly branches: readonly { readonly source: string; readonly exportFn: IFunction }[];
   readonly topic: ITopic;
-  readonly ingestAll: IStateMachine;
+  readonly requestQueue: IQueue;
 }
 
 export class ExportAll extends Construct {
@@ -28,60 +29,46 @@ export class ExportAll extends Construct {
 
   constructor(scope: Construct, id: string, props: ExportAllProps) {
     super(scope, id);
-    const { branches, topic, ingestAll } = props;
-    const owner = JsonPath.format('export#{}', JsonPath.stringAt('$$.Execution.Name'));
+    const { branches, topic, requestQueue } = props;
+
+    // The sources and their exporters come from configuration, never from the input (D2).
+    const sources = new Pass(this, 'Sources', {
+      result: Result.fromArray(branches.map(({ source, exportFn }) => ({ name: source, functionArn: exportFn.functionArn }))),
+      resultPath: '$.sources',
+    });
+    // 1 item per source, all at once: no source waits for another (ADR-0022).
+    const exports = new Map(this, 'Exports', {
+      itemsPath: '$.sources', maxConcurrency: 0,
+      resultSelector: { outcomes: JsonPath.listAt('$[*].outcome') },
+      resultPath: '$.result',
+    }).itemProcessor(exportSource(this, { topic, requestQueue }));
 
     const exportAllFailed = new Fail(this, 'ExportAllFailed');
-    const exportAllSucceeded = new Succeed(this, 'ExportAllSucceeded');
-    const anyExportFailed = new Choice(this, 'AnyExportFailed?')
-      .when(Condition.or(...branches.map((_, i) => outcomeIs(i, 'failed'))), exportAllFailed)
-      .otherwise(exportAllSucceeded);
-
-    // StartIngestAll holds no lock, so no release is needed whatever it returns (section 4.2).
-    const ingestNotStarted = new Fail(this, 'IngestAllNotStarted');
-    const notifyNotStarted = notify(this, 'NotifyIngestNotStarted', {
-      topic, subject: 'RAG sync: IngestAll did not start', source: 'all',
-    });
-    notifyNotStarted.addCatch(ingestNotStarted, { resultPath: JsonPath.DISCARD }).next(ingestNotStarted);
-    const startIngestAll = new StepFunctionsStartExecution(this, 'StartIngestAll', {
-      stateMachine: ingestAll,
-      name: JsonPath.stringAt('$$.Execution.Name'),
-      input: TaskInput.fromObject({ version: 2, sources: JsonPath.listAt('$.branches') }),
-      associateWithParent: true,
-      resultPath: JsonPath.DISCARD,
-    });
-    // States.TaskFailed also matches ExecutionAlreadyExists, so a 0-attempt retrier for it comes first
-    // (D-132 item 2): the Catch below then takes it at once. [VERIFY] the error name live.
-    startIngestAll.addRetry({ errors: ['StepFunctions.ExecutionAlreadyExistsException'], maxAttempts: 0 });
-    startIngestAll.addRetry({ ...SNS_RETRY, errors: ['States.TaskFailed'] }); // same name and input: idempotent
-    startIngestAll
-      .addCatch(anyExportFailed, { errors: ['StepFunctions.ExecutionAlreadyExistsException'], resultPath: JsonPath.DISCARD })
-      .addCatch(notifyNotStarted, { resultPath: '$.error' });
-
-    const anyExportUsable = new Choice(this, 'AnyExportUsable?')
-      .when(Condition.or(...branches.map((_, i) => outcomeIs(i, 'ok')), ...branches.map((_, i) => outcomeIs(i, 'incomplete'))), startIngestAll)
-      .otherwise(anyExportFailed);
-    startIngestAll.next(anyExportFailed);
-
-    // A branch never fails by design; this catch covers what no branch catch can (for example a result
-    // over the state size limit). Each release waits for a running batch call (section 3.4).
+    // An item never fails by design; this catch covers what no item catch can (for example a result
+    // over the state size limit). It releases NO lock: an item may already have handed its lock to
+    // IngestSource. The lock expiry (SOURCE_LOCK) ends every hold, so this costs at most 1 sync window.
     const notifyAborted = notify(this, 'NotifyExportsAborted', { topic, subject: 'RAG sync: export aborted', source: 'all' });
     notifyAborted.addCatch(exportAllFailed, { resultPath: JsonPath.DISCARD }).next(exportAllFailed);
-    const aborts = branches.map(({ source, exportFn }) => {
-      const release = releaseLock(this, `ReleaseOnAbort-${source}`, { exportFn, source, owner });
-      return release.addCatch(notifyAborted, { resultPath: '$.error' }); // a failed release still notifies
-    });
-    aborts.forEach((release, i) => release.next(aborts[i + 1] ?? notifyAborted));
+    exports.addCatch(notifyAborted, { resultPath: '$.error' });
 
-    const exports = new Parallel(this, 'Exports', { resultPath: '$.branches' });
-    for (const { source, exportFn } of branches) exports.branch(exportBranch(this, { source, exportFn, topic }));
-    exports.addCatch(aborts[0]!, { resultPath: '$.error' });
+    // The run fails when any source failed (that source already sent its email), for the alarm.
+    const anyFailed = new Pass(this, 'AnyFailed', {
+      parameters: { failed: JsonPath.arrayContains(JsonPath.listAt('$.result.outcomes'), 'failed') },
+      resultPath: '$.check',
+    });
+    const verdict = new Choice(this, 'AnyFailed?')
+      .when(Condition.and(Condition.isPresent('$.check.failed'), Condition.booleanEquals('$.check.failed', true)), exportAllFailed)
+      .otherwise(new Succeed(this, 'ExportAllSucceeded'));
 
     this.stateMachine = new StateMachine(this, 'Machine', {
-      definitionBody: DefinitionBody.fromChainable(exports.next(anyExportUsable)),
+      definitionBody: DefinitionBody.fromChainable(sources.next(exports).next(anyFailed).next(verdict)),
       timeout: SYNC_TIMING.exportAllTimeout,
       logs: { destination: opsLogGroup(this, 'Logs'), level: LogLevel.ERROR },
     });
+    // Each item calls its own exporter by ARN (`FunctionName.$`), so the grant names every exporter.
+    this.stateMachine.addToRolePolicy(new PolicyStatement({
+      actions: ['lambda:InvokeFunction'], resources: branches.map((b) => b.exportFn.functionArn),
+    }));
     executionAlarms(this, this.stateMachine, topic, 'ExportAll');
 
     // D9: 1 EventBridge Scheduler schedule, UTC, flexible window off, 2 retries inside 1 h, then the
@@ -117,8 +104,3 @@ export class ExportAll extends Construct {
     });
   }
 }
-
-const outcomeIs = (index: number, outcome: string) => {
-  const path = `$.branches[${index}].outcome`;
-  return Condition.and(Condition.isPresent(path), Condition.stringEquals(path, outcome));
-};

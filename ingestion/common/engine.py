@@ -14,7 +14,7 @@ Engine owns. SHA-gated writes of bodies and metadata files (unchanged bytes are 
 I1), exact-index rows (an identifier is indexed only when exactly one current document claims it),
 removal markers, completeness, and the sync state, which it encodes in 1 format for every source
 (``encode_state``, ``decode_state``). It starts no KB ingestion job and writes no source record:
-the IngestAll machine starts the job, and ``common.lock`` is the only writer of the lock and the
+the IngestSource machine starts the job, and ``common.lock`` is the only writer of the lock and the
 Last complete sync.
 
 Failure policy. Transient HTTP errors are retried inside the source clients (``common.retry``); a

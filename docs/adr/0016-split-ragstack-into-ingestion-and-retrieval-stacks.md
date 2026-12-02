@@ -14,8 +14,8 @@ A CDK stack is 1 unit of deployment. `infra/app.ts` builds 2 stacks with a 1-way
 - the S3 vector bucket and index, and 1 classic Knowledge Base with 1 data source per indexed prefix
   (`gitlab/`, `confluence/`; ADR-0017, ADR-0021);
 - the GitLab and Confluence exporters and their token secrets;
-- 2 Standard Step Functions state machines: ExportAll (exports on a schedule, 03:00 and 12:00 UTC) and IngestAll
-  (runs the ingestion jobs one at a time against the 1 Knowledge Base).
+- 2 Standard Step Functions state machines: ExportAll (exports on a schedule, 03:00 and 12:00 UTC) and IngestSource
+  (1 run per ingestion request from SQS; the Knowledge Base runs 1 job at a time). See ADR-0022.
 
 **`RagRetrievalStack` serves questions** (`infra/retrieval-stack.ts`):
 
@@ -46,6 +46,6 @@ other. Rejected: the Knowledge Base in the retrieval stack (ingestion would depe
 - 2026-11-18: 1 Knowledge Base, not 2 (ADR-0017). The IP allowlist was deleted (ADR-0019, D-48). Sync of changes
   only (D-77).
 - 2026-11-25: the legacy `RagStack` was deleted (D-109). ExportAll and IngestAll replaced the single sync machine
-  (D-133). Both data sources use semantic chunking (ADR-0021).
+  (D-133). 2026-12-02: IngestSource, started through SQS, replaced IngestAll (ADR-0022). Both data sources use semantic chunking (ADR-0021).
 - 2026-11-26: the schedule is 2 runs a day, 03:00 and 12:00 UTC (D-137).
 - 2026-11-27: both exporters use 1 construct, `SourceExportConstruct` (D-187).

@@ -72,12 +72,12 @@ describe('sync timing bounds', () => {
 });
 
 describe('BatchTimedOut result', () => {
-  it('has every exportBatch.out field of the contract, in contract order, with complete false', () => {
+  it('has every exportBatch.out field of the contract, in contract order, with complete false and killed true (ADR-0022)', () => {
     const result = timedOutBatchResult(syncProtocol.actions.exportBatch.out);
     expect(Object.keys(result)).toEqual(syncProtocol.actions.exportBatch.out);
     // `index` is a JsonPath token; architecture/sync-machines runs the machine and pins its value.
     expect(Token.isUnresolved(result.index)).toBe(true);
-    expect({ ...result, index: 'token' }).toEqual({ index: 'token', complete: false, heldBack: 0, stale: 0 });
+    expect({ ...result, index: 'token' }).toEqual({ index: 'token', complete: false, heldBack: 0, stale: 0, killed: true });
   });
 
   it('refuses an out field it has no timeout value for', () => {

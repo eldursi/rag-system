@@ -28,7 +28,7 @@ function alarms(): AlarmProps[] {
   return Object.values(t.findResources('AWS::CloudWatch::Alarm')).map((r) => r.Properties as AlarmProps);
 }
 
-function machine(prefix: 'ExportAll' | 'IngestAll'): AslDefinition {
+function machine(prefix: 'ExportAll' | 'IngestSource'): AslDefinition {
   const found = Object.entries(definitions(t)).filter(([id]) => id.startsWith(prefix));
   expect(found.length, `exactly one ${prefix} machine`).toBe(1);
   return found[0]![1];
@@ -43,41 +43,38 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
       expect(a.Threshold).toBe(1);
       expect(a.AlarmActions && a.AlarmActions.length > 0, 'export error alarm has no SNS action').toBe(true);
     }
-    // The ONE queue-depth alarm is the schedule DLQ (assertion 4), which EventBridge Scheduler writes.
-    const queueDepthAlarms = alarms().filter((a) => a.Namespace === 'AWS/SQS');
-    expect(queueDepthAlarms.length, 'only the schedule DLQ may carry a depth alarm').toBe(1);
-    expect(queueDepthAlarms[0]!.AlarmDescription).toMatch(/Scheduler/);
+    // 2 queue-depth alarms are DLQs: the schedule DLQ (assertion 4), which EventBridge Scheduler writes,
+    // and the ingestion request DLQ (ADR-0022). The 3rd SQS alarm is the request queue's age (consumer stopped).
+    const queueDepthAlarms = alarms().filter((a) => a.Namespace === 'AWS/SQS' && a.MetricName === 'ApproximateNumberOfMessagesVisible');
+    expect(queueDepthAlarms).toHaveLength(2);
+    expect(alarms().filter((a) => a.Namespace === 'AWS/SQS' && a.MetricName === 'ApproximateAgeOfOldestMessage')
+      .map((a) => a.Threshold)).toEqual([3600]);
+    expect(queueDepthAlarms.map((a) => a.AlarmDescription)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Scheduler/), expect.stringMatching(/sync DLQ/)]),
+    );
   });
 
-  it('alarms ExecutionsFailed, ExecutionsTimedOut and ExecutionsAborted on each machine', () => {
+  // ADR-0022: every failure path emails the source and the error, so no ExecutionsFailed alarm (no 2nd email).
+  it('alarms ExecutionsTimedOut and ExecutionsAborted on each machine', () => {
     const stateAlarms = alarms().filter((a) => a.Namespace === 'AWS/States');
-    expect(stateAlarms).toHaveLength(6);
+    expect(stateAlarms).toHaveLength(4);
     const machines = new Set(stateAlarms.map((a) => JSON.stringify(a.Dimensions)));
-    expect(machines.size, 'ExportAll and IngestAll').toBe(2);
+    expect(machines.size, 'ExportAll and IngestSource').toBe(2);
     for (const dims of machines) {
       const metrics = stateAlarms.filter((a) => JSON.stringify(a.Dimensions) === dims).map((a) => a.MetricName).sort();
-      expect(metrics).toEqual(['ExecutionsAborted', 'ExecutionsFailed', 'ExecutionsTimedOut']);
+      expect(metrics).toEqual(['ExecutionsAborted', 'ExecutionsTimedOut']);
     }
     for (const a of stateAlarms) expect(a.AlarmActions && a.AlarmActions.length > 0, `${a.MetricName} alarm has no SNS action`).toBe(true);
   });
 
-  // 3a. The last complete sync metric is published by IngestAll, after the commit ONLY.
-  it('publishes the freshness metric on the verified-fresh path and nowhere else', () => {
-    const { States } = machine('IngestAll');
-    for (const source of ['gitlab', 'confluence']) {
-      const publish = `PublishLastCompleteSync-${source}`;
-      expect(Object.keys(States), `${publish} must exist`).toContain(publish);
-      const choice = States[`ExportWasComplete?-${source}`]!;
-      expect(choice.Choices!.map((c) => c.Next)).toEqual([`CommitSource-${source}`]);
-      expect(choice.Default).toBe(`ReleaseLock-${source}`);
-      expect(States[publish]!.Resource).toBe('arn:TOKEN:states:::aws-sdk:cloudwatch:putMetricData');
-      expect(States[`CommitSource-${source}`]!.Next).toBe(publish);
-      // D-70: the commit removed the hold in the same transaction as the last complete sync.
-      expect(States[publish]!.Next).not.toMatch(/ReleaseLock/);
-    }
-    expect(Object.keys(States).filter((s) => s.startsWith('PublishLastCompleteSync-')).length).toBe(2);
-    expect(JSON.stringify(machine('ExportAll'))).not.toContain('putMetricData');
-    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).toContain('cloudwatch:PutMetricData');
+  // 3a. The last complete sync metric is published by sync_ingest `finish`, after the commit only (ADR-0022;
+  // the order is tested in ingestion/tests/test_sync_ingest.py). No machine publishes it.
+  it('publishes the freshness metric from sync_ingest only, in its own namespace', () => {
+    for (const prefix of ['ExportAll', 'IngestSource'] as const) expect(JSON.stringify(machine(prefix))).not.toContain('putMetricData');
+    const grants = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([, p]) => JSON.stringify(p.Properties.PolicyDocument).includes('cloudwatch:PutMetricData'));
+    expect(grants.map(([id]) => id)).toEqual([expect.stringMatching(/^IngestSourceStepsFnServiceRole/)]);
+    expect(JSON.stringify(grants[0]![1])).toContain('"cloudwatch:namespace":"RagIngestion/Sync"');
   });
 
   // 3b. The alarm that catches every silent cause, including a succeeded-but-incomplete run.

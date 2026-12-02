@@ -1,11 +1,11 @@
 // IngestionStack, synthesized as `RagIngestionStack`: owns the Corpus - the Corpus bucket, the 2 source
 // exporters, exact-lookup table, the S3 Vectors Knowledge Base and its data sources, and the 2 Step
-// Functions sync machines: ExportAll exports every source in parallel, then starts IngestAll, which
-// runs 1 ingestion job at a time.
+// Functions sync machines (ADR-0022): ExportAll exports every source in parallel and sends 1 ingestion
+// request per usable export to SQS; IngestSource runs 1 ingestion job at a time per KB.
 //
 // Cross-stack surface, exactly what buildRetrievalStack() passes: exactTable,
 // freshnessTable, freshnessSources, the shared opsTopic, vectorIndexArn and embeddingModelArn. The data
-// source ids stay inside this stack (IngestAll uses them).
+// source ids stay inside this stack (IngestSource uses them).
 import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
 import { Effect, ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
@@ -21,9 +21,11 @@ import { dirname, join } from 'node:path';
 import { S3VectorsKbConstruct } from './constructs/s3-vectors-kb-construct.js';
 import { SourceExportConstruct } from './constructs/source-export-construct.js';
 import { ExportAll } from './constructs/export-all-construct.js';
-import { IngestAllConstruct, type SyncBranch } from './constructs/ingest-all-construct.js';
+import { IngestSource } from './constructs/ingest-source-construct.js';
+import type { SyncBranch } from './constructs/sync-steps.js';
 import { SOURCE_LOCK } from './constructs/sync-timing.js';
-import { CONFLUENCE_PREFIX, CORPUS_PREFIX, ENV, INDEXED_PREFIXES, parseCsv } from './config.js';
+import { SourceMock } from './constructs/source-mock-construct.js';
+import { CONFLUENCE_PREFIX, CORPUS_PREFIX, ENV, INDEXED_PREFIXES, parseBoolean, parseCsv } from './config.js';
 import { assertEuWest1 } from './region.js';
 
 const SAMPLE_CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample-corpus');
@@ -134,6 +136,10 @@ export class IngestionStack extends Stack {
       ...(allowedSpaces.length > 0 ? ['confluence'] : []),
     ];
 
+    // Dev only: fake GitLab and Confluence APIs, so a sync can run end to end without real credentials.
+    const mock = parseBoolean(this.node.tryGetContext('sourceMock'), false) ? new SourceMock(this, 'SourceMock') : undefined;
+    if (mock && removalPolicy !== RemovalPolicy.DESTROY) throw new Error('context sourceMock=true is for dev only');
+
     // Shared by both exporters: 1 lock item per source in the freshness table.
     const exporterBase = {
       corpusBucket,
@@ -143,12 +149,12 @@ export class IngestionStack extends Stack {
     };
     const gitlabIngestion = new SourceExportConstruct(this, 'Ingestion', {
       ...exporterBase,
-      secret: gitlabToken,
+      secret: mock?.gitlabSecret ?? gitlabToken,
       exactTable: this.exactTable,
       source: 'gitlab',
       environment: {
-        GITLAB_BASE_URL: this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
-        GITLAB_TOKEN_SECRET_ARN: gitlabToken.secretArn,
+        GITLAB_BASE_URL: mock?.gitlabBaseUrl ?? this.node.tryGetContext('gitlabBaseUrl') ?? 'https://gitlab.com',
+        GITLAB_TOKEN_SECRET_ARN: (mock?.gitlabSecret ?? gitlabToken).secretArn,
       },
       allowlist: allowedProjects,
     });
@@ -159,19 +165,20 @@ export class IngestionStack extends Stack {
     });
     const confluenceIngestion = new SourceExportConstruct(this, 'ConfluenceIngestion', {
       ...exporterBase,
-      secret: confluenceSecret, // JSON {"email": "...", "token": "..."}: Confluence Cloud basic auth
+      secret: mock?.confluenceSecret ?? confluenceSecret, // JSON {"email": "...", "token": "..."}: Confluence Cloud basic auth
       source: 'confluence',
       environment: {
-        CONFLUENCE_BASE_URL: this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
-        CONFLUENCE_SECRET_ARN: confluenceSecret.secretArn,
+        CONFLUENCE_BASE_URL: mock?.confluenceBaseUrl ?? this.node.tryGetContext('confluenceBaseUrl') ?? 'https://example.atlassian.net',
+        CONFLUENCE_SECRET_ARN: (mock?.confluenceSecret ?? confluenceSecret).secretArn,
       },
       allowlist: allowedSpaces,
     });
 
-    // The 2 sync machines, created only with a configured source. ExportAll (on the schedule) exports
-    // every source in parallel, then starts IngestAll with the same execution name, which runs 1
-    // ingestion job at a time, commits and publishes the heartbeat. With no source there is no sync and
-    // no freshness alarm, and every answer reports `index.stale = true`.
+    // The sync (ADR-0022), created only with a configured source. ExportAll (on the schedule) exports
+    // every source in parallel; each usable export sends 1 ingestion request to SQS, and the consumer
+    // starts IngestSource for that source. IngestSource runs 1 ingestion job at a time per KB,
+    // commits and publishes the heartbeat. With no source there is no sync and no freshness alarm, and
+    // every answer reports `index.stale = true`.
     if (workflowActive) {
       const branches: SyncBranch[] = [];
       if (allowedProjects.length > 0) {
@@ -180,17 +187,19 @@ export class IngestionStack extends Stack {
       if (allowedSpaces.length > 0) {
         branches.push({ name: 'confluence', exportFn: confluenceIngestion.fn, dataSourceId: this.confluenceDataSourceId });
       }
-      const ingestAll = new IngestAllConstruct(this, 'IngestAll', {
+      const ingest = new IngestSource(this, 'IngestSource', {
         knowledgeBaseId: kb.knowledgeBaseId,
-        branches,
+        sources: branches.map((b) => ({ name: b.name, dataSourceId: b.dataSourceId })),
+        controlTable: this.freshnessTable,
         opsTopic: this.opsTopic,
       });
       const exportAll = new ExportAll(this, 'ExportAll', {
         branches: branches.map((b) => ({ source: b.name, exportFn: b.exportFn })),
         topic: this.opsTopic,
-        ingestAll: ingestAll.stateMachine,
+        requestQueue: ingest.queue,
       });
-      denyRedrive(this, [exportAll.stateMachine, ingestAll.stateMachine]);
+      const machines = [exportAll.stateMachine, ingest.stateMachine];
+      denyRedrive(this, machines);
     }
   }
 }
