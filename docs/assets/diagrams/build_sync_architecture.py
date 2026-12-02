@@ -12,9 +12,9 @@ from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
 STAMP = datetime.now(timezone.utc)
-DEPLOYED = "02 December 2026, 01:35 UTC"  # update after each deploy the picture describes
+DEPLOYED = "02 December 2026, 10:02 UTC"  # update after each deploy the picture describes
 ICONS = HERE / "aws-icons"
-W, H = 1700, 1060
+W, H = 1900, 1130
 FONT = "'Amazon Ember', Arial, Helvetica, sans-serif"
 INK, MUTED = "#16191F", "#414D5C"
 DATA, CONTROL, MONITOR = "#1A73E8", "#232F3E", "#D45B07"
@@ -80,6 +80,21 @@ def service(name, x, y, lines, size=56, where="right"):
         text(x + size / 2, y + size + 20, lines, size=15, weight="first-bold", anchor="middle", gap=18)
 
 
+EXEC = "#E7157B"  # execution boundary (Step Functions colour)
+
+
+def chip(x, y, w, h, lines, size=12):
+    box(x, y, w, h, fill="#FFFFFF", stroke=CONTROL, r=7, width=1.3)
+    text(x + 9, y + 16, lines, size=size, weight="first-bold", gap=size + 3)
+
+
+def execution(x, y, w, h, title, sub):
+    box(x, y, w, h, fill="#FFFFFF", stroke=EXEC, r=10, width=2, dash="8 5")
+    icon("AWSStepFunctions", x + 8, y + 8, 30)
+    text(x + 46, y + 22, title, size=14, weight="bold")
+    text(x + 46, y + 39, sub, size=12, color=MUTED)
+
+
 # Canvas, markers, title and legend.
 out.append(f'<rect width="{W}" height="{H}" fill="#FFFFFF"/>')
 out.append("<defs>" + "".join(
@@ -88,108 +103,147 @@ out.append("<defs>" + "".join(
 icon("AWSCloudlogo", 24, 18, 60)
 out.append(f'<line x1="98" y1="22" x2="98" y2="80" stroke="{INK}" stroke-width="2"/>')
 text(116, 50, "Queue-Driven Document Sync for Amazon Bedrock Knowledge Base", size=31, weight="bold")
-text(116, 80, "Each source exports independently; 1 ingestion request per finished export; 1 Knowledge Base, 2 S3 data sources", size=17, color=MUTED)
-text(1680, 98, f"Drawn {STAMP:%d %B %Y, %H:%M} UTC; matches the dev deployment of {DEPLOYED} (ADR-0022)", size=13, anchor="end", color=MUTED, weight="bold")
+text(116, 76, "Independent export and ingestion executions per source; 1 shared queue; 1 Knowledge Base with 2 S3 data sources", size=16, color=MUTED)
+text(116, 97, f"Drawn {STAMP:%d %B %Y, %H:%M} UTC from the synthesized CDK templates of the code deployed to dev at {DEPLOYED} (ADR-0022, ADR-0023)", size=13, color=MUTED, weight="bold")
 for i, (kind, label) in enumerate((("data", "Data flow"), ("control", "Control flow"), ("monitor", "Monitoring"))):
-    y = 30 + i * 22
+    y = 22 + i * 22
     color, dash, width = STYLES[kind]
-    out.append(f'<line x1="1500" y1="{y}" x2="1550" y2="{y}" stroke="{color}" stroke-width="{width}"{dash} marker-end="url(#head-{kind})"/>')
-    text(1562, y + 5, label, size=14, color=color, weight="bold")
+    out.append(f'<line x1="1650" y1="{y}" x2="1700" y2="{y}" stroke="{color}" stroke-width="{width}"{dash} marker-end="url(#head-{kind})"/>')
+    text(1712, y + 5, label, size=14, color=color, weight="bold")
+box(1650, 80, 50, 16, fill="#FFFFFF", stroke=EXEC, r=4, width=2, dash="6 4")
+text(1712, 93, "1 execution", size=14, color=EXEC, weight="bold")
 
-# Source systems outside AWS.
-text(85, 470, ["Source", "systems"], size=14, weight="bold", anchor="middle", color=MUTED)
-for y, name in ((495, "GitLab"), (610, "Confluence")):
+# Source systems outside AWS, and the dev source mock.
+text(85, 300, ["Source", "systems"], size=14, weight="bold", anchor="middle", color=MUTED)
+for y, name in ((330, "GitLab"), (680, "Confluence")):
     box(20, y, 130, 56, stroke="#8C9BAD")
     text(85, y + 26, name, size=16, weight="bold", anchor="middle")
     text(85, y + 44, "approved scopes", size=12, anchor="middle", color=MUTED)
+box(14, 880, 146, 92, stroke="#A020C0", width=1.6, dash="6 4")
+text(24, 902, ["Dev only: source mock", "HTTP API + Lambda that", "stands in for both APIs", "(sourceMock=true)"], size=12, weight="first-bold", gap=16)
 
 # AWS Cloud frame.
-box(170, 104, 1510, 942, stroke=CONTROL, r=6, width=1.8)
-icon("AWSCloudlogo", 170, 104, 40)
-text(220, 130, "AWS Cloud (account, eu-west-1)", size=17, weight="bold")
+box(170, 112, 1712, 1000, stroke=CONTROL, r=6, width=1.8)
+icon("AWSCloudlogo", 170, 112, 40)
+text(220, 138, "AWS Cloud (account, eu-west-1)", size=17, weight="bold")
 
-# Phase 1: export.
-panel(190, 150, 510, 640, "Phase 1 - Export approved content", "Copy changed content from each source to 1 S3 bucket.")
-service("AmazonEventBridgeScheduler", 215, 232, ["Amazon EventBridge Scheduler", "03:00 and 12:00 UTC"])
-icon("AWSStepFunctions", 215, 330)
-text(283, 348, ["AWS Step Functions: ExportAll", "1 Map item per source, in parallel"], size=15, weight="first-bold", gap=18)
-icon("AWSLambda", 215, 495)
-text(282, 547, ["GitLab exporter", "AWS Lambda"], size=14, weight="first-bold", gap=17)
-icon("AWSLambda", 215, 610)
-text(282, 662, ["Confluence exporter", "AWS Lambda"], size=14, weight="first-bold", gap=17)
-box(470, 440, 215, 280, fill="#FFFFFF", stroke="#7AA116", width=2)
-icon("AmazonSimpleStorageServiceBucketWithObjects", 480, 450, 44)
-text(532, 467, ["Amazon S3", "corpus bucket"], size=15, weight="bold", gap=18)
-for i, (prefix, note) in enumerate((("gitlab/", "documents + metadata"), ("confluence/", "documents + metadata"), ("ingestion-state/", "sync state, not indexed"))):
-    y = 508 + i * 50
-    box(482, y, 191, 42, fill="#FFFFFF", stroke="#B7C98A", r=6)
-    text(494, y + 18, prefix, size=14, weight="bold")
-    text(494, y + 35, note, size=12, color=MUTED)
-text(484, 686, ["Versioned; only gitlab/ and", "confluence/ are indexed"], size=12, color=MUTED, gap=16)
-pill(330, 738, 360, "Sources export in parallel; neither waits")
+# Phase 1: 1 independent ExportSource execution per source (same definition).
+panel(190, 158, 690, 700, "Phase 1 - Export approved content", "1 ExportSource execution per source, from 1 reusable definition. No shared barrier.")
+for y, src, unit in ((250, "gitlab", "project"), (575, "confluence", "space")):
+    name = "GitLab" if src == "gitlab" else "Confluence"
+    icon("AmazonEventBridgeScheduler", 215, y + 30, 48)
+    text(239, y + 98, ["Schedule", src, "(off by", "default)"], size=12, weight="first-bold", anchor="middle", gap=15)
+    execution(300, y, 570, 270, "ExportSource execution", f"source = {src}; same definition")
+    chip(310, y + 58, 95, 40, ["AddLock", "acquire lock"])
+    box(415, y + 58, 247, 190, fill="#FFF7FB", stroke=EXEC, r=8, width=1.4)
+    text(425, y + 76, "Distributed Map", size=13, weight="bold")
+    text(425, y + 93, [f"1 Standard child per {unit}", "concurrency setting, 1 to 40"], size=12, color=MUTED, gap=15)
+    for k in range(3):
+        box(430 + 6 * k, y + 122 + 6 * k, 150, 44, fill="#FFFFFF", stroke=EXEC, r=6, width=1.1)
+    text(456, y + 150, f"child: 1 {unit}", size=12, weight="bold")
+    text(456, y + 165, "done, more, wait, busy", size=11, color=MUTED)
+    icon("AWSLambda", 606, y + 116, 40)
+    text(626, y + 172, [name, "exporter", "Lambda"], size=11, weight="first-bold", anchor="middle", gap=13)
+    text(425, y + 222, ["each round calls the exporter", "and resumes from the checkpoint"], size=11, color=MUTED, gap=13)
+    chip(672, y + 58, 190, 40, ["CleanupRemovedScopes", "Lambda, in rounds"])
+    chip(672, y + 113, 190, 40, ["Completion", "evaluate the outcome"])
+    chip(672, y + 168, 190, 40, ["SendMessage to SQS", "eligible: ok or incomplete"])
+    text(674, y + 220, ["interrupted: release, no email", "failed: drain if needed,", "release and email"], size=11, color=MUTED, gap=12)
+    arrow([(405, y + 78), (413, y + 78)], "control")
+    arrow([(662, y + 78), (670, y + 78)], "control")
+    arrow([(767, y + 98), (767, y + 111)], "control")
+    arrow([(767, y + 153), (767, y + 166)], "control")
+    arrow([(263, y + 54), (298, y + 54)], "control")
+pill(640, 527, 236, "No cross-source barrier")
 
-# Phase 2: ingestion orchestration.
-panel(720, 150, 480, 640, "Phase 2 - Ingestion orchestration", "Index each finished export, per source.")
-pill(738, 236, 222, ["1 request per finished", "export, never per file"])
-pill(970, 236, 215, ["Run <source>-<export id>:", "duplicates start nothing"])
-service("AmazonSimpleQueueService", 745, 410, ["Amazon SQS", "ingestion requests", "Standard, 14 days"], where="below")
-service("AmazonSimpleQueueServiceQueue", 749, 610, ["DLQ after 5 receives", "(alarm)"], size=48)
-service("AWSLambda", 900, 410, ["Consumer", "Lambda, batch 1"], where="below")
-service("AWSStepFunctions", 1060, 410, ["AWS Step Functions", "IngestSource", "waits and polls"], where="below")
-service("AWSLambda", 1060, 565, ["sync_ingest", "Prepare, StartOrResume,", "Finalise"], where="below")
-pill(738, 700, 290, ["Busy KB (ConflictException):", "wait 300 s, then ask again"])
+# Shared storage.
+panel(900, 158, 220, 700, "Shared storage", ["1 corpus bucket and", "1 exact index"])
+icon("AmazonSimpleStorageServiceBucketWithObjects", 910, 250, 36)
+text(952, 265, ["Amazon S3 corpus", "bucket, versioned"], size=13, weight="first-bold", gap=15)
+for y, prefix, note in ((292, "gitlab/", "documents + metadata"), (700, "confluence/", "documents + metadata")):
+    box(910, y, 200, 42, fill="#FFFFFF", stroke="#7AA116", r=6, width=1.4)
+    text(920, y + 18, prefix, size=13, weight="bold")
+    text(920, y + 34, note, size=11, color=MUTED)
+box(910, 345, 200, 66, fill="#FFFFFF", stroke="#C925D1", r=6, width=1.4)
+icon("AmazonDynamoDB", 916, 355, 30)
+text(954, 366, ["ExactIndexTable", "pk identifier, sk doc", "GitLab rows only"], size=11, weight="first-bold", gap=14)
+box(910, 470, 200, 92, fill="#FFFFFF", stroke="#7AA116", r=6, width=1.4)
+text(920, 488, ["ingestion-state/<source>/", "scopes/: 1 checkpoint", "per scope", "listings/: listing continuation", "not indexed"], size=11, weight="first-bold", gap=15)
+text(912, 790, ["Only gitlab/ and confluence/", "are indexed"], size=11, color=MUTED, gap=14)
+
+# Phase 2: 1 shared queue; 1 IngestSource execution per eligible source export.
+panel(1140, 158, 420, 700, "Phase 2 - Ingestion orchestration", "1 shared queue; 1 run per eligible source export.")
+text(1189, 372, ["SQS DLQ", "after 5 receives"], size=11, weight="first-bold", anchor="middle", gap=13)
+icon("AmazonSimpleQueueServiceQueue", 1171, 395, 36)
+icon("AmazonSimpleQueueService", 1165, 470, 48)
+text(1189, 538, ["Amazon SQS", "1 shared queue"], size=12, weight="first-bold", anchor="middle", gap=15)
+icon("AWSLambda", 1165, 590, 48)
+text(1189, 656, ["Consumer", "Lambda; event", "source mapping,", "batch 1"], size=11, weight="first-bold", anchor="middle", gap=13)
+arrow([(1189, 468), (1189, 433)], "control")
+arrow([(1189, 566), (1189, 588)], "control")
+for y, src in ((250, "gitlab"), (575, "confluence")):
+    execution(1280, y, 270, 275, "IngestSource execution", f"run {src}-<export id>")
+    chip(1290, y + 58, 250, 38, ["AcceptIngestionRequest (Lambda)", "check request, take over the lock"])
+    chip(1290, y + 104, 250, 52, ["Reconcile, start, wait and poll", "native calls; RenewLock while polling;", "busy Knowledge Base: wait 300 s"])
+    chip(1290, y + 162, 250, 52, ["CommitIngestion (Lambda)", "atomic freshness commit and lock", "release, then PublishHeartbeat"])
+    text(1292, y + 228, ["only if the job succeeds and the export", "is complete; else release, email if failed"], size=11, color=MUTED, gap=13)
+    text(1292, y + 254, ["Start unresolved after 10 checks: email;", "the lock stays for the Owner"], size=11, color=MONITOR, gap=13)
+arrow([(1213, 614), (1262, 614), (1262, 385), (1278, 385)], "control")
+arrow([(1262, 614), (1262, 710), (1278, 710)], "control")
+text(1236, 605, "Start", size=11, color=CONTROL, anchor="middle", weight="bold")
 
 # Phase 3: Bedrock.
-panel(1220, 150, 440, 640, "Indexing into Bedrock", "1 Knowledge Base reads 2 prefixes of the same bucket.", tint="#E3F4D7", border="#7AA116")
-box(1235, 235, 410, 345, stroke="#7AA116", width=2, r=10)
-service("AmazonBedrock", 1250, 250, ["Amazon Bedrock Knowledge Base", "rag-s3v-kb"])
-text(1255, 345, "2 S3 data sources, DELETE policy; 1 job at a time", size=14, weight="bold", color=MUTED)
-for i, prefix in enumerate(("gitlab/", "confluence/")):
-    y = 385 + i * 78
-    box(1255, y, 370, 62, stroke="#7AA116", r=8)
-    icon("AmazonSimpleStorageServiceBucketWithObjects", 1268, y + 9, 44)
-    text(1322, y + 37, f"S3 data source: {prefix}", size=16, weight="bold")
-service("AmazonSimpleStorageServiceS3Vectors", 1250, 640, ["Amazon S3 Vectors", "vector index (embeddings)"])
+panel(1580, 158, 280, 700, "Indexing into Bedrock", "Reads 2 prefixes of the bucket.", tint="#E3F4D7", border="#7AA116")
+box(1592, 240, 256, 605, stroke="#7AA116", width=2, r=10)
+icon("AmazonBedrock", 1600, 250, 48)
+text(1658, 268, ["Amazon Bedrock", "Knowledge Base", "rag-s3v-kb"], size=14, weight="first-bold", gap=16)
+text(1602, 323, ["1 active ingestion job across the", "Knowledge Base; 2 independent", "S3 data sources"], size=11, color=INK, gap=13, weight="bold")
+for y, prefix in ((360, "gitlab/"), (700, "confluence/")):
+    box(1600, y, 240, 56, stroke="#7AA116", r=8)
+    icon("AmazonSimpleStorageServiceBucketWithObjects", 1608, y + 10, 36)
+    text(1652, y + 23, ["S3 data source", prefix], size=14, weight="bold", gap=17)
+service("AmazonSimpleStorageServiceS3Vectors", 1600, 505, ["Amazon S3 Vectors", "vector index"], size=48)
 
-# Shared state.
-box(560, 810, 370, 84, stroke="#C925D1", width=2)
-icon("AmazonDynamoDB", 572, 824)
-text(640, 838, ["Amazon DynamoDB control table", "lock#<source>: export to commit", "source#<source>: last complete sync"], size=14, weight="first-bold", gap=18)
+# Control table.
+box(560, 870, 722, 84, stroke="#C925D1", width=2)
+icon("AmazonDynamoDB", 572, 884)
+text(640, 892, ["Amazon DynamoDB control table, per source: lock#<source> and source#<source>",
+                "Lock: ExportSource acquires; AcceptIngestionRequest takes ownership; IngestSource renews; release ends it",
+                "Freshness: last complete sync and partial status, written with the release in 1 transaction"], size=13, weight="first-bold", gap=19)
 
 # Observability band.
-box(190, 905, 1470, 125, fill="#FFF4EC", stroke="#F0A05A", width=2)
-text(210, 950, "Observability", size=21, weight="bold")
-text(210, 976, ["Failed runs, DLQ, held locks and", "a silent freshness heartbeat alarm"], size=14, color=MUTED, gap=18)
-service("AmazonCloudWatch", 560, 935, ["Amazon CloudWatch", "logs; timeout, abort, queue and DLQ", "alarms; freshness per source"])
-service("AmazonSimpleNotificationService", 1180, 935, ["Amazon SNS", "ops alerts to email"])
+box(190, 972, 1670, 120, fill="#FFF4EC", stroke="#F0A05A", width=2)
+text(210, 1014, "Observability", size=21, weight="bold")
+text(210, 1040, ["Failed runs, DLQ, held locks and", "a silent freshness heartbeat alarm"], size=14, color=MUTED, gap=18)
+service("AmazonCloudWatch", 560, 1002, ["Amazon CloudWatch", "logs; timeout, abort, queue and DLQ", "alarms; freshness per source"])
+service("AmazonSimpleNotificationService", 1180, 1002, ["Amazon SNS", "ops alerts to email"])
 
 # Data flow.
-arrow([(150, 523), (213, 523)], "data")
-arrow([(150, 638), (213, 638)], "data")
-arrow([(271, 523), (480, 523)], "data", ["documents + metadata,", "then sync state"], at=(385, 478))
-arrow([(271, 638), (440, 638), (440, 579), (480, 579)], "data")
-arrow([(685, 470), (705, 470), (705, 345), (1213, 345), (1213, 416), (1253, 416)], "data", "each data source reads its prefix", at=(960, 350))
-arrow([(1213, 416), (1213, 494), (1253, 494)], "data")
-arrow([(1278, 580), (1278, 638)], "data", "embeddings", at=(1340, 615))
+arrow([(150, 350), (160, 350), (160, 240), (626, 240), (626, 364)], "data")
+arrow([(150, 700), (160, 700), (160, 562), (626, 562), (626, 689)], "data")
+for y, prefix_y in ((250, 313), (575, 721)):
+    arrow([(626, y + 248), (626, y + 262), (885, y + 262), (885, prefix_y), (908, prefix_y)], "data", "documents, metadata, checkpoints", at=(780, y + 262))
+arrow([(885, 378), (908, 378)], "data")
+arrow([(885, 500), (908, 500)], "data")
+arrow([(885, 721), (885, 545), (908, 545)], "data")
+arrow([(1110, 313), (1125, 313), (1125, 243), (1575, 243), (1575, 400), (1598, 400)], "data")
+arrow([(1110, 721), (1125, 721), (1125, 855), (1575, 855), (1575, 742), (1598, 742)], "data")
+arrow([(1624, 416), (1624, 503)], "data", "embeddings", at=(1680, 470), anchor="start")
+arrow([(1624, 700), (1624, 555)], "data")
 
-# Control flow.
-arrow([(243, 288), (243, 328)], "control")
-arrow([(243, 386), (243, 493)], "control", "exportBatch", at=(243, 440))
-arrow([(215, 372), (200, 372), (200, 626), (213, 626)], "control")
-arrow([(271, 384), (773, 384), (773, 408)], "control", "SendMessage after the whole export", at=(585, 389))
-arrow([(801, 438), (898, 438)], "control", "poll", at=(850, 433))
-arrow([(956, 438), (1058, 438)], "control", "Start", at=(1007, 433))
-arrow([(773, 540), (773, 608)], "control")
-arrow([(1116, 425), (1180, 425), (1180, 268), (1248, 268)], "control", "GetIngestionJob", at=(1095, 395))
-arrow([(1088, 534), (1088, 563)], "control")
-arrow([(1116, 585), (1200, 585), (1200, 292), (1248, 292)], "control", ["List / Start", "IngestionJob"], at=(1150, 548))
-arrow([(1100, 680), (1100, 852), (932, 852)], "control", ["takeover, commit,", "release"], at=(1100, 770))
-arrow([(243, 668), (243, 852), (558, 852)], "control", "acquire, release", at=(330, 857))
+# Control flow between parts.
+arrow([(860, 438), (1132, 438), (1132, 494), (1163, 494)], "control")
+arrow([(860, 763), (1136, 763), (1136, 510), (1163, 510)], "control")
+arrow([(1540, 380), (1598, 380)], "control")
+arrow([(1540, 712), (1598, 712)], "control")
+arrow([(500, 858), (500, 912), (558, 912)], "control", ["acquire, mark draining,", "release"], at=(420, 890))
+arrow([(1420, 858), (1420, 912), (1284, 912)], "control", ["take over, renew,", "commit + release"], at=(1352, 898))
 
 # Monitoring.
-arrow([(420, 792), (420, 963), (558, 963)], "monitor", "logs, alarms", at=(470, 930))
-arrow([(1170, 792), (1170, 915), (588, 915), (588, 933)], "monitor", "heartbeat (sync_ingest), alarms", at=(900, 920))
-arrow([(905, 963), (1178, 963)], "monitor", "alarm actions", at=(1040, 968))
+arrow([(300, 858), (300, 963), (480, 963), (480, 1040), (558, 1040)], "monitor", "logs, alarms", at=(390, 968))
+arrow([(1490, 858), (1490, 985), (588, 985), (588, 1000)], "monitor", "heartbeat (PutMetricData), alarms", at=(1000, 990))
+arrow([(905, 1030), (1178, 1030)], "monitor", "alarm actions", at=(1040, 1035))
+arrow([(1555, 858), (1555, 1076), (1208, 1076), (1208, 1062)], "monitor", "failure emails from both machines", at=(1400, 1081))
 
 svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
        f'aria-label="AWS architecture of the queue-driven document sync">' + "".join(out) + "</svg>")
