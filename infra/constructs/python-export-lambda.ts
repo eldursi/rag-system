@@ -141,7 +141,7 @@ export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic
 
 // grantSourceLock: each exporter may only READ its OWN lock, `lock#<source>` (the owner check before each
 // write; ExportSource writes the lock natively), and its own last complete sync, `source#<source>` (the stale-scope record, D-74). It cannot write the last
-// complete sync: only sync_ingest commits (ADR-0022). Never a `lock#*` wildcard, never the whole control
+// complete sync: only CommitIngestion commits (ADR-0022). Never a `lock#*` wildcard, never the whole control
 // table: it also holds the Owner's removal `pause` item and the other source's record.
 export function grantSourceLock(
   fn: LambdaFunction,

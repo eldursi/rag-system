@@ -6,18 +6,18 @@ documents in the Corpus bucket. There is 1 lock item per source, and each workfl
 * ExportSource takes an ``export#<run>`` lock before its first write and releases it, natively in
   Step Functions, with the conditions in ``contracts/source-record.contract.json`` (``lock.conditions``).
   The owner is the execution name, which only 1 execution has, so a retried native acquire by the same
-  execution is safe. ``exportBatch`` re-reads the lock before its first read and at every checkpoint
+  execution is safe. The scope worker re-reads the lock before writes and at every checkpoint
   (``LockLost``).
 * IngestSource takes it over as ``ingest#<run>`` (the ``takeover`` action, ADR-0022) before it starts the
   job; the commit removes it in the same transaction as the last complete sync, so a run that lost
   ownership can never mark its source fresh. This module does the takeover, the commit and the release.
 * Expiry is safe by construction rather than by timing luck: the lock (``SOURCE_LOCK``, 25 h)
-  outlives each machine's 24 h timeout plus the queue handoff plus 1 exporter call, so a lapsed lock
-  proves the holder has stopped, not merely slowed down.
+  outlives each machine's 24 h timeout plus the queue handoff plus 1 exporter call. Expiry does not
+  prove a Bedrock job stopped. An Owner must investigate before release (D-258).
 
 Writers: ExportSource writes only the lock (`lock#<source>`), natively. Otherwise this module is the only
 writer of the source record - the lock and the Last complete sync (`source#<source>`). IngestSource
-invokes ``sync_ingest`` with `action` set:
+uses focused Lambda handlers and native states:
 
 * `commit` after a COMPLETE job with zero document failures and a complete export: ONE
   TransactWriteItems puts the last complete sync and deletes the lock on the condition that this run
@@ -62,7 +62,7 @@ class SourceLocked(Exception):
 
 
 class LockLost(Exception):
-    """The source lock is not, or no longer, this run's. ``exportBatch`` raises it before the first
+    """The source lock is not, or no longer, this run's. The scope worker raises it before the first
     read or at a checkpoint, so nothing more is written. ``commit`` raises it when the lock is owned
     by another run, or gone: the transaction is all-or-nothing, so nothing was written. It is
     raised (not returned) so the workflow alerts and fails."""

@@ -21,8 +21,8 @@ import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
 import { Queue, type IQueue } from 'aws-cdk-lib/aws-sqs';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import {
-  Choice, Condition, CustomState, DefinitionBody, DistributedMap, Fail, JsonPath, LogLevel, Pass, ProcessorMode, ProcessorType,
-  Result, StateMachine, Succeed,
+  Choice, Condition, CustomState, DefinitionBody, DistributedMap, Fail, JsonPath, LogLevel, Pass,
+  Result, StateMachine, StateMachineType, Succeed,
   QueryLanguage, TaskInput, Wait, WaitTime,
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { SqsSendMessage } from 'aws-cdk-lib/aws-stepfunctions-tasks';
@@ -219,6 +219,7 @@ export class ExportSource extends Construct {
     // draining and drains first (9.2).
     const exportScopes = new DistributedMap(this, 'ExportScopes', {
       itemsPath: '$.scopes',
+      mapExecutionType: StateMachineType.STANDARD,
       maxConcurrencyPath: '$.concurrency',
       itemSelector: {
         functionArn: JsonPath.stringAt('$.functionArn'), source,
@@ -229,7 +230,7 @@ export class ExportSource extends Construct {
       },
       resultPath: '$.results',
       label: 'ExportScopes',
-    }).itemProcessor(buildScopeProcessor(this), { mode: ProcessorMode.DISTRIBUTED, executionType: ProcessorType.STANDARD });
+    }).itemProcessor(buildScopeProcessor(this));
     exportScopes.addCatch(drainBeforeRelease, toRelease).next(cleanup);
 
     // Native acquire. JSONata, because the expiry is now + SOURCE_LOCK.

@@ -1,7 +1,7 @@
 """The ingestion request (ADR-0022): the SQS message 1 source sends after its whole export.
 
 The contract is ``ingestionRequest`` in ``contracts/sync-protocol.contract.json``. The consumer and
-``sync_ingest`` both check a request with :func:`parse`, so a new source only has to send this message.
+``accept_ingestion_request`` both check a request with :func:`parse`, so a new source only has to send this message.
 """
 from __future__ import annotations
 

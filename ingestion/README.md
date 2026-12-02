@@ -11,32 +11,28 @@ One shared engine runs every source; each source adds only its source adapter (D
 - The architecture map is `docs/system/architecture.md` §3.2.
 
 ## What a run does
-The 2 sync machines (D-133) invoke the exporter Lambda with 1 action at a time
-(`common/protocol.py`; shapes in `contracts/sync-protocol.contract.json`). Each action checks the
-event `source` against `SOURCE_NAME`.
+The 2 sync machines coordinate export and ingestion (ADR-0022). The exporter checks the event
+`source` against `SOURCE_NAME`.
 
 1. ExportSource (1 execution per source) takes the Source lock (`export#<run>`) on `lock#<source>` in a
    native Step Functions state, with the acquire condition in `contracts/source-record.contract.json`.
    Held by another run: the condition fails and this execution exports nothing.
-   ExportSource then sends `plan`: the exporter reads the sync state and returns the batch plan
-   (new scopes first, no cap). `plan` writes nothing.
-2. ExportSource sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
-   the adapter lists only what changed since the sync state (D-77). A project or space that cannot
-   be listed is stale and keeps its documents (D-74). The engine writes a body or metadata file only when
-   its bytes changed (I1), marks documents that left the listing as removed, keeps an unread document and
-   marks the batch incomplete (F3, D-61). It saves the sync state every 200 documents and re-reads
-   the lock before each save (`LockLost` when another run took it). GitLab only: exact-lookup rows
-   go to DynamoDB for author-declared identifiers. 1 `RAG_INGEST_SCOPE_DONE` line per scope gives
-   its calls, HTTP 429s and time.
-3. ExportSource's native `Completion` state turns the batch results into 1 outcome (the contract's
+2. ExportSource starts 1 child execution per scope, with bounded concurrency. Each child calls the
+   exporter until the scope finishes or reaches a limit. The adapter lists changes since the previous
+   sync (D-77). A stale scope keeps its documents (D-74). The engine writes changed bytes, removes
+   documents absent from a finished listing, and keeps unread documents (D-61). It saves per-scope
+   checkpoints and checks lock ownership before writes. Each worker claims its scope with a conditional
+   checkpoint write before external writes. A later claimant repairs an expired claim's in-flight writes
+   without the SHA gate. GitLab writes exact-lookup rows for declared
+   identifiers. `RAG_INGEST_SCOPE_DONE` records each call's outcome and request counts.
+3. ExportSource cleans up removed scopes. Its native `Completion` state turns the scope results into 1 outcome (the contract's
    `completion` block). `ok` or `incomplete` keeps the lock and sends the ingestion request on SQS
    (ADR-0022). Any other outcome releases the lock in a native state.
-4. IngestSource (`sync_ingest`) takes the lock over (`ingest#<run>`), starts the Knowledge Base job, and then
-   `commit` (last complete sync plus lock removal in 1 transaction) or `release`.
+4. IngestSource takes the lock over (`ingest#<run>`), reconciles and starts the Knowledge Base job, then
+   commits a complete export or releases the lock when the outcome is known.
 
-No clock decides anything: there is no in-Lambda time budget. A batch is planned to
-use half of the 15-minute Lambda timeout. A call that times out marks only that batch incomplete (D-136):
-the later batches run, the source gets no last complete sync, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
+Each worker stops at its time margin and saves progress. A timed-out call makes the source interrupted;
+the next run repairs its claim. Sizing: `docs/13_connecting_data_sources.md`.
 
 ExportSource runs twice a day for each source ([times](../docs/system/architecture.md#the-ingestion-path-end-to-end)). There is no webhook (D-77).
 
@@ -67,7 +63,7 @@ cd ingestion && python3 -m unittest discover -s tests -t .
   the package root, written at synth time from the CDK context `gitlabProjects` and `confluenceSpaces`.
   `common/allowlist.py` `load_allowlist` reads one; a missing, empty or malformed file raises at cold
   start (ADR-0010: closed by default).
-- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LOCK_SECONDS`,
+- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `SOURCE_LOCK_SECONDS`, `REQUESTS_PER_MINUTE`, `CONCURRENCY`,
   `AWS_REGION` (default eu-west-1, AGENTS.md rule 1).
 
 ## Remaining live checks

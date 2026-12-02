@@ -30,7 +30,7 @@ export const SYNC_TIMING = {
   /**
    * The longest time from an ingestion request to IngestSource's `TakeOver` (ADR-0022): SQS tries
    * `maxReceiveCount` times, each up to `queueVisibility`. Past it the request is in the DLQ and no
-   * ingestion runs; a later takeover of an expired lock is still safe (the holder has stopped).
+   * ingestion runs. An expired lock requires investigation before manual release (D-258).
    */
   queueHandoff: Duration.minutes(30),
   consumerTimeout: Duration.seconds(30),
@@ -45,7 +45,7 @@ export const SYNC_TIMING = {
  * The lock expiry (section 6.2, ADR-0022). A hold lasts from the export's `AddLock` to IngestSource's
  * commit or release. IngestSource renews it at `TakeOver`, so it must cover 1 machine
  * timeout plus the queue handoff before the renewal, and after a machine timeout 1 exporter call
- * can run 900 s more. So an expired lock proves its holder has stopped.
+ * can run 900 s more. Expiry does not prove a Bedrock job has stopped (D-258).
  */
 export const SOURCE_LOCK = Duration.seconds(
   Math.max(SYNC_TIMING.exportTimeout.toSeconds(), SYNC_TIMING.ingestTimeout.toSeconds()) +
@@ -132,7 +132,7 @@ export const COMPLETION_RETRY: RetryProps = {
   maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
 };
 /**
- * IngestSource's `sync_ingest` steps (ADR-0022): each step is idempotent, so a timeout, a refused call
+ * IngestSource's accept and commit steps (ADR-0022): each step is idempotent, so a timeout, a refused call
  * or an AWS error inside the step (`ClientError`) is retried. The named outcomes (`RequestRejected`,
  * `LockLost`, `StartRefused`, `IngestionJobFailed`, `HeartbeatFailed`) are final. Not in RETRIERS.
  */
@@ -175,7 +175,7 @@ export function ingestHistoryBound(): number {
  * The rates are provisional and unmeasured (spec 6). */
 export interface SourceExportSettings {
   readonly requestsPerMinute: number;
-  /** Inline Map MaxConcurrency and the exporter's reserved concurrency; at most 40 (inline Map limit). */
+  /** Distributed Map MaxConcurrency and the exporter's reserved concurrency; at most 40. */
   readonly concurrency: number;
   readonly maxRoundsPerScope: number;
   readonly maxWaitSeconds: number;

@@ -1,7 +1,7 @@
 # ADR-0022 - Queue-driven ingestion after each source export
 
 - **Status:** accepted 2026-12-02 (owner decisions of 2026-12-01 and 2026-12-02); built and tested with mocks
-  ([D-256](../decision-log.md#d-256)). Deployed to dev 2026-12-02 with the source mock; live results below.
+  ([D-256](../decision-log.md#d-256)). An earlier version was deployed to dev with the source mock; live results below.
 - **Supersedes:** IngestAll and the `StartIngestAll` step of ExportAll ([D-133](../decision-log.md#d-133)), and the
   uncommitted SyncTarget prototype.
 - **Foundation:** the AWS reference
@@ -19,14 +19,22 @@
   `CleanupRemovedScopes`, then completion, then the SQS request. There are no batches and no `plan` action.
 - Each scope has its own checkpoint, `ingestion-state/<source>/scopes/<scope>.json`, written with an ETag condition
   under a scope claim. An expired claim is repaired by the next claimant.
+- Completion follows D-261. All complete scopes, or isolated stale scopes with all others complete, permit a commit.
+  A stale-only partial export sets `partial = true`. An incomplete scope or unfinished cleanup sends a request
+  without advancing freshness. An entirely stale source fails. A killed scope or unrepaired claim interrupts
+  the export and sends no request.
 - IngestSource reconciles in native states (`ListIngestionJobs` by `description`, `StartIngestionJob`, `GetIngestionJob`),
   renews the lock at every poll, and has 2 Lambdas: `AcceptIngestionRequest` and `CommitIngestion`. `sync_ingest` is gone.
+- A fresh start scans all job pages, waits for another active job, then adopts its matching job or starts one.
+  An unresolved start scans again for its matching job. If it cannot resolve the start, it keeps the lock.
 - A new export never takes an expired source lock (D-258).
 
 
 ![AWS architecture of the queue-driven document sync](../assets/diagrams/sync-architecture.svg)
 
 The picture is built by `docs/assets/diagrams/build_sync_architecture.py` from the official AWS Architecture Icons.
+
+The description below records the earlier design. The rule above supersedes it.
 
 1. **Export (ExportAll, 19 states).** The schedule (03:00 and 12:00 UTC) starts ExportAll. A `Sources` Pass holds the
    configured sources and their exporters; 1 Map item per source runs them all at once, so no source waits for
@@ -61,7 +69,7 @@ The picture is built by `docs/assets/diagrams/build_sync_architecture.py` from t
 |---|---|---|
 | S3 event → EventBridge → SQS → Lambda → Step Functions | Step Functions `SendMessage` → SQS → Lambda → Step Functions | The producer is our export machine, so it sends the request after its whole export. No bucket notification, no rule. |
 | 1 event per changed document | 1 request per finished source export | The exporters write in bulk. A per-document trigger would index half an export. |
-| Capacity check before the start, 300 s wait | Start at once; `ConflictException` means busy; 300 s wait | Bedrock reports a busy Knowledge Base on start (live: HTTP 409), and the start must handle it anyway: a check first is racy and adds calls. |
+| Capacity check before the start, 300 s wait | Check active jobs, then start; `ConflictException` also waits 300 s | The check supports recovery; the start still handles contention. |
 | DynamoDB job tracking table | The existing source lock and last complete sync items | The lock already proves ownership; the job is found by its `Description`. |
 | Standard queue, 14 days, 5 receives, DLQ | The same; visibility 180 s (6 × the 30 s consumer timeout) | AWS guidance for Lambda with SQS. |
 
@@ -74,14 +82,13 @@ lets any future source join through 1 versioned message. A request waiting over 
 - **Duplicates.** The run name is fixed per request, and the run input is the request itself, so a retried `SendMessage`
   (the same body) gives the same name and input. `ExecutionAlreadyExists` alone does not prove a duplicate: the consumer
   compares the stored input; the same request is acknowledged, a different one fails the message (DLQ, alarm).
-- **Lost answers.** Every `sync_ingest` step is idempotent and retried on a timeout: the takeover accepts its own
-  owner, `StartOrResumeIngestion` resumes the job with its `Description`, and the commit recognises its own job id.
-- **Unknown outcome.** The workflow never releases the lock. `sync_ingest` releases it only when the outcome is known
-  (job ended, start refused). Any other error emails and keeps the lock until it expires ([D-134](../decision-log.md#d-134)).
+- **Lost answers.** The takeover accepts its own owner, reconciliation finds a job by `Description`, and the commit
+  recognises its own job id. An unresolved start keeps the lock and requires Owner investigation (D-258).
+- **Unknown outcome.** A failed job-status read can leave the job running. The workflow keeps the lock and notifies.
 - **Freshness.** Only a complete export whose job ended `COMPLETE` with 0 failed documents commits; a replay of an
   older export cannot move it back (`CommitSuperseded`).
-- **Interrupted export.** A killed batch may leave a new body with old metadata: no request, lock released; the next
-  export rewrites the pair, because the checkpoint state is written after its objects.
+- **Interrupted export.** A killed scope may leave a torn body and metadata pair. No request is sent; the next
+  claimant repairs the interrupted work before export continues.
 - **Notifications.** 1 email per failure. No failed-execution alarm repeats it; timeouts and aborts, which send no
   email, keep an alarm. The DLQ has an alarm. The RUNBOOK sections "Sync failure emails" and "Replay an ingestion
   request" give the action.
@@ -90,21 +97,16 @@ lets any future source join through 1 versioned message. A request waiting over 
 
 1 lock per source, no global lock: Bedrock enforces its own 1-job limit. The exporter writes a document, then its
 metadata file (`ingestion/common/engine.py`, `checkpoint`), so no job may read a source while it exports. 1 hold
-lasts from the export's `acquire` to `FinaliseIngestion`. The takeover succeeds only if the requesting export still
+lasts from export acquisition to ingestion commit or release. The takeover succeeds only if the requesting export still
 holds the lock, or this run already holds it (a retry); it rewrites the owner to `ingest#<run>`, so a 2nd run for the
 same export is refused. It never takes a free or expired lock: the request could then be older than the S3 content
-and record the wrong export (review 2026-12-02). Recovery after a release or an expiry is a new export, which rewrites
-only changed content and sends a fresh request. Each exporter may write only its own lock; only
-`sync_ingest` writes a last complete sync.
+and record the wrong export (review 2026-12-02). After a safe release, a new export sends a fresh request.
+ExportSource writes the export lock; `CommitIngestion` writes the last complete sync.
 
 `SOURCE_LOCK` = max(machine timeouts) + 30 min queue handoff + 30 min = 25 h. The takeover renews it.
 
-**Accepted risk (review 2026-12-02).** An expired lock proves that its workflow stopped, not that its Bedrock job
-stopped. A job can outlive an IngestSource run that timed out (24 h) or was stopped by hand; once the lock expires, an
-export could write while that job reads. A guard would need the exporters to call Bedrock, which the design forbids.
-Both cases raise an alarm (`IngestSourceTimedOutExecutionsAlarm`, `IngestSourceAbortedExecutionsAlarm`), and the
-RUNBOOK action is to stop the Knowledge Base job. The worst result is 1 document indexed with old metadata until the
-next sync.
+An expired lock does not prove that a Bedrock job stopped. A new export cannot take it (D-258).
+The Owner follows the RUNBOOK checks before releasing it.
 
 ## Live evidence (dev, source mock, 2026-12-02)
 
@@ -128,8 +130,8 @@ First version (35 and 40 states):
 | Commit and lock | Both last complete syncs written; no lock item left; heartbeat published. |
 | Replay guard | A 2nd run for the GitLab export while the 1st held `ingest#gitlab-live-e2e-1` was refused (`LockLost`); lock unchanged. |
 
-Not tested live: the simplified version, a lost start answer, a killed batch, a DLQ replay, and retrieval after updates
-and deletions.
+The current amended workflow has not completed its dev mock acceptance. A lost start answer, a killed scope,
+a DLQ replay, and retrieval after updates and deletions also need live checks.
 
 ## Rejected
 
@@ -138,5 +140,5 @@ and deletions.
 - **Direct `StartExecution` from ExportAll.** It couples export to ingestion and gives no durable buffer.
 - **Pipes instead of the consumer.** `PipeTargetStateMachineParameters` cannot set the run name.
 - **FIFO queue.** Ordering does not serialise asynchronous jobs.
-- **Every decision as a state** (the first version: 35 and 40 states). Each decision is now 1 idempotent Lambda step.
+- **Every decision as a state** was initially rejected; the current amendment makes reconciliation visible in native states.
 - **1 combined machine (SyncTarget).** 1 source would wait for the other.

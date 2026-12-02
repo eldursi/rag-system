@@ -4,14 +4,9 @@
 // export. 1 Lambda consumer (ingestion/sync_consumer) starts 1 run of this machine per request, named
 // `<source>-<export id>`, so a duplicate message starts nothing new.
 //
-// The machine keeps only the waits, the poll and the native Bedrock read; each decision is 1 idempotent
-// step of the `sync_ingest` Lambda (ingestion/sync_ingest):
-//   PrepareIngestion → StartOrResumeIngestion → Started? ─busy→ WaitCapacity (300 s) → StartOrResumeIngestion
-//                                                      └job→ WaitJob (60 s) → GetJob → JobEnded? ─no→ WaitJob
-//                                                                                              └yes→ FinaliseIngestion → Done
-// Any error → Notify (1 email) → Failed. The workflow never releases the lock: `sync_ingest` releases it
-// only where the job outcome is known, so an unknown outcome keeps the lock until it expires (D-134).
-// Tests: tests/ingest-source-construct.test.ts (ASL simulator), ingestion/tests/test_sync_ingest.py.
+// AcceptIngestionRequest takes over the lock. Native states reconcile, start and poll the job.
+// CommitIngestion records a complete sync and releases the lock. Unknown outcomes retain the lock
+// for investigation (D-258). Tests: tests/ingest-source-construct.test.ts (ASL simulator).
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Duration, Stack } from 'aws-cdk-lib';
