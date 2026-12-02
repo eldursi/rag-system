@@ -21,6 +21,8 @@ Unset keeps the stack default. Validation refuses an unknown value.
 | `monthlyBudgetUsd` | 84 | The tag-scoped monthly budget. It alerts OpsAlerts at 50 % and 80 % actual and 100 % forecast, and sets the Spend stop at 100 % actual. |
 | `dailyBudgetUsd` | 20 | The tag-scoped daily budget. Alert only. |
 | `organizationManagementAccount` | `false` | `true` only in the AWS Organizations management account: the anomaly monitor then watches the `project` tag. Otherwise it watches AWS services. |
+| `syncSchedulesEnabled` | `false` | `true` turns on the 2 ExportSource schedules (03:00 and 12:00 UTC, 1 per source). Leave it off until a manual sync with the real tokens completes. |
+| `sourceExport` | unset | Per source (`gitlab`, `confluence`): `requestsPerMinute` (defaults 200 and 300, unmeasured), `concurrency` (1, at most 40), `maxRoundsPerScope` (8), `maxWaitSeconds` (3,600), `maxCleanupRounds` (8). Example: `{"gitlab": {"concurrency": 3}}`. Synth refuses a value whose worst-case history or time passes the limit. |
 | `anomalyMonitorArn` | unset | The account's existing AWS-services Cost Anomaly monitor (`arn:aws:ce::<12 digits>:anomalymonitor/<uuid>`). An account holds only 1; without this key the deploy fails with "Limit exceeded". |
 | `rerankerModelArn` | unset | A foundation-model ARN in eu-central-1 (the only EU Region with Rerank). Set, it adds a Rerank step. The production model Region check does not resolve this ARN yet. |
 | `guardrailTier` | `classic` | `standard` routes both guardrails through the EU guardrail profile `eu.guardrail.v1:0`. The grounding filter stays Classic. |

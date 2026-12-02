@@ -432,14 +432,14 @@ pause
 # ── 9 ───────────────────────────────────────────────────────────────────────
 stage "Optional: run 1 sync"
 say "This step starts the sync (the job that copies the docs into the index) and follows it for 3 minutes."
-say "It starts ExportAll. Each finished export sends an ingestion request to SQS, which starts IngestSource to index that source."
-SYNC_ARN="$(stack_resource "$INGESTION_STACK" AWS::StepFunctions::StateMachine ExportAllMachine 2>/dev/null || true)"
+say "It starts ExportSource for GitLab. A finished export sends an ingestion request to SQS, which starts IngestSource to index that source."
+SYNC_ARN="$(stack_resource "$INGESTION_STACK" AWS::StepFunctions::StateMachine ExportSourceMachine 2>/dev/null || true)"
 note "state machine: $SYNC_ARN"
 if ! confirm "Start 1 sync in dev now?"; then
   skip "Sync run" "not chosen"
 else
   EXEC_ARN="$(aws stepfunctions start-execution --region "$REGION" --state-machine-arn "$SYNC_ARN" \
-    --name "$RUN_ID" --input '{}' --query executionArn --output text 2>"$WORK_DIR/sfn.err" || true)"
+    --name "$RUN_ID" --input '{"source":"gitlab"}' --query executionArn --output text 2>"$WORK_DIR/sfn.err" || true)"
   if [[ "$EXEC_ARN" != arn:* ]]; then
     fail "Sync run" "could not start: $(head -c 200 "$WORK_DIR/sfn.err")"
   else
@@ -462,7 +462,7 @@ for e in ev:
         print("  failure:    %s %s" % (d.get("error", ""), d.get("cause", "")[:200]))
 ' "$WORK_DIR/sfn.json"
     case "$STATUS" in
-      SUCCEEDED) pass "Sync run" "ExportAll SUCCEEDED; IngestSource runs <source>-$RUN_ID index next (Step Functions console)" ;;
+      SUCCEEDED) pass "Sync run" "ExportSource SUCCEEDED; IngestSource run gitlab-$RUN_ID indexes next (Step Functions console)" ;;
       RUNNING) fail "Sync run" "still RUNNING after 3 minutes; check it in the Step Functions console" ;;
       *) fail "Sync run" "$STATUS (see the state path and the failure above)" ;;
     esac

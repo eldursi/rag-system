@@ -15,21 +15,18 @@ import { opsLogGroup } from './log-retention.js';
 import { logEventAlarm, opsAlarm } from './ops-alarm.js';
 import { EXPORTER_DURATION_ALARM, SYNC_TIMING, type SyncSource } from './sync-timing.js';
 import { DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 
 const ASSET = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingestion');
-// The sync protocol contract ships in every exporter package root, byte for byte, so
-// ingestion/common/protocol.py reads the same plan numbers as sync-timing.ts.
-const SYNC_PROTOCOL_FILE = 'sync-protocol.contract.json';
-const SYNC_PROTOCOL_TEXT = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'contracts', SYNC_PROTOCOL_FILE), 'utf8');
 const SKIPPED_DIRS = ['__pycache__', '.venv', '.pytest_cache'];
 const ASSET_EXCLUDE = ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'];
 
 export interface PythonExportLambdaProps {
+  // Reserved concurrency: the source's `concurrency` setting, a cost cap only (spec 3.5). Default 1.
+  readonly reservedConcurrency?: number;
   // The construct ID of the function; it fixes the logical IDs of the function and its log group.
   readonly fnId: string;
   readonly handler: string;
@@ -55,12 +52,13 @@ const EXPORT_TIMEOUT = SYNC_TIMING.exporterLambdaTimeout;
 
 // Copies `ingestion/` to a fresh temp folder and writes the bundled files beside `common/`, so the
 // Lambda finds them at /var/task. The temp folder is the asset source; ASSET_EXCLUDE applies to it.
-function stageAsset(bundledFiles: Readonly<Record<string, string>>): string {
+function stageAsset(handler: string, bundledFiles: Readonly<Record<string, string>>): string {
   const dir = mkdtempSync(join(tmpdir(), 'rag-export-asset-'));
-  cpSync(ASSET, dir, {
-    recursive: true,
-    filter: (source) => !SKIPPED_DIRS.includes(basename(source)),
-  });
+  for (const part of ['common', handler.split('.')[0]!]) {
+    cpSync(join(ASSET, part), join(dir, part), {
+      recursive: true, filter: (source) => !SKIPPED_DIRS.includes(basename(source)),
+    });
+  }
   for (const [name, text] of Object.entries(bundledFiles)) writeFileSync(join(dir, name), text, 'utf8');
   return dir;
 }
@@ -78,7 +76,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
   // CDK copies the asset into the cloud assembly inside the Function constructor below (AssetStaging
   // hashes and copies synchronously), so the temp folder is dead right after it. With staging
   // disabled CDK uses the source path itself, so the folder must stay for that run.
-  const stagedDir = stageAsset({ [SYNC_PROTOCOL_FILE]: SYNC_PROTOCOL_TEXT, ...props.bundledFiles });
+  const stagedDir = stageAsset(props.handler, { ...props.bundledFiles });
   const stagingDisabled = Boolean(stack.node.tryGetContext(DISABLE_ASSET_STAGING_CONTEXT));
 
   // Stdlib-only handlers → zip the source as-is, no pip/Docker bundling. The folder is removed in
@@ -93,7 +91,7 @@ export function addPythonExportLambda(scope: Construct, props: PythonExportLambd
       memorySize: EXPORT_MEMORY_MB,
       // A 2nd call while 1 runs is refused (Lambda.TooManyRequestsException) and never runs, so the
       // machines can retry it safely and a release waits for a running batch.
-      reservedConcurrentExecutions: 1,
+      reservedConcurrentExecutions: props.reservedConcurrency ?? 1,
       logGroup: opsLogGroup(scope, `${props.fnId}Logs`), // bounded retention
       environment: props.environment,
     });
@@ -141,8 +139,8 @@ export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic
   });
 }
 
-// grantSourceLock: each exporter gets only its OWN lock, `lock#<source>` (acquire, release), and may read
-// its own last complete sync, `source#<source>` (the stale-scope record, D-74). It cannot write the last
+// grantSourceLock: each exporter may only READ its OWN lock, `lock#<source>` (the owner check before each
+// write; ExportSource writes the lock natively), and its own last complete sync, `source#<source>` (the stale-scope record, D-74). It cannot write the last
 // complete sync: only sync_ingest commits (ADR-0022). Never a `lock#*` wildcard, never the whole control
 // table: it also holds the Owner's removal `pause` item and the other source's record.
 export function grantSourceLock(
@@ -156,9 +154,6 @@ export function grantSourceLock(
     'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': leading },
     Null: { 'dynamodb:LeadingKeys': 'false' },
   });
-  fn.addToRolePolicy(new PolicyStatement({
-    actions: ['dynamodb:PutItem', 'dynamodb:DeleteItem'], resources: [controlTable.tableArn], conditions: keys([`lock#${source}`]),
-  }));
   fn.addToRolePolicy(new PolicyStatement({
     actions: ['dynamodb:GetItem'], resources: [controlTable.tableArn], conditions: keys([`lock#${source}`, `source#${source}`]),
   }));

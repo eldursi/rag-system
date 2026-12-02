@@ -5,13 +5,13 @@
 // 2 = plus the proposed MCP consumer.
 const props = withDefaults(defineProps<{ step?: number }>(), { step: 99 })
 const resp = [
-  'Edge checks: secret, origin, size',
-  'Content pause, daily limit, spend stop',
-  'Sessions and follow-up rewrite',
-  'Hybrid retrieval from the index',
-  'Prompt construction and generation',
-  'Answer policy: three checks',
-  'Audit record; feedback',
+  'Handler: edge checks, audit, feedback',
+  'Router: content and cost checks',
+  'Conversation: read and save turns',
+  'Generation: rewrite, retrieve, prompt',
+  'Bedrock Converse: draft answer',
+  'AnswerPolicy: validate or refuse',
+  'Interfaces connect AWS implementations',
 ]
 </script>
 

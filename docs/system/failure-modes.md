@@ -211,30 +211,33 @@ flowchart TD
 
 ### How 1 source ends in a run
 
-Each source runs through ExportAll, then IngestAll. The 2 diagrams show where 1 source can stop in a run.
+Each source runs through ExportSource, then IngestSource. The 2 diagrams show where 1 source can stop in a run.
 Row ids name the detailed rows below.
 
-**ExportAll, per source** (`export-all-construct.ts`):
+**ExportSource, per source** (`export-source-construct.ts`):
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Acquire
-  Acquire --> Skipped: lock taken by another run (D2.1)
-  Acquire --> Export: lock taken as export#run
+  [*] --> AddLock
+  AddLock --> Skipped: lock taken by another run (D2.1)
+  AddLock --> Export: lock taken as export#run
   Export --> Failed: export error, lock released, NotifyFailure (D3.1)
-  Export --> Incomplete: a batch timed out or a file failed (D3.5, D4.3)
-  Export --> ToIngestAll: export complete
-  Incomplete --> ToIngestAll: ingest, no last complete sync
+  Export --> Interrupted: a scope ended `interrupted`, lock released after the drain wait, no email (D3.5)
+  Export --> Incomplete: a file failed (D4.3)
+  Export --> RequestSent: export complete
+  Incomplete --> RequestSent: ingest, no last complete sync
   Skipped --> [*]
+  Interrupted --> [*]
   Failed --> [*]
 ```
 
-**IngestAll, per source** (`ingest-all-construct.ts`):
+**IngestSource, per ingestion request** (`ingest-source-construct.ts`):
 
 ```mermaid
 stateDiagram-v2
   [*] --> StartJob: ingest lock taken
-  StartJob --> SkippedBusy: KB busy (D6.1)
+  StartJob --> WaitCapacity: KB busy (D6.1)
+  WaitCapacity --> StartJob: wait 300 s, list jobs again
   StartJob --> Poll: job started
   Poll --> LockKept: status unreadable (D6.2a)
   Poll --> Failed: job failed (D6.2)
@@ -243,7 +246,6 @@ stateDiagram-v2
   ExportWasComplete --> NoCommit: export incomplete (D4.3)
   Commit: Commit - last complete sync written, lock released
   NoCommit: Lock released, no commit
-  SkippedBusy --> [*]
   LockKept --> [*]
   Failed --> [*]
   Commit --> [*]
@@ -255,66 +257,66 @@ stateDiagram-v2
 
 **Which error fails a source, keeps its lock, or makes it incomplete:**
 
-| Error | ExportAll result | IngestAll result | Lock | Email | Alarm |
+| Error | ExportSource result | IngestSource result | Lock | Email | Alarm |
 |---|---|---|---|---|---|
 | Lock taken by another run (D2.1) | Skipped | Skipped | Stays with the run that has it | none | none; freshness alarm if it repeats |
-| Export error: 401, `LockLost`, corrupt state (D3.1, D2.4, D3.8) | Source failed | Not run for that source | Released | `NotifyFailure` | `IngestionExportErrorsAlarm` (or Confluence), `ExportAllFailedExecutionsAlarm` |
-| A batch call times out (D3.5) | Incomplete; later batches run | Ingested, no last complete sync | Released | none | `IngestionExportDurationAlarm` (or Confluence) |
-| 1 file cannot be read (D4.3) | Incomplete | Ingested, no last complete sync | Released | none | `IngestAllSourceFreshnessAlarmgitlab` (or `confluence`) later |
-| KB busy after 6 retries (D6.1) | - | Skipped | Released | none | freshness alarm if it repeats |
-| Job `FAILED`, `STOPPED`, or document failures (D6.2) | - | Failed | Released | `NotifyFailure` | `IngestAllFailedExecutionsAlarm` |
-| `GetIngestionJob` fails 5 times, or another catch-all error (D6.2a) | - | Failed, lock kept | Kept until it expires (24 h 30 min) | `NotifyHold` | `IngestAllFailedExecutionsAlarm` |
-| 24 h machine timeout (D1.2) | Timed out | Timed out | Kept until it expires (24 h 30 min) | none | `ExportAllTimedOutExecutionsAlarm`, `IngestAllTimedOutExecutionsAlarm` |
+| Export error: 401, `LockLost`, corrupt state (D3.1, D2.4, D3.8) | Source failed | Not run for that source | Released | `NotifyFailure` | `IngestionExportErrorsAlarm` (or Confluence) |
+| A scope runs past its rounds or deadline (D3.5) | Incomplete; the other scopes run | Ingested, no last complete sync | Released | none | `IngestionExportDurationAlarm` (or Confluence) |
+| 1 file cannot be read (D4.3) | Incomplete | Ingested, no last complete sync | Released | none | `IngestSourceSourceFreshnessAlarmgitlab` (or `confluence`) later |
+| KB busy (D6.1) | - | Waits 300 s, then lists the jobs again | Kept | none | `IngestSourceTimedOutExecutionsAlarm` if it never clears |
+| Job `FAILED`, `STOPPED`, or document failures (D6.2) | - | Failed | Released | `Notify` | none (the `Notify` email) |
+| `GetIngestionJob` fails 5 times, or another catch-all error (D6.2a) | - | Failed, lock kept | Kept until it expires (24 h 30 min) | `Notify` | none (the `Notify` email) |
+| 24 h machine timeout (D1.2) | Timed out | Timed out | Kept until it expires (24 h 30 min) | none | `ExportSourceTimedOutExecutionsAlarm`, `IngestSourceTimedOutExecutionsAlarm` |
 
 ### D1. Schedule (EventBridge Scheduler → Step Functions)
 
-2 machines run the sync ([D-133](../decision-log.md#d-133)): ExportAll
-(`infra/constructs/export-all-construct.ts`) and IngestAll (`infra/constructs/ingest-all-construct.ts`).
+2 machines run the sync ([D-133](../decision-log.md#d-133)): ExportSource
+(`infra/constructs/export-source-construct.ts`) and IngestSource (`infra/constructs/ingest-source-construct.ts`). ExportSource has 1 child execution per scope (`scope-export-steps.ts`). 1 shared SQS queue joins the 2 machines (ADR-0022).
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D1.1 | EventBridge Scheduler cannot start ExportAll (missing permission, missing target). After 2 retries within 1 h the event goes to `ExportAll/ScheduleDlq` (`export-all-construct.ts` `CfnSchedule`, `ScheduleDlq`). | No sync runs. Users see `index.updatedAt` grow older; after 48 h every answer carries `index.stale: true`. | `ExportAllScheduleDlqAlarm`, then `IngestAllSourceFreshnessAlarm<source>`. | No safe trigger on the shared account. After the next scheduled run ([times](architecture.md#the-ingestion-path-end-to-end)) read the DLQ depth: `aws sqs get-queue-attributes` on the `ScheduleDlq` queue. | none | - | - |
-| D1.2 | A machine hits its 24 h timeout (a backstop; for IngestAll, an ingestion job that never ends). A top-level timeout is not catchable in the machine, so no `NotifyFailure` runs and the lock stays until it expires after 24 h 30 min (`sync-timing.ts` `SYNC_TIMING`, `SOURCE_LOCK`). | Source not refreshed this run. Later runs skip the source until the lock expires. A first import that runs out of time resumes from its last checkpoint on the next run (owner, 2026-11-19). | `ExportAllTimedOutExecutionsAlarm`, `IngestAllTimedOutExecutionsAlarm` (`ops-alarm.ts` `executionAlarms`). | No practical trigger on dev. | none | - | First action: [runbook alarm table](../RUNBOOK.md#alarms-audit), `IngestAllTimedOutExecutionsAlarm` row (design 69 R11). |
-| D1.3 | An Owner stops a run. The lock and the old last complete sync stay; a stopped IngestAll leaves its ingestion job running. | As D1.2. | `ExportAllAbortedExecutionsAlarm`, `IngestAllAbortedExecutionsAlarm`. | R5, then `aws stepfunctions stop-execution --execution-arn <arn>`; a second start must skip the source (`RAG_SYNC_SOURCE_SKIPPED`). | none | - | - |
-| D1.4 | 1 source fails (a 401, a job failure). The source's own failure path ends it `failed` and the other source carries on: in ExportAll each source is its own Parallel branch; in IngestAll each source is its own chain, 1 after the other. | The failed source only: it keeps its old last complete sync; stale warning after 48 h. Confluence refreshes. | `ExportAllFailedExecutionsAlarm` or `IngestAllFailedExecutionsAlarm`, 1 email naming the source, `IngestAllSourceFreshnessAlarm<source>` for the failed source only. Tests: `sync-alarms.architecture.test.ts` case 8, `sync-machines.architecture.test.ts`. | R4 with both sources configured; then `aws dynamodb get-item --table-name "$FRESH" --key '{"pk":{"S":"source#confluence"}}'` shows a new `indexedAt`. | none | - | - |
+| D1.1 | EventBridge Scheduler cannot start ExportSource (missing permission, missing target). After 2 retries within 1 h the event goes to `ExportSource/ScheduleDlq` (`export-source-construct.ts` `CfnSchedule`, `ScheduleDlq`). | No sync runs. Users see `index.updatedAt` grow older; after 48 h every answer carries `index.stale: true`. | `ExportSourceScheduleDlqAlarm`, then `IngestSourceSourceFreshnessAlarm<source>`. | No safe trigger on the shared account. After the next scheduled run ([times](architecture.md#the-ingestion-path-end-to-end)) read the DLQ depth: `aws sqs get-queue-attributes` on the `ScheduleDlq` queue. | none | - | - |
+| D1.2 | A machine hits its 24 h timeout (a backstop; for IngestSource, an ingestion job that never ends). A top-level timeout is not catchable in the machine, so no `NotifyFailure` runs and the lock stays until it expires after 24 h 30 min (`sync-timing.ts` `SYNC_TIMING`, `SOURCE_LOCK`). | Source not refreshed this run. Later runs skip the source until the lock expires. A first import that runs out of time resumes from its last checkpoint on the next run (owner, 2026-11-19). | `ExportSourceTimedOutExecutionsAlarm`, `IngestSourceTimedOutExecutionsAlarm` (`ops-alarm.ts` `executionAlarms`). | No practical trigger on dev. | none | - | First action: [runbook alarm table](../RUNBOOK.md#alarms-audit), `IngestSourceTimedOutExecutionsAlarm` row (design 69 R11). |
+| D1.3 | An Owner stops a run. The lock and the old last complete sync stay; a stopped IngestSource leaves its ingestion job running. | As D1.2. | `ExportSourceAbortedExecutionsAlarm`, `IngestSourceAbortedExecutionsAlarm`. | R5, then `aws stepfunctions stop-execution --execution-arn <arn>`; a second start must end in the state `Skipped`. | none | - | - |
+| D1.4 | 1 source fails (a 401, a job failure). The source's own failure path ends it `failed` and the other source carries on: in ExportSource each source is its own execution; in IngestSource each ingestion request is its own execution (run `<source>-<export id>`). | The failed source only: it keeps its old last complete sync; stale warning after 48 h. Confluence refreshes. | 1 email naming the source (the sync machines have no failed-run alarm), `IngestSourceSourceFreshnessAlarm<source>` for the failed source only. Tests: `sync-alarms.architecture.test.ts` case 8, `sync-machines.architecture.test.ts`. | R4 with both sources configured, then start a Confluence run with `--input '{"source":"confluence"}'`; then `aws dynamodb get-item --table-name "$FRESH" --key '{"pk":{"S":"source#confluence"}}'` shows a new `indexedAt`. | none | - | - |
 | D1.5 | An Owner redrives a failed run. A redrive resets the machine timeout, so a lock could outlive its run (design 69 D25). | Would break the lock proof. | The managed policy `SyncNoRedrive` denies `states:RedriveExecution` on both machines; tests: `sync-machines.architecture.test.ts`. | `aws stepfunctions redrive-execution` as an Owner role with the policy attached: `AccessDenied`. | design | Low | the deny works only on roles the deployer attached it to (`DEPLOYER.md`, section 5, check 5). |
 
 ### D2. Lock
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D2.1 | A run finds the source's lock taken (another ExportAll, or the IngestAll whose job reads the source). (more in the notes) | None: the run that has the lock does the work. | The log line; the freshness alarm if it repeats. Tests: `test_source_record.py` `TestLocks`, `stack-ownership.architecture.test.ts`. | R5 (concurrent runs). | none | - | - |
-| D2.2 | A dead run leaves an expired lock. The acquire condition `lockExpiresAt <= :now` lets the next run take it (`lock.py` `_ACQUIRE_CONDITION`). | None. | Tests: `test_source_record.py`. | R6 (expired lock). | none | - | - |
-| D2.3 | The control table fails at acquire (throttle, outage). The error propagates; the exporter does not export without ownership (`lock.py` `acquire`). | Source not refreshed this run. | `IngestionExportErrorsAlarm` (or Confluence) (`infra/constructs/python-export-lambda.ts` `ExportErrorsAlarm`), `NotifyFailure`. | No safe trigger on dev. | none | - | - |
-| D2.4 | The run lost the lock before its commit or a checkpoint (a later run took an expired lock). The commit transaction cancels and raises `LockLost`; `exportBatch` raises `LockLost` at its next checkpoint; nothing more is written (`lock.py` `commit`, `protocol.py` `_export_batch`). | No last complete sync from that run. | `NotifyFailure`, `IngestAllFailedExecutionsAlarm` or `ExportAllFailedExecutionsAlarm`. LIVE: commit as another owner raised `LockLost`. | Put `lock#gitlab` with `lockOwner` `X` and a future `lockExpiresAt`, then `aws lambda invoke --function-name "$GITLAB_FN" --cli-binary-format raw-in-base64-out --payload '{"action":"commit","owner":"Y","source":"gitlab","jobId":"probe","export":{"exportComplete":true,"heldBack":0,"stale":0,"snapshotCapturedAt":"2026-11-18T03:00:00Z"}}' out.json`. (more in the notes) | none | - | - |
-| D2.5 | The release after a failed or incomplete run fails. The lock lapses after 24 h 30 min (`SOURCE_LOCK`). | Runs inside that window skip the source. | The failed release emails (`NotifyFailure`); `IngestAllSourceFreshnessAlarm<source>` after 22 h. | None needed. | none | Low | - |
-| D2.6 | A release arrives while an old batch call of the same exporter still runs (for example after a Task timeout). Each exporter has reserved concurrency 1, so the release is refused (`Lambda.TooManyRequestsException`) and retried for up to 1,050 s, longer than 1 call (design 69 section 3.4, D20). | Delay only. | Tests: `sync-machines.architecture.test.ts` "a release throttled 3 times". | No trigger. | none | - | The account needs a Lambda concurrency limit of at least 122 (`DEPLOYER.md`). |
+| D2.1 | A run finds the source's lock taken (another ExportSource, or the IngestSource run whose job reads the source). (more in the notes) | None: the run that has the lock does the work. | The `Skipped` end state of the ExportSource execution; the freshness alarm if it repeats. Tests: `test_source_record.py` `TestLocks`, `stack-ownership.architecture.test.ts`. | R5 (concurrent runs). | none | - | - |
+| D2.2 | A dead run leaves an expired lock. The acquire condition `lockExpiresAt <= :now` lets the next run take it (`lock.conditions.acquire` in `contracts/source-record.contract.json`, used by the native `AddLock` state). | None. | Tests: `test_source_record.py`, `sync-machines.architecture.test.ts`. | R6 (expired lock). | none | - | - |
+| D2.3 | The control table fails at acquire (throttle, outage). The native `AddLock` state retries, then goes to `ReleaseAfterError`; no exporter call starts, so the release runs at once. | Source not refreshed this run. | `NotifyFailure` (1 email). | No safe trigger on dev. | none | - | - |
+| D2.4 | The run lost the lock before its commit or a checkpoint (a later run took an expired lock). The commit transaction cancels and raises `LockLost`; the exporter raises `LockLost` at its next checkpoint; nothing more is written (`lock.py` `commit`, `scope_worker.py` `export_one_scope`). | No last complete sync from that run. | `NotifyFailure` (ExportSource) or the `Notify` email of IngestSource; the sync machines have no failed-run alarm. LIVE: commit as another owner raised `LockLost`. | Put `lock#gitlab` with `lockOwner` `X` and a future `lockExpiresAt`, then `aws lambda invoke --function-name "$GITLAB_FN" --cli-binary-format raw-in-base64-out --payload '{"action":"commit","owner":"Y","source":"gitlab","jobId":"probe","export":{"exportComplete":true,"heldBack":0,"stale":0,"snapshotCapturedAt":"2026-11-18T03:00:00Z"}}' out.json`. (more in the notes) | none | - | - |
+| D2.5 | The release after a failed or incomplete run fails. The lock lapses after 24 h 30 min (`SOURCE_LOCK`). | Runs inside that window skip the source. | The failed release emails (`NotifyFailure`); `IngestSourceSourceFreshnessAlarm<source>` after 22 h. | None needed. | none | Low | - |
+| D2.6 | A failed Map does not stop the exporter calls it already started, so an old scope call can still run. `DrainBeforeRelease` waits 960 s (the exporter timeout plus 60 s) before the native release. A failed acquire or a request that cannot be sent releases at once: no exporter call can still run. | Delay only. | Tests: `sync-machines.architecture.test.ts`. | No trigger. | none | - | The account needs a Lambda concurrency limit of at least 122 (`DEPLOYER.md`). |
 
 Notes:
 
-- **D2.1, Failure.** `acquire` returns `{acquired: false, heldBy}` and logs `RAG_SYNC_SOURCE_SKIPPED`; the machine skips that source and sends no email (`ingestion/common/protocol.py` `_acquire`, `lock.py` `_ACQUIRE_CONDITION`, design 69 D27).
+- **D2.1, Failure.** The native `AddLock` put fails its condition (`lock.conditions.acquire` in `contracts/source-record.contract.json`). ExportSource ends at `Skipped` and sends no email (design 69 D27).
 - **D2.4, Probe.** Restore: delete `lock#gitlab`.
 
 ### D3. List (source inventory)
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D3.1 | A bad, expired or revoked token returns 401 on `head()`. (more in the notes) | Nothing changes for users until the last complete sync is older than 48 h; then every answer shows the stale warning. D1.4 also applies. | `IngestionExportErrorsAlarm` (or Confluence), `ExportAllFailedExecutionsAlarm`, `NotifyFailure`. LIVE: 401, lock released, last complete sync kept. | R4 (bad token). | none | - | for detection; see P6 for the deploy side. First action: [runbook alarm table](../RUNBOOK.md#alarms-audit), `IngestionExportErrorsAlarm` row. |
-| D3.2 | One allowlisted project or space cannot be listed (404, 403 for that project only). It goes stale and keeps its documents; the run completes with `partial: true` (`ingestion/common/engine.py` `export_batch`, `RAG_INGEST_PROJECT_STALE`). | Answers carry `index.partial: true` and the UI warning. That project's old content keeps answering. | `IngestionStaleProjectAlarm` (or Confluence) every run (`python-export-lambda.ts` `addLogEventAlarms`). Tests: `test_project_isolation.py`. | Deploy with `--context gitlabProjects=meridian/handbook,meridian/does-not-exist`, run R5 once, read `RAG_INGEST_PROJECT_STALE` in the exporter log. | none | - | kept by design. First action: [runbook alarm table](../RUNBOOK.md#alarms-audit), `IngestionStaleProjectAlarm` row. |
+| D3.1 | A bad, expired or revoked token returns 401 on `head()`. (more in the notes) | Nothing changes for users until the last complete sync is older than 48 h; then every answer shows the stale warning. D1.4 also applies. | `IngestionExportErrorsAlarm` (or Confluence), `NotifyFailure`. LIVE: 401, lock released, last complete sync kept. | R4 (bad token). | none | - | for detection; see P6 for the deploy side. First action: [runbook alarm table](../RUNBOOK.md#alarms-audit), `IngestionExportErrorsAlarm` row. |
+| D3.2 | One allowlisted project or space cannot be listed (404, 403 for that project only). It goes stale and keeps its documents; the run completes with `partial: true` (`ingestion/common/engine.py` `export_scope`, `RAG_INGEST_PROJECT_STALE`). | Answers carry `index.partial: true` and the UI warning. That project's old content keeps answering. | `IngestionStaleProjectAlarm` (or Confluence) every run (`python-export-lambda.ts` `addLogEventAlarms`). Tests: `test_project_isolation.py`. | Deploy with `--context gitlabProjects=meridian/handbook,meridian/does-not-exist`, run R5 once, read `RAG_INGEST_PROJECT_STALE` in the exporter log. | none | - | kept by design. First action: [runbook alarm table](../RUNBOOK.md#alarms-audit), `IngestionStaleProjectAlarm` row. |
 | D3.3 | A GitLab project is renamed or moved. Object keys hold the project path (`ingestion/gitlab_export/content.py` `s3_key_for`). [VERIFY] whether the GitLab API follows the old path. (more in the notes) | Old citations stay until the allowlist is updated. | `IngestionStaleProjectAlarm` (or Confluence) (if 404). | Rename a test project, run R5, read the exporter log. | test missing | Low | ticket 00f (live proof). |
 | D3.4 | GitLab `compare` fails, times out (`compare_timeout`) or the stored SHA was force-pushed away. The source adapter walks the whole tree and fetches only files whose blob id changed (`gitlab_client.py` `GitLabHttpSource.compare`, `gitlab_export/adapter.py` `GitLabAdapter._walk`). | More GitLab calls; no user effect. | Warning log only. Tests: `test_change_only_sync.py`. | Force-push a test branch, run R5. | none | - | - |
-| D3.5 | A large source does not finish inside 1 exporter call. ExportAll splits each list into batches planned at half of the 15-minute timeout, saves the state every 200 documents, and has no in-Lambda time budget (D-133). (more in the notes) | Until the backlog clears: the source keeps its old last complete sync; stale warning after 48 h. | `IngestionExportDurationAlarm` (or Confluence) at 720 s (80 % of the timeout, D23), `IngestionExportErrorsAlarm` (or Confluence), `NotifyFailure`. Tests: `test_checkpoint.py`, `test_batch_plan.py`. | No dev fixture of real size. Read `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` in the exporter log after the first real run. | - | Low | the scope weights are guesses (design 69 R4). |
-| D3.6 | A Confluence page moves between spaces. The old key is not listed and gets a removal marker; the new key is fetched if the new space is allowlisted, else the page leaves the index (`ingestion/confluence_export/adapter.py` module docstring, `ConfluenceAdapter.list_scope`). | Correct behaviour; citations change URL. | Tests: `test_change_only_sync.py` `test_a_page_moved_between_configured_spaces_ends_up_under_its_new_key_only`. | Move a page between 2 allowlisted test spaces, run R5, list `confluence/` in the corpus bucket. | none | - | - |
+| D3.5 | A large source does not finish inside 1 exporter call. ExportSource gives each scope its own child execution. The exporter Lambda works in rounds (`done`, `more`, `wait`, `busy`) and saves a checkpoint per scope. A scope that passes `maxRoundsPerScope` (8) or `maxWaitSeconds` (3600) ends `incomplete` (D-256 to D-262). (more in the notes) | Until the backlog clears: the source keeps its old last complete sync; stale warning after 48 h. | `IngestionExportDurationAlarm` (or Confluence) at 720 s (80 % of the timeout, D23), `IngestionExportErrorsAlarm` (or Confluence), `NotifyFailure`. Tests: `test_checkpoint.py`, `test_scope_worker.py`. | No dev fixture of real size. Read `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` in the exporter log after the first real run. | - | Low | the round limits are settings, not measured (`sourceExport.<source>`). |
+| D3.6 | A Confluence page moves between spaces. The old key is not listed and gets a removal marker; the new key is fetched if the new space is allowlisted, else the page leaves the index (`ingestion/confluence_export/adapter.py` module docstring, `ConfluenceAdapter.list_scope_resumable`). | Correct behaviour; citations change URL. | Tests: `test_change_only_sync.py` `test_a_page_moved_between_configured_spaces_ends_up_under_its_new_key_only`. | Move a page between 2 allowlisted test spaces, run R5, list `confluence/` in the corpus bucket. | none | - | - |
 | D3.7 | A Confluence label change (for example `deprecated`) may not bump the page version. (more in the notes) | A deprecated page answers until the next run. | Tests: `test_withdrawn_content.py`, `test_change_only_sync.py`. | Add the `deprecated` label to a test page, run R5, read its metadata file in S3. | - | - | [VERIFY] at the first live run that `content/labels` lists the global `deprecated` label. |
-| D3.8 | The stored sync state is corrupt. The engine stops before it asks the source anything (`engine.py` `export_batch`, `decode_state`, `StateCorruptError`). | The source never refreshes until the state object is fixed. | `IngestionExportErrorsAlarm` (or Confluence), `NotifyFailure`. | Upload `{` to `ingestion-state/confluence/state.json` in a scratch copy of the bucket, not the live one. | none | Low | - |
+| D3.8 | The stored sync state is corrupt. The engine stops before it asks the source anything (`engine.py` `decode_state`, `StateCorruptError`). | That scope never refreshes until its checkpoint is fixed. | `IngestionExportErrorsAlarm` (or Confluence), `NotifyFailure`. | Upload `{` to `ingestion-state/confluence/scopes/<scope>.json` in a scratch copy of the bucket, not the live one. | none | Low | - |
 | D3.9 | A Confluence page carries more than 50 labels. `read_page` asks for the page with `include-labels=true`, which returns at most 50 labels, so `deprecated` can be missing from the page read. (more in the notes) | That page's metadata file can miss `deprecated: true`, so the page can stay citable (inferred). | none | Give a test page 51 labels including `deprecated`, run R5, read its metadata file in S3. | test missing | Low | use the space listing's ids for the metadata file flag, or page through the labels. |
-| D3.10 | A first GitLab sync at company scale (about 960 projects) is long. Each batch lists only its own scopes, and a first import of 960 projects is 48 batches in 1 run, about 6 hours (`ingestion/common/protocol.py` `plan_batches`, `engine.py` `export_batch`). | Until the first import ends, GitLab has no last complete sync, so every answer is `stale`. | `IngestionExportDurationAlarm` (or Confluence), `ExportAllTimedOutExecutionsAlarm` (24 h backstop). | The first real sync with the full list; read `RAG_INGEST_SCOPE_DONE` in the exporter log. | - | Low | the 24 h bound holds about 1,820 GitLab projects (`exportBoundSeconds`, D-133). |
+| D3.10 | A first GitLab sync at company scale (about 960 projects) is long. ExportSource runs 1 child execution per project, `concurrency` at a time (default 1, maximum 40), at `requestsPerMinute` calls a minute. The time is not measured (`infra/constructs/sync-timing.ts` `sourceExportSettings`, `engine.py` `export_scope`). | Until the first import ends, GitLab has no last complete sync, so every answer is `stale`. | `IngestionExportDurationAlarm` (or Confluence), `ExportSourceTimedOutExecutionsAlarm` (24 h backstop). | The first real sync with the full list; read `RAG_INGEST_SCOPE_DONE` in the exporter log. | - | Low | a first import that passes the 24 h timeout resumes from the per-scope checkpoints. Raise `concurrency` to speed it up. |
 
 Notes:
 
-- **D3.1, Failure.** Every project becomes stale, the source adapter raises `SourceUnavailable`, the exporter errors, and ExportAll removes the lock and alerts (`ingestion/gitlab_export/gitlab_client.py` `GitLabHttpSource.head`, `ingestion/common/engine.py` `fail_closed_when_every_scope_is_stale`).
+- **D3.1, Failure.** Every project becomes stale. ExportSource reports a failed export, releases the lock and alerts (`ingestion/gitlab_export/gitlab_client.py` `GitLabHttpSource.head`).
 - **D3.3, Failure.** If it returns 404, the project is stale (D3.2) until the allowlist changes; then the new path is fetched in full and the old keys get removal markers (inferred).
-- **D3.5, Failure.** A batch call that still times out becomes an incomplete batch (`BatchTimedOut-<s>`): the later batches run, the source ends `incomplete`, IngestAll ingests it without a last complete sync, and the next run goes on from the last save. Other batch errors (for example `LockLost`) still fail the source. The retry budget allows 180 s of waits per call (`ingestion/common/retry.py` `RUN_BUDGET_SECONDS`).
+- **D3.5, Failure.** A scope that passes its round or wait limit ends `incomplete`: the other scopes run, the source ends `incomplete`, IngestSource ingests it without a last complete sync, and the next run goes on from the scope checkpoints. Other errors (for example `LockLost`) still fail the source. The retry budget allows 180 s of waits per call (`ingestion/common/retry.py` `RUN_BUDGET_SECONDS`).
 - **D3.7, Failure.** Each space listing therefore also reads the space's labels (1 call, plus 1 when the `deprecated` label is in use) and fetches every page whose label was added or removed (`ConfluenceHttpSource._deprecated_ids`).
 - **D3.9, Failure.** The space listing reads the labelled pages separately and still sees it (`confluence_client.py` `read_page`, `ConfluenceHttpSource._deprecated_ids`). Source: `docs/archive/research/confluence-labels-and-cost-tag-2026-11-18.md`.
 
@@ -324,12 +326,12 @@ Notes:
 |---|---|---|---|---|---|---|---|
 | D4.1 | A file over 1 MB raises `PermanentDocumentError`; the engine holds it back and keeps its stored object (`engine.py` `readable_text`, `_hold_back`). | A new document is never indexed. A changed document keeps its old object, but its metadata file says `deprecated: true` (retrieval drops it) and its exact rows are deleted. Answers carry `index.partial: true`. | `IngestionHeldBackAlarm` (or Confluence) (`python-export-lambda.ts` `addLogEventAlarms`). Tests: `test_error_policy.py`, `test_withdrawn_content.py`. | R11 (a 1 MB file). | none | - | - |
 | D4.2 | A file that is not UTF-8 is held back the same way (`engine.py` `readable_text`). | As D4.1. | `IngestionHeldBackAlarm` (or Confluence). | R11 (a non-UTF-8 file). | none | - | - |
-| D4.3 | One file still fails after retries, or its response has no valid base64 `content`. `fetch` returns `None`, the document is kept, and the export is incomplete (`gitlab_client.py` `GitLabHttpSource.read_file`, `engine.py` `export_batch`). (more in the notes) | Stale warning after 48 h. | `IngestAllSourceFreshnessAlarm<source>`. No failed-run alarm fires. Tests: `test_error_policy.py`. | No safe dev trigger; covered by the unit tests. | none | - | - |
+| D4.3 | One file still fails after retries, or its response has no valid base64 `content`. `fetch` returns `None`, the document is kept, and the export is incomplete (`gitlab_client.py` `GitLabHttpSource.read_file`, `engine.py` `export_scope`). (more in the notes) | Stale warning after 48 h. | `IngestSourceSourceFreshnessAlarm<source>`. No failed-run alarm fires. Tests: `test_error_policy.py`. | No safe dev trigger; covered by the unit tests. | none | - | - |
 | D4.4 | A held-back document is skipped while its version is unchanged (`engine.py` `_Run.fetch`, `SyncState.held_back`), so its log line, and the alarm, fire once. | An unfixed held-back document is silent after the first run. | `IngestionHeldBackAlarm` (or Confluence) once. | R11, run R5 twice; the second run logs no held-back line. | alarm missing | Low | new ticket (count the held-back documents per run). |
 
 Notes:
 
-- **D4.3, Failure.** IngestAll releases the lock, does not move the last complete sync, and the source does not fail (`ingest-all-construct.ts` `ReleaseLock-<s>`).
+- **D4.3, Failure.** IngestSource releases the lock, does not move the last complete sync, and the source does not fail (`ingest-source-construct.ts` `CommitIngestion`).
 
 ### D5. Write (S3 objects, metadata files, exact index)
 
@@ -348,27 +350,27 @@ Notes:
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D6.1 | `StartIngestionJob` returns `ConflictException` or `ServiceQuotaExceededException` (another job on the knowledge base). (more in the notes) | Delay only: another run does the work. | The freshness alarm if it repeats. Tests: `ingest-all-construct.test.ts`. | R5 with both sources configured. | none | - | [VERIFY] that a busy KB returns `ConflictException` (design 69 R6). |
-| D6.2 | The job ends `FAILED` or `STOPPED`, or `COMPLETE` with document failures or without statistics (`ingest-all-construct.ts` `IngestionDone?-<s>`). The source emails, removes its lock and ends `failed`; the next source still runs (D1.4). | No last complete sync this run. | `NotifyFailure`, `IngestAllFailedExecutionsAlarm`. | D5.1 fixture. | none | - | the runbook "Withdrawn content" step 3 confirms `COMPLETE` after a withdrawal; the next scheduled job removes the vectors of a key with a removal marker (`test_withdrawn_content.py`). |
-| D6.2a | `GetIngestionJob` times out (30 s) or fails with a server error 5 times in a row (4 jittered retries, `GET_JOB_RETRY`), or `GetIngestionJob` or `StartIngestionJob` fails with another catch-all error, or `StartIngestionJob` with `BedrockAgent.InternalServerException` (`ingest-all-construct.ts`, `NotifyHold-<s>`). (more in the notes) | No last complete sync this run. The source is skipped until the lock expires. | `NotifyHold-<s>` email (subject says the lock is kept), `IngestAllFailedExecutionsAlarm`. Tests: `ingest-all-construct.test.ts`. | Make the task fail in a copy of the machine (simulator test). | none | - | - |
-| D6.3 | The job reports a status the Choice does not know. The loop polls until the 24 h timeout, with no poll limit (`ingest-all-construct.ts` `IngestionDone?-<s>` default branch, design 69 D18). | As D1.2. | `IngestAllTimedOutExecutionsAlarm`. | No trigger. | none | - | - |
+| D6.1 | `StartIngestionJob` returns `ConflictException` or `ServiceQuotaExceededException` (another job on the knowledge base). (more in the notes) | Delay only: another run does the work. | `IngestSourceTimedOutExecutionsAlarm` if it never clears. Tests: `ingest-source-construct.test.ts`. | R5 with both sources configured. | none | - | [VERIFY] that a busy KB returns `ConflictException` (design 69 R6). |
+| D6.2 | The job ends `FAILED` or `STOPPED`, or `COMPLETE` with document failures or without statistics (`ingest-source-construct.ts` `JobEnded?`, `SuccessfulJob?`). The source emails, removes its lock and ends `failed`; the next source still runs (D1.4). | No last complete sync this run. | `Notify` email. | D5.1 fixture. | none | - | the runbook "Withdrawn content" step 3 confirms `COMPLETE` after a withdrawal; the next scheduled job removes the vectors of a key with a removal marker (`test_withdrawn_content.py`). |
+| D6.2a | `GetIngestionJob` times out (30 s) or fails with a server error 5 times in a row (4 jittered retries, `GET_JOB_RETRY`), or `GetIngestionJob` or `StartIngestionJob` fails with another catch-all error, or `StartIngestionJob` with `BedrockAgent.InternalServerException` (`ingest-source-construct.ts`, `StartUnresolved`, `Notify`). (more in the notes) | No last complete sync this run. The source is skipped until the lock expires. | `Notify` email. Tests: `ingest-source-construct.test.ts`. | Make the task fail in a copy of the machine (simulator test). | none | - | - |
+| D6.3 | The job reports a status the Choice does not know. The loop polls until the 24 h timeout, with no poll limit (`ingest-source-construct.ts` `JobEnded?` default branch, design 69 D18). | As D1.2. | `IngestSourceTimedOutExecutionsAlarm`. | No trigger. | none | - | - |
 | D6.4 | The vector index or knowledge base is deleted or replaced. The sync fails at `StartIngestionJob`, and `/query` maps the error to `retrieval/permanent` or `retrieval/invalid-query` (`src/implementations/retrieval-error-map.ts`) (inferred). Index settings cannot change in place (D-22). | Every question gets 502. | `QueryApiApi5xxAlarm`, `NotifyFailure`. | Never on the shared dev account. Use a scratch stack only. | test missing | **Medium** | new ticket. The index is `ENHANCED`. |
-| D6.5 | `ClientToken` constraints on `StartIngestionJob` are unproven: the token is the SHA-256 of the owner and the source, 64 characters (`ingest-all-construct.ts` `StartIngestionJob-<s>` [VERIFY]). | A state retry could start a second paid job (inferred). | none | Read `ListIngestionJobs` after R5. | test missing | Low | the 69e dev deploy. |
+| D6.5 | `ClientToken` constraints on `StartIngestionJob` are unproven: the token is the SHA-256 of the owner and the source, 64 characters (`ingest-source-construct.ts` `StartIngestionJob` [VERIFY]). | A state retry could start a second paid job (inferred). | none | Read `ListIngestionJobs` after R5. | test missing | Low | the 69e dev deploy. |
 | D6.6 | The ingestion job cannot index 1 or more documents (for example a metadata file over the metadata cap) but can still end `COMPLETE`. (more in the notes) | The failed documents are missing from answers, or keep their old vectors. | `S3VectorsKbKbIngestionFailureAlarm` on the first such event; `NotifyFailure` via D6.2 when the source is marked failed. | D5.1 fixture. | none | - | - |
 
 Notes:
 
-- **D6.1, Failure.** The state retries 6 times from 30 s with backoff 2 and a 300 s cap (`KB_BUSY_RETRY`, about 17 min), then removes its lock and skips the source with no email (`ingest-all-construct.ts` `StartIngestionJob-<s>`, design 69 section 4.3).
-- **D6.2a, Failure.** The Bedrock job may still run, so IngestAll sends 1 email and keeps the lock; the source ends `failed` and the next source still runs. The lock expires on its TTL (24 h 30 min). Throttling on `GetIngestionJob` still waits; a busy KB still releases and skips.
+- **D6.1, Failure.** `ListIngestionJobs` finds a running job on any data source of the Knowledge Base, or `StartIngestionJob` returns the error. IngestSource goes to `WaitCapacity`, waits 300 s and tries again. It keeps its lock, sends no email and has no retry cap; the 24 h timeout is the backstop (`ingest-source-construct.ts`). Only 1 ingestion job runs across the Knowledge Base at a time.
+- **D6.2a, Failure.** The Bedrock job may still run, so IngestSource sends 1 email and keeps the lock; the source ends `failed` and the other sources still run. The lock expires on its TTL (24 h 30 min). Throttling on `GetIngestionJob` still waits; a busy KB still waits (`WaitCapacity`).
 - **D6.6, Failure.** The Knowledge Base log carries `number_of_resources_failed` above 0 (`infra/constructs/s3-vectors-kb-construct.ts` `KbIngestionFailures`, `S3VectorsKbKbIngestionFailureAlarm`).
 
 ### D7. Commit (last complete sync)
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
-| D7.1 | The commit transaction fails without a condition failure (throttle). The commit retries (`COMMIT_RETRY`, 2 times) and is idempotent (`lock.py` `commit`, `ingest-all-construct.ts` `CommitSource-<s>`). | Delay only. | `NotifyFailure` if retries run out. | No trigger. | none | - | - |
-| D7.2 | `PutMetricData` fails after the commit. 3 retries, then `NotifyFailure`; the last complete sync stands (`ingest-all-construct.ts` `PublishLastCompleteSync-<s>`). | None for users. | `NotifyFailure`; later `IngestAllSourceFreshnessAlarm<source>`. | No trigger. | none | - | - |
-| D7.3 | The last complete sync is older than 48 h. The freshness check answers and marks it stale (`src/implementations/dynamo/dynamo-freshness-check.ts` `indexStatus`). | Every answer shows `index.stale: true`. | `IngestAllSourceFreshnessAlarm<source>` fires before 48 h (`FRESHNESS_ALARM_WINDOW_HOURS`, `sync-timing.ts`; `tests/doc-drift.test.ts`). | R7 (last complete sync older than 48 h). | none | - | - |
+| D7.1 | The commit transaction fails without a condition failure (throttle). The commit retries (`COMMIT_RETRY`, 2 times) and is idempotent (`lock.py` `commit`, `ingest-source-construct.ts` `CommitIngestion`). | Delay only. | `NotifyFailure` if retries run out. | No trigger. | none | - | - |
+| D7.2 | `PutMetricData` fails after the commit. 3 retries, then `NotifyFailure`; the last complete sync stands (`ingest-source-construct.ts` `PublishHeartbeat`). | None for users. | `Notify` email; later `IngestSourceSourceFreshnessAlarm<source>`. | No trigger. | none | - | - |
+| D7.3 | The last complete sync is older than 48 h. The freshness check answers and marks it stale (`src/implementations/dynamo/dynamo-freshness-check.ts` `indexStatus`). | Every answer shows `index.stale: true`. | `IngestSourceSourceFreshnessAlarm<source>` fires before 48 h (`FRESHNESS_ALARM_WINDOW_HOURS`, `sync-timing.ts`; `tests/doc-drift.test.ts`). | R7 (last complete sync older than 48 h). | none | - | - |
 | D7.4 | The last complete sync item is missing, invalid, in the future, or has no `jobId`. The age is unknown and reads as stale (`dynamo-freshness-check.ts` `indexStatus`). | `index.updatedAt: null`, `stale: true`. | Tests: `dynamo-freshness-check.test.ts`. | R7 with `snapshotCapturedAt` set to a future date. | none | - | - |
 
 ## Question path
@@ -575,7 +577,7 @@ Notes:
 | S4 | Prompt injection through an indexed document. Anyone who can commit to an allowlisted project or edit an allowlisted space can place instructions in retrieved text. Grounding checks support, not intent (inferred). (more in the notes) | Steered answers with real citations. | none | Commit a test page with an instruction sentence; ask a question that retrieves it. | design | **Medium** | the input-output guardrail filters the question; the 20 prompt-injection Evaluation set cases are not written yet. |
 | S5 | No document-level ACL. A page readable by the Confluence service account but restricted for most employees is still indexed (AGENTS.md rule 7, ADR-0010). | Restricted text reaches every User. | none | Restrict a test page for a group but not for the service account; run R5; ask about it. | design | **Medium** | process control on the service account's access (ADR-0010). |
 | S6 | `POST /feedback` accepts any `traceId` and any verdict without auth (`src/modules/serving/feedback-handler.ts` `handleFeedback`). | Spam can poison the Feedback that Evaluation set cases come from (ADR-0002). | none | `curl` `/feedback` with a made-up `traceId`. | design | Low | The Owner approves each Evaluation set case (D-226). Ticket 55 (M3). |
-| S7 | Any principal with `lambda:InvokeFunction` on an exporter can send any protocol action, for example `release` or `commit` (`ingestion/common/protocol.py` `run_action`). (more in the notes) | Bounded by IAM. | none | None. | none | Low | - |
+| S7 | Any principal with `lambda:InvokeFunction` on an exporter can send any protocol action, by calling it with an `{source, scope, owner}` event (`ingestion/common/scope_worker.py` `export_one_scope`); the exporter still checks the lock owner before it writes. (more in the notes) | Bounded by IAM. | none | None. | none | Low | - |
 | S8 | The audit log keeps question text and source IP (Q9.2). | Personal data retention. | none | `aws logs tail /rag/audit-retrieval`. | design | Low | ticket 33 (data-flow inventory). |
 | S9 | Budgets topic confused deputy. Prevented by `aws:SourceAccount` and `aws:SourceArn` conditions and by message validation (`cost-control-construct.ts` `BudgetAlarmTopic` policy, Budget watcher `infra/lambdas/budget-watcher/index.ts` `identifyBudgetNotification`). | None. | Tests: `tests/budget-watcher.test.ts`, `tests/architecture/cost-controls.architecture.test.ts`. | R3 with a wrong `TopicArn`: the Budget watcher declines. | none | - | - |
 | S10 | In mode `none` a session id is a bearer key. The API returns the raw session id (a random UUID) and continues any id it gets; the identity header `x-rag-user` can be forged, so there is no binding (`src/modules/serving/session-binding.ts` header, ADR-0019 amendment 2026-11-19). | Whoever learns a session id can continue that conversation and read its answers. The answers come from the same corpus that mode `none` already exposes (S1). | none | Ask once, then send the returned `sessionId` from a second client. | design | Low | owner-accepted risk to confirm (owner checklist row 2.1). Mode `secret-header` closes it: the session id is signed for 1 User. The audit keeps only `sessionHash`. |
@@ -584,14 +586,14 @@ Notes:
 Notes:
 
 - **S4, Failure.** The input-output guardrail checks the question and masks personal data in the answer; it does not check the retrieved document text, so it does not stop an instruction planted in a document (inferred).
-- **S7, Failure.** A commit or release needs the current lock owner's name and the exporter's own `source`; `exportBatch` refuses a scope outside the bundled allowlist (`ScopeNotAllowed`, design 69 D15, R2).
+- **S7, Failure.** A commit or release needs the current lock owner's name and the exporter's own `source`; [VERIFY] the exporter refuses a scope outside the bundled allowlist: `ScopeNotAllowed` is not in `ingestion/common/scope_worker.py` any more.
 
 ## Operations
 
 | # | Failure | What it affects | Detection | Probe | Gap | Severity | Closes it |
 |---|---|---|---|---|---|---|---|
 | O1 | The ops email subscription is not confirmed (`infra/ingestion-stack.ts` `opsAlertEmail`). (more in the notes) | Every other detection on this page is silent. | `./scripts/deploy-dev.sh --checks` WARNs on a redeploy while the email subscription is `PendingConfirmation`, with the fix "click the AWS Notifications email". Nothing checks it between deploys. | R12 (SNS subscription check). | alarm missing | Low | a new account repeats the risk until its owner confirms; new ticket (the quick check fails while the subscription is pending). |
-| O2 | A fresh stack holds `IngestAllSourceFreshnessAlarm<source>` in ALARM until the first good sync (`TreatMissingData.BREACHING`, `ingest-all-construct.ts` `SourceFreshnessAlarm-<source>`). | Expected noise after every new deploy. | The alarm itself. | R13 after a deploy. | none | Low | - |
+| O2 | A fresh stack holds `IngestSourceSourceFreshnessAlarm<source>` in ALARM until the first good sync (`TreatMissingData.BREACHING`, `ingest-source-construct.ts` `SourceFreshnessAlarm-<source>`). | Expected noise after every new deploy. | The alarm itself. | R13 after a deploy. | none | Low | - |
 | O3 | Alarm thresholds do not fit the traffic. (more in the notes) | Q7.4 and Q8.6 go unseen (Q7.1 and Q5.1 page on 1 record). | none | R13 after R2 shows the alarms stay OK. | alarm missing | **Medium** | new ticket (alarm per `errorKind` from the audit record; the code marks the thresholds `[VERIFY]`). |
 | O5 | The Spend stop and the Content pause are cleared by hand (`docs/RUNBOOK.md`, the Spend stop section; `scripts/content-pause.ts` resume needs 3 verification flags). | Answering stays off until an Owner acts. | `CostControlSpendStopSetAlarm` for a Budget watcher trip only. | R3, R8. | none | Low | - |
 | O6 | The index mode. AWS CLI 2.36.43 hides the `indexMode` field, but the raw `GetIndex` and `GetVectorBucket` bodies show this account's index is `indexMode: ENHANCED` and its bucket's `defaultIndexMode` is `ENHANCED`. (more in the notes) | None in this account. | none | `aws s3vectors get-index` with `--debug` (or the SDK) in a new account, to read the raw body. | - | Low | the new-account check is ticket 34. |
@@ -600,7 +602,7 @@ Notes:
 
 Notes:
 
-- **O1, Failure.** Every alarm, every email state (`NotifyFailure-<source>`, `NotifyHold-<source>`, `NotifyInputRejected`, `NotifyIngestNotStarted`, `NotifyExportsAborted`) and budget alert goes to nobody. An incomplete source sends no email. LIVE: confirmed on 2026-11-18 (owner). Open: nothing checks the subscription between deploys.
+- **O1, Failure.** Every alarm, every email state (ExportSource's `NotifyFailure` and IngestSource's `Notify`) and budget alert goes to nobody. An incomplete source sends no email. LIVE: confirmed on 2026-11-18 (owner). Open: nothing checks the subscription between deploys.
 - **O3, Failure.** `QueryApiApi5xxAlarm` and `QueryApiQueryFnErrorsAlarm` need 5 errors in 5 min (`query-api-construct.ts` `ERROR_ALARM_THRESHOLD`); `ObservabilityRefusalRateAlarm` needs 5 questions in an hour (`observability-construct.ts` `REFUSAL_RATE_MIN_QUERIES`). At the dev cap these rarely fire. At the production cap, the 5-per-hour refusal minimum is reachable, so `ObservabilityRefusalRateAlarm` can fire; the 5xx thresholds still need 5 errors in 5 min (inferred).
 - **O6, Failure.** CloudFormation has no index-mode property, so code cannot pin it; a bucket that defaults to `CLASSIC` needs the `UpdateIndexMode` API.
 
@@ -641,7 +643,7 @@ EXACT="$(res RagIngestionStack AWS::DynamoDB::Table ExactIndexTable)"
 COST="$(res RagRetrievalStack AWS::DynamoDB::Table CostTable)"
 GITLAB_FN="$(res RagIngestionStack AWS::Lambda::Function IngestionExportFn)"
 GITLAB_SECRET="$(res RagIngestionStack AWS::SecretsManager::Secret GitlabToken)"
-SYNC_SM="$(res RagIngestionStack AWS::StepFunctions::StateMachine ExportAllMachine)"   # ExportAll starts IngestAll
+SYNC_SM="$(res RagIngestionStack AWS::StepFunctions::StateMachine ExportSourceMachine)"   # input {"source":"gitlab"}; its request starts IngestSource
 OPS_TOPIC="$(res RagIngestionStack AWS::SNS::Topic OpsAlerts)"
 WATCHER_FN="$(res RagRetrievalStack AWS::Lambda::Function CostControlBudgetWatcher)"
 BUDGET_TOPIC="$(res RagRetrievalStack AWS::SNS::Topic CostControlBudgetAlarmTopic)"
@@ -722,31 +724,32 @@ For C3, replace `AWS Budget Notification` with other text: the Budget watcher de
 umask 077; printf '{"token":"glpat-invalid-probe"}' > bad-token.json
 aws secretsmanager put-secret-value --secret-id "$GITLAB_SECRET" --secret-string file://bad-token.json
 rm -P bad-token.json
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-badtoken-$(date +%s)"
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-badtoken-$(date +%s)" \
+  --input '{"source":"gitlab"}'
 ```
 
-Expected: in ExportAll, `ReleaseLockOnFailure-gitlab`, `NotifyFailure-gitlab`, `Failed-gitlab`; the
-Confluence branch runs; the run ends in `ExportAllFailed` after it started IngestAll for
-Confluence; `lock#gitlab` absent afterwards. Restore: put the real token with the
+Expected: ExportSource reports a failed export because no project can be listed.
+The run waits 960 s in `DrainBeforeRelease`, then runs `ReleaseAfterError` and `NotifyFailure` (1 email),
+and ends in `ExportFailed`. Confluence runs in its own execution and is not affected.
+`lock#gitlab` is absent afterwards. Restore: put the real token with the
 `read -rs` procedure in `docs/13_connecting_data_sources.md`.
 
 **R5. Concurrent runs.**
 
 ```bash
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-a-$(date +%s)"
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-a-$(date +%s)" --input '{"source":"gitlab"}'
 sleep 10
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-b-$(date +%s)"
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-b-$(date +%s)" --input '{"source":"gitlab"}'
 ```
 
-Expected: run B skips each source whose lock run A has (`Skipped-<source>`, a `RAG_SYNC_SOURCE_SKIPPED` line in
-the exporter log) and sends no email.
+Expected: run B ends at `Skipped`, because run A has `lock#gitlab`, and sends no email.
 
 **R6. An expired lock.**
 
 ```bash
 aws dynamodb put-item --table-name "$FRESH" --item \
   '{"pk":{"S":"lock#gitlab"},"lockOwner":{"S":"probe-dead"},"lockExpiresAt":{"S":"2026-01-01T00:00:00Z"}}'
-aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-expired-$(date +%s)"
+aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-expired-$(date +%s)" --input '{"source":"gitlab"}'
 ```
 
 Expected: the export runs (it takes the lapsed lock). Repeat with `lockExpiresAt` 1 hour in the

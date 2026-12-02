@@ -25,6 +25,8 @@ covers either case); that ``content/labels`` returns global labels such as ``dep
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import base64
 import logging
 import re
@@ -90,22 +92,37 @@ class ConfluenceHttpSource:
     def list_space(self, space: str, space_id: str) -> list[PageSummary]:
         """Every current page of one space, without bodies, each with its ``deprecated`` label, or
         raise: never a partial set."""
+        pages: list[PageSummary] = []
+        url: str | None = None
+        for _ in range(_MAX_PAGES // _PAGE_LIMIT):
+            batch, url = self.list_space_page(space, space_id, url)
+            pages.extend(batch)
+            if url is None:
+                deprecated = self.deprecated_ids(space, space_id)
+                return [replace(p, deprecated=p.page_id in deprecated) for p in pages]
+        raise ScopeUnreadable(f"space {space} exceeded the pagination guard ({_MAX_PAGES} pages); refusing a partial listing")
+
+    def list_space_page(self, space: str, space_id: str, url: str | None) -> tuple[list[PageSummary], str | None]:
+        """1 page of the space's current pages (no labels) and the cursor URL of the next page (None when done).
+        ``url`` None starts the listing; a saved cursor URL resumes it (spec 3.1)."""
         sid = urllib.parse.quote(space_id, safe="")
         query = urllib.parse.urlencode({"status": "current", "limit": _PAGE_LIMIT})
         try:
-            items = self._all(f"{self._base}/wiki/api/v2/spaces/{sid}/pages?{query}", f"space {space}")
-            deprecated = self._deprecated_ids(space, sid)
+            payload, headers = self._get_json(url or f"{self._base}/wiki/api/v2/spaces/{sid}/pages?{query}")
+            items = _require_results(payload, f"space {space}")
             return [
-                PageSummary(
-                    space=space,
-                    page_id=str(item["id"]),
-                    version=int(item["version"]["number"]),
-                    parent_id=str(item.get("parentId") or ""),
-                    title=str(item.get("title", "")),
-                    deprecated=str(item["id"]) in deprecated,
-                )
+                PageSummary(space=space, page_id=str(item["id"]), version=int(item["version"]["number"]),
+                            parent_id=str(item.get("parentId") or ""), title=str(item.get("title", "")))
                 for item in items
-            ]
+            ], self._next(headers.get("Link"))
+        except _READ_ERRORS as exc:
+            log.error("cannot list Confluence space %s after retries: %s", space, exc)
+            raise ScopeUnreadable(str(exc)) from exc
+
+    def deprecated_ids(self, space: str, space_id: str) -> frozenset[str]:
+        """The ids of the space's pages labelled ``deprecated`` (D-101), or raise ``ScopeUnreadable``."""
+        try:
+            return self._deprecated_ids(space, urllib.parse.quote(space_id, safe=""))
         except _READ_ERRORS as exc:
             log.error("cannot list Confluence space %s after retries: %s", space, exc)
             raise ScopeUnreadable(str(exc)) from exc

@@ -52,7 +52,7 @@ describe('architecture: the sync cadence survives one missed run', () => {
   it('SOURCE_LOCK outlives every machine timeout plus 1 exporter call', () => {
     const t = configured();
     const machines = Object.values(definitions(t)) as { TimeoutSeconds?: number }[];
-    expect(machines.length, 'ExportAll and IngestAll').toBe(2);
+    expect(machines.length, 'ExportSource and IngestSource').toBe(2);
     const timeouts = machines.map((m) => m.TimeoutSeconds ?? 0);
     for (const t of timeouts) expect(t, 'each machine sets its own backstop timeout').toBeGreaterThan(0);
     const exporters = Object.values(t.findResources('AWS::Lambda::Function'))
@@ -64,22 +64,33 @@ describe('architecture: the sync cadence survives one missed run', () => {
     }
   });
 
-  // 1 EventBridge Scheduler schedule starts ExportAll, and nothing else starts a sync.
-  it('deploys exactly the declared schedule, on ExportAll only', () => {
+  // 1 EventBridge Scheduler schedule per source starts ExportSource with that source, and nothing else
+  // starts a sync. The schedules stay off unless context syncSchedulesEnabled is true (spec 2.1).
+  it('deploys exactly 1 declared schedule per source, on ExportSource only, off by default', () => {
     const t = configured();
     const schedules = Object.values(t.findResources('AWS::Scheduler::Schedule')).map((r) => r.Properties);
-    expect(schedules).toHaveLength(1);
-    const s = schedules[0]!;
-    const hours = [...SYNC_SCHEDULE_HOURS_UTC].sort((a, b) => a - b).join(',');
-    expect(s.ScheduleExpression).toBe(`cron(0 ${hours} * * ? *)`);
-    expect(s.ScheduleExpressionTimezone).toBe('UTC');
-    expect(s.FlexibleTimeWindow).toEqual({ Mode: 'OFF' });
-    expect(s.Target.RetryPolicy).toEqual({ MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 3600 });
-    expect(s.Target.DeadLetterConfig?.Arn).toBeDefined();
+    expect(schedules.map((s) => JSON.parse(s.Target.Input as string)).sort((a, b) => a.source.localeCompare(b.source)))
+      .toEqual([{ source: 'confluence' }, { source: 'gitlab' }]);
     const machine = Object.entries(t.findResources('AWS::StepFunctions::StateMachine'))
-      .find(([id]) => id.startsWith('ExportAll'))?.[0];
-    expect(machine, 'the ExportAll machine').toBeDefined();
-    expect(s.Target.Arn).toEqual({ Ref: machine });
+      .find(([id]) => id.startsWith('ExportSource'))?.[0];
+    expect(machine, 'the ExportSource machine').toBeDefined();
+    const hours = [...SYNC_SCHEDULE_HOURS_UTC].sort((a, b) => a - b).join(',');
+    for (const s of schedules) {
+      expect(s.State).toBe('DISABLED');
+      expect(s.ScheduleExpression).toBe(`cron(0 ${hours} * * ? *)`);
+      expect(s.ScheduleExpressionTimezone).toBe('UTC');
+      expect(s.FlexibleTimeWindow).toEqual({ Mode: 'OFF' });
+      expect(s.Target.RetryPolicy).toEqual({ MaximumRetryAttempts: 2, MaximumEventAgeInSeconds: 3600 });
+      expect(s.Target.DeadLetterConfig?.Arn).toBeDefined();
+      expect(s.Target.Arn).toEqual({ Ref: machine });
+    }
+  });
+
+  it('syncSchedulesEnabled=true turns both schedules on; with the source mock it fails synth', () => {
+    const on = synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG', syncSchedulesEnabled: 'true' });
+    expect(Object.values(on.findResources('AWS::Scheduler::Schedule')).map((r) => r.Properties.State)).toEqual(['ENABLED', 'ENABLED']);
+    expect(() => synthIngestion({ gitlabProjects: 'team/repo-a', sourceMock: 'true', syncSchedulesEnabled: 'true' }))
+      .toThrow(/syncSchedulesEnabled=true cannot be used with sourceMock=true/);
   });
 
   it('no EventBridge rule targets a sync machine or an exporter', () => {

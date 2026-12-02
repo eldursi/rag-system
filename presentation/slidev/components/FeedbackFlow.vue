@@ -45,18 +45,19 @@ function head(d: string) {
 
 type Step = { nodes?: string[], edges?: string[], n?: string, say: string, all?: boolean }
 const steps: Step[] = [
-  { all: true, say: 'Steps 1 to 4: a thumbs-down becomes 1 email in the alarm inbox' },
+  { all: true, say: 'A thumbs-down writes a feedback item; eligible reports can appear in a batched email' },
   { nodes: ['backstage', 'apigw', 'lambda', 'table'], edges: ['e1a', 'e1b', 'e1c'], n: '1', say: 'A thumbs-down on POST /feedback writes 1 item to FeedbackTable' },
   { nodes: ['table', 'notify'], edges: ['e2'], n: '2', say: 'The table stream starts FeedbackNotifyFn; a repeat on the same answer sends nothing' },
   { nodes: ['notify', 'cost'], edges: ['e3'], n: '3', say: 'A counter in CostTable allows 25 emails a UTC day, then 1 closing line' },
-  { nodes: ['notify', 'sns', 'card'], edges: ['e4', 'e4b'], n: '4', say: '1 digest email to OpsAlerts: traceId, category, comment; never the IP or the question' },  { all: true, say: 'Steps 1 to 4: a thumbs-down becomes 1 email in the alarm inbox' },
+  { nodes: ['notify', 'sns', 'card'], edges: ['e4', 'e4b'], n: '4', say: 'At most 1 digest email per batch: traceId, category, comment; never the IP or the question' },
+  { all: true, say: 'A thumbs-down writes a feedback item; eligible reports can appear in a batched email' },
 ]
 const current = computed(() => steps[Math.min(props.step, steps.length - 1)])
 const focusNodes = computed(() => new Set(current.value.all ? [] : current.value.nodes ?? []))
 const focusEdges = computed(() => new Set(current.value.all ? [] : current.value.edges ?? []))
 const nodeClass = (id: string) => (!current.value.all && !focusNodes.value.has(id) ? 'dim' : '')
 const edgeClass = (id: string) => (!current.value.all && !focusEdges.value.has(id) ? 'dim' : '')
-const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down in Backstage goes through API Gateway, POST /feedback, to the Query Lambda, which writes 1 item to FeedbackTable. 2: the table stream starts FeedbackNotifyFn for thumbs-down items only, in batches of up to 5 minutes; a repeat sends nothing. 3: a counter in CostTable allows 25 emails a UTC day. 4: 1 digest email goes to the SNS topic OpsAlerts, the alarm inbox, with traceId, category and comment, never the IP or the question. A failed batch goes to a failure queue, and an errors alarm fires.'
+const label = 'Feedback is deployed in development; email delivery is not yet proven. 1: a thumbs-down goes through POST /feedback to the Query Lambda, which writes a feedback item. 2: the table stream starts the notifier in batches of up to 25 changes, waiting up to 5 minutes; a repeated thumbs-down is not reported again. 3: a counter allows 25 emails per UTC day, then one closing notice. 4: an eligible batch sends at most one digest to OpsAlerts, with trace IDs, categories and comments, never IP addresses or questions. A failed batch goes to a failure queue, and an errors alarm fires.'
 </script>
 
 <template>
@@ -103,7 +104,7 @@ const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down 
       <g class="node" :class="nodeClass('card')">
         <rect x="1358" y="104" width="236" height="290" rx="8" fill="#ffffff" stroke="#1E3A5F" stroke-width="2.5" />
         <polyline points="1358,112 1476,162 1594,112" fill="none" stroke="#1E3A5F" stroke-width="2.5" stroke-linejoin="round" />
-        <text x="1476" y="200" text-anchor="middle" style="font-size: 31px" font-weight="700" fill="#16191F">1 email</text>
+        <text x="1476" y="200" text-anchor="middle" style="font-size: 31px" font-weight="700" fill="#16191F">Digest email</text>
         <text x="1374" y="238" style="font-size: 30px" fill="#1E3A5F">traceId</text>
         <text x="1374" y="272" style="font-size: 30px" fill="#1E3A5F">category</text>
         <text x="1374" y="306" style="font-size: 30px" fill="#1E3A5F">comment</text>
@@ -131,8 +132,8 @@ const label = 'The feedback email, built and not yet deployed. 1: a thumbs-down 
 </template>
 
 <style scoped>
-.fb-wrap { position: absolute; top: 150px; left: 0; right: 0; }
-.fb { display: block; width: 860px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
+.fb-wrap { position: relative; margin: 8px auto 0; }
+.fb { display: block; width: 800px; height: auto; margin: 0 auto; border: 1px solid var(--deck-muted); }
 .node, .edge { transition: opacity .3s ease; }
 .dim { opacity: .4; }
 .fb-cap { text-align: center; font-size: 20px; margin: 0.45rem 0 0; min-height: 1.5em; }

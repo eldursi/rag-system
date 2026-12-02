@@ -9,8 +9,7 @@ was split into pure functions, and change only with a recorded decision.
 Steps: a first sync; an unchanged second run (nothing written, not even the state, I1); a changed and
 a removed document with 2 held-back documents whose older version is stored (withdrawn); a stale
 scope that keeps a held-back record, with an unread page that keeps its scope's prior cursor; a run
-stopped mid-scope (no prior cursor, so none is stored) and its resume; exact-index conflicts and
-a reclaimed identifier.
+stopped mid-scope (no prior cursor, so none is stored) and its resume; shared exact identifiers.
 """
 from __future__ import annotations
 
@@ -25,29 +24,39 @@ from confluence_export.adapter import ConfluenceAdapter
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.models import Identifier
 from tests.support.sources import FakeConfluence, FakeGitLab, confluence_page as page, gitlab_doc
-from tests.support.stores import Exact, Store
+from common.scope_claim import claim_scope
+from common.scope_worker import repairer
+from tests.support.stores import Exact, Store, stored_state
 
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "checkpoint_golden.json"
 TOO_BIG = "x" * (MAX_DOCUMENT_BYTES + 1)  # held back: over 1 MB
 LAST_SYNC = "2026-11-30T03:00:00Z"
 
 
-def snapshot(store: Store, exact: Exact | None, state_key: str) -> dict:
+def snapshot(store: Store, exact: Exact | None, adapter) -> dict:
+    """``state`` merges the per-scope checkpoints into 1 encoded state: the same bytes the single sync
+    state object held before the per-scope split (spec 3.1), so the fixture still pins them."""
     objects = hashlib.sha256()
     for key in sorted(store.objects):
-        if key != state_key:
-            objects.update(key.encode("utf-8") + b"\0" + store.objects[key] + b"\0")
+        objects.update(key.encode("utf-8") + b"\0" + store.objects[key] + b"\0")
     return {
-        "state": store.objects[state_key].decode("utf-8"),
+        "state": engine.encode_state(stored_state(store, adapter)).decode("utf-8"),
         "objects": objects.hexdigest(),
-        "rows": sorted(exact.rows) if exact is not None else [],
+        "rows": [list(row) for row in sorted(exact.rows)] if exact is not None else [],
     }
 
 
 def run(adapter, store, exact, last_sync="", checkpoint_every=engine.CHECKPOINT_EVERY_DOCUMENTS):
-    return engine.export_batch(
-        adapter, store, exact, adapter.scopes, lambda: None, last_sync=last_sync, checkpoint_every=checkpoint_every
-    )
+    """Every scope, in allowlist order, until ``done``; a claim left by a killed call has expired."""
+    for scope in adapter.scopes:
+        while True:
+            claim = claim_scope(store.checkpoints, scope, "golden", "2999-01-01T00:00:00Z", stopped=lambda _: True)
+            if claim.needs_repair:
+                claim.repair(repairer(adapter, store, exact, claim, lambda: None))
+            out = engine.export_scope(adapter, store, exact, scope, claim, lambda: None, last_sync=last_sync,
+                                      checkpoint_every=checkpoint_every)
+            if out.status == "done":
+                break
 
 
 def confluence_steps() -> tuple[dict, list[list[str]]]:
@@ -57,7 +66,7 @@ def confluence_steps() -> tuple[dict, list[list[str]]]:
     def step(name, source, last_sync=""):
         store.puts.clear()
         run(ConfluenceAdapter(source), store, None, last_sync)
-        steps[name] = snapshot(store, None, ConfluenceAdapter.state_key)
+        steps[name] = snapshot(store, None, ConfluenceAdapter(None))
         puts.append(list(store.puts))
 
     first = {"ENG": [page(1, "ENG"), page(2, "ENG"), page(3, "ENG")], "OPS": [page(10, "OPS"), page(11, "OPS")]}
@@ -85,26 +94,25 @@ def interrupted_steps() -> dict:
         run(ConfluenceAdapter(FakeConfluence(pages, kill_at=6)), store, None, checkpoint_every=2)
     except RuntimeError:
         pass
-    steps["interrupted-mid-scope"] = snapshot(store, None, ConfluenceAdapter.state_key)
+    steps["interrupted-mid-scope"] = snapshot(store, None, ConfluenceAdapter(None))
     run(ConfluenceAdapter(FakeConfluence(pages)), store, None, checkpoint_every=2)
-    steps["interrupted-resumed"] = snapshot(store, None, ConfluenceAdapter.state_key)
+    steps["interrupted-resumed"] = snapshot(store, None, ConfluenceAdapter(None))
     return steps
 
 
 def gitlab_steps() -> dict:
-    """Exact-index ownership: a conflict (claimed), 1 claimant removed while another scope has an
-    unread file (its prior cursor kept), then the last claimant reclaims the identifier."""
+    """Shared exact identifiers, removal, and an unread file in another scope."""
     store, exact, steps = Store(), Exact(), {}
     x, z = Identifier("route", "/x"), Identifier("jira-key", "Z-1")
     a, b, c = gitlab_doc("a.md", ids=(z,)), gitlab_doc("b.md", ids=(x,)), gitlab_doc("c.md", ids=(x,))
     run(GitLabAdapter(FakeGitLab([a, b, c, gitlab_doc("d.md", repo="s")])), store, exact)
-    steps["gitlab-conflict"] = snapshot(store, exact, GitLabAdapter.state_key)
+    steps["gitlab-conflict"] = snapshot(store, exact, GitLabAdapter(None))
     a2 = gitlab_doc("a.md", body="new", ids=(z,))
     second = FakeGitLab([a2, b, gitlab_doc("d.md", repo="s")], unread=("gitlab/s/e.md",))
     run(GitLabAdapter(second), store, exact)
-    steps["gitlab-loser-removed-and-unread"] = snapshot(store, exact, GitLabAdapter.state_key)
+    steps["gitlab-loser-removed-and-unread"] = snapshot(store, exact, GitLabAdapter(None))
     run(GitLabAdapter(second), store, exact)  # b.md is now the only claimant of route#/x
-    steps["gitlab-reclaimed"] = snapshot(store, exact, GitLabAdapter.state_key)
+    steps["gitlab-reclaimed"] = snapshot(store, exact, GitLabAdapter(None))
     return steps
 
 

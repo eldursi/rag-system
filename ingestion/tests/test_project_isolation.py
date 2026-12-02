@@ -1,4 +1,4 @@
-"""Per-project isolation, driven through ``export_batch`` on the shared engine.
+"""Per-project isolation, driven through ``export_scope`` (``tests/support/runs.export_all``) on the shared engine.
 
 A GitLab project or Confluence space that cannot be listed after retries keeps all its documents
 (no removal markers), is recorded ``stale`` in the sync state with its last good sync, and writes one
@@ -15,17 +15,16 @@ import urllib.parse
 from unittest import mock
 
 from common import engine
-from common.engine import SourceUnavailable
 from common.lock import DynamoSourceLock
 from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.confluence_client import ConfluenceHttpSource
 from gitlab_export import content
 from gitlab_export.adapter import GitLabAdapter
 from tests.support.http_fakes import http_error, no_wait_retry, resp
-from tests.support.runs import export_all, export_summary
+from tests.support.runs import SourceUnavailable, export_all, export_summary
 from tests.support.sources import GitLabApi, gitlab_http_source, serving
-from tests.support.stores import Exact, Store, stored_state
-from tests.support.tables import FakeControlTable
+from tests.support.stores import Exact, Store, checkpoint_bytes, stored_state
+from tests.support.tables import FakeControlTable, acquire
 
 OK, BROKEN = "team/ok", "team/broken"
 OK_KEY = content.s3_key_for(OK, "a.md")
@@ -94,7 +93,7 @@ class TestOneFailingProject(unittest.TestCase):
         self.assertEqual(store.objects[BROKEN_KEY], b"# b v2\n")
         self.assertEqual(result.stale, 0)
         self.assertEqual(state(store).stale, {})
-        self.assertNotIn(b"stale", store.objects[GitLabAdapter.state_key])  # absent when empty
+        self.assertNotIn(b"stale", checkpoint_bytes(store))  # absent when empty
 
     def test_a_held_back_document_in_the_failing_project_is_kept(self):
         store = Store()
@@ -159,9 +158,8 @@ class TestPartialLastCompleteSync(unittest.TestCase):
     """The commit path: ``partial`` is set while a project is stale and cleared after repair."""
 
     def _commit(self, table, result, job):
-        lock = DynamoSourceLock(table, lock_seconds=60)
-        lock.acquire("gitlab", owner=job)
-        return lock.commit("gitlab", job, export_summary(result), job)
+        acquire(table, "gitlab", job)
+        return DynamoSourceLock(table, lock_seconds=60).commit("gitlab", job, export_summary(result), job)
 
     def test_partial_is_true_with_a_stale_project_and_cleared_after_repair(self):
         table = FakeControlTable()

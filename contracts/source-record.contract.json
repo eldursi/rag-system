@@ -2,10 +2,10 @@
   "_comment": [
     "The source record: the control-table items for one ingestion source (ticket 49, D-70).",
     "",
-    "One writer: the shared ingestion engine (ingestion/common/lock.py). It takes the lock when",
-    "the export starts, and the sync workflow invokes it again to COMMIT (one TransactWriteItems:",
+    "Writers: the ExportSource machine takes and releases the export lock natively (`lock.conditions`);",
+    "ingestion/common/lock.py takes it over for IngestSource and COMMITs (one TransactWriteItems:",
     "Put the last complete sync and Delete the lock on the condition that this run still owns it) or to",
-    "RELEASE (delete the lock only if still owned). The workflow writes no DynamoDB item itself.",
+    "RELEASE (delete the lock only if still owned).",
     "",
     "One reader of the last complete sync: src/implementations/dynamo/dynamo-freshness-check.ts (query admission).",
     "",
@@ -22,7 +22,12 @@
 
   "lock": {
     "pkPrefix": "lock#",
-    "attributes": ["pk", "lockOwner", "lockExpiresAt", "acquiredAt"]
+    "attributes": ["pk", "lockOwner", "lockExpiresAt", "acquiredAt"],
+    "_conditions": "The ExportSource machine writes these natively (ticket 01); ingestion/common/lock.py sends the release one. Both sides test against these strings.",
+    "conditions": {
+      "acquire": "attribute_not_exists(pk) OR lockOwner = :me",
+      "release": "lockOwner = :me"
+    }
   },
 
   "lastCompleteSync": {

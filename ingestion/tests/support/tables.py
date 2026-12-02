@@ -1,7 +1,16 @@
 """DynamoDB table doubles for the control table (lock and Last complete sync items)."""
 from __future__ import annotations
 
+import json
+import pathlib
 import types
+from datetime import datetime, timedelta, timezone
+
+from common.engine import utc_iso
+
+SOURCE_RECORD = json.loads(
+    (pathlib.Path(__file__).resolve().parents[3] / "contracts" / "source-record.contract.json").read_text("utf-8"))
+ACQUIRE_CONDITION = SOURCE_RECORD["lock"]["conditions"]["acquire"]
 
 
 class ConditionalCheckFailed(Exception):
@@ -142,3 +151,15 @@ def held_table(owner: str, source: str) -> FakeControlTable:
     table.items[f"lock#{source}"] = {"pk": f"lock#{source}", "lockOwner": owner,
                                      "lockExpiresAt": "2999-01-01T00:00:00Z", "acquiredAt": "2026-11-19T03:00:00Z"}
     return table
+
+
+def acquire(table, source: str, owner: str, now: datetime | None = None, seconds: int = 14400) -> None:
+    """ExportSource's native lock acquire: 1 conditional PutItem with the contract's acquire condition.
+    Raises ``ConditionalCheckFailed`` when another owner holds a live lock."""
+    moment = now or datetime.now(timezone.utc)
+    table.put_item(
+        Item={"pk": f"lock#{source}", "lockOwner": owner,
+              "lockExpiresAt": utc_iso(moment + timedelta(seconds=seconds)), "acquiredAt": utc_iso(moment)},
+        ConditionExpression=ACQUIRE_CONDITION,
+        ExpressionAttributeValues={":me": owner},
+    )

@@ -28,7 +28,7 @@ function alarms(): AlarmProps[] {
   return Object.values(t.findResources('AWS::CloudWatch::Alarm')).map((r) => r.Properties as AlarmProps);
 }
 
-function machine(prefix: 'ExportAll' | 'IngestSource'): AslDefinition {
+function machine(prefix: 'ExportSource' | 'IngestSource'): AslDefinition {
   const found = Object.entries(definitions(t)).filter(([id]) => id.startsWith(prefix));
   expect(found.length, `exactly one ${prefix} machine`).toBe(1);
   return found[0]![1];
@@ -59,7 +59,7 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
     const stateAlarms = alarms().filter((a) => a.Namespace === 'AWS/States');
     expect(stateAlarms).toHaveLength(4);
     const machines = new Set(stateAlarms.map((a) => JSON.stringify(a.Dimensions)));
-    expect(machines.size, 'ExportAll and IngestSource').toBe(2);
+    expect(machines.size, 'ExportSource and IngestSource').toBe(2);
     for (const dims of machines) {
       const metrics = stateAlarms.filter((a) => JSON.stringify(a.Dimensions) === dims).map((a) => a.MetricName).sort();
       expect(metrics).toEqual(['ExecutionsAborted', 'ExecutionsTimedOut']);
@@ -69,11 +69,12 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
 
   // 3a. The last complete sync metric is published by sync_ingest `finish`, after the commit only (ADR-0022;
   // the order is tested in ingestion/tests/test_sync_ingest.py). No machine publishes it.
-  it('publishes the freshness metric from sync_ingest only, in its own namespace', () => {
-    for (const prefix of ['ExportAll', 'IngestSource'] as const) expect(JSON.stringify(machine(prefix))).not.toContain('putMetricData');
+  it('publishes the freshness metric natively from IngestSource only, in its own namespace (spec 2.3)', () => {
+    expect(JSON.stringify(machine('ExportSource'))).not.toContain('putMetricData');
+    expect(JSON.stringify(machine('IngestSource'))).toContain('putMetricData');
     const grants = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([, p]) => JSON.stringify(p.Properties.PolicyDocument).includes('cloudwatch:PutMetricData'));
-    expect(grants.map(([id]) => id)).toEqual([expect.stringMatching(/^IngestSourceStepsFnServiceRole/)]);
+    expect(grants.map(([id]) => id)).toEqual([expect.stringMatching(/^IngestSourceMachineRole/)]);
     expect(JSON.stringify(grants[0]![1])).toContain('"cloudwatch:namespace":"RagIngestion/Sync"');
   });
 
@@ -96,12 +97,15 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
     }
   });
 
-  // 4. The likeliest first-deploy failure: Scheduler cannot start ExportAll at all.
-  it('gives the Scheduler target a DLQ, a retry policy, and an alarm on the DLQ', () => {
-    const [schedule] = Object.values(t.findResources('AWS::Scheduler::Schedule')).map((r) => r.Properties);
-    expect(schedule!.Target.RetryPolicy.MaximumRetryAttempts).toBe(2);
-    const dlq = schedule!.Target.DeadLetterConfig.Arn;
-    expect(dlq).toEqual({ 'Fn::GetAtt': [expect.stringMatching(/^ExportAllScheduleDlq/), 'Arn'] });
+  // 4. The likeliest first-deploy failure: Scheduler cannot start ExportSource at all.
+  it('gives each Scheduler target a DLQ, a retry policy, and an alarm on the DLQ', () => {
+    const schedules = Object.values(t.findResources('AWS::Scheduler::Schedule')).map((r) => r.Properties);
+    expect(schedules.length).toBeGreaterThan(0);
+    const [schedule] = schedules;
+    for (const s of schedules) {
+      expect(s.Target.RetryPolicy.MaximumRetryAttempts).toBe(2);
+      expect(s.Target.DeadLetterConfig.Arn).toEqual({ 'Fn::GetAtt': [expect.stringMatching(/^ExportSourceScheduleDlq/), 'Arn'] });
+    }
     // Scheduler sends to the DLQ with the schedule's execution role, so that role needs SendMessage.
     const roleId = schedule!.Target.RoleArn['Fn::GetAtt'][0];
     const rolePolicies = Object.values(t.findResources('AWS::IAM::Policy'))

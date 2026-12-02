@@ -285,6 +285,13 @@ Replace each `<…>` by the rule below the block.
   | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, check 6 says.
+- `syncSchedulesEnabled`: leave it out for the first deploy. Add `true` only after a manual sync with the real
+  tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
+- `sourceExport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
+  `requestsPerMinute` (default 200 and 300), `concurrency` (default 1, at most 40), `maxRoundsPerScope` (8),
+  `maxWaitSeconds` (3,600), `maxCleanupRounds` (8). **Every default is provisional and unmeasured:** no real-size
+  run exists yet (spec 6). Example: `"sourceExport": {"gitlab": {"concurrency": 5}}`. Synth refuses a value
+  outside its limits. See `deployment/README.md`.
 - Keep the other values as shown. Leave every other optional key out. Never set
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
@@ -427,8 +434,8 @@ flowchart TD
      an existing token file. If a command fails, stop, unset `TOKEN` and inspect any existing file before
      removing it and retrying. On Linux and in CloudShell use `shred -u` instead of `rm -P`.
    - Worked when: each `put-secret-value` call prints a `VersionId`.
-   - Until the tokens are in, every sync fails with HTTP 401 and the alarm `ExportAllFailedExecutionsAlarm`
-     fires. That is expected.
+   - Until the tokens are in, every sync fails with HTTP 401 and sends 1 email, "RAG sync: export failed".
+     That is expected.
    - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
      prints the value.
@@ -494,41 +501,44 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      and the second, with that ARN, prints `rag-system`.
 
 2. **A sync completes.** The sync copies the approved pages into the search index. It runs as 2
-   state machines. Start ExportAll once, after the tokens are in. A first import of about 960 GitLab
-   projects takes about 6 hours to export, plus the indexing.
+   state machines: ExportSource (1 run per source) and IngestSource. Start ExportSource once per source,
+   after the tokens are in. A first import of about 960 GitLab projects takes hours to export, plus the
+   indexing. No throughput figure is measured yet.
 
    ```mermaid
    sequenceDiagram
      participant DP as Deployer
-     participant EA as ExportAll
-     participant EX as Exporters
-     participant IA as IngestAll
+     participant EX as ExportSource
+     participant Q as SQS queue
+     participant IS as IngestSource
      participant KB as Knowledge Base
-     DP->>EA: start-execution, name RUN
-     EA->>EX: export each source at the same time
-     EX-->>EA: batches done
-     EA->>IA: start, the same execution name RUN
-     IA->>KB: 1 ingestion job per source, 1 at a time
-     KB-->>IA: COMPLETE
+     DP->>EX: start-execution, input {"source": "gitlab"}
+     EX->>Q: 1 ingestion request
+     Q->>IS: start, name gitlab-RUN
+     IS->>KB: 1 ingestion job, 1 at a time
+     KB-->>IS: COMPLETE
    ```
 
    ```bash
    RUN="manual-$(date -u +%Y%m%dT%H%M%SZ)"
    EXPORT_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
-     --query "stateMachines[?contains(name,'ExportAllMachine')].stateMachineArn" --output text)
+     --query "stateMachines[?contains(name,'ExportSourceMachine')].stateMachineArn" --output text)
    INGEST_SM=$(aws stepfunctions list-state-machines --region eu-west-1 \
-     --query "stateMachines[?contains(name,'IngestAllMachine')].stateMachineArn" --output text)
-   aws stepfunctions start-execution --region eu-west-1 --state-machine-arn "$EXPORT_SM" --name "$RUN"
-   # Later: ExportAll first, then the IngestAll run with the same name.
+     --query "stateMachines[?contains(name,'IngestSourceMachine')].stateMachineArn" --output text)
+   aws stepfunctions start-execution --region eu-west-1 --state-machine-arn "$EXPORT_SM" \
+     --name "$RUN" --input '{"source":"gitlab"}'
+   # Later: ExportSource first, then the IngestSource run named gitlab-$RUN.
    aws stepfunctions describe-execution --region eu-west-1 --query status --output text \
      --execution-arn "${EXPORT_SM/:stateMachine:/:execution:}:$RUN"
    aws stepfunctions describe-execution --region eu-west-1 --query status --output text \
-     --execution-arn "${INGEST_SM/:stateMachine:/:execution:}:$RUN"
+     --execution-arn "${INGEST_SM/:stateMachine:/:execution:}:gitlab-$RUN"
    ```
 
    - Worked when: both commands print `SUCCEEDED`. `RUNNING` means wait and ask again.
-     `ExecutionDoesNotExist` for IngestAll while ExportAll runs means wait. `FAILED` means go to
-     section 6.
+     `ExecutionDoesNotExist` for IngestSource while ExportSource runs means wait. `FAILED` means go to
+     section 6. Repeat with `{"source":"confluence"}` and a new run name for Confluence.
+   - When a sync completes with the real tokens, set `"syncSchedulesEnabled": true` in
+     `deployment/production.json` and deploy again. The 2 schedules stay off until then.
 
 3. **1 question gets a cited answer.** Ask a question that an approved page answers.
 
@@ -555,8 +565,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
 
    - Worked when: the email from section 4, step 9 is confirmed.
    - Some alarms can still be in `ALARM`, and that is expected:
-     - `ExportAllFailedExecutionsAlarm`, for syncs that failed before the tokens were in, until its 6-hour period passes.
-     - A freshness alarm (`IngestAllSourceFreshnessAlarmgitlab`, `IngestAllSourceFreshnessAlarmconfluence`)
+     - A freshness alarm (`IngestSourceSourceFreshnessAlarmgitlab`, `IngestSourceSourceFreshnessAlarmconfluence`)
        before the first completed sync of its source. If it stays in `ALARM` more than 4 hours after check 2
        printed `SUCCEEDED`, follow section 6.
    - Any other alarm in `ALARM`: read its row in [docs/RUNBOOK.md][runbook], "Alarms & audit", then stop and report.
@@ -654,12 +663,13 @@ before it and a random suffix after it.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `Limit exceeded` on the anomaly monitor | An AWS-services Cost Anomaly monitor exists already | Set `anomalyMonitorArn` (section 2, check 6), then section 4, step 8 |
-| Sync 401 in `AddLock-gitlab` or `ExportBatch-gitlab` | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
+| Sync 401 in `AddLock` or `ExportScope` (ExportSource run for `gitlab`) | The GitLab token is missing, wrong, or lacks `read_api` | Section 4, step 9, then section 5, check 2 |
 | Sync 401 in the Confluence export | The token type and the `confluenceBaseUrl` form do not match, or a scope is missing | Section 2, check 5 |
 | `"partial":true` in `index` | A project or space path is wrong, a token cannot read it, or a document is held back. The alarm shows which: `IngestionStaleProjectAlarm` or `IngestionHeldBackAlarm` (Confluence: `ConfluenceIngestionStaleProjectAlarm`, `ConfluenceIngestionHeldBackAlarm`) | Find the item in the exporter's log: `RAG_INGEST_PROJECT_STALE` names the project or space, `RAG_INGEST_HELD_BACK` names the document. A wrong path: fix `deployment/production.json`, then section 4, step 2. A token that cannot read it: section 4, step 9. A held-back document: report it. The Content owner fixes it at the source. |
 | A freshness alarm stays in `ALARM` more than 4 hours after section 5, check 2 printed `SUCCEEDED` | That source has no verified last complete sync: the run skipped it, or its ingestion job did not end `COMPLETE` with 0 document failures | Follow the alarm's row in [docs/RUNBOOK.md][runbook], "Alarms & audit". If the fix is not a token or a value in `deployment/production.json`, stop and report. |
 | 403 `request/forbidden` from Backstage | Backstage has no shared secret, or the wrong one | Section 4, step 9 |
-| `ExportBatch-gitlab` times out on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 batch holds more work than its estimate | None: the run saves every 200 documents, and the next run goes on from there. If the same batch times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
+| `ExportScope` times out for the same scope on every run (`Task timed out after 900.00 seconds`; `IngestionExportDurationAlarm` fired first) | 1 scope holds more work than 1 worker call can do | None: the run saves each scope checkpoint (`ingestion-state/<source>/scopes/<scope>.json`), and the next run goes on from there. If the same scope times out 3 runs in a row, stop and report with the `RAG_INGEST_SCOPE_DONE` log lines. |
+| A deploy to existing stacks fails with `Cannot update export RagIngestionStack:ExportsOutputRef... as it is in use by RagRetrievalStack`, and `RagIngestionStack` shows `UPDATE_ROLLBACK_COMPLETE` | The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example `ExactIndexTable` after its key change (D-262). CloudFormation refuses to change an export that another stack uses, and rolls back. Nothing changed. A first deploy into a new account cannot show this. | Stop and report (section 8). Do not delete a stack: that loses the Spend stop and the API URL. The fix is a code change: a 2-step deploy that keeps the old export for 1 deploy. |
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 122 (section 2, check 8) | Request the quota increase, then deploy again |
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, check 7) |
 | `review artifact was created for a different git revision`, or `<path>/deployment-review.json is not a valid review artifact` | The review is for another revision, or it expired | Run section 4, step 4 again |
@@ -674,6 +684,10 @@ before it and a random suffix after it.
 
 ## 7. Where the details live
 
+- **Cursor and MCP:** Cursor is the intended coding client, but its connection has not been tested.
+  The test gateway is development-only and is not currently deployed. Production builds refuse it.
+  A company gateway needs client identity, access controls and approval before use.
+  See [the test gateway guide](docs/connect-ai-coding-tool.md).
 - `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the shared secret (section 4, step 9).
 - [docs/manual-cdk-deployment.md][manual-cdk]: the checks before access opens, and the cleanup after a failed first deploy, for the person with AWS admin rights.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.

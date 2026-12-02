@@ -34,9 +34,9 @@ Rules: see the root AGENTS.md.
 - Cost (rule 6): `architecture/cost-controls`, `budget-watcher`, `silent-limits` (stage throttle, concurrency).
 - Access (rule 8): `architecture/query-api` (API entry shape, modes list), `api-protection` (what each mode synthesizes).
 - Stacks: `architecture/stack-ownership`, `architecture/wiring`, `stack-namespace`, `static-stacks`, `production-data-protection`.
-- Sync machines, 1 home per fact: ExportAll paths and wiring in `architecture/sync-machines`; IngestSource paths in
+- Sync machines, 1 home per fact: ExportSource paths and wiring in `architecture/sync-machines`; IngestSource paths in
   `ingest-source-construct`; the commit and release graph in `architecture/source-record`; timing numbers in
-  `sync-timing`, and the CDK-Python timing bounds in `sync-timing-bounds` (D-249); deployed cadence and the schedule in `architecture/sync-cadence`; alarms in `architecture/sync-alarms`.
+  `sync-timing` (settings, history and time bounds, D-260); deployed cadence and the schedule in `architecture/sync-cadence`; alarms in `architecture/sync-alarms`.
   Exporters: `ingestion-engine-synth`, `export-allowlist-synth`.
 - Alarms: `architecture/alarm-names` pins the alarm logical ids and a runbook row per id (D-114, D-115);
   `architecture/observability` and `architecture/sync-alarms` check their properties.

@@ -9,6 +9,7 @@ import { App } from 'aws-cdk-lib';
 import { Code } from 'aws-cdk-lib/aws-lambda';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { definitions, simulate, type TaskCall } from './support/asl-simulator.js';
 
 type Resource = { Type: string; Properties: Record<string, any> };
 
@@ -33,7 +34,7 @@ function synth(context: Record<string, unknown>) {
     const path = join(outdir, `asset.${hash}`, name);
     return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
   };
-  return { byHandler, bundleFile };
+  return { byHandler, bundleFile, template };
 }
 
 describe('exporter allowlists are bundled files, not env vars (D-121)', () => {
@@ -85,10 +86,9 @@ describe('exporter allowlists are bundled files, not env vars (D-121)', () => {
     expect(changed.Properties.Code.S3Key).not.toBe(gitlab.Properties.Code.S3Key);
   });
 
-  it('ships contracts/sync-protocol.contract.json byte for byte in each exporter package root (design 69, D-131)', () => {
-    const contract = readFileSync(join(__dirname, '..', 'contracts', 'sync-protocol.contract.json'), 'utf8');
-    for (const fn of [gitlab, confluence]) expect(bundleFile(fn, 'sync-protocol.contract.json')).toBe(contract);
-    expect(readFileSync(join(__dirname, '..', 'ingestion', 'common', 'protocol.py'), 'utf8')).toContain('"sync-protocol.contract.json"');
+  it('ships no sync protocol contract: the scope worker reads no batch plan (D-260)', () => {
+    for (const fn of [gitlab, confluence]) expect(bundleFile(fn, 'sync-protocol.contract.json')).toBeUndefined();
+    expect(existsSync(join(__dirname, '..', 'ingestion', 'common', 'protocol.py'))).toBe(false);
   });
 
   it('uses the file names that the Python configs read', () => {
@@ -151,5 +151,37 @@ describe('the staged temp folder does not outlive the synth (M2, D-123)', () => 
       if (previous === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previous;
     }
+  });
+});
+
+// D-260 amended: 960 projects fit because each project is its own Standard child execution of a Distributed Map
+// (its own history); the parent's history does not grow with the allowlist. Concurrency 5: Step Functions starts the
+// next project whenever 1 of the 5 child executions ends. No batching and no custom scheduling in the definition.
+describe('ExportSource with 960 projects at concurrency 5 (Distributed Map)', () => {
+  const { template } = synth({
+    gitlabProjects: projects.join(','), confluenceSpaces: spaces.join(','), sourceExport: JSON.stringify({ gitlab: { concurrency: 5 } }),
+  });
+  const def = Object.entries(definitions(Template.fromJSON(template))).find(([id]) => id.startsWith('ExportSource'))![1];
+
+  it('configures 1 Map item per project, Standard child executions and MaxConcurrency 5 from the source configuration', () => {
+    expect(def.States['Config-gitlab']!.Result).toMatchObject({ concurrency: 5, scopes: projects });
+    expect(def.States['Config-confluence']!.Result).toMatchObject({ concurrency: 1, scopes: spaces });
+    const map = def.States.ExportScopes!;
+    expect(map.ItemProcessor!.ProcessorConfig).toEqual({ Mode: 'DISTRIBUTED', ExecutionType: 'STANDARD' });
+    expect(map.MaxConcurrencyPath).toBe('$.concurrency');
+    expect(Object.keys(map)).not.toContain('ItemBatcher');
+  });
+
+  it('gives every project exactly 1 child execution and sends 1 ingestion request', () => {
+    const r = simulate(def, (call: TaskCall) => {
+      if (call.state === 'ExportScope') return { Payload: { status: 'done', outcome: 'complete', heldBack: 0, stale: 0 } };
+      if (call.state === 'CleanupRemovedScopes') return { Payload: { status: 'done', unrepaired: 0 } };
+      return {};
+    }, { input: { source: 'gitlab' }, maxSteps: 100_000 });
+    const scopes = r.calls.filter((c) => c.state === 'ExportScope').map((c) => (c.input as { Payload: { scope: string } }).Payload.scope);
+    expect(scopes).toHaveLength(960);
+    expect(new Set(scopes)).toEqual(new Set(projects));
+    expect(r.end.state).toBe('RequestSent');
+    expect(r.calls.filter((c) => c.state === 'SendIngestionRequest')).toHaveLength(1);
   });
 });

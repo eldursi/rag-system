@@ -23,7 +23,7 @@ import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
 import {
-  Choice, Condition, DefinitionBody, Fail, JsonPath, LogLevel, StateMachine, StateMachineType, Succeed,
+  Choice, Condition, CustomState, DefinitionBody, Fail, JsonPath, LogLevel, Pass, QueryLanguage, Result, StateMachine, StateMachineType, Succeed,
   TaskInput, Timeout, Wait, WaitTime,
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { CallAwsService, LambdaInvoke } from 'aws-cdk-lib/aws-stepfunctions-tasks';
@@ -32,7 +32,7 @@ import { opsLogGroup } from './log-retention.js';
 import { executionAlarms, opsAlarm } from './ops-alarm.js';
 import { LAST_COMPLETE_SYNC_METRIC_NAME, SYNC_METRIC_NAMESPACE, notify } from './sync-steps.js';
 import {
-  FRESHNESS_ALARM_EVALUATION_PERIODS, FRESHNESS_ALARM_PERIOD, FRESHNESS_ALARM_WINDOW_HOURS, GET_JOB_RETRY,
+  DYNAMO_LOCK_RETRY, FRESHNESS_ALARM_EVALUATION_PERIODS, FRESHNESS_ALARM_PERIOD, FRESHNESS_ALARM_WINDOW_HOURS, GET_JOB_RETRY,
   INGEST_STEP_RETRY, LAMBDA_SERVICE_RETRY, SOURCE_LOCK, SYNC_TIMING,
 } from './sync-timing.js';
 
@@ -52,36 +52,41 @@ export class IngestSource extends Construct {
   readonly stateMachine: StateMachine;
   readonly queue: Queue;
   readonly deadLetterQueue: Queue;
-  readonly stepsFn: LambdaFunction;
 
   constructor(scope: Construct, id: string, props: IngestSourceProps) {
     super(scope, id);
     const { sources, opsTopic: topic, knowledgeBaseId: kbId, controlTable } = props;
     if (sources.length === 0) throw new Error('IngestSource needs at least one configured source');
     const kbArn = Stack.of(this).formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: kbId });
-    const code = Code.fromAsset(INGESTION_DIR, { exclude: ASSET_EXCLUDE });
+    const codeFor = (handler: string) => Code.fromAsset(INGESTION_DIR, {
+      exclude: [...ASSET_EXCLUDE, ...['gitlab_export', 'confluence_export', 'cleanup_removed_scopes',
+        'accept_ingestion_request', 'commit_ingestion', 'sync_consumer'].filter((part) => part !== handler)],
+    });
 
-    // The 3 application steps (PrepareIngestion, StartOrResumeIngestion, FinaliseIngestion). Each is
-    // idempotent; see sync_ingest/handler.py.
-    this.stepsFn = new LambdaFunction(this, 'StepsFn', {
-      runtime: Runtime.PYTHON_3_14, code, handler: 'sync_ingest.handler.lambda_handler',
+    const acceptFn = new LambdaFunction(this, 'AcceptFn', {
+      runtime: Runtime.PYTHON_3_14, code: codeFor('accept_ingestion_request'), handler: 'accept_ingestion_request.handler.lambda_handler',
       timeout: SYNC_TIMING.shortTaskTimeout,
       environment: {
-        KNOWLEDGE_BASE_ID: kbId,
         DATA_SOURCES: JSON.stringify(Object.fromEntries(sources.map((s) => [s.name, s.dataSourceId]))),
         CONTROL_TABLE_NAME: controlTable.tableName,
         SOURCE_LOCK_SECONDS: String(SOURCE_LOCK.toSeconds()),
-        METRIC_NAMESPACE: SYNC_METRIC_NAMESPACE,
-        METRIC_NAME: LAST_COMPLETE_SYNC_METRIC_NAME,
       },
-      logGroup: opsLogGroup(this, 'StepsLogs'),
+      logGroup: opsLogGroup(this, 'AcceptLogs'),
     });
-    this.stepsFn.addToRolePolicy(new PolicyStatement({
-      actions: ['bedrock:ListIngestionJobs', 'bedrock:StartIngestionJob'], resources: [kbArn],
+    const commitFn = new LambdaFunction(this, 'CommitFn', {
+      runtime: Runtime.PYTHON_3_14, code: codeFor('commit_ingestion'), handler: 'commit_ingestion.handler.lambda_handler',
+      timeout: SYNC_TIMING.shortTaskTimeout,
+      environment: { CONTROL_TABLE_NAME: controlTable.tableName, SOURCE_LOCK_SECONDS: String(SOURCE_LOCK.toSeconds()) },
+      logGroup: opsLogGroup(this, 'CommitLogs'),
+    });
+    acceptFn.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:PutItem'], resources: [controlTable.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': sources.map((s) => `lock#${s.name}`) },
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
     }));
-    // Only the lock and last complete sync items of the configured sources (D-70); the transaction of
-    // the commit is authorised per action as PutItem and DeleteItem.
-    this.stepsFn.addToRolePolicy(new PolicyStatement({
+    commitFn.addToRolePolicy(new PolicyStatement({
       actions: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem'],
       resources: [controlTable.tableArn],
       conditions: {
@@ -89,15 +94,10 @@ export class IngestSource extends Construct {
         Null: { 'dynamodb:LeadingKeys': 'false' },
       },
     }));
-    this.stepsFn.addToRolePolicy(new PolicyStatement({
-      actions: ['cloudwatch:PutMetricData'], resources: ['*'],
-      conditions: { StringEquals: { 'cloudwatch:namespace': SYNC_METRIC_NAMESPACE } },
-    }));
-
     const run = JsonPath.stringAt('$$.Execution.Name');
-    const step = (sid: string, payload: Record<string, unknown>, resultPath: string) => {
+    const step = (sid: string, lambdaFunction: LambdaFunction, payload: Record<string, unknown>, resultPath: string) => {
       const task = new LambdaInvoke(this, sid, {
-        lambdaFunction: this.stepsFn, payloadResponseOnly: true, retryOnServiceExceptions: false,
+        lambdaFunction, payloadResponseOnly: true, retryOnServiceExceptions: false,
         payload: TaskInput.fromObject({ run, ...payload }), resultPath,
         taskTimeout: Timeout.duration(SYNC_TIMING.shortTaskTimeout),
       });
@@ -112,15 +112,49 @@ export class IngestSource extends Construct {
     notifyFailure.addCatch(failed, { resultPath: JsonPath.DISCARD }).next(failed);
     const toNotify = { resultPath: '$.error' };
 
-    const finish = step('FinaliseIngestion', { action: 'finaliseIngestion', request: JsonPath.objectAt('$.request'), job: JsonPath.objectAt('$.job.Job') }, '$.finish');
-    finish.addCatch(notifyFailure, toNotify).next(new Succeed(this, 'Done'));
+    const done = new Succeed(this, 'Done');
+    const heartbeatFailed = new Pass(this, 'HeartbeatFailed', { result: Result.fromObject({ Error: 'HeartbeatFailed' }), resultPath: '$.error' }).next(notifyFailure);
+    const heartbeat = new CustomState(this, 'PublishHeartbeat', { stateJson: {
+      Type: 'Task', Resource: 'arn:aws:states:::aws-sdk:cloudwatch:putMetricData',
+      Parameters: { Namespace: SYNC_METRIC_NAMESPACE, MetricData: [{ MetricName: LAST_COMPLETE_SYNC_METRIC_NAME,
+        Dimensions: [{ Name: 'Source', 'Value.$': '$.request.source' }], Value: 1, Unit: 'Count' }] },
+      ResultPath: null, TimeoutSeconds: SYNC_TIMING.shortTaskTimeout.toSeconds(),
+    } });
+    heartbeat.addRetry({ errors: ['States.ALL'], maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2 });
+    heartbeat.addCatch(heartbeatFailed, { resultPath: JsonPath.DISCARD }).next(done);
+    const finish = step('CommitIngestion', commitFn, { request: JsonPath.objectAt('$.request'), jobId: JsonPath.stringAt('$.start.jobId') }, '$.finish');
+    finish.addCatch(notifyFailure, toNotify).next(heartbeat);
+
+    const releaseTerminal = (name: string): CustomState => {
+      const state = new CustomState(this, name, { stateJson: {
+        Type: 'Task', Resource: 'arn:aws:states:::dynamodb:deleteItem', Parameters: {
+          TableName: controlTable.tableName, Key: { pk: { 'S.$': "States.Format('lock#{}', $.request.source)" } },
+          ConditionExpression: 'lockOwner = :me',
+          ExpressionAttributeValues: { ':me': { 'S.$': "States.Format('ingest#{}', $$.Execution.Name)" } },
+        }, ResultPath: null, TimeoutSeconds: SYNC_TIMING.shortTaskTimeout.toSeconds(),
+      } });
+      state.addRetry(DYNAMO_LOCK_RETRY);
+      state.addCatch(notifyFailure, toNotify);
+      return state;
+    };
+    const releaseIncomplete = releaseTerminal('ReleaseIncomplete').next(done);
+    const jobFailed = new Pass(this, 'IngestionJobFailed', { result: Result.fromObject({ Error: 'IngestionJobFailed' }), resultPath: '$.error' });
+    const releaseFailed = releaseTerminal('ReleaseFailedJob').next(notifyFailure);
+    jobFailed.next(releaseFailed);
+    const completeResult = new Choice(this, 'CompleteExport?')
+      .when(Condition.booleanEquals('$.request.export.exportComplete', true), finish).otherwise(releaseIncomplete);
+    const jobResult = new Choice(this, 'SuccessfulJob?')
+      .when(Condition.and(Condition.stringEquals('$.job.Job.Status', 'COMPLETE'),
+        Condition.isPresent('$.job.Job.Statistics.NumberOfDocumentsFailed'),
+        Condition.numberEquals('$.job.Job.Statistics.NumberOfDocumentsFailed', 0)), completeResult)
+      .otherwise(jobFailed);
 
     // The poll: no limit, the machine timeout is the bound (D18). A transient read error reads again;
     // any other read error is an unknown outcome: email, lock held.
     const waitJob = new Wait(this, 'WaitJob', { time: WaitTime.duration(SYNC_TIMING.pollInterval) });
     const status = '$.job.Job.Status';
     const jobEnded = new Choice(this, 'JobEnded?')
-      .when(Condition.and(Condition.isPresent(status), Condition.or(...['COMPLETE', 'FAILED', 'STOPPED'].map((v) => Condition.stringEquals(status, v)))), finish)
+      .when(Condition.and(Condition.isPresent(status), Condition.or(...['COMPLETE', 'FAILED', 'STOPPED'].map((v) => Condition.stringEquals(status, v)))), jobResult)
       .otherwise(waitJob);
     const getJob = new CallAwsService(this, 'GetJob', {
       service: 'bedrockagent', action: 'getIngestionJob', iamAction: 'bedrock:GetIngestionJob', iamResources: [kbArn],
@@ -133,19 +167,105 @@ export class IngestSource extends Construct {
     getJob.addCatch(waitJob, { errors: [...GET_JOB_RETRY.errors!, 'BedrockAgent.ThrottlingException'], resultPath: JsonPath.DISCARD });
     getJob.addCatch(notifyFailure, toNotify);
     getJob.next(jobEnded);
-    waitJob.next(getJob);
+    // Renew before every poll. Expiry is not evidence that the Bedrock job has stopped.
+    const renew = new CustomState(this, 'RenewLock', { stateJson: {
+      Type: 'Task', QueryLanguage: 'JSONata', Resource: 'arn:aws:states:::dynamodb:updateItem',
+      Arguments: {
+        TableName: controlTable.tableName,
+        Key: { pk: { S: "{% 'lock#' & $states.input.request.source %}" } },
+        UpdateExpression: 'SET lockExpiresAt = :expires',
+        ConditionExpression: 'lockOwner = :me',
+        ExpressionAttributeValues: {
+          ':expires': { S: `{% $fromMillis($toMillis($now()) + ${SOURCE_LOCK.toMilliseconds()}, '[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01]Z') %}` },
+          ':me': { S: "{% 'ingest#' & $states.context.Execution.Name %}" },
+        },
+      },
+      Output: '{% $states.input %}', TimeoutSeconds: SYNC_TIMING.shortTaskTimeout.toSeconds(),
+    } });
+    (renew as unknown as { queryLanguage: QueryLanguage }).queryLanguage = QueryLanguage.JSONATA;
+    renew.addRetry(DYNAMO_LOCK_RETRY);
+    const lockLost = new Pass(this, 'LockLost', { result: Result.fromObject({ Error: 'LockLost' }), resultPath: '$.error' });
+    lockLost.next(notifyFailure);
+    renew.addCatch(lockLost, { errors: ['DynamoDB.ConditionalCheckFailedException'], outputs: '{% $states.input %}' });
+    renew.addCatch(notifyFailure, { outputs: '{% $merge([$states.input, { "error": $states.errorOutput }]) %}' });
+    waitJob.next(renew).next(getJob);
 
-    // 1 job per Knowledge Base: Bedrock answers busy (ConflictException); wait 300 s (the AWS sample), no email.
-    const waitCapacity = new Wait(this, 'WaitCapacity', { time: WaitTime.duration(SYNC_TIMING.capacityWait) });
-    const startJob = step('StartOrResumeIngestion', { action: 'startOrResumeIngestion', source: JsonPath.stringAt('$.prepared.source') }, '$.start');
-    startJob.addCatch(notifyFailure, toNotify);
-    startJob.next(new Choice(this, 'Started?')
-      .when(Condition.isPresent('$.start.jobId'), waitJob)
-      .otherwise(waitCapacity));
-    waitCapacity.next(startJob);
-
-    const begin = step('PrepareIngestion', { action: 'prepareIngestion', request: JsonPath.objectAt('$.request') }, '$.prepared');
-    begin.addCatch(notifyFailure, toNotify).next(startJob);
+    // Every reconciliation scans all pages. An unknown start is never issued again.
+    const resetScan = new Pass(this, 'ResetJobSearch', {
+      result: Result.fromObject({ token: '', active: false, matched: '' }), resultPath: '$.scan',
+    });
+    const list = new CustomState(this, 'ListIngestionJobs', { stateJson: {
+      Type: 'Task', QueryLanguage: 'JSONata', Resource: 'arn:aws:states:::aws-sdk:bedrockagent:listIngestionJobs',
+      Arguments: `{% $merge([{'KnowledgeBaseId': '${kbId}', 'DataSourceId': $states.input.prepared.dataSourceId, 'MaxResults': 100}, $states.input.scan.token != '' ? {'NextToken': $states.input.scan.token} : {}]) %}`,
+      Output: `{% (
+        $jobs := $states.result.IngestionJobSummaries;
+        $matches := $jobs[Description = $states.context.Execution.Name];
+        $match := $exists($matches[0].IngestionJobId) ? $matches[0].IngestionJobId : $states.input.scan.matched;
+        $active := $states.input.scan.active or $count($jobs[(Status = 'STARTING' or Status = 'IN_PROGRESS' or Status = 'STOPPING') and Description != $states.context.Execution.Name]) > 0;
+        $token := $exists($states.result.NextToken) ? $states.result.NextToken : '';
+        $merge([$states.input, {'scan': {'token': $token, 'active': $active, 'matched': $match}}])
+      ) %}`,
+      TimeoutSeconds: SYNC_TIMING.getJobTimeout.toSeconds(),
+    } });
+    (list as unknown as { queryLanguage: QueryLanguage }).queryLanguage = QueryLanguage.JSONATA;
+    list.addRetry(GET_JOB_RETRY);
+    list.addCatch(notifyFailure, { outputs: '{% $merge([$states.input, { "error": $states.errorOutput }]) %}' });
+    resetScan.next(list);
+    const adopt = new Pass(this, 'AdoptJob', {
+      parameters: { 'jobId.$': '$.scan.matched' }, resultPath: '$.start',
+    }).next(waitJob);
+    const waitCapacity = new Wait(this, 'WaitCapacity', { time: WaitTime.duration(SYNC_TIMING.capacityWait) }).next(resetScan);
+    const waitUnresolved = new Wait(this, 'WaitUnresolved', { time: WaitTime.duration(Duration.seconds(30)) }).next(resetScan);
+    const unresolved = new Pass(this, 'MarkUnresolvedStart', {
+      result: Result.fromObject({ unresolved: true, checks: 0 }), resultPath: '$.mode',
+    }).next(waitUnresolved);
+    const countUnresolved = new Pass(this, 'CountUnresolved', {
+      parameters: { unresolved: true, 'checks.$': 'States.MathAdd($.mode.checks, 1)' }, resultPath: '$.mode',
+    });
+    const unresolvedFailed = new Pass(this, 'StartUnresolved', {
+      result: Result.fromObject({ Error: 'StartUnresolved' }), resultPath: '$.error',
+    }).next(notifyFailure);
+    countUnresolved.next(new Choice(this, 'MoreUnresolvedChecks?')
+      .when(Condition.numberLessThan('$.mode.checks', 10), waitUnresolved).otherwise(unresolvedFailed));
+    const releaseRefused = new CustomState(this, 'ReleaseRefusedStart', { stateJson: {
+      Type: 'Task', Resource: 'arn:aws:states:::dynamodb:deleteItem',
+      Parameters: {
+        TableName: controlTable.tableName, Key: { pk: { 'S.$': "States.Format('lock#{}', $.request.source)" } },
+        ConditionExpression: 'lockOwner = :me',
+        ExpressionAttributeValues: { ':me': { 'S.$': "States.Format('ingest#{}', $$.Execution.Name)" } },
+      }, ResultPath: null, TimeoutSeconds: SYNC_TIMING.shortTaskTimeout.toSeconds(),
+    } });
+    releaseRefused.addRetry(DYNAMO_LOCK_RETRY);
+    releaseRefused.addCatch(notifyFailure, { resultPath: JsonPath.DISCARD }).next(notifyFailure);
+    const startJob = new CallAwsService(this, 'StartIngestionJob', {
+      service: 'bedrockagent', action: 'startIngestionJob', iamAction: 'bedrock:StartIngestionJob', iamResources: [kbArn],
+      parameters: {
+        KnowledgeBaseId: kbId, DataSourceId: JsonPath.stringAt('$.prepared.dataSourceId'),
+        ClientToken: JsonPath.hash(run, 'SHA-256'), Description: run,
+      },
+      resultSelector: { 'jobId.$': '$.IngestionJob.IngestionJobId' }, resultPath: '$.start',
+      taskTimeout: Timeout.duration(SYNC_TIMING.getJobTimeout),
+    });
+    startJob.addRetry({ errors: ['BedrockAgent.ThrottlingException'], maxAttempts: 4, interval: Duration.seconds(2), backoffRate: 2 });
+    startJob.addCatch(resetScan, { errors: ['BedrockAgent.ThrottlingException'], resultPath: JsonPath.DISCARD });
+    startJob.addCatch(waitCapacity, { errors: ['BedrockAgent.ConflictException', 'BedrockAgent.ServiceQuotaExceededException'], resultPath: JsonPath.DISCARD });
+    startJob.addCatch(releaseRefused, { errors: ['BedrockAgent.ValidationException', 'BedrockAgent.AccessDeniedException', 'BedrockAgent.ResourceNotFoundException'], resultPath: '$.error' });
+    startJob.addCatch(unresolved, { errors: ['States.ALL'], resultPath: JsonPath.DISCARD });
+    startJob.next(waitJob);
+    const evaluateScan = new Choice(this, 'EvaluateJobSearch')
+      .when(Condition.not(Condition.stringEquals('$.scan.token', '')), list)
+      // Unresolved start (9.3): adopt a match, else check again; never start a 2nd time.
+      .when(Condition.and(Condition.booleanEquals('$.mode.unresolved', true),
+        Condition.not(Condition.stringEquals('$.scan.matched', ''))), adopt)
+      .when(Condition.booleanEquals('$.mode.unresolved', true), countUnresolved)
+      // Fresh start: another run's active job comes first; never start or adopt beside it.
+      .when(Condition.booleanEquals('$.scan.active', true), waitCapacity)
+      .when(Condition.not(Condition.stringEquals('$.scan.matched', '')), adopt)
+      .otherwise(startJob);
+    list.next(evaluateScan);
+    const initialMode = new Pass(this, 'InitialMode', { result: Result.fromObject({ unresolved: false, checks: 0 }), resultPath: '$.mode' }).next(resetScan);
+    const begin = step('AcceptIngestionRequest', acceptFn, { request: JsonPath.objectAt('$.request') }, '$.prepared');
+    begin.addCatch(notifyFailure, toNotify).next(initialMode);
 
     this.stateMachine = new StateMachine(this, 'Machine', {
       stateMachineType: StateMachineType.STANDARD,
@@ -153,6 +273,18 @@ export class IngestSource extends Construct {
       timeout: SYNC_TIMING.ingestTimeout, // a backstop only (D19)
       logs: { destination: opsLogGroup(this, 'Logs'), level: LogLevel.ERROR },
     });
+    this.stateMachine.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:UpdateItem', 'dynamodb:DeleteItem'], resources: [controlTable.tableArn],
+      conditions: {
+        'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': sources.map((s) => `lock#${s.name}`) },
+        Null: { 'dynamodb:LeadingKeys': 'false' },
+      },
+    }));
+    this.stateMachine.addToRolePolicy(new PolicyStatement({ actions: ['bedrock:ListIngestionJobs'], resources: [kbArn] }));
+    this.stateMachine.addToRolePolicy(new PolicyStatement({
+      actions: ['cloudwatch:PutMetricData'], resources: ['*'],
+      conditions: { StringEquals: { 'cloudwatch:namespace': SYNC_METRIC_NAMESPACE } },
+    }));
     executionAlarms(this, this.stateMachine, topic, 'IngestSource');
 
     // The AWS sample's buffer: a standard SQS queue -> Lambda, with a DLQ after 5 receives.
@@ -163,7 +295,7 @@ export class IngestSource extends Construct {
       deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: SYNC_TIMING.maxReceiveCount },
     });
     const consumer = new LambdaFunction(this, 'Consumer', {
-      runtime: Runtime.PYTHON_3_14, code, handler: 'sync_consumer.handler.lambda_handler',
+      runtime: Runtime.PYTHON_3_14, code: codeFor('sync_consumer'), handler: 'sync_consumer.handler.lambda_handler',
       timeout: SYNC_TIMING.consumerTimeout,
       environment: { STATE_MACHINE_ARN: this.stateMachine.stateMachineArn },
       logGroup: opsLogGroup(this, 'ConsumerLogs'),

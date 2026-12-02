@@ -24,7 +24,7 @@ class FakeAdapter:
     ``metadata`` maps a key to the metadata file text it returns instead of the default."""
 
     name = "fake"
-    state_key = "ingestion-state/fake/state.json"
+    state_prefix = "ingestion-state/fake/"
     key_prefix = "x/"
     scopes = ("x",)
     cursor_fields = ()
@@ -49,6 +49,9 @@ class FakeAdapter:
             raise RuntimeError("listing failed")
         return Changes(refs={key: key for key in self.docs}, seen_keys=frozenset(self.docs))
 
+    def list_scope_resumable(self, state, scope, listing, should_stop):
+        return self.list_scope(state, scope), None, 0
+
     def fetch(self, ref: str) -> Document | None:
         self.fetched.append(ref)
         if ref in self.unreadable:
@@ -64,7 +67,7 @@ class TwoScopeAdapter:
     ``{"v": version}``. A scope in ``unreadable_scopes`` raises ``ScopeUnreadable``."""
 
     name = "fake2"
-    state_key = "ingestion-state/fake2/state.json"
+    state_prefix = "ingestion-state/fake2/"
     key_prefix = ""
     scopes = ("x", "y")
     cursor_fields = ("v",)
@@ -83,6 +86,9 @@ class TwoScopeAdapter:
         prefix = self.scope_prefix(scope)
         keys = [k for k in self.docs if k.startswith(prefix)]
         return Changes(refs={k: k for k in keys}, seen_keys=frozenset(keys), cursors={prefix: {"v": self.version}})
+
+    def list_scope_resumable(self, state, scope, listing, should_stop):
+        return self.list_scope(state, scope), None, 0
 
     def fetch(self, ref: str) -> Document | None:
         return Document(key=ref, body=self.docs[ref], metadata_json='{"t":"%s"}' % ref)
@@ -302,7 +308,7 @@ def read_listing(source) -> Listing:
     """List every project of a source from an empty sync state (a full tree walk) through the GitLab
     adapter, then read every listed file. A project that cannot be listed raises ``ScopeUnreadable``."""
     adapter = GitLabAdapter(source)
-    listed = [adapter.list_scope(SyncState(), project) for project in adapter.scopes]
+    listed = [adapter.list_scope_resumable(SyncState(), project, None, lambda: False)[0] for project in adapter.scopes]
     docs, incomplete = [], set()
     for key, f in ((k, v) for changes in listed for k, v in changes.refs.items()):
         doc = source.read_file(f)

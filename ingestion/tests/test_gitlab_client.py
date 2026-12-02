@@ -2,10 +2,9 @@
 Covers pagination, malformed replies, https base-url validation and the ``.md`` filter."""
 import unittest
 
-from common.engine import SourceUnavailable
 from gitlab_export.adapter import GitLabAdapter
 from gitlab_export.gitlab_client import GitLabHttpSource
-from tests.support.runs import export_all
+from tests.support.runs import SourceUnavailable, export_all
 from tests.support.sources import GitLabApi, gitlab_http_source, read_listing, serving
 from tests.support.stores import Exact, Store
 

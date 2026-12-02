@@ -19,7 +19,7 @@ INDEXED_PREFIXES = ("gitlab/", "confluence/")  # infra/config.ts INDEXED_PREFIXE
 GITLAB_STATE = SyncState(
     entries={
         "gitlab/team/a/x.md": StateEntry("gitlab/team/a/x.md", "b1", "m1", "blob-1", (Identifier("route", "/x"),),
-                                         "x.md", "", (Identifier("jira-key", "A-1"),)),
+                                         "x.md", ""),
     },
     held_back={"gitlab/team/a/bad.md": HeldBack("gitlab/team/a/bad.md", "blob-2", "not UTF-8", "team/a", "bad.md")},
     stale={"team/b": StaleScope("team/b", "HTTP 404", "2026-11-17T03:00:00Z")},
@@ -58,11 +58,11 @@ class TestRoundTrip(unittest.TestCase):
     def test_no_stored_state_is_a_first_run(self):
         self.assertEqual(engine.decode_state(GITLAB, None), SyncState())
 
-    def test_each_state_key_is_its_own_folder_outside_every_indexed_prefix(self):
+    def test_each_state_prefix_is_its_own_folder_outside_every_indexed_prefix(self):
         for adapter in (GITLAB, CONFLUENCE):
             with self.subTest(source=adapter.name):
-                self.assertEqual(adapter.state_key, f"ingestion-state/{adapter.name}/state.json")
-                self.assertFalse(adapter.state_key.startswith(INDEXED_PREFIXES))
+                self.assertEqual(adapter.state_prefix, f"ingestion-state/{adapter.name}/")
+                self.assertFalse(adapter.state_prefix.startswith(INDEXED_PREFIXES))
 
 
 class TestFailsClosed(unittest.TestCase):
@@ -77,7 +77,7 @@ class TestFailsClosed(unittest.TestCase):
                 {"confluence/ENG/1.html": p["entries"]["gitlab/team/a/x.md"]})),
             "empty body sha": broken(GITLAB_STATE, lambda p: p["entries"]["gitlab/team/a/x.md"].update(body_sha="")),
             "unknown identifier kind": broken(GITLAB_STATE, lambda p: p["entries"]["gitlab/team/a/x.md"].update(
-                claimed=[{"kind": "nope", "value": "x"}])),
+                identifiers=[{"kind": "nope", "value": "x"}])),
             "cursor missing a field": broken(GITLAB_STATE, lambda p: p["cursors"]["gitlab/team/a/"].pop("sha")),
             "cursor with an unknown field": broken(GITLAB_STATE, lambda p: p["cursors"]["gitlab/team/a/"].update(x="1")),
             "held-back record outside the prefix": broken(GITLAB_STATE, lambda p: p["held_back"].update(

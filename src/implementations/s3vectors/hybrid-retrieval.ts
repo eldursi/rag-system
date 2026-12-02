@@ -7,8 +7,8 @@
 //   3. map each vector to a Passage with `toPassage`, the one mapping for citations and links.
 // It also owns the `Retriever` type and the default top-k, which the generation implementation uses.
 // While the full-text field is still BUILDING (after it is added or rebuilt), S3 Vectors rejects a
-// full-text query; the module then runs the same query vector-only and marks the result `fallback`,
-// which reaches the audit record, so the fallback is never silent.
+// full-text query; the module then runs the same query vector-only and sets `vectorOnly`.
+// The audit record records this as `hybridFallback`.
 import { InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { QueryVectorsCommand, type QueryOutputVector, type QueryVectorsCommandInput } from '@aws-sdk/client-s3vectors';
 import { ok, err } from '../../core/result/result.js';
@@ -19,11 +19,11 @@ import { toRetrievalError } from '../retrieval-error-map.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../../contracts/runtime-constants.js';
 
-// The retrieval step of the Converse path. `fallback` marks a request that ran vector-only because the
+// The retrieval step of the Converse path. `vectorOnly` marks a request that ran vector-only because the
 // full-text field was not ready.
 export interface Retrieved {
   readonly passages: Passage[];
-  readonly fallback?: true;
+  readonly vectorOnly?: true;
 }
 export type Retriever = (question: Question) => Promise<Result<Retrieved, RetrievalError>>;
 
@@ -67,7 +67,7 @@ export function hybridRetriever(embedder: AwsSendClient, vectors: AwsSendClient,
       } catch (e) {
         if (!isTextFieldNotReady(e)) throw e;
         const out = await search(vectors, { ...base, returnDistance: true });
-        return ok({ ...retrieved(out), fallback: true });
+        return ok({ ...retrieved(out), vectorOnly: true });
       }
     } catch (e) {
       return err(toRetrievalError(e));

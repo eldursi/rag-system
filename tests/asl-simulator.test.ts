@@ -67,7 +67,7 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     expect(run.output).toEqual({ parsed: { a: [1] } });
   });
 
-  it('reads [*] in a ResultSelector, applies OutputPath, and evaluates States.ArrayContains (ADR-0022, ExportAll)', () => {
+  it('reads [*] in a ResultSelector, applies OutputPath, and evaluates States.ArrayContains (ADR-0022)', () => {
     const def: AslDefinition = {
       StartAt: 'Map',
       States: {
@@ -270,5 +270,44 @@ describe('asl-simulator: Parallel', () => {
       return {};
     });
     expect(run).toMatchObject({ status: 'FAILED', error: 'Aborted', end: { state: 'Aborted' } });
+  });
+});
+
+describe('asl-simulator: JSONata states (QueryLanguage per state)', () => {
+  const def: AslDefinition = {
+    StartAt: 'Put',
+    States: {
+      Put: {
+        Type: 'Task', QueryLanguage: 'JSONata', Resource: 'arn:aws:states:::dynamodb:putItem',
+        Arguments: {
+          owner: "{% 'export#' & $states.context.Execution.Name %}",
+          later: "{% $fromMillis($toMillis($now()) + 3600000, '[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01]Z') %}",
+          missing: '{% $states.input.nothing %}',
+        },
+        Output: '{% $merge([$states.input, {"got": $states.result.ok}]) %}',
+        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Caught', Output: '{% $merge([$states.input, {"error": $states.errorOutput}]) %}' }],
+        Next: 'Sum',
+      },
+      Sum: { Type: 'Pass', QueryLanguage: 'JSONata', Output: '{% {"total": $sum($states.input.list.n), "got": $states.input.got} %}', End: true },
+      Caught: { Type: 'Pass', End: true },
+    },
+  };
+
+  it('evaluates Arguments with $states.context and a fixed $now(); drops an undefined field; Output reads $states.result', () => {
+    const calls: TaskCall[] = [];
+    const run = simulate(def, (c) => { calls.push(c); return { ok: 7 }; }, { input: { list: [{ n: 2 }, { n: 3 }] } });
+    expect(calls[0]!.input).toEqual({ owner: 'export#exec-1', later: '2026-11-19T04:40:00Z' });
+    expect(run.output).toEqual({ total: 5, got: 7 });
+  });
+
+  it('a Catch Output reads $states.input and $states.errorOutput', () => {
+    const run = simulate(def, () => { throw new TaskFailure('DynamoDB.ConditionalCheckFailedException'); }, { input: { source: 'gitlab' } });
+    expect(run.end.state).toBe('Caught');
+    expect(run.output).toEqual({ source: 'gitlab', error: { Error: 'DynamoDB.ConditionalCheckFailedException', Cause: 'simulated' } });
+  });
+
+  it('an expression that fails raises States.QueryEvaluationError', () => {
+    const bad: AslDefinition = { StartAt: 'P', States: { P: { Type: 'Pass', QueryLanguage: 'JSONata', Output: '{% $sum("x") %}', End: true } } };
+    expect(simulate(bad, ok)).toMatchObject({ status: 'FAILED', error: 'States.QueryEvaluationError' });
   });
 });

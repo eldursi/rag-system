@@ -61,8 +61,8 @@ Updated 2026-11-30. The dev stacks were last read live on 2026-11-27. This is th
 - Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 GitLab sample pages and
   10 Confluence sample pages under `confluence/`, loaded by hand. It has 0 exact-lookup rows. The last
   complete sync is 2026-11-18, so answers show "stale".
-- Dev sync: the GitLab token gets HTTP 401. Only the ExportAll failure path ran (2026-11-26). IngestAll
-  has not run.
+- Dev sync: the GitLab token gets HTTP 401. On 2026-11-26 only the failure path of the old ExportAll
+  machine ran. No run of ExportSource or IngestSource is recorded here `[VERIFY]`.
 - Not yet proven in dev: a delivered test alarm (the email subscription is confirmed), and tagged spend in
   Cost Explorer (the `project` cost tag is active).
 - Dev daily cap: 40 questions, the code default (`DEFAULT_DAILY_CAP`, `infra/config.ts`). A plain
@@ -99,8 +99,8 @@ flowchart TD
 
 | Part | Step | Its job | Main code | Stack | Path on this page |
 |---|---|---|---|---|---|
-| Ingestion | Export | Reads only the changed documents of approved GitLab projects and Confluence spaces. | `ingestion/<source>_export/adapter.py` | `RagIngestionStack` | Path 2 (scheduler, ExportAll, exporters) |
-| Ingestion | Indexing | 1 engine writes the documents to the Corpus bucket, with metadata files, exact rows and removal markers. The Knowledge Base indexes them. | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` | Path 2 (IngestAll, Knowledge Base) |
+| Ingestion | Export | Reads only the changed documents of approved GitLab projects and Confluence spaces. | `ingestion/<source>_export/adapter.py` | `RagIngestionStack` | Path 2 (scheduler, ExportSource, exporters) |
+| Ingestion | Indexing | 1 engine writes the documents to the Corpus bucket, with metadata files, exact rows and removal markers. The Knowledge Base indexes them. | `ingestion/common/engine.py`, the 2 sync machines | `RagIngestionStack` | Path 2 (IngestSource, Knowledge Base) |
 | Answering | Answer path | Freshness check, cost guard, exact lookup, generation and the Answer policy give 1 outcome per question. The Conversation keeps the turn after the Answer policy. | `src/modules/router/router.ts`, `src/modules/answering/answer-policy.ts`, `src/modules/conversation/conversation.ts` | `RagRetrievalStack` | Path 1 |
 | Answering | API and chat UIs | The `/query` API writes the audit record and the response. The chat UIs draw the answer. | `src/modules/serving/handler.ts`, `frontend/` | `RagRetrievalStack`, Backstage plugins | Path 1 |
 | Both | Controls | Alarms, budgets, Spend stop, Evaluation, audit, source eligibility | `infra/constructs/` | both | Path 3 |
@@ -116,7 +116,7 @@ The CDK entry point is `infra/app.ts` `buildApp`. Every stack deploys to eu-west
 
 | Stack | Owns | Entry point |
 |---|---|---|
-| `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the source lock items), Knowledge Base on S3 Vectors with full-text search on the chunk text (custom resource `TextSearchConfig`), 2 exporter Lambdas (`SourceExportConstruct`), ExportAll with its schedule, IngestAll, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
+| `RagIngestionStack` | Corpus bucket, exact table, freshness table (also holds the source lock items), Knowledge Base on S3 Vectors with full-text search on the chunk text (custom resource `TextSearchConfig`), 2 exporter Lambdas (`SourceExportConstruct`), ExportSource with 1 schedule per source, IngestSource, `OpsAlerts` SNS topic, `SyncNoRedrive` policy | `infra/ingestion-stack.ts` `buildIngestionStack`, `IngestionStack` |
 | `RagRetrievalStack` | API Gateway, query Lambda, guardrails, tagged model profiles, cost, feedback and conversation tables, audit log group, dashboard and alarms, Budgets and the Budget watcher, Cost Anomaly Detection, the feedback email (`FeedbackNotifyFn`), optional eval schedule, optional Bedrock invocation logging (context `invocationLogging`) | `infra/retrieval-stack.ts` `buildRetrievalStack`, `RetrievalStack` |
 | `RagDocsStack` | This MkDocs site on CloudFront and S3. Only with `--context docsStack=true` | `infra/web-stack.ts` `buildDocsStack` |
 
@@ -163,18 +163,28 @@ flowchart TD
   FN --> SNS
 ```
 
-The sync path. IngestAll calls the exporters too: `commit` writes the last complete sync.
+The sync path. The 2 sources export as 2 independent executions. Each sends 1 ingestion request to 1 shared queue.
+IngestSource indexes them in turn.
 
 ```mermaid
 flowchart TD
-  GL["GitLab Markdown"] --> EX
-  CF["Confluence pages"] --> EX
-  SC["EventBridge Scheduler<br/>twice a day"] --> EA["ExportAll"]
-  EA --> EX["Exporters<br/>GitLab, Confluence"]
-  EX --> S3["S3 corpus<br/>+ exact table"]
-  EA --> IA["IngestAll"]
-  IA -->|"acquire, commit, release"| EX
-  IA --> KB["Knowledge Base ingestion job<br/>S3 Vectors"]
+  GL["GitLab Markdown"] --> EXG
+  CF["Confluence pages"] --> EXC
+  subgraph LG["Lane gitlab"]
+    SCG["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EAG["ExportSource<br/>1 execution"]
+    EAG --> EXG["GitLab exporter<br/>1 child per project"]
+  end
+  subgraph LC["Lane confluence"]
+    SCC["EventBridge Scheduler<br/>03:00 and 12:00 UTC"] --> EAC["ExportSource<br/>1 execution"]
+    EAC --> EXC["Confluence exporter<br/>1 child per space"]
+  end
+  EXG --> S3["S3 corpus<br/>+ exact table"]
+  EXC --> S3
+  EAG -->|"ingestion request"| Q["SQS queue"]
+  EAC -->|"ingestion request"| Q
+  Q --> CO["Consumer Lambda"] --> IS["IngestSource<br/>1 run per request"]
+  IS -->|"take over lock,<br/>commit, release"| LOCK["Freshness table"]
+  IS --> KB["Knowledge Base ingestion job<br/>S3 Vectors"]
   S3 -.-> KB
 ```
 
@@ -210,20 +220,21 @@ every answer through the single answer gate.
 ## Path 2: Sync
 
 **Purpose.** Copy approved GitLab Markdown and Confluence pages into S3 (only changed content), then
-ingest them into the Knowledge Base. The 2 sync machines exist only when at least 1 source is configured
+ingest them into the Knowledge Base. The sync machines and the queue exist only when at least 1 source is configured
 (context `gitlabProjects` or `confluenceSpaces`).
 
 | Box | What it does | Entry point |
 |---|---|---|
-| EventBridge Scheduler | Starts ExportAll twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). 1 missed run still leaves the index younger than the 48 h stale warning. | `infra/constructs/export-all-construct.ts` `ExportAll` (`CfnSchedule`); times `infra/constructs/sync-timing.ts` `SYNC_SCHEDULE_HOURS_UTC` |
-| ExportAll | 1 parallel branch per source: acquire the source lock, export the batches, summarise. A timed-out batch makes the export incomplete, and the later batches still run. Then it starts IngestAll. No time budget ([D-133](../decision-log.md#d-133)). | `infra/constructs/export-all-construct.ts` `ExportAll`; steps `infra/constructs/sync-steps.ts` `exportBranch` |
-| Exporters (2 Python Lambdas) | 1 per source, Python 3.14, 15 min, reserved concurrency 1. 5 protocol actions: `acquire`, `exportBatch`, `summarise`, `release`, `commit`. The project and space allowlists ship as files in the package. Each exporter reads and writes only its own corpus prefix and its own state key `ingestion-state/<source>/state.json`. | `ingestion/gitlab_export/handler.py` and `ingestion/confluence_export/handler.py` `lambda_handler`; `ingestion/common/handler.py` `run_export`; `ingestion/common/protocol.py` `run_action`; CDK `infra/constructs/source-export-construct.ts` `SOURCE_EXPORTS`, `SourceExportConstruct`; `infra/constructs/python-export-lambda.ts` |
-| Engine and source adapters | 1 engine for every source. SHA-gated writes, removal markers, a checkpoint every 200 documents. | `ingestion/common/engine.py` `export_batch` (read its docstring first); `ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py` |
-| S3 corpus and exact table | Corpus bucket with prefixes `gitlab/` and `confluence/` and the sync state under `ingestion-state/`; the exact-lookup table. The source lock and the last complete sync live in the freshness table. | `infra/ingestion-stack.ts` `IngestionStack`; lock `ingestion/common/lock.py` `DynamoSourceLock` (the only writer) |
-| IngestAll | Runs 1 Knowledge Base ingestion job at a time, commits the last complete sync and releases the lock. `GetIngestionJob` retries transient errors 4 times. An unknown job outcome keeps the lock until it expires ([D-134](../decision-log.md#d-134)). | `infra/constructs/ingest-all-construct.ts` `IngestAllConstruct` |
+| EventBridge Scheduler | 1 schedule per source starts 1 ExportSource execution at 03:00 and 12:00 UTC ([times](architecture.md#the-ingestion-path-end-to-end)). The schedules are DISABLED until `syncSchedulesEnabled` is `true`. A schedule that cannot start goes to `ScheduleDlq`. 1 missed run still leaves the index younger than the 48 h stale warning. | `infra/constructs/export-source-construct.ts` `ExportSource` (`CfnSchedule`); times `infra/constructs/sync-timing.ts` `SYNC_SCHEDULE_HOURS_UTC` |
+| ExportSource | Each source runs as its own independent execution, with no wait for the other. It adds the source lock (native DynamoDB), then `ExportScopes`: a Distributed Map with 1 child execution per project or space, at most `sourceExport.<source>.concurrency` at once. Each child loops up to 8 rounds. Then `CleanupRemovedScopes` and `Completion` (native). A timed-out scope ends `killed`, and the outcome becomes `interrupted`. A usable export sends 1 ingestion request to the SQS queue. | `infra/constructs/export-source-construct.ts` `ExportSource`; `infra/constructs/scope-export-steps.ts` `buildScopeProcessor`; shared parts `infra/constructs/sync-steps.ts` |
+| Exporters (2 Python Lambdas, plus 1 cleanup Lambda each) | 1 per source, Python 3.14, 15 min, reserved concurrency from `sourceExport.<source>.concurrency` (default 1). 1 call exports 1 scope and returns `done`, `more`, `wait` or `busy`. The exporter only reads the source lock. The project and space allowlists ship as files in the package. Each exporter reads and writes only its own corpus prefix and its own checkpoints, `ingestion-state/<source>/scopes/` and `listings/`. | `ingestion/gitlab_export/handler.py` and `ingestion/confluence_export/handler.py` `lambda_handler`; `ingestion/common/handler.py` `run_export`; `ingestion/common/scope_worker.py` `export_one_scope`; CDK `infra/constructs/source-export-construct.ts` `SOURCE_EXPORTS`, `SourceExportConstruct`; `infra/constructs/cleanup-source-construct.ts`; `infra/constructs/python-export-lambda.ts` |
+| Engine and source adapters | 1 engine for every source. SHA-gated writes, removal markers, a checkpoint every 25 documents. | `ingestion/common/engine.py` `export_scope` (read its docstring first); `ingestion/gitlab_export/adapter.py`, `ingestion/confluence_export/adapter.py` |
+| S3 corpus and exact table | Corpus bucket with prefixes `gitlab/` and `confluence/` and the scope checkpoints and listings under `ingestion-state/`; the exact-lookup table (`pk` identifier, `sk` document, GitLab rows only). The source lock and the last complete sync live in the freshness table. | `infra/ingestion-stack.ts` `IngestionStack`; lock `ingestion/common/lock.py` `DynamoSourceLock` (the only writer) |
+| SQS queue and consumer | 1 shared Standard queue (14 days). Each source sends 1 request after its export. A request that fails 5 receives goes to `IngestSourceDlq`. The consumer Lambda (batch 1) starts 1 IngestSource run per request, named `<source>-<export id>`. | `infra/constructs/ingest-source-construct.ts`; `ingestion/sync_consumer/handler.py` |
+| IngestSource | 1 run per request. It checks the request and takes over the lock (`AcceptIngestionRequest`), runs 1 Knowledge Base ingestion job and polls it with `RenewLock`. Bedrock allows 1 active job across the Knowledge Base, so a busy Knowledge Base means `WaitCapacity` (300 s): the sources index in turn. Only a complete job and a complete export reach `CommitIngestion` (the last complete sync and the lock release in 1 transaction). An unresolved start keeps the lock for the Owner ([D-134](../decision-log.md#d-134)). | `infra/constructs/ingest-source-construct.ts` `IngestSource` |
 | Knowledge Base on S3 Vectors | 2 data sources with `SEMANTIC` chunking and the name suffix `-sem`. Embedding model from context `embeddingModelArn`, default Titan Text Embeddings V2, 1024 dimensions. | `infra/constructs/s3-vectors-kb-construct.ts` `S3VectorsKbConstruct` |
 
-**Contracts.** `contracts/sync-protocol.contract.json` (actions, batch plan, rate limits);
+**Contracts.** `contracts/sync-protocol.contract.json` (the ingestion request, the lock owner forms, the `Completion` outcomes, the scope worker result);
 `contracts/source-record.contract.json`.
 
 **Docs.** `ingestion/AGENTS.md`; [architecture.md](architecture.md) section 5;
@@ -235,7 +246,7 @@ ingest them into the Knowledge Base. The 2 sync machines exist only when at leas
 
 | Box | What it does | Entry point |
 |---|---|---|
-| CloudWatch alarms | Defined in 9 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`, `ingest-all-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event. The freshness alarm fires after 22 h without a heartbeat. | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
+| CloudWatch alarms | Defined in 9 files: `observability-construct.ts`, `query-api-construct.ts`, `cost-control-construct.ts`, `feedback-notify-construct.ts`, `python-export-lambda.ts`, `export-source-construct.ts`, `ingest-source-construct.ts`, `ops-alarm.ts`, `s3-vectors-kb-construct.ts` (all in `infra/constructs/`). Alarms fire on the first event. The freshness alarm fires after 22 h without a heartbeat. | `infra/constructs/ops-alarm.ts` `opsAlarm`, `executionAlarms` |
 | SNS `OpsAlerts` | The 1 ops topic for both stacks. Email subscription from context `opsAlertEmail`. It also carries the thumbs-down emails, with the attribute `source = feedback`. | `infra/ingestion-stack.ts` `IngestionStack` (`OpsAlerts`) |
 | Dashboard | 1 dashboard: metrics from the audit record, `AWS/Bedrock` throttles, and cost widgets when every model in use has a price. 1 saved Logs Insights query lists the refused questions the corpus cannot answer; the RAG service owner runs it every Monday (`docs/RUNBOOK.md`). | `infra/constructs/observability-construct.ts` `ObservabilityConstruct` |
 | AWS Budgets | Daily budget (default 20 USD) alerts only. Monthly budget at 100 % actual sets the Spend stop (values: `DEPLOYER.md`, "The file, filled"). Filter: cost tag `project=rag-system` (ADR-0018). Cost Anomaly Detection alerts `OpsAlerts` on an anomaly of 10 USD or more. | `infra/constructs/cost-control-construct.ts` `CostControlConstruct` |

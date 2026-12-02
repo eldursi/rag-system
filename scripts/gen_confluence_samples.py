@@ -3,7 +3,7 @@
 Input: ``sample-confluence/pages.json`` and ``sample-confluence/bodies/<id>.html`` (page bodies in the
 style of the REST v2 ``body-format=export_view``). Each page goes through the production path:
 ``ConfluenceHttpSource.read_page`` (fed a v2-shaped JSON reply instead of HTTP), ``ConfluenceAdapter`` and
-``engine.export_batch``. The objects the engine writes under ``confluence/`` land in
+``common.local_export.export_locally`` (the Lambda's scope path, in memory). The objects the engine writes under ``confluence/`` land in
 ``sample-confluence/corpus/`` with the same keys, so the seed bytes equal what a real sync writes.
 
 Run from the repo root:  python3 scripts/gen_confluence_samples.py [--check]
@@ -18,7 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ingestion"))
 
-from common import engine  # noqa: E402
+from common import engine
+from common.local_export import export_locally  # noqa: E402
 from confluence_export import content  # noqa: E402
 from confluence_export.adapter import ConfluenceAdapter  # noqa: E402
 from confluence_export.confluence_client import ConfluenceHttpSource  # noqa: E402
@@ -95,7 +96,7 @@ def generate() -> dict[str, bytes]:
     spec = json.loads((SAMPLES / "pages.json").read_text(encoding="utf-8"))
     adapter = ConfluenceAdapter(_SampleSource(spec))
     store = _MemoryStore()
-    result = engine.export_batch(adapter, store, None, adapter.scopes, lambda: None)
+    result = export_locally(adapter, store, None)
     if not result.export_complete or result.held_back:
         raise SystemExit(f"sample export incomplete: held_back={result.held_back} stale={result.stale}")
     return {k.removeprefix(content.PAGE_PREFIX): v for k, v in store.objects.items()

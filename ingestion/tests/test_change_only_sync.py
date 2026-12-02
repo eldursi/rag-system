@@ -1,4 +1,4 @@
-"""Change-only sync, driven through ``export_batch`` on the shared engine.
+"""Change-only sync, driven through ``export_scope`` (``tests/support/runs.export_all``) on the shared engine.
 
 GitLab: the project's default branch and HEAD SHA are compared with the sync state. An unchanged
 project costs 2 API calls. A moved HEAD is diffed with ``repository/compare?straight=true``; a
@@ -17,14 +17,14 @@ import unittest
 import urllib.parse
 from unittest import mock
 
-from common.engine import SourceUnavailable, SyncState
+from common.engine import SyncState
 from confluence_export.adapter import ConfluenceAdapter
 from confluence_export.confluence_client import ConfluenceHttpSource
 from gitlab_export import content
 from gitlab_export.adapter import COMPARE_MAX_PATHS, GITLAB_DIFF_FILES_LIMIT, GitLabAdapter
 from gitlab_export.models import Diff
 from tests.support.http_fakes import no_wait_retry, resp
-from tests.support.runs import export_all
+from tests.support.runs import SourceUnavailable, export_all
 from tests.support.sources import (
     PROJECT, FakeConfluence, FakeGitLabProject, GitLabApi, blob, confluence_page as page,
     confluence_page_key as page_key, gitlab_http_source, serving,
@@ -150,7 +150,7 @@ class TestCompareSizeCap(unittest.TestCase):
         gitlab = FakeGitLabProject({"f0.md": "# f0"})
         gitlab.push("s2", tuple(changed(f"f{i}.md") for i in range(changed_paths)), gitlab.files)
         prior = SyncState(cursors={content.s3_key_for(PROJECT, ""): {"defaultBranch": "main", "sha": "s1"}})
-        return GitLabAdapter(gitlab).list_scope(prior, PROJECT), gitlab
+        return GitLabAdapter(gitlab).list_scope_resumable(prior, PROJECT, None, lambda: False)[0], gitlab
 
     def test_a_compare_at_the_cap_is_used(self):
         changes, gitlab = self._list(COMPARE_MAX_PATHS)

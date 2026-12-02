@@ -93,7 +93,7 @@ The step where the Knowledge Base reads the Corpus bucket and updates the index.
 _Avoid_: indexing run, ingest
 
 **Sync machine**:
-1 of the 2 workflows that run a Sync: ExportAll runs the Exports, IngestSource runs 1 Ingestion job per Ingestion request.
+1 of the 2 workflows that run a Sync: ExportSource runs the Export of 1 Source, IngestSource runs 1 Ingestion job per Ingestion request.
 _Avoid_: sync workflow, pipeline
 
 **Sync State**:
@@ -126,7 +126,7 @@ A run leaves 1 Source alone because another run has its Source lock. A Skip is n
 _Avoid_: conflict, locked failure
 
 **Run**:
-1 start of 1 Sync machine: an ExportAll run or an IngestSource run.
+1 start of 1 Sync machine: an ExportSource run (1 Source) or an IngestSource run.
 _Avoid_: execution (except in AWS Step Functions text), sync run, job (an Ingestion job is a Knowledge Base step)
 
 **Index age**:
@@ -141,9 +141,9 @@ _Avoid_: expired (for the Index age)
 A Source has a held-back document, or a project or space it could not read. The system still answers, with a warning.
 _Avoid_: degraded
 
-**Batch plan**:
-The ordered list of batches that 1 Export works through for 1 Source. A batch is a group of GitLab projects or Confluence spaces.
-_Avoid_: page, chunk
+**Scope round**:
+1 call of the exporter for 1 scope (1 GitLab project or 1 Confluence space). It returns done, more, wait or busy. The next round resumes from the checkpoint of that scope.
+_Avoid_: batch, batch plan, page, chunk
 
 **Rate limit**:
 The most calls per second that an Export makes to 1 Source.

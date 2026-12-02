@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { EU_INFERENCE_REGIONS } from '../../infra/config.js';
-import { synthRetrieval } from '../support/synth.js';
+import { policyStatements, synthRetrieval } from '../support/synth.js';
 
 const template = (context: Record<string, unknown> = {}): Template => synthRetrieval(context);
 
@@ -36,11 +36,15 @@ describe('architecture: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
     expect(new Set(regions)).toEqual(new Set(EU_INFERENCE_REGIONS));
   });
 
-  // D-164: the query Lambda only BatchGets the exact and freshness tables (no Scan, no Query).
-  it('grants no dynamodb:Scan or dynamodb:Query on any role', () => {
-    const json = JSON.stringify(template().toJSON());
+  // ADR-0023 amends D-164: Query is restricted to the exact table.
+  it('grants Query only on the exact table and no Scan', () => {
+    const t = template();
+    const json = JSON.stringify(t.toJSON());
     expect(json).not.toContain('dynamodb:Scan');
-    expect(json).not.toContain('dynamodb:Query');
     expect(json).toContain('dynamodb:BatchGetItem');
+    const query = policyStatements(t).filter((s) =>
+      (Array.isArray(s.Action) ? s.Action : [s.Action]).includes('dynamodb:Query'));
+    expect(query).toHaveLength(1);
+    expect(JSON.stringify(query[0].Resource)).toContain('ExactIndexTable');
   });
 });

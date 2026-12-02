@@ -3,7 +3,7 @@
 // ignores credentials, so the exporters get 2 fake secrets from here instead of the real ones.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SecretValue } from 'aws-cdk-lib';
+import { Duration, SecretValue } from 'aws-cdk-lib';
 import { HttpApi } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
@@ -21,12 +21,19 @@ export class SourceMock extends Construct {
   readonly gitlabSecret: ISecret;
   readonly confluenceSecret: ISecret;
 
-  constructor(scope: Construct, id: string) {
+  /** Spec 6 switches (dev only): `latencyMs` per answer (at most 20 s), `retryAfterSeconds` 429 windows. */
+  constructor(scope: Construct, id: string, slowGitlab = false, switches: { latencyMs?: number; retryAfterSeconds?: number } = {}) {
     super(scope, id);
     const fn = new NodejsFunction(this, 'Fn', {
       runtime: Runtime.NODEJS_24_X,
       entry: ENTRY,
       handler: 'handler',
+      timeout: Duration.seconds(25),
+      environment: {
+        ...(slowGitlab ? { MOCK_SLOW_GITLAB: 'true' } : {}),
+        ...(switches.latencyMs ? { MOCK_LATENCY_MS: String(Math.min(switches.latencyMs, 20_000)) } : {}),
+        ...(switches.retryAfterSeconds ? { MOCK_RETRY_AFTER_SECONDS: String(switches.retryAfterSeconds) } : {}),
+      },
       logGroup: opsLogGroup(this, 'Logs'),
     });
     const api = new HttpApi(this, 'Api', { defaultIntegration: new HttpLambdaIntegration('Mock', fn) });

@@ -3,6 +3,7 @@
 // context key is 1 row in CONTEXT_KEYS: the row drives the key check, the parse and the argument.
 // The file must not contain secrets (`assertNoSecretKeys`); only scripts/deploy-production.ts
 // reaches AWS with it.
+import { SYNC_SOURCES, sourceExportSettings, type SyncSource } from './constructs/sync-timing.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ACCOUNT_ID, ENV, assertEuModelArn, parseEmbeddingModelArn, parseOptionalPositiveInteger } from './config.js';
@@ -52,6 +53,10 @@ export interface DeploymentConfig {
     // Cannot change in place (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
     readonly embeddingModelArn?: string;
     readonly opsAlertEmail: string;
+    // Turns the 2 ExportSource schedules on. Off by default: set it only with real source credentials.
+    readonly syncSchedulesEnabled?: boolean;
+    // Per-source export rate, concurrency and round caps (spec 3.4); unset keys keep the defaults.
+    readonly sourceExport?: Readonly<Record<string, Readonly<Record<string, number>>>>;
   };
 }
 type Context = DeploymentConfig['context'];
@@ -142,6 +147,18 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
   { key: 'dailyBudgetUsd', parse: positiveInteger },
   { key: 'monthlyBudgetUsd', parse: positiveInteger },
   { key: 'organizationManagementAccount', parse: boolean },
+  { key: 'syncSchedulesEnabled', parse: boolean },
+  {
+    key: 'sourceExport', emit: (value) => JSON.stringify(value),
+    parse: (value, name) => {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${name} must be an object per source`);
+      for (const source of Object.keys(value)) {
+        if (!(SYNC_SOURCES as readonly string[]).includes(source)) throw new Error(`${name}.${source} is not a source`);
+        sourceExportSettings(value, source as SyncSource);
+      }
+      return value;
+    },
+  },
   {
     key: 'anomalyMonitorArn',
     parse: (value, name) => {

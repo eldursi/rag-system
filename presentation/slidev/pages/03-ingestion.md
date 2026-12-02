@@ -6,28 +6,28 @@ layout: default
 
 # Document Ingestion Architecture
 
-<p class="sub">Two scheduled runs a day copy approved pages into an S3 bucket.</p>
+<p class="sub">Two per-source schedules start independent exports into S3.</p>
 
 <div class="awsw"><AwsArch focus="ingest" /></div>
 
 <!--
 The architecture has two background stages before anyone asks a question. The first is ingestion, and its job is narrow: get the approved pages out of GitLab and Confluence and into storage we control.
 
-*(Point to the highlighted bottom-left of the map.)* EventBridge Scheduler starts the ExportAll workflow at 03:00 and 12:00 UTC. ExportAll is a Step Functions state machine that runs one exporter Lambda per source. Each exporter reads its token from Secrets Manager, reads the approved scopes through the source's API, and writes each page into an ordinary, versioned S3 bucket, with a small metadata file next to it. DynamoDB holds a lock per source and the progress records.
+*(Point to the highlighted bottom-left of the map.)* EventBridge Scheduler has two schedules, one per source, at 03:00 and 12:00 UTC. Each starts its own execution of the ExportSource workflow, a Step Functions state machine. GitLab does not wait for Confluence. Each exporter reads its token from Secrets Manager, reads the approved scopes through the source's API, and writes each page into an ordinary, versioned S3 bucket, with a small metadata file next to it. DynamoDB holds a lock per source. S3 holds one checkpoint per scope.
 
 The S3 bucket is where ingestion ends. Everything after it is indexing.
 
-Those times are when a run starts. A run can finish hours later, skip a source or fail, so two scheduled runs a day are not the same as two fresh copies a day. I come back to that on the synchronisation timeline.
+Those times are when a run starts. A run can finish hours later, skip its source or fail, so two scheduled runs a day are not the same as two fresh copies a day. I come back to that on the synchronisation timeline.
 
 I follow one document through this stage: the sample Incident Response Runbook.
 
 **If useful:**
-AWS also uses the word "ingestion": a Bedrock "ingestion job" builds the index. In this review that job belongs to indexing. Our ingestion is our own export into S3. The exporters are Python, one per source, on one shared engine.
+AWS also uses the word "ingestion": a Bedrock "ingestion job" builds the index. In this review that job belongs to indexing. Our ingestion is our own export into S3. The exporters are Python, one per source, on one shared engine. Both schedules stay disabled until `syncSchedulesEnabled` is true; a manual start uses the same input, for example `{"source":"gitlab"}`.
 
 **Reference (not spoken):**
 - Schedule: 03:00 and 12:00 UTC; runs are spaced 9 h and 15 h apart.
 - Likely question: "Why not on every change?" Answer on the next slide: webhooks need a public endpoint, a paid GitLab tier and a Confluence app, and Confluence has no feed that reports deletions.
-- Sources: infra/ingestion-stack.ts:90-95, 122-188; infra/constructs/export-all-construct.ts:46-117; infra/constructs/sync-timing.ts:43-45; ingestion/common/engine.py; ingestion/common/lock.py.
+- Sources: infra/ingestion-stack.ts:90-95, 122-188; infra/constructs/export-source-construct.ts; infra/constructs/sync-timing.ts; ingestion/common/engine.py; ingestion/common/lock.py.
 -->
 
 ---
@@ -36,7 +36,58 @@ layout: default
 
 <div class="sec i">03 · Document ingestion</div>
 
-# Source Integration
+# Document Preparation: Control and Data Flow
+
+<p class="sub">Each source exports on its own; each finished export queues one request for indexing.</p>
+
+<div class="prep">
+  <div class="prep-label">Control flow</div>
+  <div class="prep-row">
+    <div class="prep-node"><img src="/icons/eventbridge.svg"><b>Scheduler</b><span>1 schedule per source</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/stepfunctions.svg"><b>ExportSource</b><span>1 execution per source</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/sqs.svg"><b>SQS queue</b><span>1 request per export</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/stepfunctions.svg"><b>IngestSource</b><span>1 execution per request</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/kb.svg"><b>Knowledge Base</b><span>start and poll job</span></div>
+  </div>
+  <div class="prep-label">Document and vector data</div>
+  <div class="prep-row">
+    <div class="prep-node"><b>GitLab · Confluence</b><span>approved source scopes</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/lambda.svg"><b>Exporters</b><span>Markdown · rendered HTML</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/s3.svg"><b>S3 corpus bucket</b><span>documents and metadata</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/kb.svg"><b>Knowledge Base</b><span>chunk and embed</span></div><div class="prep-arrow">→</div>
+    <div class="prep-node"><img src="/icons/s3vectors.svg"><b>S3 Vectors</b><span>passages and vectors</span></div>
+  </div>
+</div>
+<p class="note mt-s">A DynamoDB lock per source passes from the export to the indexing run.</p>
+
+<style>
+.prep { display: grid; gap: 8px; margin-top: 10px; }
+.prep-label { font-size: 17px; font-weight: 700; color: var(--green); text-transform: uppercase; }
+.prep-row { display: flex; align-items: stretch; gap: 7px; }
+.prep-node { flex: 1; min-width: 0; border: 2px solid var(--slate); border-radius: 8px; padding: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 16px; line-height: 1.2; }
+.prep-node img { width: 30px; height: 30px; margin-bottom: 3px; }
+.prep-node span { font-size: 14px; margin-top: 3px; }
+.prep-arrow { align-self: center; color: var(--green); font-size: 23px; font-weight: bold; }
+</style>
+
+<!--
+The same preparation pipeline has two different flows. The top row is control. Each EventBridge schedule starts one ExportSource execution for its source. When that export is usable, it sends one request to a shared SQS queue. A consumer Lambda reads the request and starts one IngestSource execution. IngestSource takes over the source lock, starts a Knowledge Base ingestion job and polls it. No export waits for another source, and none waits for an ingestion job.
+
+The lower row follows the documents. Each exporter reads approved source scopes and writes the document and metadata to the corpus bucket. The Bedrock Knowledge Base reads that bucket, chunks and embeds the content, then writes the index in S3 Vectors.
+
+Exporters read their source tokens from Secrets Manager. DynamoDB stores a lock for each source. Export checkpoints are stored in S3, one per scope. ExportSource keeps its lock when it sends the request, and IngestSource takes it over, so the source is never unlocked between the two. The lock is released only with the commit or on a known end.
+
+**Reference (not spoken):**
+- Sources: infra/constructs/export-source-construct.ts; infra/constructs/ingest-source-construct.ts; infra/ingestion-stack.ts; ingestion/common/engine.py; ingestion/common/lock.py.
+-->
+
+---
+layout: default
+---
+
+<div class="sec i">03 · Document ingestion</div>
+
+# Document Integration Strategy
 
 <p class="sub">Three decisions: how documents are obtained, indexed and stored.</p>
 
@@ -44,13 +95,13 @@ layout: default
 <thead><tr><th style="width:27%">Decision</th><th style="width:26%">Selected</th><th>Responsibility and reason</th></tr></thead>
 <tbody>
 <tr><td><b>Obtain the documents</b></td><td>Scheduled custom exporters</td><td>Write documents to S3; no connector covers both <span class="basis c">constraint</span></td></tr>
-<tr><td><b>Index them</b></td><td>Bedrock Knowledge Base</td><td>Parse, chunk, embed, write vectors <span class="basis c">owner decision</span></td></tr>
-<tr><td><b>Store the vectors</b></td><td>S3 Vectors, our account</td><td>Ownership, ADR-0017; see indexing <span class="basis c">owner decision</span></td></tr>
+<tr><td><b>Index them</b></td><td>Bedrock Knowledge Base</td><td>Parse, chunk, embed, write vectors <span class="basis c">project decision</span></td></tr>
+<tr><td><b>Store the vectors</b></td><td>S3 Vectors, our account</td><td>Owned index; store chosen for cost and operations <span class="basis c">project decision</span></td></tr>
 </tbody>
 </table>
 
 <div class="cols c2 mt-m sialt">
-  <div class="panel"><div class="k">Managed connectors</div><p>None for GitLab; no new Confluence ones on a customer-managed KB.</p></div>
+  <div class="panel"><div class="k">Managed connectors</div><p>No GitLab connector; new Confluence connectors need a Managed KB. An owned index was chosen.</p></div>
   <div class="panel"><div class="k">Webhooks</div><p>Public endpoint, paid GitLab tier, Confluence app; little gain.</p></div>
 </div>
 
@@ -65,7 +116,7 @@ The first is how we obtain the documents. We use scheduled custom exporters. The
 
 The second is who parses, chunks, embeds and indexes those documents. That is a Bedrock Knowledge Base. We kept the managed capability there.
 
-The third is where the vectors live: an S3 Vectors index in our own account. That is my ownership decision, and I cover it in the indexing section.
+The third is where the vectors live: an S3 Vectors index in our own account. Ownership rules out a Managed Knowledge Base. Cost and operations distinguish S3 Vectors among the owned-store alternatives. I cover that decision in the indexing section.
 
 *(Point to the two panels at the bottom.)* So why custom code for the first decision? The requirement is both sources, feeding an index we own. AWS has no managed GitLab connector at all. For Confluence, AWS no longer supports new Confluence connectors on a customer-managed knowledge base; existing ones keep working, and AWS points new users to a Managed Knowledge Base, which would not use our own index. That is a restriction on one configuration, not a rejection of managed connectors in general.
 
@@ -76,7 +127,7 @@ The trade-off is real. We own extraction, change detection, removals and freshne
 To keep that cost down, both sources share one engine.
 
 **If useful:**
-The basis labels on the table are the review's evidence types: "constraint" means the platform left one option; "owner decision" means a recorded decision with its rationale in an ADR or the decision log.
+The basis labels on the table are the review's evidence types: "constraint" means the platform left one option; "project decision" means a decision I recorded with its rationale in an ADR or the decision log.
 
 **Reference (not spoken):**
 - Evidence type: constraint (connector coverage), owner decision (Knowledge Base for indexing, D-109; vector ownership, ADR-0017). Managed KB is closed (D-149).
@@ -90,9 +141,9 @@ layout: default
 
 <div class="sec i">03 · Document ingestion</div>
 
-# Source Formats and Change Detection
+# Source Adapters and the Shared Export Engine
 
-<p class="sub">Both source adapters use the same engine and output format.</p>
+<p class="sub">Both source adapters use the same engine and output contract.</p>
 
 <div class="conv">
   <div class="cv-src">
@@ -100,7 +151,7 @@ layout: default
     <div class="cv-ad"><b>Confluence adapter</b><span>approved spaces, all current pages</span><span>service account · 300 calls/min</span><span>change: page version</span><span>stores rendered HTML</span></div>
   </div>
   <div class="cv-ar">→</div>
-  <div class="cv-eng"><b>Shared engine</b><span>list, plan, fetch</span><span>write only on a hash change</span><span>remove deleted pages</span><span>hold back oversized files</span><span>checkpoint, lock, retry</span></div>
+  <div class="cv-eng"><b>Shared engine</b><span>list, fetch, compare</span><span>write only on a hash change</span><span>remove deleted pages</span><span>hold back oversized files</span><span>checkpoint per scope, retry</span></div>
   <div class="cv-ar">→</div>
   <div class="cv-out"><b>Output contract</b><span class="mono">gitlab/&lt;repo&gt;/&lt;path&gt;</span><span class="mono">confluence/&lt;SPACE&gt;/&lt;id&gt;.html</span><span>+ <span class="mono">.metadata.json</span> each</span><span>url · title · deprecated · modified_at</span></div>
 </div>
@@ -129,7 +180,7 @@ The two sources are different, but they are not two systems. Each has a small so
 
 That HTML is the result of a replacement. Our first design converted Confluence pages to Markdown with our own converter. In use, it could not render Confluence macros, so content was lost. We replaced the converter: the exporter now asks Confluence for its rendered export view, and the Knowledge Base parses that HTML directly. That decision rests on an observed functional failure, not on a measured comparison of formats.
 
-*(Middle.)* The shared engine runs the sync loop for both. It plans the work, writes a file only when its content hash changes, removes pages that disappeared from the source, holds back files that are too large, saves checkpoints, and owns the lock and the retries.
+*(Middle.)* The shared engine runs the sync loop for both. It lists the scope, writes a file only when its content hash changes, removes pages that disappeared from the source, holds back files that are too large, saves one checkpoint per scope, and handles the retries. The lock is not in the engine: the workflow takes it.
 
 *(Right.)* Both adapters write the same contract: a document under a source prefix, and a metadata file next to it with the URL, title, deprecated flag and modification time.
 
@@ -152,14 +203,14 @@ layout: default
 
 <div class="sec i">03 · Document ingestion</div>
 
-# Source Approval and Scope
+# Document Approval and Source Scope
 
 <p class="sub">Approval covers a whole project or space; no individual page is approved.</p>
 
 <div class="flow i">
   <div class="st"><b>Content owner</b>approves a project or space in writing <span class="note">process</span></div>
   <div class="ar"></div>
-  <div class="st"><b>Owner</b>adds it to the allow list <span class="note">manual step</span></div>
+  <div class="st"><b>Project owner</b>adds it to the allow list <span class="note">manual step</span></div>
   <div class="ar"></div>
   <div class="st i"><b>Allow list</b><span class="mono">gitlabProjects<br>confluenceSpaces</span></div>
   <div class="ar"></div>
@@ -206,30 +257,30 @@ layout: default
 
 <div class="sec i">03 · Document ingestion</div>
 
-# ExportAll Workflow
+# Orchestrating Document Ingestion
 
-<p class="sub">Each source runs in its own branch, in batches sized to its API limit.</p>
+<p class="sub">Each source runs as its own execution, with one child execution per project or space.</p>
 
 <div class="flow i exf">
-  <div class="st"><b>Scheduler</b>03:00 and 12:00 UTC</div>
+  <div class="st"><b>Scheduler</b>03:00, 12:00 UTC</div>
   <div class="ar"></div>
-  <div class="st i"><b>1 · Take the lock</b>Already held: skip this source</div>
+  <div class="st i"><b>1 · Take the lock</b>Held: skip source</div>
   <div class="ar"></div>
-  <div class="st i"><b>2 · Plan batches</b>Sized to the source's calls a minute</div>
+  <div class="st i"><b>2 · Export</b>1 child per scope</div>
   <div class="ar"></div>
-  <div class="st i"><b>3 · Run batches</b>One at a time; checkpoint every 200 documents</div>
+  <div class="st i"><b>3 · Clean up</b>Removed scopes</div>
   <div class="ar"></div>
-  <div class="st i"><b>4 · Summarise</b>Complete or incomplete; release the lock</div>
+  <div class="st i"><b>4 · Complete</b>Evaluate the outcome</div>
   <div class="ar"></div>
-  <div class="st"><b>Start IngestAll</b>If any source is usable; does not wait</div>
+  <div class="st"><b>Send request</b>1 SQS message</div>
 </div>
-<p class="cap mt-s center">Steps 1 to 4 run once per source, GitLab and Confluence in parallel.</p>
-<div class="lockl mt-s"><b>Lock ownership.</b> Each workflow takes its own per-source lock: ExportAll releases its lock at step 4; IngestAll takes a new one before indexing. Between the two, the source is unlocked.</div>
+<p class="cap mt-s center">GitLab and Confluence each run steps 1 to 4 in their own execution. Neither waits for the other.</p>
+<div class="lockl mt-s"><b>Lock handover.</b> The export keeps the lock when it sends the request; indexing takes it over.</div>
 
 <div class="cols c3 mt-m exn">
-  <div class="panel i"><div class="k i">Timeout</div><p>A batch that times out is marked incomplete; later batches still run, and the next run resumes from the checkpoint.</p></div>
-  <div class="panel r"><div class="k r">Other errors</div><p>Stop that source, release its lock and send an alert email.</p></div>
-  <div class="panel r"><div class="k r">IngestAll fails to start</div><p>Retried, then one alert email; exported changes stay in S3, unindexed, until a later run.</p></div>
+  <div class="panel i"><div class="k i">A worker call is killed</div><p>Interrupted: release the lock, send no request. The next run repairs and resumes.</p></div>
+  <div class="panel r"><div class="k r">Other errors</div><p>Failed: release the lock and send an alert.</p></div>
+  <div class="panel r"><div class="k r">Indexing does not start</div><p>Alert after 10 checks. The lock stays for the Owner.</p></div>
 </div>
 
 <style>
@@ -239,94 +290,54 @@ layout: default
 </style>
 
 <!--
-ExportAll is where most of the platform engineering in ingestion sits. It runs one branch per source, GitLab and Confluence, in parallel, and each branch does four things.
+ExportSource is where most of the platform engineering in ingestion sits. It is one workflow definition. Each source runs it as its own independent execution, so GitLab does not wait for Confluence, and each execution does four things.
 
-*(Follow the boxes left to right.)* First, it takes a lock for its source in DynamoDB. If the lock is already held, for example by a run that has not finished, this run skips the source and logs it; it sends no email.
+*(Follow the boxes left to right.)* First, it takes a lock for its source in DynamoDB, with a native conditional write. If the lock is already held, for example by a run that has not finished, this run skips the source and logs it; it sends no email.
 
-Second, it plans batches, each sized to the source's API limit.
+Second, it exports the scopes. A Distributed Map starts one child execution for each GitLab project or Confluence space. The source setting `sourceExport.<source>.concurrency` limits how many children run at once; the default is one and the maximum is forty. Each child loops: check the deadline, call the exporter, and, when the source asks for it, wait for its Retry-After before the next round.
 
-Third, it runs the batches one at a time, saving a checkpoint every 200 documents.
+Third, a cleanup step removes scopes that left the allow list, in rounds.
 
-Fourth, it summarises the source as complete or incomplete, and releases its lock.
+Fourth, a completion step evaluates the outcome as ok, incomplete, interrupted or failed. For ok and incomplete, the export sends one message to the shared SQS queue and keeps the lock for the indexing run.
 
-If at least one source is usable, ExportAll starts IngestAll as a separate execution and does not wait for it. So ExportAll succeeding means indexing was launched, not that it finished.
+*(Bottom panels.)* Failures differ by kind. A scope that runs out of time or rounds makes the export incomplete: the request is still sent, so the changes are indexed, but the last complete sync does not move. A worker call that is killed makes the export interrupted: the lock is released, no request is sent and the next run repairs the scope and resumes from its checkpoint. Any other error makes the export fail: the workflow waits for running exporter calls first when the Map or the cleanup failed, then releases the lock and sends an alert email. If the indexing run cannot resolve its start after ten checks, one alert email goes out, the exported changes wait in S3, and the lock stays until the Owner recovers it.
 
-*(Bottom panels.)* Failures differ by kind. A batch that times out is marked incomplete, later batches still run, and the next run resumes from the checkpoint. Any other error stops that source, releases its lock and sends an alert email. If IngestAll fails to start, the start is retried, one alert email goes out, and the exported changes wait in S3, unindexed, until a later run.
-
-*(Point to the lock line.)* One property matters for consistency. ExportAll releases its lock at the end of its branch; IngestAll takes a new lock later, before indexing. Between the two, the source is unlocked. I treat that as an unvalidated architectural risk, not a confirmed fault. IngestAll records the first export's capture time and completeness, but the Bedrock job indexes the bucket as it is when the job runs. If a second export wrote in that gap, the marker could describe content it did not cover, for example a partial second export recorded as complete. With runs nine and fifteen hours apart, this is unlikely, but nothing prevents it. The decision is whether to close the gap, by holding or transferring the lock, or to accept it; either way it needs a simulator test of overlapping runs.
+*(Point to the lock line.)* One property matters for consistency. The export does not release the lock when it sends the request. IngestSource takes the lock over, renews it while it polls, and releases it only together with the commit or on a known end. So the source is never unlocked between export and indexing. An exporter checks lock ownership before it writes.
 
 What each exporter writes is a document and a small metadata file.
 
 **If useful:**
-- Batches are sized to finish within about seven and a half minutes at the source's rate: 80 calls a minute for GitLab, 300 for Confluence. A listing is never saved half-way: a scope is either listed completely or treated as unreadable. Transient API errors are retried up to four times.
-- If the Scheduler cannot start the workflow, it retries twice within an hour, then sends the event to a dead-letter queue with an alarm.
-- Limits: the workflow may run for 24 hours, each exporter Lambda for 15 minutes, one exporter at a time per source. A first import of every candidate project is estimated at about six hours; that is an assumption, not a measurement.
+- Each child checks an export deadline before every exporter call. Past it, the scope ends incomplete without a call, and the next run resumes. The workflow may run for 24 hours and each exporter Lambda for 15 minutes.
+- A scope listing is continued across rounds from a file in S3, so a large project never needs one long call.
+- The schedules stay disabled until `syncSchedulesEnabled` is true. A manual start uses the same input, for example `{"source":"gitlab"}`.
 
 **Reference (not spoken):**
-- SYNC-02 (Medium, open: verify): handoff consistency, potential scenario only. Proposed treatment: decide close or accept; add a simulator test.
-- SYNC-03, verified in code: acquire is one conditional `PutItem` (atomic); its "or own" clause is safe only because each exporter has reserved concurrency 1; expiry (24 h 30 min) is set at acquisition; commit and release are one transaction conditional on ownership; an exporter checks ownership before writing; a duplicate IngestAll name is caught. While IngestAll holds its lock, an exporter cannot write that source.
-- SYNC-05: IngestAll start failure: retried, one email, ExportAll fails; changes stay in S3 until a later run; the freshness alarm eventually fires.
-- Full state machine: appendix A2.
-- Sources: infra/constructs/export-all-construct.ts:40-117 (StartExecution, no .sync); infra/constructs/sync-steps.ts:116-211; contracts/sync-protocol.contract.json:24-27; ingestion/common/protocol.py:47-63, 128-140; ingestion/common/retry.py:11-31; ingestion/common/engine.py:52-59, 84; infra/constructs/sync-timing.ts:12-18, 32-35; ingestion/common/lock.py:4-10, 46-50, 100-136, 138-184; infra/constructs/ingest-all-construct.ts:151, 271-272.
+- Verified against the synthesized templates: 2 schedules, 1 ExportSource definition, 1 Standard child per scope, `AddLock` as a native `PutItem`, `Completion` as a native evaluation, `SendIngestionRequest` to SQS.
+- A lock past its expiry does not allow takeover (D-258); only the Owner recovers it, after the earlier operation is known to have stopped.
+- Detailed view: next slide.
+- Sources: infra/constructs/export-source-construct.ts; infra/constructs/scope-export-steps.ts; infra/constructs/cleanup-source-construct.ts; infra/constructs/sync-timing.ts; ADR-0022; D-256 to D-261.
 -->
 
 ---
 layout: default
+clicks: 4
 ---
 
 <div class="sec i">03 · Document ingestion</div>
 
-# Document Staging and Metadata
+# ExportSource: Document Ingestion Workflow
 
-<p class="sub">Metadata provides source links and identifies withdrawn pages.</p>
-
-<div class="cols c2 stage">
-  <div>
-    <div class="k i">incident-response.md</div>
-<pre class="codebox mono">&#45;&#45;&#45;
-title: Incident Response Runbook
-identifiers: jira-key:SRE-204
-&#45;&#45;&#45;
-# Incident Response Runbook
-## Severity levels
-…
-## Escalation path
-…</pre>
-  </div>
-  <div>
-    <div class="k i">incident-response.md.metadata.json</div>
-<pre class="codebox mono"><span class="hlb">title</span>: "Incident Response Runbook"
-<span class="hlb">url</span>: "https://gitlab…/incident-response.md"
-source: "gitlab"
-<span class="hl">deprecated</span>: false
-modified_at: 1723161600
-identifiers: ["jira-key#SRE-204"]</pre>
-    <div class="uses">
-      <p><span class="hlb">title</span>, <span class="hlb">url</span> → the source links in each answer</p>
-      <p><span class="hl">deprecated</span> → the filter that excludes withdrawn pages</p>
-    </div>
-  </div>
-</div>
-
-<style>
-.stage { gap: 26px; }
-.uses { margin-top: 14px; display: grid; gap: 8px; font-size: 21px; }
-</style>
+<SyncDiagram part="export" :step="$clicks" />
 
 <!--
-Here is the running example arriving in S3. On the left is the start of the Incident Response Runbook as the exporter writes it; on the right, the metadata file it writes next to it. The field names are real; I have shortened some values to fit.
+This view shows two executions of the ExportSource definition. Each schedule starts the one for its source at 03:00 and 12:00 UTC. They run at the same time, and neither waits for the other.
 
-Two fields matter later. *(Point to title and url.)* The title and URL become the source links in every answer that cites this page. *(Point to deprecated.)* The deprecated flag drives the filter that keeps withdrawn pages out of search. It comes from the document itself: GitLab front matter, or a Confluence label.
-
-There is one limit worth knowing. For a Bedrock Knowledge Base on S3 Vectors, which is our integration, metadata is capped at 1 KB and 35 keys per vector. Above 1 KB, Bedrock skips the file without raising an alarm, so the exporter holds a document back before it reaches the limit.
-
-That bucket is where ingestion ends. Indexing turns these files into a searchable index.
-
-**If useful:**
-There are two buckets, and they are easy to confuse. The corpus bucket holds documents, in ordinary versioned S3. The vector bucket holds vectors, in S3 Vectors. They are different services.
+[click] Route picks the exporter of the source. AddLock takes the source lock in DynamoDB. A held lock skips the source and writes a log entry. It does not send an email.
+[click] The Distributed Map starts one child per project or space. Each round checks the deadline, calls the exporter and waits when the source asks for it, up to the maximum rounds per scope.
+[click] After a cleanup of removed scopes, the completion step evaluates the outcome. An ok or incomplete export sends its own request to SQS. An interrupted export releases the lock without email. A failed export drains if needed, releases the lock and sends an email.
+[click] Each child stops at a deadline before the 24 hour timeout. Unfinished scopes resume from their checkpoint on the next run.
 
 **Reference (not spoken):**
-- Exporter hold-back thresholds: 921 bytes and 30 keys (AGENTS.md). Over 35 keys fails the document with a `KbIngestionFailure` alarm; over 1 KB is skipped silently (D-163). An oversized file being skipped without an alarm is listed under current limitations.
-- The 1 KB / 35-key limit is for S3 Vectors behind a Bedrock Knowledge Base; S3 Vectors on its own has different limits.
-- Sources: ingestion/gitlab_export/content.py:111-171; ingestion/confluence_export/content.py:38-56; ingestion/common/metadata.py:10-16; sample-corpus/runbooks/incident-response.md and its metadata file; D-163; AWS, s3/latest/userguide/s3-vectors-bedrock-kb.html.
+- Limits: workflow 24 h; exporter Lambda 15 min; concurrency setting 1 by default, 40 at most. The drain before a release waits 16 min after a Map or cleanup error.
+- Sources: infra/constructs/export-source-construct.ts; infra/constructs/scope-export-steps.ts; infra/constructs/sync-timing.ts; D-257, D-260.
 -->

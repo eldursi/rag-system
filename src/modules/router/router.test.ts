@@ -74,6 +74,22 @@ describe('Answer path (at handleQuery, on fakes)', () => {
     expect(res.body.citations.map((c) => c.sourceUri)).not.toContain(EXACT_CONTRACT_FIXTURE.exact_row.sourceUri);
   });
 
+  it('returns related links for two documents sharing an identifier', async () => {
+    const exactLookup: ExactLookup = {
+      async lookup(identifiers) {
+        return ok([
+          { identifier: identifiers[0], title: 'Project A', sourceUri: 'https://example.test/a' },
+          { identifier: identifiers[0], title: 'Project B', sourceUri: 'https://example.test/b' },
+        ]);
+      },
+    };
+    const res = await ask(new Router(deps({ exactLookup })), 'status of PROJ-1234');
+    expect(res.body).toMatchObject({ related: [
+      { title: 'Project A', url: 'https://example.test/a' },
+      { title: 'Project B', url: 'https://example.test/b' },
+    ] });
+  });
+
   it('does not repeat an exact hit under related when the answer already cites it', async () => {
     const cited = FakeAnswerGeneration.defaultDraft().evidence.passages[0];
     const exactLookup: ExactLookup = {
@@ -213,7 +229,7 @@ describe('Answer path (at handleQuery, on fakes)', () => {
   // 1 daily-cap unit per /query, whatever the retriever did inside. A hybrid
   // retrieval, and a hybrid retrieval that fell back to vector-only, each take exactly 1 counter call.
   it('meters a hybrid answer and a hybrid fallback with exactly 1 cost-guard call each', async () => {
-    for (const retrieval of [{}, { fallback: true as const }]) {
+    for (const retrieval of [{}, { vectorOnly: true as const }]) {
       let authorizations = 0;
       const costGuard: CostGuard = { async authorizeAnswer() { authorizations += 1; return ok({ decision: 'allowed' }); } };
       const generation = new FakeAnswerGeneration({ ...FakeAnswerGeneration.defaultDraft(), retrieval });

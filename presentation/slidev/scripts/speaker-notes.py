@@ -1,6 +1,7 @@
 # Writes speaker-notes.md: every slide note in deck order. Run from presentation/slidev: python3 scripts/speaker-notes.py
 import re
-order=['slides.md']+[f'pages/{f}' for f in ['01-problem.md','02-architecture.md','03-ingestion.md','04-indexing.md','05-answering.md','06-security-platform.md','07-evaluation.md','08-evolution-pilot.md','appendix.md']]
+cover = open('slides.md').read()
+order = ['slides.md'] + re.findall(r'^src: \./([^\n]+)$', cover, re.M)
 out=['# Speaker notes','','Generated from the slide comments in `slides.md` and `pages/`. Do not edit here; edit the slide, then run `python3 scripts/speaker-notes.py`.','']
 n=0
 for f in order:

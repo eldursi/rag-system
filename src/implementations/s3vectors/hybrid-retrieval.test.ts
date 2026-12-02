@@ -146,7 +146,7 @@ describe('hybridRetriever', () => {
     expect(queries).toHaveLength(2);
     expect(queries[1]!.input.queryTexts).toBeUndefined();
     expect(queries[1]!.input.returnDistance).toBe(true);
-    expect(out.ok && out.value).toMatchObject({ fallback: true });
+    expect(out.ok && out.value).toMatchObject({ vectorOnly: true });
     expect(out.ok && out.value.passages).toHaveLength(1);
   });
 

@@ -1,0 +1,10 @@
+# ADR-0023 - Exact index rows per document
+
+The exact index uses `pk = <kind>#<value>` and `sk = <document key>`. Each document owns its own rows.
+The query Lambda may call `dynamodb:Query` on the exact table only; it must not call `Scan`. The reader
+uses a strongly consistent query and returns up to 3 links per identifier in sort-key order.
+
+The owner approved this rule on 2026-12-02 (D1). Multiple documents can name the same identifier,
+and their related links remain available. This removes cross-scope identifier ownership. It amends
+D-164's prohibition on `Query`. Changing the table key replaces the table; existing source state can
+prevent unchanged documents from refilling it, so an existing deployment needs a reviewed rebuild.

@@ -40,4 +40,7 @@ def get_json(url: str, headers: dict[str, str], retry: RetryPolicy):
         with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:  # noqa: S310 - validated https base
             return json.loads(resp.read().decode("utf-8")), resp.headers
 
-    return retry.call(once)
+    body, response_headers = retry.call(once)
+    # Spec 3.4: the remaining-request headers go to RAG_INGEST_SCOPE_DONE, for later rate tuning.
+    retry.rate_remaining = response_headers.get("RateLimit-Remaining") or response_headers.get("X-RateLimit-Remaining")
+    return body, response_headers

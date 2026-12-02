@@ -223,12 +223,12 @@ describe('ConverseGeneration: retriever and guardrail', () => {
     return { generation, converse: () => sent.filter((c): c is ConverseCommand => c instanceof ConverseCommand) };
   }
   const answer = (text: string, extra: Record<string, unknown> = {}) => ({ output: { message: { role: 'assistant', content: [{ text }] } }, ...extra });
-  const hybrid = async () => ({ ok: true as const, value: { passages: [passage], fallback: true as const } });
+  const hybrid = async () => ({ ok: true as const, value: { passages: [passage], vectorOnly: true as const } });
 
   it('uses the configured retriever and reports its fallback', async () => {
     const { generation } = withModel(answer('Alpha. [1]'), { retriever: hybrid });
     const out = await generation.generate({ text: 'q' }, []);
-    expect(out.ok && out.value.retrieval).toEqual({ fallback: true });
+    expect(out.ok && out.value.retrieval).toEqual({ vectorOnly: true });
     expect(out.ok && out.value.evidence.passages[0]!.sourceUri).toBe('https://wiki/alpha');
   });
 
@@ -260,7 +260,7 @@ describe('ConverseGeneration: retriever and guardrail', () => {
     expect(out.value.text).toBe('');
     expect(out.value.evidence.guardrailBlocked).toBe(true);
     expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'guardrail-intervened/input', detail: 'BLOCKED' }]);
-    expect(out.value.retrieval).toEqual({ fallback: true });
+    expect(out.value.retrieval).toEqual({ vectorOnly: true });
   });
 
   it('treats the blocked-input message as an input block when the trace is missing', async () => {

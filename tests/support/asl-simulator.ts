@@ -2,16 +2,21 @@
 // Functions definition. It follows Next, Choice, Retry and Catch, runs inline Map items and Parallel
 // branches in order, and calls a test handler for every Task, so a test asserts the path an
 // execution takes and the payloads it sends, not only which states exist.
-// JSONPath only (the sync machines use no JSONata). Unsupported fields throw, so a new ASL feature
-// fails loudly here instead of being skipped. Unit tests: tests/asl-simulator.test.ts.
+// JSONPath, plus a state with `QueryLanguage: JSONata` (Arguments, Output and Catch Output; `$states`
+// holds input, result, errorOutput and context). The `jsonata` library (1.8, synchronous) evaluates the
+// expressions; Step Functions follows the 2.0.6 specification, and the functions the sync machines use
+// behave the same in both. `$now()` returns `$$.State.EnteredTime`, so a run is repeatable.
+// Unsupported fields throw, so a new ASL feature fails loudly here instead of being skipped.
+// Unit tests: tests/asl-simulator.test.ts.
 // Not simulated: time (Wait, retry intervals, timeouts). A test raises `States.Timeout` itself.
 import { createHash } from 'node:crypto';
+import jsonata from 'jsonata';
 import type { Template } from 'aws-cdk-lib/assertions';
 
 type Json = unknown;
-type Rule = Record<string, Json> & { Next?: string; Variable?: string; And?: Rule[]; Or?: Rule[] };
+type Rule = Record<string, Json> & { Next?: string; Variable?: string; And?: Rule[]; Or?: Rule[]; Not?: Rule };
 type Retrier = { ErrorEquals: string[]; MaxAttempts?: number } & Record<string, Json>;
-type Catcher = { ErrorEquals: string[]; Next: string; ResultPath?: string | null };
+type Catcher = { ErrorEquals: string[]; Next: string; ResultPath?: string | null; Output?: Json };
 
 export interface AslState {
   Type: string;
@@ -55,10 +60,13 @@ export interface Run {
 }
 export interface SimulateOptions { input?: Json; context?: Record<string, Json>; maxSteps?: number }
 
+// MaxConcurrencyPath, ProcessorConfig and Label change nothing here: the simulator runs every Map item in order,
+// inline or distributed (1 child execution per item).
 const SUPPORTED = new Set([
   'Type', 'Next', 'End', 'Default', 'Choices', 'Resource', 'Parameters', 'ItemSelector', 'ResultSelector',
   'ResultPath', 'Result', 'Retry', 'Catch', 'TimeoutSeconds', 'Error', 'Cause', 'Comment', 'ItemsPath',
-  'ItemProcessor', 'Iterator', 'MaxConcurrency', 'Branches', 'Seconds', 'OutputPath',
+  'ItemProcessor', 'Iterator', 'MaxConcurrency', 'MaxConcurrencyPath', 'ProcessorConfig', 'Label', 'Branches', 'Seconds', 'SecondsPath', 'OutputPath',
+  'QueryLanguage', 'Arguments', 'Output',
 ]);
 const UNCATCHABLE = 'States.Runtime';
 
@@ -113,6 +121,8 @@ function mustRead(data: Json, path: string, context: Json, state: string): Json 
 }
 
 function intrinsic(expr: string, data: Json, context: Json, state: string): Json {
+  const add = /^States\.MathAdd\((\$[^,()]*),\s*(-?\d+)\)$/.exec(expr);
+  if (add) return Number(mustRead(data, add[1]!, context, state)) + Number(add[2]);
   const hash = /^States\.Hash\((.+),\s*'SHA-256'\)$/.exec(expr);
   if (hash) {
     const inner = hash[1]!.startsWith('States.') ? intrinsic(hash[1]!, data, context, state) : mustRead(data, hash[1]!, context, state);
@@ -148,6 +158,29 @@ function evaluate(template: Json, data: Json, context: Json, state: string): Jso
   return out;
 }
 
+// A JSONata state's field: every string `{% expr %}` is evaluated, everywhere in the value.
+function evalJsonata(template: Json, states: Record<string, Json>, state: string): Json {
+  if (Array.isArray(template)) return template.map((v) => evalJsonata(v, states, state));
+  if (template !== null && typeof template === 'object') {
+    const out: Record<string, Json> = {};
+    for (const [k, v] of Object.entries(template)) {
+      const value = evalJsonata(v, states, state);
+      if (value !== undefined) out[k] = value;
+    }
+    return out;
+  }
+  if (typeof template !== 'string' || !template.startsWith('{%') || !template.endsWith('%}')) return template;
+  const context = states.context as { State: { EnteredTime: string } };
+  let value: Json;
+  try {
+    value = jsonata(template.slice(2, -2)).evaluate({}, { states, now: () => context.State.EnteredTime }) as Json;
+  } catch (e) {
+    throw new Failure('States.QueryEvaluationError', `${state}: ${(e as Error).message}`, state);
+  }
+  // jsonata marks sequences with a flag; plain JSON drops it.
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value)) as Json;
+}
+
 function writePath(data: Json, path: string | null | undefined, value: Json): Json {
   if (path === null) return data;
   if (path === undefined || path === '$') return value;
@@ -162,14 +195,23 @@ function writePath(data: Json, path: string | null | undefined, value: Json): Js
 function matches(rule: Rule, data: Json, context: Json, state: string): boolean {
   if (rule.And) return rule.And.every((r) => matches(r, data, context, state));
   if (rule.Or) return rule.Or.some((r) => matches(r, data, context, state));
+  if (rule.Not) return !matches(rule.Not, data, context, state);
   const v = readPath(data, rule.Variable!, context);
   if ('IsPresent' in rule) return (v !== undefined) === rule.IsPresent;
+  if ('IsNumeric' in rule) return (typeof v === 'number' && Number.isFinite(v)) === rule.IsNumeric;
   // Step Functions raises States.Runtime on a comparison against a missing path; so does this.
   if (v === undefined) throw new Failure(UNCATCHABLE, `${state}: Choice reads missing path ${rule.Variable}`, state);
   if ('BooleanEquals' in rule) return v === rule.BooleanEquals;
   if ('StringEquals' in rule) return v === rule.StringEquals;
   if ('StringEqualsPath' in rule) return v === readPath(data, String(rule.StringEqualsPath), context);
   if ('NumericEquals' in rule) return v === rule.NumericEquals;
+  if ('NumericLessThan' in rule) return typeof v === 'number' && v < Number(rule.NumericLessThan);
+  if ('NumericGreaterThan' in rule) return typeof v === 'number' && v > Number(rule.NumericGreaterThan);
+  if ('NumericGreaterThanEquals' in rule) return typeof v === 'number' && v >= Number(rule.NumericGreaterThanEquals);
+  if ('NumericLessThanEquals' in rule) return typeof v === 'number' && v <= Number(rule.NumericLessThanEquals);
+  if ('NumericLessThanEqualsPath' in rule) return typeof v === 'number' && v <= Number(readPath(data, String(rule.NumericLessThanEqualsPath), context));
+  if ('NumericGreaterThanEqualsPath' in rule) return typeof v === 'number' && v >= Number(readPath(data, String(rule.NumericGreaterThanEqualsPath), context));
+  if ('NumericLessThanPath' in rule) return typeof v === 'number' && v < Number(readPath(data, String(rule.NumericLessThanPath), context));
   throw new Error(`${state}: unsupported Choice rule ${JSON.stringify(rule)}`);
 }
 
@@ -214,7 +256,10 @@ class Simulator {
         if (!(e instanceof Failure)) throw e;
         const c = (s.Catch ?? []).find((x) => errorMatches(x.ErrorEquals, e.error));
         if (!c) throw e;
-        data = writePath(data, c.ResultPath, { Error: e.error, Cause: e.cause });
+        const errorOutput = { Error: e.error, Cause: e.cause };
+        data = s.QueryLanguage === 'JSONata'
+          ? (c.Output === undefined ? errorOutput : evalJsonata(c.Output, { input: data, errorOutput, context }, name))
+          : writePath(data, c.ResultPath, errorOutput);
         name = c.Next;
         continue;
       }
@@ -225,6 +270,7 @@ class Simulator {
 
   // Wait, Pass, Task, Map, Parallel: the state's result merged into its input by ResultPath.
   private execute(name: string, s: AslState, data: Json, context: Json): Json {
+    if (s.QueryLanguage === 'JSONata') return this.executeJsonata(name, s, data, context);
     const effective = s.Parameters === undefined ? data : evaluate(s.Parameters, data, context, name);
     let result: Json;
     if (s.Type === 'Wait') return data;
@@ -245,6 +291,20 @@ class Simulator {
     if (s.ResultSelector !== undefined) result = evaluate(s.ResultSelector, result, context, name);
     const merged = writePath(data, s.ResultPath, result);
     return s.OutputPath === undefined ? merged : mustRead(merged, String(s.OutputPath), context, name);
+  }
+
+  // JSONata Pass and Task: Arguments go to the handler; Output (default: the result, or the input for a
+  // Pass) is the state output.
+  private executeJsonata(name: string, s: AslState, data: Json, context: Json): Json {
+    const states: Record<string, Json> = { input: data, context };
+    let result: Json;
+    if (s.Type === 'Pass') result = data;
+    else if (s.Type === 'Task') result = this.task(name, s, evalJsonata(s.Arguments ?? {}, states, name));
+    else throw new Error(`${name}: unsupported JSONata state type ${s.Type}`);
+    if (s.Output === undefined) return result;
+    const output = evalJsonata(s.Output, { ...states, result }, name);
+    if (output === undefined) throw new Failure('States.QueryEvaluationError', `${name}: Output is undefined`, name);
+    return output;
   }
 
   // Retry: each retrier counts its own attempts (default MaxAttempts 3); the first retrier whose

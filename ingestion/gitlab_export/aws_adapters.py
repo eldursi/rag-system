@@ -18,11 +18,12 @@ class DynamoExactIndex:
         self._table = dynamo_table
         self._pk = partition_key
 
-    def put_identifier(self, identifier: Identifier, doc: SourceDoc) -> None:
+    def put_identifier(self, identifier: Identifier, document_key: str, doc: SourceDoc) -> None:
         # The row shape is pinned by tests/fixtures/exact_index_contract.json.
         self._table.put_item(
             Item={
                 self._pk: identifier.key,
+                "sk": document_key,
                 "title": doc.title,
                 "sourceUri": doc.url,
                 "repo": doc.repo,
@@ -30,5 +31,5 @@ class DynamoExactIndex:
             }
         )
 
-    def delete_identifier(self, identifier: Identifier) -> None:
-        self._table.delete_item(Key={self._pk: identifier.key})
+    def delete_identifier(self, identifier: Identifier, document_key: str) -> None:
+        self._table.delete_item(Key={self._pk: identifier.key, "sk": document_key})

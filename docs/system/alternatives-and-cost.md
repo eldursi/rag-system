@@ -228,6 +228,8 @@ From the pricing research of 2026-11-18. Not re-read on 2026-12-01.
 
 [![The question cap acts immediately and budget data arrives later](../assets/slides/cost-timeline.png)](../assets/slides/cost-timeline.png)
 
+[View the steps](../assets/slides/cost-timeline.gif)
+
 | Brake | Values | How it works | Where |
 |---|---|---|---|
 | **Daily question cap** | Context `dailyCap`, per UTC day. Values: `DEPLOYER.md`, "The file, filled". | Past the cap: 429, and `CapReachedAlarm` emails OpsAlerts. Each question costs 1 strongly consistent Spend stop read and 1 conditional counter update, with no transaction. Only a throttled update is retried, at most 2 times. It works from minute 1. | `deployment/production.json` (`dailyCap`); `DEFAULT_DAILY_CAP` (`infra/config.ts`); `DynamoCostGuard` (`src/implementations/dynamo/dynamo-cost-guard.ts`) |
@@ -256,7 +258,7 @@ What is still missing:
 ## Sync resilience
 
 The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). 2 Step Functions state
-machines own it: ExportAll, then IngestAll. Each takes the Source lock in turn (1 item per
+machines own it: ExportSource (1 execution per source), then IngestSource. Each takes the Source lock in turn (1 item per
 source). The limits at company size are in the picture
 [sync path at company size](non-functional-requirements.md#sync-path-at-company-size).
 
@@ -267,17 +269,17 @@ What keeps the sync going when something fails:
 | 1 | Nothing changed | Only changes are fetched. GitLab compares the stored commit with the new HEAD; Confluence compares page versions. An unchanged GitLab project costs 2 API calls. | `ingestion/gitlab_export/adapter.py` |
 | 2 | 1 bad file | Transient errors are retried: 4 attempts, 180 s wait budget per run. A permanently bad file is held back until its content changes. The source goes on. | `ingestion/common/retry.py` |
 | 3 | 1 project the token cannot read | The project goes stale and keeps its documents. The answer carries `index.partial: true`. The other projects go on. | `ingestion/common/engine.py` |
-| 4 | A large first sync | ExportAll splits each list into batches that fit half of 1 15-minute exporter call. It exports them 1 after the other. A batch saves its state every 200 documents, so a timeout loses little. A first GitLab import of about 960 projects is 48 batches: about 6 hours, at most 12 hours. | `failure-modes.md` D3.10; `exportBoundSeconds` (`infra/constructs/sync-timing.ts`) |
-| 5 | 1 batch times out | Only that batch is incomplete. The later batches and the ingest still run. | `infra/constructs/sync-steps.ts` |
+| 4 | A large first sync | ExportSource runs 1 Standard child execution per scope, `concurrency` at a time (default 1, maximum 40). The exporter works in rounds and saves 1 checkpoint per scope, so a timeout loses little. The time of a first GitLab import of about 960 projects depends on `requestsPerMinute` and `concurrency`. It is not measured. | `failure-modes.md` D3.10; `sourceExportSettings` (`infra/constructs/sync-timing.ts`) |
+| 5 | 1 scope runs out of rounds or time | The other scopes still run. The scope ends `incomplete` and the export sends its ingestion request. If the export ends `interrupted`, the lock is removed, with no email and no ingestion request. The next run goes on from the scope checkpoints. | `infra/constructs/export-source-construct.ts` (`Completion`) |
 | 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, its document is held back as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/metadata.py`) |
-| 7 | 1 source fails | A GitLab failure does not stop the Confluence branch. The GitLab failure path is proven live. The Confluence hand-on is proven by an architecture test only: dev has no Confluence space. | `infra/constructs/export-all-construct.ts` |
+| 7 | 1 source fails | Each source runs in its own ExportSource execution, so a GitLab failure cannot affect Confluence. The old GitLab failure path was proven live before this change. The per-source separation is proven by an architecture test only: dev has no Confluence space. | `infra/constructs/export-source-construct.ts` |
 | 8 | A job ends half-way | The engine writes the last complete sync and `partial` and releases the Source lock only after a complete job. It does this in 1 DynamoDB transaction (proven live). | `ingestion/common/lock.py` |
 | 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and a held-back newer version stop being cited. A project the token can no longer list stays an Owner step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
 | 10 | The index is old | Past 48 hours (the `indexWarnAfterHours` default, `contracts/query-settings.ts`), every answer shows a warning. Only the Content pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
 
 No webhook is used:
 
-- With a twice-daily batch, a webhook adds a public route and a GitLab Premium dependency, and no speed.
+- With a twice-daily sync, a webhook adds a public route and a GitLab Premium dependency, and no speed.
 - No AWS service has a GitLab connector, so the GitLab exporter stays.
 
 ## Sources (read 2026-11-18)

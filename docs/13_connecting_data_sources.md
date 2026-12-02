@@ -30,7 +30,7 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 
 - Each source has an exporter Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
 - The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
-- 2 Standard Step Functions machines drive the exporters: ExportAll, then IngestAll.
+- 2 Standard Step Functions machines run the sync: ExportSource (1 execution per source) drives the exporters, then IngestSource indexes.
 - Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents get a removal marker.
   Old vectors can remain until a successful indexing job. For urgent removal, use the
   [Content pause procedure](RUNBOOK.md#content-pause-blocks-every-answer).
@@ -39,10 +39,10 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
-  S["EventBridge Scheduler<br/>twice a day"] --> EA["ExportAll<br/>runs every exporter at the same time, in batches"]
+  S["EventBridge Scheduler<br/>1 schedule per source, twice a day"] --> EA["ExportSource<br/>1 execution per source, 1 child per scope"]
   EA --> X["Exporters write changed files only<br/>(SHA gate) and mark removals"]
   X --> B["S3 corpus bucket<br/>gitlab/ and confluence/"]
-  B --> IA["IngestAll<br/>StartIngestionJob, 1 source at a time"]
+  B --> IA["IngestSource<br/>StartIngestionJob, 1 source at a time"]
   IA --> P{"Poll every 60 s:<br/>job in a final state?"}
   P -->|"COMPLETE, 0 failed,<br/>export complete"| OK["Commit the last complete sync"]
   P -->|"COMPLETE, 0 failed,<br/>export incomplete"| REL["Release the lock, no email<br/>freshness alarm after about 22 h"]
@@ -57,40 +57,41 @@ flowchart TD
 ```
 
 Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
-`infra/constructs/export-all-construct.ts`; `infra/constructs/ingest-all-construct.ts`. An incomplete export sends
-no email: `IngestAllSourceFreshnessAlarm<source>` fires after about 22 h without a new last complete sync
+`infra/constructs/export-source-construct.ts`; `infra/constructs/ingest-source-construct.ts`. An incomplete export sends
+no email: `IngestSourceSourceFreshnessAlarm<source>` fires after about 22 h without a new last complete sync
 (`FRESHNESS_ALARM_WINDOW_HOURS`).
 
 ### Sizing: what 1 run covers
 
-- ExportAll splits each source's list into batches. A batch holds the scopes (projects or spaces)
-  whose estimated calls fit half of 1 exporter call (15 minutes, the Lambda maximum), at the rate limit.
-- New scopes come first. The plan has no cap, so a first import ends in 1 run: 960 new GitLab projects
-  are 48 batches, about 6 hours.
-- The estimates below (`plan` in `contracts/sync-protocol.contract.json`) are assumptions. The
-  `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
+- ExportSource starts 1 child execution per scope (project or space). Step Functions starts the next scope
+  when a child ends. The setting `sourceExport.<source>.concurrency` (default 1, at most 40) sets how many run at once.
+- Each child loops a worker call of up to 15 minutes (the Lambda maximum). The worker returns `done`, `more`,
+  `wait` or `busy`. A scope ends `incomplete` after `maxRoundsPerScope` rounds (default 8).
+- The rate limits are settings, not measured numbers: `requestsPerMinute` 200 for GitLab and 300 for Confluence.
+  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per scope after the first run [VERIFY].
+- Only changed documents are read. After the first sync, an unchanged project or space costs few calls.
+- The list size does not bound the run: each child execution has its own history. Synth refuses a setting
+  whose worst case passes a limit (D-257 to D-261).
+- The schedules are off until the setting `syncSchedulesEnabled` is `true`. Turn it on only after a manual
+  sync with real tokens completes.
+- To resume sooner than the next scheduled run, start ExportSource by hand, once per source. A failed run
+  removed its lock. IngestSource then runs as `<source>-<name>`.
 
-| Source | Calls per minute (rate limit) | Calls for a new scope | Calls for a known scope |
-|---|---|---|---|
-| GitLab (1 project) | 80 | 30 | 3 |
-| Confluence (1 space) | 300 | 450 | 6 |
+```bash
+aws stepfunctions start-execution --state-machine-arn "$SM" --name "<name>" --input '{"source":"gitlab"}'
+```
 
-- Only changed documents are read. After the first sync, an unchanged project or space costs 2 calls.
-- The 24-hour ExportAll timeout bounds the list: about 1,820 GitLab projects
-  (`exportBoundSeconds`, `tests/sync-timing.test.ts`).
-- To resume sooner than the next scheduled run, start ExportAll by hand. A failed run removed its locks.
-
-**When a batch times out.** A batch saves the sync state every 200 documents. There is no time
-budget inside the Lambda. The alarm `IngestionExportDurationAlarm` (GitLab) or
+**When a scope times out.** The worker saves a checkpoint per scope
+(`ingestion-state/<source>/scopes/<scope>.json`). The alarm `IngestionExportDurationAlarm` (GitLab) or
 `ConfluenceIngestionExportDurationAlarm` warns at 80 % of the timeout.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
-  T1["1 exporter call times out"] --> T2["Only that batch is incomplete"]
-  T2 --> T3["The later batches still run"]
+  T1["1 worker call times out"] --> T2["Only that scope is incomplete"]
+  T2 --> T3["The other scopes still run"]
   T3 --> T4["The source is ingested<br/>with no new last complete sync"]
-  T4 --> T5["The next run goes on<br/>from the last save"]
+  T4 --> T5["The next run goes on<br/>from the scope checkpoint"]
 
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px
   class T2 warn
@@ -113,9 +114,7 @@ flowchart TD
 
 | List size | Fits? | Source |
 |---|---|---|
-| 960 GitLab paths | Yes. About 47 KB in the file and on the CDK command line. 48 batches, about 6 hours. | the batch plan in `contracts/sync-protocol.contract.json` |
-| 840 projects | The bound of the 24-hour run when every batch waits the most for a busy exporter | the sync design estimate [VERIFY] |
-| 1,820 projects | The bound of the 24-hour run when no batch waits. A test fails above it. | `exportBoundSeconds`, `tests/sync-timing.test.ts` |
+| 960 GitLab paths | Yes. About 47 KB in the file and on the CDK command line. 1 child execution per project. | `tests/export-allowlist-synth.test.ts` |
 | About 2,500 project paths | The limit of 1 command-line argument, about 128 KB on Linux [VERIFY: Linux kernel limit, not an AWS number]. Past that, stop and report. | - |
 
 To count and size a list before a deploy (no AWS call):

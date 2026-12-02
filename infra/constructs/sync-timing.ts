@@ -1,21 +1,26 @@
 // Sync timing: every timeout, retrier and lock number of the 2 sync machines (D-133). No state and no
 // Lambda reads a clock: these numbers are
 // fixed timeouts and retry waits, and the bounds below prove they fit together.
-// Tests: tests/sync-timing.test.ts, tests/architecture/sync-cadence.architecture.test.ts. Used by ExportAll
-// (export-all-construct.ts), IngestSource (ingest-source-construct.ts) and the exporters (ADR-0022).
+// Tests: tests/sync-timing.test.ts, tests/architecture/sync-cadence.architecture.test.ts. Used by ExportSource
+// (export-source-construct.ts), IngestSource (ingest-source-construct.ts) and the exporters (ADR-0022).
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
-import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
 
 export const SYNC_TIMING = {
   /** The Lambda maximum. `addPythonExportLambda` sets it on both exporters. */
   exporterLambdaTimeout: Duration.minutes(15),
   /** Above the Lambda timeout, so a Task timeout never leaves an exporter call running. */
   exportBatchTaskTimeout: Duration.seconds(960),
-  /** `acquire`, `summarise`, `release`, `commit`: each reads or writes 1 or 2 items. */
+  /** `plan`, the native lock writes, `commit`: each reads or writes 1 or 2 items. */
   shortTaskTimeout: Duration.seconds(30),
   /** Backstops only: no healthy run reaches them (section 6.1). */
-  exportAllTimeout: Duration.hours(24),
+  exportTimeout: Duration.hours(24),
+  /**
+   * ExportSource waits this long before it releases the lock on a path where an exporter call may still
+   * run (spec 9.2): a failed Map stops no Lambda invocation it started. Lambda ends every call at its
+   * timeout, so after the exporter timeout plus 60 s no call of this execution can write.
+   */
+  drainWait: Duration.seconds(15 * 60 + 60),
   ingestTimeout: Duration.hours(24),
   /** At least 1 exporter call (15 min) plus a margin: a call can outlive its machine's timeout. */
   lockMargin: Duration.minutes(30),
@@ -32,8 +37,7 @@ export const SYNC_TIMING = {
   /** 6 x the consumer timeout (AWS: Lambda with SQS). */
   queueVisibility: Duration.seconds(180),
   maxReceiveCount: 5,
-  /** IngestSource's `StartIngestionJob`, `GetIngestionJob` and `ListIngestionJobs` Tasks (section 4.3; 30 s for both since D-136). */
-  startJobTimeout: Duration.seconds(30),
+  /** IngestSource's start, get and list ingestion job timeout (D-136). */
   getJobTimeout: Duration.seconds(30),
 } as const;
 
@@ -44,14 +48,14 @@ export const SYNC_TIMING = {
  * can run 900 s more. So an expired lock proves its holder has stopped.
  */
 export const SOURCE_LOCK = Duration.seconds(
-  Math.max(SYNC_TIMING.exportAllTimeout.toSeconds(), SYNC_TIMING.ingestTimeout.toSeconds()) +
+  Math.max(SYNC_TIMING.exportTimeout.toSeconds(), SYNC_TIMING.ingestTimeout.toSeconds()) +
     SYNC_TIMING.lockMargin.toSeconds() + SYNC_TIMING.queueHandoff.toSeconds(),
 );
 
 /** A steady-state run is under 1 h. The freshness alarm window derives from this (section 6.3). */
 export const HEALTHY_RUN_HOURS = 4;
 
-// When ExportAll runs, UTC (D-39, design 69 D9). 2 runs a day: 1 missed run never ages the index past
+// When each ExportSource schedule runs, UTC (D-39, design 69 D9). 2 runs a day: 1 missed run never ages the index past
 // 24 h. A run that finds a source's lock held skips that source (D17), so the gap no longer has to
 // exceed a machine timeout. 12:00, not 15:00, since D-137: 1 run in the working day, at lunchtime.
 export const SYNC_SCHEDULE_HOURS_UTC = [3, 12] as const;
@@ -108,7 +112,21 @@ export const GET_JOB_RETRY: RetryProps = {
   maxAttempts: 4, interval: Duration.seconds(5), backoffRate: 2, maxDelay: Duration.seconds(60),
   jitterStrategy: JitterType.FULL,
 };
-/** ExportAll's `SendIngestionRequest` (ADR-0022): the same body on every attempt; the consumer's fixed run name makes a duplicate harmless. Not in RETRIERS. */
+/**
+ * ExportSource's native lock writes (`AddLock`, `ReleaseLock...`): DynamoDB refused or failed the call.
+ * A retried acquire by the same execution succeeds (`lockOwner = :me`), and a retried release deletes
+ * only this execution's lock, so a retry after an unknown result is safe. `ConditionalCheckFailed` is
+ * not in the list: it is an answer. The Step Functions error names are `DynamoDB.<exception>` [VERIFY]
+ * against a dev run. Not in RETRIERS.
+ */
+export const DYNAMO_LOCK_RETRY: RetryProps = {
+  errors: [
+    'DynamoDB.ProvisionedThroughputExceededException', 'DynamoDB.RequestLimitExceeded', 'DynamoDB.ThrottlingException',
+    'DynamoDB.InternalServerErrorException', 'DynamoDB.AmazonDynamoDBException', 'States.Timeout',
+  ],
+  maxAttempts: 4, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
+};
+/** ExportSource's `SendIngestionRequest` (ADR-0022): the same body on every attempt; the consumer's fixed run name makes a duplicate harmless. Not in RETRIERS. */
 export const COMPLETION_RETRY: RetryProps = {
   errors: ['States.ALL'],
   maxAttempts: 3, interval: Duration.seconds(5), backoffRate: 2, jitterStrategy: JitterType.FULL,
@@ -136,55 +154,105 @@ export function retryWaitSeconds(r: RetryProps): number {
   return total;
 }
 
-// The batch plan numbers (section 7.2): the rate limits, the scope weights and the batch budget
-// (half the Lambda timeout). 1 home for TypeScript and Python: contracts/sync-protocol.contract.json,
-// which the exporter package also ships (python-export-lambda.ts) and ingestion/common/protocol.py
-// reads (D-131). Assumed numbers: the owner has no corpus numbers.
-export const SYNC_PLAN = syncProtocol.plan;
-export type SyncSource = keyof typeof SYNC_PLAN.sources;
+/** The configured sources. Each has 1 exporter, 1 cleanup Lambda and 1 ExportSource route. */
+export const SYNC_SOURCES = ['gitlab', 'confluence'] as const;
+export type SyncSource = (typeof SYNC_SOURCES)[number];
 
-/** The first-import batch size: the batch budget of calls at the rate limit, over a new scope's weight. */
-function scopesPerNewBatch(source: SyncSource): number {
-  const { callsPerMinute, newScopeCalls } = SYNC_PLAN.sources[source];
-  return Math.floor((SYNC_PLAN.batchBudgetSeconds / 60) * callsPerMinute / newScopeCalls);
-}
-
-/** The worst case of 1 short exporter Task: every attempt times out, every retry waits in full. */
-function shortTaskBoundSeconds(): number {
-  const attempts = 1 + (LAMBDA_SERVICE_RETRY.maxAttempts ?? 3) + (EXPORTER_BUSY_RETRY.maxAttempts ?? 3);
-  return attempts * SYNC_TIMING.shortTaskTimeout.toSeconds() +
-    retryWaitSeconds(LAMBDA_SERVICE_RETRY) + retryWaitSeconds(EXPORTER_BUSY_RETRY);
-}
-const SHORT_TASKS_PER_BRANCH = 3; // AddLock, Summarise, RemoveLock
-
-/**
- * The longest successful ExportAll run for these allowlist sizes (section 6.1.1): the first import,
- * every batch just under the Lambda timeout, every short Task at its worst. The sources run in
- * parallel, so the slowest source decides.
- */
-export function exportBoundSeconds(scopes: Readonly<Record<SyncSource, number>>): number {
-  return Math.max(...(Object.keys(SYNC_PLAN.sources) as SyncSource[]).map((source) =>
-    Math.ceil(scopes[source] / scopesPerNewBatch(source)) * SYNC_TIMING.exporterLambdaTimeout.toSeconds() +
-      SHORT_TASKS_PER_BRANCH * shortTaskBoundSeconds()));
-}
-
-// Execution history events per run. [VERIFY] the per-batch and per-poll counts with
-// GetExecutionHistory in dev.
-const EVENTS_PER_BATCH = 7;
+// IngestSource execution history. [VERIFY] each count with GetExecutionHistory in dev.
 const EVENTS_PER_POLL = 9;
-const EXPORT_ALL_FIXED_EVENTS = 150;
 const INGEST_ALL_FIXED_EVENTS = 200;
 
 /**
- * The most history events per execution. ExportAll: the worst plan, 1 batch per scope.
- * IngestSource: 60 s polls for the whole 24 h timeout. AWS caps a history at 25,000 events.
- * `GET_JOB_RETRY` (D-136) does not raise the bound: a retried poll adds events more slowly than
- * a 60 s poll, because each failed attempt takes up to 30 s plus its retry wait.
+ * The most history events of 1 IngestSource execution: 60 s polls for the whole 24 h timeout. AWS caps a
+ * history at 25,000 events. ExportSource's bound is per source: `checkExportBounds`.
  */
-export function historyBound(scopes: number): { exportAll: number; ingestAll: number } {
+export function ingestHistoryBound(): number {
   const polls = SYNC_TIMING.ingestTimeout.toSeconds() / SYNC_TIMING.pollInterval.toSeconds();
-  return {
-    exportAll: scopes * EVENTS_PER_BATCH + EXPORT_ALL_FIXED_EVENTS,
-    ingestAll: polls * EVENTS_PER_POLL + INGEST_ALL_FIXED_EVENTS,
-  };
+  return polls * EVENTS_PER_POLL + INGEST_ALL_FIXED_EVENTS;
+}
+
+/** Per-source export settings (spec 3.4): context `sourceExport.<source>` overrides these dev defaults.
+ * The rates are provisional and unmeasured (spec 6). */
+export interface SourceExportSettings {
+  readonly requestsPerMinute: number;
+  /** Inline Map MaxConcurrency and the exporter's reserved concurrency; at most 40 (inline Map limit). */
+  readonly concurrency: number;
+  readonly maxRoundsPerScope: number;
+  readonly maxWaitSeconds: number;
+  readonly maxCleanupRounds: number;
+}
+
+export const SOURCE_EXPORT_DEFAULTS: Readonly<Record<SyncSource, SourceExportSettings>> = {
+  gitlab: { requestsPerMinute: 200, concurrency: 1, maxRoundsPerScope: 8, maxWaitSeconds: 3600, maxCleanupRounds: 8 },
+  confluence: { requestsPerMinute: 300, concurrency: 1, maxRoundsPerScope: 8, maxWaitSeconds: 3600, maxCleanupRounds: 8 },
+};
+
+export const MAX_INLINE_MAP_CONCURRENCY = 40;
+
+/** The settings of 1 source: the defaults merged with context `sourceExport` (an object per source). */
+export function sourceExportSettings(raw: unknown, source: SyncSource): SourceExportSettings {
+  // The CDK CLI passes a context value as text (deployment-config emits JSON).
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) as unknown : raw;
+  const given = (parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>)[source] : undefined) ?? {};
+  if (typeof given !== 'object' || given === null) throw new Error(`context sourceExport.${source} must be an object`);
+  const merged = { ...SOURCE_EXPORT_DEFAULTS[source], ...(given as Record<string, unknown>) } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(merged)) {
+    if (!(key in SOURCE_EXPORT_DEFAULTS[source])) throw new Error(`context sourceExport.${source}.${key} is not a setting`);
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+      throw new Error(`context sourceExport.${source}.${key} must be a positive integer`);
+    }
+  }
+  const settings = merged as unknown as SourceExportSettings;
+  if (settings.concurrency > MAX_INLINE_MAP_CONCURRENCY) {
+    throw new Error(`context sourceExport.${source}.concurrency ${settings.concurrency} is over the inline Map limit ${MAX_INLINE_MAP_CONCURRENCY}`);
+  }
+  return settings;
+}
+
+/** Step Functions history events of 1 worker round in 1 child execution, worst case with its retries.
+ * [VERIFY] from a recorded mock history (spec 9.7); until then a deliberate over-estimate. */
+export const HISTORY_EVENTS_PER_ROUND = 30;
+/** The other events of 1 child execution (start, deadline check, result) and of the parent (lock, Map Run, completion). */
+export const HISTORY_FIXED_EVENTS = 200;
+export const HISTORY_EVENT_LIMIT = 20_000;
+/** The parent's state data holds the scope list and 1 result per scope; Step Functions caps it at 256 KiB. */
+export const STATE_DATA_LIMIT_BYTES = 200_000;
+/** The bytes 1 scope result adds to the parent's state data: `{scope, outcome, heldBack, stale}` without the name. */
+const RESULT_BYTES_PER_SCOPE = 90; // includes two 16-digit safe integer counts
+const FIXED_STATE_BYTES = 4_096; // configuration, ARNs, deadline, cleanup and summary
+/** The export deadline must leave at least this long for the scopes themselves. */
+const MIN_EXPORT_SECONDS = 3_600;
+
+/**
+ * Seconds after the execution start past which a child execution calls no worker and ends `incomplete` (spec 9.7):
+ * the 24 h timeout minus what may still run after it (1 worker call, 1 source wait, the cleanup rounds, the drain)
+ * and a 10 min margin. So the parent always ends before its timeout and releases or hands over the lock (D-258).
+ */
+export function exportDeadlineSeconds(s: SourceExportSettings): number {
+  const task = SYNC_TIMING.exportBatchTaskTimeout.toSeconds();
+  return SYNC_TIMING.exportTimeout.toSeconds() - task - s.maxWaitSeconds - s.maxCleanupRounds * task -
+    SYNC_TIMING.drainWait.toSeconds() - 600;
+}
+
+/**
+ * Spec 5 and 9.7 for 1 source. Each scope is its own Standard child execution of the Distributed Map, so the
+ * history bound is per child (rounds, not scopes); the parent's history does not grow with the scope count.
+ * The scope list and the results must fit the parent's state data, and the deadline must leave real time.
+ */
+export function checkExportBounds(source: SyncSource, scopes: readonly string[], s: SourceExportSettings): void {
+  const child = HISTORY_FIXED_EVENTS + s.maxRoundsPerScope * HISTORY_EVENTS_PER_ROUND;
+  if (child > HISTORY_EVENT_LIMIT) {
+    throw new Error(`${source}: worst-case child execution history ${child} events is over ${HISTORY_EVENT_LIMIT} (${s.maxRoundsPerScope} rounds)`);
+  }
+  const parent = HISTORY_FIXED_EVENTS + s.maxCleanupRounds * HISTORY_EVENTS_PER_ROUND;
+  if (parent > HISTORY_EVENT_LIMIT) {
+    throw new Error(`${source}: worst-case execution history ${parent} events is over ${HISTORY_EVENT_LIMIT} (${s.maxCleanupRounds} cleanup rounds)`);
+  }
+  const bytes = FIXED_STATE_BYTES + 2 * Buffer.byteLength(JSON.stringify(scopes)) + scopes.length * RESULT_BYTES_PER_SCOPE;
+  if (bytes > STATE_DATA_LIMIT_BYTES) {
+    throw new Error(`${source}: ${scopes.length} scopes need about ${bytes} bytes of state data, over ${STATE_DATA_LIMIT_BYTES}; read the list from S3 (ItemReader, new ticket)`);
+  }
+  if (exportDeadlineSeconds(s) < MIN_EXPORT_SECONDS) {
+    throw new Error(`${source}: the export deadline leaves ${exportDeadlineSeconds(s)} s for the scopes, under ${MIN_EXPORT_SECONDS} s; lower maxWaitSeconds or maxCleanupRounds`);
+  }
 }

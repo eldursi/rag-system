@@ -2,9 +2,38 @@
 layout: default
 ---
 
-<div class="sec">07 · Evaluation and demonstration</div>
+<div class="sec">13 · Evaluation</div>
 
-# Evaluation Approach
+# Evaluation Architecture
+
+<p class="sub">A CLI or optional scheduled Lambda calls the deployed API; scoring runs separately.</p>
+
+<EvaluationArchitecture />
+
+<p class="cap center">Dashed: optional · Company cases and approved reference answers are still needed.</p>
+
+<!--
+An evaluation case contains a question, an expected source and a reference answer. The live runner sends each case through the deployed query API. It records the returned answer, citations, refusal status and trace identifier. When audit access is available, it retrieves the matching audit evidence by trace ID.
+
+The deterministic scorer checks citations and refusals against the pass marks. Optional AgentCore judges add faithfulness and report-only correctness evidence. The report therefore covers the same API response that a user receives.
+
+Software tests, live checks and answer-quality evaluation answer different questions. Tests validate code and infrastructure. Live checks validate a deployment. Answer quality needs company cases and content-owner-approved references.
+
+The CLI runs on demand. It can write observations to a local file and optionally reads CloudWatch audit records. An optional EventBridge schedule invokes a Lambda with a bundled evaluation set. That Lambda calls the same runner, reads audit records from CloudWatch and logs observations; it does not run the offline scorer. Scoring the logged observations requires a separate step. The schedule is opt-in.
+
+The CI `eval-gate` always checks a fixture. When supplied observations exist, it scores them. A failure can block deployment review. The destination GitLab pipeline has not run.
+
+**Reference (not spoken):**
+- Sources: eval/live-runner.mjs; eval/scoring.py; eval/score.py; infra/lambdas/eval-runner/index.ts; infra/constructs/evaluation-schedule-construct.ts; infra/retrieval-stack.ts:163-166; .gitlab-ci.yml; docs/ci-pipeline.md.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">13 · Evaluation</div>
+
+# Evaluating Retrieval and Answer Quality
 
 <p class="sub">A wrong answer can have several causes. Evaluation needs to identify them.</p>
 
@@ -54,7 +83,7 @@ The amber box is the limitation I care most about. If the right passage never re
 
 **Reference (not spoken):**
 - Register: EVAL-02 (no retrieval metric, cannot separate retrieval from generation misses), EVAL-03 (most choices rest on guidance or judgement).
-- Software evidence is in slide 54: 1,758 tests passed in a local run; 57 of 63 live checks in an earlier run against deployed development.
+- “Development Validation Results” records the software checks: 1,758 tests passed in a local run; 57 of 63 live checks in an earlier run against deployed development.
 - Likely question: "Why not just use an end-to-end score?" An end-to-end score tells you that something failed, not what to change. The chain is cheap to add because each stage has an observable output (approval list, ingestion job report, audit retrieved pages, judge scores, citations, refusal flag).
 - Likely question: "Is source coverage measurable?" Only against an agreed list of approved scopes, which does not exist yet (SEC-04).
 Sources: eval/AGENTS.md:8-19; eval/scoring.py:44-128; eval/evaluation_set.json; eval/live-runner.mjs:4, 175; tests/architecture/; docs/archive/live-proof-2026-11-26.md:11.
@@ -64,9 +93,9 @@ Sources: eval/AGENTS.md:8-19; eval/scoring.py:44-128; eval/evaluation_set.json; 
 layout: default
 ---
 
-<div class="sec">07 · Evaluation and demonstration</div>
+<div class="sec">13 · Evaluation</div>
 
-# Evaluation Method and Pass Marks
+# Evaluation Dataset and Acceptance Criteria
 
 <p class="sub">Each case defines a question with its expected source and answer; the current pass marks are placeholders.</p>
 
@@ -94,7 +123,7 @@ expectAnswerContains: "revokes"</pre>
     <tr><td>Multi-hop<br><span class="note">facts from more than one page</span></td><td class="num">2</td><td class="num">0.6</td></tr>
     </tbody>
     </table>
-    <p class="note mt-s">Share of passing cases. <b>Placeholders: they block no release.</b></p>
+    <p class="note mt-s">Placeholder marks. CI can score supplied runs; the company pipeline has not run.</p>
   </div>
 </div>
 
@@ -113,7 +142,7 @@ So the correctness numbers you saw on the hybrid comparison are reported judge s
 
 On the right is the acceptance rule. Twenty-eight cases in four categories, each with a pass mark: the share of its cases that must pass. Multi-hop means the answer needs facts from more than one page. The retrieval comparison used the 25 cases that expect a source page.
 
-These pass marks are placeholders. They block no release, although the evaluation command does exit with a failure code when a category misses its mark. Real marks come from the company evaluation set, not from invented pages.
+These pass marks are placeholders. The CI gate checks a fixture and, when EVAL_OBSERVATIONS is set, scores the supplied run. A failed gate blocks the deployment review job. The destination GitLab pipeline has not run yet. Real marks need the company evaluation set, not invented pages.
 
 **If useful:**
 - Judge scores are another model's opinion. They are useful for spotting change between runs; they are not human-approved answers.
@@ -130,9 +159,9 @@ Sources: eval/evaluation_set.json:28; eval/pass_marks.json; eval/scoring.py:24, 
 layout: default
 ---
 
-<div class="sec">07 · Evaluation and demonstration</div>
+<div class="sec">13 · Evaluation</div>
 
-# Development Results
+# Development Validation Results
 
 <p class="sub">Shown on invented sample pages; company-document quality unmeasured.</p>
 
@@ -171,7 +200,7 @@ On indexing, all 21 sample pages are indexed. They were loaded into the bucket b
 Retrieval quality has the ranking comparison. Answer quality is the gap: judges on invented pages, and one agreed company reference answer, for the payment question.
 
 **If useful:**
-- The ExportAll and IngestAll paths are tested in the Step Functions simulator and by unit tests; none has run against a real source.
+- The ExportSource and IngestSource paths are tested in the Step Functions simulator and by unit tests; none has run against a real source.
 - Every development answer reports the index as stale, because there is no configured source whose sync could be recorded.
 
 **Reference (not spoken):**
@@ -186,37 +215,39 @@ Sources: green checkpoint run for this review (vitest 1,186 passed and 2 skipped
 layout: default
 ---
 
-<div class="sec">07 · Evaluation and demonstration</div>
+<div class="sec">13 · Evaluation</div>
 
-# Evaluation Priorities
+# Outstanding Evaluation and Validation
 
 <p class="sub">Most proposed evaluations need new cases, a scorer or a redeploy.</p>
 
 <table class="t tight eg">
-<thead><tr><th class="num" style="width:5%">#</th><th style="width:27%">Activity</th><th style="width:36%">Why, and the decision it informs</th><th>Needs beyond today’s runner</th></tr></thead>
+<thead><tr><th class="num" style="width:8%">#</th><th style="width:40%">Activity</th><th>Question it answers</th></tr></thead>
 <tbody>
-<tr><td class="num">1</td><td>Company reference set</td><td>Real problem solved? Real pass marks</td><td>new cases from company pages</td></tr>
-<tr><td class="num">2</td><td>Real-source sync, deletion</td><td>Corpus reliability; vectors removed</td><td>a real-source test</td></tr>
-<tr><td class="num">3</td><td>Retrieval vs generation</td><td>Which component causes misses</td><td>a scorer over audit records</td></tr>
-<tr><td class="num">4</td><td>Adversarial injection</td><td>Known gap; 20 planned, none written</td><td>new cases, planted pages</td></tr>
-<tr><td class="num">5</td><td>Grounding threshold sweep</td><td>False refusals vs unsupported answers</td><td>a deploy per threshold</td></tr>
-<tr><td class="num">6</td><td>Retrieval depth, reranking</td><td>Evidence selection; 12 not tuned</td><td>a deploy per setting</td></tr>
-<tr><td class="num">7</td><td>Chunking, embedding</td><td>Foundational; rest on guidance</td><td>new data source or index</td></tr>
-<tr><td class="num">8</td><td>Generation model</td><td>Quality, latency, cost; not compared</td><td>a deploy per model</td></tr>
+<tr><td class="num">1</td><td>Company reference set</td><td>Are answers correct and complete?</td></tr>
+<tr><td class="num">2</td><td>Real-source sync and deletion</td><td>Does the index reflect source changes?</td></tr>
+<tr><td class="num">3</td><td>Retrieval vs generation</td><td>Where did an answer fail?</td></tr>
+<tr><td class="num">4</td><td>Adversarial injection</td><td>Do safeguards resist injected instructions?</td></tr>
+<tr><td class="num">5</td><td>Grounding threshold</td><td>Which errors and refusals does it produce?</td></tr>
+<tr><td class="num">6</td><td>Retrieval depth and reranking</td><td>Which passages reach the model?</td></tr>
+<tr><td class="num">7</td><td>Chunking and embedding</td><td>Which settings retrieve useful passages?</td></tr>
+<tr><td class="num">8</td><td>Generation model</td><td>How do quality, latency and cost compare?</td></tr>
 </tbody>
 </table>
 <p class="cap mt-s">Proposed order; none has run. The runner has no repeat option; results so far are one or two runs.</p>
 
-<style>.eg td { font-size: 16.5px; padding: 3px 8px; }</style>
+<style>.eg td { font-size: 19px; padding: 4px 8px; }</style>
 
 <!--
 So what would close the gap? This is the order I would run the evaluation work in, ordered by the risk or the decision each item informs. None of it has run yet, and the order should move with the system's real risks.
 
 First, a company reference set, with answers approved by content owners. Without it I cannot say the system solves the problem we started with, and I cannot set real pass marks. Second, synchronisation from the real sources, including deletion, which is where we prove that a deleted page actually leaves the index. Third, separating retrieval misses from generation misses, so we fix the right component. Fourth, adversarial prompt-injection cases, the known security gap. Fifth, a sweep of the grounding threshold, to see how many correct answers each setting refuses and how many unsupported ones it lets through. Then the tuning work: retrieval depth and the reranker, chunking and embedding comparisons, and the generation model.
 
-*(Point to the last column.)* The last column matters for planning. Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. Real-source synchronisation needs a separate test.
+Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. Real-source synchronisation needs a separate test.
 
 One more limit: the runner has no repeat option, and results so far come from one or two runs. The hybrid answer comparison ran twice per case; the retrieval comparison ran once. Model answers vary between runs, so stability needs repeated runs.
+
+An engineer can also report a problem with an individual answer in Backstage. What happens to that report?
 
 **If useful:**
 - Chunking changes replace the data source and re-index; the data source name suffix must change too, or the replacement collides with the old name.
@@ -227,156 +258,4 @@ One more limit: the runner has no repeat option, and results so far come from on
 - Repeat runs: none in eval/live-runner.mjs; D-180 records "2 runs each" for the live answer comparison; the retrieval comparison (scripts/retrieval-ab.ts) was one deterministic run.
 - Register: EVAL-01 to EVAL-04, SEC-02, DATA-02, AI-01; outstanding work in the register section 6.
 Sources: .claude/reports/retrieval-ab-2026-11-26.md; D-180; ADR-0021 and D-128 (no measurement); docs/archive/adr/0015:38; D-45; ADR-0008 (provisional threshold); docs/system/failure-modes.md:575; docs/RUNBOOK.md:264-266, 287-288; eval/live-runner.mjs:78-94; infra/constructs/query-guardrails.ts:58-96.
--->
-
----
-layout: default
----
-
-<div class="sec">07 · Evaluation and demonstration</div>
-
-# Live Demonstration
-
-<p class="sub">A cited answer, a follow-up and a refusal, through the development API.</p>
-
-<div class="demo">
-  <div class="dq"><span class="dn">1</span>What is the on-call escalation process?<span class="badge a">cited answer</span></div>
-  <div class="dq"><span class="dn">2</span>Who owns the communications?<span class="badge a">follow-up</span></div>
-  <div class="dq"><span class="dn">3</span>What is the office Wi-Fi password policy for guests at the Lisbon site?<span class="badge r">refusal</span></div>
-</div>
-
-<p class="note mt-l">Development API, called through Bruno. No Backstage host yet. Invented sample pages.</p>
-
-<style>
-.demo { display: grid; gap: 14px; margin-top: 10px; }
-.dq { display: flex; align-items: center; gap: 14px; border: 2px solid var(--blue); border-radius: 10px; padding: 12px 16px; font-size: 22px; font-weight: 600; }
-.dq .badge { margin-left: auto; flex: none; }
-.dn { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; }
-html.dark .dn { color: #0b1520; }
-</style>
-
-<!--
-With all of that in mind, here is the system answering live. The intended experience is the Backstage widget you saw at the start. Backstage is not deployed yet, so what you see now is the development API itself, called from Bruno, an API client, on the invented sample pages.
-
-Three questions. The first asks about the on-call escalation process; watch the citations. The second is the follow-up, "Who owns the communications?", the question we followed through the pipeline. The third asks about guest Wi-Fi at the Lisbon office, which nothing in the corpus covers; watch it refuse.
-
-*(Cmd+Tab to Bruno.)*
-
-*(Send "Query - grounded question".)* Point to the citations array and the page titles in it: the answer draws on several pages from both sources. The index field says stale: true. That is expected: development has no configured source, so no sync is ever recorded there.
-
-*(Send "Query - identifier", which now carries the follow-up.)* This request sends the session id from the first answer, so the system treats it as a follow-up and rewrites it before searching. Point to the single citation: the Incident Response Runbook.
-
-*(Send "Query - out of corpus".)* Point to refused: true and the empty citations list. The fixed sentence comes back instead of a guess.
-
-*(Cmd+Tab back to the browser.)* If all three worked, press g, type 59 and Enter, which skips the two recorded slides. If anything failed, press the right arrow: the next two slides are the same three questions, recorded.
-
-**If useful:**
-- Answers vary between runs. The escalation path itself must match the recording; the wording and the extra service lines can differ.
-- Each question spends one of the 40 daily questions in development.
-
-**Reference (not spoken):**
-- Before the talk, in the local Bruno app (do not commit): set the body text of "Query - grounded question" to "What is the on-call escalation process?"; of "Query - identifier" to "Who owns the communications?" (it sends the captured sessionId as x-rag-session-id, so it is the follow-up and must run second); of "Query - out of corpus" to "What is the office Wi-Fi password policy for guests at the Lisbon site?". Set baseUrl to the QueryApiEndpoint output, with the trailing slash. Large response font.
-- The collection's assertions were written for the original texts; a failed assertion on changed text does not mean the answer failed. Read the response body.
-- Checklist (README, "The live demo"): dev deployed, 21 sample pages indexed, daily limit not spent, spend stop off, one rehearsal run.
-- Presenter mode: g opens "go to slide"; the down arrow skips any remaining click steps and then moves to the next slide; slides 56 to 58 have no click steps, so three presses from slide 56 reach 59.
-Sources: presentation/slidev/README.md, "The live demo"; bruno/README.md (requests 1, 2, 3 and the session header); bruno/rag-system/Query - identifier.bru.
--->
-
----
-layout: default
----
-
-<div class="sec">07 · Evaluation and demonstration</div>
-
-# Recorded Demonstration: Cited Answer
-
-<p class="sub">The escalation question, from a recorded development test.</p>
-
-<div class="rec">
-  <div class="rq">What is the on-call escalation process?</div>
-  <div class="ra">
-    <p>The on-call escalation process depends on the context:</p>
-    <p><b>For the Payments team specifically:</b> If neither the primary nor the secondary on-call engineer answers within 20 minutes, page the Payments engineering manager, Helen Byrne.</p>
-    <p><b>For general incidents:</b> The escalation path is: On-call engineer → team lead → incident commander (IC) → VP Engineering (SEV1 only). The IC owns communications while engineers own the fix.</p>
-    <p><b>For SEV1 incidents with external vendors:</b> If Northwind Payments does not answer within 30 minutes during a SEV1, call their duty manager on the number in the shared vault entry.</p>
-  </div>
-  <div class="rs"><b>Sources</b> <span>Payments on-call rota · Confluence</span><span>Incident Response Runbook · GitLab</span><span>Payment vendor contacts · Confluence</span></div>
-</div>
-
-<style>
-.rec { border: 2px solid var(--blue); border-radius: 12px; padding: 12px 18px; }
-.rq { font-size: 20px; font-weight: 700; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 8px; }
-.ra p { font-size: 19px; line-height: 1.38; margin-bottom: 6px; }
-.rs { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 16px; margin-top: 6px; }
-.rs span { color: var(--blue); text-decoration: underline; }
-</style>
-
-<div class="src">Trace ee667d28 · 3.2 s · sample corpus</div>
-
-<!--
-This is the recorded fallback for the first question, from a development test. The answer draws on three pages from both sources: the Payments on-call rota and the payment vendor contacts in Confluence, and the Incident Response Runbook in GitLab. Each statement traces to one of them. The names and numbers come from the invented sample corpus.
-
-The thing to notice is that it combined several documents into one structured answer, which is the behaviour the payment question needs, on a smaller scale.
-
-*(If the live demonstration worked, you should not be on this slide: press g, 59, Enter.)*
-
-**If useful:**
-- The general escalation path was checked line by line against the runbook; the Payments lines against the sample Confluence pages (20 minutes, the named manager; the vendor's 30 minutes and the vault entry).
-- 3.2 seconds end to end in development.
-
-**Reference (not spoken):**
-- Trace ee667d28, 3 citations, 21-page corpus. The vault path is shortened on the slide.
-Sources: .claude/reports/dev-answers-2026-11-30/q-escalation-21.json (trace ee667d28); .claude/reports/dev-answers-2026-11-30/README.md.
--->
-
----
-layout: default
----
-
-<div class="sec">07 · Evaluation and demonstration</div>
-
-# Recorded Demonstration: Follow-up and Refusal
-
-<p class="sub">The follow-up and the refusal, from recorded development tests.</p>
-
-<div class="cols c2 rec2">
-  <div class="rec">
-    <div class="rq">Who owns the communications? <span class="badge a">follow-up</span></div>
-    <p class="ra2">According to the Incident Response Runbook, the <b>incident commander (IC) owns communications</b> during an incident. The engineers own the fix.</p>
-    <div class="rs"><b>Source</b> <span>Incident Response Runbook · GitLab</span></div>
-  </div>
-  <div class="rec refu">
-    <div class="rq">What is the office Wi-Fi password policy for guests at the Lisbon site?</div>
-    <p class="ra2">I couldn't find an answer to this in the docs.</p>
-    <div class="rs"><b class="no">no sources</b></div>
-  </div>
-</div>
-
-<style>
-.rec2 { gap: 22px; }
-.rec { border: 2px solid var(--blue); border-radius: 12px; padding: 12px 16px; }
-.rec.refu { border: 2px dashed var(--amber); }
-.rq { font-size: 19px; font-weight: 700; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 10px; }
-.ra2 { font-size: 22px; line-height: 1.4; }
-.rs { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 16px; margin-top: 12px; }
-.rs span { color: var(--blue); text-decoration: underline; }
-</style>
-
-<div class="src">Traces 9ff10618 (2.6 s) and 9c68d541 (1.8 s) · sample corpus</div>
-
-<!--
-On the left, the follow-up. The system rewrote "Who owns the communications?" using the earlier question, retrieved the escalation passage with hybrid search, and answered with one source: the incident commander owns communications, the engineers own the fix. The page says "comms", the question says "communications"; this recording used hybrid search, so it shows the combined search finding the passage, not semantic search on its own.
-
-On the right, the refusal: nothing supports an answer, so the fixed sentence comes back with no sources.
-
-Together these are the three behaviours the design promises: an answer drawn from several cited documents, a follow-up understood in context, and a refusal when the corpus had no answer. What they cannot show is quality on company documents. That is the subject of the last section.
-
-*(Press the right arrow to slide 59.)*
-
-**If useful:**
-- Both were single recorded runs: 2.6 seconds for the follow-up, 1.8 seconds for the refusal.
-
-**Reference (not spoken):**
-- Follow-up trace 9ff10618; refusal trace 9c68d541, audit step no-evidence, 12 passages retrieved and none cited.
-Sources: .claude/reports/dev-answers-2026-11-30/q-comms-21.json (trace 9ff10618); q-lisbon.json and audit-lisbon.json (trace 9c68d541).
 -->

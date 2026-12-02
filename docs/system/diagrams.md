@@ -83,9 +83,11 @@ flowchart TD
     QFN -->|"1 audit record"| AUD
 ```
 
-**Part 2 of 3 - the sync (`RagIngestionStack`).** The 2 sync machines exist only when at least 1 source
-is configured (context `gitlabProjects` or `confluenceSpaces`). Each exporter is 1 `SourceExportConstruct`
-(`infra/constructs/source-export-construct.ts`).
+**Part 2 of 3 - the sync (`RagIngestionStack`).** The sync machines and the queue exist only when at least 1
+source is configured (context `gitlabProjects` or `confluenceSpaces`). Each source has its own schedule and its
+own **ExportSource** execution. The 2 executions share no step and wait for each other never. Each exporter is
+1 `SourceExportConstruct` (`infra/constructs/source-export-construct.ts`). After its export, a source sends
+1 ingestion request to 1 shared queue. **IngestSource** then indexes the sources in turn.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -93,28 +95,43 @@ flowchart TD
     GL["GitLab Markdown<br/>outside AWS"]
     CF["Confluence Cloud pages<br/>outside AWS"]
     subgraph ing["RagIngestionStack"]
-        SCH["EventBridge Scheduler<br/>twice a day"]
-        EA["Step Functions ExportAll<br/>1 parallel branch per source"]
-        EX["2 exporter Lambdas, Python<br/>SourceExportConstruct gitlab and confluence"]
+        subgraph lg["Lane gitlab - independent execution"]
+            SCHG["EventBridge Scheduler<br/>Schedule-gitlab, 03:00 and 12:00 UTC"]
+            EAG["Step Functions ExportSource<br/>1 execution, 1 child per project"]
+            EXG["Lambdas, Python<br/>GitLab exporter and cleanup"]
+        end
+        subgraph lc["Lane confluence - independent execution"]
+            SCHC["EventBridge Scheduler<br/>Schedule-confluence, 03:00 and 12:00 UTC"]
+            EAC["Step Functions ExportSource<br/>1 execution, 1 child per space"]
+            EXC["Lambdas, Python<br/>Confluence exporter and cleanup"]
+        end
         SEC["Secrets Manager<br/>GitlabToken, ConfluenceToken"]
         S3["S3 corpus bucket<br/>gitlab/, confluence/, ingestion-state/"]
-        EXT[("DynamoDB ExactIndexTable")]
+        EXT[("DynamoDB ExactIndexTable<br/>GitLab rows only")]
         FRESH[("DynamoDB FreshnessTable<br/>Source lock, last complete sync")]
-        IA["Step Functions IngestAll<br/>1 ingestion job at a time"]
+        Q["SQS ingestion request queue<br/>1 queue, DLQ after 5 receives"]
+        CONS["Lambda consumer<br/>1 IngestSource run per request"]
+        IS["Step Functions IngestSource<br/>1 ingestion job at a time"]
         KB["Bedrock Knowledge Base<br/>SEMANTIC chunking, embedding model<br/>from context, default Titan V2"]
         VI["S3 Vectors index"]
     end
 
-    SCH --> EA --> EX
-    GL --> EX
-    CF --> EX
-    EX -.->|"read token"| SEC
-    EX -->|"changed documents<br/>and metadata files"| S3
-    EX -->|"identifier rows"| EXT
-    EX -->|"lock, last<br/>complete sync"| FRESH
-    EA -->|"start"| IA
-    IA -->|"acquire, commit, release"| EX
-    IA -->|"StartIngestionJob"| KB
+    SCHG --> EAG --> EXG
+    SCHC --> EAC --> EXC
+    GL --> EXG
+    CF --> EXC
+    EXG -.->|"read token"| SEC
+    EXC -.-> SEC
+    EXG -->|"changed documents,<br/>metadata files, checkpoints"| S3
+    EXC --> S3
+    EXG -->|"identifier rows"| EXT
+    EAG -->|"adds and removes lock"| FRESH
+    EAC --> FRESH
+    EAG -->|"1 ingestion request<br/>after the export"| Q
+    EAC -->|"1 ingestion request<br/>after the export"| Q
+    Q --> CONS --> IS
+    IS -->|"takes over the lock,<br/>commits, releases"| FRESH
+    IS -->|"StartIngestionJob"| KB
     KB -->|"reads"| S3
     KB -->|"writes vectors"| VI
 ```
@@ -406,27 +423,41 @@ V2. Changing it replaces the Knowledge Base and needs a full re-ingest (D-22).
 
 ### Sync resources
 
-**Part 1 of 11 - the sync machines and the exporters.**
+**Part 1 of 11 - the sync machines and the exporters.** The 2 sources run as 2 independent ExportSource
+executions of 1 reusable machine definition. IngestSource is 1 reusable definition. Its runs are started by the queue.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction TB
-        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
-        SCH["EventBridge Scheduler - twice a day"]
-        SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
-        SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
+        subgraph lg["Lane gitlab"]
+            SCHG["EventBridge Scheduler - Schedule-gitlab, 03:00 and 12:00 UTC"]
+            SFG["Step Functions ExportSource - execution for gitlab, 1 Distributed Map child per project"]
+            LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency from sourceExport.gitlab.concurrency"]
+            LGC["Lambda - GitLab cleanup of removed projects, 15 min"]
+        end
+        subgraph lc["Lane confluence"]
+            SCHC["EventBridge Scheduler - Schedule-confluence, 03:00 and 12:00 UTC"]
+            SFC["Step Functions ExportSource - execution for confluence, 1 Distributed Map child per space"]
+            LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency from sourceExport.confluence.concurrency"]
+            LCC["Lambda - Confluence cleanup of removed spaces, 15 min"]
+        end
+        Q["SQS ingestion request queue - 1 shared queue, 14 days, DLQ after 5 receives"]
+        CONS["Lambda consumer - batch 1, starts IngestSource run source-export id"]
+        SFI["Step Functions IngestSource - 1 run per request, accept, ingestion job, commit, 24 hour timeout"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
     end
 
-    SCH -->|"start"| SFN
-    SFN -->|"acquire,<br/>exportBatch,<br/>summarise,<br/>release"| LGL
-    SFN --> LCF
-    SFN -->|"start, same name"| SFI
-    SFI -->|"acquire, commit,<br/>release"| LGL
-    SFI --> LCF
+    SCHG -->|"start"| SFG
+    SCHC -->|"start"| SFC
+    SFG -->|"one call per round,<br/>cleanup"| LGL
+    SFG --> LGC
+    SFC -->|"one call per round,<br/>cleanup"| LCF
+    SFC --> LCC
+    SFG -->|"ingestion request"| Q
+    SFC -->|"ingestion request"| Q
+    Q --> CONS -->|"start run"| SFI
     SFI -->|"StartIngestionJob<br/>and poll"| KB
 ```
 
@@ -437,24 +468,24 @@ graph TD
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction LR
-        BUCK["S3 corpus bucket - gitlab/, confluence/, ingestion-state/ - versioned, old versions expire after 30 days"]
-        EXT["DynamoDB ExactIndexTable"]
+        BUCK["S3 corpus bucket - gitlab/, confluence/ indexed, ingestion-state/ scopes/ and listings/ not indexed - versioned, old versions expire after 30 days"]
+        EXT["DynamoDB ExactIndexTable - pk identifier, sk document, GitLab rows only"]
         FRESH["DynamoDB control table - lock and source items, pause"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT"]
         TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
-        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
+        LGL["Lambda - GitLab exporter and cleanup, engine plus GitLab implementation, 15 min"]
+        LCF["Lambda - Confluence exporter and cleanup, engine plus Confluence implementation, 15 min"]
         GLT["Secrets Manager GitlabToken - read_api token, filled by hand"]
         CFT["Secrets Manager ConfluenceToken - email and token JSON, filled by hand"]
     end
 
     TSC -->|"turns on<br/>full-text search"| VB
 
-    LGL -->|"changed bodies<br/>and metadata files"| BUCK
-    LCF --> BUCK
-    LGL -->|"exact rows"| EXT
-    LGL -->|"source record -<br/>only writer"| FRESH
+    LGL -->|"changed bodies, metadata files,<br/>1 checkpoint per project"| BUCK
+    LCF -->|"1 checkpoint per space"| BUCK
+    LGL -->|"identifier rows"| EXT
+    LGL -.->|"reads lock"| FRESH
     LCF --> FRESH
     KB --> VB
     KB --> BUCK
@@ -469,20 +500,22 @@ graph LR
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction LR
-        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min, reserved concurrency 1"]
-        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min, reserved concurrency 1"]
-        SFN["Step Functions ExportAll - parallel exports in batches, 24 hour timeout"]
-        SFI["Step Functions IngestAll - 1 ingestion job at a time, commit, 24 hour timeout"]
-        DLQ["1 SQS dead letter queue - the schedule"]
+        LGL["Lambda - GitLab exporter, engine plus GitLab implementation, 15 min"]
+        LCF["Lambda - Confluence exporter, engine plus Confluence implementation, 15 min"]
+        SFN["Step Functions ExportSource - 1 execution per source, 24 hour timeout"]
+        SFI["Step Functions IngestSource - 1 run per request, 24 hour timeout"]
+        DLQ["SQS ScheduleDlq - a schedule that could not start ExportSource"]
+        QDLQ["SQS IngestSourceDlq - a request the consumer could not start"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
         OPS["SNS OpsAlerts"]
     end
 
     LGL -.->|"errors,<br/>duration,<br/>held back,<br/>stale project"| OPS
     LCF -.-> OPS
-    SFN -.->|"failed, timed<br/>out, aborted"| OPS
-    SFI -.->|"failed, timed<br/>out, aborted, no<br/>heartbeat"| OPS
+    SFN -.->|"failed export email,<br/>timed out, aborted"| OPS
+    SFI -.->|"failed ingest email, timed<br/>out, aborted, no<br/>heartbeat, queue age"| OPS
     DLQ -.-> OPS
+    QDLQ -.-> OPS
     KB -.->|"documents failed<br/>in an ingestion<br/>job"| OPS
 ```
 
@@ -679,16 +712,22 @@ graph TD
 
 ## 3. Sequence: document ingestion
 
-The sync machines follow design 69 Shape C ([D-133](../decision-log.md#d-133): no time budget). One scheduled run for one
-source `n` (`gitlab` or `confluence`). ExportAll runs the sources at the same time (1 Parallel
-branch each); IngestAll runs them 1 after the other. Every exporter call runs the one engine
-(`ingestion/common/engine.py`) through 1 protocol action (`ingestion/common/protocol.py`). The
-engine is the only writer of the source record; the machines write no DynamoDB item. Each
-machine takes its own Source lock, `lock#n`, and releases it again. A run that finds the lock held skips the source
-and sends no email (design 69 D17, D27). No clock decides anything (design 69 D5).
+The sync follows ADR-0022 and ADR-0023 ([D-256 to D-262](../decision-log.md)). One scheduled run for one
+source `n` (`gitlab` or `confluence`). Each source has its own schedule. Each schedule starts 1
+**ExportSource** execution with input `{"source":"n"}`. The 2 executions run on their own, with no step
+that waits for the other. When a source has exported, it sends 1 ingestion request to 1 shared SQS queue.
+A consumer Lambda starts 1 **IngestSource** run per request.
 
-The sources are independent. A failed source ends its own failure path and the other source
-carries on; the machine ends failed after all sources ran.
+Each ExportSource execution splits its source into scopes (a GitLab project or a Confluence space). A Distributed Map
+(a Step Functions state that runs many child executions) runs 1 child execution per scope. Each scope has
+its own checkpoint file, so a scope can stop and resume over several Lambda calls. Every exporter call runs the
+one engine (`ingestion/common/engine.py`) through `export_scope`. ExportSource adds and removes the Source
+lock, `lock#n`, in native DynamoDB states. The exporter only reads it. A run that finds the lock held skips
+the source and sends no email. No clock decides anything except the export deadline, which stops new rounds
+and lets the execution end before its 24 hour timeout.
+
+Knowledge Base ingestion is sequential: Bedrock allows 1 active ingestion job across the Knowledge Base. So
+the 2 exports run at the same time, but IngestSource waits (`WaitCapacity`, 300 s) while the other source indexes.
 
 Withdrawn content stops being cited. The Confluence implementation also lists the pages that
 carry the `deprecated` label in each space. When a stored document's newer version is held back,
@@ -705,70 +744,100 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/sync-path.gif)
 
 
-<div role="region" aria-label="IngestAll indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestAll indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="IngestSource indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/sync-path-2.png"><img src="../assets/slides/sync-path-2.png" alt="IngestSource indexes content and records the last complete sync" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
 
+[View the steps](../assets/slides/sync-path-2.gif)
 
-**Part 1 of 6 - ExportAll takes the lock and plans the batches.**
+**Part 1 of 7 - ExportSource takes the lock.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 130, "actorMargin": 30, "messageMargin": 25}}}%%
 sequenceDiagram
     participant EB as EventBridge Scheduler
-    participant EA as ExportAll
-    participant EX as Exporter Lambda - engine plus implementation
-    participant S3 as S3 corpus and sync state
-    participant DDB as DynamoDB exact rows and source record
+    participant EA as ExportSource
+    participant DDB as DynamoDB lock and source record
 
-    EB->>EA: start a run
-    EA->>EX: AddLock-n - acquire, owner export#run, plan true
-    EX->>DDB: conditional put of lock#n - free, expired or own
+    EB->>EA: Schedule-n starts 1 execution - source n
+    EA->>EA: Route, then Config-n - scopes, concurrency, limits fixed at synth - an unknown source fails at UnknownSource
+    EA->>DDB: AddLock - native conditional put of lock#n, owner export#run
     alt lock held by another run
-        EX-->>EA: acquired false - log RAG_SYNC_SOURCE_SKIPPED
-        EA->>EA: Skipped-n - no email
+        EA->>EA: Skipped - no email
     else lock taken
-        EX->>S3: read sync state - which scopes are known
-        EX-->>EA: batch plan - new scopes first, no cap
-        Note over EA,EX: the batches follow in part 2
+        EA->>EA: the export deadline is set - execution start plus deadlineSeconds
+        Note over EA: the scopes follow in part 2
     end
 ```
 
-**Part 2 of 6 - ExportAll runs the batches, 1 at a time.**
+**Part 2 of 7 - ExportScopes runs 1 child execution per scope.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 130, "actorMargin": 30, "messageMargin": 25}}}%%
 sequenceDiagram
-    participant EA as ExportAll
+    participant EA as ExportSource
+    participant CH as Child execution of 1 scope
     participant EX as Exporter Lambda - engine plus implementation
-    participant SRC as GitLab or Confluence API
-    participant S3 as S3 corpus and sync state
-    participant DDB as DynamoDB exact rows and source record
 
-    loop each batch, 1 at a time
-        EA->>EX: ExportBatch-n - exportBatch
-        EX->>DDB: re-read lock#n - LockLost if another owner
-        EX->>SRC: list_scope for each scope of the batch
-        opt Confluence -
-            EX->>SRC: list the space's content labels, then the pages labelled deprecated
+    EA->>CH: ExportScopes - Distributed Map, at most sourceExport.n.concurrency children at once
+    loop each round, up to maxRoundsPerScope
+        CH->>CH: CheckDeadline - past the deadline the scope ends incomplete
+        CH->>EX: ExportScope - source, scope, owner
+        EX-->>CH: done, more, wait or busy
+        alt wait
+            CH->>CH: WaitForSource - Retry-After, then the next round
+        else busy
+            CH->>CH: WaitScopeBusy - 60 s, then the next round
+        else more
+            CH->>CH: the next round
         end
-        Note over EX,S3: each changed document is handled as shown in part 3
-        EX->>S3: Removal markers for removed documents, save sync state
-        EX-->>EA: batch result - complete, heldBack, stale
-        Note over EA,EX: a batch timeout is caught - complete false, later batches run
     end
+    CH-->>EA: scope, outcome, heldBack, stale
+    Note over EA,CH: a Lambda timeout ends only that scope - killed
 ```
 
-**Part 3 of 6 - the engine handles each changed document.**
+**Part 3 of 7 - 1 exporter call works on 1 scope.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
     participant EX as Exporter Lambda - engine plus implementation
     participant SRC as GitLab or Confluence API
-    participant S3 as S3 corpus and sync state
+    participant S3 as S3 corpus, checkpoints and listings
+    participant DDB as DynamoDB lock and source record
+
+    EX->>DDB: read lock#n - LockLost if another owner or draining
+    EX->>S3: claim ingestion-state/n/scopes/scope.json - conditional write
+    opt a stopped call left a claim
+        EX->>S3: repair the torn pair - delete body, metadata file and exact rows
+    end
+    EX->>S3: read ingestion-state/n/listings/scope.json - the saved listing, if any
+    EX->>SRC: list_scope_resumable - changes of this scope only
+    opt Confluence -
+        EX->>SRC: list the space's content labels, then the pages labelled deprecated
+    end
+    Note over EX,S3: each changed document is handled as shown in part 4
+    alt the time margin is reached
+        EX->>S3: save the listing, release the claim
+        EX-->>EX: return more
+    else the source asks for a wait
+        EX-->>EX: return wait with waitSeconds
+    else every document is handled
+        EX->>S3: Removal markers for removed documents, final checkpoint, delete the listing
+        EX-->>EX: return done - complete or incomplete
+    end
+```
+
+**Part 4 of 7 - the engine handles each changed document.**
+
+```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
+sequenceDiagram
+    participant EX as Exporter Lambda - engine plus implementation
+    participant SRC as GitLab or Confluence API
+    participant S3 as S3 corpus and checkpoints
     participant DDB as DynamoDB exact rows and source record
 
     loop each changed document
@@ -781,84 +850,99 @@ sequenceDiagram
             end
         else readable
             EX->>S3: put body and metadata file only if SHA changed
+            EX->>DDB: put identifier rows - pk identifier, sk document (GitLab only)
         end
-        opt every 200 documents
+        opt every 25 documents
             EX->>DDB: re-read lock#n
-            EX->>S3: save sync state - checkpoint
+            EX->>S3: save the scope checkpoint
         end
     end
 ```
 
-**Part 4 of 6 - ExportAll ends the source and hands over to IngestAll.**
+**Part 5 of 7 - ExportSource cleans up, ends the source and sends the ingestion request.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant EA as ExportAll
-    participant IA as IngestAll
-    participant EX as Exporter Lambda - engine plus implementation
+    participant EA as ExportSource
+    participant CL as Cleanup Lambda
+    participant DDB as DynamoDB lock
+    participant Q as SQS ingestion request queue
     participant SNS as SNS OpsAlerts
 
-    Note over EA,EX: the lock is taken and every batch has run
-    EA->>EX: Summarise-n, then RemoveLock-n - release
-    alt a batch or another step failed
-        EA->>EX: ReleaseLockOnFailure-n - release
-        EA->>SNS: NotifyFailure-n - source, error, execution
+    Note over EA,DDB: every scope child has ended
+    loop CleanupRemovedScopes - until done, up to maxCleanupRounds
+        EA->>CL: remove the documents of scopes no longer approved
+        CL-->>EA: done or more
     end
-    alt at least 1 source is ok or incomplete - AnyExportUsable
-        EA->>IA: StartIngestAll - same execution name, 1 outcome per source
-    else no source is usable
-        Note over EA,IA: StartIngestAll does not run - ExportAll ends at AnyExportFailed
+    EA->>EA: Completion - ok, incomplete, interrupted or failed
+    alt ok or incomplete
+        EA->>Q: SendIngestionRequest - the lock stays for IngestSource
+        Note over Q: a consumer starts IngestSource run n-export id
+    else interrupted - a scope was killed
+        EA->>DDB: ReleaseInterrupted - no email
+    else failed
+        opt the Map or the cleanup failed
+            EA->>DDB: MarkDraining, then DrainBeforeRelease waits 960 s
+        end
+        EA->>DDB: ReleaseAfterError
+        EA->>SNS: NotifyFailure - email RAG sync - export failed, then ExportFailed
     end
 ```
 
-**Part 5 of 6 - IngestAll takes the lock and runs the ingestion job.**
+**Part 6 of 7 - the consumer starts IngestSource, which takes over the lock and runs the ingestion job.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant IA as IngestAll
-    participant EX as Exporter Lambda - engine plus implementation
+    participant Q as SQS ingestion request queue
+    participant CO as Consumer Lambda
+    participant IS as IngestSource
+    participant AC as Accept Lambda
     participant KB as Bedrock Knowledge Base
 
-    IA->>EX: AddLock-n - acquire, owner ingest#run
-    alt lock held, or Knowledge Base busy after retries
-        IA->>IA: Skipped-n - no email
-    else lock taken
-        IA->>KB: StartIngestionJob - ClientToken SHA-256 of owner and source
-        loop until terminal - no poll limit
-            IA->>IA: wait 60 seconds
-            IA->>KB: GetIngestionJob - 30 s timeout, 4 retries on a timeout or a transient error
+    Q->>CO: 1 message, batch 1 - the ingestion request
+    CO->>IS: start run source-export id - a duplicate request starts nothing new
+    IS->>AC: AcceptIngestionRequest - check the request, take over the lock, owner ingest#run
+    loop until the job starts - ListIngestionJobs first
+        IS->>KB: StartIngestionJob - ClientToken SHA-256 of the run name
+        alt the Knowledge Base is busy with the other source
+            IS->>IS: WaitCapacity - 300 s
+        else the start result is unknown
+            IS->>KB: ListIngestionJobs - adopt the job whose description is the run name, up to 10 checks
         end
-        Note over IA,KB: the job ended - the outcome follows in part 6
     end
+    loop until terminal - no poll limit
+        IS->>IS: WaitJob - 60 s
+        IS->>IS: RenewLock - extend the lock expiry
+        IS->>KB: GetJob - 30 s timeout, retries on a timeout or a transient error
+    end
+    Note over IS,KB: the job ended - the outcome follows in part 7
 ```
 
-**Part 6 of 6 - IngestAll acts on the outcome of the job.**
+**Part 7 of 7 - IngestSource acts on the outcome of the job.**
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant IA as IngestAll
-    participant EX as Exporter Lambda - engine plus implementation
-    participant DDB as DynamoDB exact rows and source record
+    participant IS as IngestSource
+    participant CM as Commit Lambda
+    participant DDB as DynamoDB source record and lock
     participant SNS as SNS OpsAlerts
 
     alt COMPLETE with zero failed documents and export complete
-        IA->>EX: CommitSource-n - commit
-        EX->>DDB: one transaction - put source item, delete lock item if owner
+        IS->>CM: CommitIngestion
+        CM->>DDB: one TransactWriteItems - put source item, delete lock item if owner
         Note over DDB: source item holds snapshotCapturedAt, indexedAt, jobId, partial
-        IA->>IA: PublishLastCompleteSync-n heartbeat metric
+        IS->>IS: PublishHeartbeat - metric for SourceFreshnessAlarm
     else COMPLETE but export incomplete
-        IA->>EX: ReleaseLock-n - release, last complete sync not moved
+        IS->>DDB: ReleaseIncomplete - last complete sync not moved, no email
     else FAILED, STOPPED or failed documents
-        IA->>SNS: NotifyFailure-n
-        IA->>EX: ReleaseLockOnFailure-n - release
-    else GetIngestionJob timeout, or an unknown error from GetIngestionJob or StartIngestionJob
-        IA->>SNS: NotifyHold-n
-        Note over IA,EX: no release - the lock stays until it expires
+        IS->>DDB: ReleaseFailedJob
+        IS->>SNS: Notify - email RAG sync - ingest failed
+    else the start stays unresolved after 10 checks
+        IS->>SNS: Notify - email, the lock stays for the Owner
     end
-    IA->>IA: next source, then AnyFailed - IngestAllFailed if any source failed
 ```
 
 ---
@@ -866,6 +950,8 @@ sequenceDiagram
 ## 4. Sequence: question to answer
 
 [![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
+
+[View the steps](../assets/slides/no-agent-loop.gif)
 
 The answer path, the same for every Question:
 Content pause check, cost guard, exact lookup, generate, Answer policy, and one `QueryOutcome`. The
@@ -907,6 +993,7 @@ Scroll horizontally or open the image to read the diagram.
 
 Scroll horizontally or open the image to read the diagram.
 
+[View the steps](../assets/slides/question-path-2.gif)
 
 **Part 1 of 4 - the request is checked.**
 
@@ -1042,15 +1129,15 @@ is managed by Bedrock and configured by us.
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    HEAD["Project HEAD SHA differs from the sync state"]
+    HEAD["Project HEAD SHA differs from the scope checkpoint"]
     CMPR["GitLab compare - changed paths only"]
     SRC["Changed file - repo/docs/guide.md"]
     READ["fetch - UTF-8 and at most 1 MiB"]
     QUAR["Held back - kept, alarm, not fetched until its blob changes - a stored older version is marked deprecated"]
     NORM["normalize text, parse front matter"]
     SHA["body SHA and metadata SHA"]
-    GATE{"SHA differs from the sync state"}
-    IDX["DynamoDB exact rows - one owner per identifier"]
+    GATE{"SHA differs from the scope checkpoint"}
+    IDX["DynamoDB exact rows - 1 row per identifier and document"]
 
     HEAD --> CMPR --> SRC --> READ
     READ -->|"permanent failure"| QUAR
@@ -1064,12 +1151,12 @@ flowchart TD
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    GATE{"SHA differs from the sync state"}
+    GATE{"SHA differs from the scope checkpoint"}
     SKIP["Skip - no rewrite and no re-embed"]
     BODY["S3 object - gitlab/repo/docs/guide.md"]
     SIDE["S3 metadata file - .metadata.json, typed attributes"]
-    STATE["Sync state - ingestion-state/gitlab/"]
-    IA["IngestAll machine - after ExportAll"]
+    STATE["Scope checkpoint - ingestion-state/gitlab/scopes/"]
+    IA["IngestSource machine - after ExportSource"]
     JOB["StartIngestionJob on the prefix data source"]
 
     GATE -->|"unchanged"| SKIP
@@ -1086,7 +1173,7 @@ flowchart TD
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
     JOB["StartIngestionJob on the prefix data source"]
-    IDX["DynamoDB exact rows - one owner per identifier"]
+    IDX["DynamoDB exact rows - 1 row per identifier and document"]
     CHUNK["Bedrock chunking - SEMANTIC, 512 tokens, buffer 1, breakpoint 95, ADR-0021"]
     EMB["Embedding model from embeddingModelArn - default Titan Text Embeddings V2, 1024 dimensions"]
     VEC["S3 Vectors record - embedding plus metadata"]
@@ -1108,216 +1195,241 @@ when the index is created. A change replaces the index. Both are replacements, n
 
 ## 6. Sync machines, state by state
 
-<div role="region" aria-label="ExportAll copies sources in batches. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/export-all.png"><img src="../assets/slides/export-all.png" alt="ExportAll copies sources in batches" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each source runs its own ExportSource execution, 1 child execution per scope. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/export-source.png"><img src="../assets/slides/export-source.png" alt="Each source runs its own ExportSource execution, 1 child execution per scope" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
 
-[View the steps](../assets/slides/export-all.gif)
+[View the steps](../assets/slides/export-source.gif)
 
-<div role="region" aria-label="IngestAll indexes each source and records a complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/ingest-all.png"><img src="../assets/slides/ingest-all.png" alt="IngestAll indexes each source and records a complete sync" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="IngestSource indexes 1 source and records its last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/ingest-source.png"><img src="../assets/slides/ingest-source.png" alt="IngestSource indexes 1 source and records its last complete sync" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
 
-[View the steps](../assets/slides/ingest-all.gif)
+[View the steps](../assets/slides/ingest-source.gif)
 
-These are the Step Functions states for 1 source `n` in the 2 sync machines
-([D-133](../decision-log.md#d-133) explains why they have no time budget):
+These are the Step Functions states of the 2 reusable sync machine definitions
+([D-256 to D-262](../decision-log.md) hold the design). Each source runs ExportSource as its own execution.
 
-- ExportAll: `infra/constructs/export-all-construct.ts`, with the states built by `exportBranch` in
-  `infra/constructs/sync-steps.ts`. It runs the sources in parallel.
-- IngestAll: `infra/constructs/ingest-all-construct.ts`. It runs the sources 1 after the other.
+- ExportSource: `infra/constructs/export-source-construct.ts`. 1 execution per source, input `{"source":"n"}`.
+  The 2 sources share no state and no wait. The scope loop is `infra/constructs/scope-export-steps.ts`.
+- IngestSource: `infra/constructs/ingest-source-construct.ts`. 1 run per ingestion request. The runs share the Knowledge
+  Base, which allows 1 active ingestion job, so they index 1 source after the other.
 
-Every Lambda state calls the same exporter Lambda. Only the engine writes the source record.
+ExportSource adds and removes the Source lock in native DynamoDB states. Its Lambda states call the exporter
+Lambda (`ExportScope`) and the cleanup Lambda (`CleanupRemovedScopes`) of source `n`.
 
-ExportAll, with the states of 1 source `n` and the abort and not-started paths:
+ExportSource, with the states of 1 source `n`:
 
-**Part 1 of 3 - taking the Source lock.**
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-flowchart TD
-    ADD[AddLock-n<br/>take the Source lock, batch plan]
-    ACQ{Acquired?-n}
-    SKIP1[Skipped-n - no email]
-    MAP[ExportBatches-n<br/>inline Map, 1 batch at a time]
-    RLF1[ReleaseLockOnFailure-n]
-    NF1[NotifyFailure-n]
-    FAIL1[Failed-n]
-
-    ADD --> ACQ
-    ADD -.refused call,<br/>TooManyRequests.-> SKIP1
-    ADD -.other error.-> RLF1
-    ACQ -->|held| SKIP1
-    ACQ -->|mine| MAP
-    ACQ -->|otherwise| RLF1
-    RLF1 --> NF1 --> FAIL1
-```
-
-**Part 2 of 3 - the batches of 1 source `n`.**
+**Part 1 of 3 - the lock, the scopes and the cleanup.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    MAP[ExportBatches-n<br/>inline Map, 1 batch at a time]
-    BTO[BatchTimedOut-n<br/>batch result complete false]
-    SUM[Summarise-n]
-    OUT{SourceOutcome?-n}
-    RM[RemoveLock-n - release]
-    DONE1[Done-n - ok or incomplete]
-    RLF1[ReleaseLockOnFailure-n]
-    NF1[NotifyFailure-n]
-    FAIL1[Failed-n]
+    ROUTE{Route<br/>on source}
+    UNK[UnknownSource - Fail]
+    CFG[Config-n<br/>fixed at synth]
+    ADD[AddLock<br/>native conditional put]
+    SKIP[Skipped - no email]
+    MAP[ExportScopes<br/>Distributed Map, 1 child per scope,<br/>concurrency from sourceExport.n]
+    CLEAN[CleanupRemovedScopes<br/>cleanup Lambda]
+    CMORE{CleanupMore?<br/>up to maxCleanupRounds}
+    COMP[Completion<br/>see part 3]
+    MD[MarkDraining]
+    DRAIN[DrainBeforeRelease<br/>wait 960 s]
+    RAE[ReleaseAfterError]
 
-    MAP --> SUM --> OUT
-    OUT -->|ok or incomplete| RM --> DONE1
-    OUT -->|failed or otherwise| RLF1
-    MAP -.batch timeout.-> BTO -.next batch runs.-> MAP
-    MAP -.other batch error.-> RLF1
-    SUM -.error.-> RLF1
-    RLF1 --> NF1 --> FAIL1
+    ROUTE -->|known| CFG --> ADD
+    ROUTE -->|otherwise| UNK
+    ADD -->|lock taken| MAP --> CLEAN --> CMORE
+    CMORE -->|more| CLEAN
+    CMORE -->|done| COMP
+    ADD -.held by another run.-> SKIP
+    ADD -.other error.-> RAE
+    MAP -.child error,<br/>for example LockLost.-> MD
+    CLEAN -.error.-> MD
+    MD --> DRAIN --> RAE
 ```
 
-**Part 3 of 3 - the abort path and what happens after the branches.**
+**Part 2 of 3 - the child execution of 1 scope.** The Map starts 1 child per scope. Each child loops up to
+`maxRoundsPerScope` rounds.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    DONE1[Done-n - ok or incomplete]
-    SKIP1[Skipped-n - no email]
-    FAIL1[Failed-n]
-    ROA[ReleaseOnAbort-n<br/>1 per source, in turn]
-    NEA[NotifyExportsAborted]
-    EAFAIL[ExportAllFailed]
-    USABLE{AnyExportUsable?<br/>any source ok<br/>or incomplete}
-    START([StartIngestAll<br/>same execution name])
-    NNS[NotifyIngestNotStarted]
-    INS[IngestAllNotStarted]
-    EAF{AnyExportFailed?<br/>ExportAll fails<br/>or succeeds}
+    CD[CheckDeadline]
+    PD{PastDeadline?}
+    SPD[ScopePastDeadline<br/>outcome incomplete]
+    EXS[ExportScope<br/>exporter Lambda]
+    SB{ScopeBusy?}
+    WSB[WaitScopeBusy<br/>60 s]
+    CC[CheckScopeCounts]
+    VC{ValidScopeCounts}
+    SR{ScopeResult}
+    SC[ScopeComplete<br/>complete or incomplete]
+    INC[IncrementScopeRound]
+    RL{ScopeRoundLimit}
+    SI[ScopeIncomplete]
+    WOC{WaitOrContinue}
+    WFS[WaitForSource<br/>waitSeconds]
+    KILL[ScopeKilled<br/>Lambda timeout]
+    INV[InvalidScopeResult - Fail]
 
-    DONE1 --> USABLE
-    SKIP1 --> USABLE
-    FAIL1 --> USABLE
-    EA["Exports - 1 Parallel branch per source<br/>(Parts 1 and 2)"] -.error no branch<br/>catch can take.-> ROA --> NEA --> EAFAIL
-    USABLE -->|yes| START
-    USABLE -->|no| EAF
-    START --> EAF
-    START -.ExecutionAlreadyExists.-> EAF
-    START -.other error<br/>after retries.-> NNS --> INS
+    CD --> PD
+    PD -->|yes| SPD
+    PD -->|no| EXS --> SB
+    SB -->|busy| WSB --> INC
+    SB -->|otherwise| CC --> VC
+    VC -->|yes| SR
+    VC -->|no| INV
+    SR -->|done| SC
+    SR -->|more or wait| INC
+    SR -->|otherwise| INV
+    INC --> RL
+    RL -->|round at the limit| SI
+    RL -->|otherwise| WOC
+    WOC -->|wait within maxWait| WFS --> CD
+    WOC -->|wait too long| SI
+    WOC -->|otherwise| CD
+    EXS -.->|"Sandbox.Timedout,<br/>Lambda.Unknown,<br/>States.Timeout"| KILL
 ```
 
-IngestAll, with the states of 1 source `n`, run 1 source after the other:
-
-**Part 1 of 4 - input check, lock and start.**
+**Part 3 of 3 - the outcome and the release.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    VALID{InputValid?<br/>version 2, 1 entry<br/>per source}
-    NIR[NotifyInputRejected]
-    IREJ[InputRejected]
-    USE{Usable?-n}
-    NOTING[NotIngested-n<br/>otherwise: failed<br/>or skipped export]
-    ADD2[AddLock-n<br/>take the Source lock]
-    ACQ2{Acquired?-n}
-    SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
-    UNEXP[UnexpectedResult-n]
-    NF2[NotifyFailure-n]
-    SKIP2[Skipped-n - no email]
+    COMP[Completion<br/>native Pass]
+    USE{Usable?}
+    SEND[SendIngestionRequest<br/>SQS, the lock stays]
+    SENT[RequestSent]
+    RI[ReleaseInterrupted]
+    INT[Interrupted - no email]
+    CF[CompletionFailed]
+    RAE[ReleaseAfterError]
+    NF[NotifyFailure - 1 email]
+    EF[ExportFailed]
 
-    VALID -->|no| NIR --> IREJ
-    VALID -->|yes| USE
-    USE -->|ok or incomplete| ADD2
-    USE -->|otherwise| NOTING
-    ADD2 --> ACQ2
-    ADD2 -.refused call.-> SKIP2
-    ADD2 -.other error.-> NF2
-    ACQ2 -->|held| SKIP2
-    ACQ2 -->|mine| SJ
-    ACQ2 -->|default| UNEXP
-    UNEXP --> NF2
+    COMP --> USE
+    USE -->|ok or incomplete| SEND --> SENT
+    USE -->|interrupted| RI --> INT
+    USE -->|failed or otherwise| CF --> RAE
+    SEND -.error after retries.-> RAE
+    RAE --> NF --> EF
 ```
 
-**Part 2 of 4 - the ingestion job and its polling.**
+IngestSource, with the states of 1 run for 1 source `n`:
+
+**Part 1 of 3 - accept the request, then find or start the job.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
-    JS{JobStarted?-n<br/>JobId present}
-    WAIT[WaitIngestion-n - 60 s]
-    GET[GetIngestionJob-n]
-    DONE{IngestionDone?-n}
-    UNEXP[UnexpectedResult-n]
+    AIR[AcceptIngestionRequest<br/>check the request,<br/>take over the lock]
+    IM[InitialMode]
+    RS[ResetJobSearch]
+    LIST[ListIngestionJobs]
+    EV{EvaluateJobSearch}
+    WC[WaitCapacity<br/>300 s]
+    ADOPT[AdoptJob]
+    SJ[StartIngestionJob<br/>ClientToken SHA-256]
+    RR[ReleaseRefusedStart]
+    MU[MarkUnresolvedStart]
+    WU[WaitUnresolved<br/>30 s]
+    CU[CountUnresolved]
+    MORE{MoreUnresolvedChecks?<br/>fewer than 10}
+    SU[StartUnresolved]
+    NF[Notify<br/>1 email]
+    WJ[WaitJob<br/>part 2]
 
-    SJ --> JS
-    JS -->|yes| WAIT --> GET --> DONE
-    JS -->|no| UNEXP
-    DONE -->|in progress| WAIT
+    AIR --> IM --> RS --> LIST --> EV
+    AIR -.error.-> NF
+    EV -->|another run's job is active| WC --> RS
+    EV -->|a job has this run's name| ADOPT --> WJ
+    EV -->|otherwise| SJ --> WJ
+    EV -->|start unresolved, no match| CU --> MORE
+    MORE -->|yes| WU
+    MORE -->|no| SU --> NF
+    SJ -.KB busy.-> WC
+    SJ -.throttled.-> RS
+    SJ -.refused: validation,<br/>access, not found.-> RR --> NF
+    SJ -.unknown error.-> MU --> WU --> RS
 ```
 
-**Part 3 of 4 - faults while the job starts or runs.**
+**Part 2 of 3 - the poll.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    SJ[StartIngestionJob-n<br/>ClientToken SHA-256]
-    GET[GetIngestionJob-n]
-    RLKB[ReleaseLockKbBusy-n]
-    SKIP2[Skipped-n - no email]
-    HOLD[NotifyHold-n - 1 email,<br/>lock held until it expires]
+    WJ[WaitJob<br/>60 s]
+    RN[RenewLock<br/>extend the lock expiry]
+    GJ[GetJob<br/>30 s timeout]
+    JE{JobEnded?}
+    LL[LockLost]
+    NF[Notify<br/>1 email]
+    OUT[SuccessfulJob?<br/>part 3]
 
-    SJ -.KB busy.-> RLKB --> SKIP2
-    SJ -.timeout or server error.-> HOLD
-    GET -.timeout or server error<br/>after 4 retries.-> HOLD
+    WJ --> RN --> GJ --> JE
+    JE -->|no| WJ
+    JE -->|COMPLETE, FAILED or STOPPED| OUT
+    GJ -.timeout or transient error<br/>after retries.-> WJ
+    GJ -.other error.-> NF
+    RN -.lock not mine.-> LL --> NF
 ```
 
-**Part 4 of 4 - the outcome of the job and the end of the run.**
+**Part 3 of 3 - the outcome of the job and the end of the run.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    DONE{IngestionDone?-n}
-    EC{ExportWasComplete?-n}
-    COMMIT[CommitSource-n<br/>last complete sync + lock delete]
-    PUB[PublishLastCompleteSync-n - heartbeat]
-    REL[ReleaseLock-n]
-    JF[JobFailed-n]
-    NF2[NotifyFailure-n]
-    RLF2[ReleaseLockOnFailure-n]
-    ANYF{AnyFailed?<br/>after the last source}
+    SJ{SuccessfulJob?}
+    CE{CompleteExport?}
+    CI[CommitIngestion<br/>last complete sync + lock delete]
+    PH[PublishHeartbeat]
+    RI[ReleaseIncomplete<br/>no email]
+    JF[IngestionJobFailed]
+    RFJ[ReleaseFailedJob]
+    NF[Notify<br/>1 email]
+    HF[HeartbeatFailed]
+    DN[Done]
+    FL[Failed]
 
-    DONE -->|COMPLETE,<br/>zero failed documents| EC
-    DONE -->|FAILED, STOPPED, failed<br/>documents or no status| JF --> NF2 --> RLF2
-    EC -->|yes| COMMIT --> PUB
-    EC -->|no| REL
-    PUB --> ANYF
-    REL --> ANYF
-    ANYF -->|a source failed| IFAIL[IngestAllFailed]
-    ANYF -->|none| ISUCC[IngestAllSucceeded]
+    SJ -->|COMPLETE,<br/>zero failed documents| CE
+    SJ -->|otherwise| JF --> RFJ --> NF --> FL
+    CE -->|yes| CI --> PH --> DN
+    CE -->|no| RI --> DN
+    CI -.error.-> NF
+    PH -.error after retries.-> HF --> NF
 ```
 
 **Justification.**
 
 - The last complete sync heartbeat feeds `SourceFreshnessAlarm-n`, which fires when the heartbeat stops. That 1 alarm
   covers a failed, timed-out, aborted, incomplete or often skipped run, and a schedule that never fired.
-- Separate alarms watch each machine's failed, timed-out and aborted runs, and the schedule DLQ.
-- A failed source never stops the other one.
-- StartIngestAll runs only when at least 1 export is usable. A held lock or a busy Knowledge Base is a skip,
-  not a failure. ExportAll does not wait for IngestAll.
-- A timeout or a server error on StartIngestionJob or GetIngestionJob does not prove that the job stopped. So
-  IngestAll sends 1 email and keeps the lock until it expires ([D-134](../decision-log.md#d-134)). GetIngestionJob has a 30 s timeout and
-  retries 4 times first.
-- A batch that times out goes to `BatchTimedOut-n`. The later batches run, and the source ends incomplete,
-  with no new last complete sync.
-- In ExportAll, an error that no branch catch can take goes to `ReleaseOnAbort-n`, then
-  `NotifyExportsAborted`, then `ExportAllFailed`.
-- A failed start of IngestAll sends `NotifyIngestNotStarted` and ends in `IngestAllNotStarted`. An
-  `ExecutionAlreadyExists` error on that start goes straight to `AnyExportFailed?`.
-- In IngestAll, `InputValid?` rejects a bad input with `NotifyInputRejected` and `InputRejected`.
+- Separate alarms watch each machine's timed-out and aborted runs, the schedule DLQ, the age of the oldest
+  request in the queue and the queue's DLQ. A failed ExportSource run sends its own email, so it has no
+  failed-run alarm.
+- A failed source never stops the other one. The 2 ExportSource executions share no state.
+- ExportSource sends an ingestion request only when the export is usable. A held lock is a skip, not a failure.
+  ExportSource does not wait for IngestSource.
+- A busy Knowledge Base is not a failure. IngestSource waits 300 s and checks again, because Bedrock allows 1
+  active ingestion job across the Knowledge Base.
+- A start that IngestSource cannot resolve does not prove that the job stopped. IngestSource lists the jobs and adopts
+  the one with its run name. After 10 checks it sends 1 email and keeps the lock for the Owner ([D-134](../decision-log.md#d-134)).
+- A scope that times out ends `killed`. The other scopes run on. `Completion` then gives `interrupted`: the lock
+  is removed, no email is sent and no ingestion request is sent.
+- A child failure fails the Map. A failed Map does not stop the exporter calls it already started. So
+  `MarkDraining` makes every later lock check fail, and `DrainBeforeRelease` waits 960 s (the exporter timeout
+  plus 60 s) before the release. A failed acquire or a request that cannot be sent releases at once, because
+  no exporter call can still run.
+- A request whose send result is unknown is retried with the same body. The consumer's fixed run name
+  (`<source>-<export id>`) makes a duplicate harmless. After the release, IngestSource's takeover refuses a
+  request that did arrive.
+- `AcceptIngestionRequest` is the 1 trust boundary: it rejects a malformed request and a lock that the
+  request's owner no longer holds.
 
 ---
 

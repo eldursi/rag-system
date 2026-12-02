@@ -15,7 +15,7 @@ from unittest import mock
 from common import engine
 from common.engine import Identifier
 from common.handler import run_export
-from tests.support.runs import export_all
+from tests.support.runs import SourceUnavailable, export_all
 from tests.support.sources import FakeAdapter, TwoScopeAdapter
 from tests.support.stores import Exact, Store, stored_state
 
@@ -33,7 +33,7 @@ class TestEngine(unittest.TestCase):
         result, store, _e = run(FakeAdapter({"x/a.md": "A"}))
         self.assertEqual(store.objects["x/a.md"], b"A")
         self.assertIn("x/a.md.metadata.json", store.objects)
-        self.assertIn(FakeAdapter.state_key, store.objects)
+        self.assertEqual(len(store.checkpoints.objects), 1)
         self.assertEqual(result.written, 1)
         self.assertTrue(result.export_complete)
 
@@ -70,7 +70,7 @@ class TestEngine(unittest.TestCase):
     def test_exact_rows_come_from_the_adapter_and_follow_the_document(self):
         ident = Identifier("route", "/x")
         _r, store, exact = run(FakeAdapter({"x/a.md": "A"}, ids={"x/a.md": (ident,)}))
-        self.assertEqual(exact.rows, {"route#/x": "x/a.md"})
+        self.assertEqual(exact.rows, {("route#/x", "x/a.md"): "x/a.md"})
         run(FakeAdapter({}), store, exact)
         self.assertEqual(exact.rows, {})
 
@@ -131,27 +131,13 @@ class TestUnreadableScope(unittest.TestCase):
     def test_every_scope_unreadable_is_source_unavailable_and_changes_nothing(self):
         self.store.puts.clear()
         adapter = TwoScopeAdapter({}, version="2", unreadable_scopes={"x", "y"})
-        with self.assertRaises(engine.SourceUnavailable):
+        with self.assertRaises(SourceUnavailable):
             export_all(adapter, self.store, self.exact)
         self.assertEqual((self.store.puts, self.store.deletes), ([], []))
 
 
 class TestSharedHandler(unittest.TestCase):
-    """``common.handler.run_export`` runs only the sync protocol actions."""
-
-    def test_an_event_without_an_action_is_refused_and_exports_nothing(self):
-        def no_table(_name):
-            raise AssertionError("no table may be read")
-
-        def no_wiring(*_args):
-            raise AssertionError("no export wiring may be built")
-
-        session = types.SimpleNamespace(resource=no_table)
-        boto3 = types.SimpleNamespace(session=types.SimpleNamespace(Session=lambda **_kw: session))
-        with mock.patch.dict(sys.modules, {"boto3": boto3}), mock.patch.dict("os.environ", {"SOURCE_NAME": "fake"}, clear=True):
-            for event in ({}, {"owner": "exec-1"}, None):
-                with self.assertRaisesRegex(ValueError, "action"):
-                    run_export(event, None, no_wiring)
+    """``common.handler.run_export`` runs 1 scope call."""
 
     def _session_region(self, env):
         regions = []

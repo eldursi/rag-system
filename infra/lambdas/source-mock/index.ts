@@ -61,12 +61,33 @@ function confluence(rest: string, q: Record<string, string>, origin: string): Ht
   });
 }
 
+/**
+ * Spec 6 switches. `MOCK_LATENCY_MS` delays every answer. `MOCK_RETRY_AFTER_SECONDS` = n closes the API in
+ * alternating n-second windows: a request in a closed window gets 429 with `Retry-After` = the seconds left in
+ * that window. Stateless, so it holds across Lambda containers and across a Step Functions wait.
+ */
+export function rateLimited(nowMs: number, retryAfterSeconds: number): HttpResult | undefined {
+  if (!(retryAfterSeconds > 0)) return undefined;
+  const window = retryAfterSeconds * 1000;
+  const phase = nowMs % (2 * window);
+  if (phase >= window) return undefined;
+  const left = Math.max(1, Math.ceil((window - phase) / 1000));
+  return { statusCode: 429, headers: { 'content-type': 'application/json', 'retry-after': String(left) }, body: '{"message":"429 Too Many Requests"}' };
+}
+
 export async function handler(event: HttpEvent): Promise<HttpResult> {
+  const latency = Number(process.env.MOCK_LATENCY_MS ?? 0);
+  if (latency > 0) await new Promise((resolve) => setTimeout(resolve, latency));
+  const limited = rateLimited(Date.now(), Number(process.env.MOCK_RETRY_AFTER_SECONDS ?? 0));
+  if (limited) return limited;
   // GitLab sends the project and file path URL-encoded (`meridian%2Fhandbook`), so match on the decoded path.
   const path = decodeURIComponent(event.rawPath);
   const q = event.queryStringParameters ?? {};
   const origin = `https://${event.requestContext.domainName}`;
-  if (path.startsWith('/gitlab/')) return gitlab(path.slice('/gitlab'.length), q, origin);
+  if (path.startsWith('/gitlab/')) {
+    if (process.env.MOCK_SLOW_GITLAB === 'true') await new Promise((resolve) => setTimeout(resolve, 20_000));
+    return gitlab(path.slice('/gitlab'.length), q, origin);
+  }
   if (path.startsWith('/confluence/')) return confluence(path.slice('/confluence'.length), q, origin);
   return notFound();
 }

@@ -4,7 +4,7 @@
 import type { FreshnessError } from '../../core/errors/errors.js';
 import type { Result } from '../../core/result/result.js';
 
-// The `index` object on every /query response the pipeline produced. A runtime field list, so
+// The `index` object in each /query response from the answer path. A runtime field list, so
 // `contracts/query-response.contract.json` can pin it.
 export const INDEX_STATUS_FIELDS = ['updatedAt', 'stale', 'partial'] as const;
 

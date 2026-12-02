@@ -4,8 +4,9 @@ from __future__ import annotations
 import http.client
 import unittest
 import urllib.error
+from datetime import datetime, timezone
 
-from common.retry import RetryPolicy
+from common.retry import RetryPolicy, retry_after_seconds
 from tests.support.http_fakes import SleepRecorder, http_error
 
 
@@ -21,6 +22,13 @@ def failing(*errors):
 
 
 class TestRetryPolicy(unittest.TestCase):
+    def test_retry_after_accepts_seconds_and_http_dates_without_shortening(self):
+        now = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(retry_after_seconds("900", now), 900)
+        self.assertEqual(retry_after_seconds("Wed, 02 Dec 2026 12:15:00 GMT", now), 900)
+        self.assertEqual(retry_after_seconds("Wed, 02 Dec 2026 11:59:00 GMT", now), 0)
+        self.assertIsNone(retry_after_seconds("invalid", now))
+
     def test_full_jitter_backoff_from_1s_capped_at_20s(self):
         sleep = SleepRecorder()
         policy = RetryPolicy(sleep=sleep, jitter=lambda: 1.0)

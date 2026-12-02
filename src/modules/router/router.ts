@@ -32,8 +32,7 @@ export interface RouterDeps {
 export const RELATED_LINK_FIELDS = ['title', 'url'] as const;
 export type RelatedLink = { readonly [K in (typeof RELATED_LINK_FIELDS)[number]]: string };
 
-// The one outcome of a pipeline run. A new field is added here once and read by whichever
-// projection (response or audit record) needs it.
+// The result of 1 question. The response and audit record read the fields they need.
 export interface QueryOutcome {
   readonly result: Result<Answer, AppError>;
   // How many passages the answer path retrieved: the denominator of "context usage". Absent when

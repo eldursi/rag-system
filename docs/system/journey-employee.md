@@ -10,6 +10,8 @@ An employee uses the "Ask the docs" chat in Backstage to ask about approved docu
 
 Scroll horizontally or open the image to read the diagram.
 
+[View the steps](../assets/slides/worked-example.gif)
+
 [![A chat answer with citations](../assets/slides/ui-answer.png)](../assets/slides/ui-answer.png)
 
 1. Enter a question in "Ask a question". Select "Ask" or press Enter.
@@ -38,11 +40,15 @@ Feedback does not change the answer. If submission fails, the chat shows an erro
 
 Scroll horizontally or open the image to read the diagram.
 
+[View the steps](../assets/slides/refusal.gif)
+
 <div role="region" aria-label="Where each safeguard acts along the request. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
   <a href="../assets/slides/guardrails.png"><img src="../assets/slides/guardrails.png" alt="Where each safeguard acts along the request" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
+
+[View the steps](../assets/slides/guardrails.gif)
 
 | What the employee sees | What it means | What to do |
 |---|---|---|

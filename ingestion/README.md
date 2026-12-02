@@ -15,10 +15,12 @@ The 2 sync machines (D-133) invoke the exporter Lambda with 1 action at a time
 (`common/protocol.py`; shapes in `contracts/sync-protocol.contract.json`). Each action checks the
 event `source` against `SOURCE_NAME`.
 
-1. ExportAll sends `acquire` with `plan: true`: the exporter takes the Source lock (`export#<run>`) on
-   `lock#<source>` and returns the batch plan (new scopes first, no cap). Held by another run: it
-   returns `acquired: false` and logs `RAG_SYNC_SOURCE_SKIPPED`; the source is skipped.
-2. ExportAll sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
+1. ExportSource (1 execution per source) takes the Source lock (`export#<run>`) on `lock#<source>` in a
+   native Step Functions state, with the acquire condition in `contracts/source-record.contract.json`.
+   Held by another run: the condition fails and this execution exports nothing.
+   ExportSource then sends `plan`: the exporter reads the sync state and returns the batch plan
+   (new scopes first, no cap). `plan` writes nothing.
+2. ExportSource sends `exportBatch` once per batch, 1 after the other. For each scope of the batch,
    the adapter lists only what changed since the sync state (D-77). A project or space that cannot
    be listed is stale and keeps its documents (D-74). The engine writes a body or metadata file only when
    its bytes changed (I1), marks documents that left the listing as removed, keeps an unread document and
@@ -26,15 +28,17 @@ event `source` against `SOURCE_NAME`.
    the lock before each save (`LockLost` when another run took it). GitLab only: exact-lookup rows
    go to DynamoDB for author-declared identifiers. 1 `RAG_INGEST_SCOPE_DONE` line per scope gives
    its calls, HTTP 429s and time.
-3. ExportAll sends `summarise` (1 outcome) and `release` (releases its Source lock), then starts IngestAll.
-4. IngestAll sends `acquire` (`ingest#<run>`), starts the Knowledge Base job itself, and then
+3. ExportSource's native `Completion` state turns the batch results into 1 outcome (the contract's
+   `completion` block). `ok` or `incomplete` keeps the lock and sends the ingestion request on SQS
+   (ADR-0022). Any other outcome releases the lock in a native state.
+4. IngestSource (`sync_ingest`) takes the lock over (`ingest#<run>`), starts the Knowledge Base job, and then
    `commit` (last complete sync plus lock removal in 1 transaction) or `release`.
 
 No clock decides anything: there is no in-Lambda time budget. A batch is planned to
 use half of the 15-minute Lambda timeout. A call that times out marks only that batch incomplete (D-136):
 the later batches run, the source gets no last complete sync, and the next run goes on from the last save. Sizing: `docs/13_connecting_data_sources.md`.
 
-ExportAll runs twice a day ([times](../docs/system/architecture.md#the-ingestion-path-end-to-end)). There is no webhook (D-77).
+ExportSource runs twice a day for each source ([times](../docs/system/architecture.md#the-ingestion-path-end-to-end)). There is no webhook (D-77).
 
 ## Front-matter contract (GitLab; a constrained subset, not general YAML)
 ```

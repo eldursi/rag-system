@@ -1,105 +1,26 @@
-"""The exporter side of ``contracts/sync-protocol.contract.json``.
+"""``contracts/sync-protocol.contract.json``: the ingestion request carries the completion export.
 
-Each action's contract example runs through the real ``run_export`` and must return exactly the
-contract's output. ``summarise`` turns the batch results of 1 source into 1 outcome; a malformed
-result gives ``failed``, never an exception.
+The ``completion`` block belongs to ExportSource's native state; the TypeScript tests check it.
 """
 from __future__ import annotations
 
+import json
 import unittest
 
-from common.protocol import load_protocol, summarise
-from gitlab_export.adapter import GitLabAdapter
-from gitlab_export.models import SourceDoc
-from tests.support.runs import CONTRACTS, invoke, wiring
-from tests.support.sources import FakeGitLab
-from tests.support.stores import Store
-from tests.support.tables import FakeControlTable, held_table
+from tests.support.runs import CONTRACTS
 
-PROTOCOL = load_protocol(CONTRACTS)
-ACTIONS = PROTOCOL["actions"]
+PROTOCOL = json.loads((CONTRACTS / "sync-protocol.contract.json").read_text("utf-8"))
 
 
-def gitlab_build(store=None):
-    doc = SourceDoc("a.md", "team/docs", "sha", "# A", "https://gitlab.example.com/team/docs/-/blob/main/a.md", "A")
-    return wiring(GitLabAdapter(FakeGitLab([doc])), store or Store())
-
-
-class TestEveryActionMatchesItsExample(unittest.TestCase):
-    def _run(self, name, build=None, holder=None):
-        example = ACTIONS[name]["example"]
-        self.assertEqual(sorted(example["in"]), sorted(ACTIONS[name]["in"]))
-        table = held_table(holder, "gitlab") if holder else FakeControlTable()
-        return example, invoke(table, example["in"], build)
-
-    def test_acquire(self):
-        example, out = self._run("acquire", gitlab_build())
-        self.assertEqual(out, example["out"])
-        self.assertEqual(sorted(out), sorted(ACTIONS["acquire"]["out"]["planned"]))
-        self.assertEqual(sorted(out["batches"][0]), sorted(ACTIONS["acquire"]["batch"]))
-
-    def test_export_batch(self):
-        example, out = self._run("exportBatch", gitlab_build(), holder=ACTIONS["exportBatch"]["example"]["in"]["owner"])
-        self.assertEqual(out, example["out"])
-        self.assertEqual(sorted(out), sorted(ACTIONS["exportBatch"]["out"]))
-
-    def test_summarise(self):
-        example, out = self._run("summarise")
-        self.assertEqual(out, example["out"])
-        self.assertEqual(sorted(out["export"]), sorted(ACTIONS["summarise"]["export"]))
-
-    def test_release(self):
-        example, out = self._run("release", holder="export#run-1")
-        self.assertEqual(out, example["out"])
-
-    def test_the_ingestion_request_carries_the_summarise_export(self):
+class TestContract(unittest.TestCase):
+    def test_the_ingestion_request_carries_the_completion_export(self):
         request = PROTOCOL["ingestionRequest"]
         self.assertEqual(sorted(request["example"]), sorted(request["keys"]))
-        self.assertEqual(request["example"]["export"], ACTIONS["summarise"]["example"]["out"]["export"])
+        self.assertEqual(request["example"]["export"], PROTOCOL["completion"]["example"]["out"]["export"])
+
+    def test_no_batch_plan_remains(self):
+        self.assertFalse({"plan", "actions", "batchResultMaxBytes"} & set(PROTOCOL))
 
 
-def batch(index=0, complete=True, held_back=0, stale=0):
-    return {"index": index, "complete": complete, "heldBack": held_back, "stale": stale, "killed": False}
-
-
-STARTED = "2026-11-19T03:00:04.123Z"
-
-
-class TestSummarise(unittest.TestCase):
-    def test_every_batch_complete_is_ok_with_the_summed_counts(self):
-        out = summarise(STARTED, [batch(0, held_back=1), batch(1, stale=2)])
-        self.assertEqual(out, {"outcome": "ok", "export": {
-            "exportComplete": True, "snapshotCapturedAt": "2026-11-19T03:00:04Z", "heldBack": 1, "stale": 2}})
-
-    def test_any_batch_incomplete_is_incomplete(self):
-        out = summarise(STARTED, [batch(0), batch(1, complete=False)])
-        self.assertEqual(out["outcome"], "incomplete")
-        self.assertFalse(out["export"]["exportComplete"])
-
-    def test_malformed_results_are_failed(self):
-        for batches in ([], None, [None], [{"index": 0}], [batch(complete="yes")], [batch(held_back=True)],
-                        [batch(stale=-1)], [batch(index="0")], "not a list"):
-            self.assertEqual(summarise(STARTED, batches), {"outcome": "failed"}, batches)
-
-    def test_a_malformed_start_time_is_failed(self):
-        for started in ("", "yesterday", None, 3):
-            self.assertEqual(summarise(started, [batch()]), {"outcome": "failed"}, started)
-
-    def test_0_3_and_9_fraction_digits_round_down_to_the_second(self):
-        cases = {
-            "2026-11-19T03:00:04Z": "2026-11-19T03:00:04Z",
-            "2026-11-19T03:00:04.123Z": "2026-11-19T03:00:04Z",
-            "2026-11-19T03:00:04.123456789Z": "2026-11-19T03:00:04Z",
-        }
-        for started, expected in cases.items():
-            self.assertEqual(summarise(started, [batch()])["export"]["snapshotCapturedAt"], expected)
-
-    def test_summarise_through_the_handler_never_builds_the_wiring(self):
-        out = invoke(FakeControlTable(), {"action": "summarise", "owner": "export#run-1", "source": "gitlab",
-                                          "startedAt": STARTED, "batches": "garbage"})
-        self.assertEqual(out, {"outcome": "failed"})
-
-
-class TestBundledContract(unittest.TestCase):
-    def test_the_contract_has_a_plan_per_source(self):
-        self.assertEqual(set(PROTOCOL["plan"]["sources"]), {"gitlab", "confluence"})
+if __name__ == "__main__":
+    unittest.main()

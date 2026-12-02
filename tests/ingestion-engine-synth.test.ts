@@ -13,9 +13,9 @@ const resources = (synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpa
 const policyOf = (fnId: string): Resource | undefined => Object.entries(resources)
   .find(([id, r]) => r.Type === 'AWS::IAM::Policy' && id.startsWith(`${fnId.replace(/[0-9A-F]{8}$/, '')}ServiceRoleDefaultPolicy`))?.[1];
 
-// Each exporter's sync state key, read from the Python that writes it (D-175).
+// Each exporter's checkpoint folder, read from the Python that writes it (D-175).
 const stateKey = (file: string): string =>
-  /^STATE_KEY = "([^"]+)"$/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
+  /^STATE_PREFIX = "([^"]+)"/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
 const GITLAB_STATE = stateKey('gitlab_export/content.py');
 const CONFLUENCE_STATE = stateKey('confluence_export/content.py');
 
@@ -25,7 +25,7 @@ const EXPORTERS = [
     fn: 'IngestionExportFnB87E49AE',
     handler: 'gitlab_export.handler.lambda_handler',
     alarm: 'IngestionExportErrorsAlarm',
-    prefixes: ['/gitlab/*', `/${GITLAB_STATE.replace(/[^/]+$/, '*')}`],
+    prefixes: ['/gitlab/*', `/${GITLAB_STATE}*`],
     secret: 'GitlabToken',
     otherPrefix: '/confluence/*',
     otherState: CONFLUENCE_STATE,
@@ -35,7 +35,7 @@ const EXPORTERS = [
     fn: 'ConfluenceIngestionExportFnF7FE3CAD',
     handler: 'confluence_export.handler.lambda_handler',
     alarm: 'ConfluenceIngestionExportErrorsAlarm',
-    prefixes: ['/confluence/*', `/${CONFLUENCE_STATE.replace(/[^/]+$/, '*')}`],
+    prefixes: ['/confluence/*', `/${CONFLUENCE_STATE}*`],
     secret: 'ConfluenceToken',
     otherPrefix: '/gitlab/*',
     otherState: GITLAB_STATE,
@@ -83,13 +83,13 @@ describe('shared ingestion engine: one deployment per source', () => {
     expect(JSON.stringify(policyOf(EXPORTERS[1].fn)!.Properties)).not.toContain('ExactIndexTable');
   });
 
-  it('ExportAll invokes exactly these two exporters; IngestSource invokes none (it uses sync_ingest, ADR-0022)', () => {
+  it('ExportSource invokes exactly these two exporters; IngestSource invokes none (it uses sync_ingest, ADR-0022)', () => {
     const machines = Object.entries(resources).filter(([, r]) => r.Type === 'AWS::StepFunctions::StateMachine');
     expect(machines).toHaveLength(2);
     for (const [id, machine] of machines) {
       const definition = JSON.stringify(machine.Properties.DefinitionString);
       const targets = [...new Set(definition.match(/[A-Za-z]*ExportFn[0-9A-F]{8}\b/g) ?? [])].sort();
-      expect(targets, id).toEqual(id.startsWith('ExportAll') ? EXPORTERS.map((e) => e.fn).sort() : []);
+      expect(targets, id).toEqual(id.startsWith('ExportSource') ? EXPORTERS.map((e) => e.fn).sort() : []);
     }
   });
 });

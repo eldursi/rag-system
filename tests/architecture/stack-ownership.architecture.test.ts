@@ -1,6 +1,6 @@
 // Architecture test (ADR-0016/0017): evidence resources live in RagIngestionStack, serving resources in
 // RagRetrievalStack, and neither drifts into the other. The sync machines' paths are pinned in
-// architecture/sync-machines (ExportAll), ingest-all-construct.test.ts (IngestAll) and architecture/source-record.
+// architecture/sync-machines (ExportSource), ingest-source-construct.test.ts (IngestSource) and architecture/source-record.
 import { describe, it, expect } from 'vitest';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { definitions } from '../support/asl-simulator.js';
@@ -146,8 +146,8 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
   });
 
   // With no exporter configured there is no state machine; with exporters, 2 Standard machines own
-  // the sync (ADR-0022): ExportAll (exports, completion records) and IngestSource (ingestion job, commit).
-  it('ExportAll and IngestSource are the only sync owners when exporters are configured', () => {
+  // the sync (ADR-0022): ExportSource (exports, 1 execution per source) and IngestSource (ingestion job, commit).
+  it('ExportSource and IngestSource are the only sync owners when exporters are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
 
     const t = configuredTemplate();
@@ -155,28 +155,27 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     for (const machine of Object.values(t.findResources('AWS::StepFunctions::StateMachine'))) {
       expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min (ADR-0016)
     }
-    expect(Object.keys(definitions(t)).map((id) => /^(ExportAll|IngestSource)/.exec(id)?.[1]).sort()).toEqual(['ExportAll', 'IngestSource']);
+    expect(Object.keys(definitions(t)).map((id) => /^(ExportSource|IngestSource)/.exec(id)?.[1]).sort()).toEqual(['ExportSource', 'IngestSource']);
   });
 
   // The control table also holds the Content pause. Each exporter's engine writes only its
   // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
   // exporter bug clear an Owner's pause or write the other source's last complete sync.
-  // ADR-0022: each exporter writes only its OWN lock; only sync_ingest writes a last complete sync.
-  it('exporters can write only their own lock; only sync_ingest writes the last complete sync', () => {
+  // Ticket 01: the exporters write no source record. ExportSource writes only the lock items, natively;
+  // only sync_ingest writes a last complete sync.
+  it('exporters write no source record; ExportSource writes only the lock items; only CommitIngestion writes the last complete sync', () => {
     const policies = Object.entries(configuredTemplate().findResources('AWS::IAM::Policy'));
     const writes = policies.flatMap(([id, policy]) =>
       ((policy.Properties.PolicyDocument.Statement ?? []) as unknown[])
         .filter((st) => JSON.stringify(st).includes('dynamodb:PutItem') && JSON.stringify(st).includes('FreshnessTable'))
         .map((st) => ({ id, text: JSON.stringify(st) })));
-    // A shared `lock#*` would let either exporter take, forge or delete the other source's lock.
-    for (const [own, other] of [['gitlab', 'confluence'], ['confluence', 'gitlab']]) {
-      const exporter = writes.filter((w) => !w.id.startsWith('IngestSource') && w.text.includes(`lock#${own}`));
-      expect(exporter).toHaveLength(1);
-      expect(exporter[0]!.text).not.toContain(`#${other}`);
-      expect(exporter[0]!.text).not.toContain('source#');
-    }
+    expect(writes.filter((w) => /^(Ingestion|ConfluenceIngestion)ExportFn/.test(w.id))).toEqual([]);
+    const exportMachine = writes.filter((w) => w.id.startsWith('ExportSourceMachineRole'));
+    expect(exportMachine).toHaveLength(1);
+    expect(exportMachine[0]!.text).toContain('"lock#gitlab","lock#confluence"');
+    expect(exportMachine[0]!.text).not.toContain('source#');
     const lastSync = writes.filter((w) => w.text.includes('source#'));
-    expect(lastSync.map((w) => w.id)).toEqual([expect.stringMatching(/^IngestSourceStepsFnServiceRole/)]);
+    expect(lastSync.map((w) => w.id)).toEqual([expect.stringMatching(/^IngestSourceCommit/)]);
     for (const { text } of writes) {
       expect(text).not.toContain('lock#*');
       expect(text).not.toContain('source#*');

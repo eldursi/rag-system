@@ -3,7 +3,7 @@
 Input: ``sample-corpus/**/*.md``. Each page declares ``title:``, an optional ``identifiers:``, a
 ``status: deprecated`` where it applies, and a ``date:`` in front matter, as a GitLab author would.
 Each page goes through the production path: ``GitLabHttpSource`` (fed GitLab-shaped JSON replies
-instead of HTTP), ``GitLabAdapter`` and ``engine.export_batch``. The ``.metadata.json`` objects the
+instead of HTTP), ``GitLabAdapter`` and ``common.local_export.export_locally`` (the Lambda's scope path, in memory). The ``.metadata.json`` objects the
 engine writes for project ``meridian/handbook`` land next to each page as ``<page>.md.metadata.json``,
 so the seed metadata files equal what a real sync writes. The seed deploys the ``.md`` files as they are.
 
@@ -20,7 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ingestion"))
 
-from common import engine  # noqa: E402
+from common import engine
+from common.local_export import export_locally  # noqa: E402
 from gitlab_export import content  # noqa: E402
 from gitlab_export.adapter import GitLabAdapter  # noqa: E402
 from gitlab_export.gitlab_client import GitLabHttpSource  # noqa: E402
@@ -51,10 +52,10 @@ class _MemoryStore:
 class _NoExactRows:
     """The engine needs an exact index for declared identifiers; the metadata files do not use it."""
 
-    def put_identifier(self, identifier, origin) -> None:
+    def put_identifier(self, identifier, document_key, origin) -> None:
         pass
 
-    def delete_identifier(self, identifier) -> None:
+    def delete_identifier(self, identifier, document_key) -> None:
         pass
 
 
@@ -89,7 +90,7 @@ def generate() -> dict[str, bytes]:
     """Every metadata file the engine writes for the sample pages, keyed by its path below ``sample-corpus/``."""
     adapter = GitLabAdapter(_source(_pages()))
     store = _MemoryStore()
-    result = engine.export_batch(adapter, store, _NoExactRows(), adapter.scopes, lambda: None)
+    result = export_locally(adapter, store, _NoExactRows())
     if not result.export_complete or result.held_back:
         raise SystemExit(f"seed export incomplete: held_back={result.held_back} stale={result.stale}")
     prefix = content.s3_key_for(PROJECT, "")

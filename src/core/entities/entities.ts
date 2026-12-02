@@ -83,10 +83,10 @@ export interface RetrievedSource {
   readonly cited: boolean;
 }
 
-// What the retriever reports, for the audit record only. `fallback`: the hybrid request
+// What the retriever reports, for the audit record only. `vectorOnly`: the hybrid request
 // ran vector-only because the full-text field was not ready.
 export interface RetrievalInfo {
-  readonly fallback?: true;
+  readonly vectorOnly?: true;
 }
 
 // What answer generation hands the Answer policy. An empty `text` is refusal-eligible: the Answer

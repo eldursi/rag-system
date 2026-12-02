@@ -18,10 +18,12 @@ const hx = (h: number) => X0 + h * PER_H
     <text :x="hx(0) + 24" y="80" style="font-size: 30px" font-weight="700" fill="#1D8102">✓ HTTP 429 at once, from the next question over the cap</text>
 
     <!-- budget: no data until 8 to 12 h -->
+    <g>
     <line :x1="hx(0)" :x2="hx(8)" y1="150" y2="150" stroke="#B45309" stroke-width="3" stroke-dasharray="10 6" />
     <text :x="hx(0) + 24" y="136" style="font-size: 30px" fill="#1E3A5F">spend goes on; the budget has no new data</text>
     <rect :x="hx(8)" y="122" :width="hx(12) - hx(8)" height="56" rx="6" fill="#FDF1E0" stroke="#B45309" stroke-width="2.5" />
     <text :x="(hx(8) + hx(12)) / 2" y="160" text-anchor="middle" style="font-size: 30px" font-weight="700" fill="#B45309">data arrives</text>
+    </g>
 
     <!-- time axis -->
     <line :x1="hx(0)" :x2="hx(12) + 40" y1="198" y2="198" stroke="#1E3A5F" stroke-width="2.5" />

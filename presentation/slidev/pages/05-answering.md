@@ -11,21 +11,66 @@ layout: default
 <div class="awsw"><AwsArch focus="query" /></div>
 
 <!--
-The other half of the system runs for every question. Everything in section four happened in the background, on a schedule; from here on, an engineer is waiting for an answer.
+I now have a searchable index and a way to keep it current. The next problem is how to use it to answer a question while an engineer waits.
 
 *(Point to the highlighted top row.)* The question arrives from the Backstage backend plugin, through API Gateway, at one query Lambda function. That function is the orchestrator. Every step that follows is a call it makes, not a separate service, which keeps the whole question path in one place we can test and trace.
 
 It keeps its state in DynamoDB: the content pause, the freshness marker, the spend stop, the daily count and the conversation session. It queries the S3 Vectors index directly, with a hybrid query; it does not go through the Knowledge Base at query time. And it writes an audit record to CloudWatch before it answers.
 
-Count the model operations, because a single question makes more of them than the diagram's one arrow suggests. In the normal case there are four. Titan V2 embeds the question. Claude Haiku 4.5 writes the draft through the Converse API, with a guardrail attached. A second guardrail checks grounding through ApplyGuardrail. And a separate Converse call checks whether the draft is a real answer or only says it found nothing. A follow-up adds a fifth: a Converse call that rewrites the question before the search.
+Count the model operations, because a single question makes more of them than the diagram's one arrow suggests. In the normal case there are four. The configured embedding model embeds the question. The configured generation model writes the draft through Converse, with a guardrail attached. A second guardrail checks grounding through ApplyGuardrail. A separate Converse call checks whether the draft is a real answer. A follow-up can add a rewrite call before the search.
 
 **If useful:** Two parts are not drawn. An exact-identifier lookup in DynamoDB fills a "related pages" list and never changes the answer. And a reranker is supported but switched off by default. The order of these calls matters, which is why the next slide is a sequence.
 
 **Reference (not spoken):**
 - The follow-up rewrite runs on the non-answer check model setting (`nonAnswerCheckModelArn`), falling back to `modelArn`. Both are EU inference profiles.
-- Per-question counts by case: appendix A9. The daily question limit counts one unit per question, however many calls it makes.
+- Per-question counts by case: appendix A7. The daily question limit counts one unit per question, however many calls it makes.
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search type on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
 - Sources: src/modules/router/router.ts:92-142; src/compose.ts:69-130; src/implementations/s3vectors/hybrid-retrieval.ts:31, 52-58; src/implementations/bedrock/converse-generation.ts:163-207; contracts/query-settings.ts:200.
+-->
+
+---
+layout: default
+---
+
+<div class="sec a">05 · Retrieval and answer generation</div>
+
+# Query Lambda: Internal Architecture
+
+<p class="sub">Application modules use interfaces; compose.ts supplies AWS implementations.</p>
+
+<div class="qarch">
+  <div class="qedge"><b>API Gateway</b><span>HTTP request / response</span></div>
+  <div class="qarrow">→</div>
+  <div class="qmodule"><b>Handler</b><span>Request, response, audit and feedback</span></div>
+  <div class="qarrow">→</div>
+  <div class="qmodule"><b>Router</b><span>Controls and answer orchestration</span></div>
+  <div class="qarrow">→</div>
+  <div class="qmodule"><b>AnswerPolicy</b><span>Citations, grounding, refusal</span></div>
+</div>
+<div class="qarch lower">
+  <div class="qmodule"><b>Conversation</b><span>Open and record turns</span></div>
+  <div class="qmodule"><b>Generation</b><span>Rewrite, retrieve, prompt, generate</span></div>
+  <div class="qmodule boundary"><b>Interfaces</b><span>Services required by the modules</span></div>
+  <div class="qmodule aws"><b>AWS implementations</b><span>DynamoDB · S3 Vectors · Bedrock · CloudWatch</span></div>
+</div>
+<p class="cap center mt-m">Component relationships, not execution order. <span class="mono">compose.ts</span> connects the implementations; tests can supply fakes.</p>
+
+<style>
+.qarch { display:flex; align-items:stretch; gap:10px; margin-top:22px; }
+.qarch.lower { margin-top:22px; }
+.qedge,.qmodule { flex:1; display:grid; align-content:center; gap:7px; padding:12px; border:2px solid var(--blue); border-radius:8px; }
+.qedge { border-color:var(--slate); } .qmodule.boundary { border-style:dashed; } .qmodule.aws { background:var(--tint-blue); }
+.qmodule b,.qedge b { font-size:20px; } .qmodule span,.qedge span { font-size:17px; line-height:1.25; }
+.qarrow { align-self:center; color:var(--blue); font-size:24px; }
+</style>
+
+<!--
+The query Lambda contains the application modules in one deployed function. The handler receives requests, handles feedback and writes audit records. The router checks controls and coordinates the answer. It uses the conversation service, generation and the answer policy.
+
+The modules depend on interfaces. compose.ts supplies the DynamoDB, S3 Vectors, Bedrock and CloudWatch implementations. The same router can receive fake implementations in tests. This diagram shows responsibilities and dependency boundaries; the next diagram shows execution order.
+
+**Reference (not spoken):**
+- Sources: src/compose.ts; src/modules/serving/handler.ts; src/modules/router/router.ts; src/modules/interfaces/; src/modules/answering/answer-policy.ts.
 -->
 
 ---
@@ -35,9 +80,9 @@ clicks: 3
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Runtime Sequence of a Question
+# Question Answering Sequence
 
-<p class="sub">The normal path; any step can end it with a refusal or an error.</p>
+<p class="sub">Conditional checks can refuse, return an error or let the request continue.</p>
 
 <div class="seqw"><QuerySeq :step="$clicks" /></div>
 
@@ -70,46 +115,35 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Follow-up Rewriting and Query Embedding
+# Query API Contract
 
-<p class="sub">Follow-up questions are rewritten to stand alone, then embedded with the same model as the passages.</p>
+<p class="sub">Backstage and an MCP gateway use the same query interface. Citations, freshness and trace data return with every answer.</p>
 
-<div class="cols rw mid">
-  <div class="conv">
-    <div class="msg"><span class="k">First question</span>What is the on-call escalation process?</div>
-    <div class="msg"><span class="k a">Follow-up</span>Who owns the communications?</div>
-    <div class="rwarr">↓ rewrite <span class="badge s">illustrative</span></div>
-    <div class="msg std"><span class="k a">Standalone question</span>Who owns communications in the on-call escalation process?</div>
-    <div class="rwarr">↓ embedded with Titan V2, like the passages</div>
+<div class="cols c2 contract">
+  <div>
+    <div class="k a">POST /query</div>
+<div class="codebox mono contract-code">{<br>&nbsp;&nbsp;"text": "Who owns communications?"<br>}<br><br>x-rag-session-id: [previous session]<br>optional: x-rag-shared-secret, x-rag-user</div>
   </div>
-  <div class="mapbox"><MeaningMap question /></div>
+  <div>
+    <div class="k i">200 response, illustrative schema</div>
+<div class="codebox mono contract-code">{<br>&nbsp;&nbsp;"answer": "The incident commander…",<br>&nbsp;&nbsp;"citations": [{ "snippet": "…", "title": "Incident…",<br>&nbsp;&nbsp;&nbsp;&nbsp;"sourceUri": "https://example.org/…" }],<br>&nbsp;&nbsp;"refused": false, "related": [],<br>&nbsp;&nbsp;"sessionId": "…", "traceId": "…",<br>&nbsp;&nbsp;"index": { "updatedAt": null, "stale": true,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"partial": false }<br>}</div>
+  </div>
 </div>
 
-<style>
-.rw { grid-template-columns: 1fr 1fr; gap: 26px; }
-.conv { display: grid; gap: 8px; }
-.msg { border: 2px solid var(--blue); border-radius: 10px; padding: 6px 12px; font-size: 19px; font-weight: 600; background: var(--card); }
-.msg .k { display: block; margin-bottom: 2px; }
-.msg.std { background: var(--tint-blue); }
-.rwarr { font-size: 17px; font-weight: 600; color: var(--blue); padding-left: 10px; }
-.mapbox svg { width: 100%; height: auto; }
-</style>
+<p class="note mt-s">Illustrative values. Development reports unknown age as stale. Refusals return 200; routed errors include a trace ID and error kind.</p>
+
+<style>.contract { gap: 28px; } .contract .codebox { font-size: 17px; line-height: 1.33; min-height: 190px; } .contract-code { white-space: normal; }</style>
 
 <!--
-Our running question is a follow-up. The engineer first asked "What is the on-call escalation process?", then "Who owns the communications?". On its own, the second question is ambiguous: the communications of what?
+The query API is the seam between consumers and the answer path. A caller sends a question. It can send the session identifier from the prior answer to ask a follow-up. In secret-header mode, the backend also sends the shared secret and the user identity needed to bind that session.
 
-So for a follow-up, and only for a follow-up, the system first rewrites the question into one that stands alone, with one model call at temperature zero. The rewritten text drives retrieval only; it never becomes part of the answer, and the guardrail and the answer prompt still see the engineer's own words. If the rewrite fails, the system simply searches with the original question.
+The response includes the answer, its citations, a refusal flag, the next session, a trace identifier and the index status. The trace identifier links a user-visible response to the audit record. The freshness fields distinguish a known old index, an unknown age and a partial source.
 
-Then the question is embedded with the same Titan model as the passages. That is what puts it in the same space as the documents: the star lands in the incident cluster on the map.
-
-With the question in the same space, finding the nearest passages is a geometry problem.
-
-**If useful:** The conversation keeps the last three turns for 24 hours after the last turn. The rewrite uses those earlier turns as context.
+Related pages are a separate list. They come from exact lookup and are links, never evidence for the generated answer. A valid refusal has a 200 response with `refused: true`. A typed error carries its trace ID and, when freshness was read, the index status.
 
 **Reference (not spoken):**
-- The rewritten text is not logged, so the standalone question on the slide is illustrative.
-- The rewrite call has no guardrail (SEC-03); it uses the same EU profile and eu-west-1 client as generation.
-- Sources: src/implementations/bedrock/converse-generation.ts:66-69, 121-147; src/implementations/dynamo/dynamo-conversation-store.ts.
+- Request parsing lives at the Lambda edge. There is no separate query request contract file.
+- Sources: contracts/query-response.contract.json; src/modules/serving/handler.ts; src/implementations/serving/lambda-handler.ts; frontend/packages/backstage-plugin-rag/src/chat/client.ts.
 -->
 
 ---
@@ -118,7 +152,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Semantic Retrieval
+# Semantic Search: Matching by Meaning
 
 <p class="sub">Search by meaning can match “communications” in a question with “comms” in a document.</p>
 
@@ -171,7 +205,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Filtering Withdrawn Documents
+# Excluding Deprecated Documents
 
 <p class="sub">Pages marked deprecated are excluded from search; outdated pages that nobody marks are not.</p>
 
@@ -209,7 +243,7 @@ The amber line is the important part. The legacy page was edited more recently, 
 Matching by meaning handles different words for the same idea well. It is weaker when the question hinges on one exact string.
 
 **If useful:**
-- The flag comes from GitLab front matter or a Confluence label (slide 15). Marking a page takes effect only after the next sync and indexing complete.
+- The flag comes from GitLab front matter or a Confluence label (slide 17). Marking a page takes effect only after the next sync and indexing complete.
 
 **Reference (not spoken):**
 - Likely question: "What happens when two current pages disagree?" Both can be retrieved and cited; nothing detects the conflict. It is listed under limitations as a gap.
@@ -222,7 +256,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Limitations of Semantic Retrieval
+# Why Exact Identifiers Need Keyword Search
 
 <p class="sub">Semantic similarity can rank a page containing an exact identifier below less relevant passages.</p>
 
@@ -260,7 +294,7 @@ That is a measured ranking from the comparison we ran before semantic-only searc
 Keyword search is built for exact strings, and S3 Vectors can now run both kinds of search in one query.
 
 **If useful:**
-- Across all 8 identifier questions, semantic-only search ranked the expected page first for 4; hybrid did so for 5 (slide 32).
+- Across all 8 identifier questions, semantic-only search ranked the expected page first for 4; hybrid did so for 5 (slide 38).
 
 **Reference (not spoken):**
 - Case ce2 in the evaluation set. One deterministic retrieval run, no answer generated.
@@ -273,7 +307,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Hybrid Retrieval
+# Hybrid Search in Amazon S3 Vectors
 
 <p class="sub">Two rankings, one by meaning and one by keywords, are fused into one list in a single query.</p>
 
@@ -283,10 +317,11 @@ layout: default
   <div class="rf"><b>Reciprocal rank fusion</b><span>each list adds 1 ÷ (k + rank)</span><span>done by S3 Vectors; we set no weights</span></div>
   <div class="rl out"><div class="k a">Combined ranking</div><ol><li>Page A</li><li>Page B</li><li>Page C</li><li>Page D</li></ol></div>
 </div>
-<p class="cap center mt-s">Illustrative rankings, not experimental output. A page high in either list rises in the combined list.</p>
+<p class="cap center mt-s">Illustrative rankings; C and D tie under RRF. Their shown order is arbitrary.</p>
 
-<p class="note mt-s">Retrieval depth: up to 12 passages, configured, not tuned. A reranker is supported and switched off.</p>
-<div class="panel a mt-s"><b>Decision rule (owner):</b> adopt hybrid retrieval unless the automated judges rank it lower.</div>
+<p class="note mt-s">Optional Bedrock Rerank scores only the retrieved passages against the search question. Its order sets their prompt numbers.</p>
+<p class="note">Default path with reranking off: the prompt takes up to 12 passages in hybrid rank order.</p>
+<div class="panel a mt-s"><b>Decision rule:</b> adopt hybrid retrieval unless the automated judges rank it lower.</div>
 
 <style>
 .rrf { display: grid; grid-template-columns: 1fr 1fr 1.1fr 1fr; gap: 16px; align-items: center; margin-top: 6px; }
@@ -310,12 +345,13 @@ The fusion happens inside S3 Vectors. We set no weights; our code reads the fuse
 
 Before we measured anything, I set the decision rule on the slide: adopt hybrid retrieval unless the automated judges rank it lower.
 
-**If useful:** Twelve passages is a configured depth, not a tuned one, and the reranker is supported but switched off by default. While the keyword index is still being built after an ingestion, the query falls back to meaning only, and the audit record marks that as `hybridFallback`.
+**If useful:** The default retrieval depth is 12. The optional `rerankerModelArn` selects the model for a Bedrock Rerank call in eu-central-1. The Lambda sends the search question and retrieved passage texts and requests all candidates back. It numbers passages in returned order. A search that misses the right passage gives the reranker no opportunity to promote it. A failed call or empty ranking stops the request. To evaluate reranking, hold the candidate set fixed and compare answer quality, latency and cost with reranking on and off. While the keyword index is still building, the query falls back to meaning only. The audit record marks this as `hybridFallback`.
 
 **Reference (not spoken):**
 - Keyword search runs on the Knowledge Base's chunk text field with the default analyser; no re-embedding was needed (D-180).
 - Likely question: "Why not tune the weights?" The S3 Vectors hybrid query exposes no weights; a reranker is the supported lever, and it is off until the company set can measure it.
 - Sources: src/implementations/s3vectors/hybrid-retrieval.ts:1-8, 53-71, 125; D-180 (AWS hybrid search announcement and user guide cited there).
+- Reranking: src/implementations/bedrock/converse-generation.ts:149-205; contracts/query-settings.ts:199-200; contracts/runtime-constants.ts:5-8.
 -->
 
 ---
@@ -324,7 +360,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Hybrid Retrieval Evaluation
+# Semantic vs Hybrid Search: Results
 
 <p class="sub">Hybrid ranked the expected page first for one more identifier question; the top-12 hit rate did not change.</p>
 
@@ -349,7 +385,7 @@ layout: default
   </div>
 </div>
 
-<div class="tradeoff mt-s"><b>Why hybrid was kept despite 0.983:</b> the drop is one case. Semantic-only refused it on both runs; hybrid answered it correctly with a small inference (judge 0.75). The owner judged a correct answer better than a refusal (D-180).</div>
+<div class="tradeoff mt-s"><b>Faithfulness:</b> semantic-only averages 14 answered cases; hybrid averages 15. Case c4 fails today's rule in both paths.</div>
 <p class="cap mt-s">A modest improvement on a small sample of invented pages; preliminary automated evaluation.</p>
 
 <style>
@@ -395,9 +431,10 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Retrieval Strategy: Single Pass
+# Why Single-Pass Retrieval?
 
 <p class="sub">Each question uses at most one retrieval pass, limiting the retrieval work per question.</p>
+<img class="slide-animation" src="/animations/no-agent-loop.gif" alt="" aria-hidden="true">
 
 <PassVsLoop />
 
@@ -428,15 +465,15 @@ We chose at most one retrieval pass per question. That does not mean every quest
 
 The reasons fall into two groups. Two are specific to Bedrock's managed agentic retrieval: it needs a Managed Knowledge Base, which is closed because we own the store, and its guardrails can only block a response, not mask personal data, which our design depends on. Those would not apply to a loop we built ourselves. The general reasons apply to any loop: cost per question becomes variable, because the number of steps depends on the question, and keeping one answer gate is harder when the model can search again. And we have no evidence yet that our users' questions need it.
 
-The reopen condition is on the slide. If multi-part or multi-hop questions fail in the evaluation set, we write a new ADR, and whatever it proposes must keep the single answer gate, the question limit, masking and EU residency.
+If multi-part or multi-hop questions fail in the evaluation set, we write a new ADR, and whatever it proposes must keep the single answer gate, the question limit, masking and EU residency.
 
-With one pass, the retrieved passages go straight into the prompt.
+With one pass, I can optionally reorder the retrieved passages before I build the prompt.
 
 **If useful:** A single retrieval pass is not a single model call. A first question that is answered makes an embedding call, two Converse calls and one grounding check; a follow-up adds the rewrite.
 
 **Reference (not spoken):**
 - Likely question: "Isn't the payment question multi-hop?" It needs facts from several pages. One pass can retrieve several pages at once, as the escalation demo does. Whether it does so reliably on company documents is exactly what the evaluation set has to show; 2 multi-hop cases exist today.
-- Sources: D-142 (docs/decision-log.md:1843-1847); D-148. Requests per question: appendix A9.
+- Sources: D-142 (docs/decision-log.md:1843-1847); D-148. Requests per question: appendix A7.
 -->
 
 ---
@@ -445,27 +482,60 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Context Augmentation and Prompt Construction
+# Retrieval and Optional Reranking
 
-<p class="sub">Retrieved passages are numbered and given to the model with the question, so each statement can cite its source.</p>
+<p class="sub">A reranker can reorder retrieved passages; it cannot recover a passage that retrieval missed.</p>
+
+<div class="flow mt-l">
+  <div class="st"><b>Hybrid retrieval</b>Returns candidate passages</div><div class="ar"></div>
+  <div class="st a"><b>Optional reranker</b>Scores candidates against the question</div><div class="ar"></div>
+  <div class="st"><b>Prompt</b>Uses the resulting passages as evidence</div>
+</div>
+
+<div class="cols c2 mt-l">
+  <div class="panel"><b>Current default</b><p>Reranking is disabled unless a reranker model is configured.</p></div>
+  <div class="panel a"><b>Evaluation needed</b><p>Compare answer quality, latency and cost on representative company cases.</p></div>
+</div>
+
+<!--
+I can add a reranking step after hybrid retrieval. It scores the candidates against the question and changes their order before the application builds the prompt.
+
+The reranker can only work with passages retrieved in the first place. If retrieval misses a relevant passage, reranking cannot bring it back. The step is disabled by default and turns on when a reranker model is configured. I have not established its benefit on company documentation. Evaluation needs to compare quality, latency and cost.
+
+Next I build the prompt from the passages that remain.
+
+**Reference (not spoken):**
+- Sources: contracts/query-settings.ts; src/implementations/bedrock/converse-generation.ts; docs/system/architecture.md.
+-->
+
+---
+layout: default
+---
+
+<div class="sec a">05 · Retrieval and answer generation</div>
+
+# Building the Prompt from Retrieved Evidence
+
+<p class="sub">Converse receives the instruction, history, retrieved evidence and original question.</p>
 
 <div class="prompt">
   <div class="k">System instruction (quoted)</div>
   <div class="pbox">Use only the numbered passages you are given. After each statement, cite the passage it comes from … If the passages do not answer the question, say so and cite nothing.</div>
-  <div class="k mt-s">User message</div>
+  <div class="k mt-s">After earlier turns: current user message · illustrative numbering</div>
   <pre class="pbox mono">Passages:
-[1] Incident Response Runbook: <span class="hl">The IC owns comms; engineers own the fix.</span> …
+[1] Incident Response Runbook
+<span class="hl">The IC owns comms; engineers own the fix.</span> …
 [2] …
 Question: Who owns the communications?</pre>
 </div>
 
 <div class="cols c2 mt-m aug">
-  <div class="panel"><p>The model is not retrained. After a successful sync and ingestion, updated content is available for retrieval.</p></div>
-  <div class="warn">Passages enter the prompt as context and are not screened.</div>
+  <div class="panel"><p>Each entry contains a number, optional title and text. The citation retains the source link.</p></div>
+  <div class="warn">The input guardrail screens the question. Retrieved passages enter as plain text.</div>
 </div>
 
 <style>
-.pbox { border: 2px solid var(--blue); border-radius: 8px; padding: 10px 14px; font-size: 20px; background: var(--card); }
+.pbox { border: 2px solid var(--blue); border-radius: 8px; padding: 5px 14px; font-size: 20px; background: var(--card); }
 .pbox.mono { white-space: pre-wrap; font-size: 17px; margin: 0; }
 .aug p { font-size: 20px; }
 .aug .warn { font-size: 20px; }
@@ -476,7 +546,7 @@ Augmentation is the least glamorous step and one of the most important. It is wh
 
 The system instruction is short, and I have quoted it. It tells the model to use only the numbered passages, to cite the passage after each statement, and, if the passages do not answer the question, to say so and cite nothing.
 
-The user message lists the retrieved passages, each with a number and its page title, then the question. Our escalation passage is passage 1. Those numbers are how a citation in the answer maps back to a page, and from there to a link.
+Earlier answered turns appear as pairs of user and assistant messages, oldest first. The current user message lists passages in retrieval order or the optional rerank order, then the original question. Each number identifies a passage in this prompt. The numbering here is illustrative. The Lambda maps a valid number back to its passage and returns the stored source link when available.
 
 Two consequences. First, the model is never retrained on our documentation. When a page changes, the next successful sync and indexing make the new content available, and answers can use it from then on.
 
@@ -485,12 +555,13 @@ Second, the instruction states an intent; it does not guarantee behaviour. A mod
 The prompt goes to one model, through one API, and both were decisions.
 
 **If useful:**
-- Passage numbers run from 1 to the number retrieved; a marker outside that range refuses the whole draft (slide 38).
-- Generation runs at temperature 0.2 with at most 800 output tokens (slide 35).
+- Passage numbers run from 1 to the number retrieved; a marker outside that range refuses the whole draft (slide 44).
+- The prompt builder includes each returned passage in full. It neither removes duplicates nor joins adjacent chunks. It applies no input token budget or truncation. The default 800-token limit applies to the generated answer.
+- After generation, the answer policy removes identical cited texts before sending evidence to grounding.
 
 **Reference (not spoken):**
-- Likely question: "Why not mark retrieved text as untrusted in the prompt?" It is one of the injection options on slide 43; none is evaluated yet (SEC-02).
-- Sources: src/implementations/bedrock/converse-generation.ts:59-63, 272-284.
+- Likely question: "Why not mark retrieved text as untrusted in the prompt?" It is one of the injection options on slide 52; none is evaluated yet (SEC-02).
+- Sources: src/implementations/bedrock/converse-generation.ts (answer, historyMessages, passagesPrompt, userContent); src/modules/answering/answer-policy.ts (finalise); contracts/query-settings.ts (generationMaxTokens).
 -->
 
 ---
@@ -499,7 +570,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Generation: Converse API and Claude Haiku 4.5
+# Answer Generation with Amazon Bedrock
 
 <p class="sub">Search, prompt, sessions and validation moved into our own code.</p>
 
@@ -559,9 +630,97 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Safeguard Placement
+# Conversation and Session Management
+
+<p class="sub">The service keeps 3 turns for 24 hours. Only secret-header mode binds a follow-up session to a user.</p>
+
+<div class="session-rows">
+  <div class="session-label">First question</div><div class="session-box">Caller<br><span>No session ID</span></div><div class="session-arr">→</div><div class="session-box">Query Lambda<br><span>Open new session</span></div><div class="session-arr">→</div><div class="session-box">ConversationTable<br><span>Save after answer policy</span></div><div class="session-arr">→</div><div class="session-box">Caller<br><span>Receives session ID</span></div>
+  <div class="session-label">Follow-up</div><div class="session-box">Caller<br><span>Sends session ID</span></div><div class="session-arr">→</div><div class="session-box">Query Lambda<br><span>Check binding when enabled</span></div><div class="session-arr">→</div><div class="session-box">ConversationTable<br><span>Read stored history</span></div><div class="session-arr">→</div><div class="session-box">Query Lambda → Bedrock<br><span>Rewrite for retrieval</span></div>
+</div>
+
+<div class="cols c2 mt-l">
+  <div class="panel"><b>Default mode: <span class="mono">none</span></b><p>Anyone holding a session ID can continue that conversation.</p></div>
+  <div class="panel i"><b>Secret-header mode</b><p>The server signs the session for the hashed caller. A mismatched session starts a new conversation.</p></div>
+</div>
+
+<p class="note mt-s">Read failure starts a new session. Save failure returns the answer but does not preserve the turn.</p>
+
+<style>
+.session-rows { display:grid; grid-template-columns: 1fr 1.25fr 24px 1.25fr 24px 1.4fr 24px 1.3fr; gap:8px; align-items:center; margin-top:18px; }
+.session-label { font-size:19px; font-weight:700; } .session-box { border:2px solid var(--blue); border-radius:8px; padding:8px; font-size:17px; font-weight:700; line-height:1.25; } .session-box span { font-size:15px; font-weight:400; } .session-arr { color:var(--blue); font-size:22px; text-align:center; }
+</style>
+
+<!--
+The first question has no session header. The router opens a conversation, reads up to 3 earlier turns and generates the answer. Only after the answer policy does it save the turn. The response carries the session identifier that the client returns in the next request.
+
+The conversation store expires a session 24 hours after its last turn. A session read failure starts a new session. A save failure returns the completed answer but does not preserve the turn.
+
+The access mode matters. In the default unauthenticated mode, a session identifier is not bound to a person. In secret-header mode, the service signs it for the caller hash. A token for another caller starts a new conversation.
+
+**Reference (not spoken):**
+- Sources: src/modules/conversation/conversation.ts; src/implementations/dynamo/dynamo-conversation-store.ts; src/modules/serving/session-binding.ts; ADR-0020.
+-->
+
+---
+layout: default
+---
+
+<div class="sec a">05 · Retrieval and answer generation</div>
+
+# Preparing Questions for Retrieval
+
+<p class="sub">The query Lambda uses DynamoDB history to resolve what “the communications” refers to.</p>
+
+<div class="cols rw mid">
+  <div class="conv">
+    <div class="msg"><span class="k">Earlier answered turn · DynamoDB</span>What is the on-call escalation process?</div>
+    <div class="msg"><span class="k a">Follow-up</span>Who owns the communications?</div>
+    <div class="rwarr">↓ Bedrock Converse rewrites the follow-up</div>
+    <div class="msg std"><span class="k a">Search question · illustrative rewrite</span>Who owns communications in the on-call escalation process?</div>
+    <div class="rwarr">↓ Titan V2 embedding + rewritten keywords → S3 Vectors</div>
+  </div>
+  <div class="mapbox"><MeaningMap question /></div>
+</div>
+
+<style>
+.rw { grid-template-columns: 1fr 1fr; gap: 26px; }
+.conv { display: grid; gap: 8px; }
+.msg { border: 2px solid var(--blue); border-radius: 10px; padding: 6px 12px; font-size: 19px; font-weight: 600; background: var(--card); }
+.msg .k { display: block; margin-bottom: 2px; }
+.msg.std { background: var(--tint-blue); }
+.rwarr { font-size: 17px; font-weight: 600; color: var(--blue); padding-left: 10px; }
+.mapbox svg { width: 100%; height: auto; }
+</style>
+
+<!--
+Our running question is a follow-up. The engineer first asked "What is the on-call escalation process?", then "Who owns the communications?". On its own, the second question is ambiguous: the communications of what?
+
+So for a follow-up, and only for a follow-up, the system first rewrites the question into one that stands alone, with one model call at temperature zero. The rewritten text drives retrieval only; it never becomes part of the answer, and the guardrail and the answer prompt still see the engineer's own words. If the rewrite fails, the system simply searches with the original question.
+
+Then the question is embedded with the same Titan model as the passages. That is what puts it in the same space as the documents: the star lands in the incident cluster on the map.
+
+With the question in the same space, finding the nearest passages is a geometry problem.
+
+**If useful:** The conversation keeps the last three turns for 24 hours after the last turn. The rewrite uses those earlier turns as context.
+
+**Reference (not spoken):**
+- The rewritten text is not logged, so the standalone question on the slide is illustrative.
+- The rewrite uses the non-answer check model when configured and falls back to the generation model. Both use the eu-west-1 runtime client.
+- The rewrite runs without a guardrail (SEC-03). With no earlier answered turns, the Lambda skips it.
+- Sources: src/implementations/bedrock/converse-generation.ts:66-69, 121-147; src/implementations/dynamo/dynamo-conversation-store.ts.
+-->
+
+---
+layout: default
+---
+
+<div class="sec a">05 · Retrieval and answer generation</div>
+
+# Safeguards Across the Answering Pipeline
 
 <p class="sub">Each safeguard acts at one point in the request; nothing screens the retrieved passages.</p>
+<img class="slide-animation" src="/animations/guardrails.gif" alt="" aria-hidden="true">
 
 <div class="flow a sg">
   <div class="st"><b>Edge</b>Shared secret, origin, size · limits</div>
@@ -570,7 +729,7 @@ layout: default
   <div class="ar"></div>
   <div class="st r"><b>Prompt</b>Passages enter unscreened</div>
   <div class="ar"></div>
-  <div class="st a"><b>Model call</b>In: content and prompt-attack filters · Out: mask 6 data types</div>
+  <div class="st a"><b>Model call</b>In: filters · Out: masking configured, not proven live</div>
   <div class="ar"></div>
   <div class="st a"><b>Answer policy</b>Citations · grounding · non-answer</div>
   <div class="ar"></div>
@@ -578,7 +737,7 @@ layout: default
 </div>
 
 <div class="cols c3 mt-l sgk">
-  <div class="panel"><div class="k">Prevent</div><p>Edge checks, filters on the question, masking, the answer policy</p></div>
+  <div class="panel"><div class="k">Prevent</div><p>Edge checks, question filters, configured masking and answer policy</p></div>
   <div class="panel"><div class="k">Investigate</div><p>Audit records and citations: they explain an answer, they do not stop one</p></div>
   <div class="panel r"><div class="k r">Not covered</div><p>Instructions inside retrieved passages; names, emails and phone numbers are not masked</p></div>
 </div>
@@ -606,7 +765,7 @@ Which guardrail policies to use was partly settled by experiment.
 **If useful:** Masking is configured but not yet shown working live. The one live masking test was refused by the grounding check, with a score of 0.47, before masking could be observed in an answer.
 
 **Reference (not spoken):**
-- Settings: appendix A4.
+- Settings: appendix A2.
 - Sources: src/implementations/serving/lambda-handler.ts:114-132; src/implementations/s3vectors/hybrid-retrieval.ts:57; infra/constructs/query-guardrails.ts:17-28, 108-120; src/implementations/bedrock/converse-generation.ts:173, 279-283; D-118; D-125; docs/archive/live-proof-2026-11-26.md (masking check, 0.47).
 -->
 
@@ -616,7 +775,7 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Guardrail Selection
+# Selecting Bedrock Guardrail Policies
 
 <p class="sub">One policy was trialled and removed; the others were not measured.</p>
 
@@ -677,17 +836,18 @@ layout: default
 # Answer Validation
 
 <p class="sub">A failed check returns a refusal. An unavailable service returns an error, except for the non-answer check.</p>
+<img class="slide-animation" src="/animations/question-path-2.gif" alt="" aria-hidden="true">
 
 <div class="vf">
   <div class="vc"><span class="vn">0</span><b>Question screen</b><span>guardrail, in the model call</span></div>
   <div class="va">pass →</div>
-  <div class="vc"><span class="vn">1</span><b>Citations</b><span>every marker valid, at least one; code</span></div>
+  <div class="vc"><span class="vn">1</span><b>Citations</b><span>recognised markers valid; at least one</span></div>
   <div class="va">pass →</div>
   <div class="vc"><span class="vn">2</span><b>Grounding</b><span>score from 0 to 1</span></div>
   <div class="va">pass →</div>
   <div class="vc"><span class="vn">3</span><b>Non-answer</b><span>model classifier</span></div>
   <div class="va">pass →</div>
-  <div class="vc"><span class="vn">4</span><b>Audit write</b><span>before any reply</span></div>
+  <div class="vc"><span class="vn">4</span><b>Audit write</b><span>before a routed reply</span></div>
   <div class="va">→</div>
   <div class="vok"><b>Answer</b><span>with sources</span><span>HTTP 200</span></div>
 
@@ -754,9 +914,10 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Validation Outcomes: Answer or Refusal
+# When the Application Answers or Refuses
 
 <p class="sub">Two recorded outcomes: a cited answer returned to the caller, and a refusal at the citation check.</p>
+<img class="slide-animation" src="/animations/refusal.gif" alt="" aria-hidden="true">
 
 <div class="cols c2 outc">
   <div class="oc ok-o">
@@ -799,7 +960,7 @@ The refusal is the clear case. The harder question is what a returned answer act
 
 **If useful:**
 - The refusal still retrieved 12 passages; its audit record shows fused scores between about 0.015 and 0.033.
-- A citation refusal costs the generation call but no grounding call (appendix A9).
+- A citation refusal costs the generation call but no grounding call (appendix A7).
 
 **Reference (not spoken):**
 - The response record for trace 9ff10618 does not show whether the non-answer check ran or was unavailable; its audit record was not kept. Say "returned", not "passed every check".
@@ -812,9 +973,9 @@ layout: default
 
 <div class="sec a">05 · Retrieval and answer generation</div>
 
-# Dimensions of Answer Quality
+# A Grounded Answer Can Still Be Wrong
 
-<p class="sub">Passing runtime validation does not establish that an answer is correct or complete.</p>
+<p class="sub">Runtime checks resolve citation numbers and assess the answer against the cited passages. They do not verify each claim separately.</p>
 
 <div class="cols c3 dims">
   <div class="panel a"><div class="k a">Grounding</div><p>Is the answer supported by the retrieved evidence?</p><p class="note">assessed at runtime</p></div>
@@ -848,6 +1009,8 @@ Grounding asks whether the answer is supported by the evidence it retrieved. Cor
 
 The runtime checks cover citations, grounding and whether the reply answers at all. None of them establishes correctness or completeness. For those you need a reference answer to compare against.
 
+For example, a marker can name the runbook even when its passage fails to support the preceding claim. A separate check could compare each claim with its cited passage. Structured claim and source pairs would supply inputs for that check. The current system makes one grounding call for the answer.
+
 *(Let the audience compare the two lists before you name the difference.)* In a recorded development test, on the smaller set of 11 sample pages, we asked "What is the incident response process and who owns it?". The answer cited the right runbook and was returned. On the left is the order in the runbook; on the right, the order in the answer. Steps 2 and 3 were swapped, and it never named SRE as the owner. The passages supported each statement; the sequence and the coverage were wrong.
 
 A wrong answer like this need not have one cause. Retrieval may have returned only part of the page, the model may have reordered the steps, and in this example the grounding check did not flag the wrong order or the missing owner. Several small failures can combine into one wrong answer.
@@ -857,9 +1020,9 @@ So a source link lets an engineer check an answer; it does not check it for them
 That completes the answering pipeline. The next question is who can reach it, and what can go wrong.
 
 **If useful:**
-- The proposed treatment is register item EVAL-01: make correctness and completeness acceptance criteria, with thresholds from the company set. It is the fourth decision on slide 67.
+- The proposed treatment is register item EVAL-01: make correctness and completeness acceptance criteria, with thresholds from the company set. It is the fourth decision on slide 83.
 
 **Reference (not spoken):**
-- The answer text was not kept; the comparison is from the test record. Same caveat as slide 39 on the non-answer check.
+- The answer text was not kept; the comparison is from the test record. Same caveat as slide 45 on the non-answer check.
 - Sources: .claude/reports/dev-answers-2026-11-30/README.md (trace 79b28d9b, 11 sample pages).
 -->

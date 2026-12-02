@@ -1,10 +1,9 @@
 """GitLabSource over the GitLab REST API using only the Python standard library (urllib).
 
-**Stdlib-only on purpose (ADR-0014):** the export Lambda ships via `Code.fromAsset` with NO
-bundling step, so it must not depend on third-party packages - `boto3` comes from the Lambda
-runtime, everything here is stdlib, and the few REST calls are hand-rolled.
+The export Lambda package has no bundling step (ADR-0014). This client uses Python's standard
+library for REST calls. The Lambda runtime supplies `boto3`.
 
-Scope discipline (ADR-0010): only the explicitly-allowlisted projects are read, and only their
+The exporter reads only allowlisted projects and their
 Markdown files. No "discover all projects".
 
 Requests (gitlab.com REST v4, ``read_api``): ``head`` reads the project (its ``default_branch``)
@@ -12,7 +11,7 @@ and that branch (its HEAD commit) - 2 calls, all an unchanged project costs. ``c
 ``repository/compare?from&to&straight=true`` for the changed paths. ``list_tree`` walks the whole
 tree with blob ids (the fallback). ``read_file`` reads one file at the HEAD SHA.
 
-Failure stance: ``head`` or ``list_tree`` failing after retries raises ``ScopeUnreadable``, never a
+If ``head`` or ``list_tree`` fails after retries, it raises ``ScopeUnreadable``, never a
 partial tree, so the adapter keeps the project's documents. A failed or truncated compare returns
 ``None`` and the adapter walks the tree instead. A single file whose content fetch fails reads as
 ``None`` (unread, preserved). Every request goes through ``common.retry`` first; a file that is not
@@ -130,25 +129,31 @@ class GitLabHttpSource:
 
     def list_tree(self, project: str, head: ProjectHead) -> tuple[GitLabFile, ...]:
         """Every allowlisted ``.md`` blob at HEAD with its blob id - never a partial tree."""
-        pid = self._project_id(project)
         files: list[GitLabFile] = []
         page = "1"
+        while page:
+            batch, page = self.list_tree_page(project, head, page)
+            files.extend(batch)
+        return tuple(files)
+
+    def list_tree_page(self, project: str, head: ProjectHead, page: str) -> tuple[tuple[GitLabFile, ...], str]:
+        """1 page of the tree at the fixed commit ``head.sha``, and the next page ("" when done). The tree of a
+        commit never changes, so a page number saved in a listing continuation resumes it exactly (spec 3.1)."""
+        pid = self._project_id(project)
         try:
-            while page:
-                batch, headers = self._get_json(
-                    f"/projects/{pid}/repository/tree",
-                    {"recursive": "true", "ref": head.sha, "per_page": str(_PER_PAGE), "page": page},
-                )
-                for item in batch:
-                    p = item.get("path", "")
-                    if item.get("type") == "blob" and self.in_scope(p):
-                        files.append(GitLabFile(project, p, str(item.get("id", "")), head.branch, head.web_url, head.sha))
-                page = headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
+            batch, headers = self._get_json(
+                f"/projects/{pid}/repository/tree",
+                {"recursive": "true", "ref": head.sha, "per_page": str(_PER_PAGE), "page": page},
+            )
+            files = tuple(
+                GitLabFile(project, item.get("path", ""), str(item.get("id", "")), head.branch, head.web_url, head.sha)
+                for item in batch if item.get("type") == "blob" and self.in_scope(item.get("path", ""))
+            )
+            return files, headers.get("X-Next-Page", "") or ""  # GitLab pagination: empty when done
         except READ_ERRORS as exc:
             # This project only: none of its files are listed, so none are marked removed.
             log.error("cannot enumerate %s after retries: %s", project, exc)
             raise ScopeUnreadable(str(exc)) from exc
-        return tuple(files)
 
     def read_file(self, file: GitLabFile) -> SourceDoc | None:
         project_path, ref, web_url, path = file.repo, file.ref, file.web_url, file.path

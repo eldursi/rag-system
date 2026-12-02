@@ -10,6 +10,20 @@
 
 ## Rule today
 
+**Amended 2026-12-02 (D-257, D-258, D-260).** This amendment overrides the steps below where they differ.
+
+- ExportSource replaces ExportAll: 1 execution per source, started by its own schedule with `{"source": "<name>"}`.
+  It takes the lock natively, runs a Distributed Map over the source's scopes (1 Standard child execution per project
+  or space, `MaxConcurrencyPath`; an export deadline ends late children `incomplete`),
+  loops each scope's bounded worker call (`done`, `more`, `wait`, `busy`) up to `maxRoundsPerScope`, runs
+  `CleanupRemovedScopes`, then completion, then the SQS request. There are no batches and no `plan` action.
+- Each scope has its own checkpoint, `ingestion-state/<source>/scopes/<scope>.json`, written with an ETag condition
+  under a scope claim. An expired claim is repaired by the next claimant.
+- IngestSource reconciles in native states (`ListIngestionJobs` by `description`, `StartIngestionJob`, `GetIngestionJob`),
+  renews the lock at every poll, and has 2 Lambdas: `AcceptIngestionRequest` and `CommitIngestion`. `sync_ingest` is gone.
+- A new export never takes an expired source lock (D-258).
+
+
 ![AWS architecture of the queue-driven document sync](../assets/diagrams/sync-architecture.svg)
 
 The picture is built by `docs/assets/diagrams/build_sync_architecture.py` from the official AWS Architecture Icons.

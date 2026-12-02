@@ -2,9 +2,89 @@
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec a">11 · Backstage integration</div>
 
-# Authentication and Trust Boundaries
+# Backstage Plugin Integration
+
+<p class="sub">The plugins keep the user-facing conversation in Backstage and forward requests to the shared query API.</p>
+
+<div class="flow a backstage-flow">
+  <div class="st"><b>Engineer</b>Question and follow-up</div><div class="ar"></div>
+  <div class="st a"><b>Frontend plugin</b>Renders chat; session in browser memory</div><div class="ar"></div>
+  <div class="st a"><b>Backend plugin</b>Backstage identity and per-user limits</div><div class="ar"></div>
+  <div class="st"><b>AWS API Gateway</b><span class="mono">POST /query</span></div><div class="ar"></div>
+  <div class="st"><b>Query Lambda</b>Answer policy, audit and session</div>
+</div>
+<p class="cap center mt-s">Backstage host boundary: frontend and backend plugins. API boundary: API Gateway and Lambda in AWS.</p>
+
+<div class="cols c2 mt-l">
+  <div class="panel"><b>Backend forwards</b><p>Question and session ID. It adds a hashed user identity and a configured shared secret.</p></div>
+  <div class="panel i"><b>Response returns through both plugins</b><p>Answer or refusal, citations, errors and session ID. A follow-up sends that ID.</p></div>
+</div>
+
+<p class="note mt-s">The plugins are implemented. Company Backstage host integration remains unvalidated.</p>
+
+<style>.backstage-flow .st { font-size: 17px; }</style>
+
+<!--
+Backstage is the intended application route. The frontend plugin renders the conversation. The backend plugin receives the signed-in Backstage identity, applies its own per-user limits and forwards the request to the RAG API.
+
+The backend forwards the session ID. When configured, it adds a hash of the user and the shared secret. The query API then returns an answer, a refusal or an error. The frontend renders citations, related-page links, a stale-index warning and feedback controls. Browser memory holds the visible thread, so a reload starts a new client conversation.
+
+Both plugins are implemented. A company Backstage host has not installed or validated them.
+
+**Reference (not spoken):**
+- Limits: 1 question in flight per user, 10 per minute with burst 5, and 18 in flight overall in each backend process.
+- Sources: frontend/packages/backstage-plugin-rag-backend/src/router.ts; frontend/packages/backstage-plugin-rag/src/chat/RagChat.tsx; frontend/packages/backstage-plugin-rag/src/chat/conversation.ts; frontend/packages/backstage-plugin-rag/README.md.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">11 · Backstage integration</div>
+
+# Security Architecture and Trust Boundaries
+
+<p class="sub">Source approval, caller identity and model access protect different boundaries.</p>
+
+<div class="trust-path">
+  <div class="trust-group"><b>Company sources</b><p>Approved GitLab projects and Confluence spaces</p><span>Owner approves each scope</span></div><div class="trust-arrow">→</div>
+  <div class="trust-group"><b>AWS · eu-west-1</b><p>Exporters → S3 corpus → S3 Vectors</p><span>Source tokens in Secrets Manager; IAM grants service access</span></div>
+</div>
+<div class="trust-path mt-s">
+  <div class="trust-group"><b>Backstage host</b><p>Frontend → backend plugin</p><span>Backend applies identity and per-user limits</span></div><div class="trust-arrow">→</div>
+  <div class="trust-group"><b>API Gateway → Query Lambda</b><p>Default API mode has no authentication</p><span>Secret-header mode is implemented, not deployed and validated</span></div><div class="trust-arrow">→</div>
+  <div class="trust-group"><b>Bedrock</b><p>Question + retrieved passages</p><span>Inference may run in another eligible EU Region</span></div>
+</div>
+<div class="warn mt-s">Retrieved passages enter the prompt without an injection screen. No per-document access filter exists.</div>
+
+<style>
+.trust-path { display: flex; align-items: stretch; gap: 8px; }
+.trust-group { flex: 1; border: 2px solid var(--blue); border-radius: 8px; padding: 5px 9px; font-size: 17px; line-height: 1.15; }
+.trust-group p { font-size: 15px; margin: 3px 0; }
+.trust-group span { font-size: 14px; color: var(--muted); }
+.trust-arrow { align-self: center; color: var(--blue); font-size: 24px; }
+</style>
+
+<!--
+There are separate boundaries for source approval, callers and inference. The Content owner approves whole projects or spaces. Exporters use source credentials held in Secrets Manager. Their IAM roles control their AWS access.
+
+Backstage knows its signed-in user and applies per-user limits in its backend. The API defaults to no authentication; the shared-secret mode has not been validated in a deployed account. Either accepted caller can read the approved corpus. There is no document-level access filter.
+
+The query Lambda sends the question and retrieved passages to Bedrock. The question is screened, but retrieved passages are not screened for prompt injection. Model calls can leave eu-west-1 for another EU Region. Session turns and audit logs contain personal data; the answer also leaves the API for the calling client.
+
+**Reference (not spoken):**
+- `docs/system/data-flow-inventory.md`; `src/modules/serving/session-binding.ts`; `src/implementations/bedrock/converse-generation.ts`; ADR-0019 and ADR-0020; `infra/constructs/query-api-construct.ts`.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">11 · Backstage integration</div>
+
+# API Authentication and Access Control
 
 <p class="sub">Approved for employees is not approved for anyone with the URL.</p>
 
@@ -20,7 +100,7 @@ layout: default
 </tbody>
 </table>
 
-<div class="warn" style="margin-top:6px">Review recommendation: verified employee-only or approved service access before company data. ADR-0019 is an owner decision, not an organisational security approval.</div>
+<div class="warn" style="margin-top:6px">Review recommendation: verified employee-only or approved service access before company data. ADR-0019 records a project decision, not organisational security approval.</div>
 
 <style>.ab td { font-size: 18px; padding: 2px 8px; } .ab th { font-size: 14px; }</style>
 
@@ -44,7 +124,7 @@ So I am asking for a decision here. I propose that verified employee-only access
 **Reference (not spoken):**
 - Register: SEC-01 (H, open: decision). Closure evidence: deployed authentication and authorisation tests, refused without credentials, session bound to user.
 - Configuration: `apiProtection` context, default `none` (contracts/query-settings.ts:203-204); production.json sets no `apiProtection` key, so production would deploy in mode none.
-- The recommendation on slide 64 puts the access boundary before any company page is indexed.
+- The recommendation in “Deployment and Operational Readiness” puts the access boundary before any company page is indexed.
 - Likely question: "Why not just turn on secret-header?" It is implemented and unit tested, but never validated deployed, and it still proves possession of a secret, not a person. The access decision belongs with company security.
 - Likely question: "Is there an IP allow list or WAF?" No IP allow list exists (AGENTS.md rule 8). API Gateway throttles at 3 requests a second.
 - Sources: infra/api-protection.ts:5-7, 23-33; contracts/query-settings.ts:203-204; deployment/production.json (no apiProtection key); ADR-0019:3-11, 28; ADR-0020:11-47; D-174 (docs/decision-log.md:2143); D-198; src/modules/serving/session-binding.ts:3-9, 28-31.
@@ -54,9 +134,9 @@ So I am asking for a decision here. I propose that verified employee-only access
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
-# Risk Review of the Data Flow
+# Architectural Security Risks
 
 <p class="sub">Four risks need treatment before company data; three need validation.</p>
 
@@ -96,7 +176,7 @@ The pattern matters more than the list. The risks that block company use sit at 
 
 **Reference (not spoken):**
 - Register: SEC-01 (access), SEC-04 (approval per scope; none recorded yet), SEC-02 (injection), SEC-05 (no formal threat model; proposed proportionate review before company users read answers), DATA-02 (withdrawal not demonstrated), DATA-03 (audit requirement), SEC-06 (cdk-nag and Access Analyzer not used).
-- Live masking: the one live masking check was refused by grounding (score 0.47), so masking in an answer is configured, not demonstrated (slide 54).
+- Live masking: the one live masking check was refused by grounding (score 0.47), so masking in an answer is configured, not demonstrated (see “Development Validation Results”).
 - Likely question: "Is this a threat model?" No. It is a lightweight STRIDE pass over the data flow; a review proportionate to company exposure is proposed under SEC-05.
 - Sources: ADR-0019:28; ADR-0020:11-36; src/modules/serving/session-binding.ts:7, 29-31; docs/system/failure-modes.md S1-S11 (S4 at :575, 586; S8; S10); ADR-0010:7-32; infra/constructs/query-api-construct.ts:35-36, 140-205; tests/architecture/query-api-iam; docs/owner-checklist.md:27; src/modules/serving/handler.ts:245-276.
 -->
@@ -105,7 +185,7 @@ The pattern matters more than the list. The risks that block company use sit at 
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
 # Prompt Injection Through Indexed Documents
 
@@ -169,9 +249,9 @@ The decision I want from this review is on the slide: which safeguards and adver
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
-# Audit Records and Personal Data
+# Audit Logging and Data Retention
 
 <p class="sub">Audit records store the question, source IP, retrieved pages and citations for a configured period.</p>
 
@@ -223,7 +303,42 @@ On residency: everything we store is in eu-west-1. Model inference uses an EU cr
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
+
+# CDK Stacks and Deployment Pipeline
+
+<p class="sub">A reviewed configuration provisions 2 linked stacks in each AWS environment.</p>
+
+<div class="flow a platform-flow">
+  <div class="st"><b>GitLab CI</b>Tests, lint, synthesis and documentation</div><div class="ar"></div>
+  <div class="st"><b>Manual review</b>Validate production settings; save reviewed diff</div><div class="ar"></div>
+  <div class="st a"><b>Manual deploy</b>Use the review artifact and matching configuration</div>
+</div>
+<div class="cols c2 mt-l">
+  <div class="panel i"><b>RagIngestionStack</b><p>Corpus bucket, exporters, workflows, Knowledge Base and S3 Vectors index.</p></div>
+  <div class="panel a"><b>RagRetrievalStack</b><p>API, query and feedback processing, state, guardrails, alarms and cost controls.</p></div>
+</div>
+<p class="cap center mt-s">The retrieval stack uses resources from the ingestion stack. Both run in eu-west-1.</p>
+<div class="warn mt-m">Production deployment jobs are disabled until configured. The destination pipeline has not run.</div>
+
+<style>.platform-flow .st { font-size: 17px; } .platform-flow .ar { flex-basis: 30px; }</style>
+
+<!--
+The CDK app builds the ingestion stack first and passes its resources to the retrieval stack. The ingestion stack contains the corpus and indexing path. The retrieval stack contains the API, state and operational controls. The documentation stack is optional supporting infrastructure.
+
+CI runs validation jobs before the review and deploy stages. Production review and production deployment are separate manual jobs. The deploy job consumes the review artifact, and configuration is checked before deployment. The destination project and its protected variables are not yet configured, and this pipeline has never run.
+
+Development is deployed from a laptop; production is designed for the reviewed CI path. These are environment and deployment distinctions, not different application architectures.
+
+**Reference (not spoken):**
+- `infra/app.ts`; `infra/ingestion-stack.ts`; `infra/retrieval-stack.ts`; `.gitlab-ci.yml`; `deployment/production.json`; `docs/ci-pipeline.md`.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">11 · Backstage integration</div>
 
 # Deployment Model and Environments
 
@@ -281,9 +396,82 @@ The design is guarded by tests rather than convention. Eighteen architecture tes
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
-# Failure Scenarios on the Question Path
+# Application Storage Architecture
+
+<p class="sub">The application uses separate stores for documents, request state and operational records.</p>
+
+<div class="store-path"><div class="store-actor">Exporters</div><span>write →</span><div class="store-node"><img src="/icons/s3.svg"><b>S3 corpus</b><small>documents, metadata, sync state</small></div><span>read →</span><div class="store-actor">Knowledge Base</div><span>write →</span><div class="store-node"><img src="/icons/s3vectors.svg"><b>S3 Vectors</b><small>query Lambda reads passages</small></div></div>
+<div class="store-path"><div class="store-actor">Exporters + workflows</div><span>read / write →</span><div class="store-node"><img src="/icons/dynamodb.svg"><b>FreshnessTable</b><small>locks, freshness, content pause</small></div><div class="store-node"><img src="/icons/dynamodb.svg"><b>ExactIndexTable</b><small>identifiers and related links</small></div><span>← query reads</span></div>
+<div class="store-path"><div class="store-actor">Query Lambda</div><span>read / write →</span><div class="store-node"><img src="/icons/dynamodb.svg"><b>ConversationTable</b><small>session turns</small></div><div class="store-node"><img src="/icons/dynamodb.svg"><b>CostTable</b><small>counts and spend stop</small></div><div class="store-node"><img src="/icons/dynamodb.svg"><b>FeedbackTable</b><small>feedback; stream triggers notifier</small></div></div>
+<div class="store-path"><div class="store-actor">Query / notifier / operators</div><span>write / inspect →</span><div class="store-node"><img src="/icons/logs.svg"><b>Audit log</b><small>request evidence</small></div><div class="store-node"><b>Failure queue</b><small>notification recovery</small></div><div class="store-node"><b>Secrets Manager</b><small>source tokens; optional API secret</small></div></div>
+<p class="cap mt-s">Secrets are written by operators and read by exporters or the query Lambda. The next slide details retention and failure behaviour.</p>
+
+<style>
+.store-path { display:flex; align-items:center; gap:9px; margin:7px 0; }
+.store-path > span { color:var(--blue); font-size:14px; white-space:nowrap; }
+.store-actor { width:150px; flex:none; font-size:16px; font-weight:700; }
+.store-node { flex:1; display:flex; align-items:center; flex-wrap:wrap; gap:3px 6px; border:1.5px solid var(--blue); border-radius:7px; padding:5px 7px; font-size:15px; line-height:1.15; }
+.store-node img { width:22px; height:22px; } .store-node small { width:100%; font-size:13px; }
+</style>
+
+<!--
+The corpus bucket holds exported documents, metadata and sync state. The Knowledge Base reads them and writes the vector index. The query Lambda reads the index. The exact index and freshness table serve different uses: source processing writes them, while the query reads them.
+
+The conversation table stores session turns. The cost table holds daily counts and the spend stop; the budget watcher and feedback notifier also write their own items there. Feedback is written to its own table, and its stream invokes the notifier. The audit log records request evidence. A failure queue retains failed notification batch references for operator recovery.
+
+Secrets Manager holds source tokens and, when configured, the shared API secret. An operator writes credentials; the exporters or query Lambda read them. These are distinct stores, not one DynamoDB table for every responsibility. The next slide covers retention and failure responses.
+
+**Reference (not spoken):**
+- `docs/system/data-flow-inventory.md`; `infra/ingestion-stack.ts`; `infra/retrieval-stack.ts`; `infra/constructs/feedback-notify-construct.ts`; `src/compose.ts`.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">11 · Backstage integration</div>
+
+# Storage and State
+
+<p class="sub">Physical AWS resources separate the corpus, index, request state, audit trail and short-lived notification failures.</p>
+
+<table class="t tight storage">
+<thead><tr><th style="width:21%">Resource</th><th>Readers and writers</th><th>State and lifecycle</th><th>Unavailability</th></tr></thead>
+<tbody>
+<tr><td>S3 corpus bucket</td><td>Exporters write; Knowledge Base reads</td><td>Versioned; old versions expire after 30 days</td><td>New indexing cannot read staged files</td></tr>
+<tr><td>S3 Vectors index</td><td>Knowledge Base writes; query Lambda reads</td><td>Persistent, eu-west-1</td><td>Retrieval returns an error</td></tr>
+<tr><td>ExactIndexTable</td><td>Exporters write; query reads</td><td>Exact identifiers and related-page links</td><td>Lookup degrades; answer continues</td></tr>
+<tr><td>FreshnessTable</td><td>Exporters and workflows write; query reads</td><td>Source locks, freshness and content pause</td><td>Path-specific failure</td></tr>
+<tr><td>CostTable</td><td>Query, watcher and notifier read or write</td><td>Daily counts, spend stop and notification cap</td><td>Cost guard blocks answering</td></tr>
+<tr><td>ConversationTable</td><td>Query reads and writes</td><td>3 turns; expiry after 24 h</td><td>Session can restart or fail to save</td></tr>
+<tr><td>FeedbackTable</td><td>Query writes; stream starts notifier</td><td>Feedback items; TTL 30 days</td><td>Feedback submission fails</td></tr>
+<tr><td>CloudWatch audit log</td><td>Query Lambda writes; operators read</td><td>Audit retention is configured</td><td>Routed replies fail closed</td></tr>
+<tr><td>Secrets Manager</td><td>Exporters read credentials</td><td>Source tokens</td><td>Source export fails</td></tr>
+<tr><td>Feedback failure queue</td><td>Notifier writes; operator drains</td><td>14-day message retention</td><td>Email batch needs recovery</td></tr>
+</tbody></table>
+
+<style>.slidev-layout table.t.storage td { font-size: 14px; line-height: 1.2; padding: 2px 7px; } .slidev-layout table.t.storage th { font-size: 14px; padding: 2px 7px; }</style>
+
+<!--
+The logical responsibilities do not each have one physical table. The corpus bucket holds documents, metadata and sync state. The Knowledge Base writes the S3 Vectors index. DynamoDB holds several distinct logical records: source locks and freshness, cost control, sessions and feedback.
+
+The corpus bucket is versioned and expires old versions after 30 days. Conversation sessions expire after 24 hours. The feedback notification failure queue retains messages for 14 days. Audit retention is set by configuration. The services use AWS-managed encryption and run in eu-west-1.
+
+The last column matters during an incident. An audit-log failure blocks a routed reply. Index loss stops retrieval. A failure queue permits a notification retry, but it needs an operator. The company must still agree retention for the index, corpus versions and operational records.
+
+**Reference (not spoken):**
+- Sources: infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/feedback-notify-construct.ts; docs/system/data-flow-inventory.md; src/modules/serving/handler.ts.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">11 · Backstage integration</div>
+
+# Query Processing Failure Handling
 
 <p class="sub">Most failures return an error; the non-answer check fails open.</p>
 
@@ -326,9 +514,53 @@ These responses are in the code and its tests. None has been exercised by a deli
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
-# Observability and Operational Controls
+# Monitoring and Cost Control Architecture
+
+<p class="sub">CloudWatch alerts operators; the budget watcher writes the spend stop that later queries read.</p>
+
+<div class="ops-row">
+  <div class="ops-box"><img src="/icons/lambda.svg"><b>Application services</b><small>logs, metrics and failures</small></div><span>→</span>
+  <div class="ops-box"><img src="/icons/logs.svg"><b>CloudWatch</b><small>logs, metrics, alarms</small></div><span>→</span>
+  <div class="ops-box"><img src="/icons/sns.svg"><b>OpsAlerts SNS</b><small>notification to operator</small></div><span>→</span>
+  <div class="ops-box"><b>Operator</b><small>investigate, contain, correct, restore</small></div>
+</div>
+<div class="ops-row mt-l">
+  <div class="ops-box"><b>AWS Budgets</b><small>monthly actual reaches 100%</small></div><span>→</span>
+  <div class="ops-box"><img src="/icons/sns.svg"><b>Budget SNS</b><small>delayed billing notification</small></div><span>→</span>
+  <div class="ops-box"><img src="/icons/lambda.svg"><b>Budget watcher</b><small>writes spend stop</small></div><span>→</span>
+  <div class="ops-box"><img src="/icons/dynamodb.svg"><b>CostTable</b><small>query Lambda reads state</small></div>
+</div>
+<p class="note mt-m">A trace ID links a request to audit evidence and its X-Ray trace. Recovery requires operator action; no automated repair is claimed.</p>
+<p class="note mt-s">A stopped query returns HTTP 429. Ingestion and other resources continue to run.</p>
+
+<style>
+.ops-row { display:flex; align-items:stretch; gap:9px; }
+.ops-row > span { align-self:center; color:var(--blue); font-size:25px; }
+.ops-box { flex:1; border:2px solid var(--blue); border-radius:8px; padding:9px; text-align:center; font-size:18px; line-height:1.2; }
+.ops-box img { display:block; width:30px; height:30px; margin:0 auto 4px; }
+.ops-box small { display:block; font-size:15px; margin-top:4px; }
+</style>
+
+<!--
+Application components emit logs and metrics. CloudWatch alarms publish to the operations SNS topic, which can notify an operator. A trace identifier connects a question to audit evidence and its X-Ray trace. The operator investigates, contains the issue, makes a correction and restores service; these are manual actions, not automatic repairs.
+
+The budget flow is separate. When monthly actual spend reaches its threshold, AWS Budgets publishes to the budget SNS topic. The budget watcher validates that notification and writes the spend stop in CostTable. The query Lambda reads that state on subsequent requests and returns 429 until an operator resets it. The budget notification can arrive hours after spending occurs. Ingestion and storage continue while questions are stopped.
+
+The alert email is still a placeholder. Notification delivery must be tested after it is configured.
+
+**Reference (not spoken):**
+- `infra/constructs/observability-construct.ts`; `infra/constructs/cost-control-construct.ts`; `infra/lambdas/budget-watcher/index.ts`; `src/implementations/dynamo/dynamo-cost-guard.ts`; `docs/RUNBOOK.md`.
+-->
+
+---
+layout: default
+---
+
+<div class="sec">11 · Backstage integration</div>
+
+# Monitoring, Alerting and Service Controls
 
 <p class="sub">Alarms cover synchronisation, answering, audit delivery and cost, but no alert address is configured yet.</p>
 
@@ -363,116 +595,35 @@ The amber line is the gap that matters. The alert email address is still a place
 
 **Reference (not spoken):**
 - Register: OPS-01 (H: alert email placeholder; closure is a recorded test notification), SYNC-01 (skip alarm proposed).
-- Alarm list and thresholds: appendix A10.
-- Sources: docs/RUNBOOK.md:57-81, 179-186, 411-450; deployment/production.json:19; infra/deployment-config.ts:260-261. Alarm list: appendix A10.
+- Alarm list and thresholds: appendix A8.
+- Sources: docs/RUNBOOK.md:57-81, 179-186, 411-450; deployment/production.json:19; infra/deployment-config.ts:260-261. Alarm list: appendix A8.
 -->
 
 ---
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
-# Cost Management and Usage Controls
+# Key Ingestion and Indexing Decisions
 
-<p class="sub">The daily question limit stops new questions immediately; the budget reacts hours later and does not stop ingestion or storage.</p>
-
-<table class="t tight cost">
-<thead><tr><th style="width:24%">Control</th><th>What it does</th><th class="num">Dev limit</th><th class="num">Proposed production</th></tr></thead>
-<tbody>
-<tr><td>Daily question limit</td><td>Further questions get HTTP 429 until midnight UTC</td><td class="num">40 a day</td><td class="num">125 a day</td></tr>
-<tr><td>Monthly budget</td><td>At 100 % of actual spend, sets the spend stop</td><td class="num">84 USD</td><td class="num">263 USD</td></tr>
-<tr><td>Alerts</td><td>Email on the daily budget and on cost anomalies</td><td class="num">yes</td><td class="num">yes</td></tr>
-</tbody>
-</table>
-
-<div class="cols c2 mt-m costn">
-  <div class="panel r"><p>Billing data arrives hours late, so the budget is a backstop. Neither control stops ingestion, storage or other running infrastructure.</p></div>
-  <div>
-    <p class="spend"><b>1.17 USD</b> historical development spend over one month</p>
-    <p class="note">Not a production cost.</p>
-    <p class="mt-m"><b>Production cost modelling is outstanding.</b></p>
-  </div>
-</div>
-
-<style>
-.cost td { font-size: 19px; }
-.costn p { font-size: 20px; }
-.spend b { font-size: 30px; color: var(--blue); }
-</style>
-
-<!--
-The spend stop is the last of the cost controls, and the two controls work on very different timescales.
-
-The daily question limit acts immediately. Once it is reached, further questions get HTTP 429 until midnight UTC. Development allows 40 a day; the proposed production limit is 125. The monthly budget is the backstop: when actual spend reaches 100 % of it, it sets the spend stop. But billing data arrives hours late, so the budget reacts hours after the spend.
-
-Both controls stop questions. Neither stops scheduled ingestion, storage or the rest of the infrastructure, which keep running and keep costing.
-
-On actual cost, measured development spend over one month was 1.17 US dollars, on a sample corpus with a few questions a day. That is not a production cost and I would not extrapolate from it. Storage and ingestion depend on the size and change rate of the real corpus, which we have not measured, so production cost modelling is outstanding. Company usage can provide those numbers.
-
-**If useful:** there are also email alerts on a daily budget and on cost anomalies. Earlier production estimates described an answer path that has since been removed, so they are no longer used. Requests per question, by type, are in appendix A9.
-
-**Reference (not spoken):**
-- Register: OPS-04 (M: production cost model outstanding; question limit does not stop ingestion or storage). alternatives-and-cost.md still has 9 `[VERIFY]` inputs.
-- Figures: dev 40 questions a day, budget 84 USD; proposed production 125 a day, 263 USD.
-- Sources: contracts/query-settings.ts:141; infra/config.ts:41-43; deployment/production.json; infra/constructs/cost-control-construct.ts:1-6, 168-240; docs/RUNBOOK.md:429; docs/system/alternatives-and-cost.md:198 and the Converse cost section; .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json. Appendix A6, A9.
--->
-
----
-layout: default
----
-
-<div class="sec">06 · Security and platform operations</div>
-
-# Assembled AWS Architecture
-
-<p class="sub">Document preparation writes the index. The question path reads it.</p>
-
-<div class="awsw"><AwsArch focus="all" /></div>
-
-<!--
-This is the map we started with, and now every part of it has been explained. Nothing on it is new.
-
-The question path, on top: API Gateway and the query Lambda, which keeps its state in DynamoDB. For a first question it makes three model calls to the Bedrock runtime: one to embed the question, one Converse call for the answer with the guardrail attached, and one Converse call for the non-answer check. A follow-up adds a fourth, the rewrite. Beside those, it runs one S3 Vectors query, one ApplyGuardrail grounding check and one audit write.
-
-Document preparation, below: the Scheduler starts ExportAll, the exporters read the sources with tokens from Secrets Manager and write the S3 bucket, and IngestAll has the Knowledge Base index it into S3 Vectors.
-
-The index is the main data connection between the two pipelines: document preparation writes it, and the question path reads it. DynamoDB is shared too, but each pipeline keeps its own records there. The same diagram now carries the trust boundaries, the failure responses and the controls from this section.
-
-Before the evidence, the decisions behind this architecture, in one place.
-
-**If useful:** the diagram's arrow from the Lambda to the Bedrock runtime is labelled with two to three Converse calls for that reason. A reranker is supported but switched off, so it is not drawn.
-
-**Reference (not spoken):**
-- Calls per question by case: appendix A9.
-- Sources: docs/system/system-map.md; infra/ingestion-stack.ts; infra/retrieval-stack.ts; src/compose.ts:94-96, 129-130; src/modules/answering/answer-policy.ts:53-90.
--->
-
----
-layout: default
----
-
-<div class="sec">06 · Security and platform operations</div>
-
-# Decision Summary: Document Preparation
-
-<p class="sub">The ingestion and indexing choices rest on constraints, owner decisions, guidance and one observed failure; none was measured.</p>
+<p class="sub">The ingestion and indexing choices rest on constraints, project decisions, guidance and one observed failure; none was measured.</p>
 
 <table class="t dec">
 <thead><tr><th style="width:24%">Decision</th><th style="width:34%">Choice</th><th>Basis</th></tr></thead>
 <tbody>
 <tr><td>Source integration</td><td>Scheduled custom exporters</td><td><span class="basis c">constraint</span> no connector covers both</td></tr>
 <tr><td>Source format</td><td>Rendered HTML for Confluence</td><td><span class="basis c">observed failure</span> converter lost macros</td></tr>
-<tr><td>Corpus control</td><td>Approval per project or space</td><td><span class="basis c">owner decision</span> ADR-0010</td></tr>
+<tr><td>Corpus control</td><td>Approval per project or space</td><td><span class="basis c">project decision</span> ADR-0010</td></tr>
 <tr><td>Chunking</td><td>Semantic, at most 512 tokens</td><td><span class="basis j">guidance</span> AWS guidance</td></tr>
 <tr><td>Embedding model</td><td>Titan Text Embeddings V2</td><td><span class="basis j">default</span> runs in eu-west-1</td></tr>
-<tr><td>Vector store</td><td>S3 Vectors</td><td><span class="basis c">owner decision</span> ownership (ADR-0017)</td></tr>
+<tr><td>Vector store</td><td>S3 Vectors</td><td><span class="basis c">project decision</span> cost and operations</td></tr>
 </tbody>
 </table>
 
 <div class="cols c4 mt-m legend">
   <p><span class="basis m">measured</span> a comparison was run</p>
-  <p><span class="basis c">constraint · owner decision · observed failure</span> recorded reason</p>
+  <p><span class="basis c">constraint · project decision · observed failure</span> recorded reason</p>
   <p><span class="basis j">guidance · default</span> not compared</p>
   <p><span class="basis g">open</span> still to decide or calibrate</p>
 </div>
@@ -482,7 +633,7 @@ layout: default
 <!--
 We have seen each decision at the point where it applies. Here they are together, with what each one rests on, starting with document preparation.
 
-The labels matter more than the choices. "Measured" means we ran a comparison of alternatives. "Constraint" means the platform left one workable option. "Owner decision" means a recorded decision with its rationale. "Observed failure" means an option failed in use, which is evidence, but not a comparison. "Guidance" and "default" mean we followed AWS guidance or a sensible default without comparing alternatives.
+The labels matter more than the choices. "Measured" means we ran a comparison of alternatives. "Constraint" means the platform left one workable option. "Project decision" means I recorded the decision and its rationale. "Observed failure" means an option failed in use, which is evidence, but not a comparison. "Guidance" and "default" mean we followed AWS guidance or a sensible default without comparing alternatives.
 
 On this side, nothing was measured. Source integration follows a constraint: no managed connector covers both sources for an index we own. The source format follows an observed failure: our own Markdown converter lost Confluence macros, so we now store Confluence's rendered HTML. Corpus control and the vector store are my decisions, recorded in ADR-0010 and ADR-0017. Chunking follows AWS guidance, and the embedding model is the default that runs in eu-west-1.
 
@@ -500,17 +651,17 @@ No quantitative comparison was run on this side. Each of these choices has a pro
 layout: default
 ---
 
-<div class="sec">06 · Security and platform operations</div>
+<div class="sec">11 · Backstage integration</div>
 
-# Decision Summary: Question Answering
+# Key Retrieval and Generation Decisions
 
-<p class="sub">Two answer-path choices were measured; the rest follow constraints or owner decisions, or remain open.</p>
+<p class="sub">Two answer-path choices were measured; the rest follow constraints or project decisions, or remain open.</p>
 
 <table class="t dec">
 <thead><tr><th style="width:24%">Decision</th><th style="width:34%">Choice</th><th>Basis</th></tr></thead>
 <tbody>
-<tr><td>Retrieval</td><td>Hybrid, up to 12 passages</td><td><span class="basis m">measured</span> 25 sample cases</td></tr>
-<tr><td>Orchestration</td><td>A single retrieval pass</td><td><span class="basis c">owner decision</span> D-142, D-148</td></tr>
+<tr><td>Retrieval</td><td>Hybrid, up to 12 passages</td><td><span class="basis m">measured</span> hybrid on 25 cases; depth not tuned</td></tr>
+<tr><td>Orchestration</td><td>A single retrieval pass</td><td><span class="basis c">project decision</span> D-142, D-148</td></tr>
 <tr><td>Generation</td><td>Converse API, Claude Haiku 4.5</td><td><span class="basis c">constraint</span> hybrid search; EU availability</td></tr>
 <tr><td>Safeguards</td><td>Denied topics removed</td><td><span class="basis m">measured</span> 4 of 18 fair questions blocked</td></tr>
 <tr><td>Validation</td><td>Three checks; grounding at 0.7</td><td><span class="basis g">open</span> threshold not calibrated</td></tr>
@@ -518,7 +669,7 @@ layout: default
 </tbody>
 </table>
 
-<style>.dec td { font-size: 20px; } .dec .basis { margin-right: 6px; }</style>
+<style>.dec td { font-size: 19px; } .dec .basis { margin-right: 6px; }</style>
 
 <!--
 The question path has more evidence behind it, but still not much.
@@ -529,7 +680,7 @@ The single retrieval pass is my decision, recorded with its reasons and an expli
 
 Two items are open. The grounding threshold of 0.7 is provisional and uncalibrated. And the API protection mode: I kept mode none as the default, and as we saw, I am asking for that to be reviewed before company data.
 
-That is the design and the basis for each part of it. Whether it actually produces useful answers is a separate question.
+Backstage uses these same retrieval and validation decisions on every request. What changes when a coding assistant asks the question?
 
 **If useful:** both measurements are small and on invented pages; they guide defaults, they do not prove production quality. The validation chain itself is configured, not calibrated.
 

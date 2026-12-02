@@ -17,7 +17,7 @@ from .models import ConfluencePage
 PAGE_PREFIX = "confluence/"
 # The sync state lives outside every indexed prefix, so the connector never crawls it. The
 # exporter's IAM grant is scoped to this folder (infra/constructs/confluence-ingestion-construct.ts).
-STATE_KEY = "ingestion-state/confluence/state.json"
+STATE_PREFIX = "ingestion-state/confluence/"  # the scope checkpoints live in scopes/ below it
 
 
 def page_text(page: ConfluencePage) -> str:

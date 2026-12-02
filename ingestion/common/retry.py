@@ -17,9 +17,12 @@ the ``RAG_INGEST_SCOPE_DONE`` line.
 from __future__ import annotations
 
 import http.client
+import math
 import random
 import time
 import urllib.error
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Callable, TypeVar
 
 T = TypeVar("T")
@@ -29,6 +32,20 @@ BASE_WAIT_SECONDS = 1.0
 MAX_WAIT_SECONDS = 20.0
 MAX_RETRY_AFTER_SECONDS = 60.0
 RUN_BUDGET_SECONDS = 180.0
+
+
+def retry_after_seconds(value: str, now: datetime) -> float | None:
+    """Parse Retry-After seconds or an HTTP date relative to an aware UTC time."""
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is None or now.tzinfo is None:
+            return None
+        return max(0.0, (when.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def is_transient(exc: BaseException) -> bool:
@@ -42,10 +59,19 @@ def is_transient(exc: BaseException) -> bool:
 
 
 def _retry_after(exc: BaseException) -> float | None:
-    """Only the delay-seconds form; an HTTP-date falls back to backoff."""
+    """``Retry-After`` in either form (seconds or an HTTP date), or None."""
     headers = getattr(exc, "headers", None)
     value = headers.get("Retry-After") if headers is not None else None
-    return float(value) if value and value.strip().isdigit() else None
+    return retry_after_seconds(value, datetime.now(timezone.utc)) if value else None
+
+
+class WaitRequired(Exception):
+    """The source asked for a wait longer than this Lambda call can sleep. The scope worker saves its
+    progress and returns ``{status: "wait", waitSeconds}``; Step Functions waits (spec 3.4)."""
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(f"source asked to wait {seconds} s")
+        self.seconds = seconds
 
 
 class RetryPolicy:
@@ -55,9 +81,11 @@ class RetryPolicy:
         self,
         sleep: Callable[[float], None] = time.sleep,
         jitter: Callable[[], float] = random.random,
-        calls_per_minute: float | None = None,  # None: unlimited (``acquire`` sends no source request)
+        calls_per_minute: float | None = None,  # None: unlimited (``plan`` sends no source request)
         clock: Callable[[], float] = time.monotonic,
+        sleep_budget: Callable[[], float] | None = None,  # seconds this call may still sleep (scope worker)
     ) -> None:
+        self._sleep_budget = sleep_budget
         self._sleep = sleep
         self._jitter = jitter
         self._spent = 0.0
@@ -66,6 +94,7 @@ class RetryPolicy:
         self._next_start: float | None = None
         self.calls = 0
         self.http429 = 0
+        self.rate_remaining: str | None = None  # the last RateLimit-Remaining header (common.http)
 
     def _rate_limit(self) -> None:
         if not self.interval_seconds:
@@ -96,6 +125,16 @@ class RetryPolicy:
                     self.http429 += 1
                 if attempt == ATTEMPTS or not is_transient(exc):
                     raise
+                asked = _retry_after(exc) if self._sleep_budget is not None else None
+                if asked is not None:
+                    # Scope worker: sleep a Retry-After that fits this call, else hand the wait to Step Functions.
+                    if asked > self._sleep_budget():
+                        raise WaitRequired(math.ceil(asked)) from exc
+                    if isinstance(exc, urllib.error.HTTPError):
+                        exc.close()
+                    self._sleep(asked)
+                    attempt += 1
+                    continue
                 wait = self.wait_for(attempt, exc)
                 if self._spent + wait > RUN_BUDGET_SECONDS:
                     raise

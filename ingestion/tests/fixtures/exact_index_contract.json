@@ -13,6 +13,7 @@
   },
   "exact_row": {
     "pk": "route#/checkout",
+    "sk": "gitlab/platform/payments/runbooks/checkout.md",
     "title": "Checkout API",
     "sourceUri": "https://gitlab.example.invalid/platform/payments/-/blob/abc123/runbooks/checkout.md",
     "repo": "platform/payments",

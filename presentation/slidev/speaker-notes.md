@@ -11,18 +11,18 @@ That is the problem this application addresses: engineering knowledge that exist
 
 I am going to follow two lifecycles through the architecture. The first is a document: how a page gets from GitLab or Confluence into a searchable index, and how that index keeps up as pages change. The second is a question: how an engineer's question becomes a cited answer, or a refusal. At each point I explain the decision we made there, the alternatives, and the evidence behind it, including where the evidence is still thin. Some of you build with retrieval-augmented generation every day and some of you have never touched it, so I introduce each AI concept at the point where the design needs it.
 
-After the two lifecycles come security and operations, the evaluation and a live demonstration, and then what is still open. I finish with four decisions I would like from this group, and one request for the infrastructure the system needs.
+We then follow the answer through Backstage and consider how a coding assistant can use the application. We look at answer quality, engineer feedback and cost controls before returning to the complete AWS architecture. A demonstration shows the user experience. I close with the decisions and support needed for company use.
 
 **If useful:**
-- Retrieval-augmented generation, RAG for short, means: find the relevant passages first, then ask a language model to answer from them. The full definition comes on slide 6.
-- The deck has eight sections plus an appendix that I show only when asked.
+- Retrieval-augmented generation, RAG for short, means: find the relevant passages first, then ask a language model to answer from them. The opening diagrams show both document preparation and question answering.
+- The technical appendix contains detail for questions.
 
 **Reference (not spoken):**
 - Presenter view: `p`. Light theme on stage: `d`. Go to a slide: `g`, then the number.
-- The payment question returns on slides 2, 3, 65 and 67. Its reference answer is the one agreed for this question; the system never generated it.
+- The payment question returns in the conclusion. A content owner agreed its reference answer.
 Sources: presentation/slidev/README.md; .claude/reports/dev-answers-2026-11-30/README.md (reference answer).
 
-## 2. Discovering Internal Engineering Knowledge
+## 2. The Knowledge Discovery Problem
 
 *01 · Problem and application*
 
@@ -45,7 +45,7 @@ What we want is one place to ask, with an answer that shows where it came from.
 - Likely question: "Is that the real answer?" Yes: the seven methods are the agreed reference answer. The pages on this slide are illustrative, and the system has not answered this question on company data.
 Sources: D-124 (docs/decision-log.md); docs/system/non-functional-requirements.md:86; reference answer in .claude/reports/dev-answers-2026-11-30/README.md.
 
-## 3. Proposed Experience in Backstage
+## 3. Asking Questions in Backstage
 
 *01 · Problem and application*
 
@@ -64,7 +64,7 @@ This screen is an illustration of the target, not a screenshot. The answer is ou
 - Citation rule: `parseCitationMarkers` returns `unknown-marker` for any out-of-range marker, and the draft becomes empty (refusal). With no marker, it returns `no-marker`, which is also a refusal.
 Sources: frontend/packages/backstage-plugin-rag/README.md:12-21; FR-UX-04 (docs/system/functional-requirements.md:161); src/implementations/bedrock/converse-generation.ts:84-110, 225-229; src/modules/answering/answer-policy.ts:58-62.
 
-## 4. Requirements
+## 4. Application Requirements
 
 *01 · Problem and application*
 
@@ -85,7 +85,7 @@ Each later decision points back to one of these.
 - Freshness signals: an alarm after 22 h without a complete sync; an answer warning 48 h after the oldest captured snapshot.
 Sources: docs/system/functional-requirements.md; docs/system/non-functional-requirements.md:67, 203; infra/config.ts (assertEuModelArn).
 
-## 5. Scope and Non-Goals
+## 5. What the Application Supports
 
 *01 · Problem and application*
 
@@ -100,10 +100,10 @@ On the right, operational targets I have not set: no service-level target and no
 And the maturity line at the bottom. This is a working implementation, deployed in a development account and evaluated on 21 invented sample pages. It has not yet run against company documentation. Built, deployed and validated are three different statements, and I keep them apart throughout.
 
 **If useful:**
-- The appendix (A11) lists each part on those three dimensions.
+- The appendix (A9) lists each part on those three dimensions.
 
 **Reference (not spoken):**
-- Likely question: "Why no SLO?" Recorded decision D-26; the service indicators on slide 66 are how a target would be set (OPS-05).
+- Likely question: "Why no SLO?" Recorded decision D-26; the service indicators on slide 82 are how a target would be set (OPS-05).
 Sources: AGENTS.md rule 7 (Jira); D-210 (images); ADR-0010 (approved corpus); D-142 (single pass); D-26 (docs/decision-log.md:305).
 
 ## 6. Why Retrieval-Augmented Generation?
@@ -130,11 +130,62 @@ No ADR records the choice of RAG over these alternatives. It is engineering judg
 - Decision inventory: "Knowledge access: RAG; evidence type: engineering judgement (no ADR)". Proposed revisit condition: company evaluation shows retrieval adds too little over simpler access such as search.
 Sources: presentation/slidev/qa-reference.md (principal engineers, question 2); Lewis et al. (2020), "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"; .claude/reports/architecture-review-2026-12-01.md section 3.
 
-## 7. System Context and Logical Architecture
+## 7. Preparing Documents for RAG
+
+*01 · Introducing RAG*
+
+I chose retrieval-augmented generation as the approach to explore. First I needed a way to prepare our documentation for retrieval.
+
+I obtain the approved documents, divide them into smaller passages, and use an embedding model to represent each passage as a vector. A vector is a list of numbers. The index stores those vectors with passage information, so the system can search for relevant passages later.
+
+This is the conceptual preparation path. I will show the AWS implementation and the choices behind it after the overall architecture.
+
+**Reference (not spoken):**
+- Sources: docs/system/system-map.md; infra/constructs/s3-vectors-kb-construct.ts.
+
+## 8. Answering Questions with RAG
+
+*01 · Introducing RAG*
+
+When an engineer asks a question, the application retrieves relevant passages from the prepared index. It adds those passages to the prompt, which is the augmentation in retrieval-augmented generation. A language model then drafts an answer using that context.
+
+The application validates the draft and returns an answer with sources, or a refusal. A citation helps the reader inspect evidence, but it does not guarantee that the answer is correct or complete.
+
+This was the conceptual solution. Building the application around it led to the AWS architecture on the following slides.
+
+**Reference (not spoken):**
+- Sources: docs/system/architecture.md; src/modules/answering/answer-policy.ts.
+
+## 9. AWS Solution Architecture
 
 *02 · Solution architecture*
 
-Before any AWS service, here is what the system does. There are three responsibilities, and each row reads from left to right. *(Point to the two external boxes.)* On the left are the two things outside the system: our sources, GitLab and Confluence, at the top, and engineers asking from Backstage at the bottom.
+This is the AWS architecture I designed around that conceptual approach. It is the map for the rest of the session. I will highlight each part and explain how it works, starting with how I obtain the documents.
+
+*(Trace the top row left to right.)* The top row is the question path, in blue, and it runs once for each question. The Backstage plugin calls API Gateway, which calls one query Lambda function. The Lambda keeps limits and sessions in DynamoDB. It calls the Bedrock runtime more than once per question: once to turn the question into a vector with Titan, once to generate the draft with Claude Haiku 4.5 through the Converse API, and once more for a check on the draft. A follow-up question adds a fourth call. It queries the S3 Vectors index directly, runs a separate grounding check through Bedrock Guardrails, and writes an audit record to CloudWatch.
+
+[click] The bottom row is document preparation, in dashed green, and it runs on a schedule. EventBridge Scheduler has one schedule per source, at 03:00 and 12:00 UTC. Each starts its own ExportSource execution. The exporter Lambdas read the approved GitLab projects and Confluence spaces, with tokens from Secrets Manager, and write the documents into an ordinary S3 bucket. When an export is usable, it sends one request to an SQS queue. A consumer Lambda starts an IngestSource execution, which runs a Bedrock Knowledge Base job that turns the documents into vectors in S3 Vectors.
+
+[click] Around both are the operational parts: CloudWatch alarms and AWS Budgets, which notify by email through SNS.
+
+The two pipelines share two things: the S3 Vectors index, which is the main data connection, and DynamoDB, where each keeps its own records. Everything is defined in AWS CDK, in eu-west-1, and model inference uses EU inference profiles.
+
+The document's journey starts at the bottom left.
+
+**If useful:**
+- Per answered first question: 1 Titan embedding, 1 Converse answer call with a guardrail attached, 1 ApplyGuardrail grounding call and 1 Converse non-answer check. A follow-up adds 1 Converse rewrite. The edge label "embed · 2-3 Converse calls" means exactly that.
+- The question path does not use the Knowledge Base retrieval API; I explain why in the indexing section.
+
+**Reference (not spoken):**
+- Full count per case: appendix A7.
+- Schedule start times are not completion times; a run finishes later, and only a complete run advances the freshness marker.
+Sources: docs/system/system-map.md:119-121; infra/ingestion-stack.ts; infra/retrieval-stack.ts; src/implementations/s3vectors/hybrid-retrieval.ts:31, 52-58; src/implementations/bedrock/converse-generation.ts; src/compose.ts:94-96, 129-130; infra/constructs/sync-timing.ts:43-45; infra/constructs/export-all-construct.ts:46-63.
+
+## 10. Logical System Architecture
+
+*02 · Solution architecture*
+
+The AWS map has three main responsibilities. This view separates them before I follow the services in detail. *(Point to the two external boxes.)* On the left are the sources, GitLab and Confluence, and engineers asking from Backstage.
 
 [click] The first responsibility is ingestion. On a schedule, the system exports the approved pages from the sources and stores them, each with a small metadata file, in storage we control. Ingestion ends there.
 
@@ -157,7 +208,7 @@ To keep this concrete, I follow one document and one question all the way throug
 - The Bedrock "ingestion job" is indexing in our terms; slide 10 makes that distinction explicit.
 Source: docs/system/system-map.md.
 
-## 8. Application Architecture
+## 11. Application Components and Responsibilities
 
 *02 · Solution architecture*
 
@@ -165,68 +216,58 @@ These responsibilities make up an application, and its boundary matters more tha
 
 On the left are the consumers. Engineers use a chat widget in Backstage, the frontend plugin. It calls the Backstage backend plugin, which knows the signed-in user. The backend plugin applies per-user limits, adds a hash of the user's identity and, in the protected mode, a shared secret. Then it calls our API.
 
-In the middle is the knowledge-query API: one API, with one route for questions, and it owns everything that makes an answer trustworthy. It checks the request at the edge. It enforces the content pause, the daily limit and the spend stop. It keeps conversation sessions and rewrites follow-up questions. It retrieves passages, builds the prompt and generates the draft. It runs the answer policy, and it writes an audit record for every answer.
+In the middle is the knowledge-query API. The handler checks requests and writes audit records. The router applies the content pause and cost controls. It opens a conversation, then calls generation. Generation rewrites follow-ups, retrieves passages, builds the prompt and calls Bedrock Converse. The answer policy validates the draft before the conversation is saved.
+
+The modules depend on interfaces for their services. The composition file connects those interfaces to AWS implementations. The same router can use fake implementations in tests without AWS calls. This separation does not move the components into separate deployed services: they run in one query Lambda.
 
 [click] On the right are its dependencies. It reads the searchable index, and it keeps limits and sessions in a state store. A separate scheduled service prepares the documents: it reads the approved scopes in GitLab and Confluence, writes the index, and keeps its locks and freshness markers in the same state store.
 
-[click] This boundary is what makes a second consumer possible. An MCP gateway for coding tools could call the same API and reuse the server-side path: retrieval, validation, the configured masking, the daily limit and the audit record. It would not inherit what the Backstage backend adds: the signed-in user, per-user limits and session identity. A second consumer would need its own. That consumer is proposed, not deployed, and I come back to it near the end.
+[click] This boundary makes a second consumer possible. A development MCP gateway calls the same API and reuses its retrieval, validation, configured masking, daily limit and audit record. It does not inherit the identity or per-user limits supplied by the Backstage backend. A company gateway would need its own access controls. I return to this route after Backstage.
 
 **If useful:**
 - The backend plugin is the only intended caller in the protected mode, because only it holds the shared secret.
 - The answer policy holds three checks: citations, grounding and a non-answer check. They come in the question path.
 
 **Reference (not spoken):**
-- MCP status: a test gateway ran in development without sign-in; only Claude Code was tested, once (DX-02). The gateway is not deployed now.
-Sources: frontend/packages/backstage-plugin-rag-backend/src/router.ts:63-66, 172-183; src/modules/serving/handler.ts:43-70; src/modules/router/router.ts:95-130; infra/constructs/query-api-construct.ts:272-297; docs/system/system-map.md:188; D-162; D-207.
+- MCP status: the repository records a dev-only test gateway without sign-in and one Claude Code call. Cursor is not tested. Confirm current deployment status before the talk.
+Sources: frontend/packages/backstage-plugin-rag-backend/src/router.ts:63-66, 172-183; src/modules/serving/handler.ts; src/modules/router/router.ts; src/modules/interfaces/; src/compose.ts; infra/constructs/query-api-construct.ts:272-297; docs/system/system-map.md:188; D-162; D-207.
 
-## 9. AWS Solution Architecture
-
-*02 · Solution architecture*
-
-This is the AWS architecture, and it is the map for the rest of the session. Each section returns to it and highlights its own part, so for now I name the parts and leave the detail for later.
-
-*(Trace the top row left to right.)* The top row is the question path, in blue, and it runs once for each question. The Backstage plugin calls API Gateway, which calls one query Lambda function. The Lambda keeps limits and sessions in DynamoDB. It calls the Bedrock runtime more than once per question: once to turn the question into a vector with Titan, once to generate the draft with Claude Haiku 4.5 through the Converse API, and once more for a check on the draft. A follow-up question adds a fourth call. It queries the S3 Vectors index directly, runs a separate grounding check through Bedrock Guardrails, and writes an audit record to CloudWatch.
-
-[click] The bottom row is document preparation, in dashed green, and it runs on a schedule. EventBridge Scheduler starts the ExportAll workflow at 03:00 and 12:00 UTC. Its exporter Lambdas read the approved GitLab projects and Confluence spaces, with tokens from Secrets Manager, and write the documents into an ordinary S3 bucket. ExportAll then starts a second workflow, IngestAll, which runs a Bedrock Knowledge Base job that turns the documents into vectors in S3 Vectors.
-
-[click] Around both are the operational parts: CloudWatch alarms and AWS Budgets, which notify by email through SNS.
-
-The two pipelines share two things: the S3 Vectors index, which is the main data connection, and DynamoDB, where each keeps its own records. Everything is defined in AWS CDK, in eu-west-1, and model inference uses EU inference profiles.
-
-The document's journey starts at the bottom left.
-
-**If useful:**
-- Per answered first question: 1 Titan embedding, 1 Converse answer call with a guardrail attached, 1 ApplyGuardrail grounding call and 1 Converse non-answer check. A follow-up adds 1 Converse rewrite. The edge label "embed · 2-3 Converse calls" means exactly that.
-- The question path does not use the Knowledge Base retrieval API; I explain why in the indexing section.
-
-**Reference (not spoken):**
-- Full count per case: appendix A9.
-- Schedule start times are not completion times; a run finishes later, and only a complete run advances the freshness marker.
-Sources: docs/system/system-map.md:119-121; infra/ingestion-stack.ts; infra/retrieval-stack.ts; src/implementations/s3vectors/hybrid-retrieval.ts:31, 52-58; src/implementations/bedrock/converse-generation.ts; src/compose.ts:94-96, 129-130; infra/constructs/sync-timing.ts:43-45; infra/constructs/export-all-construct.ts:46-63.
-
-## 10. Document Ingestion Architecture
+## 12. Document Ingestion Architecture
 
 *03 · Document ingestion*
 
 The architecture has two background stages before anyone asks a question. The first is ingestion, and its job is narrow: get the approved pages out of GitLab and Confluence and into storage we control.
 
-*(Point to the highlighted bottom-left of the map.)* EventBridge Scheduler starts the ExportAll workflow at 03:00 and 12:00 UTC. ExportAll is a Step Functions state machine that runs one exporter Lambda per source. Each exporter reads its token from Secrets Manager, reads the approved scopes through the source's API, and writes each page into an ordinary, versioned S3 bucket, with a small metadata file next to it. DynamoDB holds a lock per source and the progress records.
+*(Point to the highlighted bottom-left of the map.)* EventBridge Scheduler has two schedules, one per source, at 03:00 and 12:00 UTC. Each starts its own execution of the ExportSource workflow, a Step Functions state machine. GitLab does not wait for Confluence. Each exporter reads its token from Secrets Manager, reads the approved scopes through the source's API, and writes each page into an ordinary, versioned S3 bucket, with a small metadata file next to it. DynamoDB holds a lock per source. S3 holds one checkpoint per scope.
 
 The S3 bucket is where ingestion ends. Everything after it is indexing.
 
-Those times are when a run starts. A run can finish hours later, skip a source or fail, so two scheduled runs a day are not the same as two fresh copies a day. I come back to that on the synchronisation timeline.
+Those times are when a run starts. A run can finish hours later, skip its source or fail, so two scheduled runs a day are not the same as two fresh copies a day. I come back to that on the synchronisation timeline.
 
 I follow one document through this stage: the sample Incident Response Runbook.
 
 **If useful:**
-AWS also uses the word "ingestion": a Bedrock "ingestion job" builds the index. In this review that job belongs to indexing. Our ingestion is our own export into S3. The exporters are Python, one per source, on one shared engine.
+AWS also uses the word "ingestion": a Bedrock "ingestion job" builds the index. In this review that job belongs to indexing. Our ingestion is our own export into S3. The exporters are Python, one per source, on one shared engine. Both schedules stay disabled until `syncSchedulesEnabled` is true; a manual start uses the same input, for example `{"source":"gitlab"}`.
 
 **Reference (not spoken):**
 - Schedule: 03:00 and 12:00 UTC; runs are spaced 9 h and 15 h apart.
 - Likely question: "Why not on every change?" Answer on the next slide: webhooks need a public endpoint, a paid GitLab tier and a Confluence app, and Confluence has no feed that reports deletions.
-- Sources: infra/ingestion-stack.ts:90-95, 122-188; infra/constructs/export-all-construct.ts:46-117; infra/constructs/sync-timing.ts:43-45; ingestion/common/engine.py; ingestion/common/lock.py.
+- Sources: infra/ingestion-stack.ts:90-95, 122-188; infra/constructs/export-source-construct.ts; infra/constructs/sync-timing.ts; ingestion/common/engine.py; ingestion/common/lock.py.
 
-## 11. Source Integration
+## 13. Document Preparation: Control and Data Flow
+
+*03 · Document ingestion*
+
+The same preparation pipeline has two different flows. The top row is control. Each EventBridge schedule starts one ExportSource execution for its source. When that export is usable, it sends one request to a shared SQS queue. A consumer Lambda reads the request and starts one IngestSource execution. IngestSource takes over the source lock, starts a Knowledge Base ingestion job and polls it. No export waits for another source, and none waits for an ingestion job.
+
+The lower row follows the documents. Each exporter reads approved source scopes and writes the document and metadata to the corpus bucket. The Bedrock Knowledge Base reads that bucket, chunks and embeds the content, then writes the index in S3 Vectors.
+
+Exporters read their source tokens from Secrets Manager. DynamoDB stores a lock for each source. Export checkpoints are stored in S3, one per scope. ExportSource keeps its lock when it sends the request, and IngestSource takes it over, so the source is never unlocked between the two. The lock is released only with the commit or on a known end.
+
+**Reference (not spoken):**
+- Sources: infra/constructs/export-source-construct.ts; infra/constructs/ingest-source-construct.ts; infra/ingestion-stack.ts; ingestion/common/engine.py; ingestion/common/lock.py.
+
+## 14. Document Integration Strategy
 
 *03 · Document ingestion*
 
@@ -236,7 +277,7 @@ The first is how we obtain the documents. We use scheduled custom exporters. The
 
 The second is who parses, chunks, embeds and indexes those documents. That is a Bedrock Knowledge Base. We kept the managed capability there.
 
-The third is where the vectors live: an S3 Vectors index in our own account. That is my ownership decision, and I cover it in the indexing section.
+The third is where the vectors live: an S3 Vectors index in our own account. Ownership rules out a Managed Knowledge Base. Cost and operations distinguish S3 Vectors among the owned-store alternatives. I cover that decision in the indexing section.
 
 *(Point to the two panels at the bottom.)* So why custom code for the first decision? The requirement is both sources, feeding an index we own. AWS has no managed GitLab connector at all. For Confluence, AWS no longer supports new Confluence connectors on a customer-managed knowledge base; existing ones keep working, and AWS points new users to a Managed Knowledge Base, which would not use our own index. That is a restriction on one configuration, not a rejection of managed connectors in general.
 
@@ -247,14 +288,14 @@ The trade-off is real. We own extraction, change detection, removals and freshne
 To keep that cost down, both sources share one engine.
 
 **If useful:**
-The basis labels on the table are the review's evidence types: "constraint" means the platform left one option; "owner decision" means a recorded decision with its rationale in an ADR or the decision log.
+The basis labels on the table are the review's evidence types: "constraint" means the platform left one option; "project decision" means a decision I recorded with its rationale in an ADR or the decision log.
 
 **Reference (not spoken):**
 - Evidence type: constraint (connector coverage), owner decision (Knowledge Base for indexing, D-109; vector ownership, ADR-0017). Managed KB is closed (D-149).
 - Likely question: "Why not a Managed Knowledge Base, which has the connectors?" The index would not be ours; closed by D-149.
 - Sources: ADR-0017:26-27; D-149; D-211 (docs/decision-log.md:2410-2415); D-50; D-109; docs/system/functional-requirements.md:321-323; docs/system/alternatives-and-cost.md:35, 66, 285; AWS, bedrock/latest/userguide/confluence-data-source-connector.html (the date AWS gives for the change is on that page).
 
-## 12. Source Formats and Change Detection
+## 15. Source Adapters and the Shared Export Engine
 
 *03 · Document ingestion*
 
@@ -264,7 +305,7 @@ The two sources are different, but they are not two systems. Each has a small so
 
 That HTML is the result of a replacement. Our first design converted Confluence pages to Markdown with our own converter. In use, it could not render Confluence macros, so content was lost. We replaced the converter: the exporter now asks Confluence for its rendered export view, and the Knowledge Base parses that HTML directly. That decision rests on an observed functional failure, not on a measured comparison of formats.
 
-*(Middle.)* The shared engine runs the sync loop for both. It plans the work, writes a file only when its content hash changes, removes pages that disappeared from the source, holds back files that are too large, saves checkpoints, and owns the lock and the retries.
+*(Middle.)* The shared engine runs the sync loop for both. It lists the scope, writes a file only when its content hash changes, removes pages that disappeared from the source, holds back files that are too large, saves one checkpoint per scope, and handles the retries. The lock is not in the engine: the workflow takes it.
 
 *(Right.)* Both adapters write the same contract: a document under a source prefix, and a metadata file next to it with the URL, title, deprecated flag and modification time.
 
@@ -280,7 +321,7 @@ Each adapter runs in its own exporter Lambda function with its own permissions; 
 - DOC-01 drift: D-77 in the decision log still says `body-format=storage`; the code uses `export_view`.
 - Sources: ingestion/common/engine.py:1-59, 75, 416-418, 468-478; ingestion/gitlab_export/adapter.py:73, 137; ingestion/confluence_export/adapter.py:41, 62; ingestion/gitlab_export/gitlab_client.py:79; ingestion/confluence_export/confluence_client.py:7-14; ingestion/gitlab_export/content.py:13, 103-108; ingestion/confluence_export/content.py:17, 35-36; infra/constructs/source-export-construct.ts:29-44; contracts/document-metadata.contract.json; D-126 (docs/decision-log.md:1631-1637), replacing D-62.
 
-## 13. Source Approval and Scope
+## 16. Document Approval and Source Scope
 
 *03 · Document ingestion*
 
@@ -307,67 +348,59 @@ Running the exporters is the job of the first workflow.
 - Likely question: "Who can add a scope?" Whoever can change `deployment/production.json` and pass the reviewed CI diff; production has never been deployed.
 - Sources: ADR-0010:16-22; ingestion/common/allowlist.py:18-34; infra/ingestion-stack.ts:52, 130; infra/deployment-config.ts:32-34; docs/13_connecting_data_sources.md:10-12; docs/owner-checklist.md:17; D-233 (docs/decision-log.md:2580); DEPLOYER.md section 2, step 5; FR-ING-11.
 
-## 14. ExportAll Workflow
+## 17. Orchestrating Document Ingestion
 
 *03 · Document ingestion*
 
-ExportAll is where most of the platform engineering in ingestion sits. It runs one branch per source, GitLab and Confluence, in parallel, and each branch does four things.
+ExportSource is where most of the platform engineering in ingestion sits. It is one workflow definition. Each source runs it as its own independent execution, so GitLab does not wait for Confluence, and each execution does four things.
 
-*(Follow the boxes left to right.)* First, it takes a lock for its source in DynamoDB. If the lock is already held, for example by a run that has not finished, this run skips the source and logs it; it sends no email.
+*(Follow the boxes left to right.)* First, it takes a lock for its source in DynamoDB, with a native conditional write. If the lock is already held, for example by a run that has not finished, this run skips the source and logs it; it sends no email.
 
-Second, it plans batches, each sized to the source's API limit.
+Second, it exports the scopes. A Distributed Map starts one child execution for each GitLab project or Confluence space. The source setting `sourceExport.<source>.concurrency` limits how many children run at once; the default is one and the maximum is forty. Each child loops: check the deadline, call the exporter, and, when the source asks for it, wait for its Retry-After before the next round.
 
-Third, it runs the batches one at a time, saving a checkpoint every 200 documents.
+Third, a cleanup step removes scopes that left the allow list, in rounds.
 
-Fourth, it summarises the source as complete or incomplete, and releases its lock.
+Fourth, a completion step evaluates the outcome as ok, incomplete, interrupted or failed. For ok and incomplete, the export sends one message to the shared SQS queue and keeps the lock for the indexing run.
 
-If at least one source is usable, ExportAll starts IngestAll as a separate execution and does not wait for it. So ExportAll succeeding means indexing was launched, not that it finished.
+*(Bottom panels.)* Failures differ by kind. A scope that runs out of time or rounds makes the export incomplete: the request is still sent, so the changes are indexed, but the last complete sync does not move. A worker call that is killed makes the export interrupted: the lock is released, no request is sent and the next run repairs the scope and resumes from its checkpoint. Any other error makes the export fail: the workflow waits for running exporter calls first when the Map or the cleanup failed, then releases the lock and sends an alert email. If the indexing run cannot resolve its start after ten checks, one alert email goes out, the exported changes wait in S3, and the lock stays until the Owner recovers it.
 
-*(Bottom panels.)* Failures differ by kind. A batch that times out is marked incomplete, later batches still run, and the next run resumes from the checkpoint. Any other error stops that source, releases its lock and sends an alert email. If IngestAll fails to start, the start is retried, one alert email goes out, and the exported changes wait in S3, unindexed, until a later run.
-
-*(Point to the lock line.)* One property matters for consistency. ExportAll releases its lock at the end of its branch; IngestAll takes a new lock later, before indexing. Between the two, the source is unlocked. I treat that as an unvalidated architectural risk, not a confirmed fault. IngestAll records the first export's capture time and completeness, but the Bedrock job indexes the bucket as it is when the job runs. If a second export wrote in that gap, the marker could describe content it did not cover, for example a partial second export recorded as complete. With runs nine and fifteen hours apart, this is unlikely, but nothing prevents it. The decision is whether to close the gap, by holding or transferring the lock, or to accept it; either way it needs a simulator test of overlapping runs.
+*(Point to the lock line.)* One property matters for consistency. The export does not release the lock when it sends the request. IngestSource takes the lock over, renews it while it polls, and releases it only together with the commit or on a known end. So the source is never unlocked between export and indexing. An exporter checks lock ownership before it writes.
 
 What each exporter writes is a document and a small metadata file.
 
 **If useful:**
-- Batches are sized to finish within about seven and a half minutes at the source's rate: 80 calls a minute for GitLab, 300 for Confluence. A listing is never saved half-way: a scope is either listed completely or treated as unreadable. Transient API errors are retried up to four times.
-- If the Scheduler cannot start the workflow, it retries twice within an hour, then sends the event to a dead-letter queue with an alarm.
-- Limits: the workflow may run for 24 hours, each exporter Lambda for 15 minutes, one exporter at a time per source. A first import of every candidate project is estimated at about six hours; that is an assumption, not a measurement.
+- Each child checks an export deadline before every exporter call. Past it, the scope ends incomplete without a call, and the next run resumes. The workflow may run for 24 hours and each exporter Lambda for 15 minutes.
+- A scope listing is continued across rounds from a file in S3, so a large project never needs one long call.
+- The schedules stay disabled until `syncSchedulesEnabled` is true. A manual start uses the same input, for example `{"source":"gitlab"}`.
 
 **Reference (not spoken):**
-- SYNC-02 (Medium, open: verify): handoff consistency, potential scenario only. Proposed treatment: decide close or accept; add a simulator test.
-- SYNC-03, verified in code: acquire is one conditional `PutItem` (atomic); its "or own" clause is safe only because each exporter has reserved concurrency 1; expiry (24 h 30 min) is set at acquisition; commit and release are one transaction conditional on ownership; an exporter checks ownership before writing; a duplicate IngestAll name is caught. While IngestAll holds its lock, an exporter cannot write that source.
-- SYNC-05: IngestAll start failure: retried, one email, ExportAll fails; changes stay in S3 until a later run; the freshness alarm eventually fires.
-- Full state machine: appendix A2.
-- Sources: infra/constructs/export-all-construct.ts:40-117 (StartExecution, no .sync); infra/constructs/sync-steps.ts:116-211; contracts/sync-protocol.contract.json:24-27; ingestion/common/protocol.py:47-63, 128-140; ingestion/common/retry.py:11-31; ingestion/common/engine.py:52-59, 84; infra/constructs/sync-timing.ts:12-18, 32-35; ingestion/common/lock.py:4-10, 46-50, 100-136, 138-184; infra/constructs/ingest-all-construct.ts:151, 271-272.
+- Verified against the synthesized templates: 2 schedules, 1 ExportSource definition, 1 Standard child per scope, `AddLock` as a native `PutItem`, `Completion` as a native evaluation, `SendIngestionRequest` to SQS.
+- A lock past its expiry does not allow takeover (D-258); only the Owner recovers it, after the earlier operation is known to have stopped.
+- Detailed view: next slide.
+- Sources: infra/constructs/export-source-construct.ts; infra/constructs/scope-export-steps.ts; infra/constructs/cleanup-source-construct.ts; infra/constructs/sync-timing.ts; ADR-0022; D-256 to D-261.
 
-## 15. Document Staging and Metadata
+## 18. ExportSource: Document Ingestion Workflow
 
 *03 · Document ingestion*
 
-Here is the running example arriving in S3. On the left is the start of the Incident Response Runbook as the exporter writes it; on the right, the metadata file it writes next to it. The field names are real; I have shortened some values to fit.
+This view shows two executions of the ExportSource definition. Each schedule starts the one for its source at 03:00 and 12:00 UTC. They run at the same time, and neither waits for the other.
 
-Two fields matter later. *(Point to title and url.)* The title and URL become the source links in every answer that cites this page. *(Point to deprecated.)* The deprecated flag drives the filter that keeps withdrawn pages out of search. It comes from the document itself: GitLab front matter, or a Confluence label.
-
-There is one limit worth knowing. For a Bedrock Knowledge Base on S3 Vectors, which is our integration, metadata is capped at 1 KB and 35 keys per vector. Above 1 KB, Bedrock skips the file without raising an alarm, so the exporter holds a document back before it reaches the limit.
-
-That bucket is where ingestion ends. Indexing turns these files into a searchable index.
-
-**If useful:**
-There are two buckets, and they are easy to confuse. The corpus bucket holds documents, in ordinary versioned S3. The vector bucket holds vectors, in S3 Vectors. They are different services.
+[click] Route picks the exporter of the source. AddLock takes the source lock in DynamoDB. A held lock skips the source and writes a log entry. It does not send an email.
+[click] The Distributed Map starts one child per project or space. Each round checks the deadline, calls the exporter and waits when the source asks for it, up to the maximum rounds per scope.
+[click] After a cleanup of removed scopes, the completion step evaluates the outcome. An ok or incomplete export sends its own request to SQS. An interrupted export releases the lock without email. A failed export drains if needed, releases the lock and sends an email.
+[click] Each child stops at a deadline before the 24 hour timeout. Unfinished scopes resume from their checkpoint on the next run.
 
 **Reference (not spoken):**
-- Exporter hold-back thresholds: 921 bytes and 30 keys (AGENTS.md). Over 35 keys fails the document with a `KbIngestionFailure` alarm; over 1 KB is skipped silently (D-163). An oversized file being skipped without an alarm is listed under current limitations.
-- The 1 KB / 35-key limit is for S3 Vectors behind a Bedrock Knowledge Base; S3 Vectors on its own has different limits.
-- Sources: ingestion/gitlab_export/content.py:111-171; ingestion/confluence_export/content.py:38-56; ingestion/common/metadata.py:10-16; sample-corpus/runbooks/incident-response.md and its metadata file; D-163; AWS, s3/latest/userguide/s3-vectors-bedrock-kb.html.
+- Limits: workflow 24 h; exporter Lambda 15 min; concurrency setting 1 by default, 40 at most. The drain before a release waits 16 min after a Map or cleanup error.
+- Sources: infra/constructs/export-source-construct.ts; infra/constructs/scope-export-steps.ts; infra/constructs/sync-timing.ts; D-257, D-260.
 
-## 16. Document Indexing Architecture
+## 19. Document Indexing Architecture
 
 *04 · Document indexing*
 
 Indexing starts where ingestion stopped: documents and metadata files in the S3 bucket.
 
-*(Point to the highlighted part of the map.)* ExportAll starts the second workflow, IngestAll. IngestAll starts a Bedrock Knowledge Base ingestion job for each source. The Knowledge Base reads the documents from the bucket, splits them into passages, embeds each passage with Titan Text Embeddings V2, and writes the vectors into the S3 Vectors index. IngestAll then records, in DynamoDB, whether the source completed.
+*(Point to the highlighted part of the map.)* When an export is usable, it sends one request to a shared SQS queue. A consumer Lambda starts one IngestSource execution for that request. IngestSource starts a Bedrock Knowledge Base ingestion job. The Knowledge Base reads the documents of that source from the bucket, splits them into passages, embeds each passage with Titan Text Embeddings V2, and writes the vectors into the S3 Vectors index. IngestSource then records, in DynamoDB, whether the source completed.
 
 Why a managed Knowledge Base here, when the question path calls the model and the index directly? Because indexing is where the managed service does real work for us: parsing Markdown and HTML, chunking, embedding and writing vectors, declared as one native CloudFormation resource. At query time the needs are different. We need hybrid search, our own prompt and our own conversation store, and the managed query APIs do not give us hybrid search on S3 Vectors. So the managed service builds the index, and the application owns the path that reads it.
 
@@ -379,9 +412,27 @@ This is the "ingestion job" in AWS terms. In our terms, it is indexing.
 **Reference (not spoken):**
 - Evidence type: owner decision (Bedrock KB for indexing, native CloudFormation, D-109); constraint (no hybrid search type on an S3 Vectors KB, D-180).
 - Likely question: "Do you depend on the KB for anything at query time?" No. The query Lambda embeds with the KB's model and calls `QueryVectors` itself (D-235).
-- Sources: infra/constructs/ingest-all-construct.ts:196-264; infra/constructs/s3-vectors-kb-construct.ts; D-109 (native CloudFormation KB); ADR-0017:29-38; D-180; D-203; D-235.
+- Sources: infra/constructs/ingest-source-construct.ts; infra/constructs/s3-vectors-kb-construct.ts; D-109 (native CloudFormation KB); ADR-0017:29-38; D-180; D-203; D-235.
 
-## 17. Document Chunking Strategy
+## 20. IngestSource: Document Indexing Workflow
+
+*04 · Document indexing*
+
+IngestSource indexes one source for one export. It determines whether the system can claim freshness.
+
+A queue consumer starts one IngestSource execution for each request, named after the source and the export id. A duplicate request starts nothing. The Knowledge Base runs only one ingestion job at a time, so the jobs of GitLab and Confluence run one after the other.
+
+[click] AcceptIngestionRequest checks the request and takes over the lock. The workflow reconciles, starts the Bedrock ingestion job and polls it every 60 seconds, renewing the lock while it polls. A busy Knowledge Base makes it wait 300 seconds and check again.
+[click] Only a complete job after a complete export commits the last complete sync. The commit writes the marker and releases the lock in one DynamoDB transaction, and a heartbeat follows. An incomplete export releases the lock with no email. A failed job releases the lock and sends an email. A start that stays unresolved after ten checks sends an email and keeps the lock for the Owner.
+[click] The job reads GitLab Markdown and rendered Confluence HTML from the corpus bucket. Bedrock parses, chunks and embeds those files into S3 Vectors.
+[click] Lock expiry does not let a new export take the lock. The Owner recovers it after checking that the earlier operation has stopped. Real failed jobs and vector removal remain unvalidated.
+
+**Reference (not spoken):**
+- One Knowledge Base, `rag-s3v-kb`, with 2 S3 data sources (`gitlab/`, `confluence/`); 1 active ingestion job across the whole Knowledge Base (quota).
+- Queue: Standard, 14 days retention, dead-letter queue after 5 receives; consumer Lambda with batch size 1.
+- Sources: infra/constructs/ingest-source-construct.ts; infra/constructs/sync-timing.ts; D-256, D-258; SYNC-04; DATA-02.
+
+## 21. Document Chunking Strategy
 
 *04 · Document indexing*
 
@@ -404,10 +455,11 @@ The other two settings, a buffer of one sentence and a breakpoint at the 95th pe
 
 **Reference (not spoken):**
 - Configuration: `SEMANTIC`, max 512 tokens, buffer 1, breakpoint 95 (ADR-0021, D-128). Data source name suffix `-sem`: a chunking change must change the suffix or the replacement collides with the old name (D-22).
-- Evidence type: external guidance, not compared. Evaluation priority 7 on slide 55 proposes the comparison on the company set.
+- AWS defines the buffer as surrounding sentences used to find boundaries, not percentage overlap: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent_SemanticChunkingConfiguration.html
+- Evidence type: external guidance, not compared. Evaluation priority 7 on slide 69 proposes the comparison on the company set.
 - Sources: infra/constructs/s3-vectors-kb-construct.ts:222-223; ADR-0021:24-30; D-128 (docs/decision-log.md:1655-1659); D-22.
 
-## 18. Text Embeddings
+## 22. Embedding Documents with Amazon Titan
 
 *04 · Document indexing*
 
@@ -428,11 +480,11 @@ Some model families are designed to share one space across variants; our rule av
 
 **Reference (not spoken):**
 - Configuration: Titan Text Embeddings V2, dimension 1,024, distance metric cosine.
-- Evidence type: default plus constraint (EU availability); no alternatives on record. Revisit: "if measurements show a failure"; slide 55 priority 7 proposes a comparison.
+- Evidence type: default plus constraint (EU availability); no alternatives on record. Revisit: "if measurements show a failure"; slide 69 priority 7 proposes a comparison.
 - Likely question: "Why 1,024 and not a smaller dimension?" No comparison is recorded; it is the default. A change needs a new index and a full re-embed.
 - Sources: infra/constructs/s3-vectors-kb-construct.ts:29, 80-90; ADR-0017:35-36; docs/archive/adr/0015:38; D-22. The displayed values are illustrative: their only provenance is a commit message.
 
-## 19. Vector Index and Similarity Search
+## 23. Cosine Similarity for Vector Search
 
 *04 · Document indexing*
 
@@ -454,11 +506,11 @@ Text length can still affect a match indirectly, because a long passage that cov
 - Likely question: "Is 0.8 a good match?" These are drawn angles, not Titan V2 scores; real score ranges are model-specific and were not calibrated here.
 - Source: infra/constructs/s3-vectors-kb-construct.ts:80-90 (distance metric: cosine); components/CosineAngle.vue (illustrative values).
 
-## 20. Vector Store Selection
+## 24. Why Amazon S3 Vectors?
 
 *04 · Document indexing*
 
-Two decisions sit on this slide, and they rest on different things. The first is that we own and control the vector store. That was my decision as project owner, recorded in ADR-0017: it gives us a visible index, hybrid search and chunking on our terms, embeddings that run in eu-west-1, and our own conversation store and prompt. Ownership is what rules out a Managed Knowledge Base, at the bottom of the slide.
+Two decisions sit on this slide, and they rest on different things. The first is that we own and control the vector store. All three compared stores can live in our account in eu-west-1. That was my decision as project owner, recorded in ADR-0017: it gives us a visible index, hybrid search and chunking on our terms, embeddings that run in eu-west-1, and our own conversation store and prompt. Ownership is what rules out a Managed Knowledge Base, at the bottom of the slide.
 
 Ownership does not choose between the three rows, because all three would live in our account. The second decision, S3 Vectors among them, rests on running cost and operations. The records say OpenSearch Serverless has a standing cost with or without questions, which does not fit about a hundred users, and that Aurora with pgvector has a cost floor and a database to operate, and at the time offered only semantic search. S3 Vectors had the lowest running cost and is declared in plain CloudFormation. I chose it without a measured bake-off.
 
@@ -482,7 +534,7 @@ The metadata constraint is why the exporter checks every metadata file before wr
 - Likely question: "Was S3 Vectors latency measured?" No; dev answers took 1.8 to 3.2 s end to end on sample pages, which includes model calls.
 - Sources: ADR-0017:26-38, 48-49; docs/system/alternatives-and-cost.md:29, 66; docs/archive/adr/0015:28 (Aurora); D-149; D-22; infra/constructs/s3-vectors-kb-construct.ts:4, 25-51, 83-91; AWS, s3/latest/userguide/s3-vectors-bedrock-kb.html (metadata limits with Knowledge Bases).
 
-## 21. Synchronising Changed Documents
+## 25. Document Changes and Index Updates
 
 *04 · Document indexing*
 
@@ -494,41 +546,61 @@ Documents change every day, so the index has to follow them. Take the running ex
 
 [click] Third, it removes documents deleted at the source. Their files and metadata files leave S3, and unit tests prove that part. The vectors are designed to leave the index at the next ingestion job that completes, but no automated or live test has shown them disappear. *(Point to "untested".)* For a page withdrawn because it was sensitive, that gap matters.
 
-[click] Fourth, IngestAll runs the ingestion job and, only when the export and the job are both complete, records the last complete sync for that source. That record is what the question path reads as freshness.
+[click] Fourth, IngestSource runs the ingestion job and, only when the export and the job are both complete, records the last complete sync for that source. That record is what the question path reads as freshness.
 
 **If useful:**
-- The record is written by IngestAll's commit step, which calls the exporter function's commit action; the commit and the lock release are one DynamoDB transaction.
-- Per-source locks stop two exports, or an export and an indexing job, working on the same source at once. The short unlocked gap between the two workflows is the one on the ExportAll slide.
+- The record is written by IngestSource's CommitIngestion Lambda; the commit and the lock release are one DynamoDB transaction.
+- Per-source locks stop two exports, or an export and an indexing job, working on the same source at once. The export keeps its lock when it sends the request, and IngestSource takes it over, so there is no unlocked gap.
 
 **Reference (not spoken):**
-- DATA-02 (to assess, open): proposed withdrawal test in dev: index a test page, retrieve it, delete it, run IngestAll, confirm it is no longer retrieved, check session follow-ups. The runbook says a missing S3 object does not prove the vectors are gone.
+- DATA-02 (to assess, open): proposed withdrawal test in dev: index a test page, retrieve it, delete it, run an export and its indexing run, confirm it is no longer retrieved, check session follow-ups. The runbook says a missing S3 object does not prove the vectors are gone.
 - DOC-01 drift: a comment in s3-vectors-kb-construct.ts:210-211 says the DELETE policy removes removed documents on the next sync; ADR-0021:35 says it applies when a data source is deleted.
-- Sources: ingestion/gitlab_export/adapter.py:1-30; ingestion/confluence_export/adapter.py:1-59; ingestion/common/engine.py:13-41, 433, 769-773; infra/constructs/s3-vectors-kb-construct.ts:210-212; infra/constructs/ingest-all-construct.ts:196-209 (CommitSource); ingestion/common/lock.py:145-184; docs/RUNBOOK.md:264-266, 287-288.
+- Sources: ingestion/gitlab_export/adapter.py:1-30; ingestion/confluence_export/adapter.py:1-59; ingestion/common/engine.py:13-41, 433, 769-773; infra/constructs/s3-vectors-kb-construct.ts:210-212; infra/constructs/ingest-source-construct.ts (CommitIngestion); docs/RUNBOOK.md:264-266, 287-288.
 
-## 22. IngestAll Workflow
+## 26. Indexing Outcomes and Completion State
 
 *04 · Document indexing*
 
-IngestAll turns the changed documents into vectors, one source at a time: GitLab, then Confluence.
+IngestSource turns the changed documents of one source into vectors. Each export sends its own request, so GitLab and Confluence each get their own run. The Knowledge Base allows one active ingestion job, so the second run waits.
 
-*(Top row.)* For each source, it starts the ingestion job. If the Knowledge Base is busy, it retries, then skips that source for this run. It then polls the job every 60 seconds until it ends.
+*(Top row.)* A queue consumer starts the run. The first step takes over the source lock from the export. The run then reconciles, starts the ingestion job, and, if the Knowledge Base is busy with the other source, waits 300 seconds and checks again. It polls the job every 60 seconds until it ends, and renews the lock at each poll.
 
-*(Table.)* The outcome decides what happens, and the important word is "complete". The last-complete-sync marker advances only when the job completes with no failed documents, after an export that was itself complete. If the export was incomplete, the job still indexes what changed, but the old marker stays. A failed or stopped job, or one where any document failed, sends an alert email and releases the lock. And if the outcome cannot be read at all, IngestAll sends an email and keeps the lock until it expires, so that nothing touches that source while its state is unknown.
+The outcome decides what happens, and the important word is "complete". The last-complete-sync marker advances only when the job completes with no failed documents, after an export that was itself complete. If the export was incomplete, the job still indexes what changed, but the old marker stays, the lock is released and no email goes out. A failed or stopped job, or one where any document failed, sends an alert email and releases the lock. And if the start cannot be resolved after ten checks, the run sends an email and keeps the lock for the Owner, so that nothing touches that source while its state is unknown.
 
 Two things here are not proven. The state machine's paths are tested in a simulator, not against a real failed Bedrock job. And we assume, without a test, that the previous vectors keep serving after a failed job; the code does not settle whether a failed job leaves the index partly updated.
 
 The marker is what makes freshness visible, and a clock shows how it moves.
 
 **If useful:**
-The marker is recorded by IngestAll's commit step, which calls the exporter function's commit action; the commit and the lock release happen in one DynamoDB transaction conditional on lock ownership. A metric is published after the commit only, which feeds the freshness alarm.
+The marker is recorded by the CommitIngestion Lambda; the commit and the lock release happen in one DynamoDB transaction conditional on lock ownership, and the partial status goes with it. A heartbeat metric is published after the commit only, which feeds the freshness alarm.
 
 **Reference (not spoken):**
 - SYNC-04 (Medium, open): index state after a FAILED or STOPPED job is unknown. Proposed treatment: a forced-failure test in dev.
-- Lock lifetime: 24 h 30 min from acquisition, longer than the 24 h workflow timeout.
-- Full branches: appendix A3.
-- Sources: infra/constructs/ingest-all-construct.ts:161-264 (CommitSource at 196-209); ingestion/common/lock.py:145-184; infra/constructs/sync-timing.ts:22, 32-35; tests/ingest-all-construct.test.ts:127, 139; docs/RUNBOOK.md:219-228.
+- Lock lifetime: 25 h from acquisition (24 h timeout, 30 min queue handoff, 30 min margin); the takeover renews it. Expiry never allows a new export to take it (D-258).
+- Detailed workflow view: slide 2 of this section.
+- Sources: infra/constructs/ingest-source-construct.ts (CommitIngestion); infra/constructs/sync-timing.ts; tests/ingest-source-construct.test.ts; docs/RUNBOOK.md:219-228.
 
-## 23. Synchronisation Over Time
+## 27. Synchronisation Timeline: Exports and Indexing
+
+*04 · Document indexing*
+
+*(Let the audience read the rows first.)* This is one scheduled start, drawn in hours. The lengths are examples. We have not measured them.
+
+At hour zero the schedules fire for both sources. The two exports run at the same time. GitLab does not wait for Confluence, and Confluence does not wait for GitLab.
+
+In this example Confluence finishes first. At that moment it sends its own request, and its IngestSource run starts a Bedrock ingestion job at once. GitLab finishes an hour later and sends its own request. That run finds the Knowledge Base busy: only one ingestion job can be active across the whole Knowledge Base, even though it has two data sources. So the GitLab run waits, checks again every five minutes, and starts its job when the Confluence job has ended.
+
+The result: exports overlap, requests do not wait for each other, and the ingestion jobs run one after the other. Each source advances its own last complete sync when its own job completes.
+
+**If useful:**
+- The wait is the `WaitCapacity` step of IngestSource, 300 seconds per check. While it waits, the run keeps the source lock.
+- With the real corpus, the order depends on which export ends first. Either source can wait.
+
+**Reference (not spoken):**
+- Illustration only: 2.5 h and 1.5 h exports, a 2 h and a 1 h job. No measured run time exists for a real source.
+- Sources: infra/constructs/ingest-source-construct.ts; infra/constructs/sync-timing.ts (capacityWait 300 s); ADR-0022.
+
+## 28. Synchronisation Scheduling and Index Freshness
 
 *04 · Document indexing*
 
@@ -536,11 +608,11 @@ The marker is recorded by IngestAll's commit step, which calls the exporter func
 
 The top row is the normal case: every scheduled run completes, and the marker advances after each one.
 
-The bottom row is the case a platform engineer should ask about. The 12:00 run ends with an unknown job outcome. IngestAll took its lock when indexing started, and the lock expires 24 hours and 30 minutes after it was taken, not after the failure. Until then, the next two scheduled runs find the lock held and skip the source without sending an email. The first run after expiry can index again, and the index is current only when that run records a complete sync.
+The bottom row is the case a platform engineer should ask about. The 12:00 run ends with an ingestion start that stays unresolved after ten checks. The run sends an email and keeps the source lock for the Owner. Lock expiry does not let a new export take it. So every later scheduled run finds the lock held and skips the source without sending an email, until the Owner has checked that the earlier operation stopped and recovers the lock.
 
 So the schedule says twice a day, but freshness depends on runs completing. A held lock, a workflow that hits its 24-hour timeout, a busy Knowledge Base or an incomplete export each hold the marker back.
 
-The design makes that visible in two ways. After 22 hours without a complete sync, a freshness alarm fires for that source. And 48 hours after the oldest captured snapshot, every answer warns that the documents may be out of date.
+The design makes that visible in two ways. After 22 hours without a complete sync, a freshness alarm fires for that source. When the oldest snapshot is over 48 hours old, or its age is unknown, the API returns a stale flag. Backstage displays a warning.
 
 This is an illustrative scenario built from the configured timings, not a recorded incident.
 
@@ -551,26 +623,26 @@ This is an illustrative scenario built from the configured timings, not a record
 
 **Reference (not spoken):**
 - SYNC-01 (Medium, open): proposed treatment: alarm on a skipped run; measure freshness per source in operation.
-- The one-hour gap between run start and lock acquisition in the drawing is illustrative.
-- Sources: infra/constructs/sync-timing.ts:32-35, 43-65; infra/constructs/ingest-all-construct.ts:124-140, 169-173, 261-262; ingestion/common/protocol.py:128-140; contracts/query-settings.ts:167-169; src/implementations/dynamo/dynamo-freshness-check.ts:79-104; tests/architecture/sync-cadence; docs/RUNBOOK.md:209-212.
+- Recovery: docs/RUNBOOK.md, "Concurrent-sync safety"; D-258.
+- Sources: infra/constructs/sync-timing.ts; infra/constructs/ingest-source-construct.ts; contracts/query-settings.ts:167-169; src/implementations/dynamo/dynamo-freshness-check.ts:79-104; tests/architecture/sync-cadence; docs/RUNBOOK.md.
 
-## 24. Synchronisation Failure Handling
+## 29. Synchronisation Failure Handling
 
 *04 · Document indexing*
 
 The principle for failure on the document side is that a failure should never empty the index, and only a fully successful run should claim freshness. The table separates the paths, and for each one, what is designed and what is demonstrated.
 
-*(Row by row.)* The normal path: changed documents are written, the job completes with no failed documents, and the marker advances. Three kinds of evidence sit behind this row, and they are different. The ingestion job itself ran in development, on the 21 sample pages, loaded by hand. The marker advancing is shown only in the workflow simulator, because development has no configured source and so no sync workflow. And no sync from a real source has completed yet.
+*(Row by row.)* The normal path: changed documents are written, the job completes with no failed documents, and the marker advances. The ingestion job ran in development on 21 sample pages loaded by hand. The marker advancing is shown in the workflow simulator. The last recorded development deployment used a fake GitLab source whose export failed, and no sync from a real source had completed.
 
 A partial export: if one scope cannot be listed, its documents stay and nothing is deleted. If a run stops part-way, what was written is indexed and the rest stays at its previous version. So the index can hold a mix of newer and older documents. That is by design: stale content is better than missing content. The marker does not advance.
 
-A source failure: an expired token, a lost lock or corrupt state stops the source, releases the lock and raises an alarm.
+A source failure: an expired token, a lost lock or corrupt state fails the export of that source, which releases the lock and raises an alarm. The other source is not affected, because it runs in its own execution.
 
 A failed indexing job is the path whose outcome we do not know. The bucket already holds the new export, and the design assumes the previous vectors keep serving, but we have not run a real failed Bedrock job. So the slide says "not known".
 
-An unknown outcome keeps the lock until it expires, as on the timeline.
+A start that stays unresolved keeps the lock for the Owner, as on the timeline.
 
-*(Amber panels.)* The marker makes all of this visible: a freshness alarm after 22 hours, and a warning in every answer once the oldest snapshot is 48 hours old.
+*(Amber panels.)* The marker makes this visible: a freshness alarm after 22 hours, and a stale flag when the oldest snapshot is over 48 hours old or its age is unknown. Backstage displays the warning.
 
 That is how documents enter the index and how it follows the sources. The other half of the architecture starts when an engineer asks a question.
 
@@ -579,30 +651,41 @@ Alarms reach people only once an alert address is configured; today it is a plac
 
 **Reference (not spoken):**
 - Evidence: normal path, ingestion job in dev (job GLYWCG5RXQ, 10 indexed, 0 failed; earlier BOTD9LSZ0L, 11 indexed); marker, simulator tests; partial export and source failure, unit and simulator tests; failed job, not tested live (SYNC-04).
-- In dev every answer reports `updatedAt: null, stale: true`, because no source is configured (D-206).
-- Sources: ingestion/common/engine.py:9-11, 30-58, 308-311; infra/constructs/ingest-all-construct.ts:161-229; docs/RUNBOOK.md:225-229, 264-266; docs/system/failure-modes.md:262, 303, 339, 357; ingestion/common/lock.py:99-103; contracts/query-settings.ts:169 (48 h); infra/constructs/sync-timing.ts:56-65 (22 h); src/implementations/dynamo/dynamo-freshness-check.ts:82-104; D-206; .claude/reports/dev-answers-2026-11-30/README.md. Detail: appendix A2 and A3.
+- The recorded development index is stale. Confirm the current deployment and freshness before the talk; see docs/system/system-map.md, "Where it runs".
+- Sources: ingestion/common/engine.py:9-11, 30-58, 308-311; infra/constructs/ingest-source-construct.ts; docs/RUNBOOK.md:225-229, 264-266; docs/system/failure-modes.md:262, 303, 339, 357; ingestion/common/lock.py:99-103; contracts/query-settings.ts:169 (48 h); infra/constructs/sync-timing.ts:56-65 (22 h); src/implementations/dynamo/dynamo-freshness-check.ts:82-104; D-206; .claude/reports/dev-answers-2026-11-30/README.md.
 
-## 25. Query Processing Architecture
+## 30. Query Processing Architecture
 
 *05 · Retrieval and answer generation*
 
-The other half of the system runs for every question. Everything in section four happened in the background, on a schedule; from here on, an engineer is waiting for an answer.
+I now have a searchable index and a way to keep it current. The next problem is how to use it to answer a question while an engineer waits.
 
 *(Point to the highlighted top row.)* The question arrives from the Backstage backend plugin, through API Gateway, at one query Lambda function. That function is the orchestrator. Every step that follows is a call it makes, not a separate service, which keeps the whole question path in one place we can test and trace.
 
 It keeps its state in DynamoDB: the content pause, the freshness marker, the spend stop, the daily count and the conversation session. It queries the S3 Vectors index directly, with a hybrid query; it does not go through the Knowledge Base at query time. And it writes an audit record to CloudWatch before it answers.
 
-Count the model operations, because a single question makes more of them than the diagram's one arrow suggests. In the normal case there are four. Titan V2 embeds the question. Claude Haiku 4.5 writes the draft through the Converse API, with a guardrail attached. A second guardrail checks grounding through ApplyGuardrail. And a separate Converse call checks whether the draft is a real answer or only says it found nothing. A follow-up adds a fifth: a Converse call that rewrites the question before the search.
+Count the model operations, because a single question makes more of them than the diagram's one arrow suggests. In the normal case there are four. The configured embedding model embeds the question. The configured generation model writes the draft through Converse, with a guardrail attached. A second guardrail checks grounding through ApplyGuardrail. A separate Converse call checks whether the draft is a real answer. A follow-up can add a rewrite call before the search.
 
 **If useful:** Two parts are not drawn. An exact-identifier lookup in DynamoDB fills a "related pages" list and never changes the answer. And a reranker is supported but switched off by default. The order of these calls matters, which is why the next slide is a sequence.
 
 **Reference (not spoken):**
 - The follow-up rewrite runs on the non-answer check model setting (`nonAnswerCheckModelArn`), falling back to `modelArn`. Both are EU inference profiles.
-- Per-question counts by case: appendix A9. The daily question limit counts one unit per question, however many calls it makes.
+- Per-question counts by case: appendix A7. The daily question limit counts one unit per question, however many calls it makes.
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search type on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
 - Sources: src/modules/router/router.ts:92-142; src/compose.ts:69-130; src/implementations/s3vectors/hybrid-retrieval.ts:31, 52-58; src/implementations/bedrock/converse-generation.ts:163-207; contracts/query-settings.ts:200.
 
-## 26. Runtime Sequence of a Question
+## 31. Query Lambda: Internal Architecture
+
+*05 · Retrieval and answer generation*
+
+The query Lambda contains the application modules in one deployed function. The handler receives requests, handles feedback and writes audit records. The router checks controls and coordinates the answer. It uses the conversation service, generation and the answer policy.
+
+The modules depend on interfaces. compose.ts supplies the DynamoDB, S3 Vectors, Bedrock and CloudWatch implementations. The same router can receive fake implementations in tests. This diagram shows responsibilities and dependency boundaries; the next diagram shows execution order.
+
+**Reference (not spoken):**
+- Sources: src/compose.ts; src/modules/serving/handler.ts; src/modules/router/router.ts; src/modules/interfaces/; src/modules/answering/answer-policy.ts.
+
+## 32. Question Answering Sequence
 
 *05 · Retrieval and answer generation*
 
@@ -625,26 +708,21 @@ The audit step is a deliberate trade-off. If the audit write fails, the caller g
 - Exit codes: pause 503; spend stop or daily limit 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 - Sources: src/modules/router/router.ts:85-130; src/implementations/bedrock/converse-generation.ts:121-229, 272-284; src/modules/answering/answer-policy.ts:53-90; src/modules/serving/handler.ts:197, 361-362; src/implementations/serving/lambda-handler.ts:68, 166; infra/constructs/query-api-construct.ts:103; D-246.
 
-## 27. Follow-up Rewriting and Query Embedding
+## 33. Query API Contract
 
 *05 · Retrieval and answer generation*
 
-Our running question is a follow-up. The engineer first asked "What is the on-call escalation process?", then "Who owns the communications?". On its own, the second question is ambiguous: the communications of what?
+The query API is the seam between consumers and the answer path. A caller sends a question. It can send the session identifier from the prior answer to ask a follow-up. In secret-header mode, the backend also sends the shared secret and the user identity needed to bind that session.
 
-So for a follow-up, and only for a follow-up, the system first rewrites the question into one that stands alone, with one model call at temperature zero. The rewritten text drives retrieval only; it never becomes part of the answer, and the guardrail and the answer prompt still see the engineer's own words. If the rewrite fails, the system simply searches with the original question.
+The response includes the answer, its citations, a refusal flag, the next session, a trace identifier and the index status. The trace identifier links a user-visible response to the audit record. The freshness fields distinguish a known old index, an unknown age and a partial source.
 
-Then the question is embedded with the same Titan model as the passages. That is what puts it in the same space as the documents: the star lands in the incident cluster on the map.
-
-With the question in the same space, finding the nearest passages is a geometry problem.
-
-**If useful:** The conversation keeps the last three turns for 24 hours after the last turn. The rewrite uses those earlier turns as context.
+Related pages are a separate list. They come from exact lookup and are links, never evidence for the generated answer. A valid refusal has a 200 response with `refused: true`. A typed error carries its trace ID and, when freshness was read, the index status.
 
 **Reference (not spoken):**
-- The rewritten text is not logged, so the standalone question on the slide is illustrative.
-- The rewrite call has no guardrail (SEC-03); it uses the same EU profile and eu-west-1 client as generation.
-- Sources: src/implementations/bedrock/converse-generation.ts:66-69, 121-147; src/implementations/dynamo/dynamo-conversation-store.ts.
+- Request parsing lives at the Lambda edge. There is no separate query request contract file.
+- Sources: contracts/query-response.contract.json; src/modules/serving/handler.ts; src/implementations/serving/lambda-handler.ts; frontend/packages/backstage-plugin-rag/src/chat/client.ts.
 
-## 28. Semantic Retrieval
+## 34. Semantic Search: Matching by Meaning
 
 *05 · Retrieval and answer generation*
 
@@ -665,7 +743,7 @@ One page that was close to this question did not come back, on purpose.
 - Hybrid is the only retriever now (D-235); semantic-only search was removed from the code after the comparison.
 - Sources: .claude/reports/dev-answers-2026-11-30/q-comms-21.json (trace 9ff10618); src/implementations/s3vectors/hybrid-retrieval.ts:31, 55; D-235.
 
-## 29. Filtering Withdrawn Documents
+## 35. Excluding Deprecated Documents
 
 *05 · Retrieval and answer generation*
 
@@ -678,13 +756,13 @@ The amber line is the important part. The legacy page was edited more recently, 
 Matching by meaning handles different words for the same idea well. It is weaker when the question hinges on one exact string.
 
 **If useful:**
-- The flag comes from GitLab front matter or a Confluence label (slide 15). Marking a page takes effect only after the next sync and indexing complete.
+- The flag comes from GitLab front matter or a Confluence label (slide 17). Marking a page takes effect only after the next sync and indexing complete.
 
 **Reference (not spoken):**
 - Likely question: "What happens when two current pages disagree?" Both can be retrieved and cited; nothing detects the conflict. It is listed under limitations as a gap.
 - Sources: src/implementations/s3vectors/hybrid-retrieval.ts:57; sample-corpus/runbooks/incident-response-legacy.md; recorded run q-escalation-21 (no passage from the legacy page).
 
-## 30. Limitations of Semantic Retrieval
+## 36. Why Exact Identifiers Need Keyword Search
 
 *05 · Retrieval and answer generation*
 
@@ -699,13 +777,13 @@ That is a measured ranking from the comparison we ran before semantic-only searc
 Keyword search is built for exact strings, and S3 Vectors can now run both kinds of search in one query.
 
 **If useful:**
-- Across all 8 identifier questions, semantic-only search ranked the expected page first for 4; hybrid did so for 5 (slide 32).
+- Across all 8 identifier questions, semantic-only search ranked the expected page first for 4; hybrid did so for 5 (slide 38).
 
 **Reference (not spoken):**
 - Case ce2 in the evaluation set. One deterministic retrieval run, no answer generated.
 - Sources: eval/evaluation_set.json:28 (case ce2); .claude/reports/retrieval-ab-2026-11-26.md; D-180.
 
-## 31. Hybrid Retrieval
+## 37. Hybrid Search in Amazon S3 Vectors
 
 *05 · Retrieval and answer generation*
 
@@ -719,14 +797,15 @@ The fusion happens inside S3 Vectors. We set no weights; our code reads the fuse
 
 Before we measured anything, I set the decision rule on the slide: adopt hybrid retrieval unless the automated judges rank it lower.
 
-**If useful:** Twelve passages is a configured depth, not a tuned one, and the reranker is supported but switched off by default. While the keyword index is still being built after an ingestion, the query falls back to meaning only, and the audit record marks that as `hybridFallback`.
+**If useful:** The default retrieval depth is 12. The optional `rerankerModelArn` selects the model for a Bedrock Rerank call in eu-central-1. The Lambda sends the search question and retrieved passage texts and requests all candidates back. It numbers passages in returned order. A search that misses the right passage gives the reranker no opportunity to promote it. A failed call or empty ranking stops the request. To evaluate reranking, hold the candidate set fixed and compare answer quality, latency and cost with reranking on and off. While the keyword index is still building, the query falls back to meaning only. The audit record marks this as `hybridFallback`.
 
 **Reference (not spoken):**
 - Keyword search runs on the Knowledge Base's chunk text field with the default analyser; no re-embedding was needed (D-180).
 - Likely question: "Why not tune the weights?" The S3 Vectors hybrid query exposes no weights; a reranker is the supported lever, and it is off until the company set can measure it.
 - Sources: src/implementations/s3vectors/hybrid-retrieval.ts:1-8, 53-71, 125; D-180 (AWS hybrid search announcement and user guide cited there).
+- Reranking: src/implementations/bedrock/converse-generation.ts:149-205; contracts/query-settings.ts:199-200; contracts/runtime-constants.ts:5-8.
 
-## 32. Hybrid Retrieval Evaluation
+## 38. Semantic vs Hybrid Search: Results
 
 *05 · Retrieval and answer generation*
 
@@ -755,7 +834,7 @@ The ranked passages are ready. The next decision is whether to answer from them,
 - 25 cases = the 28 in the set minus the 3 refusal cases. EVAL-04: 2 cases (ce1, ce4) may have been reworded after the run, because they were weak.
 - Sources: .claude/reports/retrieval-ab-2026-11-26.md:5-13; D-180 (docs/decision-log.md:2192); eval/evaluation_set.json; scripts/retrieval-ab.ts at commit da43054^ (removed by D-235).
 
-## 33. Retrieval Strategy: Single Pass
+## 39. Why Single-Pass Retrieval?
 
 *05 · Retrieval and answer generation*
 
@@ -765,17 +844,30 @@ We chose at most one retrieval pass per question. That does not mean every quest
 
 The reasons fall into two groups. Two are specific to Bedrock's managed agentic retrieval: it needs a Managed Knowledge Base, which is closed because we own the store, and its guardrails can only block a response, not mask personal data, which our design depends on. Those would not apply to a loop we built ourselves. The general reasons apply to any loop: cost per question becomes variable, because the number of steps depends on the question, and keeping one answer gate is harder when the model can search again. And we have no evidence yet that our users' questions need it.
 
-The reopen condition is on the slide. If multi-part or multi-hop questions fail in the evaluation set, we write a new ADR, and whatever it proposes must keep the single answer gate, the question limit, masking and EU residency.
+If multi-part or multi-hop questions fail in the evaluation set, we write a new ADR, and whatever it proposes must keep the single answer gate, the question limit, masking and EU residency.
 
-With one pass, the retrieved passages go straight into the prompt.
+With one pass, I can optionally reorder the retrieved passages before I build the prompt.
 
 **If useful:** A single retrieval pass is not a single model call. A first question that is answered makes an embedding call, two Converse calls and one grounding check; a follow-up adds the rewrite.
 
 **Reference (not spoken):**
 - Likely question: "Isn't the payment question multi-hop?" It needs facts from several pages. One pass can retrieve several pages at once, as the escalation demo does. Whether it does so reliably on company documents is exactly what the evaluation set has to show; 2 multi-hop cases exist today.
-- Sources: D-142 (docs/decision-log.md:1843-1847); D-148. Requests per question: appendix A9.
+- Sources: D-142 (docs/decision-log.md:1843-1847); D-148. Requests per question: appendix A7.
 
-## 34. Context Augmentation and Prompt Construction
+## 40. Retrieval and Optional Reranking
+
+*05 · Retrieval and answer generation*
+
+I can add a reranking step after hybrid retrieval. It scores the candidates against the question and changes their order before the application builds the prompt.
+
+The reranker can only work with passages retrieved in the first place. If retrieval misses a relevant passage, reranking cannot bring it back. The step is disabled by default and turns on when a reranker model is configured. I have not established its benefit on company documentation. Evaluation needs to compare quality, latency and cost.
+
+Next I build the prompt from the passages that remain.
+
+**Reference (not spoken):**
+- Sources: contracts/query-settings.ts; src/implementations/bedrock/converse-generation.ts; docs/system/architecture.md.
+
+## 41. Building the Prompt from Retrieved Evidence
 
 *05 · Retrieval and answer generation*
 
@@ -783,7 +875,7 @@ Augmentation is the least glamorous step and one of the most important. It is wh
 
 The system instruction is short, and I have quoted it. It tells the model to use only the numbered passages, to cite the passage after each statement, and, if the passages do not answer the question, to say so and cite nothing.
 
-The user message lists the retrieved passages, each with a number and its page title, then the question. Our escalation passage is passage 1. Those numbers are how a citation in the answer maps back to a page, and from there to a link.
+Earlier answered turns appear as pairs of user and assistant messages, oldest first. The current user message lists passages in retrieval order or the optional rerank order, then the original question. Each number identifies a passage in this prompt. The numbering here is illustrative. The Lambda maps a valid number back to its passage and returns the stored source link when available.
 
 Two consequences. First, the model is never retrained on our documentation. When a page changes, the next successful sync and indexing make the new content available, and answers can use it from then on.
 
@@ -792,14 +884,15 @@ Second, the instruction states an intent; it does not guarantee behaviour. A mod
 The prompt goes to one model, through one API, and both were decisions.
 
 **If useful:**
-- Passage numbers run from 1 to the number retrieved; a marker outside that range refuses the whole draft (slide 38).
-- Generation runs at temperature 0.2 with at most 800 output tokens (slide 35).
+- Passage numbers run from 1 to the number retrieved; a marker outside that range refuses the whole draft (slide 44).
+- The prompt builder includes each returned passage in full. It neither removes duplicates nor joins adjacent chunks. It applies no input token budget or truncation. The default 800-token limit applies to the generated answer.
+- After generation, the answer policy removes identical cited texts before sending evidence to grounding.
 
 **Reference (not spoken):**
-- Likely question: "Why not mark retrieved text as untrusted in the prompt?" It is one of the injection options on slide 43; none is evaluated yet (SEC-02).
-- Sources: src/implementations/bedrock/converse-generation.ts:59-63, 272-284.
+- Likely question: "Why not mark retrieved text as untrusted in the prompt?" It is one of the injection options on slide 52; none is evaluated yet (SEC-02).
+- Sources: src/implementations/bedrock/converse-generation.ts (answer, historyMessages, passagesPrompt, userContent); src/modules/answering/answer-policy.ts (finalise); contracts/query-settings.ts (generationMaxTokens).
 
-## 35. Generation: Converse API and Claude Haiku 4.5
+## 42. Answer Generation with Amazon Bedrock
 
 *05 · Retrieval and answer generation*
 
@@ -821,7 +914,40 @@ A guardrail is attached to that call, and it is one of several safeguards along 
 - Temperature 0.2 and 800 tokens are configured values, not tuned ones.
 - Sources: D-100; D-180; D-203 (docs/decision-log.md:2343-2347); D-235; D-45 and its amendment (docs/decision-log.md:882-892); contracts/query-settings.ts:197-198; infra/config.ts:80-92 (assertEuModelArn).
 
-## 36. Safeguard Placement
+## 43. Conversation and Session Management
+
+*05 · Retrieval and answer generation*
+
+The first question has no session header. The router opens a conversation, reads up to 3 earlier turns and generates the answer. Only after the answer policy does it save the turn. The response carries the session identifier that the client returns in the next request.
+
+The conversation store expires a session 24 hours after its last turn. A session read failure starts a new session. A save failure returns the completed answer but does not preserve the turn.
+
+The access mode matters. In the default unauthenticated mode, a session identifier is not bound to a person. In secret-header mode, the service signs it for the caller hash. A token for another caller starts a new conversation.
+
+**Reference (not spoken):**
+- Sources: src/modules/conversation/conversation.ts; src/implementations/dynamo/dynamo-conversation-store.ts; src/modules/serving/session-binding.ts; ADR-0020.
+
+## 44. Preparing Questions for Retrieval
+
+*05 · Retrieval and answer generation*
+
+Our running question is a follow-up. The engineer first asked "What is the on-call escalation process?", then "Who owns the communications?". On its own, the second question is ambiguous: the communications of what?
+
+So for a follow-up, and only for a follow-up, the system first rewrites the question into one that stands alone, with one model call at temperature zero. The rewritten text drives retrieval only; it never becomes part of the answer, and the guardrail and the answer prompt still see the engineer's own words. If the rewrite fails, the system simply searches with the original question.
+
+Then the question is embedded with the same Titan model as the passages. That is what puts it in the same space as the documents: the star lands in the incident cluster on the map.
+
+With the question in the same space, finding the nearest passages is a geometry problem.
+
+**If useful:** The conversation keeps the last three turns for 24 hours after the last turn. The rewrite uses those earlier turns as context.
+
+**Reference (not spoken):**
+- The rewritten text is not logged, so the standalone question on the slide is illustrative.
+- The rewrite uses the non-answer check model when configured and falls back to the generation model. Both use the eu-west-1 runtime client.
+- The rewrite runs without a guardrail (SEC-03). With no earlier answered turns, the Lambda skips it.
+- Sources: src/implementations/bedrock/converse-generation.ts:66-69, 121-147; src/implementations/dynamo/dynamo-conversation-store.ts.
+
+## 45. Safeguards Across the Answering Pipeline
 
 *05 · Retrieval and answer generation*
 
@@ -842,10 +968,10 @@ Which guardrail policies to use was partly settled by experiment.
 **If useful:** Masking is configured but not yet shown working live. The one live masking test was refused by the grounding check, with a score of 0.47, before masking could be observed in an answer.
 
 **Reference (not spoken):**
-- Settings: appendix A4.
+- Settings: appendix A2.
 - Sources: src/implementations/serving/lambda-handler.ts:114-132; src/implementations/s3vectors/hybrid-retrieval.ts:57; infra/constructs/query-guardrails.ts:17-28, 108-120; src/implementations/bedrock/converse-generation.ts:173, 279-283; D-118; D-125; docs/archive/live-proof-2026-11-26.md (masking check, 0.47).
 
-## 37. Guardrail Selection
+## 46. Selecting Bedrock Guardrail Policies
 
 *05 · Retrieval and answer generation*
 
@@ -865,7 +991,7 @@ After the model, the checks decide whether the draft is returned at all.
 - Small trial on development questions; it is not an assessment of the remaining policies.
 - Sources: D-155 (docs/decision-log.md:1971-1975); docs/archive/research/denied-topics-trial-2026-11-25.md; infra/constructs/query-guardrails.ts:17-28, 83, 108-120; docs/research/why-not-x-and-aws-samples-2026-11-25.md:96.
 
-## 38. Answer Validation
+## 47. Answer Validation
 
 *05 · Retrieval and answer generation*
 
@@ -893,7 +1019,7 @@ Two recorded outcomes show the mechanism.
 - Likely question: "Does every sentence need a citation?" No. Each marker covers the text since the previous marker, so a sentence after the last marker can be uncited. Grounding checks the whole answer against the cited passages.
 - Sources: src/modules/answering/answer-policy.ts:10, 14, 28, 58-90; src/implementations/bedrock/converse-generation.ts:84-110, 217-241; src/implementations/bedrock/guardrails-grounding.ts:106-140; src/implementations/bedrock/bedrock-non-answer-check.ts:46; src/modules/serving/handler.ts:104-107, 254, 281-288, 362; contracts/query-settings.ts:210; docs/system/failure-modes.md Q7.8; ADR-0008; D-49.
 
-## 39. Validation Outcomes: Answer or Refusal
+## 48. When the Application Answers or Refuses
 
 *05 · Retrieval and answer generation*
 
@@ -909,13 +1035,13 @@ The refusal is the clear case. The harder question is what a returned answer act
 
 **If useful:**
 - The refusal still retrieved 12 passages; its audit record shows fused scores between about 0.015 and 0.033.
-- A citation refusal costs the generation call but no grounding call (appendix A9).
+- A citation refusal costs the generation call but no grounding call (appendix A7).
 
 **Reference (not spoken):**
 - The response record for trace 9ff10618 does not show whether the non-answer check ran or was unavailable; its audit record was not kept. Say "returned", not "passed every check".
 - Sources: .claude/reports/dev-answers-2026-11-30/q-comms-21.json (trace 9ff10618); q-lisbon.json and audit-lisbon.json (trace 9c68d541); src/modules/answering/answer-policy.ts:10, 59-61.
 
-## 40. Dimensions of Answer Quality
+## 49. A Grounded Answer Can Still Be Wrong
 
 *05 · Retrieval and answer generation*
 
@@ -924,6 +1050,8 @@ It is tempting to read a returned answer as a correct answer. These are three di
 Grounding asks whether the answer is supported by the evidence it retrieved. Correctness asks whether the information is accurate. Completeness asks whether it covers everything the question needs.
 
 The runtime checks cover citations, grounding and whether the reply answers at all. None of them establishes correctness or completeness. For those you need a reference answer to compare against.
+
+For example, a marker can name the runbook even when its passage fails to support the preceding claim. A separate check could compare each claim with its cited passage. Structured claim and source pairs would supply inputs for that check. The current system makes one grounding call for the answer.
 
 *(Let the audience compare the two lists before you name the difference.)* In a recorded development test, on the smaller set of 11 sample pages, we asked "What is the incident response process and who owns it?". The answer cited the right runbook and was returned. On the left is the order in the runbook; on the right, the order in the answer. Steps 2 and 3 were swapped, and it never named SRE as the owner. The passages supported each statement; the sequence and the coverage were wrong.
 
@@ -934,15 +1062,42 @@ So a source link lets an engineer check an answer; it does not check it for them
 That completes the answering pipeline. The next question is who can reach it, and what can go wrong.
 
 **If useful:**
-- The proposed treatment is register item EVAL-01: make correctness and completeness acceptance criteria, with thresholds from the company set. It is the fourth decision on slide 67.
+- The proposed treatment is register item EVAL-01: make correctness and completeness acceptance criteria, with thresholds from the company set. It is the fourth decision on slide 83.
 
 **Reference (not spoken):**
-- The answer text was not kept; the comparison is from the test record. Same caveat as slide 39 on the non-answer check.
+- The answer text was not kept; the comparison is from the test record. Same caveat as slide 45 on the non-answer check.
 - Sources: .claude/reports/dev-answers-2026-11-30/README.md (trace 79b28d9b, 11 sample pages).
 
-## 41. Authentication and Trust Boundaries
+## 50. Backstage Plugin Integration
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
+
+Backstage is the intended application route. The frontend plugin renders the conversation. The backend plugin receives the signed-in Backstage identity, applies its own per-user limits and forwards the request to the RAG API.
+
+The backend forwards the session ID. When configured, it adds a hash of the user and the shared secret. The query API then returns an answer, a refusal or an error. The frontend renders citations, related-page links, a stale-index warning and feedback controls. Browser memory holds the visible thread, so a reload starts a new client conversation.
+
+Both plugins are implemented. A company Backstage host has not installed or validated them.
+
+**Reference (not spoken):**
+- Limits: 1 question in flight per user, 10 per minute with burst 5, and 18 in flight overall in each backend process.
+- Sources: frontend/packages/backstage-plugin-rag-backend/src/router.ts; frontend/packages/backstage-plugin-rag/src/chat/RagChat.tsx; frontend/packages/backstage-plugin-rag/src/chat/conversation.ts; frontend/packages/backstage-plugin-rag/README.md.
+
+## 51. Security Architecture and Trust Boundaries
+
+*11 · Backstage integration*
+
+There are separate boundaries for source approval, callers and inference. The Content owner approves whole projects or spaces. Exporters use source credentials held in Secrets Manager. Their IAM roles control their AWS access.
+
+Backstage knows its signed-in user and applies per-user limits in its backend. The API defaults to no authentication; the shared-secret mode has not been validated in a deployed account. Either accepted caller can read the approved corpus. There is no document-level access filter.
+
+The query Lambda sends the question and retrieved passages to Bedrock. The question is screened, but retrieved passages are not screened for prompt injection. Model calls can leave eu-west-1 for another EU Region. Session turns and audit logs contain personal data; the answer also leaves the API for the calling client.
+
+**Reference (not spoken):**
+- `docs/system/data-flow-inventory.md`; `src/modules/serving/session-binding.ts`; `src/implementations/bedrock/converse-generation.ts`; ADR-0019 and ADR-0020; `infra/constructs/query-api-construct.ts`.
+
+## 52. API Authentication and Access Control
+
+*11 · Backstage integration*
 
 Everything so far assumed the right people are asking. This slide is about who can actually reach the API, and it is the largest open risk in the design.
 
@@ -963,14 +1118,14 @@ So I am asking for a decision here. I propose that verified employee-only access
 **Reference (not spoken):**
 - Register: SEC-01 (H, open: decision). Closure evidence: deployed authentication and authorisation tests, refused without credentials, session bound to user.
 - Configuration: `apiProtection` context, default `none` (contracts/query-settings.ts:203-204); production.json sets no `apiProtection` key, so production would deploy in mode none.
-- The recommendation on slide 64 puts the access boundary before any company page is indexed.
+- The recommendation in “Deployment and Operational Readiness” puts the access boundary before any company page is indexed.
 - Likely question: "Why not just turn on secret-header?" It is implemented and unit tested, but never validated deployed, and it still proves possession of a secret, not a person. The access decision belongs with company security.
 - Likely question: "Is there an IP allow list or WAF?" No IP allow list exists (AGENTS.md rule 8). API Gateway throttles at 3 requests a second.
 - Sources: infra/api-protection.ts:5-7, 23-33; contracts/query-settings.ts:203-204; deployment/production.json (no apiProtection key); ADR-0019:3-11, 28; ADR-0020:11-47; D-174 (docs/decision-log.md:2143); D-198; src/modules/serving/session-binding.ts:3-9, 28-31.
 
-## 42. Risk Review of the Data Flow
+## 53. Architectural Security Risks
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
 
 Access is one boundary. The same question applies to the whole data flow: from the sources, through the index, to the answer and the audit record. No formal threat model exists for this system. For this review I ran a lightweight pass using STRIDE: spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege. The letter after each risk is its category, and the last column is the treatment I propose. These are proposed priorities, not formally assessed severities.
 
@@ -991,13 +1146,13 @@ The pattern matters more than the list. The risks that block company use sit at 
 
 **Reference (not spoken):**
 - Register: SEC-01 (access), SEC-04 (approval per scope; none recorded yet), SEC-02 (injection), SEC-05 (no formal threat model; proposed proportionate review before company users read answers), DATA-02 (withdrawal not demonstrated), DATA-03 (audit requirement), SEC-06 (cdk-nag and Access Analyzer not used).
-- Live masking: the one live masking check was refused by grounding (score 0.47), so masking in an answer is configured, not demonstrated (slide 54).
+- Live masking: the one live masking check was refused by grounding (score 0.47), so masking in an answer is configured, not demonstrated (see “Development Validation Results”).
 - Likely question: "Is this a threat model?" No. It is a lightweight STRIDE pass over the data flow; a review proportionate to company exposure is proposed under SEC-05.
 - Sources: ADR-0019:28; ADR-0020:11-36; src/modules/serving/session-binding.ts:7, 29-31; docs/system/failure-modes.md S1-S11 (S4 at :575, 586; S8; S10); ADR-0010:7-32; infra/constructs/query-api-construct.ts:35-36, 140-205; tests/architecture/query-api-iam; docs/owner-checklist.md:27; src/modules/serving/handler.ts:245-276.
 
-## 43. Prompt Injection Through Indexed Documents
+## 54. Prompt Injection Through Indexed Documents
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
 
 Tampering is the risk that is specific to RAG: indirect prompt injection.
 
@@ -1020,9 +1175,9 @@ The decision I want from this review is on the slide: which safeguards and adver
 - Likely question: "Why not screen the passages now?" No measurement exists of the false-block cost or the protection gained; the adversarial cases come first.
 - Sources: docs/system/failure-modes.md:576, 588 (S4); src/implementations/bedrock/converse-generation.ts:128-138, 278-283 (rewrite: no guardrail); src/implementations/bedrock/bedrock-non-answer-check.ts:35-40; src/compose.ts:81, 96, 130; docs/decision-log.md:1359.
 
-## 44. Audit Records and Personal Data
+## 55. Audit Logging and Data Retention
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
 
 Investigating any answer, steered or not, depends on what we keep. Every answered question writes an audit record before the answer leaves, and if that write fails, no answer is returned. The record holds the question text, the source IP address, the outcome, the pages retrieved and cited, a trace id and the latency.
 
@@ -1040,9 +1195,22 @@ On residency: everything we store is in eu-west-1. Model inference uses an EU cr
 - Likely question: "Why not log the answer?" It adds sensitive-data retention; the requirement is not agreed (DATA-03).
 - Sources: src/modules/serving/handler.ts:197, 245-276; infra/retrieval-stack.ts:70-97; docs/system/data-flow-inventory.md:90-122; NFR-SEC-16 (docs/system/non-functional-requirements.md:203); infra/config.ts (assertEuModelArn).
 
-## 45. Deployment Model and Environments
+## 56. CDK Stacks and Deployment Pipeline
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
+
+The CDK app builds the ingestion stack first and passes its resources to the retrieval stack. The ingestion stack contains the corpus and indexing path. The retrieval stack contains the API, state and operational controls. The documentation stack is optional supporting infrastructure.
+
+CI runs validation jobs before the review and deploy stages. Production review and production deployment are separate manual jobs. The deploy job consumes the review artifact, and configuration is checked before deployment. The destination project and its protected variables are not yet configured, and this pipeline has never run.
+
+Development is deployed from a laptop; production is designed for the reviewed CI path. These are environment and deployment distinctions, not different application architectures.
+
+**Reference (not spoken):**
+- `infra/app.ts`; `infra/ingestion-stack.ts`; `infra/retrieval-stack.ts`; `.gitlab-ci.yml`; `deployment/production.json`; `docs/ci-pipeline.md`.
+
+## 57. Deployment Model and Environments
+
+*11 · Backstage integration*
 
 All of this runs in AWS accounts, so here is where it is deployed and what guards it.
 
@@ -1060,9 +1228,35 @@ The design is guarded by tests rather than convention. Eighteen architecture tes
 - Likely question: "Who can deploy production?" Only the CI pipeline behind a reviewed diff, by design; it has never run.
 - Sources: docs/system/system-map.md:38, 48, 119-121; deployment/production.json; .gitlab-ci.yml:1-5; infra/deployment-config.ts; infra/config.ts:80-92; tests/architecture/ (18 files); docs/owner-checklist.md:27.
 
-## 46. Failure Scenarios on the Question Path
+## 58. Application Storage Architecture
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
+
+The corpus bucket holds exported documents, metadata and sync state. The Knowledge Base reads them and writes the vector index. The query Lambda reads the index. The exact index and freshness table serve different uses: source processing writes them, while the query reads them.
+
+The conversation table stores session turns. The cost table holds daily counts and the spend stop; the budget watcher and feedback notifier also write their own items there. Feedback is written to its own table, and its stream invokes the notifier. The audit log records request evidence. A failure queue retains failed notification batch references for operator recovery.
+
+Secrets Manager holds source tokens and, when configured, the shared API secret. An operator writes credentials; the exporters or query Lambda read them. These are distinct stores, not one DynamoDB table for every responsibility. The next slide covers retention and failure responses.
+
+**Reference (not spoken):**
+- `docs/system/data-flow-inventory.md`; `infra/ingestion-stack.ts`; `infra/retrieval-stack.ts`; `infra/constructs/feedback-notify-construct.ts`; `src/compose.ts`.
+
+## 59. Storage and State
+
+*11 · Backstage integration*
+
+The logical responsibilities do not each have one physical table. The corpus bucket holds documents, metadata and sync state. The Knowledge Base writes the S3 Vectors index. DynamoDB holds several distinct logical records: source locks and freshness, cost control, sessions and feedback.
+
+The corpus bucket is versioned and expires old versions after 30 days. Conversation sessions expire after 24 hours. The feedback notification failure queue retains messages for 14 days. Audit retention is set by configuration. The services use AWS-managed encryption and run in eu-west-1.
+
+The last column matters during an incident. An audit-log failure blocks a routed reply. Index loss stops retrieval. A failure queue permits a notification retry, but it needs an operator. The company must still agree retention for the index, corpus versions and operational records.
+
+**Reference (not spoken):**
+- Sources: infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/feedback-notify-construct.ts; docs/system/data-flow-inventory.md; src/modules/serving/handler.ts.
+
+## 60. Query Processing Failure Handling
+
+*11 · Backstage integration*
 
 Once deployed, the question path depends on several services, and each can fail. The document-side failures came with indexing; these are the ones a caller sees.
 
@@ -1081,9 +1275,22 @@ These responses are in the code and its tests. None has been exercised by a deli
 - Deadline: 25 s Lambda timeout, 4 s kept for the audit write; timeout returns 504 and the turn is not saved (D-246).
 - Sources: src/implementations/aws-client-config.ts:7-14; src/implementations/bedrock/guardrails-grounding.ts:114-140; src/modules/answering/answer-policy.ts:78-88; src/modules/serving/handler.ts:89-111, 194-197; src/implementations/dynamo/dynamo-cost-guard.ts:20-108; src/modules/conversation.ts:39-50; D-246.
 
-## 47. Observability and Operational Controls
+## 61. Monitoring and Cost Control Architecture
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
+
+Application components emit logs and metrics. CloudWatch alarms publish to the operations SNS topic, which can notify an operator. A trace identifier connects a question to audit evidence and its X-Ray trace. The operator investigates, contains the issue, makes a correction and restores service; these are manual actions, not automatic repairs.
+
+The budget flow is separate. When monthly actual spend reaches its threshold, AWS Budgets publishes to the budget SNS topic. The budget watcher validates that notification and writes the spend stop in CostTable. The query Lambda reads that state on subsequent requests and returns 429 until an operator resets it. The budget notification can arrive hours after spending occurs. Ingestion and storage continue while questions are stopped.
+
+The alert email is still a placeholder. Notification delivery must be tested after it is configured.
+
+**Reference (not spoken):**
+- `infra/constructs/observability-construct.ts`; `infra/constructs/cost-control-construct.ts`; `infra/lambdas/budget-watcher/index.ts`; `src/implementations/dynamo/dynamo-cost-guard.ts`; `docs/RUNBOOK.md`.
+
+## 62. Monitoring, Alerting and Service Controls
+
+*11 · Backstage integration*
 
 Those failures only matter if someone hears about them. Monitoring follows the two pipelines and the controls around them: synchronisation, answering, audit delivery and cost. There are 31 alarms in total, and every answer carries a trace id that links it to its audit record and its X-Ray trace.
 
@@ -1095,55 +1302,16 @@ The amber line is the gap that matters. The alert email address is still a place
 
 **Reference (not spoken):**
 - Register: OPS-01 (H: alert email placeholder; closure is a recorded test notification), SYNC-01 (skip alarm proposed).
-- Alarm list and thresholds: appendix A10.
-- Sources: docs/RUNBOOK.md:57-81, 179-186, 411-450; deployment/production.json:19; infra/deployment-config.ts:260-261. Alarm list: appendix A10.
+- Alarm list and thresholds: appendix A8.
+- Sources: docs/RUNBOOK.md:57-81, 179-186, 411-450; deployment/production.json:19; infra/deployment-config.ts:260-261. Alarm list: appendix A8.
 
-## 48. Cost Management and Usage Controls
+## 63. Key Ingestion and Indexing Decisions
 
-*06 · Security and platform operations*
-
-The spend stop is the last of the cost controls, and the two controls work on very different timescales.
-
-The daily question limit acts immediately. Once it is reached, further questions get HTTP 429 until midnight UTC. Development allows 40 a day; the proposed production limit is 125. The monthly budget is the backstop: when actual spend reaches 100 % of it, it sets the spend stop. But billing data arrives hours late, so the budget reacts hours after the spend.
-
-Both controls stop questions. Neither stops scheduled ingestion, storage or the rest of the infrastructure, which keep running and keep costing.
-
-On actual cost, measured development spend over one month was 1.17 US dollars, on a sample corpus with a few questions a day. That is not a production cost and I would not extrapolate from it. Storage and ingestion depend on the size and change rate of the real corpus, which we have not measured, so production cost modelling is outstanding. Company usage can provide those numbers.
-
-**If useful:** there are also email alerts on a daily budget and on cost anomalies. Earlier production estimates described an answer path that has since been removed, so they are no longer used. Requests per question, by type, are in appendix A9.
-
-**Reference (not spoken):**
-- Register: OPS-04 (M: production cost model outstanding; question limit does not stop ingestion or storage). alternatives-and-cost.md still has 9 `[VERIFY]` inputs.
-- Figures: dev 40 questions a day, budget 84 USD; proposed production 125 a day, 263 USD.
-- Sources: contracts/query-settings.ts:141; infra/config.ts:41-43; deployment/production.json; infra/constructs/cost-control-construct.ts:1-6, 168-240; docs/RUNBOOK.md:429; docs/system/alternatives-and-cost.md:198 and the Converse cost section; .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json. Appendix A6, A9.
-
-## 49. Assembled AWS Architecture
-
-*06 · Security and platform operations*
-
-This is the map we started with, and now every part of it has been explained. Nothing on it is new.
-
-The question path, on top: API Gateway and the query Lambda, which keeps its state in DynamoDB. For a first question it makes three model calls to the Bedrock runtime: one to embed the question, one Converse call for the answer with the guardrail attached, and one Converse call for the non-answer check. A follow-up adds a fourth, the rewrite. Beside those, it runs one S3 Vectors query, one ApplyGuardrail grounding check and one audit write.
-
-Document preparation, below: the Scheduler starts ExportAll, the exporters read the sources with tokens from Secrets Manager and write the S3 bucket, and IngestAll has the Knowledge Base index it into S3 Vectors.
-
-The index is the main data connection between the two pipelines: document preparation writes it, and the question path reads it. DynamoDB is shared too, but each pipeline keeps its own records there. The same diagram now carries the trust boundaries, the failure responses and the controls from this section.
-
-Before the evidence, the decisions behind this architecture, in one place.
-
-**If useful:** the diagram's arrow from the Lambda to the Bedrock runtime is labelled with two to three Converse calls for that reason. A reranker is supported but switched off, so it is not drawn.
-
-**Reference (not spoken):**
-- Calls per question by case: appendix A9.
-- Sources: docs/system/system-map.md; infra/ingestion-stack.ts; infra/retrieval-stack.ts; src/compose.ts:94-96, 129-130; src/modules/answering/answer-policy.ts:53-90.
-
-## 50. Decision Summary: Document Preparation
-
-*06 · Security and platform operations*
+*11 · Backstage integration*
 
 We have seen each decision at the point where it applies. Here they are together, with what each one rests on, starting with document preparation.
 
-The labels matter more than the choices. "Measured" means we ran a comparison of alternatives. "Constraint" means the platform left one workable option. "Owner decision" means a recorded decision with its rationale. "Observed failure" means an option failed in use, which is evidence, but not a comparison. "Guidance" and "default" mean we followed AWS guidance or a sensible default without comparing alternatives.
+The labels matter more than the choices. "Measured" means we ran a comparison of alternatives. "Constraint" means the platform left one workable option. "Project decision" means I recorded the decision and its rationale. "Observed failure" means an option failed in use, which is evidence, but not a comparison. "Guidance" and "default" mean we followed AWS guidance or a sensible default without comparing alternatives.
 
 On this side, nothing was measured. Source integration follows a constraint: no managed connector covers both sources for an index we own. The source format follows an observed failure: our own Markdown converter lost Confluence macros, so we now store Confluence's rendered HTML. Corpus control and the vector store are my decisions, recorded in ADR-0010 and ADR-0017. Chunking follows AWS guidance, and the embedding model is the default that runs in eu-west-1.
 
@@ -1156,9 +1324,9 @@ No quantitative comparison was run on this side. Each of these choices has a pro
 - Likely question: "Why semantic chunking at 512?" AWS guidance (ADR-0021, D-128); not benchmarked; a change replaces the data source.
 - Sources: docs/adr/0010, 0017, 0021; docs/decision-log.md D-126, D-149, D-211; docs/archive/adr/0015:38 (Titan V2 as the default).
 
-## 51. Decision Summary: Question Answering
+## 64. Key Retrieval and Generation Decisions
 
-*06 · Security and platform operations*
+*11 · Backstage integration*
 
 The question path has more evidence behind it, but still not much.
 
@@ -1168,7 +1336,7 @@ The single retrieval pass is my decision, recorded with its reasons and an expli
 
 Two items are open. The grounding threshold of 0.7 is provisional and uncalibrated. And the API protection mode: I kept mode none as the default, and as we saw, I am asking for that to be reviewed before company data.
 
-That is the design and the basis for each part of it. Whether it actually produces useful answers is a separate question.
+Backstage uses these same retrieval and validation decisions on every request. What changes when a coding assistant asks the question?
 
 **If useful:** both measurements are small and on invented pages; they guide defaults, they do not prove production quality. The validation chain itself is configured, not calibrated.
 
@@ -1176,9 +1344,83 @@ That is the design and the basis for each part of it. Whether it actually produc
 - Register: AI-01 (hybrid kept despite faithfulness 0.983), EVAL-04 (hit rate at 12 on 25 cases, not recall), SEC-01 (API mode).
 - Sources: docs/decision-log.md D-45, D-142, D-148, D-155, D-180, D-203; ADR-0008; ADR-0019; ADR-0020.
 
-## 52. Evaluation Approach
+## 65. Extending the Application with MCP
 
-*07 · Evaluation and demonstration*
+*12 · MCP and agent skills*
+
+Backstage calls the knowledge-query API. A coding assistant can use that same interface through a gateway.
+
+Engineers increasingly work inside AI coding tools. MCP, the Model Context Protocol, is an open protocol that lets an AI agent call tools. A gateway can expose our API as one tool, ask_the_docs, so a coding tool such as Cursor can ask the same question an engineer would ask in Backstage, through the same POST /query.
+
+Because it is the same API, the server-side path comes with it: hybrid retrieval, the answer validation, the configured masking, the shared daily limit and the audit record. Masking is configured, not yet shown in a live answer. What does not come with it is everything Backstage adds on the client side: the signed-in user, the per-user limits and the session identity. A coding-tool client needs its own authentication, authorisation, limits and governance before company use.
+
+*(Point to the three status panels.)* What is proven is small. In development I deployed a test gateway on Amazon Bedrock AgentCore, with no sign-in, and one client received a cited answer. Cursor is not tested. The test gateway is not deployed now, and a production build refuses it. The direction I have decided is to move to the company's own gateway when it exists and remove ours.
+
+The next slide shows the historical test gateway, then the interface choices and security implications.
+
+**If useful:**
+- The test gateway had no sign-in and the API underneath ran in the unauthenticated default, so the MCP path had no client identity at all.
+- Each MCP answer counts against the same daily question limit as Backstage questions.
+
+**Reference (not spoken):**
+- Register: DX-02 (Backstage-side controls do not transfer; gateway without sign-in; one client tested), DATA-04 (client-side residency).
+- Whether a gateway-hosted MCP server counts as "our own" under company policy (D-152) is an open question for me as owner (register section 7, item 7).
+Sources: D-152; D-162; D-207 (docs/decision-log.md:2375-2382); infra/constructs/mcp-gateway-construct.ts; docs/connect-ai-coding-tool.md:22-36; .scratch/mcp-gateway/issues/03-hand-over-to-company-gateway.md:17.
+
+## 66. MCP Test Gateway
+
+*12 · MCP and agent skills*
+
+This is the historical development gateway. It exposed one MCP tool, `ask_the_docs`, and called the same `POST /query` interface as Backstage. The demonstration proves the gateway mechanism for one historical client. It does not prove Cursor integration.
+
+The test gateway had no sign-in and it is not deployed now. A production build refuses it. Cursor is the intended coding client, with integration testing outstanding.
+
+The proposed company gateway must establish client identity, authorisation, limits, audit handling, residency and prompt-injection governance. Until then, this remains a direction rather than a company integration.
+
+**Reference (not spoken):**
+- Sources: infra/constructs/mcp-gateway-construct.ts; docs/connect-ai-coding-tool.md; D-162; D-207.
+
+## 67. MCP Tool Design and Security
+
+*12 · MCP and agent skills*
+
+The design question is which boundary to expose.
+
+The option we built returns a validated answer. The agent gets the server-side path: retrieval, the citation and grounding checks, the configured masking, the limit and the audit record. None of these is a guarantee: masking, for example, is configured but not yet shown live. The cost is that the agent receives prose and then writes again itself, so there are two generation steps, and the second one is outside our checks.
+
+The alternative returns the retrieved passages and lets the agent reason over the evidence. Coding agents would like that, but it skips the grounding check, so it would need its own controls. The MCP specification for this project considered a raw search tool and rejected it for that reason.
+
+*(Point to the four amber items.)* Before company use, four things need answers. Agent identity: which clients are approved, and how limits and audit apply per client. Residency: our model calls stay in the EU, but once an answer reaches a coding tool, it may be processed outside that boundary, depending on the client, its model provider and its configuration. Injection: documentation returned to an agent that can change code is a new form of the risk of instructions embedded in indexed pages. And testing: MCP Inspector and a test per client, which I propose and have not run.
+
+**If useful:**
+- Giving an agent the index itself was never evaluated, and I do not propose it: it would bypass the deprecated filter, the answer policy, the limits and the audit.
+- An EU deployment does not by itself make the whole client path EU-only.
+
+**Reference (not spoken):**
+- Register: DX-02, DATA-04 (proposed treatment: approved-client list with residency terms before company use).
+- Likely question: "Why not both tools?" A passages tool needs its own grounding, limits and audit design; none exists, and the spec rejected it.
+Sources: D-162 (docs/decision-log.md:2029-2031); D-152 (1940-1946); .scratch/mcp-gateway/spec.md:58; docs/connect-ai-coding-tool.md; MCP specification, modelcontextprotocol.io (authorisation guidance).
+
+## 68. Evaluation Architecture
+
+*13 · Evaluation*
+
+An evaluation case contains a question, an expected source and a reference answer. The live runner sends each case through the deployed query API. It records the returned answer, citations, refusal status and trace identifier. When audit access is available, it retrieves the matching audit evidence by trace ID.
+
+The deterministic scorer checks citations and refusals against the pass marks. Optional AgentCore judges add faithfulness and report-only correctness evidence. The report therefore covers the same API response that a user receives.
+
+Software tests, live checks and answer-quality evaluation answer different questions. Tests validate code and infrastructure. Live checks validate a deployment. Answer quality needs company cases and content-owner-approved references.
+
+The CLI runs on demand. It can write observations to a local file and optionally reads CloudWatch audit records. An optional EventBridge schedule invokes a Lambda with a bundled evaluation set. That Lambda calls the same runner, reads audit records from CloudWatch and logs observations; it does not run the offline scorer. Scoring the logged observations requires a separate step. The schedule is opt-in.
+
+The CI `eval-gate` always checks a fixture. When supplied observations exist, it scores them. A failure can block deployment review. The destination GitLab pipeline has not run.
+
+**Reference (not spoken):**
+- Sources: eval/live-runner.mjs; eval/scoring.py; eval/score.py; infra/lambdas/eval-runner/index.ts; infra/constructs/evaluation-schedule-construct.ts; infra/retrieval-stack.ts:163-166; .gitlab-ci.yml; docs/ci-pipeline.md.
+
+## 69. Evaluating Retrieval and Answer Quality
+
+*13 · Evaluation*
 
 We have a complete design. The obvious next question is whether it works, and that is really two questions.
 
@@ -1198,14 +1440,14 @@ The amber box is the limitation I care most about. If the right passage never re
 
 **Reference (not spoken):**
 - Register: EVAL-02 (no retrieval metric, cannot separate retrieval from generation misses), EVAL-03 (most choices rest on guidance or judgement).
-- Software evidence is in slide 54: 1,758 tests passed in a local run; 57 of 63 live checks in an earlier run against deployed development.
+- “Development Validation Results” records the software checks: 1,758 tests passed in a local run; 57 of 63 live checks in an earlier run against deployed development.
 - Likely question: "Why not just use an end-to-end score?" An end-to-end score tells you that something failed, not what to change. The chain is cheap to add because each stage has an observable output (approval list, ingestion job report, audit retrieved pages, judge scores, citations, refusal flag).
 - Likely question: "Is source coverage measurable?" Only against an agreed list of approved scopes, which does not exist yet (SEC-04).
 Sources: eval/AGENTS.md:8-19; eval/scoring.py:44-128; eval/evaluation_set.json; eval/live-runner.mjs:4, 175; tests/architecture/; docs/archive/live-proof-2026-11-26.md:11.
 
-## 53. Evaluation Method and Pass Marks
+## 70. Evaluation Dataset and Acceptance Criteria
 
-*07 · Evaluation and demonstration*
+*13 · Evaluation*
 
 To diagnose anything, you need cases. On the left is one real case from the evaluation set: the IDN-388 question from the retrieval section. A case names a question, the page the answer should cite, and a phrase the answer should contain; a refusal case says instead that the system should refuse.
 
@@ -1215,7 +1457,7 @@ So the correctness numbers you saw on the hybrid comparison are reported judge s
 
 On the right is the acceptance rule. Twenty-eight cases in four categories, each with a pass mark: the share of its cases that must pass. Multi-hop means the answer needs facts from more than one page. The retrieval comparison used the 25 cases that expect a source page.
 
-These pass marks are placeholders. They block no release, although the evaluation command does exit with a failure code when a category misses its mark. Real marks come from the company evaluation set, not from invented pages.
+These pass marks are placeholders. The CI gate checks a fixture and, when EVAL_OBSERVATIONS is set, scores the supplied run. A failed gate blocks the deployment review job. The destination GitLab pipeline has not run yet. Real marks need the company evaluation set, not invented pages.
 
 **If useful:**
 - Judge scores are another model's opinion. They are useful for spotting change between runs; they are not human-approved answers.
@@ -1227,9 +1469,9 @@ These pass marks are placeholders. They block no release, although the evaluatio
 - Likely question: "Why ship report-only correctness at all?" On invented pages, thresholds would be invented too (D-213, D-226). The proposal is to set them from the company set.
 Sources: eval/evaluation_set.json:28; eval/pass_marks.json; eval/scoring.py:24, 67-68, 86-91; eval/live-runner.mjs:176-184; eval/AGENTS.md:13-15; D-213; D-226.
 
-## 54. Development Results
+## 71. Development Validation Results
 
-*07 · Evaluation and demonstration*
+*13 · Evaluation*
 
 This is what has actually been demonstrated, and the subtitle sets its boundary: invented sample pages, in the development account. Answer quality on company documents is unmeasured.
 
@@ -1242,7 +1484,7 @@ On indexing, all 21 sample pages are indexed. They were loaded into the bucket b
 Retrieval quality has the ranking comparison. Answer quality is the gap: judges on invented pages, and one agreed company reference answer, for the payment question.
 
 **If useful:**
-- The ExportAll and IngestAll paths are tested in the Step Functions simulator and by unit tests; none has run against a real source.
+- The ExportSource and IngestSource paths are tested in the Step Functions simulator and by unit tests; none has run against a real source.
 - Every development answer reports the index as stale, because there is no configured source whose sync could be recorded.
 
 **Reference (not spoken):**
@@ -1252,17 +1494,19 @@ Retrieval quality has the ranking comparison. Answer quality is the gap: judges 
 - Register: OPS-02 (production never deployed), DATA-02 and SYNC-04 (untested index behaviour).
 Sources: green checkpoint run for this review (vitest 1,186 passed and 2 skipped; ingestion 312; eval 77; frontend 183); docs/archive/live-proof-2026-11-26.md:11, 141-150; .claude/reports/deck-review-codex-2026-11-28.md:12; .claude/reports/dev-answers-2026-11-30/README.md; sample-confluence/README.md:6-7, 30-42; D-206.
 
-## 55. Evaluation Priorities
+## 72. Outstanding Evaluation and Validation
 
-*07 · Evaluation and demonstration*
+*13 · Evaluation*
 
 So what would close the gap? This is the order I would run the evaluation work in, ordered by the risk or the decision each item informs. None of it has run yet, and the order should move with the system's real risks.
 
 First, a company reference set, with answers approved by content owners. Without it I cannot say the system solves the problem we started with, and I cannot set real pass marks. Second, synchronisation from the real sources, including deletion, which is where we prove that a deleted page actually leaves the index. Third, separating retrieval misses from generation misses, so we fix the right component. Fourth, adversarial prompt-injection cases, the known security gap. Fifth, a sweep of the grounding threshold, to see how many correct answers each setting refuses and how many unsupported ones it lets through. Then the tuning work: retrieval depth and the reranker, chunking and embedding comparisons, and the generation model.
 
-*(Point to the last column.)* The last column matters for planning. Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. Real-source synchronisation needs a separate test.
+Very little of this runs on today's harness unchanged. The reference set and the injection cases need new cases, and the injection cases need planted test pages. Separating misses needs a scorer, though its data is already in the audit records. The threshold, the retrieval settings and the model are deployment settings, so each value is a deploy. Chunking and embedding comparisons need a new data source or index for each option. Real-source synchronisation needs a separate test.
 
 One more limit: the runner has no repeat option, and results so far come from one or two runs. The hybrid answer comparison ran twice per case; the retrieval comparison ran once. Model answers vary between runs, so stability needs repeated runs.
+
+An engineer can also report a problem with an individual answer in Backstage. What happens to that report?
 
 **If useful:**
 - Chunking changes replace the data source and re-index; the data source name suffix must change too, or the replacement collides with the old name.
@@ -1274,9 +1518,73 @@ One more limit: the runner has no repeat option, and results so far come from on
 - Register: EVAL-01 to EVAL-04, SEC-02, DATA-02, AI-01; outstanding work in the register section 6.
 Sources: .claude/reports/retrieval-ab-2026-11-26.md; D-180; ADR-0021 and D-128 (no measurement); docs/archive/adr/0015:38; D-45; ADR-0008 (provisional threshold); docs/system/failure-modes.md:575; docs/RUNBOOK.md:264-266, 287-288; eval/live-runner.mjs:78-94; infra/constructs/query-guardrails.ts:58-96.
 
-## 56. Live Demonstration
+## 73. Feedback Processing Architecture
 
-*07 · Evaluation and demonstration*
+*14 · Feedback*
+
+Feedback does not change the index, the model or retrieval. A thumbs-down calls `POST /feedback`, which creates or updates a feedback item.
+
+[click] The feedback table stream starts the notifier for thumbs-down reports.
+[click] The notifier batches up to 25 changes and can wait 5 minutes. A repeated thumbs-down does not create a new notification.
+[click] The notification cap permits 25 emails per UTC day. The system records feedback even when it cannot send another email.
+[click] One eligible batch sends a digest to OpsAlerts. The digest contains trace IDs, categories and comments, never question text or source IP.
+[click] A failed batch reaches a 14-day failure queue and raises an alarm. Delivery to an inbox remains unproven.
+
+The email cap limits notifications. Separate controls limit the questions that trigger model calls.
+
+**Reference (not spoken):**
+- The notifier is deployed in development. A production review owner and alert address remain open.
+- Sources: infra/constructs/feedback-notify-construct.ts; src/modules/serving/feedback-handler.ts; src/modules/serving/feedback-notify.ts; docs/RUNBOOK.md.
+
+## 74. Cost Management and Usage Controls
+
+*15 · Cost management*
+
+The daily question limit and the monthly budget respond on different timescales.
+
+The daily question limit acts immediately. Once it is reached, further questions get HTTP 429 until midnight UTC. Development allows 40 a day; the proposed production limit is 125. The monthly budget is the backstop: when actual spend reaches 100 % of it, it sets the spend stop. But billing data arrives hours late, so the budget reacts hours after the spend.
+
+Both controls stop questions. Neither stops scheduled ingestion, storage or the rest of the infrastructure, which keep running and keep costing.
+
+On actual cost, measured development spend over one month was 1.17 US dollars, on a sample corpus with a few questions a day. That is not a production cost and I would not extrapolate from it. Storage and ingestion depend on the size and change rate of the real corpus, which we have not measured, so production cost modelling is outstanding. Company usage can provide those numbers.
+
+**If useful:** there are also email alerts on a daily budget and on cost anomalies. Earlier production estimates described an answer path that has since been removed, so they are no longer used. Requests per question, by type, are in appendix A7.
+
+**Reference (not spoken):**
+- Register: OPS-04 (M: production cost model outstanding; question limit does not stop ingestion or storage). alternatives-and-cost.md still has 9 `[VERIFY]` inputs.
+- Figures: dev 40 questions a day, budget 84 USD; proposed production 125 a day, 263 USD.
+- Sources: contracts/query-settings.ts:141; infra/config.ts:41-43; deployment/production.json; infra/constructs/cost-control-construct.ts:1-6, 168-240; docs/RUNBOOK.md:429; docs/system/alternatives-and-cost.md:198 and the Converse cost section; .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json. Appendix A4, A7.
+
+## 75. Cost Enforcement Flow
+
+*15 · Cost management*
+
+Two controls operate on different clocks. Each question reads the spend-stop state and conditionally increments the daily count. The first question over the daily cap receives 429 immediately.
+
+The monthly budget has delayed billing data. When actual spend reaches 100 percent and the notification arrives, SNS invokes the budget watcher. It writes a spend-stop item in the cost table. The query Lambda then returns 429 until an operator clears that item.
+
+Stopping answers does not stop ingestion, storage, alarms or budget processing. The budget protects later spend but cannot prevent the spend between a model call and delayed billing data.
+
+**Reference (not spoken):**
+- The cost filter is organisation-wide `project=rag-system`; no per-team cost logic exists.
+- Sources: src/implementations/dynamo/dynamo-cost-guard.ts; infra/lambdas/budget-watcher/index.ts; infra/constructs/cost-control-construct.ts; ADR-0005; ADR-0007.
+
+## 76. Integrated AWS Application Architecture
+
+*16 · Integrated AWS architecture*
+
+This view brings the application journeys together. The upper path prepares approved documents and writes the vector index. Backstage calls the query API; the query Lambda reads the index, uses state and calls Bedrock. Feedback reaches the notifier asynchronously through the feedback table stream.
+
+Evaluation calls the same API from a CLI or an optional scheduled runner. CloudWatch records audit and operational evidence. Alarms and budget controls support operators and enforce the configured spend stop. The MCP company gateway is a proposed integration; Cursor remains untested.
+
+This is a subsystem overview. The earlier views show the distinct state tables, workflow branches, trust boundaries and failure paths. Production validation remains outstanding. The demonstration follows one question through the development API.
+
+**Reference (not spoken):**
+- Sources: docs/system/system-map.md; infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/feedback-notify-construct.ts; infra/constructs/evaluation-schedule-construct.ts; src/compose.ts; docs/connect-ai-coding-tool.md.
+
+## 77. Live Demonstration
+
+*17 · Demonstration*
 
 With all of that in mind, here is the system answering live. The intended experience is the Backstage widget you saw at the start. Backstage is not deployed yet, so what you see now is the development API itself, called from Bruno, an API client, on the invented sample pages.
 
@@ -1290,7 +1598,7 @@ Three questions. The first asks about the on-call escalation process; watch the 
 
 *(Send "Query - out of corpus".)* Point to refused: true and the empty citations list. The fixed sentence comes back instead of a guess.
 
-*(Cmd+Tab back to the browser.)* If all three worked, press g, type 59 and Enter, which skips the two recorded slides. If anything failed, press the right arrow: the next two slides are the same three questions, recorded.
+*(Cmd+Tab back to the browser.)* If all three worked, press the down arrow three times to reach “Current Limitations”. If a request failed, advance once for the recorded answers.
 
 **If useful:**
 - Answers vary between runs. The escalation path itself must match the recording; the wording and the extra service lines can differ.
@@ -1300,18 +1608,24 @@ Three questions. The first asks about the on-call escalation process; watch the 
 - Before the talk, in the local Bruno app (do not commit): set the body text of "Query - grounded question" to "What is the on-call escalation process?"; of "Query - identifier" to "Who owns the communications?" (it sends the captured sessionId as x-rag-session-id, so it is the follow-up and must run second); of "Query - out of corpus" to "What is the office Wi-Fi password policy for guests at the Lisbon site?". Set baseUrl to the QueryApiEndpoint output, with the trailing slash. Large response font.
 - The collection's assertions were written for the original texts; a failed assertion on changed text does not mean the answer failed. Read the response body.
 - Checklist (README, "The live demo"): dev deployed, 21 sample pages indexed, daily limit not spent, spend stop off, one rehearsal run.
-- Presenter mode: g opens "go to slide"; the down arrow skips any remaining click steps and then moves to the next slide; slides 56 to 58 have no click steps, so three presses from slide 56 reach 59.
+- Presenter mode: g opens "go to slide"; the down arrow skips any remaining click steps and then moves to the next slide. From the live demonstration, three down-arrow presses skip both recordings.
 Sources: presentation/slidev/README.md, "The live demo"; bruno/README.md (requests 1, 2, 3 and the session header); bruno/rag-system/Query - identifier.bru.
 
-## 57. Recorded Demonstration: Cited Answer
+## 78. Recorded Demonstration: Cited Answer
 
-*07 · Evaluation and demonstration*
+*17 · Demonstration*
 
-This is the recorded fallback for the first question, from a development test. The answer draws on three pages from both sources: the Payments on-call rota and the payment vendor contacts in Confluence, and the Incident Response Runbook in GitLab. Each statement traces to one of them. The names and numbers come from the invented sample corpus.
+This is the recorded fallback for the first question, from a development test.
+
+The first part describes the Payments team's on-call escalation.
+
+The second describes the general incident escalation path.
+
+The third covers an external vendor. The answer draws on three pages from both sources: the Payments on-call rota and the payment vendor contacts in Confluence, and the Incident Response Runbook in GitLab. Each statement traces to one of them. The names and numbers come from the invented sample corpus.
 
 The thing to notice is that it combined several documents into one structured answer, which is the behaviour the payment question needs, on a smaller scale.
 
-*(If the live demonstration worked, you should not be on this slide: press g, 59, Enter.)*
+*(If the live demonstration worked, press the down arrow twice for “Current Limitations”.)*
 
 **If useful:**
 - The general escalation path was checked line by line against the runbook; the Payments lines against the sample Confluence pages (20 minutes, the named manager; the vendor's 30 minutes and the vault entry).
@@ -1321,9 +1635,9 @@ The thing to notice is that it combined several documents into one structured an
 - Trace ee667d28, 3 citations, 21-page corpus. The vault path is shortened on the slide.
 Sources: .claude/reports/dev-answers-2026-11-30/q-escalation-21.json (trace ee667d28); .claude/reports/dev-answers-2026-11-30/README.md.
 
-## 58. Recorded Demonstration: Follow-up and Refusal
+## 79. Recorded Demonstration: Follow-up and Refusal
 
-*07 · Evaluation and demonstration*
+*17 · Demonstration*
 
 On the left, the follow-up. The system rewrote "Who owns the communications?" using the earlier question, retrieved the escalation passage with hybrid search, and answered with one source: the incident commander owns communications, the engineers own the fix. The page says "comms", the question says "communications"; this recording used hybrid search, so it shows the combined search finding the passage, not semantic search on its own.
 
@@ -1331,7 +1645,7 @@ On the right, the refusal: nothing supports an answer, so the fixed sentence com
 
 Together these are the three behaviours the design promises: an answer drawn from several cited documents, a follow-up understood in context, and a refusal when the corpus had no answer. What they cannot show is quality on company documents. That is the subject of the last section.
 
-*(Press the right arrow to slide 59.)*
+*(Advance to “Current Limitations”.)*
 
 **If useful:**
 - Both were single recorded runs: 2.6 seconds for the follow-up, 1.8 seconds for the refusal.
@@ -1340,75 +1654,9 @@ Together these are the three behaviours the design promises: an answer drawn fro
 - Follow-up trace 9ff10618; refusal trace 9c68d541, audit step no-evidence, 12 passages retrieved and none cited.
 Sources: .claude/reports/dev-answers-2026-11-30/q-comms-21.json (trace 9ff10618); q-lisbon.json and audit-lisbon.json (trace 9c68d541).
 
-## 59. Engineering Knowledge Beyond Backstage
+## 80. Current Limitations
 
-*08 · Evolution, limitations and operation*
-
-The last section is about where this goes, what limits it today, and what I am asking for. The first direction follows from the application boundary we drew early on: the knowledge-query API is not tied to Backstage.
-
-Engineers increasingly work inside AI coding tools. MCP, the Model Context Protocol, is an open protocol that lets an AI agent call tools. A gateway can expose our API as one tool, ask_the_docs, so a coding tool such as Claude Code asks the same question an engineer would ask in Backstage, through the same POST /query.
-
-Because it is the same API, the server-side path comes with it: hybrid retrieval, the answer validation, the configured masking, the shared daily limit and the audit record. Masking is configured, not yet shown in a live answer. What does not come with it is everything Backstage adds on the client side: the signed-in user, the per-user limits and the session identity. A coding-tool client needs its own authentication, authorisation, limits and governance before company use.
-
-*(Point to the three status panels.)* What is proven is small. In development I deployed a test gateway on Amazon Bedrock AgentCore, with no sign-in, and Claude Code connected and got a cited answer. That is one client, once. Cursor and Kiro are untested. The test gateway is not deployed now, and a production build refuses it. The direction I have decided is to move to the company's own gateway when it exists and remove ours.
-
-Exposing an API to agents raises a design question of its own: what exactly should the tool return?
-
-**If useful:**
-- The test gateway had no sign-in and the API underneath ran in the unauthenticated default, so the MCP path had no client identity at all.
-- Each MCP answer counts against the same daily question limit as Backstage questions.
-
-**Reference (not spoken):**
-- Register: DX-02 (Backstage-side controls do not transfer; gateway without sign-in; one client tested), DATA-04 (client-side residency).
-- Whether a gateway-hosted MCP server counts as "our own" under company policy (D-152) is an open question for me as owner (register section 7, item 7).
-Sources: D-152; D-162; D-207 (docs/decision-log.md:2375-2382); infra/constructs/mcp-gateway-construct.ts; docs/connect-ai-coding-tool.md:22-36; .scratch/mcp-gateway/issues/03-hand-over-to-company-gateway.md:17.
-
-## 60. MCP Integration Boundaries
-
-*08 · Evolution, limitations and operation*
-
-The design question is which boundary to expose.
-
-The option we built returns a validated answer. The agent gets the server-side path: retrieval, the citation and grounding checks, the configured masking, the limit and the audit record. None of these is a guarantee: masking, for example, is configured but not yet shown live. The cost is that the agent receives prose and then writes again itself, so there are two generation steps, and the second one is outside our checks.
-
-The alternative returns the retrieved passages and lets the agent reason over the evidence. Coding agents would like that, but it skips the grounding check, so it would need its own controls. The MCP specification for this project considered a raw search tool and rejected it for that reason.
-
-*(Point to the four amber items.)* Before company use, four things need answers. Agent identity: which clients are approved, and how limits and audit apply per client. Residency: our model calls stay in the EU, but once an answer reaches a coding tool, it may be processed outside that boundary, depending on the client, its model provider and its configuration. Injection: documentation returned to an agent that can change code is a new form of the injection risk from the security section. And testing: MCP Inspector and a test per client, which I propose and have not run.
-
-**If useful:**
-- Giving an agent the index itself was never evaluated, and I do not propose it: it would bypass the deprecated filter, the answer policy, the limits and the audit.
-- An EU deployment does not by itself make the whole client path EU-only.
-
-**Reference (not spoken):**
-- Register: DX-02, DATA-04 (proposed treatment: approved-client list with residency terms before company use).
-- Likely question: "Why not both tools?" A passages tool needs its own grounding, limits and audit design; none exists, and the spec rejected it.
-Sources: D-162 (docs/decision-log.md:2029-2031); D-152 (1940-1946); .scratch/mcp-gateway/spec.md:58; docs/connect-ai-coding-tool.md; MCP specification, modelcontextprotocol.io (authorisation guidance).
-
-## 61. Architectural Evolution
-
-*08 · Evolution, limitations and operation*
-
-MCP is one direction. Four others are on record, and none is a promise: each reuses the existing pipelines, and each depends on evidence or a decision first.
-
-The company MCP gateway is the one we just covered. Feedback is built: a thumbs-down goes to a feedback endpoint, and a notifier batches comments into an email. The notifier is deployed in development, but the email delivery is not proven, and nobody owns reviewing the feedback yet.
-
-Further sources need more care than the table suggests. A new source is one more adapter on the shared engine, and the engine already handles planning, the hash check, removals, checkpoints, locks and retries. But each source brings its own API, authentication, rate limits, change detection, document format and approvals. The engine makes a new source smaller; it does not make it free.
-
-Attachments, PDF, Word and Excel files on a page, need a path for binary files; images stay out by my earlier decision. The evaluation set should show that missing attachments hurt answers before we build it.
-
-And question handling: splitting compound questions into parts, still inside a single retrieval pass. The agent loop stays closed until the evaluation set shows multi-hop questions failing.
-
-**If useful:**
-- Feedback emails hold the trace id, category and comment, never the IP address or the question; at most 25 a day. Flow in appendix A8.
-
-**Reference (not spoken):**
-- Register: feedback row in the decision inventory (email delivery unproven); register section 7, item 5 (one email per thumbs-down, needs a live test).
-- Likely question: "How long would a third source take?" Not estimated. The GitLab and Confluence adapters show the variety: SHA-based versus version-based change detection, Markdown versus rendered HTML, 80 versus 300 calls a minute.
-Sources: D-162; D-207; D-210; D-142 (reopen condition, docs/decision-log.md:1843); D-50; docs/system/system-map.md:59-62, 199-200; infra/retrieval-stack.ts:149; ingestion/common/engine.py.
-
-## 62. Current Limitations
-
-*08 · Evolution, limitations and operation*
+*18 · Limitations and conclusion*
 
 This is what limits the system today, grouped by what each item affects. The tags matter, because these are different kinds of thing: some are gaps, some are evaluation gaps, some are deliberate constraints, and some are dependencies on other teams.
 
@@ -1427,12 +1675,34 @@ Some of these close by testing on company documentation. Others need engineering
 - Two runs a day are scheduled, but a held lock can make later runs skip a source, so freshness has to be measured, not assumed.
 
 **Reference (not spoken):**
-- Register: SEC-01, SEC-02, SEC-04, EVAL-01, OPS-01, OPS-02, OPS-04, DX-01 (high or decision); SYNC-01, SYNC-02 (handoff gap, a potential scenario, not a confirmed fault), SYNC-04, DATA-02.
+- Register: SEC-01, SEC-02, SEC-04, EVAL-01, OPS-01, OPS-02, OPS-04, DX-01 (high or decision); SYNC-01, SYNC-02 (the export-to-indexing lock handover of ADR-0022 addresses the handoff gap; confirm the register status), SYNC-04, DATA-02.
 Sources: docs/system/non-functional-requirements.md:261-270; docs/system/failure-modes.md S1-S11; docs/system/functional-requirements.md section 9; .claude/reports/architecture-review-2026-12-01.md.
 
-## 63. Company Deployment Dependencies
+## 81. Future Application Extensions
 
-*08 · Evolution, limitations and operation*
+*18 · Limitations and conclusion*
+
+MCP is one direction. Other extensions depend on evidence or a decision first.
+
+The proposed company MCP gateway would replace the development gateway. The feedback workflow already exists. Email delivery and its review routine still need validation.
+
+Further sources need more care than the table suggests. A new source is one more adapter on the shared engine, and the engine already handles planning, the hash check, removals, checkpoints, locks and retries. But each source brings its own API, authentication, rate limits, change detection, document format and approvals. The engine makes a new source smaller; it does not make it free.
+
+Attachments, PDF, Word and Excel files on a page, need a path for binary files; images stay out by my earlier decision. The evaluation set should show that missing attachments hurt answers before we build it.
+
+And question handling: splitting compound questions into parts, still inside a single retrieval pass. The agent loop stays closed until the evaluation set shows multi-hop questions failing.
+
+**If useful:**
+- Feedback emails hold the trace id, category and comment, never the IP address or the question; at most 25 a day. See “Feedback Processing Architecture”.
+
+**Reference (not spoken):**
+- Register: feedback row in the decision inventory (batched email delivery unproven; needs a live test).
+- Likely question: "How long would a third source take?" Not estimated. The GitLab and Confluence adapters show the variety: SHA-based versus version-based change detection, Markdown versus rendered HTML, 80 versus 300 calls a minute.
+Sources: D-162; D-207; D-210; D-142 (reopen condition, docs/decision-log.md:1843); D-50; docs/system/system-map.md:59-62, 199-200; infra/retrieval-stack.ts:149; ingestion/common/engine.py.
+
+## 82. Company Deployment Requirements
+
+*18 · Limitations and conclusion*
 
 Each of these needs comes from a different owner, which is why I list them by who provides them.
 
@@ -1453,9 +1723,9 @@ Not every limitation closes by access. The prompt-injection mitigations and the 
 - Register: SEC-04 (approval record), EVAL-01 (reference answers), DX-01 (Backstage host), SEC-01 and OPS-01 (access mode and alert address).
 Sources: DEPLOYER.md:43-75 ("Questions for the owner") and section 5; eval/AGENTS.md.
 
-## 64. Company Deployment and Operation
+## 83. Deployment and Operational Readiness
 
-*08 · Evolution, limitations and operation*
+*18 · Limitations and conclusion*
 
 Company deployment has several outstanding needs. Before indexing company pages, I recommend an established access boundary and recorded approval for every listed scope. Real-source synchronisation and withdrawal still need verification.
 
@@ -1464,15 +1734,15 @@ Before people use company answers, the system also needs a proportionate securit
 As people use the system, evidence about answer quality, reliability, security and cost can guide future changes. These are proposed checks and needs, not an agreed rollout sequence.
 
 **If useful:**
-- "Access boundary" here means verified employee-only access or an approved service-to-service route, the recommendation from the security section. The protected mode that exists today proves possession of a shared secret, not identity.
+- "Access boundary" here means verified employee-only access or an approved service-to-service route, the recommendation from “API Authentication and Access Control”. The protected mode that exists today proves possession of a shared secret, not identity.
 
 **Reference (not spoken):**
 - Register: SEC-01 (access boundary before company data), SEC-05 (security review), OPS-02 (company deployment untested), DATA-02 (withdrawal test).
 Sources: .claude/reports/architecture-review-2026-12-01.md (SEC-01, SEC-05, OPS-02); DEPLOYER.md section 5; docs/owner-checklist.md.
 
-## 65. Answer Quality: A Company Example
+## 84. Validating Answers Against Company Documentation
 
-*08 · Evolution, limitations and operation*
+*18 · Limitations and conclusion*
 
 We started with this question. It gives us one concrete example for measuring answer quality.
 
@@ -1487,9 +1757,9 @@ This is one representative case. Broader evaluation needs company reference answ
 - Register: EVAL-01 (correctness and completeness are report-only today; proposal makes them acceptance criteria with thresholds from the company set).
 Sources: .claude/reports/dev-answers-2026-11-30/README.md (reference answer); DEPLOYER.md section 5; .claude/reports/architecture-review-2026-12-01.md section 4.
 
-## 66. Service Indicators
+## 85. Measuring Service Performance and Reliability
 
-*08 · Evolution, limitations and operation*
+*18 · Limitations and conclusion*
 
 An indicator is what we measure; an objective is the level we commit to. No service-level objectives are set. These proposed measurements can inform future targets.
 
@@ -1513,9 +1783,9 @@ Over time, these measurements can inform service objectives.
 - Alarm values: docs/RUNBOOK.md:411-450; freshness 22 h (sync-timing.ts:52-65); answer warning 48 h (query-settings.ts:167-169).
 Sources: D-26 (docs/decision-log.md:305); docs/RUNBOOK.md:411-450; infra/constructs/sync-timing.ts:52-65; contracts/query-settings.ts:167-169; Google SRE Workbook, "Implementing SLOs".
 
-## 67. Review Decisions and Request
+## 86. Decisions and Support Required
 
-*08 · Evolution, limitations and operation*
+*18 · Limitations and conclusion*
 
 Let me bring it together.
 
@@ -1534,14 +1804,14 @@ We started with one question: what payment types do we offer on the website? Com
 I will leave this slide up for questions.
 
 **If useful:**
-- If asked which decision comes first: access protection, before any company page is indexed (slide 64).
+- If asked which decision comes first: access protection, before any company page is indexed (see “Deployment and Operational Readiness”).
 
 **Reference (not spoken):**
-- Decisions map to register SEC-01, SEC-04, SEC-02 and SEC-03, EVAL-01; the stage gates are on slide 64. Feedback defaults: AI-01 and the retrieval-depth row of the decision inventory.
-- Appendix index for questions: slide 68; press g and the slide number.
+- Decisions map to register SEC-01, SEC-04, SEC-02 and SEC-03, EVAL-01; the proposed checks appear in “Deployment and Operational Readiness”. Feedback defaults: AI-01 and the retrieval-depth row of the decision inventory.
+- Advance once for the technical appendix index.
 Sources: .claude/reports/architecture-review-2026-12-01.md sections 2, 3 and 6; DEPLOYER.md section 5.
 
-## 68. Detail for questions
+## 87. Technical Appendix
 
 *Appendix*
 
@@ -1549,10 +1819,10 @@ I keep these slides back for questions. Each one gives the detail behind a point
 
 **Reference (not spoken):**
 - Navigation: press g, type the slide number, press Enter. Before you jump, note the slide you came from; return with g and that number. ↓ and ↑ move a whole slide, skipping the click steps.
-- Map: A1 traceability (69), A2 ExportAll (70), A3 IngestAll (71), A4 guardrail settings (72), A5 options ruled out (73), A6 question limit and budget (74), A7 MCP test gateway (75), A8 feedback flow (76), A9 requests per question (77), A10 alarms (78), A11 status by dimension (79).
-- Close the review on slide 67, not here.
+- Map: A1 traceability, A2 guardrail settings, A3 options ruled out, A4 question limit and budget, A5 MCP test gateway, A6 feedback flow, A7 requests per question, A8 alarms and A9 status by dimension. ExportSource and IngestSource appear in the main narrative.
+- Close the review on slide 83, not here.
 
-## 69. Requirements Traceability
+## 88. Requirements Traceability
 
 *A1 · Appendix*
 
@@ -1565,53 +1835,15 @@ This is the check I used to make sure nothing in the requirements was left witho
 
 Sources: docs/system/functional-requirements.md; docs/system/non-functional-requirements.md; the slides of sections 03 to 08.
 
-## 70. ExportAll: Every Branch
+## 89. Bedrock Guardrail Configuration
 
 *A2 · Appendix*
-
-This is ExportAll with every branch drawn. The Scheduler starts it at 03:00 and 12:00 UTC, with GitLab and Confluence in two parallel branches.
-
-[click] Each branch takes its own per-source lock in DynamoDB and plans batches sized to that source's API limit. If the lock is already held, the branch skips the source and logs it; it sends no email.
-[click] The batches run one at a time, with a checkpoint every 200 documents. A batch that times out counts as incomplete, and the later batches still run. Any other error stops that source, releases its lock and sends an alert email.
-[click] If at least one source is usable, ExportAll starts IngestAll and does not wait for it. Its lock is released at the end of the branch, and IngestAll takes a new one later, so the source is briefly unlocked between the two.
-[click] A first import of every candidate project is estimated at about six hours. That is an assumption, not a measurement.
-
-**Reference (not spoken):**
-- Limits: workflow 24 h; exporter Lambda 15 min; reserved concurrency 1 per exporter; lock expiry 24 h 30 min from acquisition; Scheduler retries twice within an hour, then a dead-letter queue with an alarm.
-- Handoff consistency (SYNC-02), a potential scenario, not a confirmed fault: in the unlocked gap a second export could write to the bucket. IngestAll commits the first export's `snapshotCapturedAt` and completeness flag, but the Bedrock job indexes the bucket as it is when the job runs, so the marker could describe different content, for example a partial second export under a "complete" marker. Runs nine and fifteen hours apart make it unlikely; nothing prevents it. Open: close the gap (hold or transfer the lock) or accept it, and add a simulator test of overlapping runs either way.
-- Verified in code (SYNC-03): acquiring the lock is one conditional `PutItem`; the "or own" clause is safe because each exporter has reserved concurrency 1; an exporter checks ownership before writing.
-- IngestAll start failure (SYNC-05): retried, one email, ExportAll ends as failed; exported changes stay in S3 unindexed until a later run.
-
-Sources: infra/constructs/export-all-construct.ts; infra/constructs/sync-timing.ts; ingestion/common/lock.py:4-10, 46-50, 100-104; infra/constructs/ingest-all-construct.ts:151, 271-272; register SYNC-02, SYNC-03, SYNC-05.
-
-## 71. IngestAll: Every Branch
-
-*A3 · Appendix*
-
-IngestAll indexes one source at a time, GitLab and then Confluence, and it is the workflow that decides whether freshness can be claimed.
-
-[click] For each source it takes a lock, starts the Bedrock ingestion job and polls it every 60 seconds until the job ends. If the Knowledge Base is busy, it retries and then skips the source for this run.
-[click] A complete job after a complete export is the only path that records the last complete sync. IngestAll's commit step does that: it calls the exporter function's commit action, which writes the marker and releases the lock in one DynamoDB transaction. After an incomplete export, the old marker stays. A failed job sends an email; so does an unknown outcome, which keeps the lock until it expires.
-[click] The job reads GitLab documents as Markdown and Confluence documents as rendered HTML.
-[click] The lock lasts 24 hours 30 minutes from when it was taken, longer than the 24-hour workflow timeout, so it cannot expire under a run that is still going.
-
-**Reference (not spoken):**
-- Tested: these paths run in the Step Functions simulator tests. Not tested: a real FAILED or STOPPED Bedrock job. What the index keeps after a failed job is unknown (SYNC-04); a forced-failure test in dev would settle it.
-- Not demonstrated: vectors leaving the index after a document is deleted from the bucket (DATA-02).
-- In development no source is configured (D-206), so this workflow does not exist there; the sample pages were indexed by an ingestion job started by hand, and the marker has advanced only in the simulator.
-- After the commit, a heartbeat metric feeds the 22 h freshness alarm.
-
-Sources: infra/constructs/ingest-all-construct.ts:33-34, 196-209; SOURCE_LOCK in infra/constructs/sync-timing.ts; ingestion/common/lock.py:138-184; tests/ingest-all-construct.test.ts; D-206; register SYNC-04, DATA-02.
-
-## 72. Guardrail Settings
-
-*A4 · Appendix*
 
 These are the exact guardrail settings. One guardrail sits on the answer-generation call: it screens the question with the content and prompt-attack filters, and it masks six sensitive-data types in the draft. A second guardrail runs the grounding check on its own, at 0.7. The masking is configured; we have not yet seen it mask a value in a live answer.
 
 **Reference (not spoken):**
 - Masked types: addresses, passwords, AWS access keys, AWS secret keys, card numbers, UK National Insurance numbers. Names, emails and phone numbers are deliberately not masked: contact details are a legitimate answer from a runbook.
-- Live masking: the one live test was refused by the grounding check (score 0.47), so masking is configured, not demonstrated (slide 54).
+- Live masking: the one live test was refused by the grounding check (score 0.47), so masking is configured, not demonstrated (slide 68).
 - The guard content is the question only, not the retrieved passages.
 - No guardrail on the follow-up rewrite or the non-answer check (SEC-03): same EU profile and Region, not the same protection.
 - Denied topics: the trial measured false blocks (4 of 18 fair questions, 1 of 4 held out); it did not measure what they would have prevented.
@@ -1619,9 +1851,9 @@ These are the exact guardrail settings. One guardrail sits on the answer-generat
 
 Sources: infra/constructs/query-guardrails.ts:17-28, 83, 111-120 (INPUT_CONTENT_FILTERS, OUTPUT_PII_ENTITIES); GUARDRAIL_BLOCK_TEXT and REFUSAL_TEXT in src/modules/answering/answer-policy.ts; ADR-0008; D-155; NFR-SEC-17.
 
-## 73. Options Ruled Out
+## 90. Architectural Alternatives Considered
 
-*A5 · Appendix*
+*A3 · Appendix*
 
 These are the options we tried or weighed and then set aside, with the decision record for each. They rest on different kinds of evidence: denied topics were measured in a trial; the Confluence converter failed in use; RetrieveAndGenerate and the Managed Knowledge Base fell to platform constraints; the others are judgements.
 
@@ -1631,11 +1863,13 @@ These are the options we tried or weighed and then set aside, with the decision 
 
 Sources: docs/decision-log.md (each entry named on the slide); docs/archive/research/denied-topics-trial-2026-11-25.md.
 
-## 74. Question Limit, Budget and Alerts
+## 91. Question Limit, Budget and Alerts
 
-*A6 · Appendix*
+*A4 · Appendix*
 
-The two cost controls act on different clocks. The daily limit counts questions and returns 429 from the first question over the limit, until midnight UTC. The budget depends on billing data, which arrives hours late, so spend continues until that data lands; then it sets the spend stop. Neither control stops ingestion or storage.
+The daily limit counts questions and returns 429 from the first question over the limit, until midnight UTC.
+
+The budget depends on billing data, which arrives hours late, so spend continues until that data lands; then it sets the spend stop. Neither control stops ingestion or storage.
 
 **Reference (not spoken):**
 - Values: dev 40 questions a day and 84 USD a month; proposed production 125 a day and 263 USD a month. The spend stop stays set until an operator resets it.
@@ -1645,34 +1879,36 @@ The two cost controls act on different clocks. The daily limit counts questions 
 
 Sources: DEFAULT_DAILY_CAP in contracts/query-settings.ts; DEFAULT_MONTHLY_BUDGET_USD in infra/config.ts; deployment/production.json; ADR-0007.
 
-## 75. MCP Test Gateway
+## 92. MCP Test Gateway Detail
 
-*A7 · Appendix*
+*A5 · Appendix*
 
-This is the test gateway I used to try the MCP route. It runs on Amazon Bedrock AgentCore and exposes one tool, ask_the_docs, which calls the same POST /query. So every answer keeps the server-side path: retrieval, the answer checks, the configured masking (not yet shown live), the daily limit and the audit record. What it does not get is anything Backstage adds: the signed-in user, per-user limits and session identity. The gateway had no sign-in, and it is not deployed at present.
+This is the test gateway I used to try the MCP route.
+
+It runs on Amazon Bedrock AgentCore and exposes one tool, ask_the_docs, which calls the same POST /query. So every answer keeps the server-side path: retrieval, the answer checks, the configured masking (not yet shown live), the daily limit and the audit record. What it does not get is anything Backstage adds: the signed-in user, per-user limits and session identity. The gateway had no sign-in, and it is not deployed at present.
 
 **Reference (not spoken):**
-- Proven: Claude Code connected once and received a cited answer. Cursor and Kiro not tested.
+- Proven: one client connected once and received a cited answer. Cursor is not tested.
 - A production build refuses the test gateway. The direction is the company gateway when it exists, then remove ours (D-207).
 - To show it live: redeploy development with the MCP gateway context first.
 - Open before company use (DX-02, DATA-04): client identity, approved clients, per-client limits and audit; returned content may be processed outside our EU boundary depending on the client and its model provider; whether a gateway-hosted server counts as "our own" under D-152 is for me to confirm.
 
 Sources: D-162; D-207; infra/constructs/mcp-gateway-construct.ts; docs/connect-ai-coding-tool.md.
 
-## 76. Feedback Flow
+## 93. Feedback Flow
 
-*A8 · Appendix*
+*A6 · Appendix*
 
 Feedback is built and deployed in development; email delivery is not yet proven.
 
-[click] A thumbs-down goes to POST /feedback, and the query Lambda writes one feedback item to the feedback table. Feedback items and emails are different things: every thumbs-down is kept as an item, whether or not it is emailed.
+[click] A thumbs-down goes to POST /feedback, and the query Lambda writes a feedback item to the feedback table. Feedback items and emails are different things: an item can exist without an email.
 [click] The table stream starts a notifier. It gathers up to 25 changes, waiting at most five minutes, into one batch, and sends at most one email per batch. A repeat thumbs-down on the same answer is not reported again.
 [click] A counter allows 25 emails a day. The first email over the limit is replaced by one closing notice; after that, no email that day. The items stay in the table.
 [click] Each email lists at most five reports and counts them all. A report holds the trace id, the category and the comment, never the IP address or the question text.
-[click] Put together, a thumbs-down becomes one item in the table, and usually one line in a batched email to the alarm inbox.
+[click] Put together, a thumbs-down creates or updates a feedback item. Eligible reports can appear in a batched email to the alarm inbox.
 
 **Reference (not spoken):**
-- Unverified: one email per thumbs-down, end to end; a live thumbs-down in dev would confirm it (register section 7, item 5).
+- Unverified: end-to-end delivery of a batched feedback email; a live thumbs-down in dev would test it (register section 7, item 5).
 - The alarm inbox address is still a placeholder (OPS-01), so in production nothing would arrive until it is set.
 - Nobody owns reviewing feedback yet.
 - Feedback items become eligible for deletion after 30 days (DynamoDB TTL).
@@ -1680,9 +1916,9 @@ Feedback is built and deployed in development; email delivery is not yet proven.
 
 Sources: infra/constructs/feedback-notify-construct.ts; docs/RUNBOOK.md, "Feedback emails".
 
-## 77. Requests per Question
+## 94. AWS Service Calls per Question
 
-*A9 · Appendix*
+*A7 · Appendix*
 
 A single retrieval pass is not a single model call. A first question that is answered makes four Bedrock requests: one embedding with Titan V2, two Converse calls to Haiku (the answer and the non-answer check) and one ApplyGuardrail grounding check. A follow-up adds one more Converse call, the rewrite. Refusals stop early: a draft that cites nothing, or a question the guardrail blocks, never reaches grounding or the non-answer check.
 
@@ -1694,22 +1930,22 @@ A single retrieval pass is not a single model call. A first question that is ans
 
 Sources: src/modules/answering/answer-policy.ts:59-90; src/implementations/bedrock/converse-generation.ts:121, 152, 159, 166; src/implementations/s3vectors/hybrid-retrieval.ts:80; src/compose.ts:94-96, 129-130.
 
-## 78. Alarms
+## 95. CloudWatch Alarms and Thresholds
 
-*A10 · Appendix*
+*A8 · Appendix*
 
 There are 31 alarms, and most of them sit on synchronisation, because that is where silent failure is most likely. They all notify one email topic, and its address is still a placeholder, so until it is set they fire and nobody hears.
 
 **Reference (not spoken):**
 - Counts from the RUNBOOK alarm table: 5 observability (question limit reached, permanent retrieval errors, audit delivery, refusal rate, Bedrock throttles), 4 query API, 3 cost control, 1 feedback, 8 exporter, 1 Knowledge Base ingestion failure, 4 ExportAll and 5 IngestAll, including 2 source-freshness alarms.
-- These thresholds are triggers for a person to look, not service-level objectives (D-26; slide 66).
+- These thresholds are triggers for a person to look, not service-level objectives (D-26; slide 82).
 - Gaps: a skipped run because the lock is held sends no email (SYNC-01); an oversized metadata file is skipped with no alarm; whether the throttle alarm counts our Converse throttles is unverified (OPS-03).
 
 Source: docs/RUNBOOK.md:411-450.
 
-## 79. Status by Dimension
+## 96. Implementation, Deployment and Validation Status
 
-*A11 · Appendix*
+*A9 · Appendix*
 
 Built, deployed and validated are three separate questions, and this table answers them for each part. The pattern is that almost everything is built, much of it is deployed in development, and validation stops at the sample pages. Two rows are assumptions rather than tests: the old index serving after a failed job, and vectors leaving the index after a deletion.
 

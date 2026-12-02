@@ -41,12 +41,25 @@ html.dark {
 }
 
 .slidev-layout {
+  position: relative;
   font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-size: 24px;
   line-height: 1.35;
   color: var(--text);
   background: var(--page);
   padding: 24px 40px 20px;
+}
+.slide-animation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  pointer-events: none;
+}
+.print-slide-container .slide-animation { display: none !important; }
+@media print {
+  .slide-animation { display: none !important; }
 }
 .slidev-layout h1 {
   font-family: inherit;

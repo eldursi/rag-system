@@ -4,7 +4,7 @@ layout: default
 
 <div class="sec">01 · Problem and application</div>
 
-# Discovering Internal Engineering Knowledge
+# The Knowledge Discovery Problem
 
 <p class="sub">One answer can require information from several GitLab and Confluence documents.</p>
 
@@ -65,7 +65,7 @@ layout: default
 
 <div class="sec">01 · Problem and application</div>
 
-# Proposed Experience in Backstage
+# Asking Questions in Backstage
 
 <p class="sub">Engineers ask questions in Backstage and receive answers linked to their sources.</p>
 
@@ -124,7 +124,7 @@ layout: default
 
 <div class="sec">01 · Problem and application</div>
 
-# Requirements
+# Application Requirements
 
 <p class="sub">Cited answers from approved, current documentation, with EU processing and cost controls.</p>
 
@@ -173,9 +173,9 @@ layout: default
 
 <div class="sec">01 · Problem and application</div>
 
-# Scope and Non-Goals
+# What the Application Supports
 
-<p class="sub">The first version answers questions from approved text documentation in a single retrieval pass.</p>
+<p class="sub">The application answers questions from approved text. Attachments and document-level permissions are outside its current scope.</p>
 
 <div class="cols c3 scope">
   <div class="panel">
@@ -191,7 +191,7 @@ layout: default
   <div class="panel r">
     <div class="k r">Operational targets not set</div>
     <p><b>No service-level target</b></p>
-    <p><b>No promised recovery time</b><br><span class="note">recovery is a manual restore or rebuild (owner decision)</span></p>
+    <p><b>No recovery-time target yet</b><br><span class="note">recovery requires a manual restore or rebuild</span></p>
   </div>
 </div>
 
@@ -215,10 +215,10 @@ On the right, operational targets I have not set: no service-level target and no
 And the maturity line at the bottom. This is a working implementation, deployed in a development account and evaluated on 21 invented sample pages. It has not yet run against company documentation. Built, deployed and validated are three different statements, and I keep them apart throughout.
 
 **If useful:**
-- The appendix (A11) lists each part on those three dimensions.
+- The appendix (A9) lists each part on those three dimensions.
 
 **Reference (not spoken):**
-- Likely question: "Why no SLO?" Recorded decision D-26; the service indicators on slide 66 are how a target would be set (OPS-05).
+- Likely question: "Why no SLO?" Recorded decision D-26; the service indicators on slide 82 are how a target would be set (OPS-05).
 Sources: AGENTS.md rule 7 (Jira); D-210 (images); ADR-0010 (approved corpus); D-142 (single pass); D-26 (docs/decision-log.md:305).
 -->
 
@@ -232,29 +232,27 @@ layout: default
 
 <p class="sub">RAG retrieves relevant internal documentation and gives it to the model as context for the answer.</p>
 
-<div class="cols c3 why">
-  <div class="panel">
-    <div class="k">Traditional search</div>
-    <p>Returns potentially relevant documents.</p>
-    <p class="note">The engineer reads and combines them.</p>
-  </div>
-  <div class="panel r">
-    <div class="k r">Standalone LLM</div>
-    <p>Generates an answer without reliable access to our current internal documentation.</p>
-  </div>
-  <div class="panel a chosen">
-    <div class="k a">RAG <span class="ok">chosen</span></div>
-    <p>Generates an answer using retrieved documentation as context.</p>
-    <p class="note">Cites the passages it used.</p>
-  </div>
+<div class="rag-compare">
+  <div class="rag-label">Without retrieval</div>
+  <div class="rag-step">Question</div><div class="rag-arrow">→</div>
+  <div class="rag-step">Language model</div><div class="rag-arrow">→</div>
+  <div class="rag-result">Answer without access to current internal documents</div>
+  <div class="rag-label selected">With retrieval</div>
+  <div class="rag-step">Question</div><div class="rag-arrow">→</div>
+  <div class="rag-step selected">Find relevant passages<br><span>then give them to the model</span></div><div class="rag-arrow">→</div>
+  <div class="rag-result selected">Answer with citations, or a refusal</div>
 </div>
 
-<div class="also mt-l"><b>Also considered.</b> Fine-tuning does not keep pace with changing facts or provide retrieved sources on its own. Putting all documentation into every prompt does not scale.</div>
+<div class="also mt-l"><b>Key limit:</b> retrieved evidence can support an answer, but it does not guarantee correctness.</div>
 
 <style>
-.why p { font-size: 22px; margin-bottom: 8px; }
-.why .note { font-size: 19px; }
-.why .chosen { background: var(--tint-blue); padding: 10px 14px 10px 16px; border-radius: 0 8px 8px 0; }
+.rag-compare { display: grid; grid-template-columns: 1.1fr 1fr 28px 1.55fr 28px 1.65fr; gap: 12px; align-items: center; margin-top: 36px; }
+.rag-label { font-size: 21px; font-weight: 700; }
+.rag-step, .rag-result { padding: 18px 12px; border: 2px solid var(--slate); border-radius: 9px; text-align: center; font-size: 19px; line-height: 1.25; }
+.rag-step span { font-size: 15px; font-weight: 400; }
+.rag-step.selected, .rag-result.selected { border-color: var(--blue); background: var(--tint-blue); }
+.rag-label.selected, .rag-arrow { color: var(--blue); }
+.rag-arrow { text-align: center; font-size: 26px; }
 .also { font-size: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
 </style>
 

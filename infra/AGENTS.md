@@ -7,7 +7,7 @@ Rules: see the root AGENTS.md.
   `RagDocsStack` (`web-stack.ts`) needs `--context docsStack=true`.
 - `ingestion-stack.ts` - Ingestion: the Corpus bucket, S3 Vectors KB, exporters (1 `SourceExportConstruct` per
   configured source, `constructs/source-export-construct.ts`, configs in `SOURCE_EXPORTS`), the 2 sync machines
-  (ExportAll, IngestSource, ADR-0022), the `SyncNoRedrive` managed policy, ops topic.
+  (ExportSource, IngestSource, ADR-0022), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - Answering: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`), cost guard, audit log, dashboard, the `ConversationTable` (Converse-path follow-ups:
   pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream,
@@ -63,8 +63,9 @@ Rules: see the root AGENTS.md.
   for a synth-only setting. A stack-made value (a resource name or ARN) is a row without a context key, passed in the
   `toQueryLambdaEnv` call. A production setting also needs a row in the key table of `deployment-config.ts` (its
   `parse` reuses the row: `setting('<key>', <JSON type>)`) and a row in `../deployment/README.md`.
-- Sync machines to exporter: the Lambda payload `action` (`acquire`, `exportBatch`, `summarise`, `release`,
-  `commit`), always with `source`; shapes in `../contracts/sync-protocol.contract.json`.
+- ExportSource to exporter: 1 Map item per scope, payload `{source, scope, owner}`; the worker returns
+  `{status, outcome?, waitSeconds?, heldBack, stale}` (`../ingestion/common/scope_worker.py`). The machine adds and removes the Source lock in native DynamoDB states;
+  the exporter only reads the lock before it writes.
 
 ## Tests that pin the rules
 - `../tests/architecture/`: `region`, `stack-ownership`, `query-api`, `query-api-iam`, `env-contract`,
@@ -89,17 +90,17 @@ Rules: see the root AGENTS.md.
   the 30 min queue handoff plus 30 min (ADR-0022). Keep one lock number.
 - Every sync timeout, retrier, lock number, the schedule hours and
   the freshness window live in `SYNC_TIMING` and its neighbours in `constructs/sync-timing.ts` (the exporter Lambda
-  timeout too); the shared states are built by `constructs/sync-steps.ts` (`exportSource`, the 1 Map item per source, and
-  `notify`). `constructs/export-all-construct.ts` (`ExportAll`) is the export machine with its EventBridge
-  Scheduler schedule; `constructs/ingest-source-construct.ts` (`IngestSource`) is the 11-state ingest machine, the `sync_ingest` Lambda (`../ingestion/sync_ingest`), its SQS request queue, DLQ,
+  timeout too); `constructs/sync-steps.ts` holds the shared parts (`notify`, the ingestion request contract, the export
+  owner). The scope loop of 1 Map item: `constructs/scope-export-steps.ts`. `constructs/export-source-construct.ts` (`ExportSource`) is the export machine,
+  with 1 EventBridge Scheduler schedule per source (off until context `syncSchedulesEnabled` is `true`); `constructs/ingest-source-construct.ts` (`IngestSource`) is the ingest machine (native reconcile, start, poll, lock renewal), its 2 Lambdas
+  (`../ingestion/accept_ingestion_request`, `../ingestion/commit_ingestion`), its SQS request queue, DLQ,
   consumer (`../ingestion/sync_consumer`) and the freshness alarms (ADR-0022). Pinned by
   `../tests/architecture/sync-machines.architecture.test.ts` and `../tests/ingest-source-construct.test.ts`.
-  The batch plan numbers (rate limits, scope weights, batch budget) live only in `../contracts/sync-protocol.contract.json`
-  (`plan`); `sync-timing.ts` imports it and `addPythonExportLambda` ships it in each exporter package.
-- Each exporter has `reservedConcurrentExecutions: 1`, so a 2nd call to a running exporter is refused: the account needs a Lambda concurrency limit of at
+  Per-source rate, concurrency and round caps: `sourceExportSettings` in `sync-timing.ts` (context `sourceExport`).
+- Each exporter's reserved concurrency is its `concurrency` setting (default 1), a cost cap only: the account needs a Lambda concurrency limit of at
   least 122 (`../DEPLOYER.md`, section 2, check 8).
 - Alarms are defined in 9 files in `constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
-  `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-all-construct.ts`,
+  `query-api-construct.ts`, `cost-control-construct.ts`, `python-export-lambda.ts`, `export-source-construct.ts`,
   `ingest-source-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 2 per sync machine), `s3-vectors-kb-construct.ts`.
   Full table: `../docs/system/architecture.md`, "CloudWatch alarms". A new or renamed alarm updates
   `../tests/architecture/alarm-names.architecture.test.ts` and its `../docs/RUNBOOK.md` row (D-114, D-115).

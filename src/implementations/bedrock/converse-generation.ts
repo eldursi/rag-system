@@ -152,7 +152,7 @@ export class ConverseGeneration implements AnswerGeneration {
     const retrieved = await this.config.retriever({ ...question, text: searchText });
     if (!retrieved.ok) return retrieved;
     const { passages } = retrieved.value;
-    const retrieval: RetrievalInfo = retrieved.value.fallback ? { fallback: true as const } : {};
+    const retrieval: RetrievalInfo = retrieved.value.vectorOnly ? { vectorOnly: true as const } : {};
     const withRetrieval = (draft: Result<Draft, RetrievalError>): Result<Draft, RetrievalError> =>
       draft.ok ? ok({ ...draft.value, retrieval }) : draft;
     // Nothing retrieved: nothing to cite, so no model call.

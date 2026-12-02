@@ -4,7 +4,7 @@ A listed file whose content fetch fails is PRESERVED (its key stays in ``seen_ke
 never marked removed). The run must also say it is incomplete: otherwise Bedrock indexes the retained
 old object with zero document failures and the workflow advances the Last complete sync.
 
-Incompleteness travels from the source client (an unread file) through ``engine.export_batch``
+Incompleteness travels from the source client (an unread file) through ``engine.export_scope`` (every scope, ``tests/support/runs.export_all``)
 (``SyncResult.export_complete``) into the batch result (``complete``), which the state machine
 gates the last complete sync write on.
 """

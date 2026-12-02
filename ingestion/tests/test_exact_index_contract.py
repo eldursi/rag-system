@@ -31,6 +31,6 @@ class TestExactIndexContract(unittest.TestCase):
         identifier = Identifier(**fixture["identifier"])
         table = RecordingTable()
 
-        DynamoExactIndex(table).put_identifier(identifier, doc)
+        DynamoExactIndex(table).put_identifier(identifier, fixture["exact_row"]["sk"], doc)
 
         self.assertEqual(table.item, fixture["exact_row"])

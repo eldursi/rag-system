@@ -43,11 +43,11 @@ Stage 8 adds 2 more calls if you choose it.
 | 6 | Runs the Bruno collection (`bru run --env dev`, see `bruno/README.md`). | All requests passed. The run spends 4 questions. |
 | 7 | Lists every alarm whose name starts with `Rag`, with its state. | The alarms exist. The table shows which alarms fire (`ALARM`). `docs/RUNBOOK.md` says what each alarm means. |
 | 8 | Optional, asks y/N first. Sets the Content pause (an Owner switch that stops all answers), asks 1 question, lifts the pause and asks again. | The question got 503 `content/paused` while paused and 200 after. The wizard does nothing if someone else already set a pause. If you stop the wizard while its pause is set, it lifts the pause on exit. |
-| 9 | Optional, asks y/N first. Starts 1 ExportAll run (the sync that copies the docs into S3; it then starts IngestAll, which indexes them) and checks it every 10 seconds for up to 3 minutes. | ExportAll ended `SUCCEEDED`. The wizard prints the list of states the run went through. On a failure it also prints the error. |
+| 9 | Optional, asks y/N first. Starts 1 ExportSource run for GitLab (the sync that copies the docs into S3; it then sends an ingestion request, and IngestSource indexes them) and checks it every 10 seconds for up to 3 minutes. | ExportSource ended `SUCCEEDED`. The wizard prints the list of states the run went through. On a failure it also prints the error. |
 
 ## Changes it makes
 
 Stages 1 to 7 only read from AWS, apart from the questions they spend.
 Stage 8 writes the pause item in the freshness table with the commands in `docs/RUNBOOK.md` ("Content pause").
-Stage 9 starts 1 ExportAll run, which starts 1 IngestAll run.
+Stage 9 starts 1 ExportSource run for GitLab. Its ingestion request starts 1 IngestSource run, `gitlab-<run name>`.
 The wizard never prints a secret.

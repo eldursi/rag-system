@@ -17,6 +17,12 @@ Present from `pnpm run dev`. Press `p` for the presenter view: a second window w
 the next slide. Put that window on the laptop and the deck on the projector. The deck follows the
 system theme; use the light theme on stage (`d` switches).
 
+The slides for the indexing outcomes, the retrieval decision, safeguards, answer validation, refusal, the recorded
+answer, the cost timeline and the MCP gateway contain looping GIFs. The detailed workflows and feedback use click-through
+builds: press the right arrow or Space to reveal each step. The PDF shows the final state; it cannot
+play animations. The embedded GIFs in `public/animations/` are snapshots. Update them whenever their
+source slides change. Original GIFs in `docs/assets/animations/` are historical versions.
+
 Keep a built `dist/` on the laptop as the backup. It uses hash URLs (`/#/7`), so any static web
 server can host it: run `python3 -m http.server 8848` inside `dist/` and open `http://127.0.0.1:8848/`.
 `rag-system-slides.pdf` is the exported deck (final state of every slide). Make it with `pnpm run export`:
@@ -50,13 +56,13 @@ review findings behind the deck are in `.claude/reports/architecture-review-2026
 | 1 | Cover | `slides.md` |
 | 2-6 | 01 Problem and application | `pages/01-problem.md` |
 | 7-9 | 02 Solution architecture | `pages/02-architecture.md` |
-| 10-15 | 03 Document ingestion | `pages/03-ingestion.md` |
-| 16-24 | 04 Document indexing | `pages/04-indexing.md` |
-| 25-40 | 05 Retrieval and answer generation | `pages/05-answering.md` |
-| 41-51 | 06 Security and platform operations, with the decision summary (50-51) | `pages/06-security-platform.md` |
-| 52-58 | 07 Evaluation and demonstration | `pages/07-evaluation.md` |
-| 59-67 | 08 Evolution, limitations and operation | `pages/08-evolution-pilot.md` |
-| 68-79 | Appendix A1-A11, shown only when asked | `pages/appendix.md` |
+| 10-17 | 03 Document ingestion | `pages/03-ingestion.md` |
+| 18-27 | 04 Document indexing | `pages/04-indexing.md` |
+| 28-46 | 05 Retrieval and answer generation | `pages/05-answering.md` |
+| 47-64 | 06 Application integration, security and platform operations | `pages/06-security-platform.md` |
+| 65-72 | 07 Evaluation and demonstration | `pages/07-evaluation.md` |
+| 73-83 | 08 MCP, integrated architecture and readiness | `pages/08-evolution-pilot.md` |
+| 84-93 | Appendix A1-A9, shown only when asked | `pages/appendix.md` |
 
 The running example is the sample Incident Response Runbook and the question "Who owns the
 communications?". The opening and closing example is "What payment types do we offer on the
@@ -66,9 +72,9 @@ PDF copies of earlier deck versions are in `backup/`, `backup-0112/`, `backup-13
 
 ## The live demo
 
-Slide 56 asks 3 questions live in dev, through Bruno: "What is the on-call escalation process?",
-the follow-up "Who owns the communications?", and the Lisbon guest Wi-Fi question. Slides 57 and 58
-show the recorded answers and follow slide 56 directly, so they are the fallback. Before the talk:
+Slide 70 asks 3 questions live in dev, through Bruno: "What is the on-call escalation process?",
+the follow-up "Who owns the communications?", and the Lisbon guest Wi-Fi question. Slides 71 and 72
+show the recorded answers and follow slide 70 directly, so they are the fallback. Before the talk:
 
 1. Check that dev is deployed (`docs/deploy-dev-from-a-laptop.md`) and holds all 21 sample pages:
    11 GitLab (`sample-corpus/`) and 10 Confluence (`sample-confluence/README.md`, "Load into dev").
@@ -82,9 +88,9 @@ show the recorded answers and follow slide 56 directly, so they are the fallback
    to the escalation question, `Query - identifier` to "Who owns the communications?" (it sends the captured
    `sessionId`, so it is the follow-up) and `Query - out of corpus` to the Lisbon question. Every dev answer
    shows `index.stale: true`, because dev has no configured source (D-206); that is expected.
-5. If the live demo works, skip the recorded slides: press `g`, type 59, Enter.
+5. If the live demo works, skip the recorded slides: press `g`, type 73, Enter.
 6. Ask the 3 questions once. The escalation answer varies between runs; the escalation path itself
-   must match slide 57. If the core answer differs, update slides 57 and 58 from the new record.
+   must match slide 71. If the core answer differs, update slides 71 and 72 from the new record.
 
 The recorded answers, traces and checks are in `.claude/reports/dev-answers-2026-11-30/` (not
 committed). `public/ui-answer.png` is not shown in the deck; `scripts/docs-images.mjs` copies it into the docs.
@@ -114,9 +120,9 @@ committed). `public/ui-answer.png` is not shown in the deck; `scripts/docs-image
 - `components/Arch.vue` draws the logical view: ingestion, indexing and answering, every row left to right
   (slide 7). `components/AppArch.vue` is the application view (slide 8). `components/AwsArch.vue` is the
   AWS architecture, drawn once and focused per section (`focus="all" | "ingest" | "index" | "query"`,
-  slides 9, 10, 16, 25, 49); its positions never change; its width is set once, as `.awsw` in `style.css`.
-  `QuerySeq.vue` is the runtime sequence (slide 26), `SyncTimeline.vue` the sync scenario (slide 23) and
-  `CosineAngle.vue` the cosine-similarity drawing (slide 19).
+  slides 9, 10, 17, 27, 57); its positions never change; its width is set once, as `.awsw` in `style.css`.
+  `QuerySeq.vue` is the runtime sequence (slide 28), `SyncTimeline.vue` the 2 sync timelines (`view="overlap"` and `view="freshness"`, the 2 slides before the failure-handling slide) and
+  `CosineAngle.vue` the cosine-similarity drawing (slide 21).
 - The docs use the images listed in `scripts/docs-images.mjs`. When a listed slide changes, run
   `pnpm run docs-images` and commit the images in `docs/assets/slides/`. The script reads `slides.md` and `pages/` in deck order, finds slides by title
   and captures each step; a slide without steps gets a PNG only. Install Chromium with `pnpm exec playwright install chromium` if needed.

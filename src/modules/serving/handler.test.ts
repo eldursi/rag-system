@@ -543,7 +543,7 @@ describe('the audit record can explain the answer it recorded', () => {
   // Whether hybrid fell back to vector-only reaches
   // the audit record on the answered AND the refused path. A fallback must never be silent.
   it('records a hybrid fallback, answered and refused, never in the response', async () => {
-    const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { fallback: true as const } };
+    const draft = { ...FakeAnswerGeneration.defaultDraft(), retrieval: { vectorOnly: true as const } };
     const router = (grounded: boolean) => new Router({
       generation: new FakeAnswerGeneration(draft),
       exactLookup: new FakeExactLookup(),

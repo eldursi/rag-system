@@ -1,7 +1,7 @@
 """The pure checkpoint planner (``engine.plan_checkpoint``) and the next state (``engine.finish_state``):
 new/changed/unchanged classification (I1), removal markers, cross-repo key isolation, the seen rules
 (unread, pending and held-back keys), withdrawn documents, global identifier planning with
-conflict-drop, and the cursor rule."""
+per-document exact rows, and the cursor rule."""
 import unittest
 from dataclasses import replace
 
@@ -171,15 +171,14 @@ class TestSeenRules(unittest.TestCase):
 
 
 class TestFinishState(unittest.TestCase):
-    def test_a_withdrawn_entry_loses_its_identifiers_and_claims_and_takes_the_new_metadata_sha(self):
+    def test_a_withdrawn_entry_loses_its_identifiers_and_takes_the_new_metadata_sha(self):
         ident = Identifier("route", "/x")
         prior = state_after([doc("a.md", ids=(ident,))])
         a = key_of("a.md")
-        prior.entries[a] = replace(prior.entries[a], claimed=(Identifier("route", "/y"),))
         record = held("a.md")
         plan = plan_of([], prior, extra_seen=(a,), held_back={record.key: record}, superseded=(a,))
         entry = finish(plan, prior, withdrawn_shas={a: "new-sha"}).entries[a]
-        self.assertEqual((entry.identifiers, entry.claimed, entry.metadata_sha), ((), (), "new-sha"))
+        self.assertEqual((entry.identifiers, entry.metadata_sha), ((), "new-sha"))
         self.assertEqual(entry.body_sha, prior.entries[a].body_sha)
 
     def test_a_withdrawn_entry_without_a_stored_metadata_file_keeps_its_metadata_sha(self):
@@ -246,35 +245,31 @@ class TestIdentifierPlanning(unittest.TestCase):
             [doc("a.md", body="---\ndeprecated: true\n---\ncurrent instructions", ids=(ident,))],
             prior,
         )
-        self.assertEqual([i.key for i in plan.sync.identifier_deletes], ["route#/x"])
+        self.assertEqual([(i.key, key) for i, key in plan.sync.identifier_deletes], [("route#/x", key_of("a.md"))])
         self.assertEqual(plan.sync.docs[0].indexed_identifiers, ())
 
     def test_identifier_change_puts_new_and_deletes_old(self):
         prior = state_after([doc("a.md", ids=(Identifier("route", "/old"),))])
         plan = plan_of([doc("a.md", ids=(Identifier("route", "/new"),))], prior)
         self.assertIn("route#/new", [i.key for i, _ in plan.sync.identifier_puts])
-        self.assertIn("route#/old", [i.key for i in plan.sync.identifier_deletes])
+        self.assertIn(("route#/old", key_of("a.md")), [(i.key, key) for i, key in plan.sync.identifier_deletes])
 
-    def test_duplicate_identifier_across_docs_is_dropped_not_indexed(self):
-        # An ambiguous identifier claimed by two docs → indexed for neither, and both keep the claim.
+    def test_duplicate_identifier_across_docs_indexes_both(self):
         ident = Identifier("route", "/checkout")
         plan = plan_of([doc("a.md", ids=(ident,)), doc("b.md", ids=(ident,))], SyncState())
-        self.assertEqual(plan.sync.identifier_puts, ())
-        self.assertEqual(plan.sync.conflicts, 1)
+        self.assertEqual({doc.key for _, doc in plan.sync.identifier_puts}, {key_of("a.md"), key_of("b.md")})
         state = finish(plan, SyncState())
-        self.assertEqual([state.entries[key_of(p)].claimed for p in ("a.md", "b.md")], [(ident,), (ident,)])
+        self.assertEqual([state.entries[key_of(p)].identifiers for p in ("a.md", "b.md")], [(ident,), (ident,)])
 
     def test_dropping_one_of_two_sharers_does_not_delete_still_owned_key(self):
-        # Start with a single owner indexed, then a second doc claims the same id (conflict → the
-        # prior row is removed), then back to a single owner (re-indexed). Verifies deletes never
-        # strip a key another doc still legitimately owns.
+        # A second document gets its own row without deleting the first.
         prior = state_after([doc("a.md", ids=(Identifier("route", "/c"),))])
         conflict_plan = plan_of(
             [doc("a.md", ids=(Identifier("route", "/c"),)), doc("b.md", ids=(Identifier("route", "/c"),))],
             prior,
         )
-        self.assertEqual(conflict_plan.sync.conflicts, 1)
-        self.assertIn("route#/c", [i.key for i in conflict_plan.sync.identifier_deletes])
+        self.assertEqual(conflict_plan.sync.identifier_deletes, ())
+        self.assertEqual([doc.key for _, doc in conflict_plan.sync.identifier_puts], [key_of("b.md")])
 
     def test_unfetched_doc_identifier_is_preserved(self):
         # An id owned only by an unfetched-but-seen doc must NOT be deleted.
@@ -283,32 +278,28 @@ class TestIdentifierPlanning(unittest.TestCase):
         self.assertEqual(plan.sync.identifier_deletes, ())
 
     def test_fetched_doc_cannot_steal_a_preserved_owners_identifier(self):
-        # a.md owns route#/x; next run a.md fetch-fails (preserved) and b.md
-        # claims route#/x. b must NOT get a put (would overwrite a.md's live row); it's a conflict.
+        # a.md is preserved while b.md gains its own row for the same identifier.
         ident = Identifier("route", "/x")
         prior = state_after([doc("a.md", ids=(ident,))])
         plan = plan_of([doc("b.md", ids=(ident,))], prior, extra_seen=(key_of("a.md"),))
-        self.assertEqual(plan.sync.identifier_puts, ())  # b.md does not overwrite the live row
+        self.assertEqual([doc.key for _, doc in plan.sync.identifier_puts], [key_of("b.md")])
         self.assertEqual(plan.sync.identifier_deletes, ())  # a.md's row preserved
-        self.assertEqual(plan.sync.conflicts, 1)
-        # b.md's state entry must not claim the ambiguous identifier.
+        # b.md records its own identifier.
         b_plan = next(d for d in plan.sync.docs if d.document.origin.path == "b.md")
-        self.assertEqual(b_plan.indexed_identifiers, ())
+        self.assertEqual(b_plan.indexed_identifiers, (ident,))
 
     def test_no_stale_row_when_conflicting_claimant_is_later_deleted(self):
-        # Full sequence: after the conflict above, delete b.md while a.md
-        # stays unfetched. There must be no stale delete pointing at the wrong doc, and a.md's
-        # identifier survives (it still exists).
+        # Delete b.md while a.md stays unfetched. Only b.md's row is removed.
         ident = Identifier("route", "/x")
         m1 = state_after([doc("a.md", ids=(ident,))])
         a_key = key_of("a.md")
         m2 = state_after([doc("b.md", ids=(ident,))], m1, extra_seen=(a_key,))
-        # route#/x is owned only by a.md in the state (b.md never indexed it).
+        # Both rows exist before b.md is removed.
         owners = [k for k, e in m2.entries.items() if ident in e.identifiers]
-        self.assertEqual(owners, [a_key])
+        self.assertEqual(set(owners), {a_key, key_of("b.md")})
         p3 = plan_of([], m2, extra_seen=(a_key,))  # b.md deleted, a.md still unfetched
         self.assertEqual([t.key for t in p3.sync.removal_markers], ["gitlab/r/b.md"])
-        self.assertEqual(p3.sync.identifier_deletes, ())  # a.md still owns route#/x
+        self.assertEqual(p3.sync.identifier_deletes, ((ident, key_of("b.md")),))
 
     def test_unchanged_run_with_identifier_emits_no_put(self):
         # A steady identical run must not re-upsert the identifier or look

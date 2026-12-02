@@ -9,8 +9,7 @@ For 1 allowlisted project, ``list_scope`` reads the default branch and its HEAD 
   more than ``COMPARE_MAX_PATHS`` paths: the tree is walked and only files whose blob id differs
   from the stored one are fetched (a held-back blob is skipped by the engine).
 
-In every case a stored file in ``reclaimable_keys`` (an identifier it lost in a conflict is free now)
-is read again at HEAD, so it can claim that identifier.
+Each stored document owns its own exact-index rows.
 
 The new branch and SHA go into ``Changes.cursors``; the engine keeps the old ones while a file of
 the project is unread. A project that cannot be read raises ``ScopeUnreadable``; the engine keeps
@@ -18,7 +17,8 @@ everything of it and marks it stale.
 """
 from __future__ import annotations
 
-from common.engine import Changes, Document, SyncState, reclaimable_keys, stored_keys_under
+from common.engine import Changes, Document, SyncState, stored_keys_under
+from common.retry import WaitRequired
 
 from . import content
 from .models import IDENTIFIER_KINDS, Diff, GitLabFile, ProjectHead, SourceDoc
@@ -54,7 +54,7 @@ def document_for(doc: SourceDoc) -> Document:
 
 class GitLabAdapter:
     name = "gitlab"
-    state_key = content.STATE_KEY
+    state_prefix = content.STATE_PREFIX
     key_prefix = f"{content.S3_PREFIX}/"
     cursor_fields = ("defaultBranch", "sha")
     optional_cursor_fields = ()
@@ -70,40 +70,58 @@ class GitLabAdapter:
     def scope_prefix(self, project: str) -> str:
         return content.s3_key_for(project, "")
 
-    def list_scope(self, state: SyncState, project: str) -> Changes:
-        reclaim = reclaimable_keys(state)  # unchanged files that may now own an identifier
+    def list_scope_resumable(self, state: SyncState, project: str, listing: dict | None, should_stop):
+        """``(changes, listing, wait_seconds)`` (spec 3.1). An unchanged HEAD or a compare needs no listing (2 or 3
+        calls). A tree walk is paged at the fixed HEAD commit: ``listing`` holds the head, the next page and the
+        files so far. It pauses when ``should_stop()`` says so after a page, or on ``WaitRequired`` (changes None);
+        a saved listing resumes at its next page, and a finished one gives the changes with no request."""
         prefix = self.scope_prefix(project)
-        stored = stored_keys_under(state, [prefix])
-        prior = state.cursors.get(prefix)
-        head = self._source.head(project)
-        diffs = None
-        if prior and prior["defaultBranch"] == head.branch:
-            if prior["sha"] == head.sha:  # unchanged: 2 calls, nothing fetched but a reclaim
-                return Changes(
-                    refs=self._reclaims(project, head, state, reclaim & stored), seen_keys=stored,
-                    cursors={prefix: prior},
-                )
-            diffs = self._source.compare(project, prior["sha"], head.sha)
-            if diffs is not None and len(diffs) > COMPARE_MAX_PATHS:
-                diffs = None
-        if diffs is None:
-            refs, seen, versions = self._walk(project, head, state)
-        else:
-            refs, seen, versions = self._diffed(project, head, diffs, stored)
-        return Changes(
-            refs={**self._reclaims(project, head, state, (reclaim & seen) - set(refs)), **refs},
-            seen_keys=frozenset(seen), versions=versions,
-            cursors={prefix: {"defaultBranch": head.branch, "sha": head.sha}},
-        )
+        if listing is None or listing.get("project") != project:
+            stored = stored_keys_under(state, [prefix])
+            prior = state.cursors.get(prefix)
+            head = self._source.head(project)
+            if prior and prior["defaultBranch"] == head.branch:
+                if prior["sha"] == head.sha:  # unchanged: 2 calls, nothing fetched
+                    return Changes(refs={}, seen_keys=stored, cursors={prefix: prior}), None, 0
+                diffs = self._source.compare(project, prior["sha"], head.sha)
+                if diffs is not None and len(diffs) <= COMPARE_MAX_PATHS:
+                    refs, seen, versions = self._diffed(project, head, diffs, stored)
+                    # A compare has no blob ids, so a call cannot skip the paths an earlier call saved. If this
+                    # call pauses, the engine saves this marker and the next call walks the tree at the same
+                    # commit instead: the walk skips every saved blob, so the scope always moves forward.
+                    resume = {"version": 1, "project": project, "head": [head.branch, head.sha, head.web_url],
+                              "page": "1", "files": [], "finished": False}
+                    return Changes(refs=refs, seen_keys=frozenset(seen), versions=versions,
+                                   cursors={prefix: {"defaultBranch": head.branch, "sha": head.sha}}), resume, 0
+            listing = {"version": 1, "project": project, "head": [head.branch, head.sha, head.web_url],
+                       "page": "1", "files": [], "finished": False}
+        head = ProjectHead(*listing["head"])
+        page_of = getattr(self._source, "list_tree_page", None)
+        if page_of is None:  # a source with no pages (test fakes): the whole tree at once
+            listing["files"] = [[f.path, f.blob_id] for f in self._source.list_tree(project, head)]
+            listing["finished"] = True
+        while not listing["finished"]:
+            try:
+                batch, listing["page"] = page_of(project, head, listing["page"])
+            except WaitRequired as wait:
+                return None, listing, wait.seconds
+            listing["files"].extend([f.path, f.blob_id] for f in batch)
+            listing["finished"] = not listing["page"]
+            if not listing["finished"] and should_stop():
+                return None, listing, 0
+        files = [GitLabFile(project, path, blob, head.branch, head.web_url, head.sha) for path, blob in listing["files"]]
+        refs, seen, versions = self._walk(project, files, state)
+        return Changes(refs=refs, seen_keys=frozenset(seen), versions=versions,
+                       cursors={prefix: {"defaultBranch": head.branch, "sha": head.sha}}), listing, 0
 
-    def _walk(self, project: str, head: ProjectHead, state: SyncState):
+    def _walk(self, project: str, files, state: SyncState):
         """The full tree: fetch a file whose blob id differs from the stored one, or that is
         held-back (a file reverted to its stored blob must lose its deprecated flag); every
         listed file is seen."""
         refs: dict[str, GitLabFile] = {}
         versions: dict[str, str] = {}
         seen: set[str] = set()
-        for f in self._source.list_tree(project, head):
+        for f in files:
             key = content.s3_key_for(project, f.path)
             seen.add(key)
             versions[key] = f.blob_id  # the held-back token
@@ -111,14 +129,6 @@ class GitLabAdapter:
             if entry is None or entry.version != f.blob_id or key in state.held_back:
                 refs[key] = f
         return refs, seen, versions
-
-    @staticmethod
-    def _reclaims(project: str, head: ProjectHead, state: SyncState, keys) -> dict[str, GitLabFile]:
-        """Refs for unchanged stored files to read again at HEAD (``reclaimable_keys``)."""
-        return {
-            key: GitLabFile(project, state.entries[key].label, "", head.branch, head.web_url, head.sha)
-            for key in keys
-        }
 
     def _diffed(self, project: str, head: ProjectHead, diffs: tuple[Diff, ...], stored: frozenset[str]):
         """Apply a compare: each side of a diff is judged against the scope on its own path."""

@@ -21,7 +21,7 @@ from tests.support.runs import export_all
 from tests.support.sources import (
     PROJECT, FakeConfluence, FakeGitLabProject, confluence_page as page, confluence_page_key as page_key,
 )
-from tests.support.stores import Exact, Store, stored_state
+from tests.support.stores import Exact, Store, save_state, stored_state
 
 
 def key(path: str) -> str:
@@ -149,10 +149,10 @@ class TestHeldBackNewerVersion(unittest.TestCase):
         ident = Identifier("jira-key", "OPS-1")
         prior = stored_state(self.store, GitLabAdapter(None))
         prior.entries[key("bad.md")] = replace(prior.entries[key("bad.md")], identifiers=(ident,))
-        self.store.objects[GitLabAdapter.state_key] = engine.encode_state(prior)
-        self.exact.rows[ident.key] = "old evidence"
+        save_state(self.store, GitLabAdapter(self.gitlab), prior)
+        self.exact.rows[(ident.key, key("bad.md"))] = "old evidence"
         self._push("s2", b"\xff")
-        self.assertNotIn(ident.key, self.exact.rows)
+        self.assertNotIn((ident.key, key("bad.md")), self.exact.rows)
         self.assertEqual(stored_state(self.store, GitLabAdapter(None)).entries[key("bad.md")].identifiers, ())
 
 

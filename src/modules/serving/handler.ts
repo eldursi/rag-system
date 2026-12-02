@@ -113,7 +113,7 @@ function statusForError(error: AppError): number {
 // The caller-facing sentence for a typed domain error. It never echoes `reason` or
 // `message`: those hold the Owner's free-text pause reason and raw AWS messages (account id,
 // role ARN, KB id). The boundary that owes the caller a safe string is this one, not the frontend.
-// Exhaustive like `statusForError`; `operatorDetailForError` keeps the detail for the audit record.
+// Exhaustive like `statusForError`; `auditDetailForError` keeps the detail for the audit record.
 function messageForError(error: AppError): string {
   switch (error.kind) {
     // Caller-actionable: they need to know it is a budget, not a fault, and when it clears.
@@ -122,7 +122,7 @@ function messageForError(error: AppError): string {
     case 'cost/spend-stop':
       return 'Ask the docs has reached its spending limit and is not answering right now.';
 
-    // Deliberately NOT the Owner's reason. "Please try again later" is all a colleague can act
+    // Deliberately NOT the Owner's reason. "Please try again later" is all a User can act
     // on, and the reason itself is often the sensitive part (see the header comment).
     case 'content/paused':
       return 'Ask the docs is paused while a page is removed. Please try again later.';
@@ -148,17 +148,14 @@ function messageForError(error: AppError): string {
   }
 }
 
-// The internal detail the caller must NOT see, preserved for the audit record. Sanitising the
-// response without this would have traded a privacy leak for a diagnosability hole: the Owner
-// pause reason and the AWS failure message are exactly what an Owner needs, they just belong in
-// the audit trail rather than in a colleague's browser.
-function operatorDetailForError(error: AppError): string {
+// Keep the pause reason or error message in the audit record. Do not include it in the response.
+function auditDetailForError(error: AppError): string {
   if ('reason' in error) return error.reason;
   if ('message' in error) return error.message;
   return assertNever(error);
 }
 
-// One /query request as the serving module sees it: everything the two projections read.
+// One /query request as the serving module sees it: the fields for the response and audit record.
 // `routed` reached the answer path; `rejected` was refused at the edge before it.
 export type ServedQuery = RoutedQuery | RejectedQuery;
 
@@ -196,7 +193,7 @@ export interface RejectedQuery {
 // backend trouble cannot turn a flood of 400s into 5xx responses.
 const AUDIT_FAILURE_POLICY = { routed: 'fail-closed', rejected: 'best-effort' } as const;
 
-// Share of retrieved passages the answer cited, 0-100. Read by both projections, so a support
+// Share of retrieved passages the answer cited, 0-100. Read by the response and audit record, so a support
 // conversation and the audit trail cannot describe the same answer differently.
 function contextUsagePercent({ result, retrievedPassages }: QueryOutcome): number {
   return result.ok && retrievedPassages && retrievedPassages > 0
@@ -256,7 +253,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     errorKind: result.ok ? undefined : result.error.kind,
     // The internal string the response does not carry. Kept here so an Owner keeps the AWS
     // failure message / pause reason that `messageForError` deliberately withholds.
-    errorDetail: result.ok ? undefined : operatorDetailForError(result.error),
+    errorDetail: result.ok ? undefined : auditDetailForError(result.error),
     traceId, // correlate the user-facing response with the audit record
     steps: answer?.steps, // a refusal's reason, or a judge outage that let the request continue unchecked on an answer
     // What the answer rested on. URIs only - a snippet would copy document text into the audit
@@ -271,7 +268,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     sessionHash: conversation?.hash,
     sessionRestarted: conversation?.restarted,
     sessionOwnerMismatch: served.sessionOwnerMismatch ? true : undefined,
-    hybridFallback: outcome.retrieval?.fallback,
+    hybridFallback: outcome.retrieval?.vectorOnly,
     sessionSaveFailed: outcome.sessionSaveFailed,
   };
 }
@@ -307,7 +304,7 @@ function questionText(body: unknown): Result<string, { error: string; note: stri
 
 // Drives one query through the answer path, writes its audit record and returns its response.
 // `body` is the decoded request body; a body without a valid `text` is a 400 `request/malformed`,
-// audited best effort. It never throws: the pipeline returns an outcome for every request, including a timeout.
+// audited best effort. It never throws: the answer path returns an outcome for every request, including a timeout.
 export async function handleQuery(
   router: Router,
   auditLog: AuditLog,

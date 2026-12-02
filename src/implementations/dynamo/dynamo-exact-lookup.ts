@@ -3,11 +3,11 @@
 // is a link, never Evidence.
 //
 // Miss and failure differ: an identifier not in the index is omitted from the result (a miss only
-// means no link). A backend failure (table missing, IAM, throttle, timeout, unprocessed keys)
-// returns lookup/backend-unavailable; a fault is never reported as a miss. The Router lets the answer continue without it
-// on it and records the message on the audit record. The reader uses only `title` and `sourceUri`;
+// means no link). A backend failure (table missing, IAM, throttle, timeout) returns
+// lookup/backend-unavailable; a fault is never reported as a miss. The Router lets the answer continue
+// and records the message on the audit record. The reader uses only `title` and `sourceUri`;
 // rows written before D-209 also carry `text` and `exactEvidenceVersion`, which it ignores.
-import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
+import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { ExactMatch, Identifier } from '../../core/entities/entities.js';
 import { errorMessage, type LookupError } from '../../core/errors/errors.js';
@@ -38,39 +38,22 @@ export class DynamoExactLookup implements ExactLookup {
 
   async lookup(identifiers: readonly Identifier[]): Promise<Result<ExactMatch[], LookupError>> {
     if (identifiers.length === 0) return ok([]);
-    // Dedupe by composite key: BatchGet rejects duplicate keys.
+    // Dedupe identifiers while preserving their requested order.
     const byKey = new Map<string, Identifier>();
     for (const id of identifiers) byKey.set(identifierKey(id), id);
-    const keys = [...byKey.keys()].map((pk) => ({ pk }));
-    // BatchGetItem takes up to 100 keys; the classifier detects at most 4, so 1 batch is enough.
     try {
-      const resp = (await this.client.send(
-        // Strongly consistent: exact rows are deleted when a document is withdrawn, and an
-        // eventually consistent read could still return a row ingestion just removed.
-        new BatchGetCommand({
-          RequestItems: { [this.config.tableName]: { Keys: keys, ConsistentRead: true } },
-        }),
-      )) as {
-        Responses?: Record<string, ExactIndexItem[]>;
-        UnprocessedKeys?: Record<string, unknown>;
-      };
-      // Unprocessed keys mean the lookup did not complete; reporting them as misses would be wrong.
-      const unprocessed = resp.UnprocessedKeys?.[this.config.tableName];
-      if (unprocessed && (unprocessed as { Keys?: unknown[] }).Keys?.length) {
-        return err({ kind: 'lookup/backend-unavailable', message: 'DynamoDB returned unprocessed keys' });
-      }
-      const items = resp.Responses?.[this.config.tableName] ?? [];
-      // BatchGet response order is not guaranteed, so matches follow the requested order, which
-      // gives the `related` links a stable order.
-      const itemByKey = new Map<string, ExactIndexItem>();
-      for (const item of items) {
-        if (typeof item.pk === 'string') itemByKey.set(item.pk, item);
-      }
       const matches: ExactMatch[] = [];
       for (const [key, id] of byKey) {
-        const item = itemByKey.get(key);
-        if (!item) continue; // miss: no `related` link
-        matches.push({ identifier: id, title: item.title, sourceUri: item.sourceUri });
+        const resp = (await this.client.send(new QueryCommand({
+          TableName: this.config.tableName,
+          KeyConditionExpression: 'pk = :pk',
+          ExpressionAttributeValues: { ':pk': key },
+          ConsistentRead: true,
+          Limit: 3,
+        }))) as { Items?: ExactIndexItem[] };
+        for (const item of resp.Items ?? []) {
+          matches.push({ identifier: id, title: item.title, sourceUri: item.sourceUri });
+        }
       }
       return ok(matches);
     } catch (e) {

@@ -14,6 +14,7 @@ title (``label``) and parent page id (``parent``).
 from __future__ import annotations
 
 from common.engine import Changes, Document, SyncState
+from common.retry import WaitRequired
 
 from . import content
 from .models import PageSummary
@@ -22,7 +23,7 @@ from .ports import ConfluenceSource
 
 class ConfluenceAdapter:
     name = "confluence"
-    state_key = content.STATE_KEY
+    state_prefix = content.STATE_PREFIX
     key_prefix = content.PAGE_PREFIX
     cursor_fields = ("spaceId",)
     optional_cursor_fields = ("deprecated",)
@@ -38,11 +39,40 @@ class ConfluenceAdapter:
     def scope_prefix(self, space: str) -> str:
         return f"{content.PAGE_PREFIX}{space}/"
 
-    def list_scope(self, state: SyncState, space: str) -> Changes:
+    def list_scope_resumable(self, state: SyncState, space: str, listing: dict | None, should_stop):
+        """``(changes, listing, wait_seconds)`` (spec 3.1). ``listing`` holds the space id, the next cursor URL and
+        the pages so far; it pauses when ``should_stop()`` says so after a page, or on ``WaitRequired`` (changes
+        None). The ``deprecated`` labels are read once the pages are complete; a finished listing gives the changes
+        with no request."""
         prefix = self.scope_prefix(space)
         prior = state.cursors.get(prefix)
-        space_id = prior["spaceId"] if prior else self._source.space_id(space)
-        pages = self._source.list_space(space, space_id)
+        if listing is None or listing.get("space") != space:
+            space_id = prior["spaceId"] if prior else self._source.space_id(space)
+            listing = {"version": 1, "space": space, "spaceId": space_id, "next": None, "pages": [], "finished": False}
+        space_id = listing["spaceId"]
+        page_of = getattr(self._source, "list_space_page", None)
+        if page_of is None:  # a source with no pages (test fakes): the whole space at once
+            whole = self._source.list_space(space, space_id)
+            listing["pages"] = [[p.page_id, p.version, p.parent_id, p.title] for p in whole]
+            listing["deprecated"] = sorted(p.page_id for p in whole if p.deprecated)
+            listing["finished"] = True
+        while not listing["finished"]:
+            try:
+                if "listed" not in listing:
+                    batch, listing["next"] = page_of(space, space_id, listing["next"])
+                    listing["pages"].extend([p.page_id, p.version, p.parent_id, p.title] for p in batch)
+                    if listing["next"] is None:
+                        listing["listed"] = True
+                    elif should_stop():
+                        return None, listing, 0
+                    continue
+                listing["deprecated"] = sorted(self._source.deprecated_ids(space, space_id))
+                listing["finished"] = True
+            except WaitRequired as wait:
+                return None, listing, wait.seconds
+        flagged = set(listing["deprecated"])
+        pages = [PageSummary(space, pid, version, parent, title, pid in flagged)
+                 for pid, version, parent, title in listing["pages"]]
         # A label added or removed without an edit keeps the version, so compare the labelled
         # ids with the last listing's and fetch every page that flipped.
         labelled = sorted({p.page_id for p in pages if p.deprecated})
@@ -57,7 +87,7 @@ class ConfluenceAdapter:
                 str(page.version), page.parent_id, page.title
             ) or page.page_id in flipped:
                 refs[key] = page
-        return Changes(refs=refs, seen_keys=frozenset(versions), versions=versions, cursors={prefix: cursor})
+        return Changes(refs=refs, seen_keys=frozenset(versions), versions=versions, cursors={prefix: cursor}), listing, 0
 
     def fetch(self, ref: PageSummary) -> Document | None:
         page = self._source.read_page(ref)

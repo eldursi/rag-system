@@ -2,8 +2,8 @@
 // The AWS solution architecture, drawn once with the real services and their calls.
 // Each slide passes a `focus`: the services of that stage stay at full strength and the rest fade.
 //   all     - overview (section 02) and the assembled architecture (section 06)
-//   ingest  - document ingestion: Scheduler, ExportAll, exporters, Secrets Manager, S3 corpus
-//   index   - document indexing: IngestAll, Knowledge Base ingestion job, S3 Vectors
+//   ingest  - document ingestion: Scheduler, ExportSource, exporters, Secrets Manager, S3 corpus
+//   index   - document indexing: SQS queue, IngestSource, Knowledge Base ingestion job, S3 Vectors
 //   query   - question answering: API Gateway, query Lambda, Bedrock runtime, guardrails, index
 // `step` (overview only): 0 = question path, 1 = plus document preparation, 2 = plus operations.
 // Positions never change between focuses, so the audience keeps one map.
@@ -26,11 +26,11 @@ const nodes: N[] = [
   { id: 'alarms', x: 872, y: 206, name: 'Alarms, budgets', sub: 'SNS email', icon: 'sns', g: 'o' },
   { id: 'sources', x: 64, y: 350, name: 'GitLab', sub: 'Confluence', ext: true, g: 'p' },
   { id: 'sched', x: 210, y: 350, name: 'Scheduler', sub: '03:00, 12:00', icon: 'eventbridge', g: 'p' },
-  { id: 'export', x: 344, y: 350, name: 'ExportAll', sub: 'Step Functions', icon: 'stepfunctions', g: 'p' },
+  { id: 'export', x: 344, y: 350, name: 'ExportSource', sub: 'per source', icon: 'stepfunctions', g: 'p' },
   { id: 'exporters', x: 490, y: 350, name: 'Exporters', sub: 'Lambda', icon: 'lambda', g: 'p' },
   { id: 'corpus', x: 616, y: 350, name: 'S3 bucket', sub: 'documents', icon: 's3', g: 'p' },
   { id: 'kb', x: 752, y: 350, name: 'Knowledge', sub: 'Base job', icon: 'kb', g: 'p' },
-  { id: 'ingest', x: 900, y: 350, name: 'IngestAll', sub: 'Step Functions', icon: 'stepfunctions', g: 'p' },
+  { id: 'ingest', x: 900, y: 350, name: 'IngestSource', sub: 'per request', icon: 'stepfunctions', g: 'p' },
 ]
 
 // Arrows: q = question path (solid), p = document preparation (dashed).
@@ -51,7 +51,7 @@ const edges: E[] = [
   { id: 'p-kb', k: 'p', d: 'M646,350 L722,350', lab: 'reads', at: [684, 340] },
   { id: 'p-job', k: 'p', d: 'M870,350 L782,350', lab: 'starts', at: [826, 340] },
   { id: 'p-vec', k: 'p', d: 'M752,318 L752,206 L672,206', lab: 'chunks, embeds', at: [760, 300], anchor: 'start' },
-  { id: 'p-start', k: 'p', d: 'M344,420 L344,444 L900,444 L900,422', lab: 'starts IngestAll', at: [560, 438] },
+  { id: 'p-start', k: 'p', d: 'M344,420 L344,444 L900,444 L900,422', lab: 'ingestion request via SQS', at: [622, 438] },
 ]
 
 const QN = new Set(['backstage', 'apigw', 'lambda', 'runtime', 'guard', 'logs', 'dynamo', 'vectors'])
@@ -87,7 +87,7 @@ function head(d: string) {
   return [p(bx + w * Math.sin(a), by - w * Math.cos(a)), p(x2, y2), p(bx - w * Math.sin(a), by + w * Math.cos(a))].join(' ')
 }
 
-const label = computed(() => 'AWS solution architecture in eu-west-1. Question path: Backstage plugin, API Gateway, query Lambda, which uses DynamoDB for limits and sessions, Bedrock runtime for the Titan V2 embedding, the Converse call to Claude Haiku 4.5 with a guardrail, a Converse non-answer check and, for follow-ups, a Converse rewrite, a separate ApplyGuardrail grounding check, an S3 Vectors hybrid query, and CloudWatch audit records. Document preparation: Scheduler at 03:00 and 12:00 UTC starts ExportAll, whose exporter Lambdas read GitLab and Confluence with tokens from Secrets Manager and write documents to an S3 bucket; ExportAll starts IngestAll, which starts a Knowledge Base ingestion job that chunks and embeds the documents into S3 Vectors. DynamoDB holds locks and sync state. Alarms and budgets notify by SNS email.')
+const label = computed(() => 'AWS solution architecture in eu-west-1. Question path: Backstage plugin, API Gateway, query Lambda, which uses DynamoDB for limits and sessions, Bedrock runtime for the Titan V2 embedding, the Converse call to Claude Haiku 4.5 with a guardrail, a Converse non-answer check and, for follow-ups, a Converse rewrite, a separate ApplyGuardrail grounding check, an S3 Vectors hybrid query, and CloudWatch audit records. Document preparation: 2 schedules, one per source, at 03:00 and 12:00 UTC each start an ExportSource execution, whose exporter Lambda reads GitLab or Confluence with tokens from Secrets Manager and writes documents to an S3 bucket. Each finished export sends one request through an SQS queue and a consumer Lambda, which starts an IngestSource execution. It starts a Knowledge Base ingestion job that chunks and embeds the documents into S3 Vectors. DynamoDB holds locks and sync state. Alarms and budgets notify by SNS email.')
 </script>
 
 <template>

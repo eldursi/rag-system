@@ -81,6 +81,7 @@ nav:
   - Deploy:
       - Deployer guide, company account: deployer-guide.md
       - Dev account from a laptop: deploy-dev-from-a-laptop.md
+      - Dev deploy and test, copy and paste: dev-deploy-and-test.md
       - Ask the docs from an AI coding tool (test gateway): connect-ai-coding-tool.md
       - Release checks after a deploy: release-checks.md
       - Sources and tokens: 13_connecting_data_sources.md

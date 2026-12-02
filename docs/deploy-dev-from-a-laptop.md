@@ -16,6 +16,7 @@ The page has 2 parts:
 
 **The stacks already exist in the account?** Skip the procedure. Use
 [Redeploy an account that already has the stacks](#redeploy-an-account-that-already-has-the-stacks).
+For a short copy-paste runbook with the mock sources, see [Dev deploy and test, copy and paste](dev-deploy-and-test.md).
 
 ---
 
@@ -26,7 +27,7 @@ Run every command from the repo root, in 1 terminal.
 
 **Each deploy replaces the whole configuration.** CDK does not remember the `--context` values of the last deploy.
 A value that you leave out goes back to its default. For example, a deploy without the source settings deletes the
-2 sync machines (ExportAll and IngestAll). Pass the same settings every time.
+2 sync machines (ExportSource and IngestSource). Pass the same settings every time.
 
 1. Sign in. The session lasts some hours; sign in again when a command says the credentials expired.
 
@@ -104,7 +105,59 @@ A value that you leave out goes back to its default. For example, a deploy witho
    ```
 
    **Worked when:** both stacks show `UPDATE_COMPLETE`. With a source set, the second command lists the
-   ExportAll and IngestAll machines. Then run the quick check (Step 13).
+   ExportSource and IngestSource machines. Then run the quick check (Step 13).
+
+### If step 6 fails with "Cannot update export ... in use by RagRetrievalStack"
+
+The full message is `Cannot update export RagIngestionStack:ExportsOutputRef<name> as it is in use by RagRetrievalStack`.
+The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads. The first case is `ExactIndexTable`:
+its key change (D-262) replaces the table. CloudFormation refuses the change and rolls `RagIngestionStack` back.
+Nothing changed. Deploying the stacks in another order does not help: `RagRetrievalStack` depends on
+`RagIngestionStack`, so the ingestion stack always deploys first.
+
+Dev only. In the company account, stop and report (`DEPLOYER.md`, section 6).
+
+1. Check the Spend stop. Step 2 deletes `CostTable`, and a new table starts without the latch:
+
+   ```bash
+   COST_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagRetrievalStack \
+     --query "StackResources[?contains(LogicalResourceId,'CostTable')].PhysicalResourceId" --output text)
+   aws dynamodb get-item --table-name "$COST_TABLE" --key '{"pk":{"S":"spend-stop"}}'
+   ```
+
+   **Worked when:** the command prints nothing (no Spend stop). If it prints an item, set the Spend stop again after
+   step 3 ([RUNBOOK.md](RUNBOOK.md), "Cost cap").
+
+2. Delete `RagRetrievalStack`. This removes the import. It also deletes the query API, the conversation, feedback and
+   cost tables, and the `/rag/audit-retrieval` log group. `RagIngestionStack` keeps the corpus and the Knowledge Base.
+
+   ```bash
+   aws cloudformation wait stack-rollback-complete --stack-name RagIngestionStack
+   aws cloudformation delete-stack --stack-name RagRetrievalStack
+   aws cloudformation wait stack-delete-complete --stack-name RagRetrievalStack
+   ```
+
+3. Run steps 4 to 7 again with the same `$CTX`.
+
+   **Worked when:** both stacks show `UPDATE_COMPLETE` or `CREATE_COMPLETE`. The API URL is new: read it again (Step 13),
+   and update the Bruno `baseUrl` and any Backstage `rag.apiBaseUrl`.
+
+4. Fill the new exact table. A sync writes exact rows only for changed documents, so the new table stays empty
+   for unchanged ones (ADR-0023). Delete the sync state of each source, then start ExportSource once per source.
+   The next run then reads every document again:
+
+   ```bash
+   CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+     --query "StackResources[?ResourceType=='AWS::S3::Bucket' && contains(LogicalResourceId,'CorpusBucket')].PhysicalResourceId" --output text)
+   aws s3 rm "s3://$CORPUS_BUCKET/ingestion-state/gitlab/" --recursive --dryrun   # read the list first
+   aws s3 rm "s3://$CORPUS_BUCKET/ingestion-state/gitlab/" --recursive
+   EXPORT_SM=$(aws stepfunctions list-state-machines \
+     --query "stateMachines[?contains(name,'ExportSourceMachine')].stateMachineArn" --output text)
+   aws stepfunctions start-execution --state-machine-arn "$EXPORT_SM" --input '{"source":"gitlab"}'
+   ```
+
+   Repeat with `confluence` for a Confluence source. **Worked when:** the ExportSource and IngestSource runs end
+   `SUCCEEDED`, and an identifier question gets a `related` link `[VERIFY: not yet run in dev]`.
 
 ---
 
@@ -609,8 +662,9 @@ Budget watcher never runs ([ADR-0018](adr/0018-scope-the-daily-budget-to-this-pr
 
 ## Deploy with real sources (developer, after Content owner approval)
 
-1. Deploy with the sources set, so the token secrets exist. The 2 Step Functions sync machines (ExportAll, IngestAll) turn on once any
-   source is configured, and the seed corpus turns off.
+1. Deploy with the sources set, so the token secrets exist. The 2 Step Functions sync machines (ExportSource, IngestSource) exist once any
+   source is configured, and the seed corpus turns off. Their schedules stay off until
+   `--context syncSchedulesEnabled=true`; set it only after a manual sync with real tokens completes.
 
    ```bash
    ./scripts/deploy-dev.sh --deploy \

@@ -1,4 +1,4 @@
-"""The ingestion error policy, driven through ``export_batch`` on the shared engine.
+"""The ingestion error policy, driven through ``export_scope`` (``tests/support/runs.export_all``) on the shared engine.
 
 Transient errors (HTTP 5xx, 429, timeouts, connection resets) are retried by ``common.retry``; a
 document that still fails is unread (its object stays, the run is incomplete, its stored version
@@ -23,7 +23,7 @@ from gitlab_export.models import ProjectHead
 from tests.support.http_fakes import SleepRecorder, no_wait_retry
 from tests.support.runs import export_all
 from tests.support.sources import FakeConfluence, GitLabApi, confluence_page, gitlab_http_source, serving
-from tests.support.stores import Exact, Store, stored_state
+from tests.support.stores import Exact, Store, checkpoint_bytes, stored_state
 
 PROJECT = "team/repo"
 GOOD, BAD = "good.md", "bad.md"
@@ -100,7 +100,7 @@ class TestHeldBack(unittest.TestCase):
     def test_a_state_without_held_back_has_no_held_back_record(self):
         store = Store()
         gitlab_run(api({GOOD: ("g1", b"# good")}), store)
-        self.assertNotIn(b"heldBack", store.objects[GitLabAdapter.state_key])
+        self.assertNotIn(b"heldBack", checkpoint_bytes(store))
 
 
 class TestMetadataOverCap(unittest.TestCase):

@@ -139,15 +139,18 @@ export class QueryApiConstruct extends Construct {
     });
 
     // Least-privilege data access.
-    // The code only calls BatchGetCommand on these 2 tables (exact lookup, freshness check), so grant
-    // BatchGetItem alone: no Scan, no Query (D-164).
+    // Freshness uses BatchGetItem. Exact lookup queries the identifier partition.
     queryFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ['dynamodb:BatchGetItem'],
-        resources: [props.exactTable.tableArn, freshnessTable.tableArn],
+        resources: [freshnessTable.tableArn],
       }),
     );
+    queryFn.addToRolePolicy(new PolicyStatement({
+      actions: ['dynamodb:Query'],
+      resources: [props.exactTable.tableArn],
+    }));
     // GetItem (Spend stop, strongly consistent) + UpdateItem (day counter); no transaction (D-138).
     queryFn.addToRolePolicy(
       new PolicyStatement({
