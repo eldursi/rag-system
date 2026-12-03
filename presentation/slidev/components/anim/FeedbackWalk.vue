@@ -2,7 +2,7 @@
 // Giving feedback through Backstage, AWS diagram style (D-270). 1 hop per click; every arrow shows on
 // every click, and the hop being explained is lit and animated (AEdge `flow`, plus a travelling chip).
 // Each hop is checked against the code and cdk synth (RagRetrievalStack, RagIngestionStack):
-//   0 Backstage plugin -> POST /feedback (FeedbackControl.tsx; the Backstage backend plugin forwards it)
+//   0 Backstage plugin -> POST /feedback, only on "Send report" (FeedbackControl.tsx, D-271; the Backstage backend plugin forwards it)
 //   1 API Gateway -> query Lambda (QueryApifeedbackPOST integrates QueryApiQueryFn; query-api-construct.ts:284-289)
 //   2 query Lambda -> FeedbackTable PutItem, pk = traceId, 30-day TTL, up-votes stored too
 //     (feedback-handler.ts, dynamo-feedback.ts, retrieval-stack.ts:74-82)
@@ -33,7 +33,7 @@ const res: R[] = [
   { id: 'apigw', x: 270, y: R1, icon: 'AmazonAPIGateway', name: ['Amazon', 'API Gateway'], sub: 'POST /feedback', hi: [0, 1], up: true },
   { id: 'query', x: 455, y: R1, icon: 'AWSLambda', name: ['AWS Lambda'], sub: 'query Lambda', hi: [1, 2], up: true },
   { id: 'table', x: 640, y: R1, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'FeedbackTable', hi: [2, 3], up: true },
-  { id: 'stream', x: 850, y: R1, icon: 'AmazonDynamoDBStream', name: ['DynamoDB Streams'], sub: 'FeedbackTable stream', hi: [3, 4], up: true },
+  { id: 'stream', x: 850, y: R1, icon: 'AmazonDynamoDBStream', name: ['Amazon DynamoDB', 'Streams'], sub: 'FeedbackTable stream', hi: [3, 4], up: true },
   { id: 'pipe', x: 850, y: R2, icon: 'AmazonEventBridge', name: ['Amazon EventBridge', 'Pipes'], sub: 'feedback pipe', hi: [4, 5] },
   { id: 'sns', x: 560, y: R2, icon: 'AmazonSimpleNotificationService', name: ['Amazon SNS'], sub: 'OpsAlerts topic', hi: [5, 6] },
 ]
@@ -53,7 +53,7 @@ const hops: Hop[] = [
   { d: `M534,${R2} L136,${R2}`, label: 'email subscription', lx: 340, ly: R2 - 12, token: 'email', kind: 'x' },
 ]
 const captions = [
-  'In Backstage, a thumbs-down sends the verdict, a category and a comment',
+  'In Backstage, "Send report" sends the verdict, a category and a comment',
   'API Gateway passes POST /feedback to the query Lambda',
   'The query Lambda stores 1 item per answer; a thumbs-up is stored too',
   'Every change to FeedbackTable goes onto its DynamoDB stream',

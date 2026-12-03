@@ -40,7 +40,7 @@ I've tried a test gateway in dev, in front of the same API, so the same checks a
 
 Next, test sets from our own pages.
 
-Questions with known answers, each one approved by a person.
+Questions where we already know the right answer.
 
 A script can already draft them.
 
@@ -178,7 +178,7 @@ Any questions?
 *(pause)*
 
 **Not spoken:**
-- The 3 points on screen repeat the closing slide, so they stay up during the discussion. Leave this slide up until the end.
+- This slide shows only "Any questions?". The 3 discussion points are on the previous slide, "Back to the payment question": go back to it if the discussion needs them. Leave this slide up until the end.
 - No clicks.
 
 **Reference (not spoken):**

@@ -56,11 +56,13 @@ So how would you go about finding that today?
 
 The names here are made up.
 
+Backstage, in the middle, shows the GitLab docs.
+
 [click] So where do you start?
 
 First you have to guess which repository it's in.
 
-Backstage lists the GitLab docs, which helps.
+Backstage lists them, which helps.
 
 But you still have to pick one, and there are about 960 projects.
 
@@ -164,7 +166,7 @@ Every extra search also adds time and cost.
 
 We cut each document into chunks.
 
-A chunk is just a passage of text from a document.
+A chunk is just a short piece of text from a document.
 
 Then, for each question, we search the index once, and we give the model only the chunks that match.
 
@@ -228,15 +230,11 @@ That knowledge stays current without retraining.
 
 And the answers can name their sources.
 
-Now, when people describe the pipeline rather than the acronym, they usually name the stages a bit differently.
+Now, when people describe the pipeline rather than the acronym, they add a stage that happens before any question.
 
 Indexing.
 
-Retrieval.
-
-And generation.
-
-So let's walk through those 3 stages.
+So let's walk through all 4 stages: indexing ahead of time, then retrieval, augmentation and generation for every question.
 
 **Not spoken:**
 - The term: Lewis et al. 2020, arXiv 2005.11401. Stages: Gao et al. 2023, arXiv 2312.10997 (indexing, retrieval, generation). AWS "What is RAG?" names the augment step.
@@ -252,7 +250,7 @@ So let's walk through those 3 stages.
 
 *3 · How RAG works*
 
-Now let's look at the diagram.
+Here's the whole flow on one diagram.
 
 The top row is indexing, and it happens ahead of time.
 
@@ -290,7 +288,7 @@ The model never sees the vectors.
 
 It only sees the words.
 
-[click] And in generation, the LLM writes the response from that prompt.
+[click] And in generation, the LLM writes the response from that prompt, with its sources.
 
 Nothing gets retrained on our documents.
 
@@ -349,6 +347,8 @@ And kitten sits right next to cat.
 
 Man to woman runs parallel to boy to girl.
 
+And cat to kitten runs parallel to dog to puppy.
+
 A real model doesn't have columns like these.
 
 Nobody decides what each dimension means; the model learns that during training.
@@ -364,7 +364,7 @@ Similar meaning gives similar numbers, and similar numbers sit close together.
 
 **Reference (not spoken):**
 - Layout after the owner's reference picture (reference/owner-images/embedding-table-features-to-2d.png). The table values and the 2D positions are invented for the example. The plot is drawn as a vector space with axes from an origin (owner feedback 2026-12-03); the axes are unnamed on purpose.
-- Sources: infra/constructs/s3-vectors-kb-construct.ts:29 (`amazon.titan-embed-text-v2:0`), :89 (`distanceMetric: 'cosine'`); contracts/runtime-constants.ts:24 (`EMBEDDING_DIMENSIONS = 1024`); components/anim/EmbeddingTable.vue.
+- Sources: infra/constructs/s3-vectors-kb-construct.ts:30 (`amazon.titan-embed-text-v2:0`), :93 (`distanceMetric: 'cosine'`); contracts/runtime-constants.ts:19 (`EMBEDDING_DIMENSIONS = 1024`); components/anim/EmbeddingTable.vue.
 
 ## 8. The question needs the same embedding model
 
@@ -398,7 +398,7 @@ If you change it, you have to embed every chunk again.
 
 **Reference (not spoken):**
 - Idea from the owner's reference picture reference/owner-images/embedding-documents-to-vector-space-nearest.png (a query and its nearest chunks).
-- Sources: infra/constructs/s3-vectors-kb-construct.ts:29-30 (model ID, `EMBEDDING_DIMENSION`), :89 (cosine); contracts/runtime-constants.ts:24; src/implementations/s3vectors/hybrid-retrieval.ts:84 (question embedded with `EMBEDDING_DIMENSIONS`); infra/ingestion-stack.ts:101 and infra/retrieval-stack.ts:108 (the KB embedding model ARN passed to answering); components/anim/EmbeddingSameModel.vue.
+- Sources: infra/constructs/s3-vectors-kb-construct.ts:30-31 (model ID, `EMBEDDING_DIMENSION`), :93 (cosine); contracts/runtime-constants.ts:19; src/implementations/s3vectors/hybrid-retrieval.ts:86 (question embedded with `EMBEDDING_DIMENSIONS`); infra/ingestion-stack.ts:101 and infra/retrieval-stack.ts:108 (the KB embedding model ARN passed to answering); components/anim/EmbeddingSameModel.vue.
 
 ## 9. Related meaning sits close together
 
@@ -420,13 +420,15 @@ On-call.
 
 And deployments.
 
+On-call and deployments overlap a bit, which makes sense: they're both about running services.
+
 [click] And the question lands among the payment chunks.
 
 Now, that is important.
 
-The question says "payment types", but the chunks say "PayPal" and "gift cards".
+The question says "payment types", but the card chunk just says "pay at checkout with Visa".
 
-There's no shared keyword there, so it's matching on meaning.
+It never uses the word "payment", and it still lands right there, so it's matching on meaning.
 
 [click] The search doesn't use this picture, though.
 
@@ -488,7 +490,9 @@ It sits almost halfway between the two.
 
 [click] But put it in a sentence, and the context decides.
 
-The apple pie sits with the fruit, and the iPhone launch sits with technology.
+Look at the scores on the right.
+
+The apple pie sentence is closer to "fruit", and the iPhone launch is much closer to "iPhone".
 
 [click] And the sentences sit apart from the single words.
 
@@ -541,7 +545,7 @@ But how do I actually build this for our own docs, on AWS?
 
 **Reference (not spoken):**
 - Layout after the owner's reference pictures (reference/owner-images/question-time-laptop-llm-loop.png, rag-indexing-and-query-flow.png, query-embeddings-vector-store-llm.png); generic LLM box, no vendor logos (owner feedback 2026-12-03). It replaces the slide "Why we retrieve once per question"; that decision stays in the answering section (D-142).
-- Sources: components/anim/QuestionTimeFlow.vue; contracts/runtime-constants.ts:24 (`EMBEDDING_DIMENSIONS = 1024`); src/implementations/s3vectors/hybrid-retrieval.ts:31 (up to 12 chunks).
+- Sources: components/anim/QuestionTimeFlow.vue; contracts/runtime-constants.ts:19 (`EMBEDDING_DIMENSIONS = 1024`); src/implementations/s3vectors/hybrid-retrieval.ts:31 (up to 12 chunks).
 
 ## 12. Applying RAG at Dunelm
 
@@ -561,11 +565,11 @@ A solid arrow carries data, and a dashed arrow is control.
 
 [click] The first phase is importing.
 
-Twice a day, a Step Functions workflow called ImportSource copies the changed pages from each source into an S3 bucket.
+Twice a day, a Step Functions workflow called ImportSource runs 2 importer Lambdas, and they copy the changed pages from each source into an S3 bucket.
 
 [click] The second phase is indexing.
 
-The import puts a small request on an SQS queue, and that starts a second workflow, IndexSource.
+The import puts a small request on an SQS queue, and a small Lambda reads it and starts a second workflow, IndexSource.
 
 IndexSource runs a Bedrock Knowledge Base ingestion job.
 
@@ -585,7 +589,7 @@ And it checks the answer with Bedrock Guardrails.
 
 Thumbs-downs and alarms end up as an email.
 
-If you look at the middle, S3 Vectors is where the 2 halves meet.
+If you look on the right, S3 Vectors is where the 2 halves meet.
 
 Indexing writes the vectors, and every question reads them.
 
@@ -596,15 +600,15 @@ So the first thing I needed to solve was getting the documentation into AWS.
 **Not spoken:**
 - Schedules: 03:00 and 12:00 UTC (`infra/constructs/sync-timing.ts`, `SYNC_SCHEDULE_HOURS_UTC`). Both schedules stay disabled until `syncSchedulesEnabled` is true.
 - "Ingestion job" is the AWS name (StartIngestionJob); in our terms it is indexing. Never say "ingestion" for import.
-- The ops band is being updated to show the EventBridge Pipe of D-270 in place of `FeedbackNotifyFn`. Check the label before the talk. Nothing spoken here depends on it.
+- The ops band shows the EventBridge Pipe of D-270 (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to `OpsAlerts`.
 - Component: `components/anim/CoreMap.vue`, focus `all`, steps 1 to 4 draw 1 dashed box per phase.
 
 **Reference (not spoken):**
 - Every icon on the map is a resource in the synthesized templates (`cdk synth` with 1 GitLab project and 1 Confluence space): RagIngestionStack holds the Scheduler schedules, ImportSource, the importer and cleanup Lambdas, the 2 Secrets Manager secrets, the corpus bucket, SystemStateTable (construct id `FreshnessTable`), the SQS queue, the consumer Lambda, IndexSource, the Knowledge Base `rag-s3v-kb` with 2 S3 data sources, the S3 Vectors index and the `OpsAlerts` topic. RagRetrievalStack holds API Gateway (`POST /query`, `POST /feedback`), the Query Lambda, 2 guardrails (input and output, grounding), ConversationTable, FeedbackTable, the feedback EventBridge Pipe with its dead-letter queue, the audit log group, the dashboard and the alarms.
-- Not drawn: the cleanup Lambdas (they write the removal markers), the dead-letter queues, and the Budget watcher and AWS Budgets (they set the Spend stop, D-84). Drawn in the operations band: the failure emails from ImportSource and IndexSource to `OpsAlerts` (sns:Publish in both state machine roles).
+- Not drawn: the cleanup Lambdas (they delete the content of projects or spaces no longer configured; the importers themselves delete removed pages), the acceptance and finalise Lambdas of the sync workflows (AcquireImport and AcceptIndexRequest use the acceptance Lambda; FinaliseResult commits freshness), the dead-letter queues, the Budget watcher and AWS Budgets (they set the Spend stop, D-84), and 3 opt-in extras: Bedrock invocation logging, the dev-only MCP test gateway and the evaluation schedule (`infra/retrieval-stack.ts`). Drawn in the operations band: the failure emails from ImportSource and IndexSource to `OpsAlerts` (sns:Publish in both state machine roles).
 - "2 importers": GitLabImportFn and ConfluenceImportFn, 1 per configured source. Neither exists when no source is configured.
 - Icons: official AWS Architecture Icons (package 07312026, in `public/aws-icons/`). The Knowledge Bases node uses the Amazon Bedrock icon. The feedback Pipe uses the Amazon EventBridge icon: the repo has no EventBridge Pipes icon.
-- Sources: components/anim/CoreMap.vue; infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/sync-timing.ts (cron 0 3,12); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/query-api-construct.ts; infra/constructs/feedback-notify-construct.ts (the EventBridge Pipe, filter verdict = down; D-270, not deployed); src/implementations/s3vectors/hybrid-retrieval.ts:31, 52; infra/config.ts (assertEuModelArn); docs/system/system-map.md; D-265.
+- Sources: components/anim/CoreMap.vue; infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/sync-timing.ts (cron 0 3,12); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/query-api-construct.ts; infra/constructs/feedback-notify-construct.ts (the EventBridge Pipe, filter verdict = down; D-270, deployed to dev, not to production); src/implementations/s3vectors/hybrid-retrieval.ts:31, 52; infra/config.ts (assertEuModelArn); docs/system/system-map.md; D-265.
 
 ## 13. Phase 1: importing documents into S3
 
@@ -678,9 +682,9 @@ The idea there is that GitLab or Confluence calls us every time something change
 
 They need a public endpoint.
 
-Confluence needs an app installed.
+Confluence needs an app installed, and our token is read-only.
 
-And they don't tell you about deletions.
+And Confluence has no feed that tells you a page has gone.
 
 So we'd still need a full listing anyway.
 
@@ -751,9 +755,11 @@ When the page changed.
 
 And whether it's deprecated.
 
-If a page has gone from Confluence, it gets a removal marker instead.
+If a page has gone from Confluence, it gets a removal marker instead, which means our copy and its metadata file are deleted.
 
 [click] After the Map, there's a cleanup step that removes whole spaces that have left the configuration.
+
+Then a choice state, ImportResult?, checks that every space answered and nothing was left half written.
 
 [click] And finally, one small message goes onto SQS, naming the source and this import.
 
@@ -813,7 +819,7 @@ Its own runs.
 
 And its own lock.
 
-The only things they share are the queue and the Knowledge Base.
+The only things they share are the queue, the lock table and the Knowledge Base, and each source has its own row in that table.
 
 Let me show you why that matters.
 
@@ -907,11 +913,12 @@ Then the run takes over the lock.
 
 Only now can a question find that edit.
 
-[click] Anything else sends one email, and the run ends as Failed.
+[click] If the job failed, or a document failed, it sends one email, and the run ends as Failed.
 
 **Not spoken:**
 - Checked against `cdk synth` (2026-12-03): 10 states, `infra/constructs/index-source-construct.ts`. Start retries 3 times, 300 s apart, if the Knowledge Base is busy. IndexSource times out after 24 hours.
 - Clean means COMPLETE, 0 failed documents, and a complete import (`ingestion/finalise_index/handler.py`).
+- No email for a clean job after an incomplete import, or when a newer import is already recorded: the run ends Done, and the last complete sync stays as it was (`SUCCESSFUL` in `index-source-construct.ts`: indexed, superseded, or released with importIncomplete).
 - Removed pages: the data sources use `dataDeletionPolicy: DELETE`, so their vectors should leave at the next complete job. Not shown live (DATA-02). Do not claim it.
 - AWS allows 1 active ingestion job per Knowledge Base (only if asked): the default quota for a customer-managed KB is 1 concurrent ingestion job (AWS ML blog on Managed KB quotas), and dev check L8 got `ConflictException` while a manual job ran (`live-acceptance.md`).
 
@@ -997,6 +1004,7 @@ And I haven't compared the strategies on company docs.
 - AWS quote, checked 2026-12-03: Bedrock user guide, "How content chunking works for knowledge bases" (kb-chunking.html), Hierarchical chunking note: "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store. When using high number of tokens for chunking (over 8000 tokens combined), you may run into metadata size limitations." Also the KB setup page, "Using Amazon S3 Vectors": parent-child relationships and hierarchical context "are stored as non-filterable metadata in Amazon S3 Vectors". Cited in ADR-0021, Alternatives 2.
 - Overlap evidence: Chroma, "Evaluating Chunking Strategies for Retrieval" (2024): 400-token chunks with 0 overlap had slightly higher recall than with 200 overlap; Bennani and Moslonka, arXiv:2601.14123 (2026): "overlap provides no measurable benefit". No study measured overlap added to semantic chunks. Summary in .claude/research/semantic-chunking-overlap.md.
 - API reference ChunkingConfiguration: FIXED_SIZE, HIERARCHICAL, SEMANTIC, NONE. Evidence type: external guidance, not compared on our documents.
+- The console also shows "Default chunking" (about 300 tokens, keeps whole sentences); it is the default setting, not a fifth API strategy. Semantic chunking calls a foundation model during ingestion, so it costs more than fixed size (kb-chunking.html, read 2026-12-03).
 - Sources: components/anim/ChunkCompare.vue (invented page); ADR-0021; D-128; docs/archive/research/kb-chunking-hierarchical-semantic-2026-11-19.md.
 
 ## 22. The chunking settings live in the data source
@@ -1040,7 +1048,7 @@ A change replaces the data source, so the name, which ends in "-sem", has to cha
 **Reference (not spoken):**
 - Shown lines are copied from the `CfnDataSource` block. Line 5 stands for the omitted `dataSourceConfiguration` block, and `semanticChunkingConfiguration` is wrapped onto 3 lines to fit at 18 px. The source has it on 1 line. The synthesized template (2026-12-03) has the same 3 values on both data sources, `rag-s3v-kb-s3-gitlab-sem` and `rag-s3v-kb-s3-confluence-sem`.
 - 512: ADR-0021 line 11 ("the same ceiling as before, so the prompt size stays comparable"); docs/archive/research/kb-chunking-hierarchical-semantic-2026-11-19.md, "Why these settings" (also keeps the eval baseline comparable; Titan V2 takes 8,192 tokens; SemanticChunkingConfiguration maxTokens range 1 to 8,192).
-- Sources: infra/constructs/s3-vectors-kb-construct.ts (CfnDataSource, lines about 207-224); ADR-0021; D-22; D-128; AGENTS.md "Cannot change in place".
+- Sources: infra/constructs/s3-vectors-kb-construct.ts (CfnDataSource, lines about 209-230); ADR-0021; D-22; D-128; AGENTS.md "Cannot change in place".
 
 ## 23. Vector store considerations
 
@@ -1070,7 +1078,7 @@ And it costs almost nothing when nobody's asking.
 
 There's no cluster to run.
 
-And since November it does keyword search too, so one query gives us hybrid search.
+And it now does keyword search too, so one query gives us hybrid search.
 
 It does have limits, though.
 
@@ -1148,7 +1156,7 @@ But before that, where do people actually ask their questions?
 
 **Reference (not spoken):**
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
-- Sources: components/anim/CoreMap.vue (TRACE.query, captions.query); src/modules/router/router.ts:91-128; src/implementations/s3vectors/hybrid-retrieval.ts:31 (DEFAULT_NUMBER_OF_RESULTS = 12), 52; src/implementations/bedrock/converse-generation.ts:120-180; src/modules/answering/answer-policy.ts:53-80.
+- Sources: components/anim/CoreMap.vue (TRACE.query, captions.query); src/modules/router/router.ts:64-102; src/implementations/s3vectors/hybrid-retrieval.ts:31 (DEFAULT_NUMBER_OF_RESULTS = 12), 56; src/implementations/bedrock/converse-generation.ts:155-185; src/modules/answering/answer-policy.ts:53-90.
 
 ## 26. How to query the Knowledge Base
 
@@ -1326,7 +1334,7 @@ And at 8, the answer goes back with its citations.
 
 Grounding means the cited chunks support the answer, and I'll come back to guardrails in a few slides.
 
-There's one step that isn't drawn.
+There's a step that isn't drawn.
 
 Before the answer goes back, an audit record is written, and if that write fails, the answer is withheld.
 
@@ -1339,12 +1347,13 @@ That means more of this is our own code, but it's all in one place we can test a
 **Not spoken:**
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
+- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The next slides cover them.
 - Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
 - Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
 **Reference (not spoken):**
 - The zoomed map leaves out the audit hop (it goes to CloudWatch, outside the crop).
-- Sources: components/anim/CoreMap.vue (TRACE.query, zoom); src/modules/router/router.ts:64-100; src/implementations/bedrock/converse-generation.ts:120-180; src/modules/answering/answer-policy.ts; src/modules/serving/handler.ts; infra/constructs/query-api-construct.ts (25 s timeout); D-180, D-203 (RetrieveAndGenerate path removed, about 700 lines), D-235, D-246.
+- Sources: components/anim/CoreMap.vue (TRACE.query, zoom); src/modules/router/router.ts:64-102; src/implementations/bedrock/converse-generation.ts:155-185; src/modules/answering/answer-policy.ts; src/modules/serving/handler.ts; infra/constructs/query-api-construct.ts (25 s timeout); D-180, D-203 (RetrieveAndGenerate path removed, about 700 lines), D-235, D-246.
 
 ## 31. Managing conversations
 
@@ -1368,7 +1377,9 @@ And Converse doesn't keep a session for us, so we store the conversation ourselv
 
 But the answer step still sees your own words, plus the history.
 
-[click] The turn gets saved, keeping the latest 3, and the session expires 24 hours after the last turn.
+[click] Once the answer has passed its checks, the turn gets saved, keeping the latest 3, and only then does the answer come back.
+
+The session expires 24 hours after the last turn.
 
 That 3 is how much context we keep.
 
@@ -1384,7 +1395,7 @@ It's not a limit on how many questions you can ask.
 - Every question, follow-ups included, costs 1 of the daily cap.
 
 **Reference (not spoken):**
-- Sources: components/anim/SessionLanes.vue; src/modules/interfaces/conversation-store.ts:1-2 (no engine session on Converse), 21 (`CONVERSATION_WINDOW_TURNS = 3`); src/implementations/bedrock/converse-generation.ts:11-14, 70, 120-145 (temperature 0, 200 tokens, fall-through), 170 (history in the answer call); src/implementations/dynamo/dynamo-conversation-store.ts:1-4, 59 (24 h TTL, window slice); src/modules/conversation/conversation.ts:45-49; src/modules/router/router.ts:73-80 (cost guard on every question); frontend/packages/backstage-plugin-rag/src/chat/conversation.ts:4-7; D-180, D-203, D-268 (3-turn window kept, logical expiry).
+- Sources: components/anim/SessionLanes.vue; src/modules/interfaces/conversation-store.ts:1-2 (no engine session on Converse), 21 (`CONVERSATION_WINDOW_TURNS = 3`); src/implementations/bedrock/converse-generation.ts:15-19, 70, 132-151 (temperature 0, 200 tokens, fall-through), 174 (history in the answer call); src/modules/router/router.ts:87-92 (the turn is saved before the answer returns); src/implementations/dynamo/dynamo-conversation-store.ts:1-4, 59 (24 h TTL, window slice); src/modules/conversation/conversation.ts:45-49; src/modules/router/router.ts:73-80 (cost guard on every question); frontend/packages/backstage-plugin-rag/src/chat/conversation.ts:4-7; D-180, D-203, D-268 (3-turn window kept, logical expiry).
 
 ## 32. Searching the vector store
 
@@ -1485,10 +1496,10 @@ The code says "passages", but it's the same thing.
 There are no placeholders in it, so the rules never change.
 
 **Not spoken:**
-- `SYSTEM_PROMPT`, `src/implementations/bedrock/converse-generation.ts` lines 59 to 63.
+- `SYSTEM_PROMPT`, `src/implementations/bedrock/converse-generation.ts` lines 63 to 67.
 
 **Reference (not spoken):**
-- src/implementations/bedrock/converse-generation.ts (SYSTEM_PROMPT, lines 59-63; sent as `system` in the Converse call at line ~170).
+- src/implementations/bedrock/converse-generation.ts (SYSTEM_PROMPT, lines 63-67; sent as `system` in the Converse call at line 173).
 - Component: components/anim/PromptBuild.vue (part "system").
 
 ## 35. Building the user message
@@ -1507,7 +1518,7 @@ But that choice has a consequence, and I'll come back to it.
 
 **Not spoken:**
 - `passagesPrompt`, `userContent`, `historyMessages` in `converse-generation.ts`. Follow-ups: earlier turns go in before this message, oldest first; only the new question is guard content.
-- "What that means" is answered on slide 39 (an instruction hidden in a page isn't screened) and slide 46 (injection).
+- "I'll come back to it" is answered on slide 39 (an instruction hidden in a page isn't screened) and on "Back to the payment question" (injection safeguards).
 
 **Reference (not spoken):**
 - src/implementations/bedrock/converse-generation.ts (passagesPrompt, userContent, historyMessages).
@@ -1680,7 +1691,7 @@ So I hear from people and from the system in the same inbox.
 **Not spoken:**
 - Alarms cover import, indexing, answering, audit delivery and cost; each has a RUNBOOK row.
 - The production alert address is still a placeholder; the production configuration check refuses to deploy with it.
-- The band is being updated to the EventBridge Pipe (D-270). Check it before the talk.
+- The band shows the EventBridge Pipe (D-270, deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to the OpsAlerts SNS topic; CloudWatch alarms go to the same topic.
 
 **Reference (not spoken):**
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
@@ -1691,6 +1702,8 @@ So I hear from people and from the system in the same inbox.
 *8 · Feedback and observability*
 
 Under each answer there's a thumbs-up, and a thumbs-down called "report a problem", with an optional category and a comment.
+
+The report only goes when you press "Send report".
 
 Nothing changes automatically, because it's a signal to a person.
 
@@ -1735,14 +1748,14 @@ This version is deployed to dev, but not to production.
 - Feedback items expire after 30 days. Nobody owns reviewing feedback yet: an open operational decision.
 
 **Reference (not spoken):**
-- Backstage: the thumbs-up posts verdict up at once; "report a problem" opens a category picker and a comment box, then posts verdict down (frontend/packages/backstage-plugin-rag/src/chat/FeedbackControl.tsx). The Backstage backend plugin forwards POST /api/rag/feedback to the API (frontend/packages/backstage-plugin-rag-backend/src/router.ts).
+- Backstage: the thumbs-up posts verdict up at once; "report a problem" opens category chips and a comment box, and "Send report" posts verdict down (D-271) (frontend/packages/backstage-plugin-rag/src/chat/FeedbackControl.tsx). The Backstage backend plugin forwards POST /api/rag/feedback to the API (frontend/packages/backstage-plugin-rag-backend/src/router.ts).
 - Categories: not-factually-correct, outdated, missing-source, other; a category only with verdict down; comment up to 2,000 characters (src/modules/interfaces/feedback.ts:11; src/modules/serving/feedback-handler.ts).
 - Route: POST /feedback integrates the query Lambda (infra/constructs/query-api-construct.ts:284-289; synth QueryApifeedbackPOST -> QueryApiQueryFn). The Lambda may only PutItem on FeedbackTable (:152).
 - Item: pk = traceId, 30-day TTL, a changed verdict overwrites (src/implementations/dynamo/dynamo-feedback.ts:1-12). Table: stream NEW_AND_OLD_IMAGES, TTL attribute ttl (infra/retrieval-stack.ts:74-82).
 - The Pipe (CfnPipe, infra/constructs/feedback-notify-construct.ts:49-66): source the FeedbackTable stream, startingPosition LATEST, batchSize 1, maximumRetryAttempts 2 (3 tries), maximumRecordAgeInSeconds 3600, deadLetterConfig the DLQ; filter {"dynamodb":{"NewImage":{"verdict":{"S":["down"]}}}}; target OpsAlerts with inputTemplate FEEDBACK_EMAIL_TEMPLATE (:15-17: report, traceId, timestamp, category, comment; a missing field is ""); logConfiguration level ERROR. Wired in infra/retrieval-stack.ts:138.
-- Failure handling: the DLQ is an SQS queue, 14-day retention, SQS-managed encryption (:30-34). FeedbackNotifyDlqAlarm fires when the queue has 1 or more visible messages in a 5-minute period (:70-75; ops-alarm.ts default comparison is greater than or equal). D-270: not deployed; it removed FeedbackNotifyFn, the daily cap of 25 and the notify-cap# keys.
+- Failure handling: the DLQ is an SQS queue, 14-day retention, SQS-managed encryption (:30-34). FeedbackNotifyDlqAlarm fires when the queue has 1 or more visible messages in a 5-minute period (:70-75; ops-alarm.ts default comparison is greater than or equal). D-270: deployed to dev, not to production; it removed FeedbackNotifyFn, the daily cap of 25 and the notify-cap# keys.
 - Email: OpsAlerts gets an email subscription from context opsAlertEmail; AWS sends a confirmation email first (infra/ingestion-stack.ts:58-64).
-- Diagram: components/anim/FeedbackWalk.vue. The stream uses the Amazon DynamoDB icon: public/aws-icons/ has no DynamoDB Streams icon. No official EventBridge Pipes icon is in the repo: the Pipe uses the Amazon EventBridge icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-270.
+- Diagram: components/anim/FeedbackWalk.vue. The stream uses the official Amazon DynamoDB Stream resource icon (`public/aws-icons/AmazonDynamoDBStream.svg`). No official EventBridge Pipes icon is in the repo: the Pipe uses the Amazon EventBridge icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-270.
 
 ## 41. Where to look when an answer goes wrong
 
@@ -1814,7 +1827,7 @@ I haven't been able to deploy the evaluation part yet, because of permissions, s
 - The 2 evaluation slides were removed (owner R7-1). This is the only place evaluation is explained; there is no visual for it.
 - 28 cases: `eval/evaluation_set.json`, `cases` has 28 entries (recounted 2026-12-03); recount if the file changes. Judges: AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The harness measures and gates nothing (D-213).
 - "Because of permissions" is the owner's statement (talk-script.md) `[OWNER]`; no repo record says which permission blocks it.
-- The hybrid comparison (slide 34) used 25 of these cases through the live API in dev; mention only if asked "so what have you measured?"
+- The hybrid comparison (section 7, "Searching the vector store") used 25 of these cases through the live API in dev; mention only if asked "so what have you measured?"
 
 **Reference (not spoken):**
 - CoreMap focus "whole": every phase at full strength, nothing highlighted, no trace.
@@ -1850,7 +1863,7 @@ I've tried a test gateway in dev, in front of the same API, so the same checks a
 
 Next, test sets from our own pages.
 
-Questions with known answers, each one approved by a person.
+Questions where we already know the right answer.
 
 A script can already draft them.
 

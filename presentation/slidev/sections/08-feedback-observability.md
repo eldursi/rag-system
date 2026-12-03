@@ -24,7 +24,7 @@ So I hear from people and from the system in the same inbox.
 **Not spoken:**
 - Alarms cover import, indexing, answering, audit delivery and cost; each has a RUNBOOK row.
 - The production alert address is still a placeholder; the production configuration check refuses to deploy with it.
-- The band is being updated to the EventBridge Pipe (D-270). Check it before the talk.
+- The band shows the EventBridge Pipe (D-270, deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to the OpsAlerts SNS topic; CloudWatch alarms go to the same topic.
 
 **Reference (not spoken):**
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
@@ -44,6 +44,8 @@ clicks: 6
 
 <!--
 Under each answer there's a thumbs-up, and a thumbs-down called "report a problem", with an optional category and a comment.
+
+The report only goes when you press "Send report".
 
 Nothing changes automatically, because it's a signal to a person.
 
@@ -88,14 +90,14 @@ This version is deployed to dev, but not to production.
 - Feedback items expire after 30 days. Nobody owns reviewing feedback yet: an open operational decision.
 
 **Reference (not spoken):**
-- Backstage: the thumbs-up posts verdict up at once; "report a problem" opens a category picker and a comment box, then posts verdict down (frontend/packages/backstage-plugin-rag/src/chat/FeedbackControl.tsx). The Backstage backend plugin forwards POST /api/rag/feedback to the API (frontend/packages/backstage-plugin-rag-backend/src/router.ts).
+- Backstage: the thumbs-up posts verdict up at once; "report a problem" opens category chips and a comment box, and "Send report" posts verdict down (D-271) (frontend/packages/backstage-plugin-rag/src/chat/FeedbackControl.tsx). The Backstage backend plugin forwards POST /api/rag/feedback to the API (frontend/packages/backstage-plugin-rag-backend/src/router.ts).
 - Categories: not-factually-correct, outdated, missing-source, other; a category only with verdict down; comment up to 2,000 characters (src/modules/interfaces/feedback.ts:11; src/modules/serving/feedback-handler.ts).
 - Route: POST /feedback integrates the query Lambda (infra/constructs/query-api-construct.ts:284-289; synth QueryApifeedbackPOST -> QueryApiQueryFn). The Lambda may only PutItem on FeedbackTable (:152).
 - Item: pk = traceId, 30-day TTL, a changed verdict overwrites (src/implementations/dynamo/dynamo-feedback.ts:1-12). Table: stream NEW_AND_OLD_IMAGES, TTL attribute ttl (infra/retrieval-stack.ts:74-82).
 - The Pipe (CfnPipe, infra/constructs/feedback-notify-construct.ts:49-66): source the FeedbackTable stream, startingPosition LATEST, batchSize 1, maximumRetryAttempts 2 (3 tries), maximumRecordAgeInSeconds 3600, deadLetterConfig the DLQ; filter {"dynamodb":{"NewImage":{"verdict":{"S":["down"]}}}}; target OpsAlerts with inputTemplate FEEDBACK_EMAIL_TEMPLATE (:15-17: report, traceId, timestamp, category, comment; a missing field is ""); logConfiguration level ERROR. Wired in infra/retrieval-stack.ts:138.
-- Failure handling: the DLQ is an SQS queue, 14-day retention, SQS-managed encryption (:30-34). FeedbackNotifyDlqAlarm fires when the queue has 1 or more visible messages in a 5-minute period (:70-75; ops-alarm.ts default comparison is greater than or equal). D-270: not deployed; it removed FeedbackNotifyFn, the daily cap of 25 and the notify-cap# keys.
+- Failure handling: the DLQ is an SQS queue, 14-day retention, SQS-managed encryption (:30-34). FeedbackNotifyDlqAlarm fires when the queue has 1 or more visible messages in a 5-minute period (:70-75; ops-alarm.ts default comparison is greater than or equal). D-270: deployed to dev, not to production; it removed FeedbackNotifyFn, the daily cap of 25 and the notify-cap# keys.
 - Email: OpsAlerts gets an email subscription from context opsAlertEmail; AWS sends a confirmation email first (infra/ingestion-stack.ts:58-64).
-- Diagram: components/anim/FeedbackWalk.vue. The stream uses the Amazon DynamoDB icon: public/aws-icons/ has no DynamoDB Streams icon. No official EventBridge Pipes icon is in the repo: the Pipe uses the Amazon EventBridge icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-270.
+- Diagram: components/anim/FeedbackWalk.vue. The stream uses the official Amazon DynamoDB Stream resource icon (`public/aws-icons/AmazonDynamoDBStream.svg`). No official EventBridge Pipes icon is in the repo: the Pipe uses the Amazon EventBridge icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-270.
 -->
 
 ---

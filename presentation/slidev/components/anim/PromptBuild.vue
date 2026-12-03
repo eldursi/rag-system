@@ -101,7 +101,7 @@ const captions = [
           <text x="320" y="262" font-weight="700" style="font-size: 15px">temperature 0.2</text>
           <text x="320" y="285" font-weight="700" style="font-size: 15px">up to 800 output tokens</text>
           <text x="320" y="308" font-weight="700" style="font-size: 15px">guardrail attached:</text>
-          <text x="320" y="330" style="font-size: 14px; fill: var(--muted)">screens the question, masks secrets in the answer</text>
+          <text x="320" y="330" style="font-size: 14px; fill: var(--muted)">screens the question, masks sensitive data in the answer</text>
         </g>
         <AEdge d="M517,175 L585,175" kind="q" :at="5" :flow="5" />
         <g class="anim-node" :class="{ 'is-hidden': s !== 5 }" :style="{ transitionDelay: s === 5 ? '450ms' : '0ms' }">
@@ -130,11 +130,11 @@ const captions = [
         <div class="pb-bar"><span class="dot r" /><span class="dot a" /><span class="dot g" />
           <span class="pb-file">src/implementations/bedrock/converse-generation.ts</span></div>
 <div class="pb-code pb-wrapcode">
-          <div class="row"><span class="ln">59</span><span><span class="kw">const</span> SYSTEM_PROMPT =</span></div>
-          <div class="row"><span class="ln">60</span><span class="ind st">'You answer questions about internal engineering documentation. Use only the <mark>numbered passages</mark> '<span class="op"> +</span></span></div>
-          <div class="row"><span class="ln">61</span><span class="ind st">'you are given. After each statement, cite the passage it comes from with its number in square '<span class="op"> +</span></span></div>
-          <div class="row"><span class="ln">62</span><span class="ind st">'brackets, one number per bracket, for example [1] or [2][3]. Do not cite a number that is not '<span class="op"> +</span></span></div>
-          <div class="row"><span class="ln">63</span><span class="ind st">'in the list. If the passages do not answer the question, say so and cite nothing.'<span class="op">;</span></span></div>
+          <div class="row"><span class="ln">63</span><span><span class="kw">const</span> SYSTEM_PROMPT =</span></div>
+          <div class="row"><span class="ln">64</span><span class="ind st">'You answer questions about internal engineering documentation. Use only the <mark>numbered passages</mark> '<span class="op"> +</span></span></div>
+          <div class="row"><span class="ln">65</span><span class="ind st">'you are given. After each statement, cite the passage it comes from with its number in square '<span class="op"> +</span></span></div>
+          <div class="row"><span class="ln">66</span><span class="ind st">'brackets, one number per bracket, for example [1] or [2][3]. Do not cite a number that is not '<span class="op"> +</span></span></div>
+          <div class="row"><span class="ln">67</span><span class="ind st">'in the list. If the passages do not answer the question, say so and cite nothing.'<span class="op">;</span></span></div>
         </div>
       </div>
       <p class="pb-note">The code says <b>passages</b> for the numbered chunks. This text has no placeholder.</p>

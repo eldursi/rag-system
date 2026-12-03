@@ -24,7 +24,7 @@ But before that, where do people actually ask their questions?
 
 **Reference (not spoken):**
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
-- Sources: components/anim/CoreMap.vue (TRACE.query, captions.query); src/modules/router/router.ts:91-128; src/implementations/s3vectors/hybrid-retrieval.ts:31 (DEFAULT_NUMBER_OF_RESULTS = 12), 52; src/implementations/bedrock/converse-generation.ts:120-180; src/modules/answering/answer-policy.ts:53-80.
+- Sources: components/anim/CoreMap.vue (TRACE.query, captions.query); src/modules/router/router.ts:64-102; src/implementations/s3vectors/hybrid-retrieval.ts:31 (DEFAULT_NUMBER_OF_RESULTS = 12), 56; src/implementations/bedrock/converse-generation.ts:155-185; src/modules/answering/answer-policy.ts:53-90.
 -->
 
 ---
@@ -416,7 +416,7 @@ And at 8, the answer goes back with its citations.
 
 Grounding means the cited chunks support the answer, and I'll come back to guardrails in a few slides.
 
-There's one step that isn't drawn.
+There's a step that isn't drawn.
 
 Before the answer goes back, an audit record is written, and if that write fails, the answer is withheld.
 
@@ -429,12 +429,13 @@ That means more of this is our own code, but it's all in one place we can test a
 **Not spoken:**
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
+- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The next slides cover them.
 - Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
 - Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
 **Reference (not spoken):**
 - The zoomed map leaves out the audit hop (it goes to CloudWatch, outside the crop).
-- Sources: components/anim/CoreMap.vue (TRACE.query, zoom); src/modules/router/router.ts:64-100; src/implementations/bedrock/converse-generation.ts:120-180; src/modules/answering/answer-policy.ts; src/modules/serving/handler.ts; infra/constructs/query-api-construct.ts (25 s timeout); D-180, D-203 (RetrieveAndGenerate path removed, about 700 lines), D-235, D-246.
+- Sources: components/anim/CoreMap.vue (TRACE.query, zoom); src/modules/router/router.ts:64-102; src/implementations/bedrock/converse-generation.ts:155-185; src/modules/answering/answer-policy.ts; src/modules/serving/handler.ts; infra/constructs/query-api-construct.ts (25 s timeout); D-180, D-203 (RetrieveAndGenerate path removed, about 700 lines), D-235, D-246.
 -->
 
 ---
@@ -469,7 +470,9 @@ And Converse doesn't keep a session for us, so we store the conversation ourselv
 
 But the answer step still sees your own words, plus the history.
 
-[click] The turn gets saved, keeping the latest 3, and the session expires 24 hours after the last turn.
+[click] Once the answer has passed its checks, the turn gets saved, keeping the latest 3, and only then does the answer come back.
+
+The session expires 24 hours after the last turn.
 
 That 3 is how much context we keep.
 
@@ -485,7 +488,7 @@ It's not a limit on how many questions you can ask.
 - Every question, follow-ups included, costs 1 of the daily cap.
 
 **Reference (not spoken):**
-- Sources: components/anim/SessionLanes.vue; src/modules/interfaces/conversation-store.ts:1-2 (no engine session on Converse), 21 (`CONVERSATION_WINDOW_TURNS = 3`); src/implementations/bedrock/converse-generation.ts:11-14, 70, 120-145 (temperature 0, 200 tokens, fall-through), 170 (history in the answer call); src/implementations/dynamo/dynamo-conversation-store.ts:1-4, 59 (24 h TTL, window slice); src/modules/conversation/conversation.ts:45-49; src/modules/router/router.ts:73-80 (cost guard on every question); frontend/packages/backstage-plugin-rag/src/chat/conversation.ts:4-7; D-180, D-203, D-268 (3-turn window kept, logical expiry).
+- Sources: components/anim/SessionLanes.vue; src/modules/interfaces/conversation-store.ts:1-2 (no engine session on Converse), 21 (`CONVERSATION_WINDOW_TURNS = 3`); src/implementations/bedrock/converse-generation.ts:15-19, 70, 132-151 (temperature 0, 200 tokens, fall-through), 174 (history in the answer call); src/modules/router/router.ts:87-92 (the turn is saved before the answer returns); src/implementations/dynamo/dynamo-conversation-store.ts:1-4, 59 (24 h TTL, window slice); src/modules/conversation/conversation.ts:45-49; src/modules/router/router.ts:73-80 (cost guard on every question); frontend/packages/backstage-plugin-rag/src/chat/conversation.ts:4-7; D-180, D-203, D-268 (3-turn window kept, logical expiry).
 -->
 
 ---
@@ -620,10 +623,10 @@ The code says "passages", but it's the same thing.
 There are no placeholders in it, so the rules never change.
 
 **Not spoken:**
-- `SYSTEM_PROMPT`, `src/implementations/bedrock/converse-generation.ts` lines 59 to 63.
+- `SYSTEM_PROMPT`, `src/implementations/bedrock/converse-generation.ts` lines 63 to 67.
 
 **Reference (not spoken):**
-- src/implementations/bedrock/converse-generation.ts (SYSTEM_PROMPT, lines 59-63; sent as `system` in the Converse call at line ~170).
+- src/implementations/bedrock/converse-generation.ts (SYSTEM_PROMPT, lines 63-67; sent as `system` in the Converse call at line 173).
 - Component: components/anim/PromptBuild.vue (part "system").
 -->
 
@@ -652,7 +655,7 @@ But that choice has a consequence, and I'll come back to it.
 
 **Not spoken:**
 - `passagesPrompt`, `userContent`, `historyMessages` in `converse-generation.ts`. Follow-ups: earlier turns go in before this message, oldest first; only the new question is guard content.
-- "What that means" is answered on slide 39 (an instruction hidden in a page isn't screened) and slide 46 (injection).
+- "I'll come back to it" is answered on slide 39 (an instruction hidden in a page isn't screened) and on "Back to the payment question" (injection safeguards).
 
 **Reference (not spoken):**
 - src/implementations/bedrock/converse-generation.ts (passagesPrompt, userContent, historyMessages).

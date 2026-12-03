@@ -97,9 +97,9 @@ The idea there is that GitLab or Confluence calls us every time something change
 
 They need a public endpoint.
 
-Confluence needs an app installed.
+Confluence needs an app installed, and our token is read-only.
 
-And they don't tell you about deletions.
+And Confluence has no feed that tells you a page has gone.
 
 So we'd still need a full listing anyway.
 
@@ -179,9 +179,11 @@ When the page changed.
 
 And whether it's deprecated.
 
-If a page has gone from Confluence, it gets a removal marker instead.
+If a page has gone from Confluence, it gets a removal marker instead, which means our copy and its metadata file are deleted.
 
 [click] After the Map, there's a cleanup step that removes whole spaces that have left the configuration.
+
+Then a choice state, ImportResult?, checks that every space answered and nothing was left half written.
 
 [click] And finally, one small message goes onto SQS, naming the source and this import.
 
@@ -259,7 +261,7 @@ Its own runs.
 
 And its own lock.
 
-The only things they share are the queue and the Knowledge Base.
+The only things they share are the queue, the lock table and the Knowledge Base, and each source has its own row in that table.
 
 Let me show you why that matters.
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The core architecture map in AWS diagram style: official AWS icons (public/aws-icons/, from
 // docs/assets/diagrams/aws-icons/) with the official service name, then our resource name.
-// Drawn once and reused on 6 slides, so positions never change and the audience keeps 1 map.
+// Drawn once and reused on 8 slides, so positions never change and the audience keeps 1 map.
 //   all    - section 4: step 0 the whole system at full strength; steps 1-4 draw 1 dashed phase box
 //            each: importing, indexing, generating (the question path), operations
 //   import - Scheduler, ImportSource, importers, corpus bucket (infra/constructs/import-source-construct.ts)
@@ -10,6 +10,7 @@
 //   ops    - FeedbackTable, the feedback Pipe (EventBridge Pipes), CloudWatch, SNS (observability-construct.ts,
 //            feedback-notify-construct.ts)
 //   whole  - the recap: every phase at full strength, nothing highlighted, no trace
+// The phase openers (import, index, query, ops, not zoomed) also draw their phase's dashed box from section 4.
 // For import, index, query and ops: that phase stays at full strength, the rest fades to 0.3,
 // dots march along that phase's data-flow arrows (as AEdge `flow`), and click 1 plays the phase's real
 // execution order as numbered hops (ATrace). `zoom` with focus 'query' crops to the question path (top 2 rows).
@@ -107,7 +108,7 @@ const edges: E[] = [
   { id: 'emb', g: 'x', kind: 'p', d: `M${C6},${R3 - 22} L${C6},${R2 + 62}` },
   // Operations: the FeedbackTable stream to the feedback Pipe, which keeps down votes only and publishes to
   // OpsAlerts; alarms to OpsAlerts.
-  { id: 'stream', g: 'o', kind: 'x', d: `M${C1},${R2 + 62} L${C1},${OPS - 20}`, label: 'down votes', lx: C1 + 8, ly: R4 + 8, anchor: 'start' },
+  { id: 'stream', g: 'o', kind: 'x', d: `M${C1},${R2 + 62} L${C1},${OPS - 20}`, label: 'table stream', lx: C1 + 8, ly: R4 + 8, anchor: 'start' },
   { id: 'notif', g: 'o', kind: 'x', d: `M${BN + 186},${OPS} L${BS - 22},${OPS}` },
   // Failure emails: both state machines publish to OpsAlerts (sns:Publish in their roles).
   { id: 'fail1', g: 'i', kind: 'r', d: `M${C3 - 10},${R4 + 78} L${C3 - 10},${OPS - 20}` },
@@ -139,6 +140,11 @@ const phases: P[] = [
     d: `M106,${R2 - 26} H${C1 + 72} V${R4 + 78} H972 V${H - 4} H106 Z` },
 ]
 
+// Which phase box shows: focus 'all' shows step n's box on click n; a phase opener (import, index, query,
+// ops) shows its own phase's box with no click, so the phase openers match section 4.
+const PHASE_STEP: Partial<Record<Focus, number>> = { import: 1, index: 2, query: 3, ops: 4 }
+const boxOn = (p: P) => props.focus === 'all' ? props.step === p.step : PHASE_STEP[props.focus] === p.step
+
 // The traces: each focus plays its real execution order, 1 numbered hop at a time (ATrace).
 type Hop = { d: string, token?: string, kind?: Kind, bx?: number, by?: number, audit?: boolean }
 const TRACE: Record<'query' | 'import' | 'index' | 'ops', Hop[]> = {
@@ -165,7 +171,9 @@ const TRACE: Record<'query' | 'import' | 'index' | 'ops', Hop[]> = {
     { d: `M${lt(C3)},${R3 - 14} L100,${R3 - 14}`, token: 'fetch', kind: 'p', bx: 130, by: R3 - 28 },
     { d: `M100,${R3 - 2} L${lt(C3)},${R3 - 2}`, token: 'changed pages', kind: 'p', bx: 130, by: R3 + 12 },
     { d: `M${rt(C3)},${R3 - 6} L${lt(C4)},${R3 - 6}`, token: 'page + metadata', kind: 'p', bx: (C3 + C4) / 2, by: R3 - 20 },
-    { d: `M${rt(C3)},${R4 - 8} L${C3 + 62},${R4 - 8} L${C3 + 62},${R3 + 12} L${lt(C4)},${R3 + 12}`, token: 'removal markers', kind: 'p', bx: C3 + 62, by: R3 + 40 },
+    // The importers delete a removed page and its metadata file (ingestion/common/engine.py, removal markers);
+    // CleanupRemovedContent runs the cleanup Lambda (not drawn) for projects or spaces no longer configured.
+    { d: `M${rt(C3)},${R3 + 8} L${lt(C4)},${R3 + 8}`, token: 'delete removed', kind: 'p', bx: (C3 + C4) / 2, by: R3 + 24 },
     { d: `M${rt(C3)},${R4 + 6} L${lt(C4)},${R4 + 6}`, token: 'indexRequest', kind: 'x', bx: (C3 + C4) / 2, by: R4 + 20 },
   ],
   // index-source-construct.ts: queue and consumer (ingestion/index_consumer/handler.py), AcceptIndexRequest
@@ -384,9 +392,9 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
         :style="`font-size: 14px; fill: var(--muted); ${halo}`">{{ n.sub }}</text>
     </g>
 
-    <!-- section 4: 1 dashed box per phase -->
-    <template v-if="focus === 'all'">
-      <g v-for="p in phases" :key="p.step" class="anim-fade" :opacity="step === p.step ? 1 : 0">
+    <!-- section 4: 1 dashed box per phase, 1 per click; a phase opener shows its own box from the start -->
+    <template v-if="focus !== 'whole' && !cropped">
+      <g v-for="p in phases" :key="p.step" class="anim-fade" :opacity="boxOn(p) ? 1 : 0">
         <path :d="p.d" fill="none" :stroke="stroke(p.kind)" stroke-width="3" stroke-dasharray="10 6" stroke-linejoin="round" />
         <text :x="p.lx" :y="p.ly" :text-anchor="p.anchor ?? 'middle'" font-weight="800"
           :style="`font-size: 18px; fill: ${stroke(p.kind)}; paint-order: stroke; stroke: var(--page); stroke-width: 7px`">{{ p.label }}<tspan v-if="p.l2" :x="p.lx" dy="21">{{ p.l2 }}</tspan></text>

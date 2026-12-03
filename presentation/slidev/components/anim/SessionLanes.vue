@@ -3,7 +3,8 @@
 // Browser: the Backstage plugin keeps only the session id and the thread on screen, in memory
 // (frontend/packages/backstage-plugin-rag/src/chat/conversation.ts:4-7), and sends the id as
 // x-rag-session-id. Server: reads the latest 3 turns (CONVERSATION_WINDOW_TURNS), turns the follow-up
-// into a standalone question with 1 Converse call, retrieves again, saves the turn (24 h expiry).
+// into a standalone question with 1 Converse call, retrieves again, saves the turn (24 h expiry), and only
+// then returns the answer (src/modules/router/router.ts: record, then return).
 // "New conversation" clears the browser side.
 import { computed } from 'vue'
 import AnimStage from './AnimStage.vue'
@@ -28,10 +29,10 @@ const p = {
   save: `M720,${SY + 31} L720,380 L392,380`,
 }
 
-// Step 4, in order: the earlier turns go to the rewrite, then the rewritten question is answered.
-const rewrite: Hop[] = [
-  { d: p.rw, kind: 'x', bx: 577, by: 222 },
-  { d: p.a2, token: 'A2', label: 'retrieve, answer', bx: 680, by: 200, lx: 698, ly: 205 },
+// Step 5, in execution order: the server saves the turn, then answer 2 goes back to the browser.
+const saveThenAnswer: Hop[] = [
+  { d: p.save, kind: 'x', token: 'turn', bx: 720, by: 362 },
+  { d: p.a2, token: 'A2', label: 'answer 2', bx: 680, by: 200, lx: 698, ly: 205 },
 ]
 // Turn 1 is context once turn 2 is under way; it dims on steps 3 to 5 and returns on the last step.
 const old = range(3, 5)
@@ -41,8 +42,8 @@ const captions = [
   'Turn 1 goes out with no session id; the server starts a session',
   'The answer brings back a session id; the plugin keeps only the id, in memory',
   'Turn 2 sends the id; the server reads the latest 3 turns from DynamoDB',
-  '1 Converse call turns the follow-up into a full question; search runs with it',
-  'The server saves the turn and keeps the latest 3; the session expires 24 hours after the last',
+  '1 Converse call turns the follow-up into a full question; the search uses it',
+  'The server saves the turn (latest 3 kept, 24 h expiry), then answer 2 goes back',
   '"New conversation" clears the thread and the id in the browser',
 ]
 </script>
@@ -58,7 +59,7 @@ const captions = [
     <ANode :x="110" :y="BY" :w="170" :h="60" label="Turn 1" sub="no session id" kind="q" :at="1" :hi="1" :dim="old" :size="17" />
     <ANode :x="290" :y="BY" :w="170" :h="60" label="Keeps the id" sub="in memory only" kind="q" :at="2" :hi="2" :size="17" />
     <ANode :x="470" :y="BY" :w="170" :h="60" label="Turn 2" sub="x-rag-session-id" kind="q" :at="3" :hi="3" :size="17" />
-    <ANode :x="680" :y="BY" :w="140" :h="60" label="Answer 2" sub="new citations" kind="q" :at="4" :hi="4" :size="17" />
+    <ANode :x="680" :y="BY" :w="140" :h="60" label="Answer 2" sub="new citations" kind="q" :at="5" :hi="5" :size="17" />
     <ANode :x="828" :y="BY" :w="116" :h="60" label="New" sub="conversation" kind="x" :at="6" :hi="6" :size="17" />
     <text class="anim-fade" :opacity="s >= 6 ? 1 : 0" x="828" y="160" text-anchor="middle" font-weight="650"
       style="font-size: 14px; fill: var(--muted)">clears thread + id</text>
@@ -82,8 +83,10 @@ const captions = [
     <AEdge :d="p.q1" kind="q" :at="1" :hi="1" :flow="1" :dim="old" label="question" :lx="118" :ly="190" anchor="start" :size="15" />
     <AEdge :d="p.id" kind="q" :at="2" :hi="2" :flow="2" label="answer + sessionId" :lx="238" :ly="190" anchor="start" :size="15" />
     <AEdge :d="p.q2" kind="q" :at="3" :hi="3" :flow="3" label="follow-up + id" :lx="478" :ly="190" anchor="start" :size="15" />
-    <ATrace :at="4" :hops="rewrite" :ms="900" />
-    <AEdge :d="p.save" kind="x" :at="5" :hi="5" :flow="5" label="save turn" :lx="560" :ly="374" :size="15" />
+    <AEdge :d="p.rw" kind="x" :at="4" :hi="4" :flow="4" />
+    <ATrace :at="5" :hops="saveThenAnswer" :ms="1100" />
+    <text class="anim-label" :opacity="s >= 5 ? 1 : 0" x="560" y="374" text-anchor="middle" font-weight="600"
+      style="font-size: 15px; fill: var(--muted); paint-order: stroke; stroke: var(--page); stroke-width: 4px">save turn</text>
 
     <!-- drawn after the flows, with a halo, so the edges that cross it do not cut the text -->
     <text x="876" y="402" text-anchor="end" font-weight="750" style="font-size: 16px; fill: var(--muted); paint-order: stroke; stroke: var(--page); stroke-width: 5px">Server: query Lambda and DynamoDB</text>
@@ -91,6 +94,5 @@ const captions = [
     <AToken :d="p.q1" :at="1" :until="2" label="Q1" :size="15" :ms="900" />
     <AToken :d="p.id" :at="2" :until="3" label="sessionId" :size="15" :ms="900" />
     <AToken :d="p.q2" :at="3" :until="4" label="Q2 + id" :size="15" :ms="900" />
-    <AToken :d="p.save" :at="5" :until="6" label="turn" kind="x" :size="15" :ms="1200" />
   </AnimStage>
 </template>

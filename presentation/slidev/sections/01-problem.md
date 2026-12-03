@@ -32,11 +32,13 @@ So how would you go about finding that today?
 
 The names here are made up.
 
+Backstage, in the middle, shows the GitLab docs.
+
 [click] So where do you start?
 
 First you have to guess which repository it's in.
 
-Backstage lists the GitLab docs, which helps.
+Backstage lists them, which helps.
 
 But you still have to pick one, and there are about 960 projects.
 

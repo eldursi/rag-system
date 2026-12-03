@@ -32,15 +32,11 @@ That knowledge stays current without retraining.
 
 And the answers can name their sources.
 
-Now, when people describe the pipeline rather than the acronym, they usually name the stages a bit differently.
+Now, when people describe the pipeline rather than the acronym, they add a stage that happens before any question.
 
 Indexing.
 
-Retrieval.
-
-And generation.
-
-So let's walk through those 3 stages.
+So let's walk through all 4 stages: indexing ahead of time, then retrieval, augmentation and generation for every question.
 
 **Not spoken:**
 - The term: Lewis et al. 2020, arXiv 2005.11401. Stages: Gao et al. 2023, arXiv 2312.10997 (indexing, retrieval, generation). AWS "What is RAG?" names the augment step.
@@ -72,7 +68,7 @@ clicks: 6
 </style>
 
 <!--
-Now let's look at the diagram.
+Here's the whole flow on one diagram.
 
 The top row is indexing, and it happens ahead of time.
 
@@ -110,7 +106,7 @@ The model never sees the vectors.
 
 It only sees the words.
 
-[click] And in generation, the LLM writes the response from that prompt.
+[click] And in generation, the LLM writes the response from that prompt, with its sources.
 
 Nothing gets retrained on our documents.
 
@@ -178,6 +174,8 @@ And kitten sits right next to cat.
 
 Man to woman runs parallel to boy to girl.
 
+And cat to kitten runs parallel to dog to puppy.
+
 A real model doesn't have columns like these.
 
 Nobody decides what each dimension means; the model learns that during training.
@@ -193,7 +191,7 @@ Similar meaning gives similar numbers, and similar numbers sit close together.
 
 **Reference (not spoken):**
 - Layout after the owner's reference picture (reference/owner-images/embedding-table-features-to-2d.png). The table values and the 2D positions are invented for the example. The plot is drawn as a vector space with axes from an origin (owner feedback 2026-12-03); the axes are unnamed on purpose.
-- Sources: infra/constructs/s3-vectors-kb-construct.ts:29 (`amazon.titan-embed-text-v2:0`), :89 (`distanceMetric: 'cosine'`); contracts/runtime-constants.ts:24 (`EMBEDDING_DIMENSIONS = 1024`); components/anim/EmbeddingTable.vue.
+- Sources: infra/constructs/s3-vectors-kb-construct.ts:30 (`amazon.titan-embed-text-v2:0`), :93 (`distanceMetric: 'cosine'`); contracts/runtime-constants.ts:19 (`EMBEDDING_DIMENSIONS = 1024`); components/anim/EmbeddingTable.vue.
 -->
 
 ---
@@ -236,7 +234,7 @@ If you change it, you have to embed every chunk again.
 
 **Reference (not spoken):**
 - Idea from the owner's reference picture reference/owner-images/embedding-documents-to-vector-space-nearest.png (a query and its nearest chunks).
-- Sources: infra/constructs/s3-vectors-kb-construct.ts:29-30 (model ID, `EMBEDDING_DIMENSION`), :89 (cosine); contracts/runtime-constants.ts:24; src/implementations/s3vectors/hybrid-retrieval.ts:84 (question embedded with `EMBEDDING_DIMENSIONS`); infra/ingestion-stack.ts:101 and infra/retrieval-stack.ts:108 (the KB embedding model ARN passed to answering); components/anim/EmbeddingSameModel.vue.
+- Sources: infra/constructs/s3-vectors-kb-construct.ts:30-31 (model ID, `EMBEDDING_DIMENSION`), :93 (cosine); contracts/runtime-constants.ts:19; src/implementations/s3vectors/hybrid-retrieval.ts:86 (question embedded with `EMBEDDING_DIMENSIONS`); infra/ingestion-stack.ts:101 and infra/retrieval-stack.ts:108 (the KB embedding model ARN passed to answering); components/anim/EmbeddingSameModel.vue.
 -->
 
 ---
@@ -267,13 +265,15 @@ On-call.
 
 And deployments.
 
+On-call and deployments overlap a bit, which makes sense: they're both about running services.
+
 [click] And the question lands among the payment chunks.
 
 Now, that is important.
 
-The question says "payment types", but the chunks say "PayPal" and "gift cards".
+The question says "payment types", but the card chunk just says "pay at checkout with Visa".
 
-There's no shared keyword there, so it's matching on meaning.
+It never uses the word "payment", and it still lands right there, so it's matching on meaning.
 
 [click] The search doesn't use this picture, though.
 
@@ -344,7 +344,9 @@ It sits almost halfway between the two.
 
 [click] But put it in a sentence, and the context decides.
 
-The apple pie sits with the fruit, and the iPhone launch sits with technology.
+Look at the scores on the right.
+
+The apple pie sentence is closer to "fruit", and the iPhone launch is much closer to "iPhone".
 
 [click] And the sentences sit apart from the single words.
 
@@ -390,7 +392,7 @@ What payment types do we offer?
 
 [click] Then a similarity search finds the closest chunks in the vector store.
 
-[click] Those chunks go into the prompt, along with the question and our instructions.
+[click] Those chunks go into the prompt, along with our instructions. And the question goes in too, as plain text, not as numbers.
 
 [click] Then the LLM writes the answer from that prompt.
 
@@ -406,5 +408,5 @@ But how do I actually build this for our own docs, on AWS?
 
 **Reference (not spoken):**
 - Layout after the owner's reference pictures (reference/owner-images/question-time-laptop-llm-loop.png, rag-indexing-and-query-flow.png, query-embeddings-vector-store-llm.png); generic LLM box, no vendor logos (owner feedback 2026-12-03). It replaces the slide "Why we retrieve once per question"; that decision stays in the answering section (D-142).
-- Sources: components/anim/QuestionTimeFlow.vue; contracts/runtime-constants.ts:24 (`EMBEDDING_DIMENSIONS = 1024`); src/implementations/s3vectors/hybrid-retrieval.ts:31 (up to 12 chunks).
+- Sources: components/anim/QuestionTimeFlow.vue; contracts/runtime-constants.ts:19 (`EMBEDDING_DIMENSIONS = 1024`); src/implementations/s3vectors/hybrid-retrieval.ts:31 (up to 12 chunks).
 -->

@@ -72,11 +72,12 @@ Then the run takes over the lock.
 
 Only now can a question find that edit.
 
-[click] Anything else sends one email, and the run ends as Failed.
+[click] If the job failed, or a document failed, it sends one email, and the run ends as Failed.
 
 **Not spoken:**
 - Checked against `cdk synth` (2026-12-03): 10 states, `infra/constructs/index-source-construct.ts`. Start retries 3 times, 300 s apart, if the Knowledge Base is busy. IndexSource times out after 24 hours.
 - Clean means COMPLETE, 0 failed documents, and a complete import (`ingestion/finalise_index/handler.py`).
+- No email for a clean job after an incomplete import, or when a newer import is already recorded: the run ends Done, and the last complete sync stays as it was (`SUCCESSFUL` in `index-source-construct.ts`: indexed, superseded, or released with importIncomplete).
 - Removed pages: the data sources use `dataDeletionPolicy: DELETE`, so their vectors should leave at the next complete job. Not shown live (DATA-02). Do not claim it.
 - AWS allows 1 active ingestion job per Knowledge Base (only if asked): the default quota for a customer-managed KB is 1 concurrent ingestion job (AWS ML blog on Managed KB quotas), and dev check L8 got `ConflictException` while a manual job ran (`live-acceptance.md`).
 
@@ -171,6 +172,7 @@ And I haven't compared the strategies on company docs.
 - AWS quote, checked 2026-12-03: Bedrock user guide, "How content chunking works for knowledge bases" (kb-chunking.html), Hierarchical chunking note: "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store. When using high number of tokens for chunking (over 8000 tokens combined), you may run into metadata size limitations." Also the KB setup page, "Using Amazon S3 Vectors": parent-child relationships and hierarchical context "are stored as non-filterable metadata in Amazon S3 Vectors". Cited in ADR-0021, Alternatives 2.
 - Overlap evidence: Chroma, "Evaluating Chunking Strategies for Retrieval" (2024): 400-token chunks with 0 overlap had slightly higher recall than with 200 overlap; Bennani and Moslonka, arXiv:2601.14123 (2026): "overlap provides no measurable benefit". No study measured overlap added to semantic chunks. Summary in .claude/research/semantic-chunking-overlap.md.
 - API reference ChunkingConfiguration: FIXED_SIZE, HIERARCHICAL, SEMANTIC, NONE. Evidence type: external guidance, not compared on our documents.
+- The console also shows "Default chunking" (about 300 tokens, keeps whole sentences); it is the default setting, not a fifth API strategy. Semantic chunking calls a foundation model during ingestion, so it costs more than fixed size (kb-chunking.html, read 2026-12-03).
 - Sources: components/anim/ChunkCompare.vue (invented page); ADR-0021; D-128; docs/archive/research/kb-chunking-hierarchical-semantic-2026-11-19.md.
 -->
 
@@ -243,7 +245,7 @@ A change replaces the data source, so the name, which ends in "-sem", has to cha
 **Reference (not spoken):**
 - Shown lines are copied from the `CfnDataSource` block. Line 5 stands for the omitted `dataSourceConfiguration` block, and `semanticChunkingConfiguration` is wrapped onto 3 lines to fit at 18 px. The source has it on 1 line. The synthesized template (2026-12-03) has the same 3 values on both data sources, `rag-s3v-kb-s3-gitlab-sem` and `rag-s3v-kb-s3-confluence-sem`.
 - 512: ADR-0021 line 11 ("the same ceiling as before, so the prompt size stays comparable"); docs/archive/research/kb-chunking-hierarchical-semantic-2026-11-19.md, "Why these settings" (also keeps the eval baseline comparable; Titan V2 takes 8,192 tokens; SemanticChunkingConfiguration maxTokens range 1 to 8,192).
-- Sources: infra/constructs/s3-vectors-kb-construct.ts (CfnDataSource, lines about 207-224); ADR-0021; D-22; D-128; AGENTS.md "Cannot change in place".
+- Sources: infra/constructs/s3-vectors-kb-construct.ts (CfnDataSource, lines about 209-230); ADR-0021; D-22; D-128; AGENTS.md "Cannot change in place".
 -->
 
 ---
@@ -326,7 +328,7 @@ And it costs almost nothing when nobody's asking.
 
 There's no cluster to run.
 
-And since November it does keyword search too, so one query gives us hybrid search.
+And it now does keyword search too, so one query gives us hybrid search.
 
 It does have limits, though.
 

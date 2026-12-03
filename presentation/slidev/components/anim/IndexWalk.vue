@@ -72,7 +72,7 @@ const captions = [
   'Titan Text Embeddings V2 turns each chunk into a vector in S3 Vectors',
   'When the job ends, FinaliseResult decides the outcome',
   'A clean job records the last complete sync and releases the lock',
-  'Any other outcome sends 1 email through Amazon SNS, and the run ends Failed',
+  'A failed job or document sends 1 email through Amazon SNS, and the run ends Failed',
 ]
 </script>
 
@@ -129,7 +129,7 @@ const captions = [
     <AEdge :d="`M${C1 + 80},${B + 12} L335,${B + 12} L335,224 L405,224 L405,${C - 25}`" kind="p" :at="8" :hi="8" :flow="8" />
     <ANode :x="405" :y="C" :w="110" :h="46" label="Done" sub="no email" kind="p" :at="8" :hi="8" :size="15" />
     <AEdge :d="`M335,224 L560,224 L560,${C - 25}`" kind="r" :at="9" :hi="9" :flow="9" />
-    <ANode :x="560" :y="C" :w="110" :h="46" label="Notify" sub="any other" kind="r" :at="9" :hi="9" :size="15" />
+    <ANode :x="560" :y="C" :w="110" :h="46" label="Notify" sub="on failure" kind="r" :at="9" :hi="9" :size="15" />
     <AEdge :d="`M615,${C} L638,${C}`" kind="r" :at="9" :hi="9" />
     <ANode :x="690" :y="C" :w="100" :h="46" label="Failed" kind="r" :at="9" :hi="9" hatch :size="15" />
 

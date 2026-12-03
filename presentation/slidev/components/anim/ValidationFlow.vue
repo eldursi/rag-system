@@ -97,7 +97,7 @@ const captions = [
     </g>
 
     <!-- refusal of an answer that fails a check -->
-    <AEdge d="M800,316 L800,356" kind="r" :at="4" :hi="[4, 8]" label="no valid [n]" :lx="794" :ly="340" anchor="end" :size="14" />
+    <AEdge d="M800,316 L800,356" kind="r" :at="4" :hi="[4, 8]" label="bad or no [n]" :lx="794" :ly="340" anchor="end" :size="14" />
     <AEdge d="M604,322 L604,356" kind="r" :at="5" :hi="[5, 8]" label="below 0.7" :lx="598" :ly="342" anchor="end" :size="14" />
     <AEdge d="M400,316 L400,356" kind="r" :at="6" :hi="[6, 8]" label="not an answer" :lx="394" :ly="340" anchor="end" :size="14" />
     <g class="anim-node" :class="{ 'is-hidden': s < 4 }" :opacity="s >= 4 ? 1 : 0">

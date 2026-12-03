@@ -105,7 +105,7 @@ Every extra search also adds time and cost.
 
 We cut each document into chunks.
 
-A chunk is just a passage of text from a document.
+A chunk is just a short piece of text from a document.
 
 Then, for each question, we search the index once, and we give the model only the chunks that match.
 

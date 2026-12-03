@@ -241,3 +241,15 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R9-10 "What's next?": no categories; 6 equal boxes in a 2 by 3 grid, no clicks.
 - [x] R9-11 Lisbon refusal question removed from the demo run sheet (owner, 2026-12-03).
 - [x] R9-12 Skill renamed ask-dunelm-docs, reviewed against the code (429 throttle, 503 pause, 403, guardrail refusal), description per skill best practices; slide screenshot regenerated.
+
+## 2026-12-03 (tenth round)
+
+- [ ] R10-1 Slide 14 "Configuring the spaces and projects to import": the animation runs on its own (no clicks).
+- [ ] R10-2 Slide 16 "How an edited page reaches the corpus bucket": too many clicks to remember; it says too much. Fewer steps, less text.
+- [ ] R10-3 Slide 17 "When an import fails": space between the title and the diagram; say 16 minutes, not 960 seconds; the animation starts on its own; plain labels in place of "nothing can write", "nothing can still write", "release at once", "then the same email"; "ops alert topic email", not "ops alerts topic email to the owner".
+- [ ] R10-4 Slide 19 "Phase 2": a dashed box around the indexing part of the map.
+- [ ] R10-5 Slide 20: is there a timeout while we wait for the indexing job? Answer and put it in the notes.
+- [ ] R10-6 Slide 21 "Chunking": fixed-size plays as 1 slower animation; caption "configured in the Knowledge Base", not "set once".
+- [ ] R10-7 Explain the breakpoint percentile threshold in the notes.
+- [ ] R10-8 What is "sem" (as in the data source name)? Explain it.
+- [ ] R10-9 Slide 25 "Phase 3": a dashed box around the answering part of the map.

@@ -83,6 +83,9 @@ const notes = [
       <text :x="RIGHT - 74" :y="BOT + 44" style="font-size: 15px">the best chunks</text>
     </g>
     <AToken :d="`M${RIGHT},${TOP} L${RIGHT},${BOT}`" :at="3" :until="4" label="chunks" kind="p" :ms="1000" :size="15" vanish />
+    <!-- the question also goes into the prompt as text, not only as a vector (same as RagFlow) -->
+    <AEdge :d="`M${LAP + 60},192 L${LAP + 60},210 L650,210 L650,300 L${RIGHT - 109},300`" kind="q" dashed :at="3" :flow="fl(3)"
+      label="the question, as text" :lx="420" :ly="202" :size="14" />
 
     <!-- 4 the LLM writes the answer -->
     <AEdge :d="`M${RIGHT - 109},${BOT} L${MID + 94},${BOT}`" kind="q" dashed :at="4" :flow="fl(4)" />

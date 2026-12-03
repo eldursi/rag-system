@@ -78,9 +78,9 @@ const captions = [
   'Fixed size cuts every N tokens, wherever that lands',
   'A fact across a cut is split in 2: neither half answers "How long do refunds take?"',
   'Overlap repeats the end of each chunk in the next, so the fact is whole in 1 chunk',
-  'Semantic cuts where the meaning changes, so each chunk holds 1 topic',
+  'Semantic cuts where the meaning changes, so a chunk tends to hold 1 topic',
   'Hierarchical searches small child chunks and returns their parent section',
-  'Ask the Docs uses semantic chunking, set once in the Knowledge Base',
+  'Ask the Docs uses semantic chunking, set once on each data source',
 ]
 </script>
 

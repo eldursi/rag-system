@@ -48,7 +48,7 @@ const captions = [
     <text x="58" y="68" font-weight="700" style="font-size: 15px">AWS Step Functions: ImportSource execution<tspan font-weight="600" style="fill: var(--muted)">, the failure states</tspan></text>
 
     <!-- way 1: writes may still be running -->
-    <ANode :x="125" :y="130" :w="210" :h="60" label="Writes may be running" sub="Map, cleanup or a child failed" kind="r" dashed :size="15" :hi="1" />
+    <ANode :x="125" :y="130" :w="210" :h="60" label="Writes may be running" sub="Map, cleanup or a write failed" kind="r" dashed :size="15" :hi="1" />
     <AEdge d="M230,130 L243,130" kind="r" dashed :hi="1" />
     <AStateNode :x="320" :y="130" :w="150" :h="48" label="MarkDraining" sub="draining = true" icon="AmazonDynamoDB" kind="r" :hi="1" />
     <AEdge d="M395,130 L418,130" kind="r" dashed :hi="1" />
