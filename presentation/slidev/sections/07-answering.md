@@ -201,8 +201,7 @@ And the page actually says "comms", so that's been matched on meaning.
 - Questions, in order:
   1. Ask "What is the on-call escalation process?". Watch the citations. The answer draws on several pages from both sources: the Payments on-call rota and the payment vendor contacts from Confluence, and the Incident Response Runbook from GitLab. Open a citation to show the title and the link back to the source page.
   2. Ask the follow-up, "Who owns the communications?". The plugin sends the sessionId from the first answer, so the server rewrites the question into a standalone question before it searches. The page says "comms", the question says "communications". Expect 1 citation, the Incident Response Runbook: the incident commander owns communications, the engineers own the fix.
-  3. Ask "What is the office Wi-Fi password policy for guests at the Lisbon site?". Nothing in the corpus covers it, so expect the fixed refusal sentence and no sources.
-  4. Click thumbs-down on one of the answers. That is the feedback path from section 8.
+  3. Click thumbs-down on one of the answers. That is the feedback path from section 8.
 - Fallback, outside the slides: the screen recording and 6 screenshots of the same steps, captured at rehearsal.
 - Before the talk (spec "Demo security" and "Preflight"): pass the security gates; raise dailyCap to 300; confirm no spend stop item; enable invocation logging in dev only; rehearse twice. After: restore dailyCap 40; disable invocation logging (the log group is deleted); confirm no spend stop item; compare settings with the recorded values.
 - Sources: .claude/reports/dev-answers-2026-11-30/README.md, q-escalation-21.json, q-comms-21.json, q-lisbon.json, audit-lisbon.json; presentation/slidev/README.md, "The live demo".
