@@ -12,6 +12,16 @@ export interface PageSummary {
   readonly deprecated: boolean; // the page carries the `deprecated` label (from the space's label listing)
 }
 
+export interface DeprecatedLabelPage {
+  readonly labelId: string | null;
+  readonly next: string | null;
+}
+
+export interface LabelPagesPage {
+  readonly pageIds: readonly string[];
+  readonly next: string | null;
+}
+
 export interface ConfluenceSource {
   readonly spaces: readonly string[]; // the allowlisted space keys (ADR-0010)
 
@@ -32,6 +42,19 @@ export interface ConfluenceSource {
 
   /** The ids of the pages labelled `deprecated` in the space. Needed with `listSpacePage`. May throw `WaitRequired`. */
   deprecatedIds?(space: string, spaceId: string): Promise<ReadonlySet<string>>;
+
+  /**
+   * Phase 1 of the label read: 1 request for 1 page of the space's labels from the cursor URL (null: the first
+   * page). `labelId` is the `deprecated` label's id when this page has it (then `next` is null), else null; `next`
+   * is the cursor URL of the next label page, null on the last. May throw `WaitRequired`.
+   */
+  findDeprecatedLabel?(space: string, spaceId: string, cursor: string | null): Promise<DeprecatedLabelPage>;
+
+  /**
+   * Phase 2 of the label read: 1 request for 1 page of the pages that carry the label, from the cursor URL (null:
+   * the first page). May throw `WaitRequired`.
+   */
+  labelPagesPage?(labelId: string, spaceId: string, cursor: string | null): Promise<LabelPagesPage>;
 
   /**
    * 1 page with its `export_view` body. Null when it could not be read after retries (unread: its stored

@@ -39,3 +39,7 @@ Failing tests first (RQ-6, RQ-16, RQ-17, RQ-20, RQ-25, RQ-31, RQ-36, RQ-51, RQ-6
 Fake Confluence API over fake `fetch`. Fake state and corpus stores. The real scope run.
 
 ## Comments
+- From ticket 03 (lead, 2026-12-03): `findDeprecatedLabel` returns the first space label named `deprecated`;
+  the old `deprecatedIds()` used all of them. Decide here: read every matching label id (the `labelPages`
+  phase then iterates a list) or record that only 1 label counts. Test a space with 2 labels named
+  `deprecated` (prefixes `global` and `my`).

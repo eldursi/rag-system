@@ -17,7 +17,7 @@
 // header path form on the gateway; `_links.base` on a page read; that `content/labels` returns global labels.
 import { ListingUnavailable } from '../core/engine-state.js';
 import type { ConfluencePage } from '../core/confluence-content.js';
-import type { PagedConfluenceSource, PageSummary } from '../core/confluence-source.js';
+import type { DeprecatedLabelPage, LabelPagesPage, PagedConfluenceSource, PageSummary } from '../core/confluence-source.js';
 import { RetryPolicy } from '../core/retry.js';
 import { asArray, asObject, getJson, isReadError, MalformedResponse, quote, requiredText, urlencode, validatedHttpsBase } from './http.js';
 
@@ -134,38 +134,50 @@ export class ConfluenceHttpSource implements PagedConfluenceSource {
     }
   }
 
-  /** The ids of the space's pages labelled `deprecated` (D-101), or throw `ListingUnavailable`. */
-  async deprecatedIds(space: string, spaceId: string): Promise<ReadonlySet<string>> {
+  /** Phase 1 of the label read: 1 request, 1 page of the space's labels. See `ConfluenceSource.findDeprecatedLabel`. */
+  async findDeprecatedLabel(space: string, spaceId: string, cursor: string | null): Promise<DeprecatedLabelPage> {
     try {
-      const sid = quote(spaceId);
-      const limit = urlencode({ limit: PAGE_LIMIT });
-      const labels = await this.all(`${this.base}/wiki/api/v2/spaces/${sid}/content/labels?${limit}`, `labels of space ${space}`);
-      const ids = labels.map((l) => asObject(l, 'label')).filter((l) => String(l.name ?? '').toLowerCase() === 'deprecated')
-        .map((l) => requiredText(l, 'id', 'label'));
-      const pages = new Set<string>();
-      for (const labelId of ids) {
-        const query = urlencode({ 'space-id': sid, limit: PAGE_LIMIT });
-        const url = `${this.base}/wiki/api/v2/labels/${quote(labelId)}/pages?${query}`;
-        for (const item of await this.all(url, `deprecated pages of space ${space}`)) pages.add(requiredText(asObject(item, 'page'), 'id', 'page'));
-      }
-      return pages;
+      const first = `${this.base}/wiki/api/v2/spaces/${quote(spaceId)}/content/labels?${urlencode({ limit: PAGE_LIMIT })}`;
+      const { body, headers } = await this.getJson(cursor ?? first);
+      const found = requireResults(body, `labels of space ${space}`).map((l) => asObject(l, 'label'))
+        .find((l) => String(l.name ?? '').toLowerCase() === 'deprecated');
+      if (found) return { labelId: requiredText(found, 'id', 'label'), next: null };
+      return { labelId: null, next: this.next(headers.get('Link')) };
     } catch (e) {
-      return this.unavailable(e, `list Confluence space ${space}`);
+      return this.unavailable(e, `list labels of Confluence space ${space}`);
     }
   }
 
-  /** Every result of a paginated v2 listing, following the `Link` header, or throw. */
-  private async all(first: string, what: string): Promise<unknown[]> {
-    const items: unknown[] = [];
-    let url: string | null = first;
-    for (let round = 0; round < GUARD_ROUNDS; round++) {
-      const { body, headers }: { body: unknown; headers: Headers } = await this.getJson(url!);
-      items.push(...requireResults(body, what));
-      url = this.next(headers.get('Link'));
-      if (url === null) return items;
+  /** Phase 2 of the label read: 1 request, 1 page of the pages with the label. See `ConfluenceSource.labelPagesPage`. */
+  async labelPagesPage(labelId: string, spaceId: string, cursor: string | null): Promise<LabelPagesPage> {
+    try {
+      const query = urlencode({ 'space-id': quote(spaceId), limit: PAGE_LIMIT });
+      const { body, headers } = await this.getJson(cursor ?? `${this.base}/wiki/api/v2/labels/${quote(labelId)}/pages?${query}`);
+      const pageIds = requireResults(body, `pages of label ${labelId}`).map((p) => requiredText(asObject(p, 'page'), 'id', 'page'));
+      return { pageIds, next: this.next(headers.get('Link')) };
+    } catch (e) {
+      return this.unavailable(e, `list pages of label ${labelId}`);
     }
-    // Guard exhausted mid-pagination: the listing is incomplete. Returning it would mark every page beyond the guard removed.
-    throw new MalformedResponse(`${what} exceeded the pagination guard (${MAX_PAGES} pages); refusing a partial listing`);
+  }
+
+  /** The ids of the space's pages labelled `deprecated` (D-101), or throw `ListingUnavailable`. Built on the 2 phases. */
+  async deprecatedIds(space: string, spaceId: string): Promise<ReadonlySet<string>> {
+    const pages = new Set<string>();
+    let cursor: string | null = null;
+    let labelId: string | null = null;
+    for (let round = 0; round < GUARD_ROUNDS && labelId === null; round++) {
+      ({ labelId, next: cursor } = await this.findDeprecatedLabel(space, spaceId, cursor));
+      if (labelId === null && cursor === null) return pages;
+    }
+    if (labelId === null) throw new ListingUnavailable(`labels of space ${space} exceeded the pagination guard; refusing a partial listing`);
+    cursor = null;
+    for (let round = 0; round < GUARD_ROUNDS; round++) {
+      const page: LabelPagesPage = await this.labelPagesPage(labelId, spaceId, cursor);
+      for (const id of page.pageIds) pages.add(id);
+      cursor = page.next;
+      if (cursor === null) return pages;
+    }
+    throw new ListingUnavailable(`deprecated pages of space ${space} exceeded the pagination guard; refusing a partial listing`);
   }
 
   async readPage(page: PageSummary): Promise<ConfluencePage | null> {
