@@ -28,3 +28,5 @@ Failing tests first (RQ-1, RQ-2, RQ-3, RQ-10, RQ-11, RQ-12, RQ-37, RQ-38, RQ-39,
 Handler `run` functions with injected clients. Fake `fetch`, fake stores, fake lock.
 
 ## Comments
+
+- From ticket 07 (2026-12-03): fill `ScopeRunDeps` (scope-run.ts); map `""` from `lastSnapshot` to `null`.

@@ -43,3 +43,5 @@ Fake Confluence API over fake `fetch`. Fake state and corpus stores. The real sc
   the old `deprecatedIds()` used all of them. Decide here: read every matching label id (the `labelPages`
   phase then iterates a list) or record that only 1 label counts. Test a space with 2 labels named
   `deprecated` (prefixes `global` and `my`).
+
+- From ticket 07 (2026-12-03): `list` returns `{wait, saved}` and never throws `WaitRequired`, also on the first request. An unchanged head returns an empty delta at the cursor, so the 0-write path is taken.

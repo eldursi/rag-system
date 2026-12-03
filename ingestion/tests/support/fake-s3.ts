@@ -39,6 +39,8 @@ export class FakeS3 {
   readonly deleteBatches: string[][] = [];
   /** The next PutObject throws this. */
   failNextWrite: Error | null = null;
+  /** The next PutObject is stored, then throws this: the answer was lost on the way back (spec 2.7). */
+  loseNextWriteResponse: Error | null = null;
   /** The next DeleteObject throws this. */
   failNextDelete: Error | null = null;
   /** DeleteObjects answers these keys with an entry in `Errors` (key -> error code). */
@@ -89,6 +91,11 @@ export class FakeS3 {
     const body = typeof input.Body === 'string' ? new TextEncoder().encode(input.Body) : input.Body;
     const etag = md5Etag(body);
     this.objects.set(input.Key, { body, etag });
+    if (this.loseNextWriteResponse) {
+      const error = this.loseNextWriteResponse;
+      this.loseNextWriteResponse = null;
+      throw error;
+    }
     return { ETag: etag };
   }
 

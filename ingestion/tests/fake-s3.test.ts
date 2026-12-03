@@ -100,4 +100,12 @@ describe('FakeS3 behaviour', () => {
     const many = Array.from({ length: 1001 }, (_, i) => ({ Key: `k${i}` }));
     await expect(s3.send(new DeleteObjectsCommand({ Bucket: 'b', Delete: { Objects: many } }))).rejects.toMatchObject({ name: 'MalformedXML' });
   });
+
+  it('a lost answer stores the write, then throws the error to the caller once', async () => {
+    const s3 = new FakeS3();
+    s3.loseNextWriteResponse = new S3ServiceException({ name: 'InternalError', $fault: 'server', $metadata: { httpStatusCode: 500 }, message: 'lost' });
+    expect(await thrown(put(s3, 'k', 'stored'))).toMatchObject({ name: 'InternalError' });
+    expect(s3.objects.get('k')?.etag).toBe(md5Etag(bytes('stored')));
+    expect((await put(s3, 'k', 'next')).ETag).toBe(md5Etag(bytes('next')));
+  });
 });

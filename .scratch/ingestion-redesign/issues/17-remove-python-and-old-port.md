@@ -24,3 +24,5 @@ Delete what the redesign replaced. Replaces old ticket `ingestion-typescript/06`
 Full checkpoint, the new no-Python test, `doc-drift`.
 
 ## Comments
+
+- From ticket 07 (2026-12-03): remove the log-term re-export from `engine-run.ts`; `sync-alarms.architecture.test.ts` then imports them from `scope-run.ts`.

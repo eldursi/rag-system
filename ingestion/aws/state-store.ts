@@ -2,6 +2,8 @@
 // every indexed prefix (spec 2.2). Every write is `If-Match` on the ETag of the previous write, or
 // `If-None-Match: *` for the first, so 2 writers cannot both win (spec 2.8). The loser gets `StateConflict`.
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
+import type { StateStorePort } from '../core/scope-run.js';
+import { stateKey, type SourceName } from '../core/state.js';
 import { isMissingKey, refusalStatus, type S3Sender } from './s3-conditional.js';
 
 /** The state file changed under this call, was deleted, or already exists: another writer got there first. */
@@ -24,15 +26,17 @@ export type StateRead = { body: string; etag: string } | { body: null };
 
 const STATE_ROOT = 'ingestion-state/';
 
-export class StateStore {
+/** The state files of the scope run (`StateStorePort`). Keys come from `stateKey` (core/state.ts), their 1 home. */
+export class StateStore implements StateStorePort {
   constructor(private readonly s3: S3Sender, private readonly bucket: string) {}
 
   private prefix(source: string): string {
     return `${STATE_ROOT}${source}/`;
   }
 
+  // The source name is only a path segment here; a source with no state files lists none.
   private key(source: string, scope: string): string {
-    return `${this.prefix(source)}${encodeURIComponent(scope)}.json`;
+    return stateKey(source as SourceName, scope);
   }
 
   /** The state file and its ETag, or `{body: null}` when the scope has none. */
@@ -84,9 +88,11 @@ export class StateStore {
   private scopeOf(source: string, key: string): string {
     const encoded = key.slice(this.prefix(source).length, -'.json'.length);
     let scope = '';
-    try { scope = decodeURIComponent(encoded); } catch { /* a malformed escape: the key is invalid, below */ }
+    let roundTrip = '';
+    // A malformed escape, or a scope name that `stateKey` refuses: the key is invalid, below.
+    try { scope = decodeURIComponent(encoded); roundTrip = this.key(source, scope); } catch { /* invalid */ }
     // A key that does not round-trip is not one of ours (wrong extension, a nested path, a bad escape, no name).
-    if (!key.endsWith('.json') || scope === '' || this.key(source, scope) !== key) throw new StateKeyInvalid(key);
+    if (!key.endsWith('.json') || roundTrip !== key) throw new StateKeyInvalid(key);
     return scope;
   }
 }

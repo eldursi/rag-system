@@ -33,3 +33,14 @@ export class PermanentDocumentError extends Error {
     this.name = 'PermanentDocumentError';
   }
 }
+
+/**
+ * A scope that this call may not write: a live lease of another call, or a state write that was refused or
+ * whose answer was lost (spec 2.8). The call stops and writes nothing more; the child result is `unsafe`.
+ */
+export class ScopeOwned extends Error {
+  constructor(readonly source: string, readonly scope: string, why: string, options?: { cause?: unknown }) {
+    super(`${source} scope ${scope}: ${why}`, options);
+    this.name = 'ScopeOwned';
+  }
+}

@@ -22,10 +22,10 @@ import {
 import { contentSha, stableJson } from './formats.js';
 import { markDeprecated } from './metadata.js';
 import { WaitRequired } from './retry.js';
+import { EXCLUDED_DOCUMENT_LOG_EVENT, LISTING_FAILED_LOG_EVENT, consoleLogger, type Logger } from './scope-run.js';
 
-export const EXCLUDED_DOCUMENT_LOG_EVENT = 'RAG_INGEST_HELD_BACK'; // matched by the importer's metric filter
-export const LISTING_FAILED_LOG_EVENT = 'RAG_INGEST_PROJECT_STALE'; // matched by the importer's metric filter
-export const IMPORT_BATCH_LOG_EVENT = 'RAG_INGEST_SCOPE_DONE'; // 1 line per project or space call (import-worker.ts)
+// The log terms and the logger live in `scope-run.ts` (spec 2.1); re-exported here until ticket 17.
+export { EXCLUDED_DOCUMENT_LOG_EVENT, IMPORT_BATCH_LOG_EVENT, LISTING_FAILED_LOG_EVENT, consoleLogger, type Logger } from './scope-run.js';
 /**
  * Save the state after every 200 fetched documents. A timeout can lose at most the documents fetched
  * since the last save. The worker passes its own, smaller step (`CHECKPOINT_EVERY`, import-worker.ts).
@@ -71,16 +71,6 @@ export interface ObjectStore {
   delete(key: string): Promise<void>;
 }
 
-/** Log lines. The 3 event names are matched by metric filters, so each line starts with its literal term (R10). */
-export interface Logger {
-  info(line: string): void;
-  error(line: string): void;
-}
-
-export const consoleLogger: Logger = {
-  info: (line) => console.info(line),
-  error: (line) => console.error(line),
-};
 
 export interface ImportBatchOptions {
   /** `snapshotCapturedAt` of the last complete sync: the last good sync of a project that becomes unreadable. */

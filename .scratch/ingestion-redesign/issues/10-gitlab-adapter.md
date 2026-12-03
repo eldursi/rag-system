@@ -49,3 +49,5 @@ Fake GitLab API over fake `fetch`. Fake state and corpus stores. The real scope 
   (it is retried like any read failure); the date is never invented.
   Tests: 2 files with the same last commit make 1 commit call; a failed commit read is `unread`;
   `modified_at` equals the epoch of `committed_date`; the metadata budget still holds (1 more NUMBER key).
+
+- From ticket 07 (2026-12-03): `list` returns `{wait, saved}` and never throws `WaitRequired`, also on the first request. An unchanged head returns an empty delta at the cursor, so the 0-write path is taken.

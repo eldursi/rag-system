@@ -36,3 +36,5 @@ Failing tests first (RQ-2, RQ-40, RQ-41, RQ-109):
 Fake `StateStore` and `CorpusStore` with listing and batch delete. Fake lock.
 
 ## Comments
+
+- From ticket 07 (2026-12-03): reuse `openScope` with `deps.invocation = cleanup:<owner>`; add `delete` to `StateStorePort`.

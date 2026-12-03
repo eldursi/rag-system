@@ -39,3 +39,5 @@ Failing tests first (RQ-18, RQ-54, RQ-55, RQ-58, RQ-59, RQ-60, RQ-61, RQ-64, RQ-
 Fake `StateStore` and `CorpusStore` (ticket 04), fake adapter, fake lock check, fixed clock.
 
 ## Comments
+
+- From ticket 07 (2026-12-03): build `runScope` on `startScope` (returns `work` with the lease held; `planned` is not written yet and omits removed keys). Write the fetching stage only with or after the in-flight write of the removals. Use `saveState` per batch and `releaseLease` for the last write. Decide ticket 06 reading 14 (a refetch key held back at an unchanged version). A `refetch` key that a delta does not name is not added as a ref by 07.
