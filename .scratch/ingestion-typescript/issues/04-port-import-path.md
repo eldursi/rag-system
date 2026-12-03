@@ -61,3 +61,11 @@ Add `@aws-sdk/client-s3` and `client-secrets-manager` (D3).
 Vitest; fake source APIs and an in-memory S3 with ETags.
 
 ## Comments
+- From ticket 02 (2026-12-03): the worker passes `CHECKPOINT_EVERY = 25` to the engine; the engine's
+  own default `CHECKPOINT_EVERY_DOCUMENTS = 200` applies only to direct callers (the sample
+  generators). Port both. Ticket 02 ported neither, nor the log event names.
+- From ticket 02: `ingestion/tests/checkpoint-golden.test.ts` drives the pure functions with a small
+  helper, because `importBatch` did not exist yet. Add a golden test that runs the real
+  `importBatch`.
+- From ticket 02: until ticket 05, the Python Lambda assets also ship `ingestion/core`, `oracle`
+  and `fixtures` (inert files; only the asset hashes change).

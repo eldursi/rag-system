@@ -8,14 +8,11 @@ Tickets: `issues/02` to `issues/08`, in build order (01, the ADR, is done: ADR-0
 - Work happens on branch `ingestion-typescript`, in the worktree
   `/Users/hibaeldursi/Code/rag-system-ingestion-ts`. Do not build in the main checkout: another
   session has uncommitted comment edits there.
-- Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274).
-- Ticket 02 was built by an agent in that worktree; its code and its test map are uncommitted there.
-  A new session runs `git -C /Users/hibaeldursi/Code/rag-system-ingestion-ts status`, reads the
-  open items and the `## Comments` of ticket 02, finishes what is missing, runs the green
-  checkpoint and commits.
-- When ticket 02 is committed, also record D5 (test additions, coverage dev dependency) in the D-274
-  entry of `docs/decision-log.md`.
-- Then tickets 03 and 04 can run in parallel (separate worktrees from the branch); then 05 to 08
+- Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274) and ticket 02
+  (`ingestion/core`, commit `78324d57`; its test map is in the commit message). D5 is recorded in
+  D-274.
+- Next: tickets 03 and 04, in parallel.
+- Tickets 03 and 04 can run in parallel (separate worktrees from the branch); then 05 to 08
   in order. The lead commits; builders run no git.
 
 Scope: the production Python in `ingestion/` (6 Lambdas). Out of scope: `eval/` scoring and judges,
