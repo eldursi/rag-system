@@ -20,15 +20,19 @@ Terms used here (the full list is in `requirements.md`):
 
 - Work happens on branch `ingestion-typescript`, in the worktree `/Users/hibaeldursi/Code/rag-system-ingestion-ts`.
   Do not build in the main checkout.
-- State now: tickets 01 to 05 of the old port plan are committed (pure core, control path, import path, sample generators, the
-  6 Lambdas on Node.js 24). That code is a close translation of the Python. It is a draft. This plan keeps what fits and
-  replaces the rest (section 2.1). The Python is still in the repo and is only a requirements reference.
-- How to work (owner, 2026-12-03):
-  - Builders run on cheaper models: Sonnet high for the rule-heavy tickets (05 to 13), Sonnet medium for
-    mechanical ones (03, 04, 14, 15, 17, 18), Haiku for scripts.
-  - The lead reviews every diff, re-runs the checks and commits. Builders run no git command.
+- State now (2026-12-03, end of session): redesign tickets 01 to 07, 15 and 21 are done and committed
+  (last commit 70260f8f). Ticket 01 result: Z+ holds (D-281); no fallback to X. Next: 08, then 13, 09, 10, 11, 12, 14, 16,
+  17, 18, 19, 20. Open points from earlier tickets sit at the end of each remaining ticket (`From ticket NN`). Ticket 10 also
+  writes the GitLab `modified_at` from the last commit (D-282). The old port code is still in the repo until ticket 17.
+- How to work (owner, 2026-12-03, revised for efficiency):
+  - Builders: Opus high for the core rule tickets (08, 13); Sonnet high for adapters (10, 11, 12); Sonnet medium for
+    mechanical ones (14, 16, 17, 18); Haiku for scripts. Builders run no git command. Brief them short: point at the ticket.
   - Each ticket starts with 1 failing test per `must` requirement it touches (section 3). Show that it fails for the right reason.
-  - Run the green checkpoint of `AGENTS.md` at the end of each ticket. Record test counts.
+  - Checks are scoped. The builder runs its tests plus `pnpm run check`. The lead reads the diff and runs tsc plus the
+    affected tests, not the full checkpoint again. The Python suites run only when Python or eval changes. `zensical` runs
+    only when docs change. The full 4-step checkpoint runs once per batch, before the batch's last commit.
+  - Batch small dependent tickets in 1 builder and 1 worktree (for example 10 and 11; 17 and 18).
+  - No dev deploy before ticket 19. Live suites only where a ticket needs a fact from AWS.
 - Keep the build green. New code lands in new files beside the old (`state.ts`, `plan.ts`, `scope-run.ts`, `gitlab-scope-adapter.ts`, `confluence-scope-adapter.ts`, `scope-worker.ts`, `cleanup-by-prefix.ts`, `corpus-store.ts`, `state-store.ts`).
   Tickets 03 to 16 are additive: they remove no method, field or file that an old caller still uses. When a ticket switches the last caller of an old piece (ticket 12 switches the handlers), it lists the old piece in Comments. Ticket 17 deletes every old piece and its old tests.
 - Live suites use the dev table `RagIngestionStack-FreshnessTableC5DCCC22-1U9J1OHUYN96I` (`RAG_LIVE_TABLE`) and the dev bucket
