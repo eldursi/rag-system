@@ -1,6 +1,6 @@
 # Journey 2: A content owner publishes, changes or removes a page
 
-The system reads approved GitLab Markdown files and Confluence pages. The Content owner writes the source page.
+The system reads the GitLab Markdown files and Confluence pages configured for import. The Content owner writes the source page.
 The Owner receives sync alerts. The system does not notify the Content owner when a page is indexed.
 
 ## How a change reaches answers
@@ -21,8 +21,8 @@ flowchart LR
   C --> D["Employees can ask about the page"]
 ```
 
-1. The Owner approves the project or space. Its content must be employee-readable and approved by its Content owner.
-2. The Deployer adds the project or space to the approved source list and deploys the change.
+1. The Owner chooses the project or space. Every employee must already be able to read it.
+2. The Deployer adds the project or space to the source list and deploys the change.
 3. The Content owner saves a Markdown file in GitLab or a page in Confluence.
 4. The next scheduled sync reads changed content. There is no webhook. GitLab and Confluence sync as 2 separate runs, so 1 source never waits for the other.
 5. When a source has imported, it sends 1 index request. A Knowledge Base ingestion job then indexes the content.
@@ -63,7 +63,7 @@ An old or partial index does not stop answers. See [failure modes](failure-modes
 Tell the Owner immediately. Deleting a source page alone does not remove its indexed vectors at once.
 
 1. The Owner sets the Content pause. It blocks new answers while the removal is in progress.
-2. For a project or space, the Deployer removes it from the approved source list and deploys. For 1 file, delete it at the source.
+2. For a project or space, the Deployer removes it from the source list and deploys. For 1 file, delete it at the source.
 3. Follow the [urgent removal procedure](../RUNBOOK.md#withdrawn-content) to remove stored objects when required and start a sync.
 4. The Owner confirms the Knowledge Base job completed. The Owner checks the stored objects, an identifier query,
    and a question about the withdrawn text.
@@ -74,6 +74,6 @@ The pause does not retract answers already delivered. It does not guarantee canc
 ## Related pages
 
 - [User journeys](journeys.md): the other reader journeys.
-- [Connect data sources](../13_connecting_data_sources.md): source approval and setup.
+- [Connect data sources](../13_connecting_data_sources.md): source setup.
 - [System architecture](architecture.md#the-ingestion-path-end-to-end): the sync path and code entry points.
 - [Runbook: withdrawn content](../RUNBOOK.md#withdrawn-content): the complete removal procedure.

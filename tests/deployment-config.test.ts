@@ -13,7 +13,7 @@ const valid = {
     modelArn: 'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.example',
     dailyCap: 2000,
     allowedOrigins: ['https://backstage.example.com'],
-    gitlabProjects: ['group/approved-repository'],
+    gitlabProjects: ['group/configured-repository'],
     gitlabBaseUrl: 'https://gitlab.example.com',
     confluenceSpaces: ['ENG'],
     confluenceBaseUrl: 'https://company.atlassian.net',
@@ -30,7 +30,7 @@ describe('production deployment configuration', () => {
     expect(contextArguments(config)).toEqual([
       '--context', 'env=prod', '--context', `modelArn=${valid.context.modelArn}`, '--context', 'dailyCap=2000',
       '--context', 'allowedOrigins=https://backstage.example.com',
-      '--context', 'gitlabProjects=group/approved-repository', '--context', 'gitlabBaseUrl=https://gitlab.example.com',
+      '--context', 'gitlabProjects=group/configured-repository', '--context', 'gitlabBaseUrl=https://gitlab.example.com',
       '--context', 'confluenceSpaces=ENG', '--context', 'confluenceBaseUrl=https://company.atlassian.net',
       '--context', 'groundingThreshold=0.7', '--context', 'numberOfResults=12',
       '--context', 'suppressDeprecated=true',

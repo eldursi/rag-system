@@ -24,7 +24,7 @@ class Config:
     s3_bucket: str
     confluence_base_url: str
     confluence_secret_arn: str
-    # ADR-0010: ONLY these employee-readable, approved spaces are imported.
+    # ADR-0010: ONLY these employee-readable spaces, configured for import, are imported.
     spaces: tuple[str, ...]
 
     @staticmethod

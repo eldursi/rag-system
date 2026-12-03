@@ -2,8 +2,8 @@
 
 This page explains who decides, who deploys, and what must happen next.
 
-- The Owner approves sources, cost limits, and risk.
-- The Deployer changes approved settings and deploys. The Deployer does not change code.
+- The Owner decides sources, cost limits, and risk.
+- The Deployer changes the agreed settings and deploys. The Deployer does not change code.
 - The Developer deploys to the dev account from a laptop. Production deploys only through GitLab CI.
 
 > Warning: the company GitLab pipeline has not run yet. Only a company GitLab run can prove the production path.
@@ -12,9 +12,9 @@ This page explains who decides, who deploys, and what must happen next.
 
 ### Choose what the system can use
 
-The Owner approves each GitLab project or Confluence space. Each source must be employee-readable and Content-owner-approved.
+The Owner chooses each GitLab project or Confluence space. Every employee must already be able to read it.
 
-The Deployer adds the approved source to `deployment/production.json`.
+The Deployer adds the source to `deployment/production.json`.
 To remove a project or space, the Deployer removes it from the file and deploys the change.
 The next sync marks its documents for removal. A successful Knowledge Base ingestion job removes their vectors.
 For urgent removal, follow the [Content pause procedure](../RUNBOOK.md#content-pause-blocks-every-answer).
@@ -51,7 +51,7 @@ After a successful deploy:
 4. In `secret-header` mode, the AWS administrator and Backstage owner configure the shared secret.
    Follow [step 9 in the deployer guide](../deployer-guide.md#4-deploy-through-gitlab-ci).
 5. The Deployer starts 1 sync.
-6. The Deployer asks 1 question that an approved page can answer.
+6. The Deployer asks 1 question that an indexed page can answer.
 
 An unused source secret can stay a placeholder.
 

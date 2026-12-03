@@ -13,6 +13,6 @@ export const MAX_ATTEMPTS_PER_APPLICATION_EXECUTION = 1;
 // are safe to retry (ADR-0007 amendment, D-138).
 export const MAX_ATTEMPTS_FOR_DYNAMO_READS = 3;
 
-// The audit write and the ops email: a duplicate log event or email is acceptable, a lost one is
-// not. 3 is the SDK's standard-mode default, stated here so every budget has 1 home.
-export const MAX_ATTEMPTS_FOR_AUDIT_AND_NOTIFY = 3;
+// The audit write: a duplicate log event is acceptable, a lost one is not. 3 is the SDK's
+// standard-mode default, stated here so every budget has 1 home.
+export const MAX_ATTEMPTS_FOR_AUDIT = 3;

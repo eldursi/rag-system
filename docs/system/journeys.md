@@ -42,7 +42,7 @@ flowchart TD
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-  DEP["Owner and deployer<br/>approve sources, set limits, deploy"]
+  DEP["Owner and deployer<br/>choose sources, set limits, deploy"]
 
   subgraph SYS["The system in eu-west-1"]
     API["The API<br/>POST /query and POST /feedback"]

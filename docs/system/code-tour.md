@@ -101,9 +101,8 @@ Writes the audit record with its steps and the latency. A conversation turn adds
 
 **If it stops:** Write fails: 502 and the answer is withheld.
 
-The wiring for all of this is in 1 file: `src/compose.ts` (`createProductionApp`). It is 1 of the 2
-wiring files that name implementations; the other is `src/implementations/notify/feedback-notify-entry.ts`, for
-the feedback email (AGENTS.md rule 3).
+The wiring for all of this is in 1 file: `src/compose.ts` (`createProductionApp`). It is the only
+wiring file that names implementations (AGENTS.md rule 3).
 
 ## 3 extension points
 
@@ -172,5 +171,5 @@ refuses with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request.") and not 
 | Change a sync timeout, retrier, ownership expiry or the schedule | `SYNC_TIMING` and its neighbours in `infra/constructs/sync-timing.ts`; the per-source rate and concurrency settings in `sourceImportSettings` (context `sourceImport.<source>`). Inside the Lambdas: `TIME_MARGIN_MS` (120 s) and `CHECKPOINT_EVERY` (25) in `ingestion/common/import_worker.py`; `TIME_MARGIN_MS` (60 s) and `CLEANUP_BATCH` (500) in `ingestion/cleanup_removed_content/handler.py` | `tests/sync-timing.test.ts`, `tests/architecture/sync-cadence.architecture.test.ts`, `tests/import-batch-steps.test.ts`, `ingestion/tests/test_import_worker.py`, `ingestion/tests/test_cleanup_handler.py` |
 | Change which personal data the answer masks | `OUTPUT_PII_ENTITIES` in `infra/constructs/query-guardrails.ts`; `ioGuardrailVersionDescription` changes the version description so CloudFormation publishes a new guardrail version | `tests/architecture/guardrail-version.architecture.test.ts` (block "output PII list and its version fingerprint (D-118)") |
 | Change how follow-up questions keep their session | `src/modules/serving/session-binding.ts`; `SESSION_HEADER` and `USER_HEADER` in `contracts/http-headers.ts`, read in `src/implementations/serving/lambda-handler.ts`; `src/modules/conversation/conversation.ts` (the window and what is stored), the rewrite in `src/implementations/bedrock/converse-generation.ts` and `TTL_SECONDS` in `src/implementations/dynamo/dynamo-conversation-store.ts`; the client in `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts` | `src/modules/router/router.test.ts`, `src/modules/serving/handler.test.ts`, `src/implementations/serving/lambda-handler.test.ts`, `src/modules/conversation/conversation.test.ts`, `src/implementations/bedrock/converse-generation.test.ts`, `src/implementations/dynamo/dynamo-conversation-store.test.ts` |
-| Change the approved projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the importer package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-import-lambda.ts`) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
+| Change the configured projects or spaces | `gitlabProjects` and `confluenceSpaces` in `deployment/production.json`, then a redeploy; CDK writes them into the importer package (`allowlistJson`, `bundledFiles` in `infra/constructs/python-import-lambda.ts`) | `tests/export-allowlist-synth.test.ts`, `ingestion/tests/test_allowlist.py` |
 | Add or rename an alarm | 1 of the 9 alarm files in `infra/constructs/` (AGENTS.md, "Alarms"), plus a row in `docs/RUNBOOK.md` | `tests/architecture/alarm-names.architecture.test.ts` |

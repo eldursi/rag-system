@@ -11,7 +11,7 @@ import { guardrailProfileArn, guardrailProfileDestinations } from '../model-regi
 import type { GuardrailTier, QueryContext } from '../../contracts/query-settings.js';
 
 // Content filters the input-output guardrail applies to the question. The answer is not
-// content-filtered: it is generated from the approved corpus and grounded in the Answer policy.
+// content-filtered: it is generated from the indexed corpus and grounded in the Answer policy.
 // VIOLENCE, INSULTS and MISCONDUCT are MEDIUM (D-125): on HIGH they trip on ordinary ops words
 // ("kill the process", "attack surface") from employees.
 const INPUT_CONTENT_FILTERS = {

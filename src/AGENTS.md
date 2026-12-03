@@ -1,6 +1,6 @@
-# src/ - the query Lambda and the feedback email Lambda
+# src/ - the query Lambda
 
-TypeScript, Node 24, ESM. The query Lambda serves `POST /query` and `POST /feedback`. A 2nd Lambda, `FeedbackNotifyFn`, reads the FeedbackTable stream and sends the thumbs-down email.
+TypeScript, Node 24, ESM. The query Lambda serves `POST /query` and `POST /feedback`. The thumbs-down email has no code here: an EventBridge Pipe sends it (`../infra/constructs/feedback-notify-construct.ts`, D-270).
 Rules: see the root AGENTS.md.
 
 ## What lives here
@@ -10,11 +10,11 @@ Rules: see the root AGENTS.md.
 - `modules/answering/` - `AnswerPolicy.finalise`, the only answer gate (rule 5).
 - `modules/conversation/` - `Conversation`: the Router opens it before generation and records the turn after the Answer policy.
 - `modules/serving/` - `handleQuery` and `handleFeedback`: the response and the audit record are 2 projections of one outcome.
-- `implementations/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, `serving/` (the HTTP API entry), `notify/` (the stream Lambda: entry point and stream parser) and `sns/` (the ops-topic publisher).
+- `implementations/` - AWS code: `bedrock/`, `s3vectors/` (the hybrid retriever), `dynamo/`, `cloudwatch/`, and `serving/` (the HTTP API entry).
   `fake/` holds test doubles; a fake is not a production implementation (ADR-0012). `test-support/clients.ts` holds the shared mock SDK clients and SDK-shaped errors for implementation tests.
 - `implementations/aws-send-client.ts` - `AwsSendClient`, the one narrow client type every implementation takes.
 - `implementations/aws-client-config.ts` - the one region and every retry budget: 1 attempt for writes and model calls, 3 for
-  the DynamoDB read client (Spend stop, freshness), the audit log and the ops email.
+  the DynamoDB read client (Spend stop, freshness) and the audit log.
   `implementations/bedrock/client.ts` pins the Rerank client to eu-central-1.
 - `implementations/bedrock/converse-generation.ts` - `ConverseGeneration`, the 1 answer path (D-203): retrieve, optional Rerank, Converse with the
   input-output guardrail, and the follow-up rewrite from the `history` the Router passes.
@@ -24,14 +24,13 @@ Rules: see the root AGENTS.md.
 - `implementations/dynamo/dynamo-conversation-store.ts` - the `ConversationStore` implementation: 1 item per
   session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and a conditional `PutItem` only (D-234).
   A read returns no history when `ttl` is expired (`ttl <= now`), missing or not a number; the Conversation then starts a new session id (D-268).
-- `compose.ts` - the wiring file of the query Lambda (rule 3 names 2 wiring files). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
+- `compose.ts` - the wiring file of the query Lambda (rule 3: the 1 wiring file). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readQuerySettings` (`../contracts/query-settings.ts`, D-104), which also gives the API entry its
-  trusted origins. A new setting is 1 row in that file. No other file in `src/` reads `process.env`, except the
-  `FeedbackNotifyFn` wiring file (`../tests/no-env-reads-in-src.test.ts`).
+  trusted origins. A new setting is 1 row in that file. No other file in `src/` reads `process.env`
+  (`../tests/no-env-reads-in-src.test.ts`).
 
 ## Entry points
 - Lambda: `implementations/serving/entry.ts` → `implementations/serving/lambda-handler.ts` → `modules/serving/handler.ts`.
-- `FeedbackNotifyFn`: `implementations/notify/feedback-notify-entry.ts` → `modules/serving/feedback-notify.ts`. It has its own wiring file and reads its own env vars (`SYSTEM_STATE_TABLE_NAME`, `OPS_TOPIC_ARN`, `FEEDBACK_TABLE_NAME`, `FEEDBACK_NOTIFY_DAILY_MAX`), not the query settings.
 - API entry order (`apiEntryChecks` in `lambda-handler.ts`, both routes): in mode `secret-header`, the `x-rag-shared-secret` check (403 `request/forbidden`), then the origin check, then the content type, then the body parse.
 - Pipeline (`modules/router/router.ts`): freshness check → cost guard → open the conversation → generate → Answer policy → record the turn.
 

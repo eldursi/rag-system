@@ -30,7 +30,7 @@ secret: it is in the Backstage configuration, browser traffic and logs.
 
 Anyone who finds the URL can:
 
-- ask questions and read the answers and citations from the whole approved corpus (GitLab and Confluence text);
+- ask questions and read the answers and citations from the whole indexed corpus (GitLab and Confluence text);
 - post feedback to `POST /feedback`;
 - continue a conversation if they hold its session id. In mode `none` the API cannot tell users apart, so
   per-user session privacy is impossible (D-122, confirmed by the owner in D-124).

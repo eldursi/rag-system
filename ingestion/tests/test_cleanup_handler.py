@@ -39,9 +39,9 @@ class CleanupHandlerTest(unittest.TestCase):
         table = FakeControlTable()
         table.items["lock#gitlab"] = {"pk": "lock#gitlab", "lockOwner": "import#run-1", "lockExpiresAt": "2026-12-03T00:00:00Z"}
         with patch("cleanup_removed_content.handler.cleanup_removed_content", return_value={"status": "done"}) as clean:
-            self.assertEqual(handle(EVENT, Context(), ENV, FakeSession(table), ("group/approved",), now=NOW), {"status": "done"})
+            self.assertEqual(handle(EVENT, Context(), ENV, FakeSession(table), ("group/configured",), now=NOW), {"status": "done"})
         adapter, _, _, assert_owner, limit, should_stop, invocation, expires_at = clean.call_args.args
-        self.assertEqual(adapter.projects_or_spaces, ("group/approved",))
+        self.assertEqual(adapter.projects_or_spaces, ("group/configured",))
         self.assertEqual(adapter.document_prefix("group/project"), "gitlab/group/project/")
         self.assertEqual(limit, 500)
         self.assertEqual(invocation, "invocation-1")

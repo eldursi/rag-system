@@ -1,97 +1,77 @@
-// FeedbackNotifyConstruct (D-167): a new thumbs-down on FeedbackTable becomes at most
-// 1 email per batch to the ops topic `OpsAlerts`, with a hard daily cap. The /feedback route and the
-// query Lambda do not change: the table's stream feeds a separate Lambda.
-//
-// Anti-spam layers: the event filter passes only NewImage.verdict = down (other events do not start
-// the Lambda); the 300 s batching window (the documented maximum) makes 1 batch of a burst; the code
-// skips a repeated down and keeps the daily cap (src/modules/serving/feedback-notify.ts).
-import { Duration } from 'aws-cdk-lib';
-import { FilterCriteria, FilterRule, Runtime, StartingPosition } from 'aws-cdk-lib/aws-lambda';
-import { DynamoEventSource, SqsDlq } from 'aws-cdk-lib/aws-lambda-event-sources';
-import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
-import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+// FeedbackNotifyConstruct (D-270): a thumbs-down on FeedbackTable sends 1 email to the ops topic
+// `OpsAlerts`. A native EventBridge Pipe reads the table stream, keeps only NewImage.verdict = down and
+// publishes 1 message per report. No code, no daily cap. The /feedback route and the query Lambda do not change.
+import { Duration, Stack } from 'aws-cdk-lib';
+import { Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { CfnPipe } from 'aws-cdk-lib/aws-pipes';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
-import type { ITable, Table } from 'aws-cdk-lib/aws-dynamodb';
+import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
-import { DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX, NOTIFY_CAP_KEY_PREFIX } from '../../contracts/runtime-constants.js';
 
-const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'implementations', 'notify', 'feedback-notify-entry.ts');
-
-// The event source mapping settings. The window is the documented maximum, 300 s.
-export const FEEDBACK_NOTIFY_MAPPING = {
-  batchSize: 25,
-  maxBatchingWindow: Duration.seconds(300),
-  retryAttempts: 2,
-} as const;
-// The counter items' key prefix in the system state table (`DynamoNotifyCap`). The role may write no other key.
-export const NOTIFY_CAP_LEADING_KEY = `${NOTIFY_CAP_KEY_PREFIX}*`;
+// The email body: data only (K2). A missing optional field (category, comment) becomes "".
+export const FEEDBACK_EMAIL_TEMPLATE = '{"report": "thumbs-down", "traceId": <$.dynamodb.NewImage.pk.S>, '
+  + '"timestamp": <$.dynamodb.NewImage.timestamp.S>, "category": <$.dynamodb.NewImage.category.S>, '
+  + '"comment": <$.dynamodb.NewImage.comment.S>}';
 
 export interface FeedbackNotifyConstructProps {
-  // FeedbackTable. It must have a NEW_AND_OLD_IMAGES stream (the dedupe reads the old image).
+  // FeedbackTable. It must have a stream with new images.
   readonly feedbackTable: Table;
-  // The system state table holds the daily counter item `notify-cap#<UTC date>` (see DynamoNotifyCap).
-  readonly capTable: ITable;
   readonly opsTopic: ITopic;
-  // Default DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX (25, owner decision 2026-11-26). 0 turns the emails off.
-  readonly dailyMax?: number;
 }
 
 export class FeedbackNotifyConstruct extends Construct {
-  readonly fn: NodejsFunction;
-
   constructor(scope: Construct, id: string, props: FeedbackNotifyConstructProps) {
     super(scope, id);
 
-    this.fn = new NodejsFunction(this, 'Fn', {
-      runtime: Runtime.NODEJS_24_X,
-      entry: ENTRY,
-      handler: 'handler',
-      timeout: Duration.seconds(30),
-      memorySize: 256,
-      bundling: { externalModules: [] }, // bundle the pinned SDK clients
-      logGroup: opsLogGroup(this, 'Logs'),
-      environment: {
-        OPS_TOPIC_ARN: props.opsTopic.topicArn,
-        SYSTEM_STATE_TABLE_NAME: props.capTable.tableName,
-        FEEDBACK_TABLE_NAME: props.feedbackTable.tableName,
-        FEEDBACK_NOTIFY_DAILY_MAX: String(props.dailyMax ?? DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX),
-      },
-    });
-
-    // Publish to the ops topic only.
-    props.opsTopic.grantPublish(this.fn);
-    // UpdateItem on the counter items only: the role cannot touch `spend-stop` or `count#<date>`.
-    this.fn.addToRolePolicy(new PolicyStatement({
-      actions: ['dynamodb:UpdateItem'],
-      resources: [props.capTable.tableArn],
-      conditions: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [NOTIFY_CAP_LEADING_KEY] }, Null: { 'dynamodb:LeadingKeys': 'false' } },
-    }));
-
-    // A batch that still fails after the retries goes here (metadata only: shard and sequence
-    // numbers, no item data), so a poison batch cannot block the stream for 24 hours.
-    const failures = new Queue(this, 'FailureQueue', {
+    // A record that fails 3 times or is over 1 hour old goes here (stream position only, no item data).
+    const dlq = new Queue(this, 'Dlq', {
       retentionPeriod: Duration.days(14),
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
     });
 
-    this.fn.addEventSource(new DynamoEventSource(props.feedbackTable, {
-      startingPosition: StartingPosition.LATEST,
-      ...FEEDBACK_NOTIFY_MAPPING,
-      onFailure: new SqsDlq(failures),
-      filters: [FilterCriteria.filter({ dynamodb: { NewImage: { verdict: { S: FilterRule.isEqual('down') } } } })],
-    }));
+    const role = new Role(this, 'PipeRole', {
+      assumedBy: new ServicePrincipal('pipes.amazonaws.com', {
+        conditions: { StringEquals: { 'aws:SourceAccount': Stack.of(this).account } },
+      }),
+    });
+    props.feedbackTable.grantStreamRead(role);
+    props.opsTopic.grantPublish(role);
+    dlq.grantSendMessages(role);
 
-    opsAlarm(this, 'ErrorsAlarm', {
+    // Errors only, without execution data: the log names the failure, not the comment text.
+    const logs = opsLogGroup(this, 'Logs');
+    logs.grantWrite(role);
+
+    const pipe = new CfnPipe(this, 'Pipe', {
+      source: props.feedbackTable.tableStreamArn!,
+      target: props.opsTopic.topicArn,
+      roleArn: role.roleArn,
+      sourceParameters: {
+        dynamoDbStreamParameters: {
+          startingPosition: 'LATEST',
+          batchSize: 1,
+          maximumRetryAttempts: 2, // 3 tries in total
+          maximumRecordAgeInSeconds: 3600, // the defaults are infinite
+          deadLetterConfig: { arn: dlq.queueArn },
+        },
+        // 1 filter (K1): a repeated down on the same answer sends again.
+        filterCriteria: { filters: [{ pattern: JSON.stringify({ dynamodb: { NewImage: { verdict: { S: ['down'] } } } }) }] },
+      },
+      targetParameters: { inputTemplate: FEEDBACK_EMAIL_TEMPLATE },
+      logConfiguration: { level: 'ERROR', cloudwatchLogsLogDestination: { logGroupArn: logs.logGroupArn } },
+    });
+    // Without this the Pipe can start before its role may read the stream.
+    pipe.node.addDependency(role);
+
+    opsAlarm(this, 'DlqAlarm', {
       topic: props.opsTopic,
-      metric: this.fn.metricErrors({ period: Duration.minutes(5) }),
+      metric: dlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5), statistic: 'Maximum' }),
       threshold: 1,
-      alarmDescription: 'Feedback notifier Lambda failed - the owner may miss thumbs-down emails; the reports stay in FeedbackTable',
+      alarmDescription: 'A thumbs-down email failed 3 times or was over 1 hour old. The report stays in FeedbackTable; the email is lost.',
     });
   }
 }

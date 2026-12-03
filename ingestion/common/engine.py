@@ -528,7 +528,7 @@ def import_batch(adapter: SourceAdapter, store: ObjectStore,
     documents fetched so far and returns ``wait``."""
     assert_owner()
     if project_or_space not in adapter.projects_or_spaces:
-        raise ValueError(f"project_or_space is not approved: {project_or_space}")
+        raise ValueError(f"project_or_space is not configured for import: {project_or_space}")
     if claim.project_or_space != project_or_space:
         raise ValueError('claim belongs to another project_or_space')
     raw_state = json.dumps(claim.state, sort_keys=True, separators=(',', ':')).encode('utf-8')

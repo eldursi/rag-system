@@ -10,9 +10,9 @@ Rules: see the root AGENTS.md.
   (ImportSource, IndexSource, ADR-0022, D-265), the `SyncNoRedrive` managed policy, ops topic.
 - `retrieval-stack.ts` - Answering: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`), cost guard, audit log, dashboard, the `ConversationTable` (Converse-path follow-ups:
-  pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream,
-  `FeedbackNotifyFn` and its alarm (`constructs/feedback-notify-construct.ts`, always created; the ops topic is a
-  required prop).
+  pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream feeds
+  1 EventBridge Pipe to the ops topic, with its DLQ and `FeedbackNotifyDlqAlarm` (`constructs/feedback-notify-construct.ts`,
+  always created; D-270).
 - `constructs/mcp-gateway-construct.ts` - the dev-only test MCP gateway (AgentCore Gateway in front of `POST /query`),
   created only with context `mcpGateway=true`; a production build throws (D-207).
 - `constructs/` - one construct per concern. `lambdas/` - the Budget watcher, the opt-in scheduled answer-quality run

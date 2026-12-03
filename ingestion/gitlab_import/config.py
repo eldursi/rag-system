@@ -18,7 +18,7 @@ class Config:
     s3_bucket: str
     gitlab_base_url: str
     gitlab_token_secret_arn: str
-    # ADR-0010: ONLY these employee-readable, org-wide-approved projects are ingested. Empty is a
+    # ADR-0010: ONLY these employee-readable, configured projects are ingested. Empty is a
     # hard error - we never default to "all projects" (that would risk indexing restricted repos).
     allowed_projects: tuple[str, ...]
 

@@ -122,7 +122,7 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `FreshnessTable` (SystemStateTable) | `RagIngestionStack`, imported by `RagRetrievalStack` | 1 item per key: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`, `notify-cap#<date>`. Only counters get a `ttl` (2 days). Production has point-in-time recovery ([ADR-0024](../adr/0024-three-dynamodb-tables.md)) |
+| `FreshnessTable` (SystemStateTable) | `RagIngestionStack`, imported by `RagRetrievalStack` | 1 item per key: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`. Only counters get a `ttl` (2 days). Production has point-in-time recovery ([ADR-0024](../adr/0024-three-dynamodb-tables.md)) |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
 | `ConversationTable` | `RagRetrievalStack` only | Follow-ups: 1 item per session (`sessionId`), the last 3 turns, with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
@@ -131,10 +131,9 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/implementations/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `CostControl/BudgetWatcher` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the Spend stop item |
-| `FeedbackNotify/Fn` (`FeedbackNotifyFn`) | `NODEJS_24_X`, 30 s, 256 MB | `infra/constructs/feedback-notify-construct.ts` → `src/implementations/notify/feedback-notify-entry.ts` | The feedback email. The `FeedbackTable` stream starts it only for `verdict = down`: batch 25, window 300 s, 2 retries, `LATEST`. 1 email per batch to `OpsAlerts`, at most 25 a UTC day. A failed batch goes to `FeedbackNotify/FailureQueue` |
 | `GitLabImport/Fn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.importerLambdaTimeout`), 512 MB, reserved concurrency from `sourceImport.gitlab.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (`SourceImportConstruct`, source `gitlab`) → `ingestion/gitlab_import/handler.py` | GitLab importer (the construct id keeps `ImportFn`), invoked by each project child of ImportSource (`ImportBatch`, `ingestion/common/import_worker.py`). Saves the checkpoint every 25 documents and returns `more`, `retry`, `complete` or `failed` |
 | `ConfluenceImport/Fn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency from `sourceImport.confluence.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (source `confluence`) → `ingestion/confluence_import/handler.py` | Confluence page importer, invoked the same way when spaces are configured |
-| `GitLabImport/Cleanup/Fn`, `ConfluenceImport/Cleanup/Fn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/cleanup_removed_content/handler.py` | `CleanupRemovedContent`: removes the documents of projects and spaces that are no longer approved. Returns `done` or `more`, and `unrepaired`: the number of projects or spaces whose checkpoint still has a claim. No round cap |
+| `GitLabImport/Cleanup/Fn`, `ConfluenceImport/Cleanup/Fn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/cleanup_removed_content/handler.py` | `CleanupRemovedContent`: removes the documents of projects and spaces that are no longer configured for import. Returns `done` or `more`, and `unrepaired`: the number of projects or spaces whose checkpoint still has a claim. No round cap |
 | `IndexSource/Consumer` | `PYTHON_3_14`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/index_consumer/handler.py` | Reads 1 index request from SQS (batch 1) and starts the IndexSource run `<source>-<import id>` |
 | `IndexSource/AcceptFn`, `IndexSource/FinaliseFn` | `PYTHON_3_14`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/accept_index_request/handler.py`, `ingestion/finalise_index/handler.py` | `AcceptFn` (acceptance Lambda): `acquireImport` takes the source lock for ImportSource; `acceptIndexRequest` checks the 5-key request and moves the lock to `index#<name>`. `FinaliseFn` (`FinaliseResult`): every final index outcome, and the commit with the lock delete in 1 transaction |
 | `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`): runs the Evaluation set through `/query` and reads the audit records |
@@ -187,7 +186,7 @@ The ids below are the logical ids pinned in `tests/architecture/alarm-names.arch
 - `RagRetrievalStack` (13): `QueryApiApi5xxAlarm`, `QueryApiQueryFnErrorsAlarm`, `QueryApiQueryFnThrottlesAlarm`,
   `QueryApiQueryFnDurationAlarm` (p95 > 80 % of the 25 s timeout), `ObservabilityBedrockThrottlesAlarm`,
   `ObservabilityRefusalRateAlarm`, `ObservabilityAuditDeliveryFailedAlarm`, `CostControlBudgetWatcherErrorsAlarm`,
-  `CostControlSpendStopSetAlarm`, `FeedbackNotifyErrorsAlarm` (`FeedbackNotifyFn` `Errors` >= 1 in 5 min,
+  `CostControlSpendStopSetAlarm`, `FeedbackNotifyDlqAlarm` (`FeedbackNotifyDlq` visible messages >= 1 in 5 min,
   `infra/constructs/feedback-notify-construct.ts`) and the 3 alarms below.
 
 These alarms fire on the first event:
@@ -205,7 +204,7 @@ These alarms fire on the first event:
 ### 11. Amazon SNS
 | Logical ID | File | Purpose |
 |---|---|---|
-| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. Context `opsAlertEmail` creates an email subscription; AWS email confirmation is still required. The checked-in production value is non-routable. `FeedbackNotifyFn` also publishes thumbs-down emails here (attribute `source = feedback`). |
+| `OpsAlerts` | `infra/ingestion-stack.ts` (display name `rag-ops-alerts`) | One ops topic for both stacks. Context `opsAlertEmail` creates an email subscription; AWS email confirmation is still required. The checked-in production value is non-routable. The Pipe `FeedbackNotify` also publishes thumbs-down emails here (1 per report; the body has `"report": "thumbs-down"`). |
 | `CostControl/BudgetAlarmTopic` | `infra/constructs/cost-control-construct.ts` | Budgets → Budget watcher; resource policy allows `budgets.amazonaws.com` to publish |
 
 ### 12. Amazon SQS
@@ -215,9 +214,9 @@ The sync schedules share a DLQ, `ImportSource/ScheduleDlq`, with `ImportSourceSc
 The sources share 1 index request queue, `IndexSource/Requests` (Standard, 14 days, SSL enforced, batch 1).
 A request that fails 5 receives goes to its DLQ, `IndexSource/Dlq` (14 days), with `IndexSourceDlqAlarm`.
 `IndexSourceQueueAgeAlarm` fires when the oldest request waits over 1 h (`infra/constructs/index-source-construct.ts`).
-The feedback email has a failure destination, `FeedbackNotify/FailureQueue` (`FeedbackNotifyFailureQueue`):
-14 days, SQS-managed encryption, SSL enforced. It gets only the shard and sequence numbers of a stream batch
-that failed 3 times, no item data (`infra/constructs/feedback-notify-construct.ts`).
+The feedback email has a dead-letter queue, `FeedbackNotifyDlq` (`FeedbackNotify/Dlq`):
+14 days, SQS-managed encryption, SSL enforced. It gets only the stream position of a record that
+failed 3 tries or was over 1 hour old, no item data (`infra/constructs/feedback-notify-construct.ts`).
 
 ### 13. Amazon EventBridge Scheduler
 1 schedule per source, `ImportSource/Schedule-gitlab` and `ImportSource/Schedule-confluence` (`CfnSchedule`), twice a day
@@ -228,6 +227,12 @@ until the setting `syncSchedulesEnabled` is `true`; with `sourceMock=true` that 
 configured. The sync uses no EventBridge rule, because AWS calls scheduled rules a legacy feature.
 The opt-in eval schedule (context `evalSchedule`) uses 1 EventBridge `Rule`
 (`infra/constructs/evaluation-schedule-construct.ts`).
+
+The feedback email uses 1 EventBridge Pipe, `FeedbackNotify` (`AWS::Pipes::Pipe`, D-270). It reads the `FeedbackTable`
+stream (`LATEST`, batch 1, 2 retries, max record age 3600 s) and passes only `NewImage.verdict = down`. An input
+template copies 4 fields into 1 JSON message, sent to `OpsAlerts`. Its role (`FeedbackNotify/PipeRole`, trusted only
+for this account) may read that stream, publish to `OpsAlerts` and send to `FeedbackNotifyDlq`, nothing else.
+The Pipe writes errors at level `ERROR`, without the record, to its own log group.
 
 ### 14. AWS Step Functions
 2 reusable **Standard** state machine definitions (Express's 5-minute cap is too short for ingestion-job polling), with
@@ -302,7 +307,7 @@ The stacks use roles and inline policies throughout. The code documents the nota
 The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike aws:SourceArn` condition on `knowledge-base/*` (confused-deputy guard).
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
 S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each importer gets only its own checkpoints and listings: `ingestion-state/gitlab/*` or `ingestion-state/confluence/*` (`objectKeyPatterns` in `SOURCE_IMPORTS`, `infra/constructs/source-import-construct.ts`).
-`FeedbackNotifyFn` may call `dynamodb:UpdateItem` on SystemStateTable only for keys `notify-cap#*` (condition `dynamodb:LeadingKeys`), so it cannot touch the Spend stop or the question counter.
+The Pipe role has no SystemStateTable grant. It cannot touch the Spend stop or the question counter.
 The query role may read `content-pause`, `source#<source>` and `spend-stop` and update only `count#*`. The Budget watcher may put only `spend-stop`.
 The query role has `dynamodb:GetItem` and `dynamodb:PutItem` on `ConversationTable` only, and `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN, never a wildcard, and only when hybrid runs.
 The `TextSearchConfig` custom resource may call only `s3vectors:UpdateMetadataConfiguration`, on that index.
@@ -408,7 +413,7 @@ version parameter, which is infrastructure, not app config.
 `S3_BUCKET`, `GITLAB_BASE_URL`,
 `GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
 `REQUESTS_PER_MINUTE`, `CONCURRENCY` (from context `sourceImport.<source>`; only these 2 keys), `AWS_REGION`. The importer has no path-prefix setting;
-every `.md` path in an approved project is imported.
+every `.md` path in a configured project is imported.
 The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (Lambda env vars hold 4 KB in total).
 
 **Confluence importer Lambda** (`ingestion/confluence_import/config.py`)

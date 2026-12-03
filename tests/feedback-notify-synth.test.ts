@@ -1,86 +1,127 @@
-// The feedback notifier as synthesized (D-167): the FeedbackTable stream, the event source mapping,
-// least-privilege IAM, the ops topic in the env, the errors alarm, and nothing new on the query Lambda.
+// The feedback email as synthesized (D-270): the FeedbackTable stream feeds 1 EventBridge Pipe that
+// publishes 1 email per thumbs-down to the ops topic. No Lambda, no daily cap, nothing new on the query Lambda.
 import { describe, expect, it } from 'vitest';
-import { queryLambda, synthStacks } from './support/synth.js';
+import { policyStatements, queryLambda, synthStacks } from './support/synth.js';
 
 const { ingestionTemplate, retrievalTemplate: t } = synthStacks(
   { gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG', opsAlertEmail: 'ops@example.test' });
 
-// The notifier reuses the ingestion stack's ops-topic export, read from that stack's outputs.
+// The Pipe reuses the ingestion stack's ops-topic export, read from that stack's outputs.
 const opsTopicId = Object.keys(ingestionTemplate.findResources('AWS::SNS::Topic')).find((id) => id.startsWith('OpsAlerts'))!;
 const opsTopicExport = Object.values(ingestionTemplate.toJSON().Outputs as Record<string, { Value: unknown; Export?: { Name: string } }>)
   .find((o) => JSON.stringify(o.Value) === JSON.stringify({ Ref: opsTopicId }))!.Export!.Name;
 const OPS_TOPIC = { 'Fn::ImportValue': opsTopicExport };
-// The notification cap lives in the ingestion stack's system state table (D-268), read through its exports.
-const exportOf = (value: unknown) => Object.values(ingestionTemplate.toJSON().Outputs as Record<string, { Value: unknown; Export?: { Name: string } }>)
-  .find((o) => JSON.stringify(o.Value) === JSON.stringify(value))!.Export!.Name;
-const stateTableId = Object.keys(ingestionTemplate.findResources('AWS::DynamoDB::Table')).find((id) => id.startsWith('FreshnessTable'))!;
-const STATE_TABLE_NAME = { 'Fn::ImportValue': exportOf({ Ref: stateTableId }) };
-const STATE_TABLE_ARN = { 'Fn::ImportValue': exportOf({ 'Fn::GetAtt': [stateTableId, 'Arn'] }) };
 const resources = (type: string) => t.findResources(type);
 const logicalId = (type: string, prefix: string): string => {
   const ids = Object.keys(resources(type)).filter((id) => id.startsWith(prefix));
   expect(ids, `${type} ${prefix}*`).toHaveLength(1);
   return ids[0]!;
 };
-const notifyFnId = () => logicalId('AWS::Lambda::Function', 'FeedbackNotifyFn');
-const statementsOf = (fn: any): any[] => {
-  const roleId = fn.Properties.Role['Fn::GetAtt'][0];
-  return Object.values(resources('AWS::IAM::Policy'))
-    .filter((p: any) => p.Properties.Roles.some((r: any) => r.Ref === roleId))
-    .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
-};
+const pipeEntries = () => Object.entries(resources('AWS::Pipes::Pipe'));
+const pipe = () => pipeEntries()[0]![1] as any;
+const dlqId = () => logicalId('AWS::SQS::Queue', 'FeedbackNotifyDlq');
+const roleId = () => pipe().Properties.RoleArn['Fn::GetAtt'][0] as string;
+const roleStatements = (): any[] => Object.values(resources('AWS::IAM::Policy'))
+  .filter((p: any) => p.Properties.Roles.some((r: any) => r.Ref === roleId()))
+  .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+const actionsOf = (s: any): string[] => [s.Action].flat();
 
-describe('feedback notifier', () => {
-  it('FeedbackTable has a NEW_AND_OLD_IMAGES stream', () => {
-    const table = resources('AWS::DynamoDB::Table')[logicalId('AWS::DynamoDB::Table', 'FeedbackTable')]!;
-    expect(table.Properties.StreamSpecification).toEqual({ StreamViewType: 'NEW_AND_OLD_IMAGES' });
+describe('feedback email Pipe', () => {
+  it('FeedbackTable keeps its logical id and its NEW_AND_OLD_IMAGES stream (no replacement)', () => {
+    const table = resources('AWS::DynamoDB::Table').FeedbackTableF528636C;
+    expect(table, 'FeedbackTableF528636C').toBeDefined();
+    expect(table!.Properties.StreamSpecification).toEqual({ StreamViewType: 'NEW_AND_OLD_IMAGES' });
   });
 
-  it('the mapping filters verdict = down, batch 25, window 300 s, 2 retries, LATEST, a failure destination', () => {
-    t.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
-      FunctionName: { Ref: notifyFnId() },
-      EventSourceArn: { 'Fn::GetAtt': [logicalId('AWS::DynamoDB::Table', 'FeedbackTable'), 'StreamArn'] },
-      BatchSize: 25,
-      MaximumBatchingWindowInSeconds: 300,
-      MaximumRetryAttempts: 2,
+  it('exactly 1 Pipe reads the table stream and publishes to the ops topic', () => {
+    expect(pipeEntries()).toHaveLength(1);
+    expect(pipe().Properties.Source).toEqual({ 'Fn::GetAtt': ['FeedbackTableF528636C', 'StreamArn'] });
+    expect(pipe().Properties.Target).toEqual(OPS_TOPIC);
+  });
+
+  it('stream settings: LATEST, batch 1, 2 retries, record age 1 h, the DLQ', () => {
+    expect(pipe().Properties.SourceParameters.DynamoDBStreamParameters).toEqual({
       StartingPosition: 'LATEST',
-      DestinationConfig: { OnFailure: { Destination: { 'Fn::GetAtt': [logicalId('AWS::SQS::Queue', 'FeedbackNotifyFailureQueue'), 'Arn'] } } },
-      FilterCriteria: { Filters: [{ Pattern: JSON.stringify({ dynamodb: { NewImage: { verdict: { S: ['down'] } } } }) }] },
+      BatchSize: 1,
+      MaximumRetryAttempts: 2,
+      MaximumRecordAgeInSeconds: 3600,
+      DeadLetterConfig: { Arn: { 'Fn::GetAtt': [dlqId(), 'Arn'] } },
     });
   });
 
-  it('the topic ARN, the cap table and the default cap of 25 reach the Lambda', () => {
-    const env = resources('AWS::Lambda::Function')[notifyFnId()]!.Properties.Environment.Variables;
-    expect(env.OPS_TOPIC_ARN).toEqual(OPS_TOPIC);
-    expect(env.SYSTEM_STATE_TABLE_NAME).toEqual(STATE_TABLE_NAME);
-    expect(env.FEEDBACK_NOTIFY_DAILY_MAX).toBe('25');
-    expect(env.CONVERSATION_TABLE_NAME).toBeUndefined();
+  it('exactly 1 filter: NewImage.verdict = down', () => {
+    expect(pipe().Properties.SourceParameters.FilterCriteria).toEqual({
+      Filters: [{ Pattern: '{"dynamodb":{"NewImage":{"verdict":{"S":["down"]}}}}' }],
+    });
   });
 
-  it('the role publishes only to the ops topic and writes only notify-cap# items', () => {
-    const statements = statementsOf(resources('AWS::Lambda::Function')[notifyFnId()]);
-    const publish = statements.filter((s) => [s.Action].flat().includes('sns:Publish'));
-    expect(publish).toHaveLength(1);
-    expect(publish[0].Resource).toEqual(OPS_TOPIC);
-    const writes = statements.filter((s) => [s.Action].flat().some((a: string) => /^dynamodb:(Put|Update|Delete|BatchWrite)/.test(a)));
-    expect(writes).toEqual([{
-      Action: 'dynamodb:UpdateItem',
-      Effect: 'Allow',
-      Resource: STATE_TABLE_ARN,
-      Condition: { 'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['notify-cap#*'] }, Null: { 'dynamodb:LeadingKeys': 'false' } },
-    }]);
+  it('the template holds the report marker and 4 fields, and no other item data', () => {
+    const template: string = pipe().Properties.TargetParameters.InputTemplate;
+    expect(template).toContain('"report": "thumbs-down"');
+    for (const path of ['pk', 'timestamp', 'category', 'comment']) expect(template).toContain(`<$.dynamodb.NewImage.${path}.S>`);
+    for (const absent of ['sourceIp', 'question', 'queryText', 'verdict', 'ttl', '<$.dynamodb.NewImage>']) expect(template).not.toContain(absent);
   });
 
-  it('FeedbackNotifyErrorsAlarm watches the notifier errors and notifies the ops topic', () => {
-    const alarm = resources('AWS::CloudWatch::Alarm')[logicalId('AWS::CloudWatch::Alarm', 'FeedbackNotifyErrorsAlarm')]!;
+  it('the role trusts pipes.amazonaws.com from this account and only reads the stream, publishes and sends to the DLQ', () => {
+    const role = resources('AWS::IAM::Role')[roleId()]!;
+    expect(role.Properties.AssumeRolePolicyDocument.Statement).toEqual([expect.objectContaining({
+      Principal: { Service: 'pipes.amazonaws.com' },
+      Condition: { StringEquals: { 'aws:SourceAccount': { Ref: 'AWS::AccountId' } } },
+    })]);
+    const actions = roleStatements().flatMap(actionsOf);
+    expect(actions.filter((a) => /^dynamodb:/.test(a)).sort())
+      .toEqual(['dynamodb:DescribeStream', 'dynamodb:GetRecords', 'dynamodb:GetShardIterator', 'dynamodb:ListStreams']);
+    const publish = roleStatements().filter((s) => actionsOf(s).includes('sns:Publish'));
+    expect(publish.map((s) => s.Resource)).toEqual([OPS_TOPIC]);
+    const send = roleStatements().filter((s) => actionsOf(s).some((a) => a.startsWith('sqs:')));
+    expect(send.map((s) => s.Resource)).toEqual([{ 'Fn::GetAtt': [dlqId(), 'Arn'] }]);
+    expect(actions.some((a) => a.startsWith('kms:'))).toBe(false);
+  });
+
+  it('the Pipe waits for its role policy', () => {
+    const policies = Object.keys(resources('AWS::IAM::Policy')).filter((id) =>
+      (resources('AWS::IAM::Policy')[id]!.Properties.Roles as any[]).some((r) => r.Ref === roleId()));
+    expect(policies).toHaveLength(1);
+    expect([pipeEntries()[0]![1].DependsOn].flat()).toContain(policies[0]);
+  });
+
+  it('the DLQ keeps 14 days, is encrypted and allows SSL only', () => {
+    const queue = resources('AWS::SQS::Queue')[dlqId()]!;
+    expect(queue.Properties).toMatchObject({ MessageRetentionPeriod: 1209600, SqsManagedSseEnabled: true });
+    const policy = Object.values(resources('AWS::SQS::QueuePolicy'))
+      .find((p: any) => p.Properties.Queues.some((q: any) => q.Ref === dlqId())) as any;
+    expect(policy.Properties.PolicyDocument.Statement).toContainEqual(expect.objectContaining({
+      Effect: 'Deny', Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+    }));
+  });
+
+  it('FeedbackNotifyDlqAlarm fires on 1 visible DLQ message and notifies the ops topic', () => {
+    const alarm = resources('AWS::CloudWatch::Alarm')[logicalId('AWS::CloudWatch::Alarm', 'FeedbackNotifyDlqAlarm')]!;
     expect(alarm.Properties).toMatchObject({
-      MetricName: 'Errors', Threshold: 1, Period: 300, Dimensions: [{ Name: 'FunctionName', Value: { Ref: notifyFnId() } }],
+      Namespace: 'AWS/SQS', MetricName: 'ApproximateNumberOfMessagesVisible', Statistic: 'Maximum', Period: 300, Threshold: 1,
+      Dimensions: [{ Name: 'QueueName', Value: { 'Fn::GetAtt': [dlqId(), 'QueueName'] } }],
     });
     expect(alarm.Properties.AlarmActions).toEqual([OPS_TOPIC]);
   });
 
-  it('the query Lambda gains no sns:Publish', () => {
-    expect(statementsOf(queryLambda(t)).some((s) => [s.Action].flat().includes('sns:Publish'))).toBe(false);
+  it('the Pipe logs errors only, without execution data', () => {
+    const log = pipe().Properties.LogConfiguration;
+    expect(log.Level).toBe('ERROR');
+    expect(log.IncludeExecutionData).toBeUndefined();
+    expect(log.CloudwatchLogsLogDestination.LogGroupArn).toEqual({ 'Fn::GetAtt': [logicalId('AWS::Logs::LogGroup', 'FeedbackNotifyLogs'), 'Arn'] });
+  });
+
+  it('the old notifier is gone: no Lambda, no event source mapping, no notify-cap# grant', () => {
+    expect(Object.keys(resources('AWS::Lambda::Function')).filter((id) => id.startsWith('FeedbackNotify'))).toEqual([]);
+    expect(Object.keys(resources('AWS::Lambda::EventSourceMapping')).filter((id) => id.startsWith('FeedbackNotify'))).toEqual([]);
+    expect(JSON.stringify(policyStatements(t))).not.toContain('notify-cap#');
+  });
+
+  it('the query Lambda has no sns:Publish', () => {
+    const queryRole = (queryLambda(t).Properties as any).Role['Fn::GetAtt'][0];
+    const statements = Object.values(resources('AWS::IAM::Policy'))
+      .filter((p: any) => p.Properties.Roles.some((r: any) => r.Ref === queryRole))
+      .flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+    expect(statements.some((s: any) => actionsOf(s).includes('sns:Publish'))).toBe(false);
   });
 });

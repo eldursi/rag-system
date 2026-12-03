@@ -144,7 +144,7 @@ table.t.tight td { padding: 5px 10px; }
 .flow.a > .ar { color: var(--blue); }
 .flow.i > .ar { color: var(--green); }
 
-/* Quoted text: question, passage, prompt */
+/* Quoted text: question, chunk, prompt */
 .q { font-size: 30px; font-weight: 700; line-height: 1.25; }
 .quote { border-left: 4px solid var(--slate); padding: 8px 16px; font-size: 22px; background: var(--card); }
 .quote.i { border-color: var(--green); }
@@ -153,7 +153,7 @@ table.t.tight td { padding: 5px 10px; }
 .hl { background: var(--tint-green); box-shadow: 0 0 0 2px var(--green); border-radius: 4px; padding: 0 3px; }
 .hlb { background: var(--tint-blue); box-shadow: 0 0 0 2px var(--blue); border-radius: 4px; padding: 0 3px; }
 
-/* The escalation passage keeps 1 colour everywhere */
+/* The escalation chunk keeps 1 colour everywhere */
 .esc { border: 2.5px solid var(--green); background: var(--tint-green); border-radius: 8px; padding: 8px 12px; font-weight: 600; }
 
 /* Big numbers */
@@ -207,7 +207,7 @@ table.t.tight td { padding: 5px 10px; }
 
 /* AWS architecture diagram (AwsArch.vue). Keep it at least a few px inside the slide: Chrome
    cannot split an SVG across PDF pages, so a diagram that overflows by 2 px moves whole onto the
-   next page and disappears under it. scripts/check-print-overflow.mjs guards this. */
+   next page and disappears under it. */
 .awsw { width: 880px; margin: -8px auto 0; }
 
 /* 4 appendix diagrams (SyncDiagram, FeedbackFlow, CapTimeline, McpRoute) are drawn with fixed light

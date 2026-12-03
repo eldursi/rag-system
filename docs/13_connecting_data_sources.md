@@ -7,9 +7,9 @@
 - **Settings:** CDK context values (non-secret) plus 1 Secrets Manager secret per source (the token).
 - **To add or remove a project or space:** change the setting and redeploy. No code changes.
 
-> **Index only employee-readable content that its Content owner approved (ADR-0010).** Every source is closed by
-> default: an unset list means that source does not run. Get the Content owner's OK before you add a
-> project or space.
+> **Index only employee-readable projects and spaces (ADR-0010, D-269).** Every source is closed by
+> default: an unset list means that source does not run. Add a project or space only if every employee can
+> already read it. Everyone with access to Backstage can read what is indexed.
 
 ## Production needs at least 1 source
 
@@ -214,7 +214,7 @@ the stale-index threshold.
 ### The Confluence token
 
 - Secret `ConfluenceToken`, JSON shape `{"email":"svc@you.co","token":"xxxx"}`.
-- A service account with read access to exactly the approved spaces. A scoped token needs
+- A service account with read access to exactly the configured spaces. A scoped token needs
   `read:space:confluence` and `read:page:confluence`.
 - Create the token at `id.atlassian.com/manage-profile/security/api-tokens`.
 

@@ -7,16 +7,14 @@ import { relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPO, repoPath, walkFiles } from './support/repo.js';
 
-// The only files in src/ that may read process.env.
+// The only file in src/ that may read process.env.
 const ALLOWED = new Set([
   // The query Lambda: the default argument of createProductionApp, passed to readQuerySettings.
   'src/compose.ts',
-  // The feedback email Lambda (FeedbackNotifyFn): its own wiring file and its own env (src/AGENTS.md).
-  'src/implementations/notify/feedback-notify-entry.ts',
 ]);
 
 describe('no process.env read in src/ outside the settings reader', () => {
-  it('only the allowed wiring files read process.env', () => {
+  it('only the wiring file reads process.env', () => {
     const readers = walkFiles(repoPath('src'), (name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
       .filter((file) => /process\.env/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(REPO, file));

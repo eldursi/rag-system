@@ -80,7 +80,7 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 | Package manager | pnpm, pinned by `packageManager` (`pnpm install --frozen-lockfile` in CI) | `package.json`, `.gitlab-ci.yml`, `pnpm-lock.yaml` |
 | Node (CI) | `node:24` image | `.gitlab-ci.yml` |
 | Node (frontend floor) | `engines.node >= 24` | `frontend/package.json` |
-| Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts`, `feedback-notify-construct.ts` |
+| Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts` |
 | Python (Lambda runtime) | `Runtime.PYTHON_3_14` | `infra/constructs/python-import-lambda.ts` |
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
@@ -94,7 +94,7 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-7 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-sns` and `@aws-sdk/client-s3vectors` resolve to 3.1177.0. The Node Lambdas **bundle** them
+6 packages. 5 resolve to 3.1170.0; `@aws-sdk/client-s3vectors` resolves to 3.1177.0. The Node Lambdas **bundle** them
 (`bundling: { externalModules: [] }`) instead of the runtime's built-in SDK. This is deliberate: the
 pinned SDK version ships, not the runtime's.
 
@@ -103,9 +103,8 @@ pinned SDK version ships, not the runtime's.
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Rerank` (`src/implementations/bedrock/converse-generation.ts`; the Rerank client in `client.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answer, rewrite and Non-answer check) and `InvokeModel` (the query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`) |
-| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / freshness check / feedback / the feedback email's daily counter / conversation turns |
+| `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / freshness check / feedback / conversation turns |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so implementations never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
-| `@aws-sdk/client-sns` | `^3.1177.0` | 3.1177.0 | `Publish` of the thumbs-down email to `OpsAlerts` (`src/implementations/sns/sns-ops-notifier.ts`, `FeedbackNotifyFn`) |
 | `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode gate of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
 
 ## Backend / infra — dev dependencies
@@ -214,7 +213,7 @@ The root has `vitest 5.1.1` and TypeScript 6.0.3. The frontend has `vitest 2.1.9
 
 ### 5. Every Node Lambda bundles its own AWS SDK (Low)
 
-`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and `FeedbackNotifyFn`. The pinned `@aws-sdk/*` clients go into each artifact.
+`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, and the eval runner. The pinned `@aws-sdk/*` clients go into each artifact.
 The artifacts are larger. An AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. This is deliberate: the pinned SDK version ships.
 
 ### 6. `boto3==1.44.5` is a pin that nothing deploys (Low)

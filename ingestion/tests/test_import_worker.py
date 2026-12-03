@@ -91,7 +91,7 @@ class ScopeWorkerTest(unittest.TestCase):
                            now=start + timedelta(hours=12, minutes=29))
         self.assertEqual(out['status'], 'complete')
 
-    def test_unapproved_scope_never_creates_a_claim(self):
+    def test_unconfigured_scope_never_creates_a_claim(self):
         self.event['projectOrSpace'] = 'other'
         with self.assertRaises(ValueError):
             self.run_worker(Lock('import#run'))

@@ -1,9 +1,9 @@
 # RAG System
 
-This site documents an internal question-answering system over approved GitLab Markdown and Confluence pages. It runs on Amazon Bedrock in AWS `eu-west-1`.
+This site documents an internal question-answering system over the GitLab Markdown and Confluence pages configured for import. It runs on Amazon Bedrock in AWS `eu-west-1`.
 Employees, content owners, owners, deployers and developers read it. Find your role in the table below.
 
-A user asks a question in plain English. The system answers with citations, or refuses when the approved pages cannot support an answer.
+A user asks a question in plain English. The system answers with citations, or refuses when the indexed pages cannot support an answer.
 
 ## Who are you?
 
@@ -49,7 +49,7 @@ Need a page that is not in a path? Use the site navigation or search. Some dated
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
-    <span>Every answer carries a Trace id (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category. A new 👎 sends an email to the alarm inbox, at most 25 a day, with no SMS.</span>
+    <span>Every answer carries a Trace id (in the reply, not on screen) and a 👍 / 👎 "report a problem" control that records feedback. A 👎 can carry an optional category. A new 👎 sends 1 email to the alarm inbox, with no SMS.</span>
   </div>
   <div class="rag-status-item">
     <strong>💸 Cost controls</strong>

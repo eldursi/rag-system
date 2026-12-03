@@ -1,6 +1,6 @@
 # RAG System
 
-Internal, org-wide question answering over approved GitLab Markdown and Confluence pages, on AWS
+Internal, org-wide question answering over the GitLab Markdown and Confluence pages configured for import, on AWS
 **eu-west-1**.
 
 - **Ask:** Users ask questions in Backstage (a chat widget plus a backend plugin). They get grounded answers with citations, or a refusal.

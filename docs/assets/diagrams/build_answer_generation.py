@@ -69,9 +69,8 @@ p.text(555, 640, ["A refusal (cap reached, Content pause, no grounded", "answer)
 # Feedback path.
 p.text(525, 712, "Feedback", size=15, weight="bold")
 p.chip(525, 726, 210, 62, ["POST /feedback", "QueryFn puts 1 verdict in", "FeedbackTable (TTL 30 days)"])
-p.chip(750, 726, 200, 62, ["FeedbackTable stream", "new and old images", "starts FeedbackNotifyFn"])
-p.chip(965, 726, 255, 78, ["FeedbackNotifyFn", "thumbs-down only; batch 25,", "window 300 s; at most 25 a day",
-                           "(conditional CostTable counter)"])
+p.chip(750, 726, 200, 62, ["FeedbackTable stream", "new and old images", "feeds the Pipe"])
+p.chip(965, 726, 255, 62, ["EventBridge Pipe", "1 email per report", "thumbs-down only, no daily cap"])
 p.arrow([(735, 757), (748, 757)], "control")
 p.arrow([(950, 757), (963, 757)], "control")
 p.text(650, 830, ["The feedback email is a thumbs-down notice to the Owner.", "It never changes an answer."], size=11,
@@ -101,7 +100,7 @@ p.pill(1580, 540, 280, "1 answer gate: finalise")
 p.icon("AmazonDynamoDB", 1264, 622, 40)
 p.text(1314, 648, "Amazon DynamoDB tables", size=15, weight="bold")
 TABLES = ((1264, 676, ["FreshnessTable", "Content pause, Last complete", "syncs (written by the sync)"]),
-          (1567, 676, ["CostTable", "day counter, Spend stop item,", "feedback email counter"]),
+          (1567, 676, ["CostTable", "day counter,", "Spend stop item"]),
           (1264, 750, ["ExactIndexTable", "identifier rows (written by", "the GitLab importer)"]),
           (1567, 750, ["ConversationTable", "the last 3 turns of a session,", "TTL 24 h after the last turn"]),
           (1264, 824, ["FeedbackTable", "verdicts, TTL 30 days, stream"]))
@@ -115,7 +114,7 @@ p.box(190, 1010, 1680, 112, fill="#FFF4EC", stroke="#F0A05A", width=2)
 p.text(210, 1048, "Observability", size=21, weight="bold")
 p.text(210, 1074, ["Alarms, budgets and", "the feedback email"], size=14, color=MUTED, gap=18)
 p.service("AmazonCloudWatch", 470, 1036, ["Amazon CloudWatch", "13 alarms: 4 QueryApi, 5 Observability,",
-                                          "FeedbackNotifyErrors, 3 cost"])
+                                          "FeedbackNotifyDlq, 3 cost"])
 p.text(930, 1040, ["AWS Budgets: monthly 100 % actual sends to", "BudgetAlarmTopic; the Budget watcher Lambda",
                    "sets the Spend stop in CostTable; other", "budget notices go to OpsAlerts"], size=13, gap=17)
 p.service("AmazonSimpleNotificationService", 1450, 1036, ["Amazon SNS OpsAlerts", "email to the Owner"])

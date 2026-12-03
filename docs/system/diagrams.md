@@ -41,8 +41,6 @@ These diagrams are the current CDK and runtime design, not proof of deployed res
 
 Scroll horizontally or open the image to read the diagram.
 
-[View the steps](../assets/slides/architecture-full.gif)
-
 1 picture in 3 parts, drawn from `infra/app.ts`, `infra/ingestion-stack.ts` and `infra/retrieval-stack.ts`.
 The regional stacks are in eu-west-1. EU inference profiles can route model calls to other EU Regions.
 The optional Rerank call runs in eu-central-1. Section 2 shows the resources in more detail.
@@ -106,7 +104,7 @@ created in `RagIngestionStack`.
 flowchart TD
     subgraph ret["RagRetrievalStack"]
         FB[("DynamoDB FeedbackTable<br/>stream")]
-        FN["Lambda FeedbackNotifyFn<br/>thumbs-down only, at most 25 a day"]
+        FN["EventBridge Pipe FeedbackNotify<br/>thumbs-down only, 1 email per report"]
         BUD["AWS Budgets<br/>monthly trips, daily alerts"]
         BT["SNS BudgetAlarmTopic"]
         CB["Lambda Budget watcher"]
@@ -115,12 +113,11 @@ flowchart TD
     end
     subgraph ing["RagIngestionStack"]
         OPS["SNS OpsAlerts<br/>email from context opsAlertEmail"]
-        STATE[("DynamoDB SystemStateTable<br/>spend-stop, notify-cap counters")]
+        STATE[("DynamoDB SystemStateTable<br/>spend-stop, count counters")]
     end
     ONCALL["Owner email"]
 
     FB --> FN --> OPS
-    FN -->|"notify-cap counter"| STATE
     BUD -->|"100 percent of the<br/>monthly budget"| BT --> CB -->|"spend-stop"| STATE
     BUD -.->|"other notices"| OPS
     AN -.-> OPS
@@ -133,16 +130,14 @@ flowchart TD
 ## 1. Components and dependency edges
 
 The hexagonal shape of `src/`. Read the arrows as "depends on".
-**`modules/` points only at `interfaces/`, and only `implementations/` touch AWS**. 2 wiring files name
-implementations (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4) and
-`notify/feedback-notify-entry.ts` for the feedback email Lambda `FeedbackNotifyFn` (parts 5 and 6).
-`src/modules/interfaces/` holds 10 interface files: 9 for the query Lambda and 1 with the 2 interfaces of the feedback
-email. `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid
+**`modules/` points only at `interfaces/`, and only `implementations/` touch AWS**. 1 wiring file names
+implementations (AGENTS.md rule 3): `compose.ts` for the query Lambda (parts 1 to 4).
+`src/modules/interfaces/` holds 8 interface files, all for the query Lambda. The feedback email has no code in `src/`: an EventBridge Pipe sends it (D-270). `AnswerGeneration` hides the answer engine. Its 1 production implementation, Converse with hybrid
 retrieval, returns a Draft: the answer text, its Evidence and its steps. A fake returns a
 canned Draft for tests. The `RetrieveAndGenerate` rollback implementation was deleted (D-203). `compose.ts` reads its settings only
 through `readQuerySettings` (`contracts/query-settings.ts`).
 
-**Part 1 of 6 - who depends on whom: the API entry, the wiring file and the application.**
+**Part 1 of 4 - who depends on whom: the API entry, the wiring file and the application.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -182,7 +177,7 @@ graph TD
     RTR --> CNV
 ```
 
-**Part 2 of 6 - the application calls all 9 of the query Lambda's interfaces, and everything points at `core/`.**
+**Part 2 of 4 - the application calls all 8 of the query Lambda's interfaces, and everything points at `core/`.**
 The Router opens the Conversation before generation and records the turn after the Answer policy (D-246).
 
 ```mermaid
@@ -228,7 +223,7 @@ graph LR
     interfaces --> CORE
 ```
 
-**Part 3 of 6 - implementations implement the interfaces.**
+**Part 3 of 4 - implementations implement the interfaces.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -273,7 +268,7 @@ graph LR
     implementations --> CORE
 ```
 
-**Part 4 of 6 - the query Lambda's wiring file names the implementations.**
+**Part 4 of 4 - the query Lambda's wiring file names the implementations.**
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -303,61 +298,6 @@ graph LR
     CMP --> A8
     CMP --> A9
     CMP --> ASEC
-```
-
-
-**Part 5 of 6 - the second wiring file names its implementations (the feedback email).**
-`FeedbackNotifyFn` runs on the `FeedbackTable` stream. Its entry does not import `compose.ts` and does not
-read the query Lambda env contract.
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    FNE["Wiring file 2 - notify/feedback-notify-entry.ts - FeedbackNotifyFn handler, reads 4 env vars"]
-
-    subgraph notify["Stream decoder - src/implementations/notify"]
-        FST["feedback-stream.ts - toFeedbackChanges"]
-    end
-
-    subgraph modules["Application - src/modules, no AWS"]
-        FNM["serving/feedback-notify.ts - notifyThumbsDown, skips a repeated down, daily cap"]
-    end
-
-    subgraph implementations["Implementations - src/implementations, AWS confined here"]
-        ACAP["dynamo/dynamo-notify-cap.ts - 1 counter per UTC day in SystemStateTable"]
-        ASNS["sns/sns-ops-notifier.ts - publish to OpsAlerts"]
-    end
-
-    FNE --> FST
-    FNE --> FNM
-    FNE --> ACAP
-    FNE --> ASNS
-```
-
-**Part 6 of 6 - the feedback email calls 2 interfaces, and 2 implementations implement them.** For tests,
-`fake/fake-feedback-notify.ts` implements both interfaces.
-
-```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 220, "nodeSpacing": 25, "rankSpacing": 40, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
-graph TD
-    subgraph modules["Application - src/modules, no AWS"]
-        FNM["serving/feedback-notify.ts - notifyThumbsDown"]
-    end
-
-    subgraph interfaces["Interfaces - src/modules/interfaces/feedback-notify.ts, no AWS"]
-        PCAP["NotifyCap"]
-        POPS["OpsNotifier"]
-    end
-
-    subgraph implementations["Implementations - src/implementations, AWS confined here"]
-        ACAP["dynamo/dynamo-notify-cap.ts"]
-        ASNS["sns/sns-ops-notifier.ts"]
-    end
-
-    FNM --> PCAP
-    FNM --> POPS
-    ACAP -.implements.-> PCAP
-    ASNS -.implements.-> POPS
 ```
 
 ---
@@ -559,7 +499,7 @@ graph LR
 
 ### Operations and optional resources
 
-**Part 8 of 11 - alarms and observability of the retrieval stack.** The stack has 13 alarms: these 9, `FeedbackNotifyErrorsAlarm` in part 9 and the 3 cost alarms in part 10.
+**Part 8 of 11 - alarms and observability of the retrieval stack.** The stack has 13 alarms: these 9, `FeedbackNotifyDlqAlarm` in part 9 and the 3 cost alarms in part 10.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -581,29 +521,27 @@ graph TD
     QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
 
-**Part 9 of 11 - the feedback email.** A new thumbs-down becomes at most 1
-email per batch to `OpsAlerts`, at most 25 a UTC day. The query Lambda and `/feedback` do not change.
+**Part 9 of 11 - the feedback email.** A new thumbs-down becomes 1
+email per report to `OpsAlerts`, with no daily cap (D-270). The query Lambda and `/feedback` do not change.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 graph TD
     subgraph ret["RagRetrievalStack - owns the judgment"]
         FB["DynamoDB FeedbackTable - NEW_AND_OLD_IMAGES stream"]
-        FNF["Lambda FeedbackNotifyFn - Node 24, 30 s, batch 25, window 300 s, 2 retries"]
-        FQ["SQS FeedbackNotifyFailureQueue - failed batches, 14 days"]
-        ALM["CloudWatch FeedbackNotifyErrorsAlarm - 1 error in 5 min"]
+        PIPE["EventBridge Pipe FeedbackNotify - filter verdict = down, batch 1, 2 retries, max age 1 h"]
+        FQ["SQS FeedbackNotifyDlq - failed records, 14 days"]
+        ALM["CloudWatch FeedbackNotifyDlqAlarm - 1 message in 5 min"]
     end
 
     subgraph ing["RagIngestionStack - owns the Corpus"]
         OPS["SNS OpsAlerts"]
-        STATE["DynamoDB SystemStateTable - 1 notify-cap counter per UTC day, at most 25"]
     end
 
-    FB -->|"stream, verdict<br/>down only"| FNF
-    FNF -->|"1 conditional<br/>UpdateItem per email"| STATE
-    FNF -.->|"a batch that<br/>fails 3 times"| FQ
-    FNF -.->|"Errors"| ALM
-    FNF -->|"1 email per batch,<br/>source = feedback"| OPS
+    FB -->|"stream, verdict<br/>down only"| PIPE
+    PIPE -.->|"a record that<br/>fails 3 times"| FQ
+    FQ -.->|"visible messages"| ALM
+    PIPE -->|"1 email per report"| OPS
     ALM -.-> OPS
 ```
 
@@ -835,7 +773,7 @@ flowchart TD
   source lock.
 - A listed document that cannot be read makes the import incomplete. That sends no email. The request carries
   `importComplete=false`, so the Last complete sync does not move.
-- `unrepaired` counts approved projects or spaces whose checkpoint still has a claim. A value over 0 drains.
+- `unrepaired` counts configured projects or spaces whose checkpoint still has a claim. A value over 0 drains.
 - 1 unreadable project or space keeps its documents (D-74), and the import completes with `partial=true`. When every
   project or space is unreadable, the import fails with `ListingUnavailable`.
 
@@ -949,8 +887,8 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/question-path.gif)
 
 
-<div role="region" aria-label="Each validation check can end the request with a refusal or an error. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each validation check can end the request with a refusal or an error" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each check can end the request with a fixed refusal sentence. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each check can end the request with a fixed refusal sentence" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.

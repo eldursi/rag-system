@@ -198,7 +198,7 @@ export class QueryApiConstruct extends Construct {
 
     // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
     // below, the Lambda reserved concurrency and the daily cost cap. In mode `none` confidentiality is
-    // not bounded at all - anyone with the URL can read the approved corpus through answers and
+    // not bounded at all - anyone with the URL can read the indexed corpus through answers and
     // citations. In mode `secret-header` the query Lambda refuses a request without the proxy's
     // header before any paid work (ADR-0020). Neither mode sets a resource policy, so API Gateway itself
     // admits every request.

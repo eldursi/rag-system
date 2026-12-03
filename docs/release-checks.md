@@ -10,7 +10,7 @@ The checks cover these parts of the system:
 |---|---|
 | Query role IAM | Foundation models in 6 EU Regions; no DynamoDB `Scan` or `Query`; SystemStateTable actions limited by key |
 | API endpoint and TLS | `REGIONAL` endpoint, TLS 1.2 or 1.3 only, access mode `BASIC` |
-| Feedback emails | A thumbs-down emails `OpsAlerts`, at most 25 a day |
+| Feedback emails | A thumbs-down sends 1 email to `OpsAlerts` |
 | Identifiers in the metadata file | The `STRING_LIST` attribute `identifiers` |
 | CI install and template hash | pnpm through Corepack; a hash check before the deploy |
 | Regression | The `DEPLOYER.md` checks and the alarm list |
@@ -31,7 +31,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 ### IAM-1
 
-**Run:** `curl -sS -X POST -H 'Content-Type: application/json' -d '{"text":"<a question your approved pages answer>"}' "${RAG_BASE_URL}query"`
+**Run:** `curl -sS -X POST -H 'Content-Type: application/json' -d '{"text":"<a question your indexed pages answer>"}' "${RAG_BASE_URL}query"`
 
 **Expected:** `"refused":false` and at least 1 entry in `citations`. In mode `secret-header`, this call returns 403 `request/forbidden`: the human asks the same question in Backstage.
 
@@ -113,7 +113,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** `TRACE=<traceId from an answered /query>`, then `curl -sS -X POST -H 'Content-Type: application/json' -d "{\"traceId\":\"$TRACE\",\"verdict\":\"down\",\"category\":\"outdated\",\"comment\":\"release check fb-3\"}" "${RAG_BASE_URL}feedback"`. Or run the Bruno collection in `bruno/rag-system` (`bru run --env dev`): request 9, `Feedback - thumbs down`, sends it with the `traceId` of request 1
 
-**Expected:** HTTP 200 or another 2xx. In about 6 minutes, 1 email arrives with the attribute `source = feedback`. The subject has only the count. The body shows the `traceId`, `category` and `comment`. It shows no IP address and no question. Valid `category` keys: `not-factually-correct`, `outdated`, `missing-source`, `other` (`FEEDBACK_CATEGORIES`, `src/modules/interfaces/feedback.ts`). A 400 names the bad field.
+**Expected:** HTTP 200 or another 2xx. In about 1 minute `[VERIFY]`, 1 email arrives. The subject is always "AWS Notification Message". The body is JSON with `"report": "thumbs-down"`, `traceId`, `timestamp`, `category` and `comment`; a missing `category` or `comment` is `""`. It shows no IP address and no question. Valid `category` keys: `not-factually-correct`, `outdated`, `missing-source`, `other` (`FEEDBACK_CATEGORIES`, `src/modules/interfaces/feedback.ts`). A 400 names the bad field.
 
 **If it fails:** No email after 10 min: `DEPLOYER.md` section 6.
 
@@ -121,17 +121,17 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** Send the same `curl` as FB-3 again, with the same `traceId` and `"verdict":"down"`. Wait 10 min.
 
-**Expected:** No second email, because the stored verdict was already `down`.
+**Expected:** A second email arrives, because the Pipe has 1 filter (`verdict = down`) and no repeat check (D-270).
 
-**If it fails:** A second email means the repeat check fails. Stop and report with both `traceId` values.
+**If it fails:** No second email: read the Pipe state and the DLQ (FB-5), then `docs/RUNBOOK.md` section "Feedback emails".
 
 ### FB-5
 
-**Run:** `aws cloudwatch describe-alarms --region eu-west-1 --alarm-name-prefix RagRetrievalStack-FeedbackNotify --query 'MetricAlarms[].[AlarmName,StateValue]' --output text`, then `aws sqs get-queue-attributes --region eu-west-1 --queue-url <FeedbackNotifyFailureQueue URL> --attribute-names ApproximateNumberOfMessages`
+**Run:** `aws cloudwatch describe-alarms --region eu-west-1 --alarm-name-prefix RagRetrievalStack-FeedbackNotify --query 'MetricAlarms[].[AlarmName,StateValue]' --output text`, then `aws sqs get-queue-attributes --region eu-west-1 --queue-url <FeedbackNotifyDlq URL> --attribute-names ApproximateNumberOfMessages`
 
 **Expected:** The alarm is `OK` (or `INSUFFICIENT_DATA` before the first call). The queue has `0` messages. Live alarm names are `<stack>-<logical id>-<suffix>`, so the command uses a prefix.
 
-**If it fails:** `ALARM`: `docs/RUNBOOK.md` row `FeedbackNotifyErrorsAlarm`, and `DEPLOYER.md` section 6.
+**If it fails:** `ALARM`: `docs/RUNBOOK.md` row `FeedbackNotifyDlqAlarm`, and `DEPLOYER.md` section 6.
 
 ### META-1
 

@@ -55,9 +55,9 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
 - **FR-ING-10** (`Partial`) The system must sync every configured source twice a day with 2 Standard Step Functions machines, as the only sync owners.
     - How: ImportSource runs 1 execution per source, then IndexSource runs 1 execution per index request. Each source has its own schedule, off until `syncSchedulesEnabled` is `true` (`infra/constructs/sync-timing.ts`: `SYNC_SCHEDULE_HOURS_UTC`). Design: [architecture](architecture.md), [diagrams](diagrams.md) section 6, ADR-0022, D-133, D-265.
     - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/stack-ownership.architecture.test.ts`. The dev mock acceptance of D-265 has not run, nothing is deployed, and IndexSource has not run on a real token.
-- **FR-ING-11** (`Partial`) The system must index only employee-readable content that its Content owner approved.
+- **FR-ING-11** (`Partial`) The system must index only employee-readable GitLab projects and Confluence spaces configured for import.
     - How: restricted content is made employee-readable upstream or excluded (ADR-0010). The allowlists in `ingestion/*/config.py` enforce the technical part.
-    - Evidence: `docs/adr/0010-index-only-employee-readable-corpus.md`; approvals are recorded per deploy (`DEPLOYER.md` section 2, step 5, D-233). None is recorded yet.
+    - Evidence: `docs/adr/0010-index-only-employee-readable-corpus.md`; the configuration is the record; no separate approval exists (D-269). No company source is configured yet.
 - **FR-ING-12** (`Implemented`) The system must stop citing withdrawn content: a page labelled deprecated without an edit, a confirmed deletion, and an old version whose newer version could not be read.
     - How: the engine and `ConfluenceAdapter.list_documents` mark the document; retrieval drops `deprecated` documents (FR-RET-07).
     - Evidence: `ingestion/tests/test_withdrawn_content.py`; [live 11-26](../archive/live-proof-2026-11-26.md); [RUNBOOK](../RUNBOOK.md) "Withdrawn content".

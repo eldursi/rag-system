@@ -6,7 +6,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 ## Find your work
 
-- **Decisions:** choose the source approval, access, privacy, cost and operating owners in sections 1 to 6.
+- **Decisions:** choose the source, access, privacy, cost and operating owners in sections 1 to 6.
 - **Operating actions:** activate the cost tag, arrange service accounts and resolve the dev token in sections 2, 4 and 5.
 - **Evidence checks:** record the live results in [section 7](#7-live-checks-still-open).
 
@@ -14,7 +14,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 1.1 | Who approves a new source in the company (a role) and where the attestation is recorded | The docs describe the mechanism (project paths, Confluence spaces); the company process does not exist yet | | |
+| 1.1 | Who decides which employee-readable projects and spaces are configured for import | The configuration is the only record (project paths, Confluence spaces) | 2026-12-03 | No separate approval. The Owner names them; the Deployer configures them (D-269) |
 
 ## 2. Access and security
 
@@ -47,7 +47,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
 | 5.1 | Alert address for the company account (a team address or channel, not a person) and a named Owner for the 31 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
-| 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, nobody sees when answers get worse. A new thumbs-down emails the alarm inbox, at most 25 a day | | |
+| 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, nobody sees when answers get worse. A new thumbs-down sends 1 email to the alarm inbox | | |
 | 5.3 | Baseline retrieval quality on a small real corpus before opening to all teams | The vector index has no real documents until a real sync completes | | |
 | 5.4 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync fails with HTTP 401 and emails the failure and freshness alarms | | |
 

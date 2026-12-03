@@ -3,7 +3,7 @@ bundled in the deployment package (``allowed-projects.json``, ``allowed-spaces.j
 synth time from CDK context. They are not Lambda env vars: env vars are capped at 4 KB in total,
 and 960 project paths join to about 47 KB.
 
-This is the trust boundary for ADR-0010 (index only approved sources). A missing, empty or malformed
+This is the trust boundary for ADR-0010 (index only employee-readable sources configured for import). A missing, empty or malformed
 file raises at cold start. There is no fallback that means "everything".
 """
 from __future__ import annotations
@@ -30,5 +30,5 @@ def load_allowlist(filename: str, *, base_dir: Path | None = None) -> tuple[str,
     if any(not isinstance(entry, str) or not entry.strip() for entry in entries):
         raise RuntimeError(f"{filename} must contain only non-empty strings")
     if not entries:
-        raise RuntimeError(f"{filename} is empty: list the approved sources (ADR-0010)")
+        raise RuntimeError(f"{filename} is empty: list the sources to import (ADR-0010)")
     return tuple(entry.strip() for entry in entries)

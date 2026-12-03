@@ -1,7 +1,7 @@
 # Presenter Q&A reference
 
 Likely questions from 5 groups of the audience (it replaces the earlier `presentation/qa-prep.md`), with a short answer, the evidence behind it and a status.
-Use it after slide 83, or with the appendix (slide 84, then `g` and the slide number).
+Use it after slide 86, or with the appendix (slide 87, then `g` and the slide number).
 
 - **Status** means: **decided** (a recorded decision, with its basis); **measured** (a comparison was run);
   **open** (a decision or a test is still needed; the answer says what would close it).
@@ -14,14 +14,20 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 1. **How are the query Lambda modules connected?**
    The handler calls the router. The router coordinates conversation, generation and answer policy.
    Interfaces define service dependencies; `src/compose.ts` wires AWS implementations and test fakes.
-   Evidence: slide 29; `src/compose.ts`; `src/modules/router/router.ts`.
+   Evidence: slide 31; `src/compose.ts`; `src/modules/router/router.ts`.
 2. **Does scheduled evaluation automatically score answers?**
    No. The optional scheduled Lambda calls the API and logs observations. Offline scoring is separate.
-   The CI gate checks a fixture and can score supplied observations. The company pipeline has not run.
-   Evidence: slide 65; `infra/lambdas/eval-runner/index.ts`; `.gitlab-ci.yml`.
+   The CI gate checks a fixture and can score supplied observations. A failing score can block review,
+   contrary to D-213. The company pipeline has not run.
+   Evidence: slide 68; `infra/lambdas/eval-runner/index.ts`; `.gitlab-ci.yml`.
 3. **Did Cursor use the historical MCP gateway?**
    Cursor is the intended client and remains untested. One other client received a cited answer.
-   Evidence: slide 74; `docs/connect-ai-coding-tool.md`.
+   Evidence: slide 66; `docs/connect-ai-coding-tool.md`.
+
+4. **Why are only 3 conversation turns kept?**
+   The code uses a fixed window of 3. D-180 records the choice but gives no evidence that 3 is optimal.
+   A larger window increases retained text and model input. Measure follow-up quality, cost and retention needs
+   before changing it. Evidence: `src/modules/interfaces/conversation-store.ts`; D-180; D-234.
 
 ## Engineers new to RAG
 
@@ -38,27 +44,27 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 3. **What is an embedding, and why does "communications" find "comms"?**
    An embedding model turns a passage into 1,024 numbers; related meanings point in similar directions. Our
    recorded answer used hybrid search, meaning plus keywords, so the recording does not isolate the semantic half.
-   Evidence: slides 21, 34; trace 9ff10618. Status: measured on sample pages only.
+   Evidence: slides 22, 37; trace 9ff10618. Status: measured on sample pages only.
 
 4. **Why do I sometimes get "I couldn't find an answer to this in the docs"?**
    The draft cited no retrieved passage, cited a passage number that does not exist, failed the grounding
    score of 0.7, or the non-answer check said it does not answer. A refusal is a normal response, not an error.
-   Evidence: slide 44; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.7 threshold is uncalibrated.
+   Evidence: slide 47; `src/modules/answering/answer-policy.ts:53-90`. Status: decided; the 0.7 threshold is uncalibrated.
 
 5. **Can it answer from two documents at once?**
    Yes, when one retrieval pass returns passages from both. The recorded escalation answer cited 3 pages from
    both sources. It does not search a second time.
-   Evidence: slide 71 (trace ee667d28); D-142. Status: shown on sample pages.
+   Evidence: slide 78 (trace ee667d28); D-142. Status: shown on sample pages.
 
 6. **Does a citation mean the answer is right?**
    No. A citation shows where the answer came from, so you can check it. A cited answer swapped 2 steps of the
    incident process and still came back as an answer.
-   Evidence: slide 46 (trace 79b28d9b). Status: open (EVAL-01).
+   Evidence: slide 49 (trace 79b28d9b). Status: open (EVAL-01).
 
 7. **How current are the answers?**
    Two syncs a day are scheduled, at 03:00 and 12:00 UTC. A sync is current only when it completes; a held
    lock can skip runs. After 48 hours, answers carry a warning.
-   Evidence: slides 26, 27; SYNC-01. Status: decided; freshness on real sources not measured.
+   Evidence: slides 28, 29; SYNC-01. Status: decided; freshness on real sources not measured.
 
 8. **Why not use ChatGPT or Claude directly?**
    A model on its own has no access to our current internal documentation, so it cannot reliably answer
@@ -86,12 +92,12 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
    pgvector has a cost floor, a database to operate and, at the time, semantic-only search. S3 Vectors had the
    lowest running cost and plain CloudFormation. It was chosen without a bake-off; the stores were not benchmarked.
    Evidence: ADR-0017; D-148; D-01, D-03; `docs/system/alternatives-and-cost.md` options table (OpenSearch standing
-   price not re-checked); archive ADR-0015 rethink (Aurora); slide 23. Status: decided (not measured).
+   price not re-checked); archive ADR-0015 rethink (Aurora); slide 24. Status: decided (not measured).
 
 4. **Why keep the Bedrock Knowledge Base at all, if queries bypass it?**
    It does the indexing work: parsing, chunking, embedding and writing vectors, as one native CloudFormation
    resource. Its query APIs offer no hybrid search on S3 Vectors, so the application owns the query path.
-   Evidence: D-109, D-180, D-203; slide 18. Status: decided (constraint).
+   Evidence: D-109, D-180, D-203; slide 19. Status: decided (constraint).
 
 5. **Why a single retrieval pass and not an agent loop?**
    Bounded cost per question, one answer gate, and no evidence yet that our questions need it. The managed
@@ -117,7 +123,7 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 9. **What is the biggest design risk?**
    Unauthenticated access in the default mode, then indirect prompt injection through approved pages, then
    unmeasured answer quality on company data.
-   Evidence: SEC-01, SEC-02, EVAL-01. Status: open (decisions requested on slide 83).
+   Evidence: SEC-01, SEC-02, EVAL-01. Status: open (decisions requested on slide 86).
 
 10. **How does this compare with our existing search, or an approved enterprise knowledge assistant?**
    Not measured against either. Search returns pages and leaves the combining to the reader, the opening
@@ -130,12 +136,13 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 ## Platform engineers
 
 1. **What happens if a sync fails half-way?**
-   A scope that runs out of time or rounds makes that source's export incomplete: the request is still sent, so the
-   changes are indexed, but the last complete sync does not move. A killed worker call makes the export interrupted:
-   the lock is released, no request is sent and no email goes out; the next run repairs the scope and resumes. Other errors fail the export of that
-   source, release the lock and email. The other source is unaffected, because it runs in its own execution.
-   The last-complete-sync marker does not advance.
-   Evidence: slides 15, 27; `infra/constructs/export-source-construct.ts`; D-257, D-260. Status: decided; tested in the simulator, not on real sources.
+   A project that cannot list its documents, or a document that cannot be read, makes that source's import incomplete:
+   the index request is still sent, so the changes are indexed, but the last complete sync does not move. If every
+   project cannot list, no request is sent and the lock is released. An unsafe write fails the import: the workflow
+   waits for running importer calls, releases the lock and emails. The other source is unaffected, because it runs in
+   its own execution. An unreadable project or space is different: if the other projects or spaces and the cleanup complete, the last
+   complete sync advances with `partial` set (D-74).
+   Evidence: slides 18, 29; `infra/constructs/import-source-construct.ts`; D-257, D-260. Status: decided; tested in the simulator, not on real sources.
 
 2. **What does the index serve after a failed Bedrock ingestion job?**
    Unknown. The design assumes the previous vectors keep serving; no test has shown it.
@@ -145,16 +152,16 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
    They leave S3 (tested). Their vectors are designed to leave at the next completed job; not demonstrated.
    Evidence: DATA-02; RUNBOOK.md:264-266. Status: open; closes with a controlled withdrawal test.
 
-4. **Can an export and an indexing run overlap on one source?**
-   No. The export takes the per-source lock and keeps it when it sends the ingestion request; the IngestSource
-   run takes the lock over, renews it while it polls, and releases it with the commit. The source is never
+4. **Can an import and an indexing run overlap on one source?**
+   No. The import takes the per-source lock and keeps it when it sends the index request; the IndexSource
+   run takes the lock over and releases it with the commit. Nothing renews it. The source is never
    unlocked in between. A request that arrives after its lock was released is refused (`LockLost`).
    Evidence: ADR-0022 (Locking decision); D-258. Status: decided; deployed to dev with a mock source, not on real sources.
 
 5. **Who records that indexing completed?**
-   IngestSource. After a complete job following a complete export, its CommitIngestion Lambda writes the marker
-   (with the partial status) and releases the lock in one DynamoDB transaction, then a heartbeat is published.
-   Evidence: `infra/constructs/ingest-source-construct.ts`. Status: decided (verified in code).
+   IndexSource. After a complete job following a complete import, its finalise Lambda writes the marker
+   (with the partial status) and releases the lock in one DynamoDB transaction, then publishes a metric.
+   Evidence: `infra/constructs/index-source-construct.ts`; `ingestion/finalise_index/handler.py`. Status: decided (verified in code).
 
 6. **What happens under Bedrock throttling?**
    502, no retry. Whether the throttle alarm counts Converse throttles in our account is unverified.
@@ -163,7 +170,7 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 7. **How is production deployed?**
    Only from CI, after a reviewed diff, with a settings file validated before deploy. Production has never been
    deployed, the pipeline has never run, and the settings file holds placeholders.
-   Evidence: OPS-02; slide 55. Status: open; company deployment untested.
+   Evidence: OPS-02; slide 56. Status: open; company deployment untested.
 
 8. **Who gets the alarms?**
    Nobody yet: the alert address is a placeholder. The production configuration check refuses to deploy with it.
@@ -172,8 +179,8 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 9. **Who operates it?**
    Nobody is named yet. The runbook covers each alarm and its first action, but there is no operational owner,
    no feedback reviewer and no on-call arrangement. A named operational owner is needed for company use
-   (slide 80).
-   Evidence: `docs/RUNBOOK.md`; OPS-01; slide 80. Status: open.
+   (slide 83).
+   Evidence: `docs/RUNBOOK.md`; OPS-01; slide 83. Status: open.
 
 ## Security reviewers
 
@@ -181,21 +188,21 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
    In the default mode `none`, anyone with the URL. In `secret-header`, holders of one shared secret, with
    follow-up sessions bound to the user header. `secret-header` is implemented, not validated deployed. My
    recorded decision (ADR-0019) is not an organisational security approval.
-   Evidence: SEC-01; ADR-0019, ADR-0020; slide 50. Status: open (decision 1 on slide 83).
+   Evidence: SEC-01; ADR-0019, ADR-0020; slide 52. Status: open (decision 1 on slide 86).
 
 2. **Can company content be exposed during deployment?**
    The recommendation puts the access boundary in place before any company page is indexed.
-   Evidence: slide 80; SEC-01. Status: proposed, not agreed.
+   Evidence: slide 83; SEC-01. Status: proposed, not agreed.
 
 3. **What stops a sensitive page being indexed?**
    Approval per project or space and an allow list enforced in code. No per-page approval; approvals are
    recorded per deploy, outside code, and none is recorded yet.
-   Evidence: SEC-04; ADR-0010; D-233; slide 14. Status: open (decision 2 on slide 83).
+   Evidence: SEC-04; ADR-0010; D-233; slide 16. Status: open (decision 2 on slide 86).
 
 4. **What about prompt injection in a page?**
    Retrieved passages are not screened, and grounding passes an answer that the poisoned passage supports.
-   Options are listed on slide 52; none is evaluated; 20 adversarial cases are planned, none written.
-   Evidence: SEC-02; failure-modes.md S4. Status: open (decision 3 on slide 83).
+   Options are listed on slide 54; none is evaluated; 20 adversarial cases are planned, none written.
+   Evidence: SEC-02; failure-modes.md S4. Status: open (decision 3 on slide 86).
 
 5. **Are all model calls guarded?**
    No. The follow-up rewrite and the non-answer check call the model without a guardrail, with the same EU
@@ -206,12 +213,12 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
    Six types are configured for masking in the draft: addresses, passwords, AWS access and secret keys, card
    numbers, UK National Insurance numbers. Names, emails and phone numbers are deliberately not masked. Masking
    in a live answer is not yet shown: the live test was refused by grounding (0.47).
-   Evidence: `infra/constructs/query-guardrails.ts:17-28`; slide 68. Status: configured; not validated live.
+   Evidence: `infra/constructs/query-guardrails.ts:17-28`; slide 46. Status: configured; not validated live.
 
 7. **What is logged, and for how long?**
    Question text, source IP, outcome, retrieved and cited pages, trace id and latency, for 1 month. No answer
    text. The data-flow inventory is a draft.
-   Evidence: DATA-01, DATA-03; slide 53. Status: open (retention review; investigation requirement to agree).
+   Evidence: DATA-01, DATA-03; slide 55. Status: open (retention review; investigation requirement to agree).
 
 8. **Has a threat model or penetration test been done?**
    No. The closest are the failure-mode table and a lightweight STRIDE pass. cdk-nag and IAM Access Analyzer
@@ -226,7 +233,7 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
    question gets 503), removes the scope or file, deletes its objects and runs a sync. Marking a page
    deprecated removes it from retrieval after the next sync.
    Evidence: `docs/RUNBOOK.md`, "Withdrawn content"; DATA-02; SEC-04. Status: open (withdrawal test before
-   reviewers read answers, slide 80).
+   reviewers read answers, slide 83).
 
 ## AI engineers
 
@@ -243,7 +250,7 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 3. **What does a passing evaluation case prove?**
    That the expected page was cited, or the system refused when it should, and with judges on, faithfulness
    above 0.75. Correctness and relevance scores are reported, not enforced.
-   Evidence: EVAL-01; `eval/scoring.py:24, 67-68`. Status: open (decision 4 on slide 83).
+   Evidence: EVAL-01; `eval/scoring.py:24, 67-68`. Status: open (decision 4 on slide 86).
 
 4. **Why was hybrid kept when faithfulness fell to 0.983?**
    The drop is one case. Semantic-only refused it on both runs; hybrid answered it correctly with a small
@@ -266,7 +273,7 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
 7. **Why were denied topics removed?**
    After tuning they still blocked 4 of 18 legitimate questions and 1 of 4 held-out ones. The trial measured
    false blocks, not what the policy would have prevented.
-   Evidence: D-155; `docs/archive/research/denied-topics-trial-2026-11-25.md`. Status: measured (small trial).
+   Evidence: D-155; `docs/decision-log.md`. Status: measured (small trial).
 
 8. **How stable are the answers between runs?**
    Not measured. The runner has no repeat option; results so far come from one or two runs.
@@ -277,7 +284,7 @@ Use it after slide 83, or with the appendix (slide 84, then `g` and the slide nu
    more evidence and costs more input tokens per question; a smaller one risks missing a page. The reranker is
    supported and off.
    Evidence: `numberOfResults` in `deployment/production.json`; register section 3 (retrieval depth, reranking);
-   slide 69 priority 6. Status: open; a sweep on the company set.
+   slide 72 priority 6. Status: open; a sweep on the company set.
 
 10. **How reliable are the automated judges?**
    They are another model's opinion, not human-approved answers. In the fault test the scorer's threshold was

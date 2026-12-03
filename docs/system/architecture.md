@@ -20,7 +20,7 @@ How to read the citations:
 
 ## 1. What the system is
 
-The system is an internal question-answering service. It answers from approved GitLab Markdown and Confluence pages
+The system is an internal question-answering service. It answers from the configured GitLab Markdown and Confluence pages
 (rendered HTML). It runs on AWS in `eu-west-1`. There is no Jira source, and Confluence attachments are not imported.
 
 A user posts a question to 1 HTTP endpoint, `POST /query`. The user gets an answer with numbered citations. When the
@@ -45,10 +45,9 @@ control, audit and the API entry. It does not own a hand-built vector pipeline.
 
 4 styles shape the code. Each one has proof in the tree.
 
-**a. Hexagonal (interfaces and implementations), strictly enforced.** 9 interface files live in
+**a. Hexagonal (interfaces and implementations), strictly enforced.** 8 interface files live in
 `src/modules/interfaces/`: `answer-generation.ts`, `cost-guard.ts`, `freshness-check.ts`,
-`grounding.ts`, `non-answer-check.ts`, `audit-log.ts`, `conversation-store.ts`, `feedback.ts` and
-`feedback-notify.ts`. The last file holds the 2 interfaces of the feedback email, `NotifyCap` and `OpsNotifier`.
+`grounding.ts`, `non-answer-check.ts`, `audit-log.ts`, `conversation-store.ts` and `feedback.ts`.
 Every interface is AWS-free. It uses only the domain types in `src/core/entities/entities.ts` and `Result` from
 `src/core/result/result.ts`. All AWS SDK use stays in `src/implementations/**`. 2 checks enforce the rule: an ESLint
 `no-restricted-imports` rule and `tests/architecture/no-aws-in-core.architecture.test.ts` (AGENTS.md rule 3).
@@ -64,13 +63,13 @@ The words this page uses for that shape:
 - **Swappable:** you can replace 1 implementation with another without a change to callers. This is real only when an
   interface has 2 production implementations. A fake never counts (ADR-0012).
 
-**b. 2 wiring files, 1 for each Lambda in `src/`.** Only these 2 files name concrete implementations (AGENTS.md rule 3):
+**b. 1 wiring file.** Only this file names concrete implementations (AGENTS.md rule 3):
 
 - `src/compose.ts` `createProductionApp(env)` wires the query Lambda. It returns `{ router, auditLog, feedback }`,
   plus `sharedSecret` in mode `secret-header`. The same file declares the `ProductionApp` shape. `createFakeRouter()`
   builds the same object graph on fakes, so the whole query path runs with no AWS.
-- `src/implementations/notify/feedback-notify-entry.ts` wires `FeedbackNotifyFn`, the feedback email. It builds
-  `DynamoNotifyCap` and `SnsOpsNotifier` from its own 4 environment variables. It does not import `compose.ts`.
+
+The feedback email has no code in `src/`. An EventBridge Pipe reads the `FeedbackTable` stream (D-270).
 
 **c. Errors are values, not exceptions.** Every interface returns `Promise<Result<T, SomeError>>`. The errors are
 discriminated unions in `src/core/errors/errors.ts`. Nothing throws across a module boundary (AGENTS.md rule 4). The
@@ -128,7 +127,7 @@ contracts/     contracts that 2 or more folders share: JSON files and pure TS mo
 | Router | `src/modules/router/` | `router.ts` (the 1 answer path) |
 | Answering | `src/modules/answering/answer-policy.ts` | The 1 gate for grounding, refusal and citation numbers |
 | Conversation | `src/modules/conversation/conversation.ts` | `Conversation`: `open(sessionId)` before generation, `record` after the Answer policy |
-| Serving | `src/modules/serving/` | `handler.ts` (`/query` logic and audit), `feedback-handler.ts` (`/feedback`), `feedback-notify.ts` (`notifyThumbsDown`), `session-binding.ts` (binds a session to `x-rag-user` in mode `secret-header`), `request-deadline.ts` |
+| Serving | `src/modules/serving/` | `handler.ts` (`/query` logic and audit), `feedback-handler.ts` (`/feedback`), `session-binding.ts` (binds a session to `x-rag-user` in mode `secret-header`), `request-deadline.ts` |
 | Implementations | `src/implementations/` | The AWS code, 1 folder per service (list below) |
 
 The folders of `src/implementations/`:
@@ -136,23 +135,19 @@ The folders of `src/implementations/`:
 - `bedrock/`: `converse-generation.ts` (the answer generation), grounding, the Non-answer check. `client.ts` pins the
   Rerank client to eu-central-1.
 - `s3vectors/`: `hybrid-retrieval.ts` (`hybridRetriever`, the `Retriever` type, `toPassage`, the default top-k).
-- `dynamo/`: cost guard, freshness check, feedback, `dynamo-conversation-store.ts` (follow-up turns) and
-  `dynamo-notify-cap.ts` (the daily counter of the feedback email).
+- `dynamo/`: cost guard, freshness check, feedback, `dynamo-conversation-store.ts` (follow-up turns).
 - `cloudwatch/`: the audit log. `serving/`: the API entry and the Lambda entry.
 - `secrets/`: `extension-secret.ts` reads the `secret-header` value through the Parameters and Secrets Lambda Extension.
-- `notify/`: `feedback-notify-entry.ts` (the 2nd wiring file) and `feedback-stream.ts` (decodes the stream records).
-- `sns/`: `sns-ops-notifier.ts` publishes to `OpsAlerts`.
 - `fake/` (test fakes) and `test-support/` (shared test helpers).
 - 3 shared files: `aws-client-config.ts` (region and retry budgets), `retrieval-error-map.ts` (maps each Bedrock and
   S3 Vectors SDK error to a `RetrievalError`) and `request-deadline.ts` (makes the SDK clients obey the deadline).
 
-**Entry points.** 3 files export entry points:
+**Entry points.** 2 files export entry points:
 
 - `src/implementations/serving/entry.ts` `handler`: the Lambda export. It sends `/feedback` and `/query` to their
   handlers on `event.resource`.
 - `src/compose.ts` `createProductionApp` and `createFakeRouter`. `compose.ts` reads the environment through
   `readQuerySettings` (`contracts/query-settings.ts`). A missing required variable fails at cold start and names it.
-- `src/implementations/notify/feedback-notify-entry.ts` `handler`: the `FeedbackNotifyFn` export.
 
 **Dependencies.** 7 AWS SDK v3 packages (the `"dependencies"` block of `package.json`; the table is in
 [dependencies.md](dependencies.md)). There is no RAG framework: none removes more code than it adds for a 1-call path
@@ -172,7 +167,7 @@ The folders of `src/implementations/`:
 - `import_worker.py`: 1 importer call for 1 project or space. It returns `more`, `retry`, `complete` or `failed`
   (shapes in `contracts/sync-protocol.contract.json`).
 - `checkpoint_store.py` and `checkpoint_claim.py`: 1 checkpoint file per project or space, and the conditional claim on it.
-- `cleanup_removed_content.py`: removes the documents of projects and spaces that are no longer approved.
+- `cleanup_removed_content.py`: removes the documents of projects and spaces that are no longer configured for import.
 - `index_request.py`: checks the index request (5 keys). `handler.py` (`run_import`): wires 1 importer call.
 - `lock.py`: the source lock `lock#<source>`, with `acquire_import`, `take_over`, `commit` and `release`. 3 native
   Step Functions states also write it: `MarkDraining` and `Release` in ImportSource, `RecordIndexJob` in IndexSource.
@@ -223,7 +218,7 @@ A missing, empty or malformed file raises. The file is part of the asset hash, s
    `gitlabProjects` or `confluenceSpaces` is set.
 2. `RagRetrievalStack` (`infra/retrieval-stack.ts`): the cost, conversation and feedback tables, the audit log group,
    `QueryApiConstruct`, `ObservabilityConstruct` (dashboard and query alarms), cost control and
-   `FeedbackNotifyConstruct` (the feedback email). 2 constructs are opt-in: `InvocationLoggingConstruct` (context
+   `FeedbackNotifyConstruct` (the feedback email Pipe). 2 constructs are opt-in: `InvocationLoggingConstruct` (context
    `invocationLogging`) and `EvaluationScheduleConstruct` (context `evalSchedule`).
 3. `RagDocsStack` (`infra/web-stack.ts`, `buildDocsStack`): this docs site on CloudFront and private S3. Only
    `--context docsStack=true` adds it, so a build folder never changes `cdk synth`.
@@ -521,7 +516,7 @@ is in [diagrams.md](diagrams.md).
 | Test MCP gateway (dev only) | An AgentCore Gateway in front of `POST /query`, with no sign-in. Only with `--context mcpGateway=true` ([D-207](../decision-log.md#d-207)) | `infra/constructs/mcp-gateway-construct.ts` |
 | Lambda, Node 24 | `QueryFn`: the composed application. 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` |
 | Lambda, Node 24 | The Budget watcher: sets the Spend stop | `infra/lambdas/budget-watcher/index.ts` |
-| Lambda, Node 24 | `FeedbackNotifyFn`: the feedback email, at most 25 a UTC day | `infra/constructs/feedback-notify-construct.ts` |
+| EventBridge Pipe | `FeedbackNotify`: the `FeedbackTable` stream to `OpsAlerts`, 1 email per thumbs-down, no cap | `infra/constructs/feedback-notify-construct.ts` |
 | Lambda, Node 24, opt-in | `eval-runner`: a scheduled Evaluation run through `/query` | `infra/constructs/evaluation-schedule-construct.ts` |
 | Lambda, Python 3.14 | 1 importer and 1 cleanup Lambda per source, 900 s each | `infra/constructs/source-import-construct.ts`, `cleanup-source-construct.ts` |
 | Lambda, Python 3.14 | The acceptance Lambda, `FinaliseResult` and the queue consumer, 30 s each | `infra/constructs/index-source-construct.ts` |
@@ -548,7 +543,7 @@ per-user authorization.
 **Mode `none`** is the default, an owner-accepted risk ([ADR-0019](../adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md)).
 `deployment/production.json` does not set the mode, so production also runs in mode `none`. In this mode:
 
-- Anyone with the API URL can ask questions. Through the answers and citations, that person can read the approved
+- Anyone with the API URL can ask questions. Through the answers and citations, that person can read the indexed
   corpus. This is a confidentiality risk, not only a cost risk.
 - Backstage is the intended route, but nothing enforces it. There is no resource policy and no IP allowlist.
 - The stage throttle, the reserved concurrency and the daily cap limit cost and abuse. They do not limit who can read.
@@ -581,8 +576,8 @@ Scroll horizontally or open the image to read the diagram.
 
 [View the steps](../assets/slides/question-path.gif)
 
-<div role="region" aria-label="Each validation check can end the request with a refusal or an error. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each validation check can end the request with a refusal or an error" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each check can end the request with a fixed refusal sentence. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each check can end the request with a fixed refusal sentence" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.
@@ -627,9 +622,9 @@ Scroll horizontally or open the image to read the diagram.
     error, not the answer. The API entry logs `audit-delivery-failed`, which `AuditDeliveryFailedAlarm` counts. The
     policy per request kind is `AUDIT_FAILURE_POLICY` (`src/modules/serving/handler.ts`, ADR-0019).
 11. The user can `POST /feedback` with the `traceId` and an up or down verdict. It goes to `FeedbackTable` and never
-    touches retrieval, cost or the answer path. A new thumbs-down starts `FeedbackNotifyFn` through the table stream
-    (batch 25, window 300 s, 2 retries). It sends 1 email per batch to `OpsAlerts`, at most 25 a UTC day (counter item
-    `notify-cap#<date>` in SystemStateTable). A batch that still fails goes to `FeedbackNotifyFailureQueue` (14 days).
+    touches retrieval, cost or the answer path. A new thumbs-down passes the filter `verdict = down` of the Pipe `FeedbackNotify`
+    through the table stream (batch 1, 2 retries). The Pipe sends 1 email per report to `OpsAlerts`, with no cap (D-270).
+    A record that still fails, or is older than 1 hour, goes to `FeedbackNotifyDlq` (14 days).
 
 ### The ingestion path, end to end
 
@@ -687,7 +682,7 @@ GitLab failure does not stop Confluence.
    (`ReturnUnsafeWrites`). A child never fails. Only `Lambda.TooManyRequestsException` is retried (6 times, 30 s
    doubling, at most 300 s), because a refused call never ran.
 5. `CleanupRemovedContent` calls the source's cleanup Lambda. It deletes the documents of projects and spaces that left
-   the allowlist, up to 500 entries per call. It returns `done` or `more`, and `unrepaired`: the number of approved
+   the allowlist, up to 500 entries per call. It returns `done` or `more`, and `unrepaired`: the number of configured
    projects or spaces whose checkpoint still holds a claim. The machine calls it again while it returns `more`. It runs
    after every Map that finishes, also when a child returned `unsafe`.
 6. `ImportResult?` routes on the results. A usable import goes to `SendIndexRequest`, which puts 1 index request on the
@@ -883,7 +878,7 @@ are defined in 9 files in `infra/constructs/`:
 - `observability-construct.ts` and `query-api-construct.ts`: the question path, from the API, the Lambda, Bedrock
   throttles and the audit record.
 - `cost-control-construct.ts`: the Spend stop and the Budget watcher.
-- `feedback-notify-construct.ts`: the feedback email Lambda.
+- `feedback-notify-construct.ts`: the feedback email Pipe (the DLQ alarm).
 - `python-import-lambda.ts`: 4 per importer (errors, duration, excluded document, unreadable project or space).
 - `ops-alarm.ts` (`executionAlarms`): timed-out and aborted executions, 2 per sync machine.
 - `import-source-construct.ts`: the schedule DLQ.
@@ -903,8 +898,6 @@ This section gives the main decisions and the reason for each, with its ADR or D
 [View the steps](../assets/slides/no-agent-loop.gif)
 
 [![The application: consumers, the knowledge-query API and its dependencies](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
-
-[View the steps](../assets/slides/access-routes.gif)
 
 These decisions come from the ADRs in `docs/adr/`, the decision log and AGENTS.md. Each one was checked against the code.
 
@@ -959,8 +952,7 @@ means 1 new class in `src/implementations/bedrock/` and a switch in `compose.ts`
 
 **Boundary interfaces.** Each has 1 production implementation and 1 fake. A replacement is 1 new file plus 1 line in a
 wiring file. `src/compose.ts` wires `CostGuard`, `FreshnessCheck`, `Grounding`, `NonAnswerCheck`,
-`AuditLog`, `Feedback` and `ConversationStore`. `src/implementations/notify/feedback-notify-entry.ts` wires
-`NotifyCap` and `OpsNotifier`.
+`AuditLog`, `Feedback` and `ConversationStore`.
 
 All interfaces live in `src/modules/interfaces/` and return `Result`:
 
@@ -974,7 +966,6 @@ All interfaces live in `src/modules/interfaces/` and return `Result`:
 | `AuditLog` | `recordQuery(event)`: source IP, time, Question text, outcome, status, error kind | `CloudWatchAuditLog` |
 | `Feedback` | stores 1 verdict per answer | `DynamoFeedback` |
 | `ConversationStore` | `recent(sessionId)`, `save(sessionId, turns)` | `DynamoConversationStore` |
-| `NotifyCap`, `OpsNotifier` | the daily counter of the feedback email, and its publish | `DynamoNotifyCap`, `SnsOpsNotifier` |
 
 **Query Lambda settings.** `src/compose.ts` reads every setting through `readQuerySettings`. `contracts/query-settings.ts`
 lists each variable with its context key, parser and default ([D-104](../decision-log.md#d-104)). The construct writes

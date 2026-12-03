@@ -1,6 +1,6 @@
 # Glossary
 
-**Ask the docs** answers employees' Questions from approved GitLab and Confluence pages. It finds the relevant passages first and then writes an Answer from them (retrieval-augmented generation, RAG).
+**Ask the docs** answers employees' Questions from the GitLab and Confluence pages configured for import. It finds the relevant passages first and then writes an Answer from them (retrieval-augmented generation, RAG).
 
 This page fixes what each word means, and nothing else. How each term is built: [`docs/04_domain_model.md`][domain-model]. Why: the [decision log][decision-log] and [`docs/adr/`][adr-folder].
 
@@ -27,7 +27,7 @@ The person who makes the decisions for this project: scope, cost limits, accepte
 _Avoid_: project owner, product owner, stakeholder, operator, approver, on-call, support, reviewer
 
 **Content owner**:
-The person responsible for 1 GitLab project or Confluence space, who approves it for the Corpus.
+The person responsible for the pages of 1 GitLab project or Confluence space.
 _Avoid_: source owner, page owner, owner (bare)
 
 **Developer**:
@@ -43,7 +43,7 @@ _Avoid_: release manager, ops agent, administrator, admin, the human
 ### The 2 parts
 
 **Ingestion**:
-The part of the system that copies approved documents into the Corpus bucket and keeps the index up to date.
+The part of the system that copies the documents of the configured projects and spaces into the Corpus bucket and keeps the index up to date.
 _Avoid_: source sync plane, document processing plane, target stack
 
 **Answering**:
@@ -56,7 +56,7 @@ _Avoid_: query pipeline, retrieval strategy, serving plane, target stack, planes
 A system that documents come from: GitLab or Confluence.
 
 **Corpus**:
-All the approved documents that the system indexes and can answer from.
+All the documents that the system indexes and can answer from. Everyone with access to Backstage can read them.
 _Avoid_: knowledge (for the Corpus), content (for the Corpus), data set, evidence
 
 **Corpus bucket**:
@@ -68,11 +68,11 @@ A small file next to 1 document in the Corpus bucket that holds that document's 
 _Avoid_: sidecar
 
 **Allowlist**:
-The list of GitLab projects and Confluence spaces that the owner approved for the Corpus.
+The list of GitLab projects and Confluence spaces configured for import.
 _Avoid_: whitelist, scope list
 
 **Source Eligibility**:
-The rule that a Source may enter the Corpus only if its Content owner approves it for every employee to read.
+The rule that a GitLab project or Confluence space may enter the Corpus only if every employee can already read it.
 
 ### Sync
 

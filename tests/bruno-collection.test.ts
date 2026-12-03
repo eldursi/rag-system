@@ -25,7 +25,7 @@ describe('bruno collection', () => {
     expect(requestFiles.length).toBeGreaterThan(0);
   });
 
-  it('has a thumbs-down request with a valid category, the event that sends the feedback email (D-167)', () => {
+  it('has a thumbs-down request with a valid category, the event that sends the feedback email (D-270)', () => {
     const down = texts.find(({ text }) => urlOf(text) === '{{baseUrl}}feedback' && /"verdict": "down"/.test(text));
     expect(down, 'a feedback request with verdict down').toBeDefined();
     const body = JSON.parse((block(down!.text, 'body:json') ?? '').replace(/\{\{\w+\}\}/g, 'x'));

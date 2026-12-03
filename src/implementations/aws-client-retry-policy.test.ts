@@ -4,7 +4,6 @@ import { makeBedrockRerankClient, makeBedrockRuntimeClient } from './bedrock/cli
 import { makeDynamoDocumentClient, makeDynamoReadClient } from './dynamo/client.js';
 import { makeS3VectorsClient } from './s3vectors/client.js';
 import { makeCloudWatchLogsClient } from './cloudwatch/client.js';
-import { makeSnsClient } from './sns/sns-ops-notifier.js';
 
 describe('production AWS client retry policy', () => {
   it('uses one SDK attempt for guarded Dynamo writes and Bedrock and S3 Vectors work', async () => {
@@ -14,9 +13,8 @@ describe('production AWS client retry policy', () => {
     expect(await makeS3VectorsClient().config.maxAttempts()).toBe(1);
   });
 
-  it('uses 3 SDK attempts for the Dynamo read client, the audit log and the ops email', async () => {
+  it('uses 3 SDK attempts for the Dynamo read client, the audit log', async () => {
     expect(await makeDynamoReadClient().config.maxAttempts()).toBe(3);
     expect(await makeCloudWatchLogsClient().config.maxAttempts()).toBe(3);
-    expect(await makeSnsClient().config.maxAttempts()).toBe(3);
   });
 });

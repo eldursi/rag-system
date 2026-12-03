@@ -41,6 +41,13 @@ const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegEx
     files: /^(?!.*\.test\.ts$).*\.(ts|mjs|js|json|sh|txt)$/,
     pattern: /RetrieveAndGenerate|S3VectorsRetrieval|s3-vectors-retrieval|GENERATION_PATH|generationPath|GenerationPath|QUERY_DECOMPOSITION|queryDecomposition|generation-prompt/,
   },
+  {
+    // The Lambda feedback notifier and its daily cap (D-270). An EventBridge Pipe sends the thumbs-down email.
+    feature: 'feedback notifier Lambda and daily cap',
+    roots: ['src', 'infra', 'contracts', 'scripts'],
+    files: /\.(ts|mjs|js|json|sh)$/,
+    pattern: /FeedbackNotifyFn|NotifyCap|notify-cap|NOTIFY_CAP|FEEDBACK_NOTIFY_DAILY_MAX|SnsOpsNotifier|notifyThumbsDown|@aws-sdk\/client-sns|MAX_ATTEMPTS_FOR_AUDIT_AND_NOTIFY/,
+  },
 ];
 
 describe('removed features stay removed', () => {

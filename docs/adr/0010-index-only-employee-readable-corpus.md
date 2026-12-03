@@ -1,6 +1,10 @@
 # ADR-0010 - Index only content that every employee may read; no document-level access control
 
 - **Status:** accepted. Rewritten 2026-11-27 to state the current rule.
+- **Amended 2026-12-03 ([D-269](../decision-log.md#d-269)):** no written approval per project or space. The corpus
+  holds employee-readable GitLab projects and Confluence spaces that are configured for import. Everyone with access
+  to Backstage can read what is indexed. Of the attestation gate below, only the service-account rule stays. The first
+  gate item and the consequence about a source owner who cannot approve no longer apply.
 
 ## Rule today
 
@@ -43,3 +47,4 @@ each source and the input-output guardrail (ADR-0008).
 - 2026-11-18: the API became public (ADR-0019, D-48); "employee-readable" became a corpus rule. The Jira live tier
   was deleted (D-47). The secret-header mode was added (ADR-0020, D-95).
 - 2026-11-18: service-account rights and corpus authors were added to the gate (D-105).
+- 2026-12-03: the owner removed the written approval per project or space; configuration for import is the rule (D-269).

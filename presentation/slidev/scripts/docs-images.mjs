@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, copyFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,42 +12,23 @@ const port = process.env.DOCS_IMAGES_PORT || '3030';
 const baseUrl = `http://localhost:${port}`;
 const slides = [
   // Each docs image keeps its file name; it is captured from the current slide that shows the same part.
-  { name: 'phases', title: 'Logical System Architecture', crop: 'svg.arch', lastClick: 3 },
-  { name: 'access-routes', title: 'Application Components and Responsibilities', crop: 'svg.app', lastClick: 2 },
-  { name: 'architecture-full', title: 'AWS Solution Architecture', crop: 'svg.aws', lastClick: 2 },
-  { name: 'sync-path', title: 'Document Changes and Index Updates', crop: '.slidev-layout', lastClick: 4 },
-  { name: 'sync-path-2', title: 'Indexing Outcomes and Completion State', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'question-path', title: 'Question Answering Sequence', crop: 'svg.seq', lastClick: 3 },
-  { name: 'question-path-2', title: 'Answer Validation', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'no-agent-loop', title: 'Why Single-Pass Retrieval?', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'guardrails', title: 'Safeguards Across the Answering Pipeline', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'refusal', title: 'When the Application Answers or Refuses', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'worked-example', title: 'Recorded Demonstration: Cited Answer', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  // Appendix slides.
-  { name: 'export-source', title: 'ExportSource: Document Ingestion Workflow', crop: 'svg.sv', lastClick: 4 },
-  { name: 'ingest-source', title: 'IngestSource: Document Indexing Workflow', crop: 'svg.sv', lastClick: 4 },
-  { name: 'cost-timeline', title: 'Question Limit, Budget and Alerts', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'mcp-route', title: 'MCP Test Gateway', crop: '.slidev-layout', lastClick: 0, embedded: true },
-  { name: 'feedback-flow', title: 'Feedback Flow', crop: 'svg.fb', lastClick: 5 },
+  // List only images that a docs page embeds, and only from a slide title that exists in the linked deck.
+  // Entry shape: { name: 'refusal', title: 'When a question is refused', crop: '.slidev-layout', lastClick: 0 }.
+  // Not listed, because no slide in the linked deck shows the same thing: no-agent-loop, worked-example, mcp-route.
+  { name: 'phases', title: 'How RAG works, stage by stage', crop: '.anim-stage', lastClick: 6 },
+  { name: 'access-routes', title: 'Staleness and cost management', crop: '.core-map', lastClick: 0 },
+  { name: 'architecture-full', title: 'Ask the Docs system: the full architecture', crop: '.core-map', lastClick: 0 },
+  { name: 'sync-path-2', title: 'We run the job; Bedrock does the indexing', crop: '.anim-stage', lastClick: 9 },
+  { name: 'question-path', title: 'Asking a question, end to end', crop: '.slidev-layout', lastClick: 1 },
+  { name: 'question-path-2', title: 'When a question is refused', crop: '.anim-stage', lastClick: 8 },
+  { name: 'guardrails', title: 'The guardrails we enabled', crop: '.slidev-layout', lastClick: 1 },
+  { name: 'refusal', title: 'When a question is refused', crop: '.anim-stage', lastClick: 8 },
+  { name: 'cost-timeline', title: 'Staleness and cost management', crop: '.slidev-layout', lastClick: 4 },
+  { name: 'feedback-flow', title: 'Giving feedback through Backstage', crop: '.anim-stage', lastClick: 6 },
 ];
 
 const pillow = spawnSync(python, ['-c', 'import PIL'], { encoding: 'utf8' });
 if (pillow.status !== 0) throw new Error('Pillow is required. Set DOCS_IMAGES_PYTHON to a Python with Pillow installed.');
-// Follow the imports in slides.md, the same order used by Slidev and speaker-notes.py.
-const entry = await readFile(join(deckDir, 'slides.md'), 'utf8');
-const deckFiles = [...entry.matchAll(/^src: \.\/([^\n]+)$/gm)].map((match) => match[1]);
-const cover = entry.split('\nsrc:')[0];
-const parts = await Promise.all(deckFiles.map((file) => readFile(join(deckDir, file), 'utf8')));
-// A <pre> block can hold a Markdown heading (a quoted document); it is not a slide title.
-const source = [cover, ...parts].join('\n').replace(/<pre[\s\S]*?<\/pre>/g, '');
-const titles = [...source.matchAll(/^# (.+)$/gm)].map((match) =>
-  match[1].replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim(),
-);
-for (const slide of slides) {
-  const matches = titles.flatMap((title, index) => title === slide.title ? [index + 1] : []);
-  if (matches.length !== 1) throw new Error(`Expected one slide titled "${slide.title}", found ${matches.length}.`);
-  slide.number = matches[0];
-}
 
 const tempDir = await mkdtemp(join(tmpdir(), 'rag-slide-images-'));
 const server = spawn('pnpm', ['exec', 'slidev', '--port', port], { cwd: deckDir, stdio: 'pipe' });
@@ -69,6 +50,15 @@ try {
   await mkdir(outputDir, { recursive: true });
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1, colorScheme: 'light' });
+  // Slide numbers come from the running deck: a slide can have no title, and hidden slides get no number.
+  await page.goto(`${baseUrl}/#/1`);
+  await page.waitForFunction(() => window.__slidev__?.nav.slides.length > 0);
+  const titles = await page.evaluate(() => window.__slidev__.nav.slides.map((s) => ({ no: s.no, title: s.meta?.slide?.title?.trim() })));
+  for (const slide of slides) {
+    const matches = titles.filter((t) => t.title === slide.title);
+    if (matches.length !== 1) throw new Error(`Expected one slide titled "${slide.title}", found ${matches.length}.`);
+    slide.number = matches[0].no;
+  }
   for (const slide of slides) {
     const frames = [];
     for (let click = 0; click <= slide.lastClick; click++) {
@@ -80,6 +70,8 @@ try {
         window.__slidev__?.nav.currentSlideNo === number && window.__slidev__?.nav.clicks === click,
       { number: slide.number, click });
       await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; } .dim { opacity: 1 !important; } .slide-animation { display: none !important; }' });
+      // A tight crop can catch the bottom of the title; hide the title unless the crop is the whole slide.
+      if (slide.crop !== '.slidev-layout') await page.addStyleTag({ content: '.slidev-layout h1 { opacity: 0 !important; }' });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(350);
       const frame = join(tempDir, `${slide.name}-${click}.png`);

@@ -226,7 +226,7 @@ From the pricing research of 2026-11-18. Not re-read on 2026-12-01.
 
 ## 3 cost brakes
 
-[![The question cap acts immediately and budget data arrives later](../assets/slides/cost-timeline.png)](../assets/slides/cost-timeline.png)
+[![The question path checks index age, the spend stop and the daily question cap before any model call](../assets/slides/cost-timeline.png)](../assets/slides/cost-timeline.png)
 
 [View the steps](../assets/slides/cost-timeline.gif)
 

@@ -29,7 +29,7 @@ const EXPECTED = [
   'CostControlBudgetWatcherUnrecognisedAlarm',
   'CostControlBudgetWatcherErrorsAlarm',
   'CostControlSpendStopSetAlarm',
-  'FeedbackNotifyErrorsAlarm',
+  'FeedbackNotifyDlqAlarm',
   'ObservabilityAuditDeliveryFailedAlarm',
   'ObservabilityBedrockThrottlesAlarm',
   'ObservabilityCapReachedAlarm',

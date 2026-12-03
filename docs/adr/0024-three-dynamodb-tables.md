@@ -14,9 +14,11 @@ The existing key families remain unchanged:
 
 - `lock#<source>` and `source#<source>`;
 - `content-pause` and `spend-stop`;
-- `count#<date>` and `notify-cap#<date>`.
+- `count#<date>`.
 
-Ownership, freshness, question limits and notification limits keep separate application components.
+Amendment (D-270): the key `notify-cap#<date>` is gone. The feedback email no longer has a daily cap.
+
+Ownership, freshness, and question limits keep separate application components.
 IAM restricts each action to its required keys. Freshness commits and conditional ownership release remain atomic.
 The D-265 workflows keep their 14 / 5 / 10 responsibilities.
 

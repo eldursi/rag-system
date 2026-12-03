@@ -27,7 +27,7 @@ def import_batch(event, context, source, wiring, lock, checkpoints, *, now=None,
         raise ValueError("a project_or_space call needs the import owner")
     adapter = wiring.adapter
     if project_or_space not in adapter.projects_or_spaces:
-        raise ValueError(f"project_or_space is not approved: {project_or_space!r}")
+        raise ValueError(f"project_or_space is not configured for import: {project_or_space!r}")
 
     clock_now = (lambda: now) if now is not None else (lambda: datetime.now(timezone.utc))
 

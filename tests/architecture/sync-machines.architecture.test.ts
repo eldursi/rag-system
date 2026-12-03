@@ -256,7 +256,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     expect(request(r)).toBeUndefined();
   });
 
-  it('an approved item still claimed after cleanup (a possibly torn pair): drain, release, no request', () => {
+  it('a configured item still claimed after cleanup (a possibly torn pair): drain, release, no request', () => {
     const r = run('gitlab', cleanupAnswers({ status: 'done', unrepaired: 1 }));
     expect(request(r)).toBeUndefined();
     expect(r.visited).toContain('DrainBeforeRelease');

@@ -458,7 +458,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `CostControlSpendStopSetAlarm` | The Budget watcher set the Spend stop at 100 % of the monthly budget. Every question gets 429 `cost/spend-stop`. | Confirm the spend in the Billing console. Reset only after a cost review: see "Spend stop" above. |
   | `CostControlBudgetWatcherErrorsAlarm` | The Budget watcher Lambda failed. A budget breach may then not engage the Spend stop. | Read the Budget watcher's log. During a breach, engage the Spend stop by hand. Report the error to the builder. |
   | `CostControlBudgetWatcherUnrecognisedAlarm` | The Budget watcher could not identify a message as a Budgets notification (`RAG_BUDGET_WATCHER_UNRECOGNISED`). The Spend stop did **not** engage. | Read the log line. If it was a real breach, engage the Spend stop by hand. Report the new message shape to the builder. |
-  | `FeedbackNotifyErrorsAlarm` | The thumbs-down email function (`FeedbackNotifyFn`) failed. Users are not affected; the owner may miss complaints. | Open the log group of `FeedbackNotifyFn` (note 5). See "Feedback emails" below. |
+  | `FeedbackNotifyDlqAlarm` | A thumbs-down email failed 3 times or was over 1 hour old, so the email is lost. Users are not affected. The report stays in `FeedbackTable`. | Read the message in `FeedbackNotifyDlq` and the Pipe error log (note 5). See "Feedback emails" below. |
   | `GitLabImportErrorsAlarm` | The GitLab importer Lambda failed: `LockLost`, `StateCorruptError`, `CheckpointOwned`, a start-up error, or a timeout. The import fails (note 6). | Read the importer log and the "import failed" email. Follow the `error` row in [Sync failure emails](#sync-failure-emails). |
   | `ConfluenceImportErrorsAlarm` | The Confluence importer Lambda failed. Causes as for GitLab (note 6). | As for `GitLabImportErrorsAlarm`. |
   | `GitLabImportDurationAlarm` | A GitLab importer call ran 840 s or more of its 900 s timeout: it ran past its stop point (note 7). | Act only if `GitLabImportErrorsAlarm` fires with it (a timeout). Then report the `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` lines to the builder. |
@@ -488,9 +488,10 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
        (500) or a cold-start failure (502) writes none. Then read the query Lambda's log and check `QueryApiQueryFnThrottlesAlarm`.
     4. `QueryApiQueryFnThrottlesAlarm`: the stage burst does not stop a sudden parallel burst. The Backstage backend retries
        that 500 once, then returns 503. One heavy sender in mode `none` points to mode `secret-header` (ADR-0020).
-    5. `FeedbackNotifyErrorsAlarm`: an SNS `AuthorizationError` or `NotFound` points to the topic permission or the
-       `OPS_TOPIC_ARN` env var. A DynamoDB error points to SystemStateTable and its `notify-cap#<date>` item. Missed reports
-       stay in `FeedbackTable` for 30 days: look for items with `verdict = down` by `timestamp`.
+    5. `FeedbackNotifyDlqAlarm`: read the message in `FeedbackNotifyDlq`. It holds the stream position, not the reason.
+       The reason is in the Pipe error log group (level `ERROR`). A permission error points to the Pipe role or the
+       `OpsAlerts` topic policy. Missed reports stay in `FeedbackTable` for 30 days: look for items with
+       `verdict = down` by `timestamp`.
     6. `GitLabImportErrorsAlarm`: a Lambda error makes the child execution `unsafe`. ImportSource then marks the lock
        draining, waits 960 s, releases it, emails "RAG sync: import failed" and ends in `ImportFailed`. Each project or
        space keeps its own checkpoint, and the next schedule resumes. A rejected token (HTTP 401) does **not** fire this
@@ -544,8 +545,8 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
     - The Backstage limits: 1 question in flight per user, 10 per minute per user (burst 5), 18 in flight in total.
     - What each failure returns and shows: [failure modes, error overview](system/failure-modes.md#error-overview).
 
-  **Feedback emails.** A new thumbs-down sends an email to `OpsAlerts`, the alarm inbox.
-  The message has the attribute `source = feedback`, so a mail rule can sort it.
+  **Feedback emails.** A new thumbs-down sends 1 email to `OpsAlerts`, the alarm inbox (D-270).
+  The email subject is always "AWS Notification Message". A mail rule can match `"report": "thumbs-down"` in the body.
 
 
   <div role="region" aria-label="A thumbs-down flows to the alarm inbox. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
@@ -559,20 +560,21 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
 
 
-    - The stream of `FeedbackTable` starts `FeedbackNotifyFn`. Only items with `verdict = down` start it.
-      It waits up to 5 minutes and sends 1 email per batch.
-    - The subject gives only the count. The body gives the count, the time range, the table name and up to
-      5 reports, each with its `traceId`, `category` and `comment`. It never shows an IP address or the question. Feedback stores no IP address (D-268).
-    - A repeated thumbs-down on the same answer sends nothing.
-    - The cap: at most 25 emails per UTC day (`FEEDBACK_NOTIFY_DAILY_MAX` on `FeedbackNotifyFn`). The counter is
-      the item `pk = notify-cap#<YYYY-MM-DD>` in SystemStateTable, kept 2 days. The first refused email of the day
-      becomes 1 line, "Daily notification limit reached". Then no email until 00:00 UTC.
+    - The stream of `FeedbackTable` feeds the EventBridge Pipe `FeedbackNotify`. Only items with
+      `verdict = down` pass the filter. The Pipe publishes 1 message per report to `OpsAlerts`.
+      The email arrives in about 1 minute `[VERIFY]`.
+    - The body is JSON: `{"report": "thumbs-down", "traceId", "timestamp", "category", "comment"}`.
+      A missing `category` or `comment` is `""`. The email never shows an IP address or the question.
+      Feedback stores no IP address (D-268).
+    - A repeated thumbs-down on the same answer sends another email. There is no daily cap.
     - To read the full report, open `FeedbackTable` in the console and get the item `pk = <traceId>`.
       To read the question, search `/rag/audit-retrieval` for the `traceId` (see the next point).
-    - A batch that fails 3 times goes to the queue `FeedbackNotifyFailureQueue` (shard and sequence numbers
-      only, kept 14 days). The reports themselves stay in `FeedbackTable`.
-    - To turn the emails off, disable the event source mapping of `FeedbackNotifyFn`. Setting
-      `FEEDBACK_NOTIFY_DAILY_MAX` to `0` still sends the 1 closing line a day. A redeploy restores both.
+    - A record that fails 3 tries, or is older than 1 hour, goes to the queue `FeedbackNotifyDlq` (14 days).
+      The report itself stays in `FeedbackTable`. The alarm `FeedbackNotifyDlqAlarm` fires on 1 message.
+    - The Pipe writes errors to its own log group at level `ERROR`, without the record, so no comment text goes into logs.
+    - To stop the emails, run `aws pipes stop-pipe --name <pipe name>`. To start them again, run
+      `aws pipes start-pipe --name <pipe name>`. Find the name in the CloudFormation resources of `RagRetrievalStack`
+      (`FeedbackNotify`).
 
   **Diagnosing a 👎 report.** A 👎 report is negative feedback from a user. The audit record carries
   `sourceIp`, `queryText`, `outcome`, `status`, `traceId` and `errorDetail`. (`errorDetail`
@@ -658,7 +660,7 @@ any failed step for each item. This does not promise any response time or out-of
    daily). Use Billing or Cost Explorer data to show that the spend of the target account is
    attributed to that tag.
 4. Set the Content pause. Then run the documented recovery exercise on a disposable test source that
-   its Content owner has approved (a canary). First, save a snapshot of the sync state and the documents. Then test
+   is configured for import (a canary). First, save a snapshot of the sync state and the documents. Then test
    the restore and the re-index. Then verify S3 and the hybrid search before you
    resume. `RETAIN` is not a backup or a restore procedure.
 5. Test the Budget watcher and the Content pause separately. Record what each one cannot do.
@@ -930,7 +932,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 - **A metadata file that is too large is excluded before it reaches Bedrock.** The alarms
   `GitLabImportHeldBackAlarm` and `ConfluenceImportHeldBackAlarm` fire, and answers carry
   `index.partial: true`. The cause is usually a long **URL or title**. **Fix it at the source.** Shorten the
-  title or path, or remove that document from the approved scope. The cap rule (1 KB and 35 keys,
+  title or path, or remove that document from the configured scope. The cap rule (1 KB and 35 keys,
   the importer excludes it at 921 bytes and 30 keys) is in `AGENTS.md`, "Cannot change in place". The margin is tested in
   `ingestion/tests/test_metadata_size_budget.py`.
 - **Dev reset.** Some settings of the Knowledge Base and the index can be set only once. To change them, you must

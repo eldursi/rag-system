@@ -325,9 +325,9 @@ These are settings, not measured times. At steady state, a project or space with
     - How: not built.
     - Evidence: ADR-0019 (a change needs a new ADR).
 - **NFR-SEC-05** (`Partial`) Document-level ACLs or source-permission mirroring.
-    - Target: absent on purpose. The corpus holds only employee-readable, Content-owner-approved content.
+    - Target: absent on purpose. The corpus holds only employee-readable projects and spaces configured for import.
     - How: the allowlist in `ingestion/common/allowlist.py` (ADR-0010).
-    - Evidence: no Content owner approval is recorded (D-233). The owner review of what the service accounts can read is open ([failure-modes](failure-modes.md) S5).
+    - Evidence: the configuration is the record (D-269). The owner review of what the service accounts can read is open ([failure-modes](failure-modes.md) S5).
 - **NFR-SEC-06** (`Not built (owner decision)`) Tenant isolation.
     - Target: not applicable. There is 1 internal org-wide corpus and no tenant concept.
     - How: not built.
@@ -350,7 +350,7 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: ADR-0019; no ticket.
 - **NFR-SEC-11** (`Partial`) IAM grants must be least-privilege and name their resources.
     - Target: the KB service role and the query Lambda grants name the KB ARN, the guardrail ARN, and the model and profile ARNs.
-    - How: `infra/constructs/query-api-construct.ts`. 2 documented exceptions: `bedrock:Rerank` is granted on `*` because it has no resource type (only when `rerankerModelArn` is set); `ConversationTable` gets only `GetItem` and `PutItem`; `FeedbackTable` gets only `PutItem`. On SystemStateTable each role gets only its own keys: the query role reads `content-pause`, `source#<source>` and `spend-stop` and updates `count#*`; the Budget watcher puts `spend-stop`; the notifier updates `notify-cap#*`. `s3vectors:QueryVectors` and `GetVectors` are on the 1 index ARN.
+    - How: `infra/constructs/query-api-construct.ts`. 2 documented exceptions: `bedrock:Rerank` is granted on `*` because it has no resource type (only when `rerankerModelArn` is set); `ConversationTable` gets only `GetItem` and `PutItem`; `FeedbackTable` gets only `PutItem`. On SystemStateTable each role gets only its own keys: the query role reads `content-pause`, `source#<source>` and `spend-stop` and updates `count#*`; the Budget watcher puts `spend-stop`; the Pipe role `FeedbackNotify/PipeRole` reads the `FeedbackTable` stream, publishes to `OpsAlerts` and sends to `FeedbackNotifyDlq`, with no SystemStateTable grant. `s3vectors:QueryVectors` and `GetVectors` are on the 1 index ARN.
     - Evidence: `tests/architecture/query-api-iam.architecture.test.ts`. The deploy role is still admin-broad `[VERIFY]`.
 - **NFR-SEC-12** (`Implemented`) Input must be validated and bounded at the API entry.
     - Target: NFR-SCALE-04.

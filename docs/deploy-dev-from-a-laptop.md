@@ -68,7 +68,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    Optional mock switches: add `--context sourceMockSlowGitlab=true`, `--context sourceMockLatencyMs=<ms>` (maximum 20000),
    or `--context sourceMockRetryAfterSeconds=<s>` to the array.
 
-   **Real sources.** Use this only with Content owner approval. Put each token into its secret first:
+   **Real sources.** Use only projects and spaces that every employee can read (ADR-0010). Put each token into its secret first:
    see [Put a token into its secret](13_connecting_data_sources.md#put-a-token-into-its-secret). Do not paste a token in the terminal.
 
    ```bash
@@ -400,7 +400,7 @@ Optional settings for after this guide, each set only when the person with AWS a
   Knowledge Base and every document must be indexed again. The model must output 1024 dimensions.
 
 The first deploy of a new account sets no `gitlabProjects`, `confluenceSpaces`, `env=prod` or other context value.
-Sources need Content owner approval, `apiProtection` stays at its default `none` for this guide (the quick check sends no
+Sources must be employee-readable, `apiProtection` stays at its default `none` for this guide (the quick check sends no
 secret header), and production deploys run only in GitLab CI.
 
 **DEPLOYER-FILL: account conventions.** Required tags, name prefixes, KMS keys, log retention and
@@ -421,7 +421,7 @@ to the corpus bucket. With no source, nothing indexes it, so Step 13 starts 1 Kn
 by hand. After that job, `/query` answers questions about the sample pages.
 
 With no source, every answer reports the index age as unknown (`updatedAt: null`, `stale: true`), because
-no sync has run (D-206). Real answers need an approved source and 1 completed sync: see
+no sync has run (D-206). Real answers need a configured source and 1 completed sync: see
 [Deploy](#deploy), Step 3, "Real sources".
 
 ## Part 1: Prepare the machine
@@ -740,7 +740,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
 - **Optional: the secret header (ADR-0020).** Do this only when the person with AWS admin rights asks for it. The
   steps, the 403 effect on the quick check and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
-- **Sources and tokens.** The Owner decides which sources to connect, after the Content owner approves.
+- **Sources and tokens.** The Owner decides which employee-readable sources to connect.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
   [Deploy](#deploy), Step 3, has the deploy settings. With real sources the 2 sync machines exist and the sample corpus turns off.

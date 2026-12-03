@@ -1,6 +1,6 @@
 # AGENTS.md - RAG System
 
-Internal question-answering over approved GitLab Markdown and Confluence pages, on AWS Bedrock
+Internal question-answering over the GitLab Markdown and Confluence pages configured for import, on AWS Bedrock
 (Knowledge Base on S3 Vectors) in eu-west-1. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
 Python `ingestion/`, React `frontend/` (own pnpm workspace).
 
@@ -56,8 +56,7 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
    `scripts/deploy-dev.sh`. Production: `context.modelArn` in `deployment/production.json`, validated by
    `parseDeploymentConfig` (`infra/deployment-config.ts`).
 3. **Layering.** AWS SDK imports live only in `src/implementations/**` and `infra/**`; `src/modules` imports
-   nothing from `src/implementations`. Only 2 wiring files name implementations: `src/compose.ts` and
-   `src/implementations/notify/feedback-notify-entry.ts` (D-167). Lint catches `@aws-sdk` in `src/core` and
+   nothing from `src/implementations`. Only 1 wiring file names implementations: `src/compose.ts`. Lint catches `@aws-sdk` in `src/core` and
    `src/modules`; only `tests/architecture/no-aws-in-core.architecture.test.ts` catches the modules-to-implementations
    direction, so run `pnpm run check`, not `pnpm run lint`. The same test keeps `infra/` and `scripts/` to `import type`
    from `src/`: a value both sides share (a header name, a table key) lives in `contracts/`.
@@ -69,7 +68,8 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
    cost logic exists. Cost-reducing options win ties. The daily question cap lives in
    `src/implementations/dynamo/dynamo-cost-guard.ts`; its value: context `dailyCap` → env `DAILY_CAP`
    (default `DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`).
-7. **Corpus.** Index only employee-readable sources that their Content owner approved. Ingestion writes only changed
+7. **Corpus.** Index only employee-readable GitLab projects and Confluence spaces configured for import (`gitlabProjects`,
+   `confluenceSpaces`); everyone with Backstage access can read what is indexed (D-269). Ingestion writes only changed
    content (SHA gate) and puts a removal marker on removed documents. All sources share one engine,
    `ingestion/common/engine.py`; a new source is an implementation (D-50). No document-level ACL, no Jira source.
 8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` (`infra/api-protection.ts`)

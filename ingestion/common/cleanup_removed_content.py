@@ -1,4 +1,4 @@
-"""Remove unapproved projects_or_spaces in bounded, repeatable checkpoint batches."""
+"""Remove projects_or_spaces no longer configured for import in bounded, repeatable checkpoint batches."""
 import json
 from datetime import datetime, timezone
 
@@ -14,7 +14,7 @@ def cleanup_removed_content(adapter, checkpoints, objects, assert_owner, limit, 
                            now=None):
     """Delete at most ``limit`` entries, then persist the smaller checkpoints.
 
-    It also counts the approved projects_or_spaces whose checkpoint still has a claim (``unrepaired``): ImportSource
+    It also counts the configured projects_or_spaces whose checkpoint still has a claim (``unrepaired``): ImportSource
     sends no request while one exists, so a torn pair is never indexed. The source lock must remain held. A live claim (another call) ends this call with ``more``. An
     expired claim belongs to a stopped call (spec 9.1.3): its torn pairs are repaired first.
     """
@@ -22,7 +22,7 @@ def cleanup_removed_content(adapter, checkpoints, objects, assert_owner, limit, 
 
     now = now or datetime.now(timezone.utc)
     assert_owner()
-    unrepaired = 0  # approved projects_or_spaces whose checkpoint still has a claim: a crashed writer's pair may be torn
+    unrepaired = 0  # configured projects_or_spaces whose checkpoint still has a claim: a crashed writer's pair may be torn
     allowed = set(adapter.projects_or_spaces)
     allowed_prefixes = tuple(adapter.document_prefix(project_or_space) for project_or_space in allowed)
     projects_or_spaces = iter(checkpoints.list_projects_or_spaces())

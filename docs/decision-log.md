@@ -47,7 +47,7 @@ The rules in force on 2026-12-02. Each row names the entry or ADR that holds the
 | Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation. | [D-126](#d-126), [D-179](#d-179) |
 | Metadata | Bedrock caps a vector at 1 KB and 35 keys of custom metadata; the exporter holds a document back at 921 bytes and 30 keys. Identifiers are a filterable `STRING_LIST`. Say "metadata file". | [D-25](#d-25), [D-44](#d-44), [D-166](#d-166), [D-183](#d-183) |
 | Index and chunking | One-way doors: semantic chunking (512 tokens), the index settings and the non-filterable keys. | [D-22](#d-22), [D-128](#d-128) |
-| Corpus | Only employee-readable, owner-approved sources. Production needs at least 1 text source. No Jira, no attachments. Images and video are out; attachments are future work. | [ADR-0010](adr/0010-index-only-employee-readable-corpus.md), [D-158](#d-158), [D-47](#d-47), [D-71](#d-71), [D-210](#d-210) |
+| Corpus | Only employee-readable GitLab projects and Confluence spaces configured for import; no separate approval. Everyone with access to Backstage can read what is indexed. Production needs at least 1 text source. No Jira, no attachments. Images and video are out; attachments are future work. | [ADR-0010](adr/0010-index-only-employee-readable-corpus.md), [D-269](#d-269), [D-158](#d-158), [D-47](#d-47), [D-71](#d-71), [D-210](#d-210) |
 | Knowledge Base | Every KB is a native CloudFormation resource. The legacy `RagStack` and the managed-KB engine are deleted. | [D-109](#d-109), [D-127](#d-127) |
 | Closed options | Managed KB and Amazon Q Business are closed. Only our own MCP server, on AgentCore Gateway; dev has an opt-in test gateway (`mcpGateway=true`). | [D-149](#d-149), [D-152](#d-152), [D-162](#d-162), [D-207](#d-207) |
 | Libraries | A library must remove more code than it adds; the owner approves it. No framework is banned by name. | [D-151](#d-151) |
@@ -55,7 +55,7 @@ The rules in force on 2026-12-02. Each row names the entry or ADR that holds the
 | Alarms | Alarms page on the first event. An architecture test pins the alarm names; each has a runbook row. | [D-94](#d-94), [D-114](#d-114) |
 | Audit | The audit trace names tell an input block, an answer-side block and "nothing to cite" apart. | [D-108](#d-108) |
 | Personal data | Deleted by automatic expiry: audit records and operational logs 1 month, feedback 30 days, conversation turns 24 h. Only the Owner's AWS role reads the audit logs. | [D-236](#d-236) |
-| Feedback | A thumbs-down emails `OpsAlerts`, at most 25 a day. `/feedback` rejections carry a `kind`. | [D-167](#d-167), [D-193](#d-193) |
+| Feedback | A thumbs-down sends 1 email to `OpsAlerts` through an EventBridge Pipe; no daily cap. `/feedback` rejections carry a `kind`. | [D-270](#d-270), [D-193](#d-193) |
 | Evaluation | Evaluation runs only through `/query`. AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The general-use gate is deleted; the Evaluation set and Pass marks measure quality and block nothing. | [D-83](#d-83), [D-155](#d-155), [D-184](#d-184), [D-19](#d-19), [D-213](#d-213) |
 | Eval tools | A script (`eval/draft_evaluation_set.py`) drafts Evaluation set cases from Markdown and HTML pages; the owner approves each. A saved query lists unanswered questions. | [D-172](#d-172), [D-226](#d-226), [D-171](#d-171) |
 | Cost visibility | Cost widgets on the dashboard; Bedrock invocation logging is opt-in and off in dev. | [D-153](#d-153) |
@@ -2851,7 +2851,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 
 
 <a id="d-265"></a>
-### D-265 🟢 Import and index workflows use scheduled ownership recovery *(2026-12-02, owner-approved plan 14 / 5 / 9, later 10 index states; ADR-0022; not deployed)*
+### D-265 🟢 Import and index workflows use scheduled ownership recovery *(2026-12-02, owner-approved plan 14 / 5 / 9, later 10 index states; ADR-0022; deployed to dev 2026-12-02 at `ca8b0d8`, not to production)*
 
 - **Workflows.** ImportSource has 14 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The project-or-space Map child has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. IndexSource has 10: AcceptIndexRequest, StartIngestionJob, RecordIndexJob, WaitJob, GetJob, Finished?, FinaliseResult, Done, Notify, Failed. The owner approved 9; `RecordIndexJob` (owner order, 2026-12-02) adds 1. `Done` stays: `Finished?` is a Choice, which cannot end a run, and `FinaliseResult` cannot be the end without losing the failure email.
 - **Ownership check.** `AcquireImport` is the scheduled check (handler `acquireImport` on the acceptance Lambda). A running previous execution or an active source indexing job causes a skip. No step stops either one.
@@ -2910,3 +2910,23 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Feedback.** No stored source IP; the writer receives only `PutItem`. The existing stream, notification behaviour and 30-day TTL remain.
 - **Resource approval.** The owner explicitly approves deleting ExactIndexTable and CostTable during a future reviewed deployment, after required CostTable records are preserved. No live action occurs during implementation. See [cutover](dynamodb-cutover.md).
 - **Architecture tests.** Table ownership, IAM, environment and wire-contract checks change with this decision. Retired-feature tests disappear; hybrid, checkpoint, authorisation, ownership and notification guarantees remain tested.
+
+<a id="d-269"></a>
+### D-269 🟢 The corpus is what is configured for import; no Content owner approval *(2026-12-03, owner decision; supersedes [D-233](#d-233); amends [ADR-0010](adr/0010-index-only-employee-readable-corpus.md))*
+
+- **Decision.** The corpus holds the employee-readable GitLab projects and Confluence spaces that are configured for import (`gitlabProjects`, `confluenceSpaces`). Everyone with access to Backstage can read what is indexed. No Content owner approves a project or space, and no approval is recorded per deploy.
+- **Removed.** The words "approved by the Content owner", "approved content", "approved sources, projects or spaces" and "Content owner approval" from the live docs, the deck, comments and user-facing strings. The step "Record each approval" leaves `DEPLOYER.md` section 2, step 5. The Content owner stays a role: the person responsible for the pages of 1 project or space (`GLOSSARY.md`).
+- **Kept.** The employee-readable rule and the service-account rule of ADR-0010. The configuration changes only through the reviewed deploy, so it is the record of what is imported.
+- **Not changed.** Code identifiers, config keys and file names (for example `allowlist`, `allowed-projects.json`). Historical log entries and ADR text stay as written; ADR-0010 has a dated amendment.
+- **Renamed (2026-12-03, owner decision).** Test names and fixtures that used "approved" in the removed sense now say "configured" (for example `test_unconfigured_scope_never_creates_a_claim`, `group/configured-repository`).
+
+<a id="d-270"></a>
+### D-270 🟢 A thumbs-down sends 1 email through an EventBridge Pipe; no daily cap *(2026-12-03, owner decision; replaces the notifier of [D-167](#d-167); not deployed)*
+
+- **Decision.** An EventBridge Pipe reads the `FeedbackTable` stream and publishes to `OpsAlerts`. It keeps only `NewImage.verdict = down` (1 filter). 1 report gives 1 email. The owner: "Think MVP and KISS. The requirement is simple: a thumbs-down sends an email to operations."
+- **Email.** The subject is always "AWS Notification Message": a Pipe cannot set the subject or attributes. The body is data only: `{"report": "thumbs-down", "traceId", "timestamp", "category", "comment"}`. A missing field is `""`.
+- **Failure.** 3 tries, then a record over 1 hour old or still failing goes to `FeedbackNotifyDlq`. `FeedbackNotifyDlqAlarm` replaces `FeedbackNotifyErrorsAlarm` (31 alarms). The Pipe logs errors only, without execution data.
+- **Removed.** `FeedbackNotifyFn`, its mapping and failure queue, the daily cap of 25 and the `notify-cap#` key family with its IAM grant, `FeedbackNotifyError`, `@aws-sdk/client-sns`, and the 2nd wiring file (AGENTS.md rule 3). `MAX_ATTEMPTS_FOR_AUDIT_AND_NOTIFY` is now `MAX_ATTEMPTS_FOR_AUDIT`.
+- **Accepted risks.** A repeated down sends again. No cap on a public route (mode `none`, ADR-0019). Occasional duplicate or missed emails; the report stays in `FeedbackTable`.
+- **Tests changed.** `alarm-names.architecture.test.ts` pins `FeedbackNotifyDlqAlarm` (rule 9). `feedback-notify-synth.test.ts` is rewritten; `removed-features.test.ts` gains the notifier entry.
+- **Open.** The template escaping of quotes and newlines in a comment `[VERIFY]` in dev after a deploy.

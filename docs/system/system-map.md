@@ -3,7 +3,7 @@
 This page is the short orientation for anyone new to the system: a developer, the deployer or a reviewer. It says what
 the system is, names its parts and gives the current status. Each part links to the page that explains it in full.
 
-The system answers employees' questions from approved GitLab Markdown and Confluence pages. Each answer has cited
+The system answers employees' questions from the GitLab Markdown and Confluence pages configured for import. Each answer has cited
 sources, or it is an honest refusal. It runs serverless on AWS in `eu-west-1`.
 
 Paths in backticks are repo-relative code paths. Pages under `docs/` are links.
@@ -13,7 +13,7 @@ Paths in backticks are repo-relative code paths. Pages under `docs/` are links.
 **The API has no authentication by default.** Context `apiProtection` has 2 modes. The default, `none`, is an
 owner-accepted risk ([ADR-0019](../adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md)).
 `deployment/production.json` does not set the mode, so production also runs in mode `none`. In that mode anyone with
-the API URL can read the approved corpus through the answers. Whoever holds a session id can continue that
+the API URL can read the indexed corpus through the answers. Whoever holds a session id can continue that
 conversation. The risk is acceptable only because the corpus holds employee-readable content only
 ([ADR-0010](../adr/0010-index-only-employee-readable-corpus.md)).
 
@@ -43,8 +43,8 @@ link here and do not repeat it.
   ([D-235](../decision-log.md#d-235)), with no reranker.
 - Proven in dev (2026-11-26): a question, a guardrail block and an unknown session answer as designed.
   Proven in dev (2026-11-27): a follow-up answers in context with a citation ([D-205](../decision-log.md#d-205)).
-- Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email function
-  `FeedbackNotifyFn`. 1 email per thumbs-down is not yet proven `[VERIFY]`.
+- Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email Pipe
+  `FeedbackNotify`. 1 email per thumbs-down is not yet proven `[VERIFY]`.
 - Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 GitLab sample pages and 10 Confluence
   sample pages under `confluence/`, loaded by hand. The last complete sync is 2026-11-18,
   so answers show "stale".
@@ -62,7 +62,7 @@ link here and do not repeat it.
 
 [View the steps](../assets/slides/phases.gif)
 
-The system has 2 parts. **Ingestion** copies approved documents into the Corpus bucket and keeps the index up to
+The system has 2 parts. **Ingestion** copies configured documents into the Corpus bucket and keeps the index up to
 date. **Answering** takes a question and returns an answer or a Refusal. The 2 parts fail and deploy apart.
 
 ```mermaid
@@ -87,11 +87,11 @@ flowchart TD
 
 | Part | Step | Its job | Main code |
 |---|---|---|---|
-| Ingestion | Import | Reads only the changed documents of approved GitLab projects and Confluence spaces. 1 engine writes them to the Corpus bucket, with metadata files. | `ingestion/common/engine.py`, `ingestion/<source>_import/adapter.py` |
+| Ingestion | Import | Reads only the changed documents of the configured GitLab projects and Confluence spaces. 1 engine writes them to the Corpus bucket, with metadata files. | `ingestion/common/engine.py`, `ingestion/<source>_import/adapter.py` |
 | Ingestion | Indexing | IndexSource starts 1 Knowledge Base ingestion job per index request. | `infra/constructs/index-source-construct.ts` |
 | Answering | Answer path | Gives 1 outcome per question: an answer or a Refusal. | `src/modules/router/router.ts` |
 | Answering | API and chat UI | The `/query` API writes the audit record and the response. The chat widget in Backstage draws the answer. | `src/modules/serving/handler.ts`, `frontend/` |
-| Both | Controls | Alarms, budgets, Spend stop, Evaluation, audit, source approval. | `infra/constructs/` |
+| Both | Controls | Alarms, budgets, Spend stop, Evaluation, audit, source configuration. | `infra/constructs/` |
 
 ## Stacks
 
@@ -138,7 +138,7 @@ flowchart TD
     BU["AWS Budgets"] --> CB["Budget watcher"]
     CB --> KS["Spend stop item<br/>in SystemStateTable"]
   end
-  FN["FeedbackNotifyFn<br/>at most 25 emails a day"]
+  FN["EventBridge Pipe FeedbackNotify<br/>1 email per report"]
   KS -.-> QL
   FT -.->|"stream,<br/>thumbs-down only"| FN
   FN --> SNS
@@ -150,7 +150,7 @@ Read next: [architecture.md](architecture.md) section 4 (the RAG stages) and
 
 ### Path 2: Sync
 
-The sync copies approved pages into S3, then indexes them. It exists only when at least 1 source is configured. It is
+The sync copies configured pages into S3, then indexes them. It exists only when at least 1 source is configured. It is
 not deployed yet. Each source runs on its own:
 
 1. A schedule starts 1 ImportSource execution per source at 03:00 and 12:00 UTC.
@@ -204,7 +204,7 @@ The ops path tells the Owner when something breaks, and stops spend at the money
 - The monthly budget at 100 % starts the Budget watcher, which sets the Spend stop. The cost guard then answers 429
   until a person clears it. Why, and the values: [alternatives-and-cost.md](alternatives-and-cost.md) and `DEPLOYER.md`.
 - The freshness alarm of each source fires after 22 h with no new last complete sync.
-- A thumbs-down starts `FeedbackNotifyFn`, which emails `OpsAlerts`, at most 25 a UTC day.
+- A thumbs-down passes the Pipe `FeedbackNotify`, which sends 1 email per report to `OpsAlerts`.
 - An optional schedule runs the Evaluation set through `/query` (context `evalSchedule`).
 
 Read next: [RUNBOOK.md](../RUNBOOK.md), [failure-modes.md](failure-modes.md),
@@ -237,14 +237,14 @@ content to check. Model calls are metered by token; the budget still needs a rea
 
 - **Access.** Mode `none`, as stated at the top of this page.
 - **Data governance.** The audit log keeps the raw question and the source IP. Deletion is by automatic expiry, and
-  only the Owner's AWS role reads the audit logs, feedback table and Corpus bucket (D-236). Source approval remains
-  valid until withdrawal or a change of Content owner (D-233). See the
+  only the Owner's AWS role reads the audit logs, feedback table and Corpus bucket (D-236). A project or space stays
+  indexed while it is configured for import (D-269). See the
   [data-flow inventory](data-flow-inventory.md) for the remaining constraints.
 - **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus. The
   Deployer builds the real-corpus Evaluation set after the first sync (`DEPLOYER.md` section 5, check 8; D-226). The
   owner then sets the pass marks. The reranker decision is open (ticket 21).
 - **Cost.** Model token rates are estimates until the first real bill (ticket 02).
-- **Production.** The destination account needs model access, approved sources, a protected GitLab CI run,
+- **Production.** The destination account needs model access, configured sources, a protected GitLab CI run,
   Backstage-host proof and the operational drills. The live KB lifecycle must be proven again there (ticket 00f).
 - **Lock-in and black-box tuning.** The managed service owns chunking, embedding and indexing. The Corpus bucket and
   the generation interface reduce the lock-in. The guardrails and the steps in the audit record give

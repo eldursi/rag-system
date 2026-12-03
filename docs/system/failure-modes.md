@@ -213,7 +213,7 @@ flowchart TD
 
 ## Document path
 
-The sync copies approved pages into the corpus and indexes them. Each source (`gitlab`, `confluence`) runs on its
+The sync copies configured pages into the corpus and indexes them. Each source (`gitlab`, `confluence`) runs on its
 own. 1 ImportSource execution runs per schedule, then 1 IndexSource run per index request
 ([ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md), [D-265](../decision-log.md)). A failure in
 1 source never stops the other source. The states of each machine are in
@@ -1281,7 +1281,7 @@ Probe: R12 for the subscription. Gap (design, Low): the monthly budget sets the 
 These are the known exposures. Several are owner-accepted risks of API mode `none` (ADR-0019); mode `secret-header`
 (ADR-0020) closes some of them.
 
-**S1. The API is public and unauthenticated.** Anyone who learns the URL can read the approved corpus through answers
+**S1. The API is public and unauthenticated.** Anyone who learns the URL can read the indexed corpus through answers
 and citations (ADR-0019). The URL is in Backstage config, browser traffic and logs. Nothing detects this use: the risk
 is owner-accepted.
 
@@ -1416,14 +1416,14 @@ refused") until every warm environment recycles and Backstage holds the new valu
 Probe: rotate in dev, then ask through Backstage. Gap (design, Low): plan a rotation as a short outage. No maximum
 warm life is known `[VERIFY]`.
 
-**O8. `FeedbackNotifyFn` fails.** A publish to `OpsAlerts` or the counter update (`notify-cap#<date>` in SystemStateTable) throws
-(`src/implementations/notify/feedback-notify-entry.ts` `handler`). The stream retries the batch 2 times. Then it sends
-its shard and sequence numbers to `FeedbackNotifyFailureQueue` (`infra/constructs/feedback-notify-construct.ts`). The
-owner misses thumbs-down emails. Users see nothing, and the reports stay in `FeedbackTable`. A failed publish that
-retries uses 1 of the 25 daily emails per attempt. `FeedbackNotifyErrorsAlarm` fires on the first error in 5 min.
+**O8. The feedback email Pipe fails.** The Pipe `FeedbackNotify` cannot publish to `OpsAlerts`: the role or the topic policy
+blocks it, or the template makes invalid JSON (`infra/constructs/feedback-notify-construct.ts`, D-270). The Pipe retries
+2 times (3 tries). A record that still fails, or is older than 1 hour, goes to `FeedbackNotifyDlq` (14 days). The
+owner misses 1 thumbs-down email. Users see nothing, and the report stays in `FeedbackTable`. `FeedbackNotifyDlqAlarm`
+fires on 1 message in 5 min. A possible duplicate or missed email is an accepted risk.
 
-Probe: give a thumbs-down in dev, then read the `FeedbackNotifyFn` log and the queue. Gap (Low): first action in the
-[runbook alarm table](../RUNBOOK.md#alarms-audit), `FeedbackNotifyErrorsAlarm` row. Dev proof is open (ticket 71).
+Probe: give a thumbs-down in dev, then read the Pipe error log and the queue. Gap (Low): first action in the
+[runbook alarm table](../RUNBOOK.md#alarms-audit), `FeedbackNotifyDlqAlarm` row. Dev proof is open (ticket 71).
 
 Row numbers stay stable so links hold. Q7.11 (denied topics), O4, Q1.3, D5.3, D5.4 and Q6.1 to Q6.3 no longer apply.
 
@@ -1781,4 +1781,4 @@ the Confluence alarm has the same name with `ConfluenceImport`. The first action
 | O5 | The Spend stop and the Content pause are cleared by hand | `CostControlSpendStopSetAlarm` |
 | O6 | The index mode | none |
 | O7 | Mode `secret-header`: an Owner rotates `ProxySecret` | none |
-| O8 | `FeedbackNotifyFn` fails | `FeedbackNotifyErrorsAlarm` |
+| O8 | The feedback email Pipe fails | `FeedbackNotifyDlqAlarm` |

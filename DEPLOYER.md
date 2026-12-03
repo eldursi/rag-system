@@ -134,8 +134,8 @@ Do each check below. Write down every value: section 3 uses them.
      then `pnpm exec cdk bootstrap aws://<ACCOUNT_ID>/eu-west-1`.
    - If it prints another qualifier, stop and report (section 8). Using it needs a `cdk.json` change.
 
-5. **The approved sources and their tokens.** Production needs at least 1 text source: a GitLab
-   scope, a Confluence scope or both. If none is approved, stop and report (section 8).
+5. **The sources and their tokens.** Production needs at least 1 text source: a GitLab
+   scope, a Confluence scope or both. If the Owner names none (owner answers 2 and 3), stop and report (section 8).
    Both token secrets exist after the deploy. The secret of an unused source can stay a placeholder.
    - **GitLab token.** Scope **`read_api`** only (`read_repository` is not enough). Role Reporter.
      1 token must read every listed project. For 1 project, use a project access token. For
@@ -148,11 +148,9 @@ Do each check below. Write down every value: section 3 uses them.
      3. Set `confluenceBaseUrl` to `https://api.atlassian.com/ex/confluence/<uuid>`.
      4. If the call prints no JSON, stop and report (section 8). Do not guess an id.
      With a classic token, skip this read: use `https://<site>.atlassian.net`.
-   - Check: the person with AWS admin rights confirms that the token of each approved source exists.
-   - **Record each approval.** For every GitLab project and Confluence space you will list, get from the
-     Owner the Content owner's name and the date of the approval. Put the list in your report. The
-     Developer copies it into `docs/decision-log.md`. A project or space with no recorded approval is not
-     listed: stop and report (section 8).
+   - Check: the person with AWS admin rights confirms that the token of each configured source exists.
+   - **Employee-readable only.** List only GitLab projects and Confluence spaces that every employee can already
+     read. Everyone with access to Backstage can read what is indexed (ADR-0010, D-269).
    - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost
@@ -455,7 +453,7 @@ Otherwise, 4 steps before section 4, step 7:
      Worked when this prints an ARN, not `PendingConfirmation`:
      `aws sns list-subscriptions --region eu-west-1 --query "Subscriptions[?Endpoint=='<alert email>'].SubscriptionArn" --output text`
    - CDK created both token secrets with a random placeholder value. The person with AWS admin rights replaces the
-     value of each approved source with the real token. The secret of an unused source stays a placeholder.
+     value of each configured source with the real token. The secret of an unused source stays a placeholder.
    - The input is hidden. The token goes through a file that only the owner can read. It never
      appears as a command argument.
    - Run the block in `bash`. CloudShell uses `bash`. In `zsh`, the default shell on macOS, `read -p` fails
@@ -548,7 +546,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Worked when: the first command prints `arn:aws:bedrock:eu-west-1:<ACCOUNT_ID>:application-inference-profile/<id>`,
      and the second, with that ARN, prints `rag-system`.
 
-2. **A sync completes.** The sync copies the approved pages into the search index. It runs as 2
+2. **A sync completes.** The sync copies the configured pages into the search index. It runs as 2
    state machines: ImportSource (1 run per source) and IndexSource. Start ImportSource once per source,
    after the tokens are in. A first import of about 960 GitLab projects takes hours, plus the
    indexing. No throughput figure is measured yet.
@@ -601,11 +599,11 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - When a sync completes with the real tokens, set `"syncSchedulesEnabled": true` in
      `deployment/production.json` and deploy again. The 2 schedules stay off until then.
 
-3. **1 question gets a cited answer.** Ask a question that an approved page answers.
+3. **1 question gets a cited answer.** Ask a question that an indexed page answers.
 
    ```bash
    curl -sS -X POST -H 'Content-Type: application/json' \
-     -d '{"text":"<a question your approved pages answer>"}' \
+     -d '{"text":"<a question your indexed pages answer>"}' \
      "${RAG_BASE_URL}query"
    ```
 
@@ -704,7 +702,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    needs a Backstage page that shows the chat widget. Do this check after a User got a cited
    answer in Backstage (check 3).
    1. Ask the Backstage owner (owner answer 10) for the URL of the page that shows the chat widget.
-   2. Ask 1 question on that page that an approved page answers.
+   2. Ask 1 question on that page that an indexed page answers.
    3. Report to the owner: the page URL, who can open it (sign-in or network), and the question you asked.
    - Worked when: the page shows an answer with at least 1 citation link, and the owner confirms
      that they can open the page from the laptop they present from.
@@ -744,9 +742,9 @@ before it and a random suffix after it.
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
 | `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the S3 Vectors `UpdateIndexMode` API changes it in place. No re-ingest is needed. Then run section 4, step 4 again. |
-| `FeedbackNotifyErrorsAlarm` is in `ALARM` | `FeedbackNotifyFn` failed at least once. Users are not affected. | Read the log group of `FeedbackNotifyFn` and the row in [docs/RUNBOOK.md][runbook]. An SNS `AuthorizationError` or `NotFound` means a permission or env fault: stop and report, because code would need to change. |
+| `FeedbackNotifyDlqAlarm` is in `ALARM` | A thumbs-down email failed 3 times or was over 1 hour old. Users are not affected. | Read the message in `FeedbackNotifyDlq`, the Pipe error log and the row in [docs/RUNBOOK.md][runbook]. A permission error means a role or topic policy fault: stop and report, because code would need to change. |
 | `S3VectorsKbKbIngestionFailureAlarm`, or failed documents in an ingestion job | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
-| No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the daily cap of 25 is used, or the function failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check `FeedbackNotifyFailureQueue` and `FeedbackNotifyErrorsAlarm`. If both are clear and the subscription is confirmed, stop and report. |
+| No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the Pipe is not `RUNNING`, or the email failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check the Pipe `FeedbackNotify` is `RUNNING` (`aws pipes describe-pipe`). Check `FeedbackNotifyDlq` and `FeedbackNotifyDlqAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
 ---
 

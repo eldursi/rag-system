@@ -2,7 +2,7 @@
 import re
 cover = open('slides.md').read()
 order = ['slides.md'] + re.findall(r'^src: \./([^\n]+)$', cover, re.M)
-out=['# Speaker notes','','Generated from the slide comments in `slides.md` and `pages/`. Do not edit here; edit the slide, then run `python3 scripts/speaker-notes.py`.','']
+out=['# Speaker notes','','Generated from the slide comments in `slides.md` and `sections/`. Do not edit here; edit the slide, then run `python3 scripts/speaker-notes.py`.','']
 n=0
 for f in order:
     s=open(f).read()

@@ -75,7 +75,7 @@ export class RetrievalStack extends Stack {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: 'ttl', // raw feedback is eligible for deletion after 30 days (implementation writes it)
-      // The stream feeds the feedback notifier.
+      // The stream feeds the feedback email Pipe. Do not disable it: that breaks the Pipe for good.
       stream: StreamViewType.NEW_AND_OLD_IMAGES,
       // Point-in-time recovery in production only; verdicts cannot be rebuilt.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
@@ -134,8 +134,8 @@ export class RetrievalStack extends Stack {
       anomalyMonitorArn: (this.node.tryGetContext('anomalyMonitorArn') as string | undefined) || undefined,
     });
 
-    // A new thumbs-down emails the ops topic, at most 25 a day.
-    new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, capTable: props.systemStateTable, opsTopic: props.opsTopic });
+    // 1 email per thumbs-down; no cap (D-270).
+    new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, opsTopic: props.opsTopic });
 
     // Bedrock model invocation logging, opt-in: 1 setting per account and Region.
     if (parseOnOff(this.node.tryGetContext('invocationLogging'), 'invocationLogging')) {

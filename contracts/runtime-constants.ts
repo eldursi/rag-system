@@ -12,11 +12,6 @@ export const RERANK_REGION = 'eu-central-1';
 export const SPEND_STOP_KEY = 'spend-stop';
 // The Content pause item: scripts/content-pause.ts writes it, DynamoFreshnessCheck reads it.
 export const CONTENT_PAUSE_KEY = 'content-pause';
-// The feedback-email counter items `notify-cap#<UTC date>`: DynamoNotifyCap writes them; the
-// notifier role may write no other key.
-export const NOTIFY_CAP_KEY_PREFIX = 'notify-cap#';
-// At most 25 feedback emails per UTC day, an owner decision (env `FEEDBACK_NOTIFY_DAILY_MAX`).
-export const DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX = 25;
 
 // The vector index. CANNOT CHANGE IN PLACE (D-22): the dimension is fixed at index creation.
 // The embedding dimension: Titan Text Embeddings V2's default output, used by the index and the

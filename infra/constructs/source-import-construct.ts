@@ -3,7 +3,7 @@
 // bucket with SHA-gated writes and marks removals. The ImportSource machine invokes it with 1 call
 // `{source, projectOrSpace, owner}` per Map item; it has no schedule of its own and starts no KB job.
 // The allowlist ships as a bundled file (D-121); `common/allowlist.py` refuses a missing or empty
-// list at cold start, so an importer with no approved project or space refuses the request.
+// list at cold start, so an importer with no configured project or space refuses the request.
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -48,7 +48,7 @@ export interface SourceImportConstructProps {
   readonly source: SyncSource;
   // Source-specific env vars (base URL, secret ARN). The construct adds the shared ones.
   readonly environment: Readonly<Record<string, string>>;
-  // The approved projects or spaces.
+  // The projects or spaces configured for import.
   readonly allowlist: readonly string[];
   readonly corpusBucket: IBucket;
   readonly secret: ISecret;

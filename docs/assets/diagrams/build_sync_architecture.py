@@ -118,7 +118,7 @@ text(1712, 93, "1 execution", size=14, color=EXEC, weight="bold")
 
 # Source systems outside AWS.
 text(85, 300, ["Source", "systems"], size=14, weight="bold", anchor="middle", color=MUTED)
-for y, name, unit in ((330, "GitLab", "approved projects"), (680, "Confluence", "approved spaces")):
+for y, name, unit in ((330, "GitLab", "configured projects"), (680, "Confluence", "configured spaces")):
     box(20, y, 130, 56, stroke="#8C9BAD")
     text(85, y + 26, name, size=16, weight="bold", anchor="middle")
     text(85, y + 44, unit, size=12, anchor="middle", color=MUTED)
@@ -129,7 +129,7 @@ icon("AWSCloudlogo", 170, 112, 40)
 text(220, 138, "AWS Cloud (account, eu-west-1)", size=17, weight="bold")
 
 # Phase 1: 1 independent ImportSource execution per source (same definition).
-panel(190, 158, 690, 700, "Phase 1 - Import approved content", "1 ImportSource execution per source, from 1 reusable definition. No shared barrier.")
+panel(190, 158, 690, 700, "Phase 1 - Import configured content", "1 ImportSource execution per source, from 1 reusable definition. No shared barrier.")
 for y, src, unit in ((250, "gitlab", "project"), (575, "confluence", "space")):
     name = "GitLab" if src == "gitlab" else "Confluence"
     icon("AmazonEventBridgeScheduler", 215, y + 30, 48)
@@ -158,16 +158,17 @@ for y, src, unit in ((250, "gitlab", "project"), (575, "confluence", "space")):
 pill(640, 527, 236, "No cross-source barrier")
 
 # Shared storage.
-panel(900, 158, 220, 700, "Shared storage", ["1 corpus bucket and", "1 exact index"])
+panel(900, 158, 220, 700, "Shared storage", ["1 corpus bucket and", "2 source tokens"])
 icon("AmazonSimpleStorageServiceBucketWithObjects", 910, 250, 36)
 text(952, 265, ["Amazon S3 corpus", "bucket, versioned"], size=13, weight="first-bold", gap=15)
 for y, prefix, note in ((292, "gitlab/", "documents + metadata"), (700, "confluence/", "documents + metadata")):
     box(910, y, 200, 42, fill="#FFFFFF", stroke="#7AA116", r=6, width=1.4)
     text(920, y + 18, prefix, size=13, weight="bold")
     text(920, y + 34, note, size=11, color=MUTED)
-box(910, 345, 200, 66, fill="#FFFFFF", stroke="#C925D1", r=6, width=1.4)
-icon("AmazonDynamoDB", 916, 355, 30)
-text(954, 366, ["ExactIndexTable", "pk identifier, sk doc", "GitLab rows only"], size=11, weight="first-bold", gap=14)
+box(910, 345, 200, 66, fill="#FFFFFF", stroke="#DD344C", r=6, width=1.4)
+icon("AWSSecretsManager", 916, 355, 30)
+text(954, 366, ["AWS Secrets Manager", "GitlabToken,", "ConfluenceToken"], size=11, weight="first-bold", gap=14)
+text(912, 426, "read by the importers", size=11, color=MUTED)
 box(910, 470, 200, 92, fill="#FFFFFF", stroke="#7AA116", r=6, width=1.4)
 text(920, 488, ["ingestion-state/<source>/", "scopes/: 1 checkpoint per", "project or space", "listings/: saved listing", "not indexed"], size=11, weight="first-bold", gap=15)
 text(912, 790, ["Only gitlab/ and confluence/", "are indexed"], size=11, color=MUTED, gap=14)
@@ -208,7 +209,7 @@ service("AmazonSimpleStorageServiceS3Vectors", 1600, 505, ["Amazon S3 Vectors", 
 # Control table.
 box(560, 870, 722, 84, stroke="#C925D1", width=2)
 icon("AmazonDynamoDB", 572, 884)
-text(640, 892, ["Amazon DynamoDB FreshnessTable, per source: lock#<source> and source#<source>",
+text(640, 892, ["Amazon DynamoDB SystemStateTable, per source: lock#<source> and source#<source>",
                 "Source lock: AcquireImport takes; AcceptIndexRequest moves; FinaliseResult commits or releases",
                 "Last complete sync and partial status: written with the release in 1 transaction"], size=13, weight="first-bold", gap=19)
 
@@ -224,7 +225,6 @@ arrow([(150, 350), (160, 350), (160, 240), (626, 240), (626, 364)], "data")
 arrow([(150, 700), (160, 700), (160, 562), (626, 562), (626, 689)], "data")
 for y, prefix_y in ((250, 313), (575, 721)):
     arrow([(626, y + 248), (626, y + 262), (885, y + 262), (885, prefix_y), (908, prefix_y)], "data", "documents, metadata, checkpoints", at=(780, y + 262))
-arrow([(885, 378), (908, 378)], "data")
 arrow([(885, 500), (908, 500)], "data")
 arrow([(885, 721), (885, 545), (908, 545)], "data")
 arrow([(1110, 313), (1125, 313), (1125, 243), (1575, 243), (1575, 400), (1598, 400)], "data")

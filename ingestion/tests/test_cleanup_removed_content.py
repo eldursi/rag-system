@@ -1,4 +1,4 @@
-"""Removed-project_or_space cleanup is bounded, resumable and never touches an approved project_or_space."""
+"""Removed-project_or_space cleanup is bounded, resumable and never touches a configured project_or_space."""
 import json
 from datetime import datetime, timezone
 import unittest
@@ -69,7 +69,7 @@ class CleanupTest(unittest.TestCase):
         return cleanup_removed_content(self.adapter, checkpoints, self.objects, self.assert_owner, limit,
                                       should_stop, invocation, "2030-01-01T00:00:00Z", now=now)
 
-    def test_approved_scope_untouched_and_removed_scope_deletes_only_its_rows(self):
+    def test_configured_scope_untouched_and_removed_scope_deletes_only_its_rows(self):
         removed = "gitlab/group/removed/a.md"
         kept = "gitlab/group/kept/a.md"
         checkpoints = Checkpoints({"group/removed": state(removed), "group/kept": state(kept)})
@@ -100,7 +100,7 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(self.clean(checkpoints), {"status": "done", "unrepaired": 0})
         self.assertIn("ingestion-state/gitlab/listings/group%2Fremoved.json", self.objects.deletes)
 
-    def test_an_approved_scope_left_with_a_claim_is_counted_unrepaired_and_untouched(self):
+    def test_a_configured_scope_left_with_a_claim_is_counted_unrepaired_and_untouched(self):
         torn = json.loads(state("gitlab/group/kept/a.md"))
         torn["claim"] = {"invocation": "crashed", "expiresAt": "2026-12-01T00:00:00Z", "inFlight": ["gitlab/group/kept/a.md"]}
         checkpoints = Checkpoints({"group/kept": json.dumps(torn).encode(), "group/kept2": state("gitlab/group/kept2/a.md")})
@@ -140,7 +140,7 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(self.clean(checkpoints, should_stop=lambda: True), {"status": "more", "unrepaired": 0})
         self.assertEqual(self.objects.deletes, [])
 
-    def test_cleanup_can_stop_before_a_claimed_approved_scope(self):
+    def test_cleanup_can_stop_before_a_claimed_configured_scope(self):
         torn = json.loads(state("gitlab/group/kept/a.md"))
         torn["claim"] = {"invocation": "crashed", "expiresAt": "2026-12-01T00:00:00Z", "inFlight": ["gitlab/group/kept/a.md"]}
         checkpoints = Checkpoints({"group/removed": state("gitlab/group/removed/a.md", "gitlab/group/removed/b.md"),

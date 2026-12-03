@@ -1,5 +1,4 @@
-// The wiring file of the query Lambda (AGENTS.md rule 3 names 2 roots; the other is
-// implementations/notify/feedback-notify-entry.ts). `createProductionApp` wires production from env;
+// The wiring file of the query Lambda (AGENTS.md rule 3). `createProductionApp` wires production from env;
 // `createFakeRouter` wires fakes, so the whole query path runs with zero AWS.
 import { Router } from './modules/router/router.js';
 import { AnswerPolicy } from './modules/answering/answer-policy.js';

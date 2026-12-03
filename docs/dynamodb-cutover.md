@@ -108,8 +108,8 @@ Do not disable the asynchronously invoked Budget watcher by setting reserved con
 That can discard events instead of preserving them for later processing.
 
 Read CostTable consistently after query and notification writers stop.
-Copy its `spend-stop`, `count#<date>` and `notify-cap#<date>` records through one-time operator commands.
-Preserve counter values and original `ttl` values; do not reset daily usage or notification allowances.
+Copy its `spend-stop` and `count#<date>` records through one-time operator commands.
+Preserve counter values and original `ttl` values; do not reset daily usage.
 Copy all remaining counter records, including the current UTC date.
 
 Never clear an engaged target spending stop. If either stop is engaged, the target must remain engaged.

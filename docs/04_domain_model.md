@@ -5,7 +5,7 @@
 
 ## What the system does today
 
-A User asks a Question. The system finds passages in approved GitLab and Confluence pages,
+A User asks a Question. The system finds passages in the indexed GitLab and Confluence pages,
 writes an answer from them, and checks the answer before it returns it.
 
 The system is 2 stacks. A stack is one group of AWS resources that is deployed together (ADR-0016).
@@ -32,8 +32,7 @@ engine and its test fake sit behind it and return the same thing: a **Draft**.
 | `ConverseGeneration` | Always (the 1 production implementation, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`), an optional Rerank, then `Converse` with the input-output guardrail. It rewrites a follow-up for retrieval. `Conversation` (`src/modules/conversation/`) saves the turn after the Answer policy. |
 | `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
-`src/compose.ts` wires the implementation. It is the wiring file of the query Lambda; the only other
-wiring file is `src/implementations/notify/feedback-notify-entry.ts`, the feedback email (AGENTS.md rule 3).
+`src/compose.ts` wires the implementation. It is the only wiring file in `src/` (AGENTS.md rule 3).
 `answer-generation-fake-contract.test.ts` checks that every implementation returns the same Draft shape.
 
 Neither implementation repeats a search. So the system has no agentic loop: an owner decision on cost and
@@ -114,13 +113,13 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Checkpoint** (call of the importer) | ImportSource runs 1 Standard child execution per project or space (the Map state `ImportProjectsOrSpaces`). The details are below. | |
 | **Knowledge Base** | Amazon Bedrock Knowledge Base on S3 Vectors (ADR-0017), declared as native CloudFormation (AGENTS.md rule 12), with semantic chunking (ADR-0021). The details are below. | |
 | **Hybrid search** | 1 S3 Vectors `QueryVectors` call: BM25 keyword search on the field `AMAZON_BEDROCK_TEXT` plus vector search, merged with reciprocal rank fusion. While that field is still building, the search runs on vectors only and the audit record says `hybridFallback`. |
-| **SystemStateTable** | The shared DynamoDB table for operational records (CDK id `FreshnessTable`, env `SYSTEM_STATE_TABLE_NAME`). Keys: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`, `notify-cap#<date>` (ADR-0024). |
+| **SystemStateTable** | The shared DynamoDB table for operational records (CDK id `FreshnessTable`, env `SYSTEM_STATE_TABLE_NAME`). Keys: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>` (ADR-0024). |
 | **Conversation** | `ConversationTable` keeps the last 3 turns, a refused turn with an empty answer; only answered turns reach the model. A session expires 24 h after its last turn (retention: [data-flow inventory](system/data-flow-inventory.md)). A follow-up is rewritten into a standalone Question for retrieval. |
 | **Session id** | The API returns it as `sessionId`; the chat UI sends it back in the header `x-rag-session-id`. The details are below. | |
 | **Guardrail** | The input-output Bedrock guardrail, sent in the `Converse` call by `ConverseGeneration` (D-118, D-125). The details are below. | |
 | **Audit record** | 1 JSON line per request in the log group `/rag/audit-retrieval` (retention: [data-flow inventory](system/data-flow-inventory.md)). It holds the `steps` list (code type `Step`) and `retrievedSources`, the retrieved keys with scores and a `cited` flag (code type `RetrievedSource`). |
 | **Trace id** | `traceId` in the `/query` response and in `POST /feedback`. |
-| **Feedback** | `POST /feedback` (`src/modules/serving/feedback-handler.ts`). A thumbs-down sends an email through `FeedbackNotifyFn` (D-167). |
+| **Feedback** | `POST /feedback` (`src/modules/serving/feedback-handler.ts`). A thumbs-down sends 1 email through the EventBridge Pipe `FeedbackNotify` (D-270). |
 | **Backstage backend** | `frontend/packages/backstage-plugin-rag-backend`. In mode `secret-header` it sends the header `x-rag-shared-secret` (ADR-0020). |
 | **Chat UI** | The Backstage chat widget builds its screen from the answer view-model (`frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts`). |
 | **Test MCP gateway** | An Amazon Bedrock AgentCore Gateway in front of `POST /query` in dev. It offers the MCP tool `ask_the_docs`, has no sign-in, and stays until the company gateway exists (D-207). How to connect: `docs/connect-ai-coding-tool.md`. |

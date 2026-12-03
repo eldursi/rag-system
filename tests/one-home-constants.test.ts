@@ -1,6 +1,6 @@
 // 1 home per constant: each value below has 1 definition and the other files import it. This reads
 // the files that could repeat the literal and fails when a copy comes back. The values themselves
-// are pinned by their own tests (cost-controls, feedback-notify-synth, the hybrid index tests).
+// are pinned by their own tests (cost-controls, the hybrid index tests).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -17,11 +17,6 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
   ['infra/constructs/cost-control-construct.ts', "'spend-stop'"],
   // The source union: home SyncSource in infra/constructs/sync-timing.ts
   ['infra/constructs/python-import-lambda.ts', "'gitlab' | 'confluence'"],
-  // The notify daily max and key prefix: home contracts/runtime-constants.ts
-  ['infra/constructs/feedback-notify-construct.ts', '= 25;'],
-  ['infra/constructs/feedback-notify-construct.ts', "'notify-cap#"],
-  ['src/modules/serving/feedback-notify.ts', '= 25;'],
-  ['src/implementations/dynamo/dynamo-notify-cap.ts', "'notify-cap#"],
   // The KB text key and the index dimension: home contracts/runtime-constants.ts
   // (NON_FILTERABLE_METADATA_KEYS keeps its literals: it cannot change in place; document-metadata-contract.test.ts
   // checks the synthesized list.)

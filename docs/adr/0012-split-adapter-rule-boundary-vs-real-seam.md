@@ -19,12 +19,13 @@ double, not a production adapter.
 
 - Boundary ports: `AnswerGeneration` (1 production adapter, `ConverseGeneration`, since
   [D-203](../decision-log.md#d-203); a second engine is a new adapter behind it), `CostGuard`, `AuditLog`, `FreshnessCheck`, `Grounding`,
-  `NonAnswerCheck`, `Feedback`, `ConversationStore`, and `NotifyCap` and `OpsNotifier`
-  (`feedback-notify.ts`). Each hides DynamoDB,
+  `NonAnswerCheck`, `Feedback`, and `ConversationStore`. Each hides DynamoDB,
   Bedrock, CloudWatch or SNS. Their seams are hypothetical; we keep the interface and the fake and do not treat them
   as substitution points.
 - Ingestion is Python. GitLab and Confluence are 2 source adapters on 1 engine (`ingestion/common/engine.py`,
   `ingestion/<source>_import/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.
+
+Amendment (D-270): the `feedback-notify.ts` example (`NotifyCap`, `OpsNotifier`) is gone. An EventBridge Pipe now sends the feedback email.
 
 `tests/architecture/interface-fake-coverage.architecture.test.ts` pins the rule: every interface in
 `src/modules/interfaces` that declares a method has a fake in `src/implementations/fake`. `ConverseGeneration` and

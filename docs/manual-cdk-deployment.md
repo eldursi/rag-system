@@ -33,9 +33,9 @@ Also run the operational-readiness drill in [RUNBOOK.md](RUNBOOK.md).
 | Severity | Finding | Required response |
 |---|---|---|
 | High | A successful CDK deployment proves infrastructure creation, not source correctness, shared-secret authentication, freshness, or answer quality. | Do the checks above before access opens; do not label a green stack as production-ready. |
-| High | In mode `none` the API has no authentication and no IP allowlist; the Backstage plugin is not document-level authorization. | Index only employee-readable content that its Content owner approved; do not claim SSO/ACL enforcement that is not implemented. |
+| High | In mode `none` the API has no authentication and no IP allowlist; the Backstage plugin is not document-level authorization. | Index only employee-readable projects and spaces configured for import; do not claim SSO/ACL enforcement that is not implemented. |
 | High | The cost-allocation tag/budget is delayed and can initially be inert. | Activate and verify the tag in Cost Explorer; retain the Daily question cap and the Spend stop as independent controls. |
-| Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small approved text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
+| Medium | Real source onboarding can introduce stale, withdrawn, or mis-scoped content. | Start with a small text corpus and exercise pause, deletion, and re-index workflows before broadening scope. |
 | Medium | The Backstage plugin is package-tested but not yet proven in the destination host. | Install the exact tarball, test logged-out denial and the authenticated Backstage backend, and record the actual egress before access opens. |
 | Deferred | Attachments and per-document ACLs are intentionally absent. | Do not index content that needs them. |
 

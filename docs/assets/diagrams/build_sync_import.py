@@ -10,13 +10,13 @@ from poster import CONTROL, EXEC, GREEN, MONITOR, MUTED, RED, Poster
 
 W, H = 1900, 1150
 p = Poster(W, H)
-p.header("Import Phase: Approved Content into the S3 Corpus",
+p.header("Import Phase: Configured Content into the S3 Corpus",
          "1 ImportSource execution per source; 1 child execution per project or space; 3 endings",
          "State names as in the synthesized ImportSource definition (ADR-0022, D-265)")
 
 # Source systems outside AWS.
 p.text(85, 310, ["Source", "systems"], size=14, weight="bold", anchor="middle", color=MUTED)
-for y, name, unit in ((340, "GitLab API", "approved projects"), (680, "Confluence API", "approved spaces")):
+for y, name, unit in ((340, "GitLab API", "configured projects"), (680, "Confluence API", "configured spaces")):
     p.box(14, y, 142, 56, stroke="#8C9BAD")
     p.text(85, y + 26, name, size=15, weight="bold", anchor="middle")
     p.text(85, y + 44, unit, size=12, anchor="middle", color=MUTED)
@@ -76,13 +76,11 @@ for y, prefix in ((300, "gitlab/"), (352, "confluence/")):
 p.box(1310, 404, 250, 92, stroke="#7AA116", r=6, width=1.4)
 p.text(1320, 422, ["ingestion-state/<source>/", "scopes/: 1 checkpoint per", "project or space", "listings/: saved listing",
                    "not indexed"], size=11, weight="first-bold", gap=15)
-p.box(1310, 520, 250, 66, stroke="#C925D1", r=6, width=1.4)
-p.icon("AmazonDynamoDB", 1316, 530, 30)
-p.text(1354, 541, ["ExactIndexTable", "pk identifier, sk document", "GitLab rows only"], size=11, weight="first-bold", gap=14)
-p.box(1310, 610, 250, 66, stroke="#DD344C", r=6, width=1.4)
-p.text(1320, 630, ["AWS Secrets Manager", "GitlabToken, ConfluenceToken", "read by the importers"], size=11,
+p.box(1310, 520, 250, 66, stroke="#DD344C", r=6, width=1.4)
+p.icon("AWSSecretsManager", 1316, 530, 30)
+p.text(1354, 541, ["AWS Secrets Manager", "GitlabToken, ConfluenceToken", "read by the importers"], size=11,
        weight="first-bold", gap=14)
-p.pill(1310, 700, 250, "Only changed bytes written")
+p.pill(1310, 610, 250, "Only changed bytes written")
 
 # The 3 endings.
 p.panel(1590, 158, 280, 744, "3 endings", "of each ImportSource execution", tint="#E3F4D7", border="#7AA116")
@@ -104,7 +102,6 @@ p.arrow([(156, 700), (165, 700), (165, 580), (752, 580), (752, 711)], "data")
 p.arrow([(752, 523), (752, 540), (1285, 540), (1285, 321), (1308, 321)], "data", "documents, metadata files, checkpoints",
         at=(1060, 540))
 p.arrow([(1285, 450), (1308, 450)], "data")
-p.arrow([(1285, 540), (1285, 553), (1308, 553)], "data", "exact rows", at=(1243, 566))
 p.arrow([(752, 863), (752, 880), (1292, 880), (1292, 373), (1308, 373)], "data", "documents, metadata files, checkpoints",
         at=(1060, 880))
 p.arrow([(1292, 466), (1308, 466)], "data")
@@ -112,7 +109,7 @@ p.arrow([(1292, 466), (1308, 466)], "data")
 # Source lock.
 p.box(440, 915, 810, 80, stroke="#C925D1", width=2)
 p.icon("AmazonDynamoDB", 452, 927)
-p.text(520, 935, ["Amazon DynamoDB FreshnessTable, per source: Source lock lock#<source>",
+p.text(520, 935, ["Amazon DynamoDB SystemStateTable, per source: Source lock lock#<source>",
                   "AcquireImport takes it: owner import#<run>, expiry start + 45,000 s; the importer checks it before each write",
                   "MarkDraining sets draining and drainUntil; Release deletes it; after RequestSent it stays for IndexSource"],
        size=13, weight="first-bold", gap=19)
