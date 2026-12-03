@@ -40,3 +40,12 @@ Failing tests first (RQ-5, RQ-7, RQ-13, RQ-14, RQ-15, RQ-25, RQ-35, RQ-36, RQ-60
 Fake GitLab API over fake `fetch`. Fake state and corpus stores. The real scope run.
 
 ## Comments
+- Added 2026-12-03 (owner request: a last-updated date on every GitLab document). Research in
+  `../research-gitlab-file-date.md`. The file read (`GET .../repository/files/:path`) already returns
+  `last_commit_id` but no date. For each distinct `last_commit_id` in a run, read the commit once
+  (`GET .../repository/commits/:sha`, field `committed_date`) and cache it for the run. Write it as
+  `modified_at` (epoch seconds) on every GitLab metadata file. The commit date replaces the front-matter
+  date (the lead's default; the owner can reverse it). If the commit read fails, the document is `unread`
+  (it is retried like any read failure); the date is never invented.
+  Tests: 2 files with the same last commit make 1 commit call; a failed commit read is `unread`;
+  `modified_at` equals the epoch of `committed_date`; the metadata budget still holds (1 more NUMBER key).
