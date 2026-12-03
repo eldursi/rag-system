@@ -89,6 +89,9 @@ export function documentKey(source: SourceName, scope: string, relativeKey: stri
   return `${scopePrefix(source, scope)}${relativeKey}`;
 }
 
+/** The metadata file of a document object (Bedrock S3 connector convention): `<object key>.metadata.json`. */
+export const metadataKey = (objectKey: string): string => `${objectKey}.metadata.json`;
+
 /** The inverse of `documentKey`: the key relative to the scope prefix. Throws for a key of another scope. */
 export function relativeKeyOf(source: SourceName, scope: string, objectKey: string): string {
   const prefix = scopePrefix(source, scope);

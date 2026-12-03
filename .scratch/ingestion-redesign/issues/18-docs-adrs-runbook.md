@@ -26,3 +26,5 @@ Replaces old ticket `ingestion-typescript/06`, part 2. Update every doc that nam
 
 ## Comments
 - From ticket 13 (2026-12-03): RUNBOOK: the cleanup logs `<source> cleanup deferred scope <scope>` for a scope under another call's live lease, and `<source> cleanup ignores state key <key>` for a state file name no scope writes (remove it by hand). A corrupt state file of a removed scope stops the cleanup with `StateCorruptError`: reset the scope by hand (LD-5). The allowlist refuses a path that is a `/`-prefix of another (DR-9).
+
+- From ticket 08 (2026-12-03): ADR-0026 "Writes" and spec 2.7 should state 2 rules ticket 08 built: (1) during the removals the state keeps the stored entries of the keys not yet removed and saves no fetching stage, so a stopped call lists again and removes the rest; (2) a `refetch` key whose new read is held back with nothing stored has its leftover objects deleted (`HEAD`, body first) and leaves `refetch` (ticket 06 reading 14). A withdrawn `refetch` key stays in `refetch` until its next write.

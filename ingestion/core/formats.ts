@@ -34,3 +34,11 @@ export function contentSha(text: string): string {
 export function utcIso(moment: Date): string {
   return `${moment.toISOString().slice(0, 19)}Z`;
 }
+
+/**
+ * The ETag S3 gives a single-PUT object in an SSE-S3 bucket: the MD5 of the bytes, in double quotes (spec 2.8).
+ * The adopt rule of DR-3 compares a `HEAD` ETag with it. A multipart upload would break this.
+ */
+export function singlePutEtag(bytes: Uint8Array): string {
+  return `"${createHash('md5').update(bytes).digest('hex')}"`;
+}

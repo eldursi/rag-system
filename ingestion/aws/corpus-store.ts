@@ -5,6 +5,7 @@
 import {
   DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand,
 } from '@aws-sdk/client-s3';
+import { PreconditionRefused } from '../core/errors.js';
 import { isMissingKey, refusalStatus, type S3Sender } from './s3-conditional.js';
 
 /** The most keys 1 `DeleteObjects` call takes. */
@@ -15,13 +16,8 @@ export type PutCondition = { ifNoneMatch: true } | { ifMatch: string };
 /** A delete: `{ifMatch: etag}`, or none (deleting a missing key is then fine). */
 export type DeleteCondition = { ifMatch: string };
 
-/** S3 refused a conditional write or delete: the object is not in the state the caller expected. */
-export class PreconditionRefused extends Error {
-  constructor(readonly key: string, readonly status: number, options?: { cause?: unknown }) {
-    super(`S3 refused the condition on ${key} (HTTP ${status})`, options);
-    this.name = 'PreconditionRefused';
-  }
-}
+// The refusal class lives in core, so the scope run can recognise it without importing the SDK.
+export { PreconditionRefused };
 
 /** The corpus keys are `.md`, `.html` and `.json` (a metadata file) only. */
 function contentTypeFor(key: string): string {

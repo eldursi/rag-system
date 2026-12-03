@@ -44,3 +44,23 @@ export class ScopeOwned extends Error {
     this.name = 'ScopeOwned';
   }
 }
+
+/** S3 refused a conditional write or delete: the object is not in the state the caller expected (spec 2.8). */
+export class PreconditionRefused extends Error {
+  constructor(readonly key: string, readonly status: number, options?: { cause?: unknown }) {
+    super(`S3 refused the condition on ${key} (HTTP ${status})`, options);
+    this.name = 'PreconditionRefused';
+  }
+}
+
+/**
+ * A conditional corpus write or delete was refused and the object does not hold what this call meant to leave
+ * there (DR-3): another writer changed it. The call stops; the state keeps its in-flight keys, and the child
+ * result is `unsafe`. The message names the object key, never document text.
+ */
+export class CorpusWriteRefused extends Error {
+  constructor(readonly key: string, options?: { cause?: unknown }) {
+    super(`corpus object ${key} changed under this call; writing nothing more`, options);
+    this.name = 'CorpusWriteRefused';
+  }
+}

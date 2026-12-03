@@ -23,3 +23,5 @@ An opt-in live suite `ingestion/tests/live/scope-run.live.test.ts`, run on `RAG_
 Real S3 on the dev bucket (opt-in).
 
 ## Comments
+
+- From ticket 08 (2026-12-03): the adopt rule compares a `HEAD` ETag with `singlePutEtag` (`core/formats.ts`, the quoted MD5 of the bytes). Pin on the dev bucket that a single `PutObject` ETag equals `singlePutEtag` of the same bytes, and run the 2 crash cases of `ingestion/tests/scope-run-batches.test.ts` ("recovery after a crash") against real S3 through `runScope`.

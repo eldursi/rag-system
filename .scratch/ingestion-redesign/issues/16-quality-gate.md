@@ -23,3 +23,5 @@ No new feature. A review ticket that closes the test gap before the old code goe
 The whole suite.
 
 ## Comments
+
+- From ticket 08 (2026-12-03): RQ-108 tests: "an invented source runs a whole call through the unchanged engine" and "the import graph: scope-run.ts, plan.ts and state.ts reach no source file, no source package and no SDK" (`ingestion/tests/scope-run-batches.test.ts`). Limit to record: `state.ts` parses 2 cursor shapes (`gitlab`: `{branch, sha}` and `path` refs; any other source: `{spaceId}` and `pageId` refs). A third source with another cursor shape needs a `state.ts` change. RQ-105 engine test: "a run with an unread, a not-UTF-8, an over-budget and a refused document logs no document text".
