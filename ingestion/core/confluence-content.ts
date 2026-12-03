@@ -38,7 +38,7 @@ export function pageText(page: ConfluencePage): string {
   return `<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>${title}</title></head>\n<body>\n${body}\n</body></html>\n`;
 }
 
-export const pageKey = (page: ConfluencePage): string => `${PAGE_PREFIX}${page.space}/${page.pageId}.html`;
+export const pageKey = (page: Pick<ConfluencePage, 'space' | 'pageId'>): string => `${PAGE_PREFIX}${page.space}/${page.pageId}.html`;
 
 /**
  * The typed metadata file, the same form as GitLab's. Keys shared with GitLab (source, url, title,

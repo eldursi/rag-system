@@ -1,7 +1,8 @@
 // Finding 1 of the 2026-12-02 code review (D-267): the importer checks its deadline only after each step of
 // CHECKPOINT_EVERY documents, and each call is paced at requestsPerMinute / concurrency. A step that outlasts the
 // headroom between the stop point and the Duration alarm makes healthy calls trip the alarm or time out.
-// Synth must refuse such a setting. The 2 Python constants have no runtime link to TypeScript, so this reads their source.
+// Synth must refuse such a setting. The 2 worker constants live in a file the infra code does not import (core is pure, infra imports only
+// types from it), so this reads their source.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
@@ -10,17 +11,19 @@ import {
 } from '../infra/constructs/sync-timing.js';
 import { repoPath } from './support/repo.js';
 
-function pythonInt(name: string): number {
-  const worker = readFileSync(repoPath('ingestion/common/import_worker.py'), 'utf8');
-  const match = new RegExp(`^${name} = ([\\d_]+)$`, 'm').exec(worker);
-  if (!match) throw new Error(`${name} not found in ingestion/common/import_worker.py`);
+const WORKER = 'ingestion/core/import-worker.ts';
+
+function workerInt(name: string): number {
+  const worker = readFileSync(repoPath(WORKER), 'utf8');
+  const match = new RegExp(`^export const ${name} = ([\\d_]+);$`, 'm').exec(worker);
+  if (!match) throw new Error(`${name} not found in ${WORKER}`);
   return Number(match[1]!.replaceAll('_', ''));
 }
 
 describe('import step time', () => {
   it('reads CHECKPOINT_EVERY and TIME_MARGIN_MS from the worker, so they cannot drift', () => {
-    expect(IMPORT_STEP_DOCUMENTS).toBe(pythonInt('CHECKPOINT_EVERY'));
-    expect(IMPORT_TIME_MARGIN.toMilliseconds()).toBe(pythonInt('TIME_MARGIN_MS'));
+    expect(IMPORT_STEP_DOCUMENTS).toBe(workerInt('CHECKPOINT_EVERY'));
+    expect(IMPORT_TIME_MARGIN.toMilliseconds()).toBe(workerInt('TIME_MARGIN_MS'));
   });
 
   it('the headroom is the alarm threshold minus the planned stop point: 840 - 780 = 60 s', () => {

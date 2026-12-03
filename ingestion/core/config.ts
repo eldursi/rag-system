@@ -1,0 +1,43 @@
+// Environment and allowlist readers for the importer handlers. They fail at cold start, not mid-run.
+
+/** A missing required variable, or an allowlist file that is missing, empty or malformed. */
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export function required(name: string, env: Env): string {
+  const value = env[name];
+  if (!value) throw new ConfigError(`missing required env var: ${name}`);
+  return value;
+}
+
+/**
+ * The allowlist file as a list: the GitLab project list or the Confluence space list, bundled in the
+ * deployment package (`allowed-projects.json`, `allowed-spaces.json`), written at synth time from CDK
+ * context. They are not Lambda env vars: env vars are capped at 4 KB in total, and 960 project paths join
+ * to about 47 KB.
+ *
+ * This is the trust boundary of ADR-0010 (index only employee-readable sources configured for import). A
+ * missing, empty or malformed file throws at cold start. There is no fallback that means "everything".
+ * `text` is null when the file is missing.
+ */
+export function parseAllowlist(filename: string, text: string | null): readonly string[] {
+  if (text === null) throw new ConfigError(`${filename} is missing from the deployment package (ADR-0010: no list, no import)`);
+  let entries: unknown;
+  try {
+    entries = JSON.parse(text);
+  } catch {
+    throw new ConfigError(`${filename} is not valid JSON`);
+  }
+  if (!Array.isArray(entries)) throw new ConfigError(`${filename} must be a JSON array of strings`);
+  if (entries.some((entry) => typeof entry !== 'string' || entry.trim() === '')) {
+    throw new ConfigError(`${filename} must contain only non-empty strings`);
+  }
+  if (entries.length === 0) throw new ConfigError(`${filename} is empty: list the sources to import (ADR-0010)`);
+  return (entries as string[]).map((entry) => entry.trim());
+}

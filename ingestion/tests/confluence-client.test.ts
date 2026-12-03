@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ListingUnavailable } from '../core/engine-state.js';
 import { RetryPolicy, WaitRequired } from '../core/retry.js';
 import { ConfluenceHttpSource } from '../sources/confluence-client.js';
-import type { PageSummary } from '../sources/models.js';
+import type { PageSummary } from '../core/confluence-source.js';
 import { SleepRecorder, fakeFetch, jsonResponse, noWaitRetry, type FakeFetch, type Route } from './support/fake-http.js';
 
 /** Answers the 5 v2 requests and records every URL (ConfluenceApi in test_change_only_sync.py). */

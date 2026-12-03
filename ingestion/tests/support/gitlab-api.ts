@@ -25,10 +25,11 @@ export class GitLabApi {
   readonly projectReads: string[] = [];
   /** Path -> `[status, retryAfter]` answered before its content; `null`: 503 on every attempt. */
   readonly failures = new Map<string, Array<[number, number | undefined]> | null>();
-  private readonly options: GitLabApiOptions;
+  /** Mutable, so a test can move HEAD or change the compare answer between runs (as the Python fake did). */
+  readonly options: { -readonly [K in keyof GitLabApiOptions]: GitLabApiOptions[K] };
 
   constructor(readonly projects: Record<string, Record<string, FileContent>>, options: GitLabApiOptions = {}) {
-    this.options = options;
+    this.options = { ...options };
     this.fake = fakeFetch((url) => this.route(url));
   }
 

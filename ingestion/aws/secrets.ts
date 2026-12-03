@@ -1,0 +1,27 @@
+// The source credentials in Secrets Manager. The secret is read at cold start and never logged.
+import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+
+export type SecretsSender = Pick<SecretsManagerClient, 'send'>;
+
+/** The secret as stored: a raw token, or a JSON blob `{"token": "..."}`. */
+export async function readGitLabToken(client: SecretsSender, secretArn: string): Promise<string> {
+  const { SecretString } = await client.send(new GetSecretValueCommand({ SecretId: secretArn }));
+  const secret = SecretString ?? '';
+  try {
+    const parsed: unknown = JSON.parse(secret);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && 'token' in parsed) return String(parsed.token);
+  } catch {
+    // not JSON: the secret is the raw token
+  }
+  return secret;
+}
+
+/** The secret is a JSON blob `{"email": "...", "token": "..."}` (Confluence Cloud Basic auth). */
+export async function readConfluenceCredentials(client: SecretsSender, secretArn: string): Promise<{ email: string; token: string }> {
+  const { SecretString } = await client.send(new GetSecretValueCommand({ SecretId: secretArn }));
+  const parsed = JSON.parse(SecretString || '{}') as Record<string, unknown>;
+  const email = String(parsed.email ?? '');
+  const token = String(parsed.token ?? '');
+  if (!email || !token) throw new Error("Confluence secret must contain both 'email' and 'token'");
+  return { email, token };
+}

@@ -11,10 +11,10 @@
 // tree instead. A single file whose content fetch fails, or whose base64 is broken, reads as `null` (unread,
 // kept). A file that is not UTF-8 or over 1 MB throws `PermanentDocumentError` with its blob id.
 import { ListingUnavailable, readableText } from '../core/engine-state.js';
+import type { Diff, GitLabFile, PagedGitLabSource, ProjectHead } from '../core/gitlab-source.js';
 import { inScope, parseFrontMatter, parseIdentifiers, titleFor, type SourceDoc } from '../core/gitlab-content.js';
 import { RetryPolicy } from '../core/retry.js';
 import { asArray, asObject, getJson, isReadError, MalformedResponse, quote, requiredText, urlencode, validatedHttpsBase } from './http.js';
-import type { Diff, GitLabFile, ProjectHead } from './models.js';
 
 const PER_PAGE = 100; // the GitLab REST maximum per page: fewest calls for a full tree walk
 const FALLBACK_DEFAULT_BRANCH = 'main'; // used only when a project answer omits it
@@ -34,7 +34,7 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 const warn = (text: string): void => console.warn(text);
 
 /** Reads employee-readable Markdown from allowlisted GitLab projects via the REST API. */
-export class GitLabHttpSource {
+export class GitLabHttpSource implements PagedGitLabSource {
   readonly projects: readonly string[];
   private readonly api: string;
   private readonly token: string;

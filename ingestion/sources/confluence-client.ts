@@ -17,9 +17,9 @@
 // header path form on the gateway; `_links.base` on a page read; that `content/labels` returns global labels.
 import { ListingUnavailable } from '../core/engine-state.js';
 import type { ConfluencePage } from '../core/confluence-content.js';
+import type { PagedConfluenceSource, PageSummary } from '../core/confluence-source.js';
 import { RetryPolicy } from '../core/retry.js';
 import { asArray, asObject, getJson, isReadError, MalformedResponse, quote, requiredText, urlencode, validatedHttpsBase } from './http.js';
-import type { PageSummary } from './models.js';
 
 const PAGE_LIMIT = 250; // the v2 maximum per listing page
 const MAX_PAGES = 100_000; // loop guard: a runaway pagination bug must not spin forever
@@ -46,7 +46,7 @@ export interface ConfluenceHttpSourceOptions {
 }
 
 /** ConfluenceSource over the REST v2 API, read-only, for the allowlisted spaces (ADR-0010). */
-export class ConfluenceHttpSource {
+export class ConfluenceHttpSource implements PagedConfluenceSource {
   readonly spaces: readonly string[];
   private readonly retry: RetryPolicy;
   private readonly fetchFn: typeof fetch;

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ListingUnavailable, PermanentDocumentError } from '../core/engine-state.js';
 import { RetryPolicy, WaitRequired } from '../core/retry.js';
 import { GitLabHttpSource } from '../sources/gitlab-client.js';
-import type { GitLabFile } from '../sources/models.js';
+import type { GitLabFile } from '../core/gitlab-source.js';
 import { SleepRecorder, fetchFailed, jsonResponse, noWaitRetry, timeoutError } from './support/fake-http.js';
 import { GitLabApi, type GitLabApiOptions, type FileContent } from './support/gitlab-api.js';
 
