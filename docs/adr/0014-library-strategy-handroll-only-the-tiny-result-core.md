@@ -11,6 +11,8 @@
   library (`neverthrow`, `fp-ts`) would add a dependency and its own idioms to save less code than it costs.
 - **Standard tools.** `aws-cdk-lib` and `constructs` for infrastructure, TypeScript, ESLint, Vitest, `tsx` (runs
   `infra/app.ts` with no build step), pnpm, and `boto3` in Python.
+  Amendment (D-274, 2026-12-03): `boto3` leaves with the Python ingestion
+  ([ADR-0025](0025-ingestion-runs-on-nodejs.md)); the AWS SDK for JavaScript v3 clients replace it.
 - **Adapters** may import AWS SDKs freely. `src/core` and `src/modules` stay light on dependencies (AGENTS.md
   rule 3).
 

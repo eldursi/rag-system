@@ -25,6 +25,9 @@ double, not a production adapter.
 - Ingestion is Python. GitLab and Confluence are 2 source adapters on 1 engine (`ingestion/common/engine.py`,
   `ingestion/<source>_import/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.
 
+Amendment (D-274, 2026-12-03): ingestion moves to TypeScript on Node.js ([ADR-0025](0025-ingestion-runs-on-nodejs.md)).
+The 2 source adapters and 1 engine stay; the files move to `ingestion/core`, `ingestion/sources` and `ingestion/aws`.
+
 Amendment (D-270): the `feedback-notify.ts` example (`NotifyCap`, `OpsNotifier`) is gone. An EventBridge Pipe now sends the feedback email.
 
 `tests/architecture/interface-fake-coverage.architecture.test.ts` pins the rule: every interface in

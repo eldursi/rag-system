@@ -43,6 +43,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Evaluation set | The deployer drafts it from the company corpus on the company laptop, the owner approves each case, and it is saved in the company repo copy at `eval/company/evaluation_set.json` (with `pass_marks.json`); the runner and the scorer use it when it exists. The sample set stays here. | [D-214](#d-214), [D-226](#d-226) |
 | Terms | `GLOSSARY.md` fixes each word and nothing else; implementation facts per term are in `docs/04_domain_model.md`. Plain words replace code and operations jargon. | [D-212](#d-212), [D-215](#d-215), [D-216](#d-216), [D-217](#d-217), [D-218](#d-218), [D-224](#d-224), [D-225](#d-225), [D-227](#d-227), [D-230](#d-230) |
 | Ingestion engine | GitLab and Confluence share 1 engine; a source is an adapter plus 1 `SOURCE_IMPORTS` entry. | [D-50](#d-50), [D-187](#d-187) |
+| Ingestion language | The 6 ingestion Lambdas move from Python to TypeScript on Node.js 24, in `ingestion/` (`core`, `sources`, `aws`, `handlers`). The switch recreates the corpus and the sync state; no byte parity with Python. Python runs until the switch. | [D-274](#d-274), [ADR-0025](adr/0025-ingestion-runs-on-nodejs.md) |
 | GitLab | Only `.md` files. The allowlists ship as bundled files. A truncated compare walks the tree. | [D-11](#d-11), [D-121](#d-121), [D-165](#d-165) |
 | Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation. | [D-126](#d-126), [D-179](#d-179) |
 | Metadata | Bedrock caps a vector at 1 KB and 35 keys of custom metadata; the exporter holds a document back at 921 bytes and 30 keys. Identifiers are a filterable `STRING_LIST`. Say "metadata file". | [D-25](#d-25), [D-44](#d-44), [D-166](#d-166), [D-183](#d-183) |
@@ -2964,3 +2965,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Token effect, typical (estimate, not measured on follow-ups).** In the D-272 spike on the 28 evaluation cases, answers averaged 50 output tokens (largest 233), and questions averaged 50 characters, about 13 tokens. So 1 turn is about 65 tokens. 3 more turns add about 200 input tokens to each of the 2 calls: about 400 tokens, 0.0004 USD, per follow-up with a full window. The answer call averaged 2,538 input tokens, so it grows by about 8 %.
 - **Why the bound stays.** The daily cap counts questions, not tokens per question. The upper bound of 20 turns keeps the tokens of 1 question bounded.
 - **Tests.** `contracts/query-settings.test.ts` (default 6, 2 accepted, 0 and 21 refused at synth and cold start), `src/modules/conversation/conversation.test.ts` and `src/implementations/dynamo/dynamo-conversation-store.test.ts` (windows of 2 and 6), `src/compose.test.ts` (the env value reaches both), `tests/deployment-config.test.ts` (the optional production key).
+
+<a id="d-274"></a>
+### D-274 🟡 Ingestion runs on Node.js *(2026-12-03, owner decision; ticket ingestion-typescript 01)*
+
+- **Decision.** The 6 ingestion Lambdas (2 importers, cleanup, acceptance, finalisation, index consumer) are rewritten in TypeScript on Node.js 24, in `ingestion/` (`core`, `sources`, `aws`, `handlers`). [ADR-0025](adr/0025-ingestion-runs-on-nodejs.md) holds the rule; it amends ADR-0012 and ADR-0014.
+- **Reason.** 1 language and 1 toolchain for production code. The Python uses only the standard library and `boto3`, so nothing ties it to Python.
+- **Owner choices.** No byte parity with Python: the switch empties `gitlab/`, `confluence/`, `ingestion-state/` and the `lock#` and `source#` items, then imports everything once (greenfield). 1 deploy for all 6 Lambdas. 5 AWS SDK v3 clients approved (`client-s3`, `client-sfn`, `client-bedrock-agent`, `client-cloudwatch`, `client-secrets-manager`).
+- **Condition.** Python runs until the switch (tickets 07 and 08). Plan, risks and tests: `.scratch/ingestion-typescript/spec.md`.
