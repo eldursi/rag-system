@@ -37,13 +37,16 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Sync machines | ImportSource (14 states), 1 execution per source, at 03:00 and 12:00 UTC (schedules off until `syncSchedulesEnabled`); a project-or-space Map child (5); each complete or safe import sends 1 index request to SQS; a Lambda consumer starts IndexSource (10) for that source. The freshness alarm fires after 22 h. The CDK ids are `ImportSource` and `IndexSource`, so the console and alarm names match the docs (D-266). The importer `Duration` alarm fires at 840 s; synth refuses a `sourceImport` rate and `concurrency` whose 1 step of 25 documents takes over 60 s (D-267). | [D-267](#d-267), [D-266](#d-266), [D-265](#d-265), [D-257](#d-257), [ADR-0022](adr/0022-queue-driven-ingestion-after-each-source-export.md), [D-137](#d-137) |
 | Sync failures | Each source is its own execution, so 1 failure stops no other source. An unsafe import (a child that may still write, an unrepaired claim, a failed Map Run or a cleanup error) drains for 960 s, then releases, emails and ends in `ImportFailed`. Other failures release at once. An unrepaired claim blocks the index request. A project or space that cannot be listed gives a partial result (D-74). | [D-265](#d-265), [D-74](#d-74), [D-98](#d-98) |
 | Ownership recovery | The next schedule checks ownership once: a running execution or an active source job skips. An ended holder permits a conditional takeover (index holder once its recorded job has ended, or with no recorded job after 1 complete Bedrock inspection; import holder after expiry plus 960 s drain). Accepted risk: Bedrock can show an earlier job later. | [D-265](#d-265) |
-| Sync state | 1 checkpoint per project or space at `ingestion-state/<source>/scopes/<project or space>.json`, written only with an ETag condition under a checkpoint claim. Each importer can read and write only its own folder. | [D-260](#d-260), [D-194](#d-194), [D-175](#d-175) |
+| Sync state | 1 state file per project or space at `ingestion-state/<source>/<scope>.json`, written only with an ETag condition; corpus writes are conditional too. Write order makes a half-written pair safe; recovery is by refetch. 1 lease inside the file. Each importer can read and write only its own folder. | [D-275](#d-275), [ADR-0026](adr/0026-ingestion-state-one-file-per-scope.md), [D-175](#d-175) |
 | Removed Confluence pages | Each sync compares the full `status=current` listing with the stored state; a missing page gets a removal marker. No activity feed, no webhooks. | [D-211](#d-211) |
 | Release | 1 release, the MVP, open to all employees. No second stage and no Gate 2; the eval harness measures and gates nothing. | [D-213](#d-213) |
 | Evaluation set | The deployer drafts it from the company corpus on the company laptop, the owner approves each case, and it is saved in the company repo copy at `eval/company/evaluation_set.json` (with `pass_marks.json`); the runner and the scorer use it when it exists. The sample set stays here. | [D-214](#d-214), [D-226](#d-226) |
 | Terms | `GLOSSARY.md` fixes each word and nothing else; implementation facts per term are in `docs/04_domain_model.md`. Plain words replace code and operations jargon. | [D-212](#d-212), [D-215](#d-215), [D-216](#d-216), [D-217](#d-217), [D-218](#d-218), [D-224](#d-224), [D-225](#d-225), [D-227](#d-227), [D-230](#d-230) |
 | Ingestion engine | GitLab and Confluence share 1 engine; a source is an adapter plus 1 `SOURCE_IMPORTS` entry. | [D-50](#d-50), [D-187](#d-187) |
-| Ingestion language | The 6 ingestion Lambdas move from Python to TypeScript on Node.js 24, in `ingestion/` (`core`, `sources`, `aws`, `handlers`). The switch recreates the corpus and the sync state; no byte parity with Python. Python runs until the switch. | [D-274](#d-274), [ADR-0025](adr/0025-ingestion-runs-on-nodejs.md) |
+| Ingestion language | The 6 ingestion Lambdas move from Python to TypeScript on Node.js 24, in `ingestion/` (`core`, `sources`, `aws`, `handlers`). The switch recreates the corpus and the sync state; no byte parity with Python. Python runs until the switch. The state design and the dev check are in ADR-0026. | [D-274](#d-274), [ADR-0025](adr/0025-ingestion-runs-on-nodejs.md), [D-281](#d-281) |
+| Ingestion failures | A document that fails to read in 3 import runs in a row is held back, and is retried once on every scheduled import. The import counts as complete and the scope is partial. | [D-276](#d-276), [D-61](#d-61) |
+| Document size | No size cap on a document body. The Bedrock per-file quota is 50 (unit [VERIFY]). | [D-277](#d-277) |
+| Removed projects or spaces | Deleted by S3 prefix under a lease. A scope that someone else leases fails the run with `CleanupDeferred`; no index request. | [D-278](#d-278) |
 | GitLab | Only `.md` files. The allowlists ship as bundled files. A truncated compare walks the tree. | [D-11](#d-11), [D-121](#d-121), [D-165](#d-165) |
 | Confluence | Pages are stored as rendered HTML. Bedrock keeps tables and loses code indentation. | [D-126](#d-126), [D-179](#d-179) |
 | Metadata | Bedrock caps a vector at 1 KB and 35 keys of custom metadata; the exporter holds a document back at 921 bytes and 30 keys. Identifiers are a filterable `STRING_LIST`. Say "metadata file". | [D-25](#d-25), [D-44](#d-44), [D-166](#d-166), [D-183](#d-183) |
@@ -89,6 +92,8 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | [0022](adr/0022-queue-driven-ingestion-after-each-source-export.md) | Queue-driven indexing: each source import sends 1 index request to SQS; IndexSource indexes that source. |
 | [0023](adr/0023-exact-index-per-document.md) | Retired by ADR-0024 (D-268): no exact lookup and no related links. |
 | [0024](adr/0024-three-dynamodb-tables.md) | 3 DynamoDB tables: SystemStateTable, ConversationTable and FeedbackTable. |
+| [0025](adr/0025-ingestion-runs-on-nodejs.md) | Ingestion runs on Node.js 24 in TypeScript. |
+| [0026](adr/0026-ingestion-state-one-file-per-scope.md) | Ingestion state: 1 file per project or space, conditional writes, recovery by refetch. |
 
 Archived: 0013 (deleted 2026-12-02; outcome recorded here) and
 [0015](archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md) (the cancelled bake-off gate).
@@ -2974,3 +2979,51 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Owner choices.** No byte parity with Python: the switch empties `gitlab/`, `confluence/`, `ingestion-state/` and the `lock#` and `source#` items, then imports everything once (greenfield). 1 deploy for all 6 Lambdas. 5 AWS SDK v3 clients approved (`client-s3`, `client-sfn`, `client-bedrock-agent`, `client-cloudwatch`, `client-secrets-manager`).
 - **Condition.** Python runs until the switch (tickets 07 and 08). Plan, risks and tests: `.scratch/ingestion-typescript/spec.md`.
 - **Test additions (D5, owner, 2026-12-03).** Hand-written fakes can share the code's mistakes, so each port ticket adds: a Python decision oracle (decisions, not bytes, committed to `ingestion/fixtures/oracle/` so CI needs no Python), fakes that throw the real AWS SDK v3 error classes, opt-in live suites on the dev table and bucket, hand mutation checks on the critical rules, and coverage of at least 90 % with `@vitest/coverage-v8` (owner-approved dev dependency). Ticket 02 result: `ingestion/core` 98.35 % lines, 97.53 % branches; 116 oracle cases, 3 marked `tsDiffers` (smaller metadata without `\uXXXX` escapes).
+
+<a id="d-275"></a>
+### D-275 🟢 Ingestion state is 1 file per project or space (design Z+) *(2026-12-03, owner decision; ADR-0026; ticket ingestion-redesign 02)*
+
+- **Decision.** Each project or space has 1 state file in S3. It holds the cursor, the version identity, body hash and metadata hash of each document, held-back records, failure counts, the saved listing, the lease and the in-flight keys. State writes and corpus writes are conditional (`If-Match`, `If-None-Match`). Write order: a new deprecated version writes its metadata file first; removal and everything else write the body first. Recovery after a crash marks the in-flight keys "refetch" and does not block indexing.
+- **Version identity.** Every record has a real version (GitLab blob id; Confluence version, label flag and title hash; `commit:<sha>` after a failed compare read). A complete inventory can drop a record; a delta cannot.
+- **Reason.** A half-written pair is safe to index (D-281), so staging and repair are not needed.
+- **Why not native AWS?** DynamoDB per document and the bucket as the only state were weighed and rejected: [ADR-0026](adr/0026-ingestion-state-one-file-per-scope.md).
+- **Supersedes.** The checkpoint claim, the repair and the rule that a possible torn pair blocks indexing (parts of [D-263](#d-263) and [D-265](#d-265)), and the state version number of [D-194](#d-194). Lead decisions: `stateBytes` is logged with no limit; `CheckpointOwned` becomes `ScopeOwned`; "Reset 1 scope" is a RUNBOOK procedure; the D-267 synth rule stays.
+
+<a id="d-276"></a>
+### D-276 🟢 A document is held back after 3 failed runs and retried on every scheduled import *(2026-12-03, owner decision; ticket ingestion-redesign 02)*
+
+- **Decision.** A document that fails to read in 3 import runs in a row is held back (`unread-3-runs`). The count rises once per document per run; a success resets it; a failed listing changes nothing. The import counts as complete and the scope is partial, with the existing alarm and email. The importer retries each such document once per scheduled import. A success releases it; a failure keeps it held back, with no new alarm.
+- **Reason.** One bad document must not block indexing of the scope for ever, and it must not stay lost after the source recovers.
+- **Amends.** [D-61](#d-61) and [D-27](#d-27).
+
+<a id="d-277"></a>
+### D-277 🟢 The document body cap is dropped *(2026-12-03, owner decision; ticket ingestion-redesign 02)*
+
+- **Decision.** The importers set no size cap on a document body (it was 1 MB). The Bedrock per-file quota applies: "Ingestion job file size with text content" is 50 (`L-3EF72321`, not adjustable). The unit is [VERIFY] against the Bedrock quotas page.
+- **Amends.** [D-61](#d-61).
+
+<a id="d-278"></a>
+### D-278 🟢 Removed projects and spaces are deleted by prefix under a lease *(2026-12-03, owner decision; lead decisions on the lease; ADR-0026)*
+
+- **Decision.** Cleanup lists the S3 prefix of a removed scope and deletes it in batches of 1,000 keys, then deletes the state file with `If-Match`. Before it deletes, cleanup takes the lease of the scope (`cleanup:<import owner>`), so a later call of the same import resumes. A scope under someone else's live lease is deferred. If any scope stays deferred, the run fails with `CleanupDeferred` and sends no index request; the next scheduled import tries again.
+- **Order.** Cleanup runs only after a clean Map. The `unrepaired` count and the `UnrepairedClaims` error go ([ADR-0022](adr/0022-queue-driven-ingestion-after-each-source-export.md) amended).
+- **Guard.** The allowlist rejects a path that is a `/`-prefix of another; cleanup refuses an overlapping removed scope (`CleanupUnsafe`).
+
+<a id="d-279"></a>
+### D-279 🟢 The sample generators are dropped *(2026-12-03, owner decision; ticket ingestion-redesign 02)*
+
+- **Decision.** The generators `gen-seed-metadata`, `gen-confluence-samples` and `sample-import` are deleted. The sample pages and metadata files stay as plain fixtures. Before the generators go, a one-time `--check` against the new rendering decides if the files need one regeneration.
+- **Amends.** [D-179](#d-179).
+
+<a id="d-280"></a>
+### D-280 🟢 The Confluence parent id is not part of the change token *(2026-12-03, owner decision; checked in ticket ingestion-redesign 03)*
+
+- **Decision.** The Confluence change token is `<version>:<0 or 1 for the deprecated label>:<first 8 hex of SHA-256 of the title>`. The parent id is dropped.
+- **Check.** Ticket 03 confirmed in code that no body or metadata byte depends on the parent id: the body uses the title and the page HTML, and the metadata file holds source, space, page id, version, url, title, deprecated and modified time.
+
+<a id="d-281"></a>
+### D-281 🟢 Dev check: the KB handles half-written pairs, so Z+ holds *(2026-12-03, ticket ingestion-redesign 01)*
+
+- **Result.** On the dev KB, 7 cases with 1 ingestion job each. A metadata-only change applies `deprecated=true` without re-embedding. A body with no, or a stale, metadata file and an orphan metadata file never fail a job. The KB never serves content that its own metadata file marks deprecated. A vector with no `deprecated` key passes the filter `$ne: true`. Identical bytes rewritten cost 0 re-embeddings (2 runs, a 98-byte body).
+- **Quota.** Per-file ingestion size is 50 (`L-3EF72321`); the unit is [VERIFY].
+- **Decision.** No fallback to the staged batch. Details: [ADR-0026](adr/0026-ingestion-state-one-file-per-scope.md).

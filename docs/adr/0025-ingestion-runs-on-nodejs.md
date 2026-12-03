@@ -4,6 +4,7 @@
   `.scratch/ingestion-typescript/`.
 - **Decision:** [D-274](../decision-log.md#d-274). Amends ADR-0012 (ingestion is Python) and ADR-0014
   (`boto3` as a standard tool).
+- **State design:** [ADR-0026](0026-ingestion-state-one-file-per-scope.md) replaces the checkpoint claim named below.
 
 ## Rule today
 

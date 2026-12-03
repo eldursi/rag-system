@@ -109,6 +109,10 @@ no migration step. The same amendment moves the importer `Duration` alarm from 7
 `alarm-names`, `sync-alarms`, `sync-machines`, `source-record`, `stack-ownership` and `sync-cadence` change with this amendment.
 Kept: Bedrock ingestion-job names, Confluence `export_view`, the stack names and the `RAG_INGEST_*` log terms.
 
+## Amendment 2026-12-03 ([D-275](../decision-log.md#d-275), [D-278](../decision-log.md#d-278))
+
+[ADR-0026](0026-ingestion-state-one-file-per-scope.md): no `unrepaired` check, and cleanup runs only after a clean Map.
+
 ## What we adopted from AWS, and what we changed
 
 | AWS reference | Here | Why |
