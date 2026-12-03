@@ -33,3 +33,4 @@ Synth tests, ASL simulator, architecture tests.
 
 ## Comments
 - From ticket 13 (2026-12-03): the cleanup handler now returns `{status, deferred}` with no `unrepaired`, so the ImportSource machine of today would call the result invalid until this ticket lands. Cleanup calls: `ListObjectsV2` on `ingestion-state/<source>/` and `<source>/<scope>/`, `GetObject` and `PutObject` (lease) and `DeleteObject` with `If-Match` on the state prefix, `DeleteObjects` (action `s3:DeleteObject`) on the corpus prefix. It no longer touches the old checkpoint or saved-listing objects.
+- From ticket 09 (2026-12-03): the K3 call (10,000-document state, 3.4 MB) peaked at about 99 MB `heapUsed` and 262 MB RSS under `--max-old-space-size=300`, so 512 MB is enough for the import Lambdas at that size. 100,000 documents (about 34 MB) would need a re-measure (K3). The Lambda timeout must allow for the state I/O: about 1 to 2 s per batch of 25 documents at 10,000 documents.

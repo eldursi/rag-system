@@ -53,3 +53,4 @@ log group). Times in ms; `Init` is the average `Init Duration` of the cold start
 
 Query: `filter @type = "REPORT" | stats count(*), avg(@duration), pct(@duration, 90), max(@duration), avg(@initDuration), count(@initDuration), max(@maxMemoryUsed/1000/1000)`.
 Note: the control Lambdas run at 128 MB. A 2.5 to 3 MB Node.js bundle with the SDK may need more memory or init time there; watch `Init Duration` and `Max Memory Used` of those 3 first.
+- From ticket 09 (2026-12-03): on the dev bucket, `PUT If-None-Match: *` on a key that has a delete marker succeeds, and `PUT If-Match` on a deleted key answers `NoSuchKey` 404 (not 412 or 409): `refusalStatus` maps that 404 to a refusal only when the request had `If-Match`. Live-test objects sit under `live-test/<uuid>/`; the suite removes every version and marker it makes. Rerun `pnpm exec vitest run ingestion/tests/live/scope-run` with `RAG_LIVE_BUCKET` set before the dev switch, to confirm S3 still answers as recorded.
