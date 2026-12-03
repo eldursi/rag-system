@@ -27,6 +27,7 @@ const MODEL = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthr
 const VALID: Partial<Record<QuerySettingKey, [string, unknown]>> = {
   dailyCap: ['125', 125],
   indexWarnAfterHours: ['72', 72],
+  conversationWindowTurns: ['2', 2],
   allowedOrigins: ['https://a.example.test, https://b.example.test', ['https://a.example.test', 'https://b.example.test']],
   modelArn: [MODEL, MODEL],
   nonAnswerCheckModelArn: [MODEL, MODEL],
@@ -44,6 +45,7 @@ const VALID: Partial<Record<QuerySettingKey, [string, unknown]>> = {
 const BAD: Partial<Record<QuerySettingKey, string[]>> = {
   dailyCap: ['0', '-1', '1.5', 'abc'],
   indexWarnAfterHours: ['0', 'abc'],
+  conversationWindowTurns: ['0', '21', '1.5', 'abc'],
   allowedOrigins: ['*', 'https://x.example.test/admin', 'https://user:pass@x.example.test', 'not a url'],
   nonAnswerCheck: ['yes', 'true'],
   numberOfResults: ['0', '3.7'],
@@ -106,11 +108,11 @@ describe('query settings: 1 row per setting', () => {
   it('applies the synth defaults and writes them', () => {
     const settings = parseQueryContext(contextOf({}));
     expect(settings).toMatchObject({
-      dailyCap: 40, indexWarnAfterHours: 48, generationTemperature: 0.2, generationMaxTokens: 800,
+      dailyCap: 40, indexWarnAfterHours: 48, conversationWindowTurns: 6, generationTemperature: 0.2, generationMaxTokens: 800,
       allowedOrigins: [], apiProtection: 'none', groundingThreshold: 0.7, guardrailTier: 'classic',
     });
     const env = envOf(settings);
-    expect(env).toMatchObject({ DAILY_CAP: '40', INDEX_WARN_AFTER_HOURS: '48', GENERATION_TEMPERATURE: '0.2', GENERATION_MAX_TOKENS: '800' });
+    expect(env).toMatchObject({ DAILY_CAP: '40', INDEX_WARN_AFTER_HOURS: '48', CONVERSATION_WINDOW_TURNS: '6', GENERATION_TEMPERATURE: '0.2', GENERATION_MAX_TOKENS: '800' });
     // The default mode and an empty origin list write no variable.
     expect(env).not.toHaveProperty('API_PROTECTION');
     expect(env).not.toHaveProperty('TRUSTED_ORIGINS');
@@ -121,7 +123,7 @@ describe('query settings: 1 row per setting', () => {
 
   it('names a missing required variable at cold start', () => {
     const env = envOf(parseQueryContext(contextOf({})));
-    for (const name of ['SYSTEM_STATE_TABLE_NAME', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
+    for (const name of ['SYSTEM_STATE_TABLE_NAME', 'DAILY_CAP', 'INDEX_WARN_AFTER_HOURS', 'CONVERSATION_WINDOW_TURNS', 'MODEL_ARN', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = env;
       expect(() => readQuerySettings(partial)).toThrow(`missing required env var: ${name}`);
     }

@@ -124,7 +124,7 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 |---|---|---|
 | `FreshnessTable` (SystemStateTable) | `RagIngestionStack`, imported by `RagRetrievalStack` | 1 item per key: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`. Only counters get a `ttl` (2 days). Production has point-in-time recovery ([ADR-0024](../adr/0024-three-dynamodb-tables.md)) |
 | `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds the Pipe `FeedbackNotify` |
-| `ConversationTable` | `RagRetrievalStack` only | Follow-ups: 1 item per session (`sessionId`), the last 3 turns, with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
+| `ConversationTable` | `RagRetrievalStack` only | Follow-ups: 1 item per session (`sessionId`), the last 6 turns (setting `conversationWindowTurns`), with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
 | Logical ID | Runtime | File | Purpose |

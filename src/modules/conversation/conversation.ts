@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Answer, Session, Step } from '../../core/entities/entities.js';
 import type { Result } from '../../core/result/result.js';
-import { CONVERSATION_WINDOW_TURNS, type ConversationStore, type RecordedTurn, type Turn } from '../interfaces/conversation-store.js';
+import type { ConversationStore, RecordedTurn, Turn } from '../interfaces/conversation-store.js';
 
 // A session id this module continues: 2 to 100 characters of `[0-9a-zA-Z._:-]` (the Bedrock session
 // id rule, kept for the ids it mints and accepts). Any other id starts a new session.
@@ -24,6 +24,8 @@ export interface OpenConversation extends Session {
 export class Conversation {
   constructor(
     private readonly store: ConversationStore,
+    // How many of the latest turns the session keeps: setting conversationWindowTurns (D-273).
+    private readonly windowTurns: number,
     private readonly newId: () => string = randomUUID,
   ) {}
 
@@ -42,11 +44,11 @@ export class Conversation {
   }
 
   // Saves the turn after the Answer policy: the answer text when answered, '' otherwise. The store
-  // keeps 1 window per session, the last CONVERSATION_WINDOW_TURNS turns, written whole.
+  // keeps 1 window per session, the last `windowTurns` turns, written whole.
   async record(opened: OpenConversation, question: string, result: Result<Answer, unknown>): Promise<{ readonly saveFailed: boolean }> {
     const answer = result.ok && !result.value.refused ? result.value.text : '';
     const turn: RecordedTurn = { turnNumber: (opened.turns.at(-1)?.turnNumber ?? 0) + 1, question, answer, createdAt: new Date().toISOString() };
-    const saved = await this.store.save(opened.id, [...opened.turns, turn].slice(-CONVERSATION_WINDOW_TURNS));
+    const saved = await this.store.save(opened.id, [...opened.turns, turn].slice(-this.windowTurns));
     return { saveFailed: !saved.ok };
   }
 }

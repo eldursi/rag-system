@@ -5,7 +5,7 @@
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type ConversationStoreError } from '../../core/errors/errors.js';
-import { CONVERSATION_WINDOW_TURNS, type ConversationStore, type RecordedTurn } from '../../modules/interfaces/conversation-store.js';
+import type { ConversationStore, RecordedTurn } from '../../modules/interfaces/conversation-store.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { epochSeconds } from './time.js';
 
@@ -13,6 +13,8 @@ const TTL_SECONDS = 24 * 60 * 60;
 
 export interface DynamoConversationStoreConfig {
   readonly tableName: string;
+  // The turns the retry keeps: setting conversationWindowTurns (D-273).
+  readonly windowTurns: number;
   readonly nowEpochSeconds?: () => number;
 }
 
@@ -56,7 +58,7 @@ export class DynamoConversationStore implements ConversationStore {
       const stored = await this.recent(sessionId);
       if (!stored.ok) return stored;
       const lastStored = stored.value.at(-1)?.turnNumber ?? 0;
-      const window = [...stored.value, { ...added, turnNumber: lastStored + 1 }].slice(-CONVERSATION_WINDOW_TURNS);
+      const window = [...stored.value, { ...added, turnNumber: lastStored + 1 }].slice(-this.config.windowTurns);
       if (await this.put(sessionId, window, lastStored)) return ok(undefined);
       return err({ kind: 'conversation/backend-unavailable', message: 'conversation changed by another request twice' });
     } catch (e) {

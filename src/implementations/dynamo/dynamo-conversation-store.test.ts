@@ -15,7 +15,7 @@ const WINDOW = [turn(3, 'third'), turn(4, 'fourth', ''), turn(5, 'fifth')];
 describe('DynamoConversationStore (mock client, no AWS calls)', () => {
   it('saves the whole window in 1 item, with the last turn number and a TTL 24 hours after this write', async () => {
     const doc = client();
-    const store = new DynamoConversationStore(doc, { tableName: 'conversations', nowEpochSeconds: () => 1_000_000 });
+    const store = new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns: 3, nowEpochSeconds: () => 1_000_000 });
     const saved = await store.save('s-1', WINDOW);
     expect(saved).toEqual({ ok: true, value: undefined });
     const put = doc.commands[0] as PutCommand;
@@ -30,7 +30,7 @@ describe('DynamoConversationStore (mock client, no AWS calls)', () => {
 
   it('the first write of a new session needs the item to be absent', async () => {
     const doc = client();
-    await new DynamoConversationStore(doc, { tableName: 'conversations', nowEpochSeconds: () => 1_000_000 }).save('s-new', [turn(1, 'first')]);
+    await new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns: 3, nowEpochSeconds: () => 1_000_000 }).save('s-new', [turn(1, 'first')]);
     const put = doc.commands[0] as PutCommand;
     expect(put.input.ConditionExpression).toBe('attribute_not_exists(sessionId)');
     expect(put.input.ExpressionAttributeValues).toBeUndefined();
@@ -50,7 +50,7 @@ const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'),
 
   it('a lost race re-reads and appends the turn after the stored ones, in order, with the next number', async () => {
     const doc = conflicting(storedAfterA, 1);
-    const store = new DynamoConversationStore(doc, { tableName: 'conversations', nowEpochSeconds: () => 1_000_000 });
+    const store = new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns: 3, nowEpochSeconds: () => 1_000_000 });
     const saved = await store.save('s-1', [turn(1, 'one'), turn(2, 'two'), turn(3, 'from B')]);
     expect(saved).toEqual({ ok: true, value: undefined });
     expect(doc.commands.map((c) => (c as object).constructor)).toEqual([PutCommand, GetCommand, PutCommand]);
@@ -66,16 +66,24 @@ const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'),
     expect(retry.ExpressionAttributeValues).toEqual({ ':prev': 3 });
   });
 
+  it.each([2, 6])('the retry keeps the last %i turns, the window setting', async (windowTurns) => {
+    const many = Array.from({ length: 8 }, (_, i) => turn(i + 1, `q${i + 1}`));
+    const doc = conflicting({ sessionId: 's-1', turns: many, lastTurn: 8, ttl: 9_999_999_999 }, 1);
+    await new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns }).save('s-1', [...many.slice(0, 7), turn(8, 'from B')]);
+    const retry = (doc.commands[2] as PutCommand).input.Item as { turns: RecordedTurn[] };
+    expect(retry.turns.map((t) => t.turnNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].slice(-windowTurns));
+  });
+
   it('a second conflict is a typed conversation error and writes nothing more', async () => {
     const doc = conflicting(storedAfterA, 2);
-    const saved = await new DynamoConversationStore(doc, { tableName: 'conversations' }).save('s-1', [turn(1, 'one'), turn(2, 'two'), turn(3, 'from B')]);
+    const saved = await new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns: 3 }).save('s-1', [turn(1, 'one'), turn(2, 'two'), turn(3, 'from B')]);
     expect(!saved.ok && saved.error.kind).toBe('conversation/backend-unavailable');
     expect(doc.commands.filter((c) => c instanceof PutCommand)).toHaveLength(2);
   });
 
   it('reads the window with 1 strongly consistent GetItem by key, oldest first, empty answers included', async () => {
     const doc = client({ sessionId: 's-1', turns: WINDOW, lastTurn: 5, ttl: 1_000_100 });
-    const read = await new DynamoConversationStore(doc, { tableName: 'conversations', nowEpochSeconds: () => 1_000_000 }).recent('s-1');
+    const read = await new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns: 3, nowEpochSeconds: () => 1_000_000 }).recent('s-1');
     const get = doc.commands[0] as GetCommand;
     expect(get).toBeInstanceOf(GetCommand);
     expect(get.input).toEqual({ TableName: 'conversations', Key: { sessionId: 's-1' }, ConsistentRead: true });
@@ -83,17 +91,17 @@ const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'),
   });
 
   it('returns an empty list for an unknown or expired session', async () => {
-    const read = await new DynamoConversationStore(client(), { tableName: 'conversations' }).recent('gone');
+    const read = await new DynamoConversationStore(client(), { tableName: 'conversations', windowTurns: 3 }).recent('gone');
     expect(read).toEqual({ ok: true, value: [] });
   });
 
   it('a malformed item is a typed error, not a partial history', async () => {
-    const read = await new DynamoConversationStore(client({ sessionId: 's-1', turns: [{ turnNumber: 'x', question: 'q' }], ttl: 9_999_999_999 }), { tableName: 'conversations' }).recent('s-1');
+    const read = await new DynamoConversationStore(client({ sessionId: 's-1', turns: [{ turnNumber: 'x', question: 'q' }], ttl: 9_999_999_999 }), { tableName: 'conversations', windowTurns: 3 }).recent('s-1');
     expect(!read.ok && read.error.kind).toBe('conversation/backend-unavailable');
   });
 
   it('maps a failed read and a failed write to the typed conversation error', async () => {
-    const store = new DynamoConversationStore(failing, { tableName: 'conversations' });
+    const store = new DynamoConversationStore(failing, { tableName: 'conversations', windowTurns: 3 });
     const expected = { ok: false, error: { kind: 'conversation/backend-unavailable', message: 'DynamoDB unavailable' } };
     expect(await store.recent('s-1')).toEqual(expected);
     expect(await store.save('s-1', [turn(1, 'q')])).toEqual(expected);

@@ -450,7 +450,7 @@ inside inline or fenced code. It keeps a bracketed number that names no passage 
   ([D-272](../decision-log.md#d-272)).
 - Bedrock Guardrails grounding scores support. It does not check that a citation number names a retrieved passage.
 
-**Follow-ups.** `ConversationTable` (RetrievalStack) holds 1 item per session (pk `sessionId`) with the last 3 turns.
+**Follow-ups.** `ConversationTable` (RetrievalStack) holds 1 item per session (pk `sessionId`) with the last turns: 6 by default, setting `conversationWindowTurns` (1 to 20, D-273).
 Each save sets `ttl` to 24 h after the turn. A read treats an expired (`ttl <= now`), missing or invalid `ttl` as no
 history, so the session restarts with a new id (D-268). The DynamoDB TTL deletes the item later
 ([retention](data-flow-inventory.md)). `DynamoConversationStore` reads and

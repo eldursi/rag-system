@@ -58,7 +58,7 @@ export class RetrievalStack extends Stack {
       : generationProfile && nonAnswerCheckModelArn ? generationProfile : undefined;
 
     // Follow-up conversations: 1 item per session (pk sessionId) holding its last
-    // 3 turns, deleted by TTL 24 h after its last turn. Read and written by key only (GetItem, PutItem):
+    // turns (context conversationWindowTurns, default 6), deleted by TTL 24 h after its last turn. Read and written by key only (GetItem, PutItem):
     // the query role has no Query or Scan.
     // Turn text is personal data: see docs/system/data-flow-inventory.md. Same removal policy as the
     // other tables; no point-in-time recovery: a lost conversation only restarts.

@@ -143,7 +143,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: `src/implementations/serving/lambda-handler.ts`. The grounding check sees at most the first 1,000 characters (`QUERY_MAX_CHARS`, `guardrails-grounding.ts`).
     - Evidence: `src/implementations/serving/lambda-handler.test.ts`.
 - **FR-ANS-09** (`Partial`) The system must answer multi-turn follow-ups with the earlier turns as context.
-    - How: a follow-up sends `x-rag-session-id`. `ConverseGeneration` reads the last 3 turns from `ConversationTable` and rewrites the question into a standalone one for retrieval. Detail below the list.
+    - How: a follow-up sends `x-rag-session-id`. `ConverseGeneration` reads the last 6 turns (setting `conversationWindowTurns`) from `ConversationTable` and rewrites the question into a standalone one for retrieval. Detail below the list.
     - Evidence: live in dev on 2026-11-19 (stale id) and 2026-11-27 (follow-up, D-205); `conversation-expiry.test.ts` and live in dev on 2026-12-03 (expired id, D-268). Open: mode `secret-header`.
 - **FR-ANS-10** (`Not built (owner decision)`) The system must stream answers to the chat UI.
     - How: not built. The API Gateway REST API precludes streaming (ADR-0019).
@@ -450,7 +450,7 @@ model write the answer from them. The retrieval is close to "naive RAG"; the ans
 |---|---|---|---|
 | Retrieval | Hybrid search: the question is embedded once, and 1 S3 Vectors query merges a keyword (BM25) and a vector ranking with RRF. The top 12 passages go on. Chunking is `SEMANTIC` (ADR-0021). | Hybrid (keyword plus vector) search; see [alternatives and cost](alternatives-and-cost.md#accuracy-evidence). | Ticket 21: measure reranking and query decomposition against today's path |
 | Reranker | None by default. The answer path reranks only when `rerankerModelArn` is set. | A reranker re-orders passages by relevance (Anthropic, Contextual Retrieval, 2024). | Ticket 21 |
-| Follow-up questions | The last 3 turns are kept ([retention](data-flow-inventory.md)), and a follow-up is rewritten into a standalone question for retrieval. | n/a | none |
+| Follow-up questions | The last 6 turns are kept, a setting ([retention](data-flow-inventory.md)), and a follow-up is rewritten into a standalone question for retrieval. | n/a | none |
 | Answering | Deprecated documents are filtered out. A cite-or-refuse gate runs 1 grounding check and the Non-answer check. | "Naive RAG" answers from whatever it retrieved. | none |
 | Visibility and brakes | Every answer shows the index age. An audit record keeps the steps. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY: needs a cited survey of RAG systems]`. | none |
 | Evaluation | Not yet measured against an Evaluation set. | A measured Evaluation set (D-213). | The real-corpus Evaluation set (D-226); ticket 42 |

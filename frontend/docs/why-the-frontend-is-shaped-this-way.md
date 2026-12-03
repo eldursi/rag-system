@@ -32,7 +32,7 @@ The source stays here while the API still changes. `pnpm run pack:check` proves 
 A reader can ask a follow-up ("and for production?") in the same thread.
 
 - **Where the memory lives.** On the server. The first answer returns a `sessionId`. The client sends it back in the `x-rag-session-id` header with the next question.
-  - The API stores the last 3 turns of each session (the question and the answer text) in its DynamoDB `ConversationTable`. A follow-up is rewritten into a standalone question for retrieval. Turn text is personal data: see `docs/system/data-flow-inventory.md`.
+  - The API stores the last 6 turns of each session (a setting) (the question and the answer text) in its DynamoDB `ConversationTable`. A follow-up is rewritten into a standalone question for retrieval. Turn text is personal data: see `docs/system/data-flow-inventory.md`.
 - **What the browser keeps.** The plugin's `src/chat/` folder has the conversation model (`conversation.ts`) and the hook `useRagConversation` (`hooks.ts`). They keep the turns on screen and the session id, in memory only. A page reload starts a new conversation; nothing goes into browser storage, because questions can hold personal data.
 - **What the reader sees.** `<RagChat>` shows every question as a bubble above its answer. Once there is a turn, the widget header shows a "New conversation" icon button (D-271). The button stops any request in flight and forgets the turns and the session id in the browser. The server copy expires on its own, 24 h after the last turn.
 - **The backend plugin.** It forwards `x-rag-session-id` on `/query` only and never logs it (`src/router.ts`).

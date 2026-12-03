@@ -12,6 +12,7 @@ const FULL_ENV = {
   FRESHNESS_REQUIRED_SOURCES: 'gitlab,confluence',
   INDEX_WARN_AFTER_HOURS: '48',
   DAILY_CAP: '40',
+  CONVERSATION_WINDOW_TURNS: '6',
   GUARDRAIL_ID: 'gr-1',
   GUARDRAIL_VERSION: 'DRAFT',
   IO_GUARDRAIL_ID: 'gr-io',
@@ -74,7 +75,7 @@ describe('wiring file', () => {
 describe('the cold-start settings read', () => {
   it('names each missing required variable at cold start', () => {
     // MODEL_ARN is `required-at-cold-start`: synth may omit it, the Lambda may not.
-    for (const name of ['SYSTEM_STATE_TABLE_NAME', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION']) {
+    for (const name of ['SYSTEM_STATE_TABLE_NAME', 'DAILY_CAP', 'AUDIT_LOG_STREAM', 'INDEX_WARN_AFTER_HOURS', 'CONVERSATION_WINDOW_TURNS', 'FEEDBACK_TABLE_NAME', 'MODEL_ARN', 'IO_GUARDRAIL_ID', 'IO_GUARDRAIL_VERSION']) {
       const { [name]: _omit, ...partial } = FULL_ENV;
       expect(() => createProductionApp(partial)).toThrow(new RegExp(`missing required env var: ${name}`));
     }
@@ -110,6 +111,14 @@ describe('non-answer check model selection', () => {
   const judgeOf = (env: NodeJS.ProcessEnv): { config: { modelArn: string } } | undefined =>
     (createProductionApp(env).router as unknown as { deps: { answerPolicy: { nonAnswerCheck?: { config: { modelArn: string } } } } })
       .deps.answerPolicy.nonAnswerCheck;
+
+  // The 1 window setting reaches both the Conversation module and the store's retry.
+  it.each(['2', '6'])('passes CONVERSATION_WINDOW_TURNS=%s to the Conversation and its store', (value) => {
+    const conversation = (createProductionApp({ ...FULL_ENV, CONVERSATION_WINDOW_TURNS: value }).router as unknown as
+      { deps: { conversation: { windowTurns: number; store: { config: { windowTurns: number } } } } }).deps.conversation;
+    expect(conversation.windowTurns).toBe(Number(value));
+    expect(conversation.store.config.windowTurns).toBe(Number(value));
+  });
 
   it('uses NON_ANSWER_CHECK_MODEL_ARN when set', () => {
     expect(judgeOf({ ...FULL_ENV, NON_ANSWER_CHECK_MODEL_ARN: JUDGE })?.config.modelArn).toBe(JUDGE);

@@ -75,6 +75,14 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withWarn(0))).toThrow(/indexWarnAfterHours/);
   });
 
+  // D-273: the conversation window is optional reviewed context; unset -> the stack default (6).
+  it('validates and emits conversationWindowTurns when present (D-273)', () => {
+    const withWindow = (n: unknown) => ({ ...valid, context: { ...valid.context, conversationWindowTurns: n } });
+    expect(contextArguments(parseDeploymentConfig(withWindow(10)))).toContain('conversationWindowTurns=10');
+    expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('conversationWindowTurns');
+    for (const bad of [0, 21]) expect(() => parseDeploymentConfig(withWindow(bad))).toThrow(/conversationWindowTurns/);
+  });
+
   // D-84: budget amounts and the account type are optional reviewed context; unset -> stack defaults.
   it('validates and emits the budget amounts and organizationManagementAccount when present (D-84)', () => {
     const withCost = (extra: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...extra } });

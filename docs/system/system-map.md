@@ -125,7 +125,7 @@ flowchart TD
   end
   QL -->|"embedding, Converse,<br/>ApplyGuardrail"| BR["Amazon Bedrock<br/>Rerank only if configured,<br/>in eu-central-1"]
   QL -->|"QueryVectors, hybrid"| VI["S3 Vectors index"]
-  QL -->|"reads and writes<br/>the last 3 turns"| CT["Conversation table"]
+  QL -->|"reads and writes<br/>the last 6 turns"| CT["Conversation table"]
   QL -->|"reads pause, source records, Spend stop<br/>updates the daily counter"| RD["SystemStateTable"]
   QL -->|"writes"| WR["Audit log group"]
   QL -->|"POST /feedback"| FT["Feedback table"]

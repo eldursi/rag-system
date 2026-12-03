@@ -98,7 +98,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   const router = new Router({
     generation,
     // Follow-up conversations, saved after the Answer policy.
-    conversation: new Conversation(new DynamoConversationStore(docClient, { tableName: settings.conversationTableName })),
+    conversation: new Conversation(
+      new DynamoConversationStore(docClient, { tableName: settings.conversationTableName, windowTurns: settings.conversationWindowTurns }),
+      settings.conversationWindowTurns,
+    ),
     costGuard: new DynamoCostGuard(
       docClient,
       { tableName: settings.systemStateTableName, dailyCap: settings.dailyCap },

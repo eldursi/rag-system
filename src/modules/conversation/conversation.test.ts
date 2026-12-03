@@ -14,10 +14,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const answered = (text: string) => ok({ text, citations: [], refused: false });
 const refused = ok({ text: "I couldn't find an answer to this in the docs.", citations: [], refused: true });
 
-function conversation(turns: Record<string, readonly RecordedTurn[]> = {}, fail: { recent?: boolean; save?: boolean } = {}) {
+function conversation(turns: Record<string, readonly RecordedTurn[]> = {}, fail: { recent?: boolean; save?: boolean } = {}, windowTurns = 6) {
   const store = new FakeConversationStore(turns, fail);
-  return { conversation: new Conversation(store), store };
+  return { conversation: new Conversation(store, windowTurns), store };
 }
+const stored = (count: number): RecordedTurn[] =>
+  Array.from({ length: count }, (_, i) => ({ turnNumber: i + 1, question: `q${i + 1}`, answer: `a${i + 1}`, createdAt: '2026-11-26T10:00:00Z' }));
 
 describe('Conversation.open', () => {
   it('a first question (no id) starts a new session, not restarted, with no read', async () => {
@@ -80,11 +82,11 @@ describe('Conversation.record', () => {
     expect(store.saved).toEqual([{ sessionId: opened.id, turns: [{ turnNumber: 1, question: 'what is alpha?', answer: 'Alpha.', createdAt: expect.any(String) }] }]);
   });
 
-  it('saves a window of the last 3 turns', async () => {
-    const three = [...HISTORY, { turnNumber: 6, question: 'and staging?', answer: 'Team B.', createdAt: '2026-11-26T10:02:00Z' }];
-    const { conversation: c, store } = conversation({ 'sess-1': three });
+  it.each([2, 6])('saves a window of the last %i turns, the window setting', async (windowTurns) => {
+    const { conversation: c, store } = conversation({ 'sess-1': stored(8) }, {}, windowTurns);
     await c.record(await c.open('sess-1'), 'and for production?', answered('x'));
-    expect(store.saved[0]!.turns.map((t) => t.turnNumber)).toEqual([5, 6, 7]);
+    const nine = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    expect(store.saved[0]!.turns.map((t) => t.turnNumber)).toEqual(nine.slice(-windowTurns));
   });
 
   it('a refusal or a gate error is stored with an empty answer', async () => {

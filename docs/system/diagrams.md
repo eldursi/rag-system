@@ -58,7 +58,7 @@ flowchart TD
         APIGW["API Gateway REST, REGIONAL<br/>POST /query, POST /feedback<br/>no authorizer, apiProtection none by default"]
         QFN["Lambda QueryFn<br/>Node 24, 25 s, reserved concurrency 20"]
         BR["Bedrock - Converse with the tagged eu. model profile,<br/>input-output guardrail in the call,<br/>grounding guardrail ApplyGuardrail, Non-answer check"]
-        CONV[("DynamoDB ConversationTable<br/>last 3 turns, logical 24 h expiry")]
+        CONV[("DynamoDB ConversationTable<br/>last 6 turns, logical 24 h expiry")]
         FB[("DynamoDB FeedbackTable")]
         AUD["CloudWatch Logs<br/>/rag/audit-retrieval"]
     end
@@ -487,7 +487,7 @@ graph LR
     subgraph ret["RagRetrievalStack - owns the judgment"]
         QFN["Lambda QueryFn - answer path, Node 24, reserved concurrency 20"]
         FB["DynamoDB FeedbackTable"]
-        CONV["DynamoDB ConversationTable - last 3 turns per session, logical 24 h expiry"]
+        CONV["DynamoDB ConversationTable - last 6 turns per session, logical 24 h expiry"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
     end
 
@@ -871,7 +871,7 @@ Key behaviours:
   and calls S3 Vectors `QueryVectors` with a vector and a keyword part. Then it runs an optional Rerank
   in eu-central-1, then Converse.
 - **Follow-up questions.** A follow-up sends the last answer's `sessionId` in the
-  header `x-rag-session-id`. The Conversation module reads the last 3 turns from
+  header `x-rag-session-id`. The Conversation module reads the last 6 turns from
   `ConversationTable`, and `ConverseGeneration` rewrites the question for retrieval. A session expires
   logically 24 h after its last turn: an expired, missing or invalid `ttl` gives no history and a new session id
   (D-268). In mode
@@ -968,7 +968,7 @@ sequenceDiagram
     participant RR as Bedrock Rerank - eu-central-1
 
     opt a sessionId was sent
-        R->>CT: GetItem - the last 3 turns, an expired ttl or a fault starts a new session
+        R->>CT: GetItem - the last 6 turns, an expired ttl or a fault starts a new session
         R->>B: Converse - rewrite the follow-up into a standalone question, for retrieval only
     end
     R->>B: InvokeModel - embed the question with the KB's embedding model

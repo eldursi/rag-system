@@ -162,7 +162,7 @@ describe('Answer path - conversations', () => {
 
   function withConversation(turns: Record<string, readonly RecordedTurn[]> = { 'sess-1': HISTORY }, fail: { recent?: boolean; save?: boolean } = {}, newId = 'sess-new') {
     const store = new FakeConversationStore(turns, fail);
-    return { store, conversation: new Conversation(store, () => newId) };
+    return { store, conversation: new Conversation(store, 6, () => newId) };
   }
 
   function askIn(router: Router, audit: FakeAuditLog, text: string, sessionId?: string): Promise<QueryResponse> {
@@ -347,7 +347,7 @@ describe('Answer path - a session bound to its owner', () => {
         return ok(FakeAnswerGeneration.defaultDraft());
       },
     };
-    return { generation, asked, conversation: new Conversation(new FakeConversationStore(), () => 'sess-1') };
+    return { generation, asked, conversation: new Conversation(new FakeConversationStore(), 6, () => 'sess-1') };
   }
 
   async function turn(router: Router, audit: FakeAuditLog, binding: SessionBinding, sessionId?: string) {

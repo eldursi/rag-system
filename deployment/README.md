@@ -18,6 +18,7 @@ Unset keeps the stack default. Validation refuses an unknown value.
 | Key | Default | What it does |
 |---|---|---|
 | `apiProtection` | `none` | `none`: no authentication, anyone with the URL can read the corpus (ADR-0019, owner-accepted). `secret-header`: the query Lambda accepts a request only with the header `x-rag-shared-secret` equal to the `ProxySecret` secret that `RagRetrievalStack` creates; other callers get 403 `request/forbidden` before the cost guard (ADR-0020). Set the secret value after the deploy, and the same value as `rag.sharedSecret` in Backstage (`frontend/packages/backstage-plugin-rag/README.md`). There is no third mode. |
+| `conversationWindowTurns` | 6 | How many of the latest turns a follow-up session keeps and sends to the model, from 1 to 20. Each extra turn adds its question and answer to 2 model calls per follow-up (D-273). |
 | `monthlyBudgetUsd` | 84 | The tag-scoped monthly budget. It alerts OpsAlerts at 50 % and 80 % actual and 100 % forecast, and sets the Spend stop at 100 % actual. |
 | `dailyBudgetUsd` | 20 | The tag-scoped daily budget. Alert only. |
 | `organizationManagementAccount` | `false` | `true` only in the AWS Organizations management account: the anomaly monitor then watches the `project` tag. Otherwise it watches AWS services. |

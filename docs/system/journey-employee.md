@@ -15,7 +15,7 @@ An employee uses the "Ask the docs" chat in Backstage to ask about indexed docum
 
 The system searches indexed pages and checks the draft against its sources. If it cannot support an answer, it returns a refusal.
 
-The system uses the last 3 turns for a follow-up. Conversation data becomes eligible for deletion 24 hours after the last turn.
+The system uses the last 6 turns for a follow-up. Conversation data becomes eligible for deletion 24 hours after the last turn.
 Deletion is asynchronous, so the data can remain longer. See [personal data and retention](data-flow-inventory.md).
 
 ## Give feedback

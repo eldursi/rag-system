@@ -44,7 +44,7 @@ p.panel(510, 158, 720, 744, "QueryFn: the steps of 1 question", "Every question 
 A = [(245, 62, ["1  API entry checks", "secret-header mode: x-rag-shared-secret;", "origin, content type, body"]),
      (321, 62, ["2  Freshness check", "SystemStateTable: Content pause and", "Last complete syncs; stale over 48 h"]),
      (397, 62, ["3  Cost guard", "SystemStateTable: Spend stop (strong", "read), then 1 conditional day counter"]),
-     (473, 47, ["4  Open the Conversation", "ConversationTable: the last 3 turns"])]
+     (473, 47, ["4  Open the Conversation", "ConversationTable: the last 6 turns"])]
 B = [(245, 108, ["5  Generate (ConverseGeneration)", "follow-up: Converse rewrites the question",
                  "InvokeModel: the question embedding", "S3 Vectors QueryVectors: hybrid, top k 12",
                  "optional Rerank in eu-central-1", "Converse with the input-output guardrail"]),
@@ -99,7 +99,7 @@ p.pill(1580, 540, 280, "1 answer gate: finalise")
 p.icon("AmazonDynamoDB", 1264, 622, 40)
 p.text(1314, 648, "Amazon DynamoDB tables", size=15, weight="bold")
 TABLES = ((1264, 676, ["SystemStateTable", "Spend stop, day counter, Content", "pause, last syncs, sync locks"]),
-          (1567, 676, ["ConversationTable", "the last 3 turns of a session,", "TTL 24 h after the last turn"]),
+          (1567, 676, ["ConversationTable", "the last 6 turns of a session,", "TTL 24 h after the last turn"]),
           (1264, 750, ["FeedbackTable", "verdicts, TTL 30 days, stream"]))
 for x, y, lines in TABLES:
     p.chip(x, y, 290, 62 if len(lines) == 3 else 47, lines, stroke="#C925D1")

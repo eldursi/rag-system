@@ -32,7 +32,7 @@ Need a page that is not in a path? Use the site navigation or search. Some dated
 ## What the system does
 
 - **Answers:** a grounded answer with citations back to the source document, or a refusal when the corpus cannot support an answer.
-- **Follow-ups:** a follow-up in the same chat keeps the last 3 turns (retention: [data-flow inventory](system/data-flow-inventory.md)).
+- **Follow-ups:** a follow-up in the same chat keeps the last 6 turns, a setting (retention: [data-flow inventory](system/data-flow-inventory.md)).
 - **Search:** one search finds a passage by its words and by its meaning.
 - **Route:** Backstage is the intended route. It has a chat widget and a backend plugin that checks sign-in and forwards to the API.
 - **Protection modes:** the API has no authentication by default (`apiProtection: none`, an owner-accepted risk, ADR-0019). The optional `secret-header` mode accepts only the backend plugin's shared secret (ADR-0020). Details: [system map](system/system-map.md#read-this-first-access-and-status).

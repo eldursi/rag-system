@@ -30,7 +30,7 @@ The owner accepts losing aliases that exist only in stripped front matter.
 Existing identifier metadata remains available for evaluation drafting. No replacement alias processing is added.
 Document checkpoints, versions, pagination and S3 repair information remain durable.
 
-Conversations keep 3 turns and expire logically after 24 hours of inactivity.
+Conversations keep the latest turns (setting `conversationWindowTurns`, default 6, D-273) and expire logically after 24 hours of inactivity.
 Reads return no history when `ttl` is expired, missing or invalid.
 The Conversation module starts a new session; its next save uses the new session ID.
 Physical TTL deletion can occur later. Requests admitted before expiry can finish normally.

@@ -139,6 +139,9 @@ export type GuardrailTier = (typeof GUARDRAIL_TIERS)[number];
 // (production sets dailyCap in deployment/production.json). The cap is a cliff, not a throttle: there
 // is no per-caller fairness (ADR-0005), so 1 user or 1 loop can spend the whole day for everyone.
 export const DEFAULT_DAILY_CAP = 40;
+// How many of the latest turns a follow-up session keeps and sends to the model when context
+// `conversationWindowTurns` is unset. Each extra turn adds its question and answer to 2 model calls (D-273).
+export const DEFAULT_CONVERSATION_WINDOW_TURNS = 6;
 
 type Presence = 'required' | 'required-at-cold-start' | 'optional';
 interface Row<T> {
@@ -167,6 +170,10 @@ export const QUERY_SETTINGS = {
   indexWarnAfterHours: row(int(1), { env: 'INDEX_WARN_AFTER_HOURS', context: 'indexWarnAfterHours', presence: 'required', default: 48, readBy: 'DynamoFreshnessCheck' }),
   feedbackTableName: row(text, { env: 'FEEDBACK_TABLE_NAME', presence: 'required', readBy: 'DynamoFeedback' }),
   conversationTableName: row(text, { env: 'CONVERSATION_TABLE_NAME', presence: 'required', readBy: 'DynamoConversationStore (follow-ups)' }),
+  conversationWindowTurns: row(int(1, 20), {
+    env: 'CONVERSATION_WINDOW_TURNS', context: 'conversationWindowTurns', presence: 'required', default: DEFAULT_CONVERSATION_WINDOW_TURNS,
+    readBy: 'Conversation, DynamoConversationStore',
+  }),
   // Direct browser access is opt-in: no origin, no variable.
   allowedOrigins: row(origins, {
     env: 'TRUSTED_ORIGINS', context: 'allowedOrigins', presence: 'optional', default: [], coldStartDefault: [], omitDefault: true,

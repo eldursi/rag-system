@@ -562,7 +562,7 @@ describe('the audit record can explain the answer it recorded', () => {
     for (const grounded of [true, false]) {
       const router = new Router({
         generation: new FakeAnswerGeneration(),
-        conversation: new Conversation(new FakeConversationStore({}, { save: true })),
+        conversation: new Conversation(new FakeConversationStore({}, { save: true }), 6),
         
         costGuard: new FakeCostGuard(),
         freshnessCheck: new FakeFreshnessCheck(),
@@ -680,7 +680,7 @@ describe('conversations on the Converse path', () => {
     const charged = vi.spyOn(costGuard, 'authorizeAnswer');
     const router = new Router({
       generation: new ConverseGeneration(model, { retriever, modelArn: 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.test' }),
-      conversation: new Conversation(store),
+      conversation: new Conversation(store, 6),
       
       costGuard,
       freshnessCheck: new FakeFreshnessCheck(),

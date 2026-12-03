@@ -22,7 +22,7 @@ Rules: see the root AGENTS.md.
   the KB's model, then 1 S3 Vectors `QueryVectors` with a vector and a keyword (BM25) part. While the full-text field builds, it
   runs vector-only and the audit record says `hybridFallback`.
 - `implementations/dynamo/dynamo-conversation-store.ts` - the `ConversationStore` implementation: 1 item per
-  session in `ConversationTable`, the last 3 turns, TTL 24 h, `GetItem` and a conditional `PutItem` only (D-234).
+  session in `ConversationTable`, the last turns (setting `conversationWindowTurns`, default 6, D-273), TTL 24 h, `GetItem` and a conditional `PutItem` only (D-234).
   A read returns no history when `ttl` is expired (`ttl <= now`), missing or not a number; the Conversation then starts a new session id (D-268).
 - `compose.ts` - the wiring file of the query Lambda (rule 3: the 1 wiring file). `createProductionApp` wires from env; `createFakeRouter` wires fakes.
   It reads env only through `readQuerySettings` (`../contracts/query-settings.ts`, D-104), which also gives the API entry its

@@ -43,6 +43,7 @@ export interface DeploymentConfig {
     readonly generationMaxOutput?: number;
     readonly apiProtection?: ApiProtectionMode;
     readonly indexWarnAfterHours?: number;
+    readonly conversationWindowTurns?: number;
     readonly dailyBudgetUsd?: number;
     readonly monthlyBudgetUsd?: number;
     readonly organizationManagementAccount?: boolean;
@@ -144,6 +145,7 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
   { key: 'generationMaxOutput', cli: 'generationMaxTokens', parse: setting('generationMaxTokens', number) },
   { key: 'apiProtection', parse: setting('apiProtection', string) },
   { key: 'indexWarnAfterHours', parse: setting('indexWarnAfterHours', number) },
+  { key: 'conversationWindowTurns', parse: setting('conversationWindowTurns', number) },
   { key: 'dailyBudgetUsd', parse: positiveInteger },
   { key: 'monthlyBudgetUsd', parse: positiveInteger },
   { key: 'organizationManagementAccount', parse: boolean },

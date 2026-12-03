@@ -126,9 +126,9 @@ largest answer 412 output tokens. Both are under the bounds below (live dev, 202
 | Answer system prompt | 363 tokens | 363 characters (`SYSTEM_PROMPT`, `converse-generation.ts`) |
 | Answer output | 800 tokens | `generationMaxTokens` default (`contracts/query-settings.ts`) |
 | Answer call input | 10,507 tokens | 363 + 6,144 + 4,000 |
-| Earlier turns (follow-up) | 14,400 tokens | 3 turns (`CONVERSATION_WINDOW_TURNS`) × (4,000 + 800) |
-| Follow-up answer call input | 24,907 tokens | 10,507 + 14,400 |
-| Rewrite call | 18,621 in, 200 out | 221-character prompt + 14,400 + 4,000; `REWRITE_MAX_TOKENS` = 200 |
+| Earlier turns (follow-up) | 28,800 tokens | 6 turns (`conversationWindowTurns` default, D-273) × (4,000 + 800) |
+| Follow-up answer call input | 39,307 tokens | 10,507 + 28,800 |
+| Rewrite call | 33,021 in, 200 out | 221-character prompt + 28,800 + 4,000; `REWRITE_MAX_TOKENS` = 200 |
 | Non-answer check | 5,250 in, 8 out | 408-character prompt + 4,000 + 800 + labels, rounded up; `maxTokens: 8` (`bedrock-non-answer-check.ts`) |
 | Grounding check | 56 text units | Clamps in `guardrails-grounding.ts`: source 50 + query 1 + answer 5. AWS bills all 3: it counts "all the characters in the source, query, and model response" (Amazon Bedrock pricing, https://aws.amazon.com/bedrock/pricing/, read 2026-12-03) |
 | Content and prompt-attack filters | 4 text units | 4,000 characters; 1 text unit = 1,000 characters |
@@ -168,8 +168,8 @@ USD, from the sizes and prices above. INFERRED
 | Item | Arithmetic | First question | Follow-up |
 |---|---|---:|---:|
 | Embedding | 4,000 / 1,000 × 0.000026004 | 0.000104 | 0.000104 |
-| Rewrite | 18,621 × 1.10 / 1 M + 200 × 5.50 / 1 M | 0 | 0.021583 |
-| Answer | 10,507 (follow-up: 24,907) × 1.10 / 1 M + 800 × 5.50 / 1 M | 0.015958 | 0.031798 |
+| Rewrite | 33,021 × 1.10 / 1 M + 200 × 5.50 / 1 M | 0 | 0.037423 |
+| Answer | 10,507 (follow-up: 39,307) × 1.10 / 1 M + 800 × 5.50 / 1 M | 0.015958 | 0.047638 |
 | Content and prompt-attack filters | 4 × 0.15 / 1,000 | 0.000600 | 0.000600 |
 | Personal-data masking | 5 × 0.10 / 1,000 | 0.000500 | 0.000500 |
 | Grounding check | 56 × 0.10 / 1,000 | 0.005600 | 0.005600 |
@@ -179,9 +179,9 @@ USD, from the sizes and prices above. INFERRED
 | API Gateway | 1 × 3.50 / 1 M | 0.000004 | 0.000004 |
 | DynamoDB, cost guard | 1 read unit + 1 write unit | 0.000001 | 0.000001 |
 | Audit record | 1,764 bytes (`audit-lisbon.json`, a refusal) × 0.57 / GB | 0.000001 | 0.000001 |
-| **Total** | | **0.0288** | **0.0662** |
+| **Total** | | **0.0288** | **0.0979** |
 
-The Haiku calls make 76 % (first question) to 89 % (follow-up) of the total. The guardrail checks make
+The Haiku calls make 76 % (first question) to 93 % (follow-up) of the total. The guardrail checks make
 most of the rest. The measured Lambda time is lower: the longest recorded answer took 3.2 s (`latencyMs`
 3,196, `q-escalation-21.json`), 0.000027 USD.
 
@@ -205,13 +205,15 @@ The cap is 125 questions a day (`dailyCap`, `deployment/production.json`): 3,750
 | Mix | Arithmetic | USD a month |
 |---|---|---:|
 | Every question a first question, every size at its maximum | 3,750 × 0.028797 | 107.99 |
-| Every question a follow-up with 3 full earlier turns | 3,750 × 0.066220 | 248.33 |
+| Every question a follow-up with 6 full earlier turns | 3,750 × 0.097902 | 367.13 |
 
 The real cost is lower: real questions and answers are far shorter than the maximum. The recorded answers
 were 142 to 641 characters. A measured typical cost needs the token counts that Bedrock reports per call
 (the `InputTokenCount` and `OutputTokenCount` metrics). That measurement is outstanding.
 
-The production monthly budget is 263 USD (`monthlyBudgetUsd`). Even the follow-up upper bound stays below it.
+The production monthly budget is 263 USD (`monthlyBudgetUsd`). The first-question upper bound stays below it. The follow-up
+upper bound at the 6-turn window does not: it is 367 USD. With the 3-turn window it was 248 USD. If real
+follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget (D-273).
 
 Fixed monthly items: outstanding. They depend on the production corpus size and its daily change rate,
 which nobody has measured:
