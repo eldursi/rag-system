@@ -18,6 +18,11 @@ level 4. Use the dev account only.
 - [ ] A question through the query API cites a GitLab and a Confluence document.
 - [ ] `Duration` and `Init Duration` of each Lambda are recorded (no
       regression above 20 % against the Python values in the same dev account, recorded before the deploy).
+- [ ] 1 run against a real public gitlab.com project (no token needed for a public project; pick
+      a small project with Markdown, record its path). The first import, a second run with 0
+      writes, and the citations in 1 answer. Remove the project from the dev allowlist after.
+- [ ] Known gap recorded: real Confluence is first seen in ticket 08 (the client's
+      "[VERIFY at first live run]" items).
 - [ ] A `docs/decision-log.md` entry with the results.
 
 ## Test seam

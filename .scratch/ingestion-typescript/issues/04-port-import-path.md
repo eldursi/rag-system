@@ -34,6 +34,27 @@ Add `@aws-sdk/client-s3` and `client-secrets-manager` (D3).
 - [ ] A broken base64 or non-UTF-8 GitLab answer leaves the stored document unchanged (R5).
 - [ ] The regenerated samples in `sample-corpus/` and `sample-confluence/` are reviewed once; the
       sample tests pass against the TypeScript generators.
+- [ ] Fakes throw the real SDK v3 error classes (`NoSuchKey`, `PreconditionFailed` with
+      `$metadata.httpStatusCode` 412), and the fake `fetch` raises the real undici error shapes
+      (`TypeError: fetch failed` with `cause.code`, `TimeoutError` from `AbortSignal.timeout`).
+- [ ] Opt-in live suite `ingestion/tests/live/checkpoint.live.test.ts` (runs only with
+      `RAG_LIVE_BUCKET=<dev corpus bucket>`; skipped otherwise): 2 writers claim 1 checkpoint and
+      exactly 1 wins; `IfMatch` delete refuses a stale ETag; under a test-only prefix that it
+      deletes after. Results recorded in Comments with the date.
+- [ ] Python decision oracle for the run: `ingestion/oracle/gen_run_oracle.py` runs the Python
+      `import_batch` and cleanup over the fake sources and stores of `ingestion/tests/support/` for
+      about 30 scenario sequences (first import, unchanged, compare, rename, delete, tree walk,
+      unread file, held back then fixed, unreadable project, `more` with saved listing, `wait`,
+      crash and repair, Confluence label flip, cleanup in 2 calls). It writes
+      `ingestion/fixtures/oracle/run.json`: per call the status, keys written, removed, withdrawn,
+      held back, the cursors and the result counters. A Vitest test expects the same decisions.
+      Deliberate differences carry a `tsDiffers` reason.
+- [ ] Hand mutation checks, each recorded as `mutation | test that failed`: listing failure marks
+      nothing removed, compare over 500 paths walks the tree, rename removes the old path, label
+      flip refetches, `assertOwner` before each write, claim `IfNoneMatch` on first write, repair
+      deletes the in-flight pair, retry budget 180 s, `Retry-After` over the call budget returns
+      `retry`, strict base64. A surviving mutation gets a new test.
+- [ ] Coverage of `ingestion/core` and `ingestion/sources` at least 90 % lines and branches.
 - [ ] Green checkpoint, all 4, with test counts.
 
 ## Test seam

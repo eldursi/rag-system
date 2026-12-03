@@ -1,7 +1,22 @@
 # Ingestion in TypeScript: analysis and plan
 
 Status: ready-for-agent (owner approved D1 and D3, 2026-12-03). Written 2026-12-03.
-Tickets: `issues/01` to `issues/08`, in build order.
+Tickets: `issues/02` to `issues/08`, in build order (01, the ADR, is done: ADR-0025, D-274).
+
+## Handoff (2026-12-03)
+
+- Work happens on branch `ingestion-typescript`, in the worktree
+  `/Users/hibaeldursi/Code/rag-system-ingestion-ts`. Do not build in the main checkout: another
+  session has uncommitted comment edits there.
+- Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274).
+- Ticket 02 was built by an agent in that worktree; its code and its test map are uncommitted there.
+  A new session runs `git -C /Users/hibaeldursi/Code/rag-system-ingestion-ts status`, reads the
+  open items and the `## Comments` of ticket 02, finishes what is missing, runs the green
+  checkpoint and commits.
+- When ticket 02 is committed, also record D5 (test additions, coverage dev dependency) in the D-274
+  entry of `docs/decision-log.md`.
+- Then tickets 03 and 04 can run in parallel (separate worktrees from the branch); then 05 to 08
+  in order. The lead commits; builders run no git.
 
 Scope: the production Python in `ingestion/` (6 Lambdas). Out of scope: `eval/` scoring and judges,
 the diagram builders, the slide scripts. The 2 sample generators in `scripts/` move with ingestion,
@@ -148,6 +163,22 @@ Steps 2 to 4 can run as parallel builder tickets after step 1. 1 deploy switches
 
 ## 7. How to test and validate
 
+Owner, 2026-12-03: the unit tests alone are not enough, because hand-written fakes can share the
+code's mistakes. 5 additions close that gap; each ticket lists its part.
+
+- **Python decision oracle.** While Python exists, scripts in `ingestion/oracle/` run the Python over
+  fixed inputs and scenario sequences and commit the decisions (keys written, removed, held back,
+  cursors, outcomes, error names) to `ingestion/fixtures/oracle/`. The TypeScript must reach the
+  same decisions. Bytes are not compared. The fixtures stay after Python is deleted, and CI needs
+  no Python.
+- **Real SDK error classes in fakes,** and opt-in live suites against the dev table and bucket
+  (`RAG_LIVE_TABLE`, `RAG_LIVE_BUCKET`) in tickets 03 and 04, before ticket 07.
+- **Hand mutation checks** on the critical rules of each ticket: break the rule, a test must fail.
+- **Coverage** with `@vitest/coverage-v8` (owner-approved dev dependency): at least 90 % lines and
+  branches on the ported code, reported, not yet enforced.
+- **1 real source in dev:** a public gitlab.com project (ticket 07). Real Confluence stays a known
+  gap until the company account.
+
 1. **Ported behaviour tests (every commit).** Every Python test has a TypeScript twin with the same
    name. The fakes in `ingestion/tests/support/` become TypeScript.
 2. **Contract tests (every commit).** The TypeScript writers produce the example items in
@@ -188,6 +219,8 @@ Owner, 2026-12-03:
 - **D3 Dependencies:** approved: `@aws-sdk/client-s3`, `client-sfn`, `client-bedrock-agent`,
   `client-cloudwatch`, `client-secrets-manager`.
 - **D4 Rollout:** 1 deploy for all 6 Lambdas.
+- **D5 Test additions:** the 5 additions of section 7, including the dev dependency
+  `@vitest/coverage-v8`.
 
 Deliberate behaviour changes: `redirect: 'error'` on source API calls (R7); unhandled Python
 built-in error names become named TypeScript errors in ops emails (R6).

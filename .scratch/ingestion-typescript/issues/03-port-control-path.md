@@ -29,6 +29,25 @@ Add `@aws-sdk/client-sfn`, `client-bedrock-agent` and `client-cloudwatch` (D3).
 - [ ] Every finalisation outcome of `finalise_index/handler.py` has a test: indexed, superseded,
       released (startRejected, jobFailed, documentsFailed, importIncomplete), retained
       (unreadableStatus, uncertainStart, activeJob, inspectionFailed).
+- [ ] Fakes throw the real SDK v3 error classes (`ConditionalCheckFailedException`,
+      `TransactionCanceledException` with `CancellationReasons`, `ExecutionAlreadyExists`,
+      `ResourceNotFoundException`, `ThrottlingException`), built with their constructors, never
+      plain objects shaped like what the code expects.
+- [ ] Opt-in live suite `ingestion/tests/live/lock.live.test.ts` (runs only with
+      `RAG_LIVE_TABLE=<dev SystemStateTable name>`; skipped otherwise): acquire, take over, commit
+      landed, commit retried, commit superseded, lock lost, release, against the dev table, on a
+      test-only source name. Results recorded in Comments with the date.
+- [ ] Python decision oracle for the control path: `ingestion/oracle/gen_control_oracle.py` runs the
+      Python lock, acceptance, finalisation and consumer over fake tables and writes
+      `ingestion/fixtures/oracle/control.json` (outcome, items written, conditions used, error name).
+      A Vitest test expects the same decisions from the TypeScript. Deliberate differences carry a
+      `tsDiffers` reason.
+- [ ] Hand mutation checks, each recorded as `mutation | test that failed`: release condition,
+      take-over condition, commit Put condition (`snapshotCapturedAt <=`), `CancellationReasons[0]`
+      index, safe-recovery time check (expiry plus drain), active-job check, the 5-key request check,
+      the definitive start-error list. A surviving mutation gets a new test.
+- [ ] Coverage of the control path at least 90 % lines and branches (`pnpm run
+      test:coverage:ingestion`).
 - [ ] Green checkpoint, all 4, with test counts.
 
 ## Test seam
