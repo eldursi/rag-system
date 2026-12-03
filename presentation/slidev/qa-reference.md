@@ -24,10 +24,10 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
    Cursor is the intended client and remains untested. One other client received a cited answer.
    Evidence: slide 66; `docs/connect-ai-coding-tool.md`.
 
-4. **Why are only 3 conversation turns kept?**
-   The code uses a fixed window of 3. D-180 records the choice but gives no evidence that 3 is optimal.
-   A larger window increases retained text and model input. Measure follow-up quality, cost and retention needs
-   before changing it. Evidence: `src/modules/interfaces/conversation-store.ts`; D-180; D-234.
+4. **How many conversation turns are kept, and why not more?**
+   6 by default. It is the setting `conversationWindowTurns` (1 to 20), like `dailyCap`. Each extra turn adds its
+   question and answer to 2 model calls, so the window keeps the cost per question bounded; the daily cap counts
+   questions, not tokens. Evidence: `contracts/query-settings.ts`; D-273.
 
 ## Engineers new to RAG
 

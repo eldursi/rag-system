@@ -442,7 +442,7 @@ The risks that block company use sit at the corpus boundary and the API boundary
 
 **If useful:**
 - API Gateway throttles at 3 requests a second. The daily cap and the spend stop bound the damage of a flood.
-- The audit record holds the question and the retrieved and cited pages, not the answer text. The conversation table keeps the last 3 turns for 24 hours.
+- The audit record holds the question and the retrieved and cited pages, not the answer text. The conversation table keeps the last 6 turns for 24 hours.
 - The IAM grants are pinned by an architecture test, but no external IAM review has run, and IAM Access Analyzer and cdk-nag are not used.
 
 **Reference (not spoken):**
@@ -579,7 +579,7 @@ layout: default
 <tr><td>FreshnessTable</td><td>Source locks, freshness, Content pause</td><td>Per source</td></tr>
 <tr><td>ExactIndexTable</td><td>Exact identifiers, related links</td><td>1 row per document and identifier</td></tr>
 <tr><td>CostTable</td><td>Daily counts, spend stop, email cap</td><td>Per UTC day; spend stop until reset</td></tr>
-<tr><td>ConversationTable</td><td>Last 3 turns of a conversation</td><td>Expires 24 h after the last turn</td></tr>
+<tr><td>ConversationTable</td><td>Last 6 turns of a conversation</td><td>Expires 24 h after the last turn</td></tr>
 <tr><td>FeedbackTable</td><td>Verdicts; its stream starts the notifier</td><td>TTL 30 days</td></tr>
 <tr><td>Secrets Manager</td><td>Source tokens</td><td>Written by an operator</td></tr>
 </tbody></table>
@@ -634,7 +634,7 @@ layout: default
 </style>
 
 <!--
-Every answered question writes an audit record before the answer leaves, and if that write fails, no answer is returned. The record shows what was asked, what was found and what was cited, as links only. It doesn't hold the answer text or any passage text: a snippet would copy document text into a 2nd store with its own retention. So the audit record alone can't reconstruct the answer. The conversation table keeps the last 3 turns, with answer text, for 24 hours after the last turn.
+Every answered question writes an audit record before the answer leaves, and if that write fails, no answer is returned. The record shows what was asked, what was found and what was cited, as links only. It doesn't hold the answer text or any passage text: a snippet would copy document text into a 2nd store with its own retention. So the audit record alone can't reconstruct the answer. The conversation table keeps the last 6 turns, with answer text, for 24 hours after the last turn.
 
 Question text can hold personal data. Configured retention isn't a privacy or compliance judgement on its own, and our data-flow inventory is still a draft that needs review before company use.
 
