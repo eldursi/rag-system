@@ -3,8 +3,10 @@
 // client raises for a failed precondition. S3 has no modeled class for that 412: the deserializer builds an
 // `S3ServiceException` whose `name` is the error code and whose `$metadata.httpStatusCode` is the status
 // (read in node_modules/@aws-sdk/client-s3, 3.1183).
+import { createHash } from 'node:crypto';
 import {
-  DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, NoSuchKey, PutObjectCommand, S3ServiceException,
+  DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, NoSuchKey, NotFound,
+  PutObjectCommand, S3ServiceException,
 } from '@aws-sdk/client-s3';
 import type { S3Sender } from '../../aws/s3-object-store.js';
 
@@ -15,6 +17,14 @@ export function preconditionFailed(code = 'PreconditionFailed', status = 412): S
   });
 }
 
+/** The 409 S3 answers when 2 conditional writes (or a write and a delete) of 1 key overlap. */
+export const conditionalConflict = (): S3ServiceException => preconditionFailed('ConditionalRequestConflict', 409);
+
+/** The ETag S3 gives a single-PUT object in an SSE-S3 bucket: the MD5 of the bytes, in double quotes. */
+export const md5Etag = (body: Uint8Array): string => `"${createHash('md5').update(body).digest('hex')}"`;
+
+const noSuchKey = (): NoSuchKey => new NoSuchKey({ message: 'The specified key does not exist.', $metadata: { httpStatusCode: 404 } });
+
 interface Stored { body: Uint8Array; etag: string }
 
 export interface PutInput { Key: string; IfMatch?: string; IfNoneMatch?: string; ContentType?: string }
@@ -24,17 +34,25 @@ export class FakeS3 {
   readonly gets: { Bucket?: string; Key?: string }[] = [];
   readonly puts: PutInput[] = [];
   readonly deletes: { Key: string; IfMatch?: string }[] = [];
+  readonly heads: string[] = [];
+  /** The keys of each DeleteObjects call. */
+  readonly deleteBatches: string[][] = [];
   /** The next PutObject throws this. */
   failNextWrite: Error | null = null;
+  /** The next DeleteObject throws this. */
+  failNextDelete: Error | null = null;
+  /** DeleteObjects answers these keys with an entry in `Errors` (key -> error code). */
+  readonly deleteObjectsErrors = new Map<string, string>();
   /** Keys per ListObjectsV2 page (0: all in 1 page). */
   pageSize = 0;
-  private revision = 0;
 
   readonly send = (async (command: unknown): Promise<any> => {
     if (command instanceof GetObjectCommand) {
       this.gets.push({ Bucket: command.input.Bucket, Key: command.input.Key });
       return this.get(command.input.Key!);
     }
+    if (command instanceof HeadObjectCommand) return this.head(command.input.Key!);
+    if (command instanceof DeleteObjectsCommand) return this.removeMany((command.input.Delete?.Objects ?? []).map((o) => o.Key!));
     if (command instanceof PutObjectCommand) return this.put(command.input as PutInput & { Body: string | Uint8Array });
     if (command instanceof DeleteObjectCommand) return this.remove(command.input as { Key: string; IfMatch?: string });
     if (command instanceof ListObjectsV2Command) return this.list(command.input.Prefix ?? '', command.input.ContinuationToken);
@@ -43,11 +61,19 @@ export class FakeS3 {
 
   private get(key: string) {
     const found = this.objects.get(key);
-    if (!found) throw new NoSuchKey({ message: 'The specified key does not exist.', $metadata: { httpStatusCode: 404 } });
+    if (!found) throw noSuchKey();
     return {
       ETag: found.etag,
       Body: { transformToByteArray: async () => found.body, transformToString: async () => new TextDecoder().decode(found.body) },
     };
+  }
+
+  private head(key: string) {
+    this.heads.push(key);
+    const found = this.objects.get(key);
+    // A HEAD has no body, so S3 cannot name the error: the client raises `NotFound`, not `NoSuchKey`.
+    if (!found) throw new NotFound({ message: 'UnknownError', $metadata: { httpStatusCode: 404 } });
+    return { ETag: found.etag, ContentLength: found.body.length };
   }
 
   private put(input: PutInput & { Body: string | Uint8Array }) {
@@ -58,18 +84,40 @@ export class FakeS3 {
       throw error;
     }
     const previous = this.objects.get(input.Key);
+    if (input.IfMatch !== undefined && !previous) throw noSuchKey();
     if ((input.IfNoneMatch === '*' && previous) || (input.IfMatch !== undefined && previous?.etag !== input.IfMatch)) throw preconditionFailed();
-    this.revision += 1;
-    const etag = `"${this.revision}"`;
-    this.objects.set(input.Key, { body: typeof input.Body === 'string' ? new TextEncoder().encode(input.Body) : input.Body, etag });
+    const body = typeof input.Body === 'string' ? new TextEncoder().encode(input.Body) : input.Body;
+    const etag = md5Etag(body);
+    this.objects.set(input.Key, { body, etag });
     return { ETag: etag };
   }
 
   private remove(input: { Key: string; IfMatch?: string }) {
     this.deletes.push({ Key: input.Key, IfMatch: input.IfMatch });
-    if (input.IfMatch !== undefined && this.objects.get(input.Key)?.etag !== input.IfMatch) throw preconditionFailed();
+    if (this.failNextDelete) {
+      const error = this.failNextDelete;
+      this.failNextDelete = null;
+      throw error;
+    }
+    const previous = this.objects.get(input.Key);
+    if (input.IfMatch !== undefined && !previous) throw noSuchKey();
+    if (input.IfMatch !== undefined && previous?.etag !== input.IfMatch) throw preconditionFailed();
     this.objects.delete(input.Key);
     return {};
+  }
+
+  private removeMany(keys: string[]) {
+    this.deleteBatches.push(keys);
+    if (keys.length > 1000) {
+      throw new S3ServiceException({ name: 'MalformedXML', $fault: 'client', $metadata: { httpStatusCode: 400 }, message: 'more than 1000 keys' });
+    }
+    const Errors: { Key: string; Code: string }[] = [];
+    for (const key of keys) {
+      const code = this.deleteObjectsErrors.get(key);
+      if (code) Errors.push({ Key: key, Code: code });
+      else this.objects.delete(key);
+    }
+    return { Errors: Errors.length > 0 ? Errors : undefined };
   }
 
   private list(prefix: string, token: string | undefined) {
