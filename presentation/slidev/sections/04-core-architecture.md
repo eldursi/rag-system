@@ -68,7 +68,7 @@ Let's start there.
 **Not spoken:**
 - Schedules: 03:00 and 12:00 UTC (`infra/constructs/sync-timing.ts`, `SYNC_SCHEDULE_HOURS_UTC`). Both schedules stay disabled until `syncSchedulesEnabled` is true.
 - "Ingestion job" is the AWS name (StartIngestionJob); in our terms it is indexing. Never say "ingestion" for import.
-- The ops band shows the EventBridge Pipe of D-270 (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to `OpsAlerts`.
+- The ops band shows the feedback EventBridge Pipe (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to `OpsAlerts`.
 - Component: `components/anim/CoreMap.vue`, focus `all`, steps 1 to 4 draw 1 dashed box per phase.
 
 **Reference (not spoken):**

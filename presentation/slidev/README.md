@@ -56,7 +56,7 @@ review findings behind the deck are in `.claude/reports/architecture-review-2026
 | 8 · Feedback and observability | `sections/08-feedback-observability.md` | Phase 4: gathering feedback ... Where to look when an answer goes wrong |
 | 9 · The full architecture | `sections/09-evaluation.md` | Ask the Docs system: the full architecture |
 | 10 · Live demo | `sections/10-demo.md` | Game placeholder (hidden, `hide: true`) |
-| 10 · Next steps | `sections/11-next-steps.md` | What's next: ask from where you already work ... Any questions? |
+| 10 · Next steps | `sections/11-next-steps.md` | What's next: MCP through AgentCore Gateway ... Any questions? |
 
 `sections/appendix.md` (Technical appendix) is on disk, but `slides.md` does not import it, so it is not in the deck.
 

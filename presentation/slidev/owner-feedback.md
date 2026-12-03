@@ -274,4 +274,6 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R10-28 "What's next: more sources to answer from" plays on its own (1 source every 9 s); notes have no clicks.
 - [x] R10-29 "What's next: proving each change helps" retitled "Evaluation" and plays on its own (1 step every 7 s).
 - [x] R10-30 "Any questions?" made more exciting: owner chose chat bubbles (3 typing bubbles merge into 1 big "Any questions?" bubble; components/anim/QuestionsEnd.vue).
-- [ ] R10-31 "What's next: ask from where you already work": owner asks whether Slack and Copilot can come through MCP, so the slide is about enabling MCP through AgentCore Gateway. Proposal given (Slackbot MCP Client; Copilot Studio MCP tool; sign-in, data-flow and "our own" caveats); waiting for the owner's go-ahead.
+- [x] R10-31 "What's next: MCP through AgentCore Gateway": Slack (Slackbot MCP client) and Copilot (Copilot Studio agent) come through 1 MCP server on AgentCore Gateway; plays on its own (1 step every 15 s). Owner: never reference decision ids (D-...) in the notes, and never say "that was already decided".
+- [x] R10-32 The page fills the screen: the area around the 16:9 slide uses the slide background (no black bars on a 16:10 screen); content stays centred (style.css).
+- [x] R10-33 "What happens when you ask a question": the handwritten-style notes looked chunky; they now use the deck font (QuestionTimeFlow.vue).

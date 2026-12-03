@@ -27,7 +27,7 @@ So let's look at what happens once that request is on the queue.
 
 **Not spoken:**
 - Queue: `IndexSourceRequests`, retention 14 days, dead-letter queue after 5 receives; both alarmed.
-- Optional, if asked "Why a Knowledge Base for indexing but not for questions?": "Indexing is where the managed service does real work: parsing, splitting, embedding, writing. At question time we need hybrid search, and the Knowledge Base query APIs don't offer it on S3 Vectors. So Bedrock builds the index, and our code reads it." (D-109, D-180.)
+- Optional, if asked "Why a Knowledge Base for indexing but not for questions?": "Indexing is where the managed service does real work: parsing, splitting, embedding, writing. At question time we need hybrid search, and the Knowledge Base query APIs don't offer it on S3 Vectors. So Bedrock builds the index, and our code reads it." (See `docs/decision-log.md`.)
 
 **Reference (not spoken):**
 - Evidence type: project decision (Knowledge Base for indexing, native CloudFormation, D-109); constraint (no HYBRID search type on a Knowledge Base on S3 Vectors, D-180).
@@ -178,7 +178,7 @@ And I haven't compared the strategies on company docs.
 So let's see what that choice looks like in code.
 
 **Not spoken:**
-- AWS quote (checked 2026-12-03, Bedrock user guide "How content chunking works for knowledge bases"): "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store." ADR-0021, D-128.
+- AWS quote (checked 2026-12-03, Bedrock user guide "How content chunking works for knowledge bases"): "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store."
 - Semantic chunking has no overlap setting in Bedrock. Owner decision 2026-12-03: leave the 512-token gap for now (research: `.claude/research/semantic-chunking-overlap.md`).
 - Optional, if asked about overlap evidence: studies that measured it (Chroma 2024; arXiv 2601.14123) found little or no gain, even for fixed-size chunks. None measured overlap on semantic chunks.
 - Before this, the system used fixed-size 512-token chunks with 20% overlap.
@@ -264,11 +264,11 @@ Each one is then embedded and written into S3 Vectors.
 
 **Not spoken:**
 - Source: `infra/constructs/s3-vectors-kb-construct.ts` (`CfnDataSource`); the slide wraps `semanticChunkingConfiguration` onto 3 lines.
-- 512 rationale: ADR-0021; Titan V2 accepts up to 8,192 tokens, so there is room to raise it if evaluation shows chunks are too small.
-- AWS values, checked 2026-12-03: the AWS ML blog on advanced chunking recommends buffer 1 and breakpoint 95, but max tokens 300, not 512. So 1 and 95 match AWS; 512 is our own choice (ADR-0021: the old fixed-size ceiling). Do not call 512 an AWS value. Spoken only as "starting values".
+- 512 rationale: Titan V2 accepts up to 8,192 tokens, so there is room to raise it if evaluation shows chunks are too small.
+- AWS values, checked 2026-12-03: the AWS ML blog on advanced chunking recommends buffer 1 and breakpoint 95, but max tokens 300, not 512. So 1 and 95 match AWS; 512 is our own choice (the old fixed-size ceiling). Do not call 512 an AWS value. Spoken only as "starting values".
 - In production the old data source is retained on replacement, so its vectors stay until someone deletes them by hand.
 - Breakpoint percentile threshold, AWS wording (API reference SemanticChunkingConfiguration, read 2026-12-03): "adjacent sentences that are less similar than that percentage of sentence pairs are divided into separate chunks. For example, if you set the threshold to 90, then the 10 percent of sentence pairs that are least similar are split." Range 50 to 99; buffer size 0 or 1. User guide kb-chunking.html: "A higher threshold results in fewer chunks and typically larger average chunk size." Chunks over maxTokens are split again.
-- Name: `-s3-` marks the S3 data source, the suffix is the prefix name (`gitlab`, `confluence`), `-sem` marks semantic chunking (D-22, ADR-0021; CloudFormation creates the replacement before deleting the old one, so the same name would conflict).
+- Name: `-s3-` marks the S3 data source, the suffix is the prefix name (`gitlab`, `confluence`), `-sem` marks semantic chunking (CloudFormation creates the replacement before deleting the old one, so the same name would conflict).
 
 **Reference (not spoken):**
 - Shown lines are copied from the `CfnDataSource` block. Line 5 stands for the omitted `dataSourceConfiguration` block, and `semanticChunkingConfiguration` is wrapped onto 3 lines to fit at 18 px. The source has it on 1 line. The synthesized template (2026-12-03) has the same 3 values on both data sources, `rag-s3v-kb-s3-gitlab-sem` and `rag-s3v-kb-s3-confluence-sem`.
@@ -381,8 +381,8 @@ If quality or latency falls short, I'd revisit it.
 So what does one of those vectors actually look like?
 
 **Not spoken:**
-- Managed Knowledge Base closed: D-149. Its reranker works only with its own embedding model, and AWS doesn't say where its managed models run, so the EU rule would be unconfirmed.
-- S3 Vectors prices (eu-west-1, `docs/system/alternatives-and-cost.md`): 0.06 USD per GB-month; 0.0025 USD per 1,000 queries. Hybrid search: D-180.
+- Managed Knowledge Base is closed. Its reranker works only with its own embedding model, and AWS doesn't say where its managed models run, so the EU rule would be unconfirmed.
+- S3 Vectors prices (eu-west-1, `docs/system/alternatives-and-cost.md`): 0.06 USD per GB-month; 0.0025 USD per 1,000 queries.
 - Load, if asked: `alternatives-and-cost.md` assumes "about 25 daily users" `[OWNER]` confirm its basis (the file cites only `deployment/production.json`, which holds the cap, not a user count); production cap is 125 questions a day. (The earlier draft said "around 100 people": that figure is the Q Business pricing basis in the same file, not our load.)
 - The same file says the S3 Vectors engine was "chosen to own the vector store, not for cost" (owner 2026-11-18). The slide (owner R3-11) gives cost and pricing model as the reason. Be ready to say both: control first, and the pricing model fits.
 - OpenSearch Serverless: AWS allows a minimum of 0 OCUs (scale to zero) only for a NextGen collection group; a Classic group's minimum is 1 (AWS developer guide, "Collection group capacity limits"). So do not claim a standing cost in general. The narration says only how it is priced.
@@ -443,7 +443,7 @@ Every changed page is now chunks, numbers and metadata in S3 Vectors, ready to b
 
 **Not spoken:**
 - Image: `/screenshots/s3-vectors-vector.png`, a labelled rendering of 1 read-only GetVectors result (2026-12-03).
-- Limits, only if asked (owner R3-14: not on the slide): 1 KB and 35 keys of custom metadata per vector; the importer holds a document back at 921 bytes or 30 keys, because a file over 1 KB is skipped with no alarm (D-163).
+- Limits, only if asked (owner R3-14: not on the slide): 1 KB and 35 keys of custom metadata per vector; the importer holds a document back at 921 bytes or 30 keys, because a file over 1 KB is skipped with no alarm.
 
 **Reference (not spoken):**
 - Synthesized index (2026-12-03): NonFilterableMetadataKeys AMAZON_BEDROCK_TEXT, AMAZON_BEDROCK_METADATA, url, title, commit.

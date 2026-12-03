@@ -138,7 +138,7 @@ But what exactly is RAG?
 **Not spoken:**
 - Optional, if time: "People call that long-prompt effect context rot."
 - "Chunk" is defined here, once. From now on just say "chunk".
-- No answer path runs an agentic loop: AGENTS.md rule 5, D-142 (an owner decision on cost and control; reopens only with evidence and a new ADR).
+- No answer path runs an agentic loop: AGENTS.md rule 5 (a choice made for cost and control; it reopens only with evidence and a new ADR).
 - Likely question, fine-tuning: it changes the model, gives no source to cite, and goes stale when the docs change.
 - Likely question, plain search: it returns pages that might be relevant, and leaves the reading and combining to you.
 - Component: `components/anim/ThreeWays.vue` (option 1 on arrival, then 2, 3, and the choice).

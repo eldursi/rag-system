@@ -214,3 +214,7 @@ table.t.tight td { padding: 5px 10px; }
    colours. In the dark theme they are inverted with hue kept, so they read as dark panels; the light
    theme and the docs images are unchanged. */
 html.dark .light-art { filter: invert(0.92) hue-rotate(180deg); }
+
+/* The area around the slide (a screen that is not 16:9) uses the slide background, so the page fills the
+   whole screen and the content stays centred (owner 2026-12-03: no black bars). */
+html, body, #app, #page-root, #slide-container, .slidev-slide-container { background: var(--page) !important; }

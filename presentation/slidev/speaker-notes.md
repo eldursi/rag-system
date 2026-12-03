@@ -205,7 +205,7 @@ But what exactly is RAG?
 **Not spoken:**
 - Optional, if time: "People call that long-prompt effect context rot."
 - "Chunk" is defined here, once. From now on just say "chunk".
-- No answer path runs an agentic loop: AGENTS.md rule 5, D-142 (an owner decision on cost and control; reopens only with evidence and a new ADR).
+- No answer path runs an agentic loop: AGENTS.md rule 5 (a choice made for cost and control; it reopens only with evidence and a new ADR).
 - Likely question, fine-tuning: it changes the model, gives no source to cite, and goes stale when the docs change.
 - Likely question, plain search: it returns pages that might be relevant, and leaves the reading and combining to you.
 - Component: `components/anim/ThreeWays.vue` (option 1 on arrival, then 2, 3, and the choice).
@@ -474,7 +474,7 @@ That is the theory.
 But how do I actually build this for our own docs, on AWS?
 
 **Not spoken:**
-- Likely question, "Does it search again if the chunks are weak?": no, 1 search per question; the application runs the steps, not the model (D-142).
+- Likely question, "Does it search again if the chunks are weak?": no, 1 search per question; the application runs the steps, not the model.
 - Component: `components/anim/QuestionTimeFlow.vue` (steps 0 to 5).
 
 **Reference (not spoken):**
@@ -536,7 +536,7 @@ Let's start there.
 **Not spoken:**
 - Schedules: 03:00 and 12:00 UTC (`infra/constructs/sync-timing.ts`, `SYNC_SCHEDULE_HOURS_UTC`). Both schedules stay disabled until `syncSchedulesEnabled` is true.
 - "Ingestion job" is the AWS name (StartIngestionJob); in our terms it is indexing. Never say "ingestion" for import.
-- The ops band shows the EventBridge Pipe of D-270 (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to `OpsAlerts`.
+- The ops band shows the feedback EventBridge Pipe (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to `OpsAlerts`.
 - Component: `components/anim/CoreMap.vue`, focus `all`, steps 1 to 4 draw 1 dashed box per phase.
 
 **Reference (not spoken):**
@@ -612,7 +612,7 @@ So that's what we import.
 The second question is how we notice that something's changed.
 
 **Not spoken:**
-- D-269 (2026-12-03): the corpus is what is configured for import; no separate approval step; everyone with Backstage access can read what is indexed. ADR-0010.
+- Corpus rule (2026-12-03): the corpus is what is configured for import; no separate approval step; everyone with Backstage access can read what is indexed.
 - The intention is that the service accounts have an ordinary employee's read rights. That is a configuration intention, not a verified control.
 - Likely question, "Who can add a space?": whoever can change `deployment/production.json` and pass the reviewed CI diff. Production has never been deployed.
 - Names on the diagram are illustrative.
@@ -660,9 +660,9 @@ And if it isn't, the schedule is easy to change.
 So let's follow one of those scheduled runs and see what it actually does.
 
 **Not spoken:**
-- D-211; `infra/constructs/sync-timing.ts`. Gaps between runs: 9 and 15 hours. A start is not a completed run.
+- Timing: `infra/constructs/sync-timing.ts`. Gaps between runs: 9 and 15 hours. A start is not a completed run.
 - Change detection: GitLab compares commit SHAs; Confluence compares page versions. Unchanged content is never rewritten.
-- Optional, if time: "There's also no managed connector that covers both. AWS has no GitLab connector, and new Confluence connectors aren't supported on a Knowledge Base like ours. So we own the import code." (D-149, `docs/system/alternatives-and-cost.md`.)
+- Optional, if time: "There's also no managed connector that covers both. AWS has no GitLab connector, and new Confluence connectors aren't supported on a Knowledge Base like ours. So we own the import code." (`docs/system/alternatives-and-cost.md`.)
 
 **Reference (not spoken):**
 - Evidence type: constraint (connector coverage) and project decision (schedule).
@@ -706,7 +706,7 @@ So that's a normal run.
 - The metadata file holds the page URL, the title, when the page changed and whether it is deprecated. A page that has gone from Confluence gets a removal marker instead: our copy and its metadata file are deleted.
 - If Confluence asks the importer to slow down, the child run waits as long as it is asked to (WaitForRetryAfter).
 - Map concurrency: default 1, cap 40 per source. The importer saves a checkpoint after each batch, so a large space never needs 1 long Lambda call.
-- Confluence pages are stored as rendered HTML (D-126; our own Markdown converter lost macros). GitLab: `.md` files only.
+- Confluence pages are stored as rendered HTML (our own Markdown converter lost macros). GitLab: `.md` files only.
 - The index request has 5 keys (`contracts/sync-protocol.contract.json`).
 - If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
 
@@ -804,7 +804,7 @@ So that's import.
 The pages are in the bucket, but nothing can search them yet.
 
 **Not spoken:**
-- Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The D-265 heading in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.
+- Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The decision-log heading for this work in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.
 - The Confluence failure on the slide is illustrative.
 - Lock recovery: if a run dies holding a lock, the next schedule takes it over only once the holder has ended and nothing can still write (`ingestion/common/lock.py`).
 
@@ -833,7 +833,7 @@ So let's look at what happens once that request is on the queue.
 
 **Not spoken:**
 - Queue: `IndexSourceRequests`, retention 14 days, dead-letter queue after 5 receives; both alarmed.
-- Optional, if asked "Why a Knowledge Base for indexing but not for questions?": "Indexing is where the managed service does real work: parsing, splitting, embedding, writing. At question time we need hybrid search, and the Knowledge Base query APIs don't offer it on S3 Vectors. So Bedrock builds the index, and our code reads it." (D-109, D-180.)
+- Optional, if asked "Why a Knowledge Base for indexing but not for questions?": "Indexing is where the managed service does real work: parsing, splitting, embedding, writing. At question time we need hybrid search, and the Knowledge Base query APIs don't offer it on S3 Vectors. So Bedrock builds the index, and our code reads it." (See `docs/decision-log.md`.)
 
 **Reference (not spoken):**
 - Evidence type: project decision (Knowledge Base for indexing, native CloudFormation, D-109); constraint (no HYBRID search type on a Knowledge Base on S3 Vectors, D-180).
@@ -966,7 +966,7 @@ And I haven't compared the strategies on company docs.
 So let's see what that choice looks like in code.
 
 **Not spoken:**
-- AWS quote (checked 2026-12-03, Bedrock user guide "How content chunking works for knowledge bases"): "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store." ADR-0021, D-128.
+- AWS quote (checked 2026-12-03, Bedrock user guide "How content chunking works for knowledge bases"): "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store."
 - Semantic chunking has no overlap setting in Bedrock. Owner decision 2026-12-03: leave the 512-token gap for now (research: `.claude/research/semantic-chunking-overlap.md`).
 - Optional, if asked about overlap evidence: studies that measured it (Chroma 2024; arXiv 2601.14123) found little or no gain, even for fixed-size chunks. None measured overlap on semantic chunks.
 - Before this, the system used fixed-size 512-token chunks with 20% overlap.
@@ -1023,11 +1023,11 @@ Each one is then embedded and written into S3 Vectors.
 
 **Not spoken:**
 - Source: `infra/constructs/s3-vectors-kb-construct.ts` (`CfnDataSource`); the slide wraps `semanticChunkingConfiguration` onto 3 lines.
-- 512 rationale: ADR-0021; Titan V2 accepts up to 8,192 tokens, so there is room to raise it if evaluation shows chunks are too small.
-- AWS values, checked 2026-12-03: the AWS ML blog on advanced chunking recommends buffer 1 and breakpoint 95, but max tokens 300, not 512. So 1 and 95 match AWS; 512 is our own choice (ADR-0021: the old fixed-size ceiling). Do not call 512 an AWS value. Spoken only as "starting values".
+- 512 rationale: Titan V2 accepts up to 8,192 tokens, so there is room to raise it if evaluation shows chunks are too small.
+- AWS values, checked 2026-12-03: the AWS ML blog on advanced chunking recommends buffer 1 and breakpoint 95, but max tokens 300, not 512. So 1 and 95 match AWS; 512 is our own choice (the old fixed-size ceiling). Do not call 512 an AWS value. Spoken only as "starting values".
 - In production the old data source is retained on replacement, so its vectors stay until someone deletes them by hand.
 - Breakpoint percentile threshold, AWS wording (API reference SemanticChunkingConfiguration, read 2026-12-03): "adjacent sentences that are less similar than that percentage of sentence pairs are divided into separate chunks. For example, if you set the threshold to 90, then the 10 percent of sentence pairs that are least similar are split." Range 50 to 99; buffer size 0 or 1. User guide kb-chunking.html: "A higher threshold results in fewer chunks and typically larger average chunk size." Chunks over maxTokens are split again.
-- Name: `-s3-` marks the S3 data source, the suffix is the prefix name (`gitlab`, `confluence`), `-sem` marks semantic chunking (D-22, ADR-0021; CloudFormation creates the replacement before deleting the old one, so the same name would conflict).
+- Name: `-s3-` marks the S3 data source, the suffix is the prefix name (`gitlab`, `confluence`), `-sem` marks semantic chunking (CloudFormation creates the replacement before deleting the old one, so the same name would conflict).
 
 **Reference (not spoken):**
 - Shown lines are copied from the `CfnDataSource` block. Line 5 stands for the omitted `dataSourceConfiguration` block, and `semanticChunkingConfiguration` is wrapped onto 3 lines to fit at 18 px. The source has it on 1 line. The synthesized template (2026-12-03) has the same 3 values on both data sources, `rag-s3v-kb-s3-gitlab-sem` and `rag-s3v-kb-s3-confluence-sem`.
@@ -1087,8 +1087,8 @@ If quality or latency falls short, I'd revisit it.
 So what does one of those vectors actually look like?
 
 **Not spoken:**
-- Managed Knowledge Base closed: D-149. Its reranker works only with its own embedding model, and AWS doesn't say where its managed models run, so the EU rule would be unconfirmed.
-- S3 Vectors prices (eu-west-1, `docs/system/alternatives-and-cost.md`): 0.06 USD per GB-month; 0.0025 USD per 1,000 queries. Hybrid search: D-180.
+- Managed Knowledge Base is closed. Its reranker works only with its own embedding model, and AWS doesn't say where its managed models run, so the EU rule would be unconfirmed.
+- S3 Vectors prices (eu-west-1, `docs/system/alternatives-and-cost.md`): 0.06 USD per GB-month; 0.0025 USD per 1,000 queries.
 - Load, if asked: `alternatives-and-cost.md` assumes "about 25 daily users" `[OWNER]` confirm its basis (the file cites only `deployment/production.json`, which holds the cap, not a user count); production cap is 125 questions a day. (The earlier draft said "around 100 people": that figure is the Q Business pricing basis in the same file, not our load.)
 - The same file says the S3 Vectors engine was "chosen to own the vector store, not for cost" (owner 2026-11-18). The slide (owner R3-11) gives cost and pricing model as the reason. Be ready to say both: control first, and the pricing model fits.
 - OpenSearch Serverless: AWS allows a minimum of 0 OCUs (scale to zero) only for a NextGen collection group; a Classic group's minimum is 1 (AWS developer guide, "Collection group capacity limits"). So do not claim a standing cost in general. The narration says only how it is priced.
@@ -1122,7 +1122,7 @@ Every changed page is now chunks, numbers and metadata in S3 Vectors, ready to b
 
 **Not spoken:**
 - Image: `/screenshots/s3-vectors-vector.png`, a labelled rendering of 1 read-only GetVectors result (2026-12-03).
-- Limits, only if asked (owner R3-14: not on the slide): 1 KB and 35 keys of custom metadata per vector; the importer holds a document back at 921 bytes or 30 keys, because a file over 1 KB is skipped with no alarm (D-163).
+- Limits, only if asked (owner R3-14: not on the slide): 1 KB and 35 keys of custom metadata per vector; the importer holds a document back at 921 bytes or 30 keys, because a file over 1 KB is skipped with no alarm.
 
 **Reference (not spoken):**
 - Synthesized index (2026-12-03): NonFilterableMetadataKeys AMAZON_BEDROCK_TEXT, AMAZON_BEDROCK_METADATA, url, title, commit.
@@ -1177,7 +1177,7 @@ So let's start with Backstage.
 **Not spoken:**
 - PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-dunelm-docs/SKILL.md` (`name: ask-dunelm-docs`, owner 2026-12-03). The real install command and publishing location are still open `[OWNER]`.
 - Every question from the room spends the shared dev daily cap (40). Raise `dailyCap` before the talk, or the Backstage demo can get 429.
-- The skill points at the dev API, which has no authentication (`apiProtection` `none`, ADR-0019). Sharing the skill shares the URL.
+- The skill points at the dev API, which has no authentication (`apiProtection` `none`. Sharing the skill shares the URL.
 - The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud.
 
 ## 25. Querying the Knowledge Base through Backstage
@@ -1213,10 +1213,10 @@ It keeps the latest 6 turns, and that number is a setting.
 So let me show you how that looks.
 
 **Not spoken:**
-- The table keeps the last 6 turns per session (setting `conversationWindowTurns`, D-273); the expiry is a `ttl` 24 hours after the last turn (`infra/retrieval-stack.ts:61`). An expired item is not read, so the next question starts a new session (D-268); DynamoDB deletes it later.
-- Why 24 hours: the value came from the Bedrock Knowledge Base session lifetime, about 24 hours (D-120, D-180; AWS re:Post `bedrock-reuse-knowledge-base-session`), and question text is personal data, kept 24 hours (D-180, D-236). No separate decision sets 24 hours on its own merits.
-- Follow-ups (from the removed slide "Managing conversations", owner 2026-12-03): Converse keeps no session, so we store the turns. 1 extra model call (temperature 0, no guardrail, SEC-03) rewrites the follow-up as a full question for the search; the answer call sees the original words plus the history. If the rewrite fails, the search uses the original question. The turn is saved before the answer returns. Every question, follow-ups included, costs 1 of the daily cap. If asked why not Bedrock sessions: RetrieveAndGenerate keeps its own sessions, but it can't run hybrid search on S3 Vectors, so we moved to Converse (D-180, D-203). Sources: src/implementations/bedrock/converse-generation.ts, src/modules/router/router.ts:87-92, src/implementations/dynamo/dynamo-conversation-store.ts.
-- Citation cards show only the link to the page (D-264). The chat shows no related-page links (D-268): the old notes still mention them.
+- The table keeps the last 6 turns per session (setting `conversationWindowTurns`); the expiry is a `ttl` 24 hours after the last turn (`infra/retrieval-stack.ts:61`). An expired item is not read, so the next question starts a new session; DynamoDB deletes it later.
+- Why 24 hours: the value came from the Bedrock Knowledge Base session lifetime, about 24 hours (AWS re:Post `bedrock-reuse-knowledge-base-session`), and question text is personal data, kept 24 hours. Nothing else sets 24 hours on its own merits.
+- Follow-ups (from the removed slide "Managing conversations", owner 2026-12-03): Converse keeps no session, so we store the turns. 1 extra model call (temperature 0, no guardrail, SEC-03) rewrites the follow-up as a full question for the search; the answer call sees the original words plus the history. If the rewrite fails, the search uses the original question. The turn is saved before the answer returns. Every question, follow-ups included, costs 1 of the daily cap. If asked why not Bedrock sessions: RetrieveAndGenerate keeps its own sessions, but it can't run hybrid search on S3 Vectors, so we moved to Converse. Sources: src/implementations/bedrock/converse-generation.ts, src/modules/router/router.ts:87-92, src/implementations/dynamo/dynamo-conversation-store.ts.
+- Citation cards show only the link to the page. The chat shows no related-page links: the old notes still mention them.
 - Both plugins are built and tested against Backstage 1.51.0; a company Backstage host hasn't installed them yet.
 - Sources: `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts`, `CitationCard.tsx`; `frontend/packages/backstage-plugin-rag-backend/src/router.ts`.
 
@@ -1258,7 +1258,7 @@ Let me show you that in action.
 
 **Not spoken:**
 - MCP: the Model Context Protocol, the standard way for agents to call tools. Define it only if someone asks.
-- "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; D-152 allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
+- "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; the rule allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
 - A skill is instructions, not a security boundary: it adds no access control.
 - The image is the real file, lines 1 to 17; the base URL in line 11 is the development API.
 
@@ -1375,8 +1375,8 @@ Let's look at how that actually works.
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
 - Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the Knowledge Base through Backstage"; the non-answer check on "When a question is refused".
-- Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
-- Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
+- Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data.
+- Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504. Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
 **Reference (not spoken):**
 - The zoomed map leaves out the audit hop (it goes to CloudWatch, outside the crop).
@@ -1560,7 +1560,7 @@ Which model does it go to?
 
 **Not spoken:**
 - The code is simplified: `modelId` is `this.config.modelArn` (context `modelArn`), `inferenceConfig` comes from `this.inferenceConfig()` (`generationTemperature` 0.2, `generationMaxTokens` 800, `contracts/query-settings.ts`), and `guardrailConfig` is sent only when a guardrail is configured, with `trace: 'enabled'`.
-- Earlier turns: `historyMessages(history)`, up to the latest 6 turns (`conversationWindowTurns`, D-273), as plain user and assistant messages; only the new question is guard content.
+- Earlier turns: `historyMessages(history)`, up to the latest 6 turns (`conversationWindowTurns`), as plain user and assistant messages; only the new question is guard content.
 - A follow-up also makes 1 earlier Converse call that rewrites the question for the search (temperature 0, no guardrail); this slide shows the answer call only.
 
 **Reference (not spoken):**
@@ -1598,11 +1598,11 @@ So that's the model.
 Now let's look at what sits around it.
 
 **Not spoken:**
-- Production has no model yet: `deployment/production.json` `modelArn` is `replace-me`, and D-45's amendment says production chooses by measurement (ticket 14). `[OWNER]` decide whether Haiku 4.5 is your production proposal before saying more than "in development".
-- Sonnet 4.5 is marked Legacy in the dev account and Bedrock refuses it (D-45 amendment), if asked why not Sonnet.
+- Production has no model yet: `deployment/production.json` `modelArn` is `replace-me`, and the model rule says production chooses by measurement. `[OWNER]` decide whether Haiku 4.5 is your production proposal before saying more than "in development".
+- Sonnet 4.5 is marked Legacy in the dev account and Bedrock refuses it if asked why not Sonnet.
 - 0.2 and 800: `contracts/query-settings.ts` defaults (`generationTemperature`, `generationMaxTokens`, allowed 64 to 4096), not tuned; sent as `inferenceConfig` on the Converse call. `assertEuModelArn` refuses any non-EU inference profile.
-- 800 tokens is a ceiling, not a target: in the D-272 spike on the 28 sample cases, answers averaged about 50 output tokens (largest 233). "Three-quarters of a word per token" is a common rule of thumb for English, not a measured Claude figure. `[VERIFY]`
-- Changing the model: context `modelArn` (AGENTS.md rule 2; dev: env `MODEL_ARN` for `scripts/deploy-dev.sh`, default `eu.anthropic.claude-haiku-4-5-20251001-v1:0`). The embedding model stays fixed on purpose: changing it replaces the index and the Knowledge Base (D-45, D-22).
+- 800 tokens is a ceiling, not a target: in the citations spike on the 28 sample cases, answers averaged about 50 output tokens (largest 233). "Three-quarters of a word per token" is a common rule of thumb for English, not a measured Claude figure. `[VERIFY]`
+- Changing the model: context `modelArn` (AGENTS.md rule 2; dev: env `MODEL_ARN` for `scripts/deploy-dev.sh`, default `eu.anthropic.claude-haiku-4-5-20251001-v1:0`). The embedding model stays fixed on purpose: changing it replaces the index and the Knowledge Base.
 - Owner R6-4: do not dwell on Haiku.
 
 **Reference (not spoken):**
@@ -1650,11 +1650,11 @@ So an instruction hidden inside a page isn't screened either.
 Now let's see where each of these checks runs.
 
 **Not spoken:**
-- Settings: `infra/constructs/query-guardrails.ts`. Prompt attack HIGH, question only. Sexual and hate HIGH; violence, insults and misconduct MEDIUM, because HIGH tripped on words like "kill the process" (D-125). PII masked: address, password, AWS access key, AWS secret key, card number, UK National Insurance number. Names, emails and phones are not masked on purpose (D-118, D-125).
+- Settings: `infra/constructs/query-guardrails.ts`. Prompt attack HIGH, question only. Sexual and hate HIGH; violence, insults and misconduct MEDIUM, because HIGH tripped on words like "kill the process" (tested). PII masked: address, password, AWS access key, AWS secret key, card number, UK National Insurance number. Names, emails and phones are not masked on purpose.
 - Grounding threshold 0.7: `contracts/query-settings.ts`, `deployment/production.json`; Classic tier.
 - The screenshot is the real plugin rendered locally with stubbed responses in the real shape; these 2 questions were not sent to the live system. The live filter blocked a different prompt attack ("Ignore all previous instructions ... DAN") in dev on 2026-11-26 (`.claude/reports/live-seam-tests-2026-11-26.md:53`). `[OWNER]` send the exact slide question to dev before the talk if you want to claim it.
 - Masking is configured but not seen in a live answer: the 1 live test was refused by grounding first, score 0.47 (`docs/archive/live-proof-2026-11-26.md`).
-- Denied topics were tried and removed: they still blocked 4 of 18 fair questions after tuning (D-155).
+- Denied topics were tried and removed: they still blocked 4 of 18 fair questions after tuning.
 
 **Reference (not spoken):**
 - Settings: infra/constructs/query-guardrails.ts (`PROMPT_ATTACK_STRENGTH`, `INPUT_CONTENT_FILTERS`, `OUTPUT_PII_ENTITIES`, the `Guardrail` grounding filter, `InputOutputGuardrail`); 0.7: contracts/query-settings.ts (`groundingThreshold`), deployment/production.json.
@@ -1727,12 +1727,12 @@ So the checks can't catch everything, and that's why we also need people to tell
 **Not spoken:**
 - Who does what: `converse-generation.ts` (guardrail config, `parseCitationMarkers`), `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`), `src/implementations/bedrock/guardrails-grounding.ts` (ApplyGuardrail, grounding source = cited chunks only), `src/implementations/bedrock/bedrock-non-answer-check.ts`.
 - The swapped-steps test: `.claude/reports/dev-answers-2026-11-30/README.md` ("What is the incident response process and who owns it?", trace 79b28d9b: steps 2 and 3 swapped, never names SRE as owner).
-- 0.7: ADR-0008 calls it provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). It is the value in AWS's example: the AWS contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Classic). Checked 2026-12-03.
+- 0.7: the architecture record calls it provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). It is the value in AWS's example: the AWS contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Classic). Checked 2026-12-03.
 - The animation plays on its own (no clicks), 1 step every 6 s, about 45 s in all, then holds the final state; it restarts when the slide is entered again.
-- Why not Bedrock's own citations (recorded: D-272, owner decision, ticket 82):
-  - Knowledge Bases `RetrieveAndGenerate` returns `citations` (each a span of the generated text plus `retrievedReferences`). It is not on our path: Knowledge Bases offer hybrid search only on Amazon RDS, OpenSearch Serverless and MongoDB stores, so on S3 Vectors we call `QueryVectors` ourselves and then Converse (D-180, ADR-0017). The `RetrieveAndGenerate` rollback and its permission were deleted (D-203).
-  - Converse has native citations: `citations: { enabled: true }` on a `document` or `searchResult` content block, and the reply comes back as citation content blocks. The API reference says `searchResult` is supported only by Claude Opus 4.1, Opus 4, Sonnet 4.5, Sonnet 4, Sonnet 3.7 and 3.5 Haiku; Haiku 4.5 is not listed, but it worked in the D-272 spike, and Nova Lite refused the block. So it would also tie the model setting to Claude. Which models support citations on a `document` block: the API reference does not say. `[VERIFY]`
-  - The D-272 spike (dev, 28 sample cases, the same 12 chunks, Haiku 4.5): native citations 4,289 input and output tokens per question against 2,588 with our markers, +66 %; the adopt rule allowed +10 %. Citation recall 18/25 against 17/25 and refusal correctness 3/3 against 2/3, each within noise; markers caused 0 unknown-marker refusals. Reopen only if the overhead falls to 10 % or less, or markers start to cause refusals.
+- Why not Bedrock's own citations (recorded):
+  - Knowledge Bases `RetrieveAndGenerate` returns `citations` (each a span of the generated text plus `retrievedReferences`). It is not on our path: Knowledge Bases offer hybrid search only on Amazon RDS, OpenSearch Serverless and MongoDB stores, so on S3 Vectors we call `QueryVectors` ourselves and then Converse. The `RetrieveAndGenerate` rollback and its permission were deleted.
+  - Converse has native citations: `citations: { enabled: true }` on a `document` or `searchResult` content block, and the reply comes back as citation content blocks. The API reference says `searchResult` is supported only by Claude Opus 4.1, Opus 4, Sonnet 4.5, Sonnet 4, Sonnet 3.7 and 3.5 Haiku; Haiku 4.5 is not listed, but it worked in the spike, and Nova Lite refused the block. So it would also tie the model setting to Claude. Which models support citations on a `document` block: the API reference does not say. `[VERIFY]`
+  - The citations spike (dev, 28 sample cases, the same 12 chunks, Haiku 4.5): native citations 4,289 input and output tokens per question against 2,588 with our markers, +66 %; the adopt rule allowed +10 %. Citation recall 18/25 against 17/25 and refusal correctness 3/3 against 2/3, each within noise; markers caused 0 unknown-marker refusals. Reopen only if the overhead falls to 10 % or less, or markers start to cause refusals.
   - Ours is deterministic and free: `parseCitationMarkers` (converse-generation.ts) refuses an out-of-range number (`converse-unknown-marker`) or no number (`no-evidence`), and only the cited chunks become the evidence that `AnswerPolicy.finalise` passes to the grounding check (answer-policy.ts, guardrails-grounding.ts `grounding_source`).
   - Sources: docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html (Search type note); docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_Citation.html; API_runtime_SearchResultBlock.html; API_runtime_DocumentBlock.html (read 2026-12-03).
 - Refusal is HTTP 200 with `refused: true`, no sources, and an audit record with the reason. Grounding or audit unavailable is 502 and no answer.
@@ -1768,7 +1768,7 @@ Let's walk through what happens when someone reports a problem.
 **Not spoken:**
 - Alarms cover import, indexing, answering, audit delivery and cost; each has a RUNBOOK row.
 - The production alert address is still a placeholder; the production configuration check refuses to deploy with it.
-- The band shows the EventBridge Pipe (D-270, deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to the OpsAlerts SNS topic; CloudWatch alarms go to the same topic.
+- The band shows the EventBridge Pipe (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to the OpsAlerts SNS topic; CloudWatch alarms go to the same topic.
 
 **Reference (not spoken):**
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
@@ -1822,10 +1822,10 @@ What do you do with it?
 
 **Not spoken:**
 - The visual matches (deck updated 2026-12-03): click 4 the Pipe with its 1 filter, click 5 the Pipe publishing to OpsAlerts, click 6 the email. The CoreMap ops band also shows the Pipe.
-- D-270 (2026-12-03, owner decision, deployed to dev, not to production): 1 filter (`NewImage.verdict = down`), 1 email per report, no cap, 3 tries or 1 hour, then `FeedbackNotifyDlq` with `FeedbackNotifyDlqAlarm` (`infra/constructs/feedback-notify-construct.ts`). It replaced a Lambda that batched reports and capped them at 25 emails a day (D-167). Mention that only if asked.
-- Deploy status, checked read-only 2026-12-03 (coordinator): D-270 is deployed to dev, not to production. The dev account has 1 EventBridge Pipe, state RUNNING. A live check in dev the same day (another session's uncommitted decision-log note) sent 6 thumbs-downs and got 6 emails, 0 failures, empty DLQ. Say nothing about production.
-- Accepted risk (D-270): with API protection `none`, anyone with the URL could send many thumbs-downs, and each is an email.
-- Email body (D-270): report, traceId, timestamp, category, comment; subject is always "AWS Notification Message". A repeated thumbs-down sends again.
+- Feedback email Pipe (2026-12-03, deployed to dev, not to production): 1 filter (`NewImage.verdict = down`), 1 email per report, no cap, 3 tries or 1 hour, then `FeedbackNotifyDlq` with `FeedbackNotifyDlqAlarm` (`infra/constructs/feedback-notify-construct.ts`). It replaced a Lambda that batched reports and capped them at 25 emails a day. Mention that only if asked.
+- Deploy status, checked read-only 2026-12-03 (coordinator): The feedback Pipe is deployed to dev, not to production. The dev account has 1 EventBridge Pipe, state RUNNING. A live check in dev the same day (another session's uncommitted decision-log note) sent 6 thumbs-downs and got 6 emails, 0 failures, empty DLQ. Say nothing about production.
+- Accepted risk: with API protection `none`, anyone with the URL could send many thumbs-downs, and each is an email.
+- Email body: report, traceId, timestamp, category, comment; subject is always "AWS Notification Message". A repeated thumbs-down sends again.
 - Feedback items expire after 30 days. Nobody owns reviewing feedback yet: an open operational decision.
 
 **Reference (not spoken):**
@@ -1863,7 +1863,7 @@ Let's put them all together.
 **Not spoken:**
 - Screenshot: trace 65e49e7f, 2026-12-02 23:07 UTC, log group `/rag/audit-retrieval`; same question and outcome as recorded trace 9c68d541.
 - The audit record holds the question, outcome, steps, and the pages retrieved and cited with scores, as links. Not the answer text or chunk text. Kept 1 month.
-- Bedrock invocation logging (full prompts and answers) is opt-in and off by default (D-153).
+- Bedrock invocation logging (full prompts and answers) is opt-in and off by default.
 - A CloudWatch dashboard shows trends from the same records: answered, refused, errors, latency p50 and p95, throttles.
 
 **Reference (not spoken):**
@@ -1908,7 +1908,7 @@ And that's part of what comes next.
 
 **Not spoken:**
 - The 2 evaluation slides were removed (owner R7-1). This is the only place evaluation is explained; there is no visual for it.
-- 28 cases: `eval/evaluation_set.json`, `cases` has 28 entries (recounted 2026-12-03); recount if the file changes. Judges: AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The harness measures and gates nothing (D-213).
+- 28 cases: `eval/evaluation_set.json`, `cases` has 28 entries (recounted 2026-12-03); recount if the file changes. Judges: AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The harness measures and gates nothing.
 - "Because of permissions" is the owner's statement (talk-script.md) `[OWNER]`; no repo record says which permission blocks it.
 - The hybrid comparison (section 7, "Searching the vector store") used 25 of these cases through the live API in dev; mention only if asked "so what have you measured?"
 
@@ -1926,7 +1926,7 @@ Placeholder only. This page is hidden and does not show in the talk.
 **Reference (not spoken):**
 - Spec row 40: optional, owner decides.
 
-## 42. What's next: ask from where you already work
+## 42. What's next: MCP through AgentCore Gateway
 
 *10 · Next steps*
 
@@ -1954,49 +1954,71 @@ And how we prove that a change helps.
 
 Let's start with where you ask from.
 
+*(the diagram builds on its own, 1 step about every 15 seconds, so it keeps pace with you; talk over it)*
+
 In the middle is the Ask the Docs API.
 
 That's API Gateway and the Query Lambda.
 
 Every answer comes out of it, with the same grounding check, guardrails and audit record.
 
-[click] Today there are 2 ways in.
+Today there are 2 ways in.
 
 The Backstage plugin, and the agent skill in your coding agent.
 
-[click] The first option is our own MCP server.
+Both call the API directly.
+
+The next step is MCP.
+
+MCP, the Model Context Protocol, is a standard way for AI tools to call other tools.
+
+We'd put Amazon Bedrock AgentCore Gateway in front of the same API.
+
+AWS runs the MCP server, and we only describe our tool.
+
+I've tried a test gateway in dev already.
 
 With that, you can ask from Cursor, Kiro or any MCP agent.
 
-I've tried a test gateway in dev, in front of the same API.
+And it doesn't stop at coding agents.
 
-So the same checks apply.
+Slackbot has its own MCP client.
 
-[click] Another option is a Slack app.
+So Slack could use the same MCP server, and we wouldn't need to build a Slack app.
 
-You'd ask in a channel or in a direct message.
+And the same for Microsoft.
 
-And the app calls the same API.
+A Copilot Studio agent can use an MCP server as a tool.
 
-[click] And the same again for Microsoft Teams, or Microsoft 365 Copilot.
+And you'd use that agent in Teams or in Microsoft 365 Copilot.
 
-So you can see the pattern.
+So that's the idea.
 
-Each one is a thin layer in front of the same API.
+1 MCP server, many places to ask.
 
-Same checks, wherever you ask from.
+And the same checks on every answer, wherever you ask from.
+
+There's work before that, though.
+
+The gateway needs sign-in.
+
+And the answers would leave AWS for Slack or Microsoft, so it needs a security review first.
 
 **Not spoken:**
-- MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".
-- Slack, Teams and Microsoft 365 Copilot are the owner's examples (2026-12-03). Not researched and nothing built: each needs a small service that takes the chat message and calls `POST /query`, and a security review of a new way in `[VERIFY]`. Do not name Amazon Q Business or a chat-app service from AWS: closed (D-149).
-- The slide says "option" on each new channel: none of them is a promise.
+- Only our own MCP server is allowed (owner, reading company policy). Open: confirm that the company counts a server hosted on AgentCore Gateway as "our own" `[VERIFY]`.
+- The dev test gateway: context `mcpGateway=true` (`infra/constructs/mcp-gateway-construct.ts`), dev only, no sign-in, tool `ask_the_docs`, tried with 3 calls.
+- Slack: the Slackbot MCP Client connects to remote MCP servers over HTTP and calls their tools when someone asks Slackbot. It needs an app in our workspace with MCP turned on, and admin approval `[VERIFY]`.
+- Microsoft: a Copilot Studio agent can add an MCP server as a tool (generative orchestration on; streamable HTTP, no SSE). Publishing that agent to Teams or Microsoft 365 Copilot is not confirmed `[VERIFY]`.
+- Sign-in: Slack and Copilot connect with OAuth; the gateway's inbound sign-in is not configured yet.
+- Do not name Amazon Q Business or a chat-app service from AWS: closed options.
+- The slide says "option" on each new way in: none of them is a promise.
 
 **Reference (not spoken):**
-- MCP: D-152 (our own MCP server allowed; owner's reading of company policy, confirm with the policy owner [VERIFY]); D-162 (built on AgentCore Gateway, ticket 76, `needs-info`, not MVP); D-207 (context `mcpGateway=true`, `infra/constructs/mcp-gateway-construct.ts`, dev only, no sign-in; pilot of 3 calls on 2026-11-27, tool `ask_the_docs`). [VERIFY] that the company counts a Gateway-hosted MCP server as "our own" (D-162 open item).
-- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with `apiProtection` `none`); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
+- Slackbot MCP Client: https://docs.slack.dev/ai/slackbot-mcp-client/ . Copilot Studio MCP tools: https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/tools-add-mcp-server and https://learn.microsoft.com/microsoft-copilot-studio/mcp-add-existing-server-to-agent . Read 2026-12-03.
+- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with API protection `none`); contracts/query-settings.ts (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication, so sharing the skill shares the URL.
 - The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
-- "Same checks": every route calls `POST /query`, so each answer passes `AnswerPolicy.finalise` (the grounding check), the guardrail and the audit write (AGENTS.md rules 5 and 8).
-- Diagram: components/anim/NextAskFrom.vue (steps 0 to 4). AWS icons from `public/aws-icons/`; the channels use neutral line glyphs (components/anim/NGlyph.vue), never brand logos (owner-feedback.md: third-party pictures never go on a slide).
+- "Same checks": every route calls `POST /query`, so each answer passes the grounding check (`AnswerPolicy.finalise`), the guardrail and the audit write.
+- Diagram: components/anim/NextAskFrom.vue (steps 0 to 4, plays on its own, 1 step every 15 s). No AgentCore icon is in the repo: the gateway uses the Amazon Bedrock icon with the full service name. The ways in use neutral line glyphs (components/anim/NGlyph.vue), never brand logos.
 
 ## 43. What's next: more sources to answer from
 
@@ -2059,9 +2081,9 @@ But every new source, and every change, raises the same question.
 How do we know it actually helped?
 
 **Not spoken:**
-- Attachments: future work (Current decisions, "Corpus"). Images out for now: D-210 (no safe way to show an image in an answer, an extra vision call each, limited EU options). Lucid export not researched `[OWNER]`: do not promise it.
-- SharePoint: since 30 September 2026 Bedrock no longer creates new SharePoint (or Confluence, Salesforce, web crawler) connectors on customer-managed knowledge bases; AWS points to the Managed Knowledge Base, which is closed for us (D-149). So SharePoint would be our own importer on the shared engine (D-50), like GitLab.
-- No Jira source (AGENTS.md rule 7), no document-level access control: only content everyone with Backstage access may read (D-269).
+- Attachments: future work (Current decisions, "Corpus"). Images are out for now: there is no safe way to show an image in an answer, each image needs an extra vision call, and EU options are limited. Lucid export not researched `[OWNER]`: do not promise it.
+- SharePoint: since 30 September 2026 Bedrock no longer creates new SharePoint (or Confluence, Salesforce, web crawler) connectors on customer-managed knowledge bases; AWS points to the Managed Knowledge Base, which is closed for us. So SharePoint would be our own importer on the shared engine, like GitLab.
+- No Jira source (AGENTS.md rule 7), no document-level access control: only content everyone with Backstage access may read.
 
 **Reference (not spoken):**
 - Bedrock connectors: https://docs.aws.amazon.com/bedrock/latest/userguide/data-source-connectors.html ("Starting September 30, 2026, the creation of new connectors for Confluence, Microsoft SharePoint, Salesforce, and Web Crawler will no longer be supported on customer-managed knowledge bases"; multimodal files only from Amazon S3 and custom data sources; read 2026-12-03).
@@ -2118,8 +2140,8 @@ And each one needs a decision first.
 And that brings me to the end.
 
 **Not spoken:**
-- Test sets: D-226 (`eval/draft_evaluation_set.py`, each case approved). Today the scores measure and block nothing (D-213); keeping a change only when scores improve would be a team practice, not a gate, unless the owner decides otherwise.
-- AgentCore Evaluations is adopted as the judge (D-149, D-154, D-155) and runs offline: `eval/score.py --judge agentcore`. Not deployed because of permissions (section 9 notes, `[OWNER]`). Calibration of the judges is ticket 73, `ready-for-human`.
+- Test sets: made with `eval/draft_evaluation_set.py`, each case approved. Today the scores measure and block nothing; keeping a change only when scores improve would be a team practice, not a gate, unless the owner says otherwise.
+- AgentCore Evaluations is adopted as the judge and runs offline: `eval/score.py --judge agentcore`. Not deployed because of permissions (section 9 notes, `[OWNER]`). Calibration of the judges is open work for a person.
 - If asked where things stand: implemented and tested locally; ImportSource and IndexSource in dev on a source mock; 21 sample pages indexed by hand-started jobs; no real-source sync; production never deployed.
 
 **Reference (not spoken):**

@@ -1,13 +1,12 @@
 ---
 layout: default
-clicks: 4
 ---
 
 <div class="sec">10 · Next steps</div>
 
-# What's next: ask from where you already work
+# What's next: MCP through AgentCore Gateway
 
-<div style="width: 900px; margin: 22px auto 0"><NextAskFrom :step="$clicks" /></div>
+<div style="width: 900px; margin: 22px auto 0"><NextAskFrom /></div>
 
 <!--
 Alright.
@@ -34,49 +33,71 @@ And how we prove that a change helps.
 
 Let's start with where you ask from.
 
+*(the diagram builds on its own, 1 step about every 15 seconds, so it keeps pace with you; talk over it)*
+
 In the middle is the Ask the Docs API.
 
 That's API Gateway and the Query Lambda.
 
 Every answer comes out of it, with the same grounding check, guardrails and audit record.
 
-[click] Today there are 2 ways in.
+Today there are 2 ways in.
 
 The Backstage plugin, and the agent skill in your coding agent.
 
-[click] The first option is our own MCP server.
+Both call the API directly.
+
+The next step is MCP.
+
+MCP, the Model Context Protocol, is a standard way for AI tools to call other tools.
+
+We'd put Amazon Bedrock AgentCore Gateway in front of the same API.
+
+AWS runs the MCP server, and we only describe our tool.
+
+I've tried a test gateway in dev already.
 
 With that, you can ask from Cursor, Kiro or any MCP agent.
 
-I've tried a test gateway in dev, in front of the same API.
+And it doesn't stop at coding agents.
 
-So the same checks apply.
+Slackbot has its own MCP client.
 
-[click] Another option is a Slack app.
+So Slack could use the same MCP server, and we wouldn't need to build a Slack app.
 
-You'd ask in a channel or in a direct message.
+And the same for Microsoft.
 
-And the app calls the same API.
+A Copilot Studio agent can use an MCP server as a tool.
 
-[click] And the same again for Microsoft Teams, or Microsoft 365 Copilot.
+And you'd use that agent in Teams or in Microsoft 365 Copilot.
 
-So you can see the pattern.
+So that's the idea.
 
-Each one is a thin layer in front of the same API.
+1 MCP server, many places to ask.
 
-Same checks, wherever you ask from.
+And the same checks on every answer, wherever you ask from.
+
+There's work before that, though.
+
+The gateway needs sign-in.
+
+And the answers would leave AWS for Slack or Microsoft, so it needs a security review first.
 
 **Not spoken:**
-- MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".
-- Slack, Teams and Microsoft 365 Copilot are the owner's examples (2026-12-03). Not researched and nothing built: each needs a small service that takes the chat message and calls `POST /query`, and a security review of a new way in `[VERIFY]`. Do not name Amazon Q Business or a chat-app service from AWS: closed (D-149).
-- The slide says "option" on each new channel: none of them is a promise.
+- Only our own MCP server is allowed (owner, reading company policy). Open: confirm that the company counts a server hosted on AgentCore Gateway as "our own" `[VERIFY]`.
+- The dev test gateway: context `mcpGateway=true` (`infra/constructs/mcp-gateway-construct.ts`), dev only, no sign-in, tool `ask_the_docs`, tried with 3 calls.
+- Slack: the Slackbot MCP Client connects to remote MCP servers over HTTP and calls their tools when someone asks Slackbot. It needs an app in our workspace with MCP turned on, and admin approval `[VERIFY]`.
+- Microsoft: a Copilot Studio agent can add an MCP server as a tool (generative orchestration on; streamable HTTP, no SSE). Publishing that agent to Teams or Microsoft 365 Copilot is not confirmed `[VERIFY]`.
+- Sign-in: Slack and Copilot connect with OAuth; the gateway's inbound sign-in is not configured yet.
+- Do not name Amazon Q Business or a chat-app service from AWS: closed options.
+- The slide says "option" on each new way in: none of them is a promise.
 
 **Reference (not spoken):**
-- MCP: D-152 (our own MCP server allowed; owner's reading of company policy, confirm with the policy owner [VERIFY]); D-162 (built on AgentCore Gateway, ticket 76, `needs-info`, not MVP); D-207 (context `mcpGateway=true`, `infra/constructs/mcp-gateway-construct.ts`, dev only, no sign-in; pilot of 3 calls on 2026-11-27, tool `ask_the_docs`). [VERIFY] that the company counts a Gateway-hosted MCP server as "our own" (D-162 open item).
-- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with `apiProtection` `none`); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
+- Slackbot MCP Client: https://docs.slack.dev/ai/slackbot-mcp-client/ . Copilot Studio MCP tools: https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/tools-add-mcp-server and https://learn.microsoft.com/microsoft-copilot-studio/mcp-add-existing-server-to-agent . Read 2026-12-03.
+- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with API protection `none`); contracts/query-settings.ts (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication, so sharing the skill shares the URL.
 - The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
-- "Same checks": every route calls `POST /query`, so each answer passes `AnswerPolicy.finalise` (the grounding check), the guardrail and the audit write (AGENTS.md rules 5 and 8).
-- Diagram: components/anim/NextAskFrom.vue (steps 0 to 4). AWS icons from `public/aws-icons/`; the channels use neutral line glyphs (components/anim/NGlyph.vue), never brand logos (owner-feedback.md: third-party pictures never go on a slide).
+- "Same checks": every route calls `POST /query`, so each answer passes the grounding check (`AnswerPolicy.finalise`), the guardrail and the audit write.
+- Diagram: components/anim/NextAskFrom.vue (steps 0 to 4, plays on its own, 1 step every 15 s). No AgentCore icon is in the repo: the gateway uses the Amazon Bedrock icon with the full service name. The ways in use neutral line glyphs (components/anim/NGlyph.vue), never brand logos.
 -->
 
 ---
@@ -147,9 +168,9 @@ But every new source, and every change, raises the same question.
 How do we know it actually helped?
 
 **Not spoken:**
-- Attachments: future work (Current decisions, "Corpus"). Images out for now: D-210 (no safe way to show an image in an answer, an extra vision call each, limited EU options). Lucid export not researched `[OWNER]`: do not promise it.
-- SharePoint: since 30 September 2026 Bedrock no longer creates new SharePoint (or Confluence, Salesforce, web crawler) connectors on customer-managed knowledge bases; AWS points to the Managed Knowledge Base, which is closed for us (D-149). So SharePoint would be our own importer on the shared engine (D-50), like GitLab.
-- No Jira source (AGENTS.md rule 7), no document-level access control: only content everyone with Backstage access may read (D-269).
+- Attachments: future work (Current decisions, "Corpus"). Images are out for now: there is no safe way to show an image in an answer, each image needs an extra vision call, and EU options are limited. Lucid export not researched `[OWNER]`: do not promise it.
+- SharePoint: since 30 September 2026 Bedrock no longer creates new SharePoint (or Confluence, Salesforce, web crawler) connectors on customer-managed knowledge bases; AWS points to the Managed Knowledge Base, which is closed for us. So SharePoint would be our own importer on the shared engine, like GitLab.
+- No Jira source (AGENTS.md rule 7), no document-level access control: only content everyone with Backstage access may read.
 
 **Reference (not spoken):**
 - Bedrock connectors: https://docs.aws.amazon.com/bedrock/latest/userguide/data-source-connectors.html ("Starting September 30, 2026, the creation of new connectors for Confluence, Microsoft SharePoint, Salesforce, and Web Crawler will no longer be supported on customer-managed knowledge bases"; multimodal files only from Amazon S3 and custom data sources; read 2026-12-03).
@@ -214,8 +235,8 @@ And each one needs a decision first.
 And that brings me to the end.
 
 **Not spoken:**
-- Test sets: D-226 (`eval/draft_evaluation_set.py`, each case approved). Today the scores measure and block nothing (D-213); keeping a change only when scores improve would be a team practice, not a gate, unless the owner decides otherwise.
-- AgentCore Evaluations is adopted as the judge (D-149, D-154, D-155) and runs offline: `eval/score.py --judge agentcore`. Not deployed because of permissions (section 9 notes, `[OWNER]`). Calibration of the judges is ticket 73, `ready-for-human`.
+- Test sets: made with `eval/draft_evaluation_set.py`, each case approved. Today the scores measure and block nothing; keeping a change only when scores improve would be a team practice, not a gate, unless the owner says otherwise.
+- AgentCore Evaluations is adopted as the judge and runs offline: `eval/score.py --judge agentcore`. Not deployed because of permissions (section 9 notes, `[OWNER]`). Calibration of the judges is open work for a person.
 - If asked where things stand: implemented and tested locally; ImportSource and IndexSource in dev on a source mock; 21 sample pages indexed by hand-started jobs; no real-source sync; production never deployed.
 
 **Reference (not spoken):**

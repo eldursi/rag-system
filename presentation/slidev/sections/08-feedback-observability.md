@@ -30,7 +30,7 @@ Let's walk through what happens when someone reports a problem.
 **Not spoken:**
 - Alarms cover import, indexing, answering, audit delivery and cost; each has a RUNBOOK row.
 - The production alert address is still a placeholder; the production configuration check refuses to deploy with it.
-- The band shows the EventBridge Pipe (D-270, deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to the OpsAlerts SNS topic; CloudWatch alarms go to the same topic.
+- The band shows the EventBridge Pipe (deployed to dev, not to production): FeedbackTable stream to the Pipe, the Pipe to the OpsAlerts SNS topic; CloudWatch alarms go to the same topic.
 
 **Reference (not spoken):**
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
@@ -93,10 +93,10 @@ What do you do with it?
 
 **Not spoken:**
 - The visual matches (deck updated 2026-12-03): click 4 the Pipe with its 1 filter, click 5 the Pipe publishing to OpsAlerts, click 6 the email. The CoreMap ops band also shows the Pipe.
-- D-270 (2026-12-03, owner decision, deployed to dev, not to production): 1 filter (`NewImage.verdict = down`), 1 email per report, no cap, 3 tries or 1 hour, then `FeedbackNotifyDlq` with `FeedbackNotifyDlqAlarm` (`infra/constructs/feedback-notify-construct.ts`). It replaced a Lambda that batched reports and capped them at 25 emails a day (D-167). Mention that only if asked.
-- Deploy status, checked read-only 2026-12-03 (coordinator): D-270 is deployed to dev, not to production. The dev account has 1 EventBridge Pipe, state RUNNING. A live check in dev the same day (another session's uncommitted decision-log note) sent 6 thumbs-downs and got 6 emails, 0 failures, empty DLQ. Say nothing about production.
-- Accepted risk (D-270): with API protection `none`, anyone with the URL could send many thumbs-downs, and each is an email.
-- Email body (D-270): report, traceId, timestamp, category, comment; subject is always "AWS Notification Message". A repeated thumbs-down sends again.
+- Feedback email Pipe (2026-12-03, deployed to dev, not to production): 1 filter (`NewImage.verdict = down`), 1 email per report, no cap, 3 tries or 1 hour, then `FeedbackNotifyDlq` with `FeedbackNotifyDlqAlarm` (`infra/constructs/feedback-notify-construct.ts`). It replaced a Lambda that batched reports and capped them at 25 emails a day. Mention that only if asked.
+- Deploy status, checked read-only 2026-12-03 (coordinator): The feedback Pipe is deployed to dev, not to production. The dev account has 1 EventBridge Pipe, state RUNNING. A live check in dev the same day (another session's uncommitted decision-log note) sent 6 thumbs-downs and got 6 emails, 0 failures, empty DLQ. Say nothing about production.
+- Accepted risk: with API protection `none`, anyone with the URL could send many thumbs-downs, and each is an email.
+- Email body: report, traceId, timestamp, category, comment; subject is always "AWS Notification Message". A repeated thumbs-down sends again.
 - Feedback items expire after 30 days. Nobody owns reviewing feedback yet: an open operational decision.
 
 **Reference (not spoken):**
@@ -151,7 +151,7 @@ Let's put them all together.
 **Not spoken:**
 - Screenshot: trace 65e49e7f, 2026-12-02 23:07 UTC, log group `/rag/audit-retrieval`; same question and outcome as recorded trace 9c68d541.
 - The audit record holds the question, outcome, steps, and the pages retrieved and cited with scores, as links. Not the answer text or chunk text. Kept 1 month.
-- Bedrock invocation logging (full prompts and answers) is opt-in and off by default (D-153).
+- Bedrock invocation logging (full prompts and answers) is opt-in and off by default.
 - A CloudWatch dashboard shows trends from the same records: answered, refused, errors, latency p50 and p95, throttles.
 
 **Reference (not spoken):**

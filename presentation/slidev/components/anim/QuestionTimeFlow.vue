@@ -105,9 +105,9 @@ const notes = [
 </template>
 
 <style>
-/* Handwritten-style notes, as in the owner's reference picture; system fonts only, no new dependency. */
+/* The notes, 1 per step, in the deck font (owner 2026-12-03: the handwritten font looked chunky). */
 .qt-note text {
-  font-family: "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive;
+  font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-size: 19px; fill: var(--text); font-weight: 600;
 }
 </style>

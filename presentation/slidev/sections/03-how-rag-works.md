@@ -309,7 +309,7 @@ That is the theory.
 But how do I actually build this for our own docs, on AWS?
 
 **Not spoken:**
-- Likely question, "Does it search again if the chunks are weak?": no, 1 search per question; the application runs the steps, not the model (D-142).
+- Likely question, "Does it search again if the chunks are weak?": no, 1 search per question; the application runs the steps, not the model.
 - Component: `components/anim/QuestionTimeFlow.vue` (steps 0 to 5).
 
 **Reference (not spoken):**

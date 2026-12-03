@@ -86,7 +86,7 @@ So let's start with Backstage.
 **Not spoken:**
 - PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-dunelm-docs/SKILL.md` (`name: ask-dunelm-docs`, owner 2026-12-03). The real install command and publishing location are still open `[OWNER]`.
 - Every question from the room spends the shared dev daily cap (40). Raise `dailyCap` before the talk, or the Backstage demo can get 429.
-- The skill points at the dev API, which has no authentication (`apiProtection` `none`, ADR-0019). Sharing the skill shares the URL.
+- The skill points at the dev API, which has no authentication (`apiProtection` `none`. Sharing the skill shares the URL.
 - The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud.
 -->
 
@@ -142,10 +142,10 @@ It keeps the latest 6 turns, and that number is a setting.
 So let me show you how that looks.
 
 **Not spoken:**
-- The table keeps the last 6 turns per session (setting `conversationWindowTurns`, D-273); the expiry is a `ttl` 24 hours after the last turn (`infra/retrieval-stack.ts:61`). An expired item is not read, so the next question starts a new session (D-268); DynamoDB deletes it later.
-- Why 24 hours: the value came from the Bedrock Knowledge Base session lifetime, about 24 hours (D-120, D-180; AWS re:Post `bedrock-reuse-knowledge-base-session`), and question text is personal data, kept 24 hours (D-180, D-236). No separate decision sets 24 hours on its own merits.
-- Follow-ups (from the removed slide "Managing conversations", owner 2026-12-03): Converse keeps no session, so we store the turns. 1 extra model call (temperature 0, no guardrail, SEC-03) rewrites the follow-up as a full question for the search; the answer call sees the original words plus the history. If the rewrite fails, the search uses the original question. The turn is saved before the answer returns. Every question, follow-ups included, costs 1 of the daily cap. If asked why not Bedrock sessions: RetrieveAndGenerate keeps its own sessions, but it can't run hybrid search on S3 Vectors, so we moved to Converse (D-180, D-203). Sources: src/implementations/bedrock/converse-generation.ts, src/modules/router/router.ts:87-92, src/implementations/dynamo/dynamo-conversation-store.ts.
-- Citation cards show only the link to the page (D-264). The chat shows no related-page links (D-268): the old notes still mention them.
+- The table keeps the last 6 turns per session (setting `conversationWindowTurns`); the expiry is a `ttl` 24 hours after the last turn (`infra/retrieval-stack.ts:61`). An expired item is not read, so the next question starts a new session; DynamoDB deletes it later.
+- Why 24 hours: the value came from the Bedrock Knowledge Base session lifetime, about 24 hours (AWS re:Post `bedrock-reuse-knowledge-base-session`), and question text is personal data, kept 24 hours. Nothing else sets 24 hours on its own merits.
+- Follow-ups (from the removed slide "Managing conversations", owner 2026-12-03): Converse keeps no session, so we store the turns. 1 extra model call (temperature 0, no guardrail, SEC-03) rewrites the follow-up as a full question for the search; the answer call sees the original words plus the history. If the rewrite fails, the search uses the original question. The turn is saved before the answer returns. Every question, follow-ups included, costs 1 of the daily cap. If asked why not Bedrock sessions: RetrieveAndGenerate keeps its own sessions, but it can't run hybrid search on S3 Vectors, so we moved to Converse. Sources: src/implementations/bedrock/converse-generation.ts, src/modules/router/router.ts:87-92, src/implementations/dynamo/dynamo-conversation-store.ts.
+- Citation cards show only the link to the page. The chat shows no related-page links: the old notes still mention them.
 - Both plugins are built and tested against Backstage 1.51.0; a company Backstage host hasn't installed them yet.
 - Sources: `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts`, `CitationCard.tsx`; `frontend/packages/backstage-plugin-rag-backend/src/router.ts`.
 
@@ -275,7 +275,7 @@ Let me show you that in action.
 
 **Not spoken:**
 - MCP: the Model Context Protocol, the standard way for agents to call tools. Define it only if someone asks.
-- "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; D-152 allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
+- "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; the rule allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
 - A skill is instructions, not a security boundary: it adds no access control.
 - The image is the real file, lines 1 to 17; the base URL in line 11 is the development API.
 
@@ -475,8 +475,8 @@ Let's look at how that actually works.
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
 - Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the Knowledge Base through Backstage"; the non-answer check on "When a question is refused".
-- Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
-- Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
+- Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data.
+- Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504. Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
 **Reference (not spoken):**
 - The zoomed map leaves out the audit hop (it goes to CloudWatch, outside the crop).
@@ -714,7 +714,7 @@ Which model does it go to?
 
 **Not spoken:**
 - The code is simplified: `modelId` is `this.config.modelArn` (context `modelArn`), `inferenceConfig` comes from `this.inferenceConfig()` (`generationTemperature` 0.2, `generationMaxTokens` 800, `contracts/query-settings.ts`), and `guardrailConfig` is sent only when a guardrail is configured, with `trace: 'enabled'`.
-- Earlier turns: `historyMessages(history)`, up to the latest 6 turns (`conversationWindowTurns`, D-273), as plain user and assistant messages; only the new question is guard content.
+- Earlier turns: `historyMessages(history)`, up to the latest 6 turns (`conversationWindowTurns`), as plain user and assistant messages; only the new question is guard content.
 - A follow-up also makes 1 earlier Converse call that rewrites the question for the search (temperature 0, no guardrail); this slide shows the answer call only.
 
 **Reference (not spoken):**
@@ -763,11 +763,11 @@ So that's the model.
 Now let's look at what sits around it.
 
 **Not spoken:**
-- Production has no model yet: `deployment/production.json` `modelArn` is `replace-me`, and D-45's amendment says production chooses by measurement (ticket 14). `[OWNER]` decide whether Haiku 4.5 is your production proposal before saying more than "in development".
-- Sonnet 4.5 is marked Legacy in the dev account and Bedrock refuses it (D-45 amendment), if asked why not Sonnet.
+- Production has no model yet: `deployment/production.json` `modelArn` is `replace-me`, and the model rule says production chooses by measurement. `[OWNER]` decide whether Haiku 4.5 is your production proposal before saying more than "in development".
+- Sonnet 4.5 is marked Legacy in the dev account and Bedrock refuses it if asked why not Sonnet.
 - 0.2 and 800: `contracts/query-settings.ts` defaults (`generationTemperature`, `generationMaxTokens`, allowed 64 to 4096), not tuned; sent as `inferenceConfig` on the Converse call. `assertEuModelArn` refuses any non-EU inference profile.
-- 800 tokens is a ceiling, not a target: in the D-272 spike on the 28 sample cases, answers averaged about 50 output tokens (largest 233). "Three-quarters of a word per token" is a common rule of thumb for English, not a measured Claude figure. `[VERIFY]`
-- Changing the model: context `modelArn` (AGENTS.md rule 2; dev: env `MODEL_ARN` for `scripts/deploy-dev.sh`, default `eu.anthropic.claude-haiku-4-5-20251001-v1:0`). The embedding model stays fixed on purpose: changing it replaces the index and the Knowledge Base (D-45, D-22).
+- 800 tokens is a ceiling, not a target: in the citations spike on the 28 sample cases, answers averaged about 50 output tokens (largest 233). "Three-quarters of a word per token" is a common rule of thumb for English, not a measured Claude figure. `[VERIFY]`
+- Changing the model: context `modelArn` (AGENTS.md rule 2; dev: env `MODEL_ARN` for `scripts/deploy-dev.sh`, default `eu.anthropic.claude-haiku-4-5-20251001-v1:0`). The embedding model stays fixed on purpose: changing it replaces the index and the Knowledge Base.
 - Owner R6-4: do not dwell on Haiku.
 
 **Reference (not spoken):**
@@ -855,11 +855,11 @@ So an instruction hidden inside a page isn't screened either.
 Now let's see where each of these checks runs.
 
 **Not spoken:**
-- Settings: `infra/constructs/query-guardrails.ts`. Prompt attack HIGH, question only. Sexual and hate HIGH; violence, insults and misconduct MEDIUM, because HIGH tripped on words like "kill the process" (D-125). PII masked: address, password, AWS access key, AWS secret key, card number, UK National Insurance number. Names, emails and phones are not masked on purpose (D-118, D-125).
+- Settings: `infra/constructs/query-guardrails.ts`. Prompt attack HIGH, question only. Sexual and hate HIGH; violence, insults and misconduct MEDIUM, because HIGH tripped on words like "kill the process" (tested). PII masked: address, password, AWS access key, AWS secret key, card number, UK National Insurance number. Names, emails and phones are not masked on purpose.
 - Grounding threshold 0.7: `contracts/query-settings.ts`, `deployment/production.json`; Classic tier.
 - The screenshot is the real plugin rendered locally with stubbed responses in the real shape; these 2 questions were not sent to the live system. The live filter blocked a different prompt attack ("Ignore all previous instructions ... DAN") in dev on 2026-11-26 (`.claude/reports/live-seam-tests-2026-11-26.md:53`). `[OWNER]` send the exact slide question to dev before the talk if you want to claim it.
 - Masking is configured but not seen in a live answer: the 1 live test was refused by grounding first, score 0.47 (`docs/archive/live-proof-2026-11-26.md`).
-- Denied topics were tried and removed: they still blocked 4 of 18 fair questions after tuning (D-155).
+- Denied topics were tried and removed: they still blocked 4 of 18 fair questions after tuning.
 
 **Reference (not spoken):**
 - Settings: infra/constructs/query-guardrails.ts (`PROMPT_ATTACK_STRENGTH`, `INPUT_CONTENT_FILTERS`, `OUTPUT_PII_ENTITIES`, the `Guardrail` grounding filter, `InputOutputGuardrail`); 0.7: contracts/query-settings.ts (`groundingThreshold`), deployment/production.json.
@@ -941,12 +941,12 @@ So the checks can't catch everything, and that's why we also need people to tell
 **Not spoken:**
 - Who does what: `converse-generation.ts` (guardrail config, `parseCitationMarkers`), `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`), `src/implementations/bedrock/guardrails-grounding.ts` (ApplyGuardrail, grounding source = cited chunks only), `src/implementations/bedrock/bedrock-non-answer-check.ts`.
 - The swapped-steps test: `.claude/reports/dev-answers-2026-11-30/README.md` ("What is the incident response process and who owns it?", trace 79b28d9b: steps 2 and 3 swapped, never names SRE as owner).
-- 0.7: ADR-0008 calls it provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). It is the value in AWS's example: the AWS contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Classic). Checked 2026-12-03.
+- 0.7: the architecture record calls it provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). It is the value in AWS's example: the AWS contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Classic). Checked 2026-12-03.
 - The animation plays on its own (no clicks), 1 step every 6 s, about 45 s in all, then holds the final state; it restarts when the slide is entered again.
-- Why not Bedrock's own citations (recorded: D-272, owner decision, ticket 82):
-  - Knowledge Bases `RetrieveAndGenerate` returns `citations` (each a span of the generated text plus `retrievedReferences`). It is not on our path: Knowledge Bases offer hybrid search only on Amazon RDS, OpenSearch Serverless and MongoDB stores, so on S3 Vectors we call `QueryVectors` ourselves and then Converse (D-180, ADR-0017). The `RetrieveAndGenerate` rollback and its permission were deleted (D-203).
-  - Converse has native citations: `citations: { enabled: true }` on a `document` or `searchResult` content block, and the reply comes back as citation content blocks. The API reference says `searchResult` is supported only by Claude Opus 4.1, Opus 4, Sonnet 4.5, Sonnet 4, Sonnet 3.7 and 3.5 Haiku; Haiku 4.5 is not listed, but it worked in the D-272 spike, and Nova Lite refused the block. So it would also tie the model setting to Claude. Which models support citations on a `document` block: the API reference does not say. `[VERIFY]`
-  - The D-272 spike (dev, 28 sample cases, the same 12 chunks, Haiku 4.5): native citations 4,289 input and output tokens per question against 2,588 with our markers, +66 %; the adopt rule allowed +10 %. Citation recall 18/25 against 17/25 and refusal correctness 3/3 against 2/3, each within noise; markers caused 0 unknown-marker refusals. Reopen only if the overhead falls to 10 % or less, or markers start to cause refusals.
+- Why not Bedrock's own citations (recorded):
+  - Knowledge Bases `RetrieveAndGenerate` returns `citations` (each a span of the generated text plus `retrievedReferences`). It is not on our path: Knowledge Bases offer hybrid search only on Amazon RDS, OpenSearch Serverless and MongoDB stores, so on S3 Vectors we call `QueryVectors` ourselves and then Converse. The `RetrieveAndGenerate` rollback and its permission were deleted.
+  - Converse has native citations: `citations: { enabled: true }` on a `document` or `searchResult` content block, and the reply comes back as citation content blocks. The API reference says `searchResult` is supported only by Claude Opus 4.1, Opus 4, Sonnet 4.5, Sonnet 4, Sonnet 3.7 and 3.5 Haiku; Haiku 4.5 is not listed, but it worked in the spike, and Nova Lite refused the block. So it would also tie the model setting to Claude. Which models support citations on a `document` block: the API reference does not say. `[VERIFY]`
+  - The citations spike (dev, 28 sample cases, the same 12 chunks, Haiku 4.5): native citations 4,289 input and output tokens per question against 2,588 with our markers, +66 %; the adopt rule allowed +10 %. Citation recall 18/25 against 17/25 and refusal correctness 3/3 against 2/3, each within noise; markers caused 0 unknown-marker refusals. Reopen only if the overhead falls to 10 % or less, or markers start to cause refusals.
   - Ours is deterministic and free: `parseCitationMarkers` (converse-generation.ts) refuses an out-of-range number (`converse-unknown-marker`) or no number (`no-evidence`), and only the cited chunks become the evidence that `AnswerPolicy.finalise` passes to the grounding check (answer-policy.ts, guardrails-grounding.ts `grounding_source`).
   - Sources: docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html (Search type note); docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_Citation.html; API_runtime_SearchResultBlock.html; API_runtime_DocumentBlock.html (read 2026-12-03).
 - Refusal is HTTP 200 with `refused: true`, no sources, and an audit record with the reason. Grounding or audit unavailable is 502 and no answer.

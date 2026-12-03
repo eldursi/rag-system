@@ -81,7 +81,7 @@ So that's what we import.
 The second question is how we notice that something's changed.
 
 **Not spoken:**
-- D-269 (2026-12-03): the corpus is what is configured for import; no separate approval step; everyone with Backstage access can read what is indexed. ADR-0010.
+- Corpus rule (2026-12-03): the corpus is what is configured for import; no separate approval step; everyone with Backstage access can read what is indexed.
 - The intention is that the service accounts have an ordinary employee's read rights. That is a configuration intention, not a verified control.
 - Likely question, "Who can add a space?": whoever can change `deployment/production.json` and pass the reviewed CI diff. Production has never been deployed.
 - Names on the diagram are illustrative.
@@ -138,9 +138,9 @@ And if it isn't, the schedule is easy to change.
 So let's follow one of those scheduled runs and see what it actually does.
 
 **Not spoken:**
-- D-211; `infra/constructs/sync-timing.ts`. Gaps between runs: 9 and 15 hours. A start is not a completed run.
+- Timing: `infra/constructs/sync-timing.ts`. Gaps between runs: 9 and 15 hours. A start is not a completed run.
 - Change detection: GitLab compares commit SHAs; Confluence compares page versions. Unchanged content is never rewritten.
-- Optional, if time: "There's also no managed connector that covers both. AWS has no GitLab connector, and new Confluence connectors aren't supported on a Knowledge Base like ours. So we own the import code." (D-149, `docs/system/alternatives-and-cost.md`.)
+- Optional, if time: "There's also no managed connector that covers both. AWS has no GitLab connector, and new Confluence connectors aren't supported on a Knowledge Base like ours. So we own the import code." (`docs/system/alternatives-and-cost.md`.)
 
 **Reference (not spoken):**
 - Evidence type: constraint (connector coverage) and project decision (schedule).
@@ -193,7 +193,7 @@ So that's a normal run.
 - The metadata file holds the page URL, the title, when the page changed and whether it is deprecated. A page that has gone from Confluence gets a removal marker instead: our copy and its metadata file are deleted.
 - If Confluence asks the importer to slow down, the child run waits as long as it is asked to (WaitForRetryAfter).
 - Map concurrency: default 1, cap 40 per source. The importer saves a checkpoint after each batch, so a large space never needs 1 long Lambda call.
-- Confluence pages are stored as rendered HTML (D-126; our own Markdown converter lost macros). GitLab: `.md` files only.
+- Confluence pages are stored as rendered HTML (our own Markdown converter lost macros). GitLab: `.md` files only.
 - The index request has 5 keys (`contracts/sync-protocol.contract.json`).
 - If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
 
@@ -308,7 +308,7 @@ So that's import.
 The pages are in the bucket, but nothing can search them yet.
 
 **Not spoken:**
-- Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The D-265 heading in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.
+- Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The decision-log heading for this work in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.
 - The Confluence failure on the slide is illustrative.
 - Lock recovery: if a run dies holding a lock, the next schedule takes it over only once the holder has ended and nothing can still write (`ingestion/common/lock.py`).
 
