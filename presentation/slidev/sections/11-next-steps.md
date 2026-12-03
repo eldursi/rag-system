@@ -6,41 +6,21 @@ layout: default
 
 # What's next?
 
-<div class="cols c3 nx">
-  <div class="nx-card a">
-    <div class="nx-h"><span>New ways to ask</span></div>
-    <div class="nx-it"><b>Our own MCP server</b><span>Cursor, Kiro or any MCP agent</span></div>
-  </div>
-  <div class="nx-card i" v-click="1">
-    <div class="nx-h"><span>Better answers</span></div>
-    <div class="nx-it"><b>Test sets from our pages</b><span>Questions with known answers</span></div>
-    <div class="nx-it"><b>Testing each change</b><span>Shows whether a change helps</span></div>
-  </div>
-  <div class="nx-card r" v-click="2">
-    <div class="nx-h"><span>More content</span></div>
-    <div class="nx-it"><b>Lucid diagrams</b><span>Answers from Lucidchart too</span></div>
-    <div class="nx-it"><b>Page attachments</b><span>Confluence and GitLab files</span></div>
-    <div class="nx-it"><b>Images and diagrams</b><span>Multimodal RAG reads pictures</span></div>
-  </div>
+<div class="cols c2 nx">
+  <div class="nx-it"><b>Our own MCP server</b><span>Cursor, Kiro or any MCP agent</span></div>
+  <div class="nx-it"><b>Test sets from our pages</b><span>Questions with known answers</span></div>
+  <div class="nx-it"><b>Testing each change</b><span>Shows whether a change helps</span></div>
+  <div class="nx-it"><b>Lucid diagrams</b><span>Answers from Lucidchart too</span></div>
+  <div class="nx-it"><b>Page attachments</b><span>Confluence and GitLab files</span></div>
+  <div class="nx-it"><b>Images and diagrams</b><span>Multimodal RAG reads pictures</span></div>
 </div>
 
 <style>
-.nx { gap: 16px; margin-top: 22px; align-items: stretch; }
-.nx-card { border: 2px solid var(--blue); border-radius: 12px; background: var(--card); overflow: hidden; height: 380px; display: flex; flex-direction: column; }
-.nx-card.i { border-color: var(--green); }
-.nx-card.r { border-color: var(--amber); }
-.nx-h { display: flex; align-items: center; justify-content: space-between; min-height: 64px; font-size: 22px; font-weight: 800; padding: 0 14px; background: var(--tint-blue); color: var(--blue); }
-.nx-h img { width: 40px; height: 40px; }
-.nx-card.i .nx-h { background: var(--tint-green); color: var(--green); }
-.nx-card.r .nx-h { background: var(--tint-amber); color: var(--amber); }
-.nx-card .nx-h + .nx-it { margin-top: 8px; }
-.nx-it { height: 100px; display: flex; flex-direction: column; justify-content: center; padding: 0 14px; white-space: nowrap; }
-.nx-it b { display: block; font-size: 20px; font-weight: 700; line-height: 1.3; }
-.nx-it span { display: block; font-size: 18px; line-height: 1.35; color: var(--muted); margin-top: 3px; }
-/* A card rises a short way as it appears: entering, so ease-out; opacity and transform only. */
-.nx-card.slidev-vclick-target { transition: opacity 350ms ease-out, transform 350ms ease-out; }
-.nx-card.slidev-vclick-hidden { transform: translateY(12px); }
-@media (prefers-reduced-motion: reduce) { .nx-card.slidev-vclick-hidden { transform: none; } }
+/* 6 equal boxes, 1 neutral colour: slate rule on a card background, no grey fill. */
+.nx { gap: 20px; margin-top: 28px; grid-auto-rows: 108px; }
+.nx-it { border: 2px solid var(--line); border-left: 6px solid var(--slate); border-radius: 10px; background: var(--card); padding: 0 20px; display: flex; flex-direction: column; justify-content: center; }
+.nx-it b { display: block; font-size: 24px; font-weight: 700; line-height: 1.25; }
+.nx-it span { display: block; font-size: 21px; line-height: 1.3; color: var(--muted); margin-top: 4px; }
 </style>
 
 <!--
@@ -52,35 +32,39 @@ And you can use the skill today, against the sample pages in dev.
 
 So what does it open up?
 
-The first thing is new ways to ask.
+First, our own MCP server.
 
-One way we could do that is our own MCP server.
-
-With that, you can ask from any MCP agent, Cursor or Kiro included.
+With that, you can ask from Cursor, Kiro or any MCP agent.
 
 I've tried a test gateway in dev, in front of the same API, so the same checks apply.
 
-[click] The second is better answers.
+Next, test sets from our own pages.
 
-That means an evaluation set from our own pages, with a person approving each case, and a script can already draft one.
+Questions with known answers, each one approved by a person.
 
-Then we can run it before and after each change.
+A script can already draft them.
+
+Then we test each change.
+
+We run the set before and after.
 
 And we keep a change only if the answers get better.
 
-[click] And the third is more content.
+Then Lucid diagrams.
 
-Lucid diagrams.
+So answers could come from Lucidchart too.
 
-Page attachments.
+Page attachments, from Confluence and GitLab.
 
-And images.
+Those are recorded as future work.
 
-Attachments are recorded as future work.
+And images and diagrams.
 
-Images are out for now, because they'd each need a vision model call.
+They're out for now, because each one would need a vision model call.
 
-Apart from those first steps, none of this has started, and each one needs a decision first.
+Apart from those first steps, none of this has started.
+
+And each one needs a decision first.
 
 **Not spoken:**
 - MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".

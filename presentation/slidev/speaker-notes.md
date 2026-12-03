@@ -1842,35 +1842,39 @@ And you can use the skill today, against the sample pages in dev.
 
 So what does it open up?
 
-The first thing is new ways to ask.
+First, our own MCP server.
 
-One way we could do that is our own MCP server.
-
-With that, you can ask from any MCP agent, Cursor or Kiro included.
+With that, you can ask from Cursor, Kiro or any MCP agent.
 
 I've tried a test gateway in dev, in front of the same API, so the same checks apply.
 
-[click] The second is better answers.
+Next, test sets from our own pages.
 
-That means an evaluation set from our own pages, with a person approving each case, and a script can already draft one.
+Questions with known answers, each one approved by a person.
 
-Then we can run it before and after each change.
+A script can already draft them.
+
+Then we test each change.
+
+We run the set before and after.
 
 And we keep a change only if the answers get better.
 
-[click] And the third is more content.
+Then Lucid diagrams.
 
-Lucid diagrams.
+So answers could come from Lucidchart too.
 
-Page attachments.
+Page attachments, from Confluence and GitLab.
 
-And images.
+Those are recorded as future work.
 
-Attachments are recorded as future work.
+And images and diagrams.
 
-Images are out for now, because they'd each need a vision model call.
+They're out for now, because each one would need a vision model call.
 
-Apart from those first steps, none of this has started, and each one needs a decision first.
+Apart from those first steps, none of this has started.
+
+And each one needs a decision first.
 
 **Not spoken:**
 - MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".

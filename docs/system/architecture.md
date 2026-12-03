@@ -439,6 +439,16 @@ unknown marker, or no marker, gives an empty Draft, so the Answer policy refuses
 inside inline or fenced code. It keeps a bracketed number that names no passage (`rows[0]`) as text
 ([D-209](../decision-log.md#d-209)).
 
+**Why our code checks citations (2026-12-03).** No Bedrock feature checks citations on this answer path, so our code does:
+
+- `RetrieveAndGenerate` returns citations itself, but it offers no hybrid search on S3 Vectors, so this system does not
+  use it ([ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md), [D-203](../decision-log.md#d-203)).
+- Converse has its own citations option (`CitationsConfig` on a document content block; the
+  [Citations API for Claude models](https://aws.amazon.com/about-aws/whats-new/2025/06/citations-api-pdf-claude-models-amazon-bedrock/),
+  June 2025). This system does not use it: the passages go to the model as numbered text, so Converse returns plain
+  text. No decision has evaluated that option yet. [VERIFY] which `eu.` models support it.
+- Bedrock Guardrails grounding scores support. It does not check that a citation number names a retrieved passage.
+
 **Follow-ups.** `ConversationTable` (RetrievalStack) holds 1 item per session (pk `sessionId`) with the last 3 turns.
 Each save sets `ttl` to 24 h after the turn. A read treats an expired (`ttl <= now`), missing or invalid `ttl` as no
 history, so the session restarts with a new id (D-268). The DynamoDB TTL deletes the item later

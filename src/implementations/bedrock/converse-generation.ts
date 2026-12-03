@@ -5,6 +5,10 @@
 //   4. the Citation contract: every marker must name a numbered passage. An unknown marker, or no
 //      valid marker at all, makes the Draft refusal-eligible (empty text). The Draft's Evidence is
 //      the cited subset only, so the Answer policy receives only resolved Evidence.
+//      We must check citations ourselves: no Bedrock feature does it on this path. The Knowledge Base call that
+//      generates and cites has no hybrid search on S3 Vectors (ADR-0017), and we send the passages to
+//      Converse as numbered text, not as document blocks with CitationsConfig, so Converse returns plain
+//      text. See docs/system/architecture.md, "Why our code checks citations".
 // The retrieved-sources list lists EVERY retrieved result with its Retrieve score and `cited`, in Retrieve
 // order: the per-question list the eval runner reads for retrieval recall@k.
 //
