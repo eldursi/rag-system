@@ -244,20 +244,20 @@ The reranker was never switched on in any environment, so it leaves the talk.
 
 ## 2026-12-03 (tenth round)
 
-- [ ] R10-1 Slide 14 "Configuring the spaces and projects to import": the animation runs on its own (no clicks).
-- [ ] R10-2 Slide 16 "How an edited page reaches the corpus bucket": too many clicks to remember; it says too much. Fewer steps, less text.
-- [ ] R10-3 Slide 17 "When an import fails": space between the title and the diagram; say 16 minutes, not 960 seconds; the animation starts on its own; plain labels in place of "nothing can write", "nothing can still write", "release at once", "then the same email"; "ops alert topic email", not "ops alerts topic email to the owner".
-- [ ] R10-4 Slide 19 "Phase 2": a dashed box around the indexing part of the map.
-- [ ] R10-5 Slide 20: is there a timeout while we wait for the indexing job? Answer and put it in the notes.
-- [ ] R10-6 Slide 21 "Chunking": fixed-size plays as 1 slower animation; caption "configured in the Knowledge Base", not "set once".
-- [ ] R10-7 Explain the breakpoint percentile threshold in the notes.
-- [ ] R10-8 What is "sem" (as in the data source name)? Explain it.
-- [ ] R10-9 Slide 25 "Phase 3": a dashed box around the answering part of the map.
+- [x] R10-1 Slide 14 "Configuring the spaces and projects to import": the animation runs on its own (no clicks).
+- [x] R10-2 Slide 16 "How an edited page reaches the corpus bucket": too many clicks to remember; it says too much. Fewer steps, less text.
+- [x] R10-3 Slide 17 "When an import fails": space between the title and the diagram; say 16 minutes, not 960 seconds; the animation starts on its own; plain labels in place of "nothing can write", "nothing can still write", "release at once", "then the same email"; "ops alert topic email", not "ops alerts topic email to the owner".
+- [x] R10-4 Slide 19 "Phase 2": a dashed box around the indexing part of the map.
+- [x] R10-5 Slide 20: is there a timeout while we wait for the indexing job? Answer and put it in the notes.
+- [x] R10-6 Slide 21 "Chunking": fixed-size plays as 1 slower animation; caption "configured in the Knowledge Base", not "set once".
+- [x] R10-7 Explain the breakpoint percentile threshold in the notes.
+- [x] R10-8 What is "sem" (as in the data source name)? Explain it.
+- [x] R10-9 Slide 25 "Phase 3": a dashed box around the answering part of the map.
 - [x] R10-10 Slide 27: "The API keeps the conversation messages in a DynamoDB table, ConversationTable, for 24 hours"; notes say why 24 hours.
 - [x] R10-11 Slide 31: the Spend stop is configured (monthly budget 84 USD dev, 263 USD production); the notes say so. Daily cap card phrased like the Spend stop: "A number of questions per day, set in configuration. Over the cap, every question gets 429 until the next day." Notes: Spend stop read is strongly consistent; the cap is 1 conditional atomic counter write, exact without a lock.
 - [ ] R10-12 Slide 32: the arrow from the Query Lambda to SystemStateTable does not show well when presenting.
 - [x] R10-13 Slide 33 "Managing conversations": owner asks whether to remove it (may confuse more than help).
-- [ ] R10-14 Slide 34: say what the combined ranking is; it is hybrid search and it is what we use; "By keywords" must not look chosen.
+- [x] R10-14 Slide 34: say what the combined ranking is; it is hybrid search and it is what we use; "By keywords" must not look chosen.
 - [x] R10-15 Slide 38 "Choosing the model": notes explain "up to 800 output tokens"; remove "Guardrail attached: screens the question, masks secrets in the answer" and "markers name chunk numbers, the code checks them later"; notes say there are other model options and the LLM can change by configuration, unlike the embedding model.
 - [x] R10-16 Slide 40 "When a question is refused": the animation plays on its own; notes justify not using Bedrock's own citations.
 - [x] R10-17 Slide 41 "Phase 4: gathering feedback": map already shows the Pipe (D-270); spoken notes now name the FeedbackTable, its stream, the Pipe and the SNS topic.
@@ -277,3 +277,4 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R10-31 "What's next: MCP through AgentCore Gateway": Slack (Slackbot MCP client) and Copilot (Copilot Studio agent) come through 1 MCP server on AgentCore Gateway; plays on its own (1 step every 15 s). Owner: never reference decision ids (D-...) in the notes, and never say "that was already decided".
 - [x] R10-32 The page fills the screen: the area around the 16:9 slide uses the slide background (no black bars on a 16:10 screen); content stays centred (style.css).
 - [x] R10-33 "What happens when you ask a question": the handwritten-style notes looked chunky; they now use the deck font (QuestionTimeFlow.vue).
+- [x] R10-34 "Where to look when an answer goes wrong": the audit record picture no longer shows the "sourceIp, sessionHash (omitted)" line; fields left out are simply not shown.
