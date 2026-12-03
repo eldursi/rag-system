@@ -1241,11 +1241,11 @@ So the skill tells it to keep the citations, and to label anything it adds as "N
 - MCP: the Model Context Protocol, the standard way for agents to call tools. Define it only if someone asks.
 - "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; D-152 allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
 - A skill is instructions, not a security boundary: it adds no access control.
-- The image is the real file, lines 1 to 13; the base URL in line 11 is the development API.
+- The image is the real file, lines 1 to 17; the base URL in line 11 is the development API.
 
 **Reference (not spoken):**
 - The skill is named `ask-dunelm-docs` in this repo, the same name as on the previous slide (owner, 2026-12-03).
-- The image is the real file, rendered in an editor style (scratch script, Playwright); text verbatim, lines 1 to 13. The base URL in line 11 is the development API.
+- The image is the real file, rendered in an editor style (scratch script, Playwright); text verbatim, lines 1 to 17. The base URL in line 11 is the development API.
 - [VERIFY] "A company MCP gateway isn't approved yet": owner statement in spec row 33; no decision-log entry found for the skill.
 - Sources: skills/ask-dunelm-docs/SKILL.md (steps, status table, follow-ups, feedback, "Not from the docs:"); pages/12-mcp-skills.md; D-152; D-162.
 

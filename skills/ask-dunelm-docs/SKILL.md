@@ -1,6 +1,6 @@
 ---
 name: ask-dunelm-docs
-description: Asks Dunelm's internal engineering docs (the GitLab Markdown and Confluence pages indexed by Ask Dunelm Docs) a question through its API and returns an answer with the pages it cites. Use it whenever the user asks how an internal Dunelm service, system, API, process, runbook, on-call step or team convention works, asks where something is documented internally, says "check the internal docs", "search Confluence" or "look in the GitLab docs", or asks a follow-up to an earlier Ask Dunelm Docs answer, even when they do not name the tool. Also use it to send feedback when the user says an Ask Dunelm Docs answer was wrong or helped. Not for public or third-party library documentation, or for code questions that the open repository answers.
+description: Asks Dunelm's internal engineering docs (indexed GitLab and Confluence pages) a question and returns a cited answer. Use when the user asks how an internal Dunelm service, process or runbook works, or where something is documented. Not for public or third-party library docs.
 ---
 
 # Ask Dunelm Docs
