@@ -9,8 +9,9 @@
 // If `head` or `listTree` fails after retries, it throws `ListingUnavailable`, never a partial tree, so the
 // engine keeps the project's documents. A failed or truncated compare returns `null` and the adapter walks the
 // tree instead. A single file whose content fetch fails, or whose base64 is broken, reads as `null` (unread,
-// kept). A file that is not UTF-8 or over 1 MB throws `PermanentDocumentError` with its blob id.
-import { ListingUnavailable, readableText } from '../core/engine-state.js';
+// kept). A file that is not UTF-8 throws `PermanentDocumentError` with its blob id; there is no size cap.
+import { NOT_UTF8, PermanentDocumentError } from '../core/engine-state.js';
+import { ListingUnavailable } from '../core/errors.js';
 import type { Diff, GitLabFile, PagedGitLabSource, ProjectHead } from '../core/gitlab-source.js';
 import { inScope, parseFrontMatter, parseIdentifiers, titleFor, type SourceDoc } from '../core/gitlab-content.js';
 import { RetryPolicy } from '../core/retry.js';
@@ -19,6 +20,7 @@ import { asArray, asObject, getJson, isReadError, MalformedResponse, quote, requ
 const PER_PAGE = 100; // the GitLab REST maximum per page: fewest calls for a full tree walk
 const FALLBACK_DEFAULT_BRANCH = 'main'; // used only when a project answer omits it
 // Strict base64 (standard alphabet, padding, no whitespace): `Buffer.from` alone accepts garbage.
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export interface GitLabHttpSourceOptions {
@@ -148,6 +150,23 @@ export class GitLabHttpSource implements PagedGitLabSource {
     }
   }
 
+  /**
+   * The `committed_date` of 1 commit (`GET .../repository/commits/:sha`), as GitLab writes it, or `null` when it could
+   * not be read after retries (the document is then unread: a date is never made up). The adapter caches it per run.
+   */
+  async commitDate(project: string, sha: string): Promise<string | null> {
+    try {
+      const { body } = await this.getJson(`/projects/${GitLabHttpSource.projectId(project)}/repository/commits/${quote(sha)}`);
+      const date = asObject(body, `commit ${sha}`).committed_date;
+      if (typeof date !== 'string' || !date) throw new MalformedResponse(`commit ${sha} has no committed_date`);
+      return date;
+    } catch (e) {
+      if (!isReadError(e)) throw e;
+      console.error(`failed to read commit ${sha} of ${project}: ${message(e)}`);
+      return null;
+    }
+  }
+
   async readFile(file: GitLabFile): Promise<SourceDoc | null> {
     const { repo, ref, webUrl, path } = file;
     let payload: Record<string, unknown>;
@@ -170,7 +189,13 @@ export class GitLabHttpSource implements PagedGitLabSource {
       return null;
     }
     const blobId = String(payload.blob_id || file.blobId);
-    const raw = readableText(data, repo, path, blobId); // not UTF-8 or over 1 MB: held back
+    // A body of any size is read (RD-8); a body that is not UTF-8 is held back.
+    let raw: string;
+    try {
+      raw = UTF8.decode(data);
+    } catch {
+      throw new PermanentDocumentError(NOT_UTF8, repo, path, blobId);
+    }
     const { meta, body } = parseFrontMatter(raw);
     const identifiers = meta.has('identifiers') ? parseIdentifiers(meta.get('identifiers')!) : [];
     // Percent-encode ref and path so citation URLs survive spaces, '#', '?' in branch and file names.

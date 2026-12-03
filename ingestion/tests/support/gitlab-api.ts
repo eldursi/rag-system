@@ -16,6 +16,9 @@ export interface GitLabApiOptions {
   readonly pageSize?: number;
 }
 
+/** The `committed_date` the fake answers for a commit with no entry in `commits`. */
+export const DEFAULT_COMMIT_DATE = '2026-01-02T03:04:05.000+00:00';
+
 const isBlob = (c: FileContent): c is { blobId: string; raw: string | Uint8Array } =>
   typeof c === 'object' && !Array.isArray(c) && !(c instanceof Uint8Array) && 'blobId' in c && 'raw' in c;
 
@@ -25,6 +28,12 @@ export class GitLabApi {
   readonly projectReads: string[] = [];
   /** Path -> `[status, retryAfter]` answered before its content; `null`: 503 on every attempt. */
   readonly failures = new Map<string, Array<[number, number | undefined]> | null>();
+  /** Path -> the `last_commit_id` its read reports (default: the project's HEAD). */
+  readonly lastCommits = new Map<string, string>();
+  /** Commit sha -> its `committed_date`, or an HTTP status to answer instead (default date: `DEFAULT_COMMIT_DATE`). */
+  readonly commits = new Map<string, string | number>();
+  /** Every commit sha read, in order. */
+  readonly commitReads: string[] = [];
   /** Mutable, so a test can move HEAD or change the compare answer between runs (as the Python fake did). */
   readonly options: { -readonly [K in keyof GitLabApiOptions]: GitLabApiOptions[K] };
 
@@ -70,6 +79,12 @@ export class GitLabApi {
     if (tail.startsWith('repository/branches/')) {
       return jsonResponse({ name: this.options.branch ?? 'main', commit: { id: this.headSha(project) } });
     }
+    if (tail.startsWith('repository/commits/')) {
+      const sha = decodeURIComponent(tail.slice('repository/commits/'.length));
+      this.commitReads.push(sha);
+      const commit = this.commits.get(sha) ?? DEFAULT_COMMIT_DATE;
+      return typeof commit === 'number' ? new Response('error', { status: commit }) : jsonResponse({ id: sha, committed_date: commit });
+    }
     if (tail === 'repository/compare') {
       const compare = this.options.compare ?? 404;
       return typeof compare === 'number' ? new Response('error', { status: compare }) : jsonResponse(compare);
@@ -95,12 +110,12 @@ export class GitLabApi {
     if (typeof content === 'object' && !(content instanceof Uint8Array) && !isBlob(content)) return jsonResponse(content);
     const raw = isBlob(content) ? content.raw : (content as string | Uint8Array);
     const bytes = typeof raw === 'string' ? Buffer.from(raw, 'utf-8') : Buffer.from(raw);
-    return jsonResponse({ content: bytes.toString('base64'), blob_id: GitLabApi.blob(content), last_commit_id: this.headSha(project) });
+    return jsonResponse({ content: bytes.toString('base64'), blob_id: GitLabApi.blob(content), last_commit_id: this.lastCommits.get(path) ?? this.headSha(project) });
   }
 
   /** Each request so far as "project", "branches", "compare", "tree" or "files". */
   kinds(): string[] {
-    return this.urls.map((u) => ['branches', 'compare', 'tree', 'files'].find((k) => u.includes(`/repository/${k}`)) ?? 'project');
+    return this.urls.map((u) => ['branches', 'compare', 'tree', 'files', 'commits'].find((k) => u.includes(`/repository/${k}`)) ?? 'project');
   }
 }
 

@@ -153,8 +153,11 @@ function frontMatterModifiedEpoch(meta: ReadonlyMap<string, string>): number | n
  * (`fit`), so identifiers never hold back a document.
  *
  * `repo` and `path` are absent on purpose: `url` already holds both, and the metadata cap is small (D-44).
+ *
+ * `modifiedAt` (epoch seconds) is the last commit date of the file (D-282). When given it replaces the
+ * front-matter date; the scope adapter always gives it. Without it the front-matter date stays (the old engine).
  */
-export function buildMetadata(doc: SourceDoc): string {
+export function buildMetadata(doc: SourceDoc, modifiedAt?: number): string {
   const { meta } = parseFrontMatter(doc.content);
   return fit({
     source: 'gitlab',
@@ -162,7 +165,7 @@ export function buildMetadata(doc: SourceDoc): string {
     url: doc.url,
     title: doc.title,
     deprecated: frontMatterDeprecated(meta),
-    modified_at: frontMatterModifiedEpoch(meta),
+    modified_at: modifiedAt ?? frontMatterModifiedEpoch(meta),
     identifiers: (doc.identifiers ?? []).slice(0, MAX_METADATA_IDENTIFIERS).map(identifierKey),
   }, 'identifiers');
 }

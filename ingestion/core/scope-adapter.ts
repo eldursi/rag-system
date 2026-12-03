@@ -25,11 +25,15 @@ export interface Listing {
   readonly removals: readonly string[];
 }
 
-/** What `list` returns: a finished listing, a pause for time, or a pause for a source `Retry-After`. */
+/**
+ * What `list` returns: a finished listing, a pause for time, or a pause for a source `Retry-After`. A wait at
+ * the first requests of a listing (the head, a compare, a space id) has nothing to save: `saved` is `null`
+ * and the next call starts the listing again.
+ */
 export type ListOutcome =
   | { readonly done: Listing }
   | { readonly paused: ListingStage }
-  | { readonly wait: number; readonly saved: ListingStage };
+  | { readonly wait: number; readonly saved: ListingStage | null };
 
 /** 1 rendered document: the body and the metadata file text, both written as UTF-8. */
 export interface RenderedDoc {

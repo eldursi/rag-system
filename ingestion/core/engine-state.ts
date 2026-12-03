@@ -44,13 +44,8 @@ export class StateCorruptError extends Error {
   }
 }
 
-/** A source client could not read 1 project or space after retries. The engine keeps it and marks it unreadable. */
-export class ListingUnavailable extends Error {
-  constructor(readonly reason: string) {
-    super(reason);
-    this.name = 'ListingUnavailable';
-  }
-}
+/** The 1 class of `errors.ts` (ticket 10): the clients throw it for the old engine and the new scope run alike. */
+export { ListingUnavailable } from './errors.js';
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 

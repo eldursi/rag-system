@@ -27,6 +27,17 @@ describe('findDeprecatedLabel', () => {
     expect(fake.urls).toEqual([`${API}/spaces/99/content/labels?limit=250`]);
   });
 
+  it('2 labels named deprecated (prefixes my and global): the global one counts, in either order (ticket 11)', async () => {
+    const my = { id: '5', name: 'deprecated', prefix: 'my' };
+    const global = { id: '7', name: 'deprecated', prefix: 'global' };
+    for (const results of [[my, global], [global, my]]) {
+      const fake = api(() => jsonResponse({ results }));
+      expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelId: '7', next: null });
+    }
+    const only = api(() => jsonResponse({ results: [my] }));
+    expect(await sourceFor(only).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelId: '5', next: null });
+  });
+
   it('surfaces the Link cursor when the label is not on the page, and resumes from it', async () => {
     const next = '/wiki/api/v2/spaces/99/content/labels?cursor=c2&limit=250';
     const fake = api((url) => (url.searchParams.has('cursor')

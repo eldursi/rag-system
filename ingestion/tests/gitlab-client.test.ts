@@ -259,9 +259,30 @@ describe('TestGitLabClientEdges', () => {
     expect(web).toMatchObject({ content: '', url: 'https://gitlab.example.com/team/repo/-/blob/main/a.md', title: 'a.md' });
   });
 
-  it('a file over 1 MB is held back', async () => {
-    const big = Buffer.alloc(1024 * 1024 + 1, 0x61).toString('base64');
-    await expect(route({ '/files/': { content: big } }).readFile(file)).rejects.toMatchObject({ reason: 'over 1 MB', version: 'listed' });
+  it('a body of any size is read (RD-8); only a body that is not UTF-8 is permanent', async () => {
+    const big = Buffer.alloc(2 * 1024 * 1024, 0x61);
+    const doc = await route({ '/files/': { content: big.toString('base64') } }).readFile(file);
+    expect(doc!.content).toHaveLength(2 * 1024 * 1024);
+    const bad = Buffer.from([0x61, 0xff]).toString('base64');
+    await expect(route({ '/files/': { content: bad } }).readFile(file)).rejects.toMatchObject({ reason: 'not UTF-8', version: 'listed' });
+  });
+
+  it('commitDate reads committed_date of 1 commit, null when it fails, and passes a wait through (D-282)', async () => {
+    const api = new GitLabApi({ [PROJECT]: {} });
+    api.commits.set('c1', '2026-03-04T05:06:07.000+02:00');
+    api.commits.set('c2', 500);
+    const source = sourceFor(api);
+    expect(await source.commitDate(PROJECT, 'c1')).toBe('2026-03-04T05:06:07.000+02:00');
+    expect(api.urls).toEqual(['https://gitlab.example.com/api/v4/projects/team%2Frepo/repository/commits/c1']);
+    expect(await source.commitDate(PROJECT, 'c2')).toBeNull();
+    const noDate = route({ '/commits/': { id: 'c3' } });
+    expect(await noDate.commitDate(PROJECT, 'c3')).toBeNull();
+    const retryAfter = (async () => new Response('x', { status: 429, headers: { 'retry-after': '9' } })) as typeof fetch;
+    const waiting = new GitLabHttpSource({
+      baseUrl: 'https://gitlab.example.com', token: 't', allowedProjects: [PROJECT], fetch: retryAfter,
+      retry: new RetryPolicy({ sleep: async () => undefined, sleepBudget: () => 0 }),
+    });
+    await expect(waiting.commitDate(PROJECT, 'c4')).rejects.toBeInstanceOf(WaitRequired);
   });
 
   it('a wait for step functions passes through head compare and listing', async () => {

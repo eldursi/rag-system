@@ -139,8 +139,10 @@ export class ConfluenceHttpSource implements PagedConfluenceSource {
     try {
       const first = `${this.base}/wiki/api/v2/spaces/${quote(spaceId)}/content/labels?${urlencode({ limit: PAGE_LIMIT })}`;
       const { body, headers } = await this.getJson(cursor ?? first);
-      const found = requireResults(body, `labels of space ${space}`).map((l) => asObject(l, 'label'))
-        .find((l) => String(l.name ?? '').toLowerCase() === 'deprecated');
+      // 2 labels can carry the name (prefixes `global` and `my`): the global one counts, so the answer does not depend on the order.
+      const named = requireResults(body, `labels of space ${space}`).map((l) => asObject(l, 'label'))
+        .filter((l) => String(l.name ?? '').toLowerCase() === 'deprecated');
+      const found = named.find((l) => (l.prefix ?? 'global') === 'global') ?? named[0];
       if (found) return { labelId: requiredText(found, 'id', 'label'), next: null };
       return { labelId: null, next: this.next(headers.get('Link')) };
     } catch (e) {
