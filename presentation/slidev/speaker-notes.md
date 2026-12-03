@@ -1171,7 +1171,7 @@ I'll give you a minute.
 *(pause)*
 
 **Not spoken:**
-- PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-the-docs/SKILL.md` (`name: ask-the-docs`); "ask-dunelm-docs" is the published name `[OWNER]`: the repo has no record of it outside the slide; confirm the name and the real install command.
+- PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-dunelm-docs/SKILL.md` (`name: ask-dunelm-docs`, owner 2026-12-03). The real install command and publishing location are still open `[OWNER]`.
 - Every question from the room spends the shared dev daily cap (40). Raise `dailyCap` before the talk, or the Backstage demo can get 429.
 - The skill points at the dev API, which has no authentication (`apiProtection` `none`, ADR-0019). Sharing the skill shares the URL.
 - The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud. See the sequence problems at the end.
@@ -1241,13 +1241,13 @@ So the skill tells it to keep the citations, and to label anything it adds as "N
 - MCP: the Model Context Protocol, the standard way for agents to call tools. Define it only if someone asks.
 - "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; D-152 allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
 - A skill is instructions, not a security boundary: it adds no access control.
-- The image is the real file, lines 1 to 16; the base URL in line 11 is the development API.
+- The image is the real file, lines 1 to 13; the base URL in line 11 is the development API.
 
 **Reference (not spoken):**
-- The skill is named `ask-the-docs` in this repo; "ask-dunelm-docs" is the published name on the previous slide [VERIFY].
-- The image is the real file, rendered in an editor style (scratch script, Playwright); text verbatim, lines 1 to 16. The base URL in line 11 is the development API.
+- The skill is named `ask-dunelm-docs` in this repo, the same name as on the previous slide (owner, 2026-12-03).
+- The image is the real file, rendered in an editor style (scratch script, Playwright); text verbatim, lines 1 to 13. The base URL in line 11 is the development API.
 - [VERIFY] "A company MCP gateway isn't approved yet": owner statement in spec row 33; no decision-log entry found for the skill.
-- Sources: skills/ask-the-docs/SKILL.md (steps, status table, follow-ups, feedback, "Not from the docs:"); pages/12-mcp-skills.md; D-152; D-162.
+- Sources: skills/ask-dunelm-docs/SKILL.md (steps, status table, follow-ups, feedback, "Not from the docs:"); pages/12-mcp-skills.md; D-152; D-162.
 
 ## 29. Staleness and cost management
 
@@ -1887,7 +1887,7 @@ And each one needs a decision first.
 - Multimodal and attachments: D-210 (images and video out for now; text attachments and draw.io files are future work, ticket 81, `needs-info`; the engine needs a binary path, `readable_text` takes UTF-8 up to 1 MB). Lucid diagrams: owner example; how they would be exported is not researched [VERIFY].
 - More sources: D-50 (1 shared engine; a source is an adapter). No Jira source (AGENTS.md rule 7).
 - GitLab attachments: which file types join `.md` is an open question in ticket 81 [VERIFY].
-- Agent skill: skills/ask-the-docs/SKILL.md:12-13 (base URL is the development API, no credentials, a shared daily allowance); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
+- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with `apiProtection` `none`); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
 - The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
 - Register: SEC-01, SEC-02, SEC-04, EVAL-01, OPS-01, OPS-02, OPS-04, DX-01, SYNC-01, SYNC-04, DATA-02.
 - Sources: docs/decision-log.md D-265 (deployed to dev 2026-12-02), D-206 (hand-started jobs BOTD9LSZ0L and GLYWCG5RXQ); docs/archive/live-proof-2026-11-26.md:11; .claude/reports/retrieval-ab-2026-11-26.md; docs/system/system-map.md; docs/system/failure-modes.md; .claude/reports/architecture-review-2026-12-01.md.

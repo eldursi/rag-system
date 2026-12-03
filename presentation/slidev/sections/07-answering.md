@@ -78,7 +78,7 @@ I'll give you a minute.
 *(pause)*
 
 **Not spoken:**
-- PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-the-docs/SKILL.md` (`name: ask-the-docs`); "ask-dunelm-docs" is the published name `[OWNER]`: the repo has no record of it outside the slide; confirm the name and the real install command.
+- PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-dunelm-docs/SKILL.md` (`name: ask-dunelm-docs`, owner 2026-12-03). The real install command and publishing location are still open `[OWNER]`.
 - Every question from the room spends the shared dev daily cap (40). Raise `dailyCap` before the talk, or the Backstage demo can get 429.
 - The skill points at the dev API, which has no authentication (`apiProtection` `none`, ADR-0019). Sharing the skill shares the URL.
 - The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud. See the sequence problems at the end.
@@ -215,7 +215,7 @@ layout: default
 
 # Querying the knowledge base using an agent skill
 
-<div><img class="skill-shot" src="/screenshots/skill-md.png" alt="The first 16 lines of skills/ask-the-docs/SKILL.md in a dark editor: the front matter with name ask-the-docs and its description, the introduction, the base URL, and step 1, Ask"></div>
+<div><img class="skill-shot" src="/screenshots/skill-md.png" alt="The first 13 lines of skills/ask-dunelm-docs/SKILL.md in a dark editor: the front matter with name ask-dunelm-docs and its description, the introduction, the base URL, and the line saying the skill works only when apiProtection is none"></div>
 
 <style>
 .skill-shot { display: block; width: 840px; margin: 4px auto 0; border-radius: 8px; border: 2px solid var(--line); }
@@ -252,13 +252,13 @@ So the skill tells it to keep the citations, and to label anything it adds as "N
 - MCP: the Model Context Protocol, the standard way for agents to call tools. Define it only if someone asks.
 - "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; D-152 allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
 - A skill is instructions, not a security boundary: it adds no access control.
-- The image is the real file, lines 1 to 16; the base URL in line 11 is the development API.
+- The image is the real file, lines 1 to 13; the base URL in line 11 is the development API.
 
 **Reference (not spoken):**
-- The skill is named `ask-the-docs` in this repo; "ask-dunelm-docs" is the published name on the previous slide [VERIFY].
-- The image is the real file, rendered in an editor style (scratch script, Playwright); text verbatim, lines 1 to 16. The base URL in line 11 is the development API.
+- The skill is named `ask-dunelm-docs` in this repo, the same name as on the previous slide (owner, 2026-12-03).
+- The image is the real file, rendered in an editor style (scratch script, Playwright); text verbatim, lines 1 to 13. The base URL in line 11 is the development API.
 - [VERIFY] "A company MCP gateway isn't approved yet": owner statement in spec row 33; no decision-log entry found for the skill.
-- Sources: skills/ask-the-docs/SKILL.md (steps, status table, follow-ups, feedback, "Not from the docs:"); pages/12-mcp-skills.md; D-152; D-162.
+- Sources: skills/ask-dunelm-docs/SKILL.md (steps, status table, follow-ups, feedback, "Not from the docs:"); pages/12-mcp-skills.md; D-152; D-162.
 -->
 
 ---

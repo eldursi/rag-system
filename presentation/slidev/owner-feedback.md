@@ -240,3 +240,4 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R9-9 The spoken script must line up with the slides when presenting: it is now in the speaker notes, with 1 `[click]` marker per click (114 after the "What's next?" redesign, all 47 slides match); presenter view highlights the current click's sentences.
 - [x] R9-10 "What's next?": no categories; 6 equal boxes in a 2 by 3 grid, no clicks.
 - [x] R9-11 Lisbon refusal question removed from the demo run sheet (owner, 2026-12-03).
+- [x] R9-12 Skill renamed ask-dunelm-docs, reviewed against the code (429 throttle, 503 pause, 403, guardrail refusal), description per skill best practices; slide screenshot regenerated.
