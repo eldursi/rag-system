@@ -113,6 +113,7 @@ nav:
       - RAG quality roadmap: 14_rag_quality_roadmap.md
   - Dated records:
       - Live seam tests 2026-11-26: archive/live-proof-2026-11-26.md
+      - DynamoDB cutover to 3 tables (used in dev 2026-12-02): archive/dynamodb-cutover.md
       - Research for open decisions:
           - Why not X? and aws-samples: research/why-not-x-and-aws-samples-2026-11-25.md
           - Why not native AWS?: research/why-not-native-aws-2026-11-25.md

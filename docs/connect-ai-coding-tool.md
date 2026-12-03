@@ -27,10 +27,6 @@ This system uses a `VECTOR` Knowledge Base, so that target does not apply to the
 
 ## Connect
 
-![A coding tool calls the dev gateway and the query API](assets/slides/mcp-route.png)
-
-[View the steps](assets/slides/mcp-route.gif)
-
 The gateway exists only when a developer deploys it with `--context mcpGateway=true`. Its URL is the stack
 output `GatewayUrl` of `RagRetrievalStack`. Read it, and use it as `<URL>` below:
 

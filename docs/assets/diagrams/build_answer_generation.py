@@ -42,17 +42,16 @@ p.arrow([(227, 594), (227, 650), (500, 650), (500, 276), (523, 276)], "control",
 # The router steps.
 p.panel(510, 158, 720, 744, "QueryFn: the steps of 1 question", "Every question takes the same steps")
 A = [(245, 62, ["1  API entry checks", "secret-header mode: x-rag-shared-secret;", "origin, content type, body"]),
-     (321, 62, ["2  Freshness check", "FreshnessTable: Content pause and", "Last complete syncs; stale over 48 h"]),
-     (397, 62, ["3  Cost guard", "CostTable: Spend stop (strong read), then", "1 conditional day counter: dailyCap"]),
-     (473, 62, ["4  Exact lookup", "ExactIndexTable: the identifiers", "named in the question"]),
-     (549, 47, ["5  Open the Conversation", "ConversationTable: the last 3 turns"])]
-B = [(245, 108, ["6  Generate (ConverseGeneration)", "follow-up: Converse rewrites the question",
+     (321, 62, ["2  Freshness check", "SystemStateTable: Content pause and", "Last complete syncs; stale over 48 h"]),
+     (397, 62, ["3  Cost guard", "SystemStateTable: Spend stop (strong", "read), then 1 conditional day counter"]),
+     (473, 47, ["4  Open the Conversation", "ConversationTable: the last 3 turns"])]
+B = [(245, 108, ["5  Generate (ConverseGeneration)", "follow-up: Converse rewrites the question",
                  "InvokeModel: the question embedding", "S3 Vectors QueryVectors: hybrid, top k 12",
                  "optional Rerank in eu-central-1", "Converse with the input-output guardrail"]),
-     (367, 78, ["7  Answer policy: AnswerPolicy.finalise", "the 1 grounding gate: ApplyGuardrail on",
+     (367, 78, ["6  Answer policy: AnswerPolicy.finalise", "the 1 grounding gate: ApplyGuardrail on",
                 "source, query and answer; optional", "Non-answer check (Converse)"]),
-     (459, 47, ["8  Record the turn", "ConversationTable: put the turn"]),
-     (520, 62, ["9  Audit record", "CloudWatch Logs /rag/audit-retrieval,", "30 days; a failed write returns 502"])]
+     (459, 47, ["7  Record the turn", "ConversationTable: put the turn"]),
+     (520, 62, ["8  Audit record", "CloudWatch Logs /rag/audit-retrieval,", "30 days; a failed write returns 502"])]
 for y, h, lines in A:
     p.chip(525, y, 320, h, lines)
 for y, h, lines in B:
@@ -61,8 +60,8 @@ for (y1, h1, _), (y2, _, _) in zip(A, A[1:]):
     p.arrow([(685, y1 + h1), (685, y2 - 2)], "control")
 for (y1, h1, _), (y2, _, _) in zip(B, B[1:]):
     p.arrow([(1050, y1 + h1), (1050, y2 - 2)], "control")
-p.arrow([(845, 572), (862, 572), (862, 280), (878, 280)], "control")
-p.chip(880, 596, 340, 62, ["Response", "answer, citations, related links,", "index status (stale, partial), session id"], fill="#EEF7EC", stroke=GREEN)
+p.arrow([(845, 496), (862, 496), (862, 280), (878, 280)], "control")
+p.chip(880, 596, 340, 62, ["Response", "answer, citations, index status", "(stale, partial), session id"], fill="#EEF7EC", stroke=GREEN)
 p.arrow([(1050, 582), (1050, 594)], "control")
 p.text(555, 640, ["A refusal (cap reached, Content pause, no grounded", "answer) ends the steps early with its own status."],
        size=11, color=MUTED, gap=13)
@@ -99,15 +98,13 @@ p.pill(1580, 540, 280, "1 answer gate: finalise")
 
 p.icon("AmazonDynamoDB", 1264, 622, 40)
 p.text(1314, 648, "Amazon DynamoDB tables", size=15, weight="bold")
-TABLES = ((1264, 676, ["FreshnessTable", "Content pause, Last complete", "syncs (written by the sync)"]),
-          (1567, 676, ["CostTable", "day counter,", "Spend stop item"]),
-          (1264, 750, ["ExactIndexTable", "identifier rows (written by", "the GitLab importer)"]),
-          (1567, 750, ["ConversationTable", "the last 3 turns of a session,", "TTL 24 h after the last turn"]),
-          (1264, 824, ["FeedbackTable", "verdicts, TTL 30 days, stream"]))
+TABLES = ((1264, 676, ["SystemStateTable", "Spend stop, day counter, Content", "pause, last syncs, sync locks"]),
+          (1567, 676, ["ConversationTable", "the last 3 turns of a session,", "TTL 24 h after the last turn"]),
+          (1264, 750, ["FeedbackTable", "verdicts, TTL 30 days, stream"]))
 for x, y, lines in TABLES:
     p.chip(x, y, 290, 62 if len(lines) == 3 else 47, lines, stroke="#C925D1")
-p.arrow([(540, 596), (540, 668), (1240, 668), (1240, 707), (1262, 707)], "data", "steps 2 to 5 and 8", at=(960, 668))
-p.arrow([(630, 788), (630, 880), (1240, 880), (1240, 848), (1262, 848)], "data", "verdict", at=(960, 880))
+p.arrow([(540, 520), (540, 668), (1240, 668), (1240, 707), (1262, 707)], "data", "steps 2 to 4 and 7", at=(960, 668))
+p.arrow([(630, 788), (630, 880), (1240, 880), (1240, 773), (1262, 773)], "data", "verdict", at=(960, 880))
 
 # Observability and cost band.
 p.box(190, 1010, 1680, 112, fill="#FFF4EC", stroke="#F0A05A", width=2)
@@ -116,7 +113,7 @@ p.text(210, 1074, ["Alarms, budgets and", "the feedback email"], size=14, color=
 p.service("AmazonCloudWatch", 470, 1036, ["Amazon CloudWatch", "13 alarms: 4 QueryApi, 5 Observability,",
                                           "FeedbackNotifyDlq, 3 cost"])
 p.text(930, 1040, ["AWS Budgets: monthly 100 % actual sends to", "BudgetAlarmTopic; the Budget watcher Lambda",
-                   "sets the Spend stop in CostTable; other", "budget notices go to OpsAlerts"], size=13, gap=17)
+                   "sets the Spend stop in SystemStateTable;", "other budget notices go to OpsAlerts"], size=13, gap=17)
 p.service("AmazonSimpleNotificationService", 1450, 1036, ["Amazon SNS OpsAlerts", "email to the Owner"])
 p.arrow([(1260, 1060), (1448, 1060)], "monitor", "alarm actions", at=(1355, 1065))
 p.arrow([(1100, 804), (1100, 1000), (1478, 1000), (1478, 1034)], "monitor", "thumbs-down email",
@@ -124,5 +121,5 @@ p.arrow([(1100, 804), (1100, 1000), (1478, 1000), (1478, 1034)], "monitor", "thu
 p.arrow([(1050, 582), (1050, 590)], "control")
 
 p.save("answer-generation", "Answer generation on AWS: the Backstage plugin calls API Gateway; 1 query Lambda run checks "
-       "freshness, the cost guard, exact identifiers and the conversation, then searches S3 Vectors, calls Converse "
+       "freshness, the cost guard, and the conversation, then searches S3 Vectors, calls Converse "
        "with a guardrail, passes the 1 grounding gate and writes the audit record")

@@ -53,6 +53,6 @@ Required spending-stop and counter records must move first. No orphaned tables o
 SystemStateTable, ConversationTable and FeedbackTable must keep their resource identities.
 Existing development policies delete removed tables; production retention needs an explicit reviewed adjustment.
 
-Follow the [cutover procedure](../dynamodb-cutover.md).
+A 5-table deployment followed the [cutover procedure](../archive/dynamodb-cutover.md) (archived 2026-12-03: only dev had 5 tables).
 It accounts for indexing requests, running executions, checkpoint repair and pending feedback notifications.
 No deployment, live migration or deletion forms part of local implementation.

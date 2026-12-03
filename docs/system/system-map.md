@@ -29,7 +29,7 @@ has not run. `deployment/production.json` still holds placeholder values.
 Updated 2026-12-03. This is the only dev status block. Other pages link here and do not repeat it.
 
 - Dev account: both stacks were deployed on 2026-12-02 from commit `ca8b0d8`, in the cutover order
-  ([dynamodb-cutover.md](../dynamodb-cutover.md)): `RagRetrievalStack` first, then `RagIngestionStack`. On
+  ([dynamodb-cutover.md](../archive/dynamodb-cutover.md), archived): `RagRetrievalStack` first, then `RagIngestionStack`. On
   2026-12-03 the feedback email Pipe ([D-270](../decision-log.md#d-270)) was deployed. Only the 3 DynamoDB tables
   exist ([D-268](../decision-log.md#d-268)).
 - Dev imports from the source mock (context `sourceMock=true`, `gitlabProjects=meridian/handbook`,

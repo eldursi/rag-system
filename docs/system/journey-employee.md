@@ -4,14 +4,6 @@ An employee uses the "Ask the docs" chat in Backstage to ask about indexed docum
 
 ## Ask and read the answer
 
-<div role="region" aria-label="A recorded answer that cites pages from both sources. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/worked-example.png"><img src="../assets/slides/worked-example.png" alt="A recorded answer that cites pages from both sources" style="width: 1200px; max-width: none;"></a>
-</div>
-
-Scroll horizontally or open the image to read the diagram.
-
-[View the steps](../assets/slides/worked-example.gif)
-
 [![A chat answer with citations](../assets/slides/ui-answer.png)](../assets/slides/ui-answer.png)
 
 1. Enter a question in the box at the bottom of the panel. Select the send button or press Enter.

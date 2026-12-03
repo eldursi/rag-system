@@ -1,5 +1,7 @@
 # Cut over to 3 DynamoDB tables
 
+> **Dated record (archived 2026-12-03).** Dev used this procedure on 2026-12-02. Production was never deployed with 5 tables, so a new deployment creates the 3 tables directly and needs none of it (greenfield rule).
+
 This procedure applies only to an existing 5-table deployment. A new deployment creates 3 tables directly.
 The owner approves permanent deletion of ExactIndexTable and CostTable after the checks below.
 Implementation and local verification do not execute this procedure.
@@ -9,7 +11,7 @@ GitLab CI pipeline has not run. So today no deployment needs this procedure.
 SystemStateTable uses the existing `FreshnessTableC5DCCC22` resource and its physical name.
 ConversationTable and FeedbackTable also keep their resource identities.
 The final deployment must contain exactly 3 DynamoDB tables, without orphaned tables.
-See [ADR-0024](adr/0024-three-dynamodb-tables.md) and [the recovery runbook](RUNBOOK.md).
+See [ADR-0024](../adr/0024-three-dynamodb-tables.md) and [the recovery runbook](../RUNBOOK.md).
 
 ## 1. Inventory and review
 

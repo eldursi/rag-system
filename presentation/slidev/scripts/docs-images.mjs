@@ -14,7 +14,7 @@ const slides = [
   // Each docs image keeps its file name; it is captured from the current slide that shows the same part.
   // List only images that a docs page embeds, and only from a slide title that exists in the linked deck.
   // Entry shape: { name: 'refusal', title: 'When a question is refused', crop: '.slidev-layout', lastClick: 0 }.
-  // Not listed, because no slide in the linked deck shows the same thing: no-agent-loop, worked-example, mcp-route.
+  // Not listed, because no slide in the linked deck shows the same thing: no-agent-loop.
   { name: 'phases', title: 'How RAG works, stage by stage', crop: '.anim-stage', lastClick: 6 },
   { name: 'access-routes', title: 'Staleness and cost management', crop: '.core-map', lastClick: 0 },
   { name: 'architecture-full', title: 'Ask the Docs system: the full architecture', crop: '.core-map', lastClick: 0 },
