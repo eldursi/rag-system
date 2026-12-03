@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { definitions } from '../support/asl-simulator.js';
-import { synthIngestion, synthRetrieval, synthStacks } from '../support/synth.js';
+import { importerProperties, synthIngestion, synthRetrieval, synthStacks } from '../support/synth.js';
 
 // Both sources configured: the 2 sync machines exist.
 const configuredTemplate = (): Template => synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
@@ -87,9 +87,7 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     });
     // The importers have no dead-letter queue (D-135): the machines invoke them synchronously.
     template.resourceCountIs('AWS::SQS::Queue', 0);
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'confluence_import.handler.lambda_handler',
-    });
+    template.hasResourceProperties('AWS::Lambda::Function', importerProperties('confluence'));
   });
 
   // Verifies the serving stack runs the s3-vectors engine: /query REST API present, a query

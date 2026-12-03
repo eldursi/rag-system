@@ -2,7 +2,7 @@
 // importers. Budget wiring is pinned in architecture/cost-controls; the sync schedule in architecture/sync-cadence.
 import { describe, it, expect } from 'vitest';
 import type { Template } from 'aws-cdk-lib/assertions';
-import { synthRetrieval, synthStacks } from '../support/synth.js';
+import { importerProperties, synthRetrieval, synthStacks } from '../support/synth.js';
 
 function templates(context: Record<string, unknown> = {}): { ingestion: Template; retrieval: Template } {
   const { ingestionTemplate, retrievalTemplate } = synthStacks(context);
@@ -39,11 +39,8 @@ describe('architecture: corpus → KB data source → ingestion wiring', () => {
   });
 
   it('wires the text importers without a DLQ', () => {
-    for (const handler of ['gitlab_import.handler.lambda_handler', 'confluence_import.handler.lambda_handler']) {
-      dev.ingestion.hasResourceProperties('AWS::Lambda::Function', {
-        Runtime: 'python3.14',
-        Handler: handler,
-      });
+    for (const source of ['gitlab', 'confluence']) {
+      dev.ingestion.hasResourceProperties('AWS::Lambda::Function', importerProperties(source));
     }
     dev.ingestion.resourceCountIs('AWS::SQS::Queue', 0);
   });

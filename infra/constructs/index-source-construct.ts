@@ -1,6 +1,6 @@
 // IndexSource (ADR-0022 as amended by D-265): 1 JSONata definition with 10 states, after the AWS sample
 // "automatic sync for Bedrock Knowledge Bases". Each eligible import sends 1 indexing request (`indexRequest`
-// in contracts/sync-protocol.contract.json) to 1 standard SQS queue. 1 Lambda consumer (ingestion/index_consumer)
+// in contracts/sync-protocol.contract.json) to 1 standard SQS queue. 1 Lambda consumer (ingestion/handlers/index-consumer.ts)
 // starts 1 execution per request, named `<source>-<import id>`, so a duplicate message starts nothing new.
 //
 // AcceptIndexRequest takes the import ownership over (index ownership, expiry fixed at this start + 24 h).
@@ -9,13 +9,11 @@
 // ones included: it commits and releases, releases, or retains ownership for the next scheduled inspection,
 // and publishes the freshness metric after a commit, best effort. RecordIndexJob is the machine's only write.
 // Tests: tests/index-source-construct.test.ts (ASL simulator).
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ArnFormat, Duration, Stack } from 'aws-cdk-lib';
 import { ComparisonOperator, Metric, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
+import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Queue } from 'aws-cdk-lib/aws-sqs';
@@ -25,6 +23,7 @@ import {
 } from 'aws-cdk-lib/aws-stepfunctions';
 import { CallAwsService, LambdaInvoke } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { Construct } from 'constructs';
+import { ingestionFunction } from './import-lambda.js';
 import { opsLogGroup } from './log-retention.js';
 import { executionAlarms, opsAlarm } from './ops-alarm.js';
 import sourceRecord from '../../contracts/source-record.contract.json' with { type: 'json' };
@@ -34,8 +33,6 @@ import {
   INDEX_CAPACITY_RETRY, INDEX_LOCK, SYNC_TIMING, TRANSIENT_INDEX_READ_ERRORS,
 } from './sync-timing.js';
 
-const INGESTION_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'ingestion');
-const ASSET_EXCLUDE = ['tests', '**/__pycache__', '*.md', 'requirements.txt', '.venv', '.pytest_cache'];
 /** FinaliseResult outcomes that end the execution Succeeded (plan section 2). */
 const SUCCESSFUL = "(status = 'indexed' or status = 'superseded' or (status = 'released' and reason = 'importIncomplete'))";
 
@@ -60,10 +57,6 @@ export class IndexSource extends Construct {
     const { sources, opsTopic: topic, knowledgeBaseId: kbId, controlTable } = props;
     if (sources.length === 0) throw new Error('IndexSource needs at least one configured source');
     const kbArn = Stack.of(this).formatArn({ service: 'bedrock', resource: 'knowledge-base', resourceName: kbId });
-    const codeFor = (handler: string) => Code.fromAsset(INGESTION_DIR, {
-      exclude: [...ASSET_EXCLUDE, ...['gitlab_import', 'confluence_import', 'cleanup_removed_content',
-        'accept_index_request', 'finalise_index', 'index_consumer'].filter((part) => part !== handler)],
-    });
     const dataSources = JSON.stringify(Object.fromEntries(sources.map((s) => [s.name, s.dataSourceId])));
     const keyCondition = (keys: string[]) => ({
       'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': keys }, Null: { 'dynamodb:LeadingKeys': 'false' },
@@ -72,8 +65,8 @@ export class IndexSource extends Construct {
     // check reads the recorded job (GetIngestionJob) instead when the ownership record names one.
     const listJobs = new PolicyStatement({ actions: ['bedrock:ListIngestionJobs'], resources: [kbArn] });
 
-    const acceptFn = new LambdaFunction(this, 'AcceptFn', {
-      runtime: Runtime.PYTHON_3_14, code: codeFor('accept_index_request'), handler: 'accept_index_request.handler.lambda_handler',
+    const acceptFn = ingestionFunction(this, 'AcceptFn', {
+      entryFile: 'accept-index-request.ts',
       timeout: SYNC_TIMING.shortTaskTimeout,
       environment: {
         DATA_SOURCES: dataSources, SYSTEM_STATE_TABLE_NAME: controlTable.tableName, KNOWLEDGE_BASE_ID: kbId,
@@ -83,8 +76,8 @@ export class IndexSource extends Construct {
       logGroup: opsLogGroup(this, 'AcceptLogs'),
     });
     this.acceptFn = acceptFn;
-    const finaliseFn = new LambdaFunction(this, 'FinaliseFn', {
-      runtime: Runtime.PYTHON_3_14, code: codeFor('finalise_index'), handler: 'finalise_index.handler.lambda_handler',
+    const finaliseFn = ingestionFunction(this, 'FinaliseFn', {
+      entryFile: 'finalise-index.ts',
       timeout: SYNC_TIMING.shortTaskTimeout,
       environment: {
         DATA_SOURCES: dataSources, SYSTEM_STATE_TABLE_NAME: controlTable.tableName, KNOWLEDGE_BASE_ID: kbId,
@@ -217,8 +210,8 @@ export class IndexSource extends Construct {
       visibilityTimeout: SYNC_TIMING.queueVisibility,
       deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: SYNC_TIMING.maxReceiveCount },
     });
-    const consumer = new LambdaFunction(this, 'Consumer', {
-      runtime: Runtime.PYTHON_3_14, code: codeFor('index_consumer'), handler: 'index_consumer.handler.lambda_handler',
+    const consumer = ingestionFunction(this, 'Consumer', {
+      entryFile: 'index-consumer.ts',
       timeout: SYNC_TIMING.consumerTimeout,
       environment: { STATE_MACHINE_ARN: this.stateMachine.stateMachineArn },
       logGroup: opsLogGroup(this, 'ConsumerLogs'),

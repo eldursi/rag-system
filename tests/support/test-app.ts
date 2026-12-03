@@ -10,6 +10,14 @@ import { App, type AppProps } from 'aws-cdk-lib';
 
 const outdirs: string[] = [];
 
+/**
+ * CDK context that skips esbuild: a synth that bundles the 6 ingestion Lambdas, the query Lambda and the Budget
+ * watcher takes about 7 s, and most tests read only the template. A skipped bundle still gets a hash, from the
+ * source. A test that reads the bundle, or needs a hash that follows the bundled files, sets
+ * `'aws:cdk:bundling-stacks': ['**']` in its own context.
+ */
+export const NO_BUNDLING: Record<string, unknown> = { 'aws:cdk:bundling-stacks': [] };
+
 afterAll(() => {
   for (const dir of outdirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -21,4 +29,5 @@ export function testOutdir(): string {
   return outdir;
 }
 
-export const testApp = (props: AppProps = {}): App => new App({ ...props, outdir: props.outdir ?? testOutdir() });
+export const testApp = (props: AppProps = {}): App =>
+  new App({ ...props, context: { ...NO_BUNDLING, ...props.context }, outdir: props.outdir ?? testOutdir() });

@@ -16,9 +16,9 @@ export interface SyncBranch { readonly name: string; readonly dataSourceId: stri
 export const INDEX_REQUEST = syncProtocol.indexRequest;
 export const OWNERS = syncProtocol.owners;
 
-/** The format of `utc_iso` (ingestion/common/engine.py): UTC, whole seconds. */
+/** The format of `utcIso` (ingestion/core/formats.ts): UTC, whole seconds. */
 export const ISO_SECONDS = "'[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01]Z'";
-/** The 3 context keys the Python handlers read (`execution`), never the whole context object. */
+/** The 3 context keys the ingestion handlers read (`execution`), never the whole context object. */
 export const EXECUTION_EXPR = '{"Id": $states.context.Execution.Id, "Name": $states.context.Execution.Name, '
   + '"StartTime": $states.context.Execution.StartTime}';
 export const EXECUTION = `{% ${EXECUTION_EXPR} %}`;

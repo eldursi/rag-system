@@ -1,7 +1,7 @@
 // Fake GitLab and Confluence REST APIs for a dev sync test (context `sourceMock=true`, dev only).
 // Fixed, read-only data: GitLab project `meridian/handbook` and Confluence space `ENG`.
-// It answers only the calls the importers make (ingestion/gitlab_import/gitlab_client.py,
-// ingestion/confluence_import/confluence_client.py). It ignores credentials.
+// It answers only the calls the importers make (ingestion/sources/gitlab-client.ts,
+// ingestion/sources/confluence-client.ts). It ignores credentials.
 
 interface HttpEvent {
   rawPath: string;

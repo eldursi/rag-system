@@ -1,6 +1,7 @@
-// Every `handler:` string a construct deploys names a function that exists. The string has no
-// compiler link, and unit tests import the functions directly, so a rename would pass them. Roots and
-// handler strings are both read from disk, so a new Lambda is covered without a list.
+// Every `handler:` string a construct deploys names a function that exists, and every `entryFile:` of the
+// ingestion Lambdas (ADR-0025) names a file that exports `handler`. The string has no compiler link, and unit
+// tests import the functions directly, so a rename would pass them. Roots, handler strings and entry files are
+// all read from disk, so a new Lambda is covered without a list.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ const constructFiles = (): string[] =>
 /**
  * Asset roots any construct declares, as `const X = join(dirname(fileURLToPath(import.meta.url)),
  * …segments)`. Collected across every construct because a handler string and the root it resolves
- * against need not sit in the same file - the Python ones do not.
+ * against need not sit in the same file.
  */
 function declaredRoots(): string[] {
   const roots = constructFiles().flatMap((f) => {
@@ -34,6 +35,14 @@ function handlerStrings(): string[] {
   return [...new Set(found)];
 }
 
+/** Every `entryFile: '…'` string the constructs pass to `ingestionFunction`. */
+function entryFiles(): string[] {
+  const found = constructFiles().flatMap((f) =>
+    [...readFileSync(join(CONSTRUCTS, f), 'utf8').matchAll(/entryFile: '([^']+)'/g)].map((m) => m[1]!),
+  );
+  return [...new Set(found)];
+}
+
 /** Does `handler` name something that exists under `root`? */
 function resolvesUnder(root: string, handler: string): boolean {
   const parts = handler.split('.');
@@ -42,23 +51,32 @@ function resolvesUnder(root: string, handler: string): boolean {
     // The root IS the entry file; the handler must be a bare exported identifier.
     return parts.length === 1 && exportsName(root, fn);
   }
-  // The root is an asset directory: the leading segments are a file path within it.
+  // The root is an entry directory (ingestion/handlers): a bare identifier is valid when every entry file in
+  // it that a construct names exports that function.
+  const inRoot = entryFiles().filter((file) => existsSync(join(root, file)));
+  if (parts.length === 1 && inRoot.length > 0) return inRoot.every((file) => exportsName(join(root, file), fn));
+  // Otherwise the leading segments are a file path within the root.
   const stem = join(root, ...parts.slice(0, -1));
-  return ['.py', '.mjs', '.js', '.ts'].some((ext) => existsSync(stem + ext) && exportsName(stem + ext, fn));
+  return ['.mjs', '.js', '.ts'].some((ext) => existsSync(stem + ext) && exportsName(stem + ext, fn));
 }
 
 function exportsName(file: string, name: string): boolean {
-  const src = readFileSync(file, 'utf8');
-  return file.endsWith('.py')
-    ? new RegExp(`^(async )?def ${name}\\b`, 'm').test(src)
-    : new RegExp(`export (const|function|async function) ${name}\\b`, 'm').test(src);
+  return new RegExp(`export (const|function|async function) ${name}\\b`, 'm').test(readFileSync(file, 'utf8'));
 }
 
 describe('every deployed Lambda handler string names a function that exists', () => {
   it('finds handlers and roots to check, so this cannot pass by matching nothing', () => {
-    // 3 distinct strings: 'handler' (the Node Lambdas) and the 2 Python importers.
-    expect(handlerStrings().length, 'no `handler:` strings found - the constructs changed shape').toBeGreaterThanOrEqual(3);
+    // 1 distinct string: 'handler', which every Node.js Lambda uses.
+    expect(handlerStrings().length, 'no `handler:` strings found - the constructs changed shape').toBeGreaterThanOrEqual(1);
     expect(declaredRoots().length, 'no asset roots found - the constructs changed shape').toBeGreaterThan(2);
+    // The 6 ingestion Lambdas: 2 importers, cleanup, acceptance, finalisation and the queue consumer.
+    expect(entryFiles().length, 'no `entryFile:` strings found - the constructs changed shape').toBeGreaterThanOrEqual(6);
+  });
+
+  it('resolves each ingestion entry file to a file that exports `handler`', () => {
+    const roots = declaredRoots();
+    const unresolved = entryFiles().filter((file) => !roots.some((r) => existsSync(join(r, file)) && exportsName(join(r, file), 'handler')));
+    expect(unresolved, 'an entryFile names nothing, or a file with no exported `handler`: the bundle would start no function').toEqual([]);
   });
 
   it('resolves each one against a declared asset root', () => {

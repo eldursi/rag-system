@@ -1,15 +1,19 @@
-// Pins the Lambda runtime baseline (D-66): target-stack functions run Node.js 24 and Python 3.14.
+// Pins the Lambda runtime baseline (D-66): target-stack functions run Node.js 24 (the ingestion Lambdas too, ADR-0025).
 // Must not pass on a stack that still has an older runtime; bump it with a decision-log entry.
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Match } from 'aws-cdk-lib/assertions';
-import { synthStacks } from '../support/synth.js';
+import { importerProperties, synthStacks } from '../support/synth.js';
 
 describe('architecture: supported Lambda runtime baseline', () => {
-  it('uses Node.js 24 and Python 3.14 for target-stack functions', () => {
+  it('uses Node.js 24 for target-stack functions', () => {
     const { ingestionTemplate, retrievalTemplate } = synthStacks({}, true);
 
-    for (const handler of ['gitlab_import.handler.lambda_handler', 'confluence_import.handler.lambda_handler']) {
-      ingestionTemplate.hasResourceProperties('AWS::Lambda::Function', { Handler: handler, Runtime: 'python3.14' });
+    for (const source of ['gitlab', 'confluence']) {
+      ingestionTemplate.hasResourceProperties('AWS::Lambda::Function', importerProperties(source));
+    }
+    // No ingestion function is left on another runtime.
+    for (const fn of Object.values(ingestionTemplate.findResources('AWS::Lambda::Function'))) {
+      expect(fn.Properties.Runtime, 'every ingestion function runs Node.js 24').toBe('nodejs24.x');
     }
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'index.handler',

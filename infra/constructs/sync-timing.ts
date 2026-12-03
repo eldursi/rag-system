@@ -3,9 +3,12 @@
 // Tests: tests/sync-timing.test.ts, tests/architecture/sync-cadence.architecture.test.ts.
 import { Duration } from 'aws-cdk-lib';
 import { JitterType, type RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
+// The error name the acceptance and finalisation Lambdas throw for a transient AWS failure (R1). 1 home: the
+// handlers wrap with it and this list retries it. The file imports nothing, so synth loads no AWS SDK.
+import { TRANSIENT_ERROR_NAME } from '../../ingestion/aws/transient.js';
 
 export const SYNC_TIMING = {
-  /** The Lambda maximum. `addPythonImportLambda` sets it on both importers. */
+  /** The Lambda maximum. `addImportLambda` sets it on both importers. */
   importerLambdaTimeout: Duration.minutes(15),
   /** Above the Lambda timeout, so a Task timeout never leaves an importer call running. */
   importBatchTaskTimeout: Duration.seconds(960),
@@ -64,12 +67,12 @@ export const FRESHNESS_ALARM_WINDOW_HOURS = FRESHNESS_ALARM_EVALUATION_PERIODS *
 
 /**
  * The importer `Duration` alarm (D-266), the only early warning before a timeout (D5). A busy call stops at a
- * checkpoint once `TIME_MARGIN_MS` (120 s, ingestion/common/import_worker.py) is left, so every busy call runs
+ * checkpoint once `TIME_MARGIN_MS` (120 s, ingestion/core/import-worker.ts) is left, so every busy call runs
  * to about 900 - 120 = 780 s. The alarm must sit above that point (or every busy call trips it) and below the
- * timeout: 840 s, 60 s before the timeout. tests/architecture/sync-alarms reads the Python constant.
+ * timeout: 840 s, 60 s before the timeout. tests/architecture/sync-alarms imports the TypeScript constant.
  */
 export const IMPORT_DURATION_ALARM = Duration.seconds(SYNC_TIMING.importerLambdaTimeout.toSeconds() - 60);
-/** `TIME_MARGIN_MS` and `CHECKPOINT_EVERY` of ingestion/common/import_worker.py; tests/import-step-time.test.ts reads both. */
+/** `TIME_MARGIN_MS` and `CHECKPOINT_EVERY` of ingestion/core/import-worker.ts; tests/import-step-time.test.ts imports both. */
 export const IMPORT_TIME_MARGIN = Duration.seconds(120);
 export const IMPORT_STEP_DOCUMENTS = 25;
 /**
@@ -86,10 +89,10 @@ export const IMPORT_THROTTLE_RETRY: RetryProps = {
   errors: ['Lambda.TooManyRequestsException'], maxAttempts: 6,
   interval: Duration.seconds(30), backoffRate: 2, maxDelay: Duration.seconds(300), jitterStrategy: JitterType.NONE,
 };
-/** The acceptance and finalisation Lambdas: each call is idempotent (the same item, the same commit). */
+/** The acceptance and finalisation Lambdas: each call is idempotent (the same item, the same commit). `TransientAwsError` is the name the handlers give a transient SDK failure (R1). */
 export const CONTROL_RETRY: RetryProps = {
   errors: ['Lambda.ServiceException', 'Lambda.AWSLambdaException', 'Lambda.SdkClientException',
-    'Lambda.TooManyRequestsException', 'States.Timeout', 'Sandbox.Timedout', 'ClientError'],
+    'Lambda.TooManyRequestsException', 'States.Timeout', 'Sandbox.Timedout', TRANSIENT_ERROR_NAME],
   maxAttempts: 3, interval: Duration.seconds(2), backoffRate: 2, jitterStrategy: JitterType.FULL,
 };
 /** The native ownership writes. `ConditionalCheckFailed` is an answer, never retried. */
@@ -123,9 +126,9 @@ export const SOURCE_IMPORT_DEFAULTS: Readonly<Record<SyncSource, SourceImportSet
   gitlab: { requestsPerMinute: 200, concurrency: 1 },
   confluence: { requestsPerMinute: 300, concurrency: 1 },
 };
-/** Source requests per document in a healthy step: `read_file` (gitlab_client.py), `read_page` (confluence_client.py). */
+/** Source requests per document in a healthy step: `readFile` (gitlab-client.ts), `readPage` (confluence-client.ts). */
 export const IMPORT_REQUESTS_PER_DOCUMENT: Readonly<Record<SyncSource, number>> = { gitlab: 1, confluence: 1 };
-/** Worst-case seconds of 1 step: each call is paced at requestsPerMinute / concurrency (ingestion/common/handler.py). */
+/** Worst-case seconds of 1 step: each call is paced at requestsPerMinute / concurrency (`workerRetry` in ingestion/handlers/run-import.ts). */
 export function importStepSeconds(source: SyncSource, settings: SourceImportSettings): number {
   return (IMPORT_STEP_DOCUMENTS * IMPORT_REQUESTS_PER_DOCUMENT[source] * 60 * settings.concurrency) / settings.requestsPerMinute;
 }

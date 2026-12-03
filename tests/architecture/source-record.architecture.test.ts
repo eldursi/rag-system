@@ -1,11 +1,11 @@
 // Architecture test (D-70, ADR-0022 as amended by D-265): `source#<source>` has 1 writer,
-// ingestion/common/lock.py, called only by FinaliseResult. `lock#<source>` has 2: lock.py acquires and takes
+// ingestion/aws/source-lock.ts, called only by FinaliseResult. `lock#<source>` has 2: source-lock.ts acquires and takes
 // over ownership (the acceptance Lambda) and commits or releases it (FinaliseResult); ImportSource only marks
 // it draining and releases it natively, with the conditions of contracts/source-record.contract.json.
 // IndexSource's only own write is RecordIndexJob: `indexJobId` on its own record, on the same condition
 // (owner order 2026-12-02, ADR-0022). A request that was sent keeps ownership for IndexSource.
 // The commit decision (COMPLETE job, 0 failed documents, complete import) is tested in
-// ingestion/tests/test_finalise_index.py; here the assertions read the synthesized state graph.
+// ingestion/tests/finalise-index.test.ts; here the assertions read the synthesized state graph.
 import { describe, it, expect } from 'vitest';
 import { synthIngestion } from '../support/synth.js';
 import sourceRecord from '../../contracts/source-record.contract.json' with { type: 'json' };

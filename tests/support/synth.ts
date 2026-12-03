@@ -2,7 +2,7 @@
 // template. The query Lambda is the only function with CONVERSATION_TABLE_NAME; `queryLambda` requires
 // exactly 1, so a rename cannot make a test silently check nothing.
 import { expect } from 'vitest';
-import { Template } from 'aws-cdk-lib/assertions';
+import { Match, Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../../infra/ingestion-stack.js';
 import { buildRetrievalStack } from '../../infra/retrieval-stack.js';
 import { testApp } from './test-app.js';
@@ -43,6 +43,17 @@ export function synthRetrieval(context: Context = {}, isProd = false): Template 
 export function synthIngestion(context: Context = {}, isProd = false): Template {
   return Template.fromStack(buildIngestionStack(testApp({ context }), isProd));
 }
+
+/**
+ * The Lambda properties of the importer Lambda of 1 source (ADR-0025): a Node.js function with the source name and
+ * a request rate. Its handler is `index.handler`, like every bundled function, so the env tells the importer from
+ * the cleanup function (no request rate) and the other Lambdas.
+ */
+export const importerProperties = (source: string) => ({
+  Runtime: 'nodejs24.x',
+  Handler: 'index.handler',
+  Environment: Match.objectLike({ Variables: Match.objectLike({ SOURCE_NAME: source, REQUESTS_PER_MINUTE: Match.anyValue() }) }),
+});
 
 export function queryLambda(template: Template): Fn {
   const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter(

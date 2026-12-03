@@ -2,6 +2,7 @@
 // a number or a relation between numbers; architecture/sync-cadence checks the deployed values.
 import { describe, it, expect } from 'vitest';
 import type { RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
+import { TRANSIENT_ERROR_NAME } from '../ingestion/aws/transient.js';
 import {
   SYNC_TIMING, IMPORT_LOCK, INDEX_LOCK, HEALTHY_RUN_HOURS, IMPORT_THROTTLE_RETRY, CONTROL_RETRY, SEND_RETRY,
   INDEX_CAPACITY_RETRY, TRANSIENT_INDEX_READ_ERRORS, SYNC_SCHEDULE_HOURS_UTC, SYNC_SCHEDULE_EXPRESSION, DYNAMO_LOCK_RETRY,
@@ -59,6 +60,14 @@ describe('sync timing (D-265)', () => {
   it('the bounded retriers: control Lambdas 14 s, sends 35 s, capacity refusals 900 s', () => {
     expect([CONTROL_RETRY, SEND_RETRY, INDEX_CAPACITY_RETRY].map(retryWaitSeconds)).toEqual([14, 35, 900]);
     expect(CONTROL_RETRY.errors).not.toContain('States.ALL');
+  });
+
+  // R1 (ADR-0025): the acceptance and finalisation Lambdas throw `TransientAwsError` for a throttled or failed AWS
+  // call; SDK v3 has no `ClientError` (that was the Python botocore class), so the old name would retry nothing.
+  it('CONTROL_RETRY retries the named transient error of the TypeScript handlers, not the retired ClientError', () => {
+    expect(TRANSIENT_ERROR_NAME).toBe('TransientAwsError');
+    expect(CONTROL_RETRY.errors).toContain(TRANSIENT_ERROR_NAME);
+    expect(CONTROL_RETRY.errors).not.toContain('ClientError');
   });
 
   // Plan section 5: a transient GetIngestionJob error is retried by the next poll, not at once.

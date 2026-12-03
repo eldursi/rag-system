@@ -49,15 +49,15 @@ describe('architecture: the sync cadence survives one missed run', () => {
 
   // D-265: expiries are fixed from an execution start. The import expiry covers the ImportSource timeout
   // plus the queue handoff (and so 1 importer call after a timeout); the index expiry is the IndexSource timeout.
-  // Recovery after expiry still needs a terminal holder and a drain (ingestion/common/lock.py).
+  // Recovery after expiry still needs a terminal holder and a drain (ingestion/aws/source-lock.ts).
   it('the ownership expiries cover their machine timeouts', () => {
     const t = configured();
     const timeout = (prefix: string) => Number((Object.entries(definitions(t)).find(([id]) => id.startsWith(prefix))![1] as { TimeoutSeconds?: number }).TimeoutSeconds);
-    const accept = Object.values(t.findResources('AWS::Lambda::Function'))
-      .find((f) => f.Properties?.Handler === 'accept_index_request.handler.lambda_handler')!;
+    const accept = Object.entries(t.findResources('AWS::Lambda::Function'))
+      .find(([id]) => id.startsWith('IndexSourceAcceptFn'))![1];
     const vars = accept.Properties.Environment.Variables;
     const importer = Object.values(t.findResources('AWS::Lambda::Function'))
-      .find((f) => String(f.Properties?.Handler).endsWith('_import.handler.lambda_handler'))!;
+      .find((f) => f.Properties?.Environment?.Variables?.REQUESTS_PER_MINUTE !== undefined)!; // an importer
     expect(Number(vars.IMPORT_OWNERSHIP_SECONDS)).toBeGreaterThan(timeout('ImportSource') + importer.Properties.Timeout);
     expect(Number(vars.INDEX_OWNERSHIP_SECONDS)).toBeGreaterThanOrEqual(timeout('IndexSource'));
   });

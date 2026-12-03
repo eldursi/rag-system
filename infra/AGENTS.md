@@ -65,7 +65,7 @@ Rules: see the root AGENTS.md.
   `parse` reuses the row: `setting('<key>', <JSON type>)`) and a row in `../deployment/README.md`.
 - ImportSource to importer: 1 Map item per project or space, payload `{source, projectOrSpace, owner}`; the importer returns
   `{status: more | retry | complete | failed, ...}` (`../contracts/sync-protocol.contract.json`, `worker`;
-  `../ingestion/common/import_worker.py`). The `AcquireImport` state calls the acceptance Lambda to own the source;
+  `../ingestion/core/import-worker.ts`). The `AcquireImport` state calls the acceptance Lambda to own the source;
   the importer only reads the source lock before each write. The parent releases it natively.
 
 ## Tests that pin the rules
@@ -96,15 +96,15 @@ Rules: see the root AGENTS.md.
   `constructs/import-source-construct.ts` (`ImportSource`, 14 states) is the import machine, with 1 EventBridge Scheduler
   schedule per source (off until context `syncSchedulesEnabled` is `true`). `constructs/cleanup-source-construct.ts`
   (`CleanupSource`) is the cleanup Lambda; the loop is in `import-source-construct.ts`. `constructs/index-source-construct.ts` (`IndexSource`, 10 states) is the index
-  machine, with its SQS request queue, DLQ, consumer (`../ingestion/index_consumer`), 2 Lambdas
-  (`../ingestion/accept_index_request`, `../ingestion/finalise_index`) and the freshness alarms (ADR-0022). The CDK
+  machine, with its SQS request queue, DLQ, consumer (`../ingestion/handlers/index-consumer.ts`), 2 Lambdas
+  (`../ingestion/handlers/accept-index-request.ts`, `../ingestion/handlers/finalise-index.ts`) and the freshness alarms (ADR-0022). The CDK
   construct ids are `ImportSource` and `IndexSource`; the importers are `GitLabImport` and `ConfluenceImport` (D-266). Pinned by
   `../tests/architecture/sync-machines.architecture.test.ts` and `../tests/index-source-construct.test.ts`.
   Per-source rate and concurrency: `sourceImportSettings` in `sync-timing.ts` (context `sourceImport`).
 - Each importer's reserved concurrency is its `concurrency` setting (default 1), a cost cap only. The account needs a Lambda concurrency limit of at
   least 122 at the default `concurrency`; the minimum grows with it (`../DEPLOYER.md`, section 2, check 8).
 - Alarms are defined in 9 files in `constructs/`: `observability-construct.ts`, `feedback-notify-construct.ts`,
-  `query-api-construct.ts`, `cost-control-construct.ts`, `python-import-lambda.ts`, `import-source-construct.ts`,
+  `query-api-construct.ts`, `cost-control-construct.ts`, `import-lambda.ts`, `import-source-construct.ts`,
   `index-source-construct.ts`, `ops-alarm.ts` (`executionAlarms`, 2 per sync machine), `s3-vectors-kb-construct.ts`.
   Full table: `../docs/RUNBOOK.md`, the alarm table. A new or renamed alarm updates
   `../tests/architecture/alarm-names.architecture.test.ts` and its `../docs/RUNBOOK.md` row (D-114, D-115).
@@ -117,11 +117,19 @@ Rules: see the root AGENTS.md.
   `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` are threshold alarms (`Duration` Maximum at 840 s, `IMPORT_DURATION_ALARM`): above the
   worker stop point (900 s minus `TIME_MARGIN_MS` 120 s) and below the 900 s timeout (D-266).
 - The importer allowlists are bundled files, not env vars (Lambda env vars hold 4 KB in total, 960
-  GitLab paths are about 47 KB). Pass them as `bundledFiles` (`allowlistJson(...)`) to `addPythonImportLambda`:
+  GitLab paths are about 47 KB). Pass them as `bundledFiles` (`allowlistJson(...)`) to `addImportLambda` (or `ingestionFunction`):
   `allowed-projects.json` and `allowed-spaces.json` in the package root. Never put a list in `environment`.
-  Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `ingestion/common/allowlist.py`.
-- `addPythonImportLambda` owns the importer timeout: `SYNC_TIMING.importerLambdaTimeout`, 15 min, the Lambda maximum.
+  Pinned by `../tests/export-allowlist-synth.test.ts`; the reader is `loadAllowlist` in `ingestion/aws/allowlist.ts`,
+  which fails at cold start on a missing, empty or malformed list.
+- `addImportLambda` owns the importer timeout: `SYNC_TIMING.importerLambdaTimeout`, 15 min, the Lambda maximum.
   The Task timeout is 960 s, above it, and the drain wait is 960 s.
+- All 6 ingestion Lambdas come from `ingestionFunction` (`constructs/import-lambda.ts`, ADR-0025): Node.js 24, entry =
+  a file in `../ingestion/handlers/`, esbuild with the SDK bundled (`externalModules: []`) and `keepNames: true`, so
+  error names such as `LockLost` and `TransientAwsError` survive in alarms and emails. The handler string is always
+  `index.handler`; find a function in a template by its construct id or env, not by handler. `CONTROL_RETRY`
+  (`constructs/sync-timing.ts`) retries `TRANSIENT_ERROR_NAME` (`../ingestion/aws/transient.ts`), the name the
+  acceptance and finalisation handlers give a transient AWS error. Synth tests skip esbuild
+  (`../tests/support/test-app.ts`, `NO_BUNDLING`); `export-allowlist-synth.test.ts` bundles for real.
 - The output PII list is `OUTPUT_PII_ENTITIES` in `constructs/query-guardrails.ts` (6 types; no `NAME`, `EMAIL`,
   `PHONE` or `USERNAME`, D-125). Content filter strengths are `INPUT_CONTENT_FILTERS` and `PROMPT_ATTACK_STRENGTH`;
   the version description fingerprints both lists.

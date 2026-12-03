@@ -1,20 +1,13 @@
 // One bounded removed-content cleanup Lambda, scoped to its own source.
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Duration, Stack } from 'aws-cdk-lib';
-import { DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
+import { Duration } from 'aws-cdk-lib';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
+import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+import { allowlistJson, ingestionFunction } from './import-lambda.js';
 import { opsLogGroup } from './log-retention.js';
-import { allowlistJson } from './python-import-lambda.js';
 import type { SyncSource } from './sync-timing.js';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export interface CleanupSourceProps {
   readonly source: SyncSource;
@@ -28,32 +21,19 @@ export class CleanupSource extends Construct {
 
   constructor(scope: Construct, id: string, props: CleanupSourceProps) {
     super(scope, id);
-    const dir = mkdtempSync(join(tmpdir(), 'rag-cleanup-asset-'));
-    const stagingDisabled = Boolean(Stack.of(this).node.tryGetContext(DISABLE_ASSET_STAGING_CONTEXT));
-    try {
-      for (const part of ['common', 'cleanup_removed_content']) {
-        cpSync(join(ROOT, 'ingestion', part), join(dir, part), {
-          recursive: true, filter: (path) => basename(path) !== '__pycache__',
-        });
-      }
-      const allowlistName = props.source === 'gitlab' ? 'allowed-projects.json' : 'allowed-spaces.json';
-      writeFileSync(join(dir, allowlistName), allowlistJson(props.allowlist), 'utf8');
-      this.fn = new LambdaFunction(this, 'Fn', {
-        runtime: Runtime.PYTHON_3_14,
-        handler: 'cleanup_removed_content.handler.lambda_handler',
-        code: Code.fromAsset(dir),
-        timeout: Duration.seconds(900),
-        memorySize: 512,
-        logGroup: opsLogGroup(this, 'Logs'),
-        environment: {
-          SOURCE_NAME: props.source,
-          S3_BUCKET: props.corpusBucket.bucketName,
-          SYSTEM_STATE_TABLE_NAME: props.controlTable.tableName,
-        },
-      });
-    } finally {
-      if (!stagingDisabled) rmSync(dir, { recursive: true, force: true });
-    }
+    const allowlistName = props.source === 'gitlab' ? 'allowed-projects.json' : 'allowed-spaces.json';
+    this.fn = ingestionFunction(this, 'Fn', {
+      entryFile: 'cleanup-removed-content.ts',
+      bundledFiles: { [allowlistName]: allowlistJson(props.allowlist) },
+      timeout: Duration.seconds(900),
+      memorySize: 512,
+      logGroup: opsLogGroup(this, 'Logs'),
+      environment: {
+        SOURCE_NAME: props.source,
+        S3_BUCKET: props.corpusBucket.bucketName,
+        SYSTEM_STATE_TABLE_NAME: props.controlTable.tableName,
+      },
+    });
     const scopePrefix = `ingestion-state/${props.source}/scopes/`;
     this.fn.addToRolePolicy(new PolicyStatement({
       actions: ['s3:ListBucket'], resources: [props.corpusBucket.bucketArn],

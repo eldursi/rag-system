@@ -2,8 +2,8 @@
 // implementation on the shared engine, D-50). It writes employee-readable pages (ADR-0010) to the corpus
 // bucket with SHA-gated writes and marks removals. The ImportSource machine invokes it with 1 call
 // `{source, projectOrSpace, owner}` per Map item; it has no schedule of its own and starts no KB job.
-// The allowlist ships as a bundled file (D-121); `common/allowlist.py` refuses a missing or empty
-// list at cold start, so an importer with no configured project or space refuses the request.
+// The allowlist ships as a bundled file (D-121); `loadAllowlist` (ingestion/aws/allowlist.ts) refuses a missing or
+// empty list at cold start, so an importer with no configured project or space refuses the request.
 import type { IBucket } from 'aws-cdk-lib/aws-s3';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { ISecret } from 'aws-cdk-lib/aws-secretsmanager';
@@ -12,14 +12,15 @@ import type { Function as LambdaFunction } from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
 import { CleanupSource } from './cleanup-source-construct.js';
 import { CONFLUENCE_PREFIX, CORPUS_PREFIX } from '../config.js';
-import { addLogEventAlarms, addPythonImportLambda, allowlistJson, grantSourceLock } from './python-import-lambda.js';
+import { addLogEventAlarms, addImportLambda, allowlistJson, grantSourceLock } from './import-lambda.js';
 import type { SourceImportSettings, SyncSource } from './sync-timing.js';
 
 // The fixed facts of each source.
 interface SourceImport {
   // Used in alarm descriptions.
   readonly label: string;
-  readonly handler: string;
+  // The entry file in `ingestion/handlers/`.
+  readonly entryFile: string;
   // The allowlist file name the implementation reads (projects or spaces).
   readonly allowlistFile: string;
   // S3 keys this importer may read and write: its corpus prefix and its own sync state (D-175).
@@ -30,16 +31,16 @@ interface SourceImport {
 export const SOURCE_IMPORTS: Readonly<Record<SyncSource, SourceImport>> = {
   gitlab: {
     label: 'GitLab',
-    handler: 'gitlab_import.handler.lambda_handler',
+    entryFile: 'gitlab-import.ts',
     allowlistFile: 'allowed-projects.json',
-    // The checkpoint folder is STATE_PREFIX in ingestion/gitlab_import/content.py.
+    // The checkpoint folder is STATE_PREFIX in ingestion/core/gitlab-content.ts.
     objectKeyPatterns: [`${CORPUS_PREFIX}*`, 'ingestion-state/gitlab/*'],
   },
   confluence: {
     label: 'Confluence',
-    handler: 'confluence_import.handler.lambda_handler',
+    entryFile: 'confluence-import.ts',
     allowlistFile: 'allowed-spaces.json',
-    // The checkpoint folder is STATE_PREFIX in ingestion/confluence_import/content.py.
+    // The checkpoint folder is STATE_PREFIX in ingestion/core/confluence-content.ts.
     objectKeyPatterns: [`${CONFLUENCE_PREFIX}*`, 'ingestion-state/confluence/*'],
   },
 };
@@ -68,9 +69,9 @@ export class SourceImportConstruct extends Construct {
     super(scope, id);
     const spec = SOURCE_IMPORTS[props.source];
 
-    const { fn } = addPythonImportLambda(this, {
+    const { fn } = addImportLambda(this, {
       fnId: 'Fn', // with the construct id: GitLabImportFn, ConfluenceImportFn
-      handler: spec.handler,
+      entryFile: spec.entryFile,
       environment: {
         S3_BUCKET: props.corpusBucket.bucketName,
         ...props.environment,

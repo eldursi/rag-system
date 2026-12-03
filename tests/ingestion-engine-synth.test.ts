@@ -1,8 +1,9 @@
 // Both importers run the shared ingestion engine, deployed once per source (D-50). The function
 // logical ids are pinned on purpose: a changed id replaces the function and its log group. Each
 // importer has its own role with only its own prefixes, secret and lock key, and its own alarm.
-import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { STATE_PREFIX as CONFLUENCE_STATE } from '../ingestion/core/confluence-content.js';
+import { STATE_PREFIX as GITLAB_STATE } from '../ingestion/core/gitlab-content.js';
 import { synthIngestion } from './support/synth.js';
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
@@ -13,17 +14,10 @@ const resources = (synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpa
 const policyOf = (fnId: string): Resource | undefined => Object.entries(resources)
   .find(([id, r]) => r.Type === 'AWS::IAM::Policy' && id.startsWith(`${fnId.replace(/[0-9A-F]{8}$/, '')}ServiceRoleDefaultPolicy`))?.[1];
 
-// Each importer's checkpoint folder, read from the Python that writes it (D-175).
-const stateKey = (file: string): string =>
-  /^STATE_PREFIX = "([^"]+)"/m.exec(readFileSync(new URL(`../ingestion/${file}`, import.meta.url), 'utf8'))![1]!;
-const GITLAB_STATE = stateKey('gitlab_import/content.py');
-const CONFLUENCE_STATE = stateKey('confluence_import/content.py');
-
 const IMPORTERS = [
   {
     source: 'gitlab',
     fn: 'GitLabImportFnFDB64264',
-    handler: 'gitlab_import.handler.lambda_handler',
     alarm: 'GitLabImportErrorsAlarm',
     prefixes: ['/gitlab/*', `/${GITLAB_STATE}*`],
     secret: 'GitlabToken',
@@ -33,7 +27,6 @@ const IMPORTERS = [
   {
     source: 'confluence',
     fn: 'ConfluenceImportFn0EA6700B',
-    handler: 'confluence_import.handler.lambda_handler',
     alarm: 'ConfluenceImportErrorsAlarm',
     prefixes: ['/confluence/*', `/${CONFLUENCE_STATE}*`],
     secret: 'ConfluenceToken',
@@ -48,9 +41,10 @@ describe('shared ingestion engine: one deployment per source', () => {
       const fn = resources[e.fn];
       const policy = JSON.stringify(policyOf(e.fn)?.Properties ?? {});
 
-      it('keeps its function logical ID, handler, timeout and environment source name', () => {
+      it('keeps its function logical ID, runtime, handler, timeout and environment source name', () => {
         expect(fn?.Type).toBe('AWS::Lambda::Function');
-        expect(fn?.Properties.Handler).toBe(e.handler);
+        expect(fn?.Properties.Runtime).toBe('nodejs24.x'); // ADR-0025
+        expect(fn?.Properties.Handler).toBe('index.handler'); // the bundled entry file exports `handler`
         expect(fn?.Properties.Timeout).toBe(900); // D-96: the Lambda maximum, 15 minutes
         const vars = (fn?.Properties.Environment as { Variables: Record<string, unknown> }).Variables;
         expect(vars.SOURCE_NAME).toBe(e.source);

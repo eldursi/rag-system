@@ -405,8 +405,9 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
 describe('ImportSource and IndexSource wired into RagIngestionStack', () => {
   const wired = synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
   const machineId = (prefix: string) => Object.keys(wired.findResources('AWS::StepFunctions::StateMachine')).find((id) => id.startsWith(prefix))!;
-  const functionNamed = (handler: string) => Object.entries(wired.findResources('AWS::Lambda::Function'))
-    .find(([, fn]) => fn.Properties?.Handler === handler)!;
+  // Every ingestion function has the handler `index.handler` (ADR-0025): find it by its construct id.
+  const functionNamed = (idPrefix: string) => Object.entries(wired.findResources('AWS::Lambda::Function'))
+    .find(([id]) => id.startsWith(idPrefix))!;
   const statementsOf = (role: string) => Object.values(wired.findResources('AWS::IAM::Policy'))
     .filter((p) => (p.Properties.Roles as { Ref: string }[]).some((r) => r.Ref === role))
     .flatMap((p) => p.Properties.PolicyDocument.Statement as { Action: string | string[]; Resource: unknown }[]);
@@ -427,7 +428,7 @@ describe('ImportSource and IndexSource wired into RagIngestionStack', () => {
 
   // The scheduled ownership check (D-265): DescribeExecution on the holder, 1 Bedrock inspection, 1 conditional write.
   it('the acceptance Lambda checks ownership: fixed expiries, the holder executions of both machines, the source jobs', () => {
-    const [, accept] = functionNamed('accept_index_request.handler.lambda_handler');
+    const [, accept] = functionNamed('IndexSourceAcceptFn');
     expect(accept.Properties.Environment.Variables).toMatchObject({
       IMPORT_OWNERSHIP_SECONDS: String(IMPORT_LOCK.toSeconds()), INDEX_OWNERSHIP_SECONDS: String(INDEX_LOCK.toSeconds()),
       DRAIN_SECONDS: String(SYNC_TIMING.drainWait.toSeconds()),
@@ -451,7 +452,7 @@ describe('ImportSource and IndexSource wired into RagIngestionStack', () => {
   // A batch is retried only when the importer refused it; reserved concurrency 1 makes a 2nd call a refusal.
   it('each importer has reserved concurrency 1, and may read but not write its ownership record', () => {
     const importers = Object.entries(wired.findResources('AWS::Lambda::Function'))
-      .filter(([, fn]) => String(fn.Properties?.Handler).endsWith('_import.handler.lambda_handler'));
+      .filter(([, fn]) => fn.Properties?.Environment?.Variables?.REQUESTS_PER_MINUTE !== undefined); // the 2 importers
     expect(importers.map(([, fn]) => fn.Properties.ReservedConcurrentExecutions)).toEqual([1, 1]);
     const roles = importers.map(([, fn]) => (fn.Properties.Role as { 'Fn::GetAtt': [string] })['Fn::GetAtt'][0]);
     const statements = roles.flatMap(statementsOf);

@@ -1,13 +1,14 @@
 // IndexSource (infra/constructs/index-source-construct.ts, ADR-0022 as amended by D-265) run in the ASL
 // simulator: acceptance, the native start and poll, and the routing of every finalisation outcome (plan
-// section 2). The decisions inside the Lambdas are tested in ingestion/tests/test_finalise_index.py and
-// test_scheduled_ownership.py. Mocked AWS: live results are in ADR-0022.
+// section 2). The decisions inside the Lambdas are tested in ingestion/tests/finalise-index.test.ts and
+// scheduled-ownership.test.ts. Mocked AWS: live results are in ADR-0022.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { Table, AttributeType } from 'aws-cdk-lib/aws-dynamodb';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { IndexSource } from '../infra/constructs/index-source-construct.js';
+import { TRANSIENT_ERROR_NAME } from '../ingestion/aws/transient.js';
 import { DYNAMO_LOCK_RETRY, INDEX_CAPACITY_RETRY, INDEX_HISTORY, indexHistoryBound, TRANSIENT_INDEX_READ_ERRORS, SYNC_TIMING } from '../infra/constructs/sync-timing.js';
 import sourceRecord from '../contracts/source-record.contract.json' with { type: 'json' };
 import syncProtocol from '../contracts/sync-protocol.contract.json' with { type: 'json' };
@@ -84,6 +85,14 @@ describe('IndexSource (D-265)', () => {
       ExpressionAttributeValues: { ':me': { S: 'index#exec-1' }, ':job': { S: 'job-1' } },
     });
     expect(sourceRecord.lock.attributes).toContain('indexJobId');
+  });
+
+  // R1 (ADR-0025): the TypeScript handlers name a transient AWS failure `TransientAwsError`; CONTROL_RETRY retries it.
+  it.each(['AcceptIndexRequest', 'FinaliseResult'])('%s retries a TransientAwsError and then succeeds', (state) => {
+    let thrown = 0;
+    const r = run(aws((c) => { if (c.state === state && thrown++ < 2) throw new TaskFailure(TRANSIENT_ERROR_NAME); return undefined; }));
+    expect(r).toMatchObject({ status: 'SUCCEEDED', end: { state: 'Done' } });
+    expect(states(r).filter((s) => s === state)).toHaveLength(3);
   });
 
   it('RecordIndexJob retries only DynamoDB throttling and internal errors', () => {
@@ -254,18 +263,21 @@ describe('IndexSource: resources (synth)', () => {
     template.resourcePropertiesCountIs('AWS::SQS::Queue', { FifoQueue: true }, 0);
     template.resourceCountIs('AWS::Events::Rule', 0);
     template.hasResourceProperties('AWS::Lambda::EventSourceMapping', { BatchSize: 1 });
-    template.hasResourceProperties('AWS::Lambda::Function', { Handler: 'index_consumer.handler.lambda_handler', Timeout: 30 });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Runtime: 'nodejs24.x', Handler: 'index.handler', Timeout: 30,
+      Environment: { Variables: { STATE_MACHINE_ARN: Match.anyValue() } },
+    });
   });
 
-  it('the acceptance and finalisation Lambdas get the env the Python reads', () => {
+  it('the acceptance and finalisation Lambdas get the env the TypeScript handlers read (ingestion/handlers)', () => {
     const sourcesJson = JSON.stringify({ gitlab: 'DS-gitlab', confluence: 'DS-confluence' });
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'accept_index_request.handler.lambda_handler',
+      Runtime: 'nodejs24.x', Handler: 'index.handler',
       Environment: { Variables: { DATA_SOURCES: sourcesJson, SYSTEM_STATE_TABLE_NAME: Match.anyValue(), KNOWLEDGE_BASE_ID: 'KB12345678',
         IMPORT_OWNERSHIP_SECONDS: '45000', INDEX_OWNERSHIP_SECONDS: '86400', DRAIN_SECONDS: '960' } },
     });
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'finalise_index.handler.lambda_handler',
+      Runtime: 'nodejs24.x', Handler: 'index.handler',
       Environment: { Variables: { DATA_SOURCES: sourcesJson, SYSTEM_STATE_TABLE_NAME: Match.anyValue(), KNOWLEDGE_BASE_ID: 'KB12345678',
         METRIC_NAMESPACE: 'RagIngestion/Sync', METRIC_NAME: 'LastCompleteSyncUpdated' } },
     });

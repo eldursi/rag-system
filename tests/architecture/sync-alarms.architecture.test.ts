@@ -3,8 +3,9 @@
 // as SUM < 1 with TreatMissingData BREACHING. Assertions read the synthesized template, because
 // `ops-alarm.ts` defaults treatMissingData to NOT_BREACHING.
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { FRESHNESS_ALARM_WINDOW_HOURS, IMPORT_DURATION_ALARM } from '../../infra/constructs/sync-timing.js';
+import { EXCLUDED_DOCUMENT_LOG_EVENT, IMPORT_BATCH_LOG_EVENT, LISTING_FAILED_LOG_EVENT } from '../../ingestion/core/engine-run.js';
+import { TIME_MARGIN_MS } from '../../ingestion/core/import-worker.js';
 import { definitions, type AslDefinition } from '../support/asl-simulator.js';
 import { synthIngestion } from '../support/synth.js';
 
@@ -69,7 +70,7 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
   });
 
   // 3a. D-265 (plan section 4): the last complete sync metric is published inside FinaliseResult (FinaliseFn),
-  // after the commit only, best effort (the order is tested in ingestion/tests/test_finalise_index.py).
+  // after the commit only, best effort (the order is tested in ingestion/tests/finalise-index.test.ts).
   // No machine publishes it.
   it('publishes the freshness metric from the finalisation Lambda only, in its own namespace (spec 2.3)', () => {
     expect(JSON.stringify(machine('ImportSource'))).not.toContain('putMetricData');
@@ -120,13 +121,24 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
 
   // 5. A held-back document (not UTF-8, over 1 MB) succeeds the run, so no failure metric moves.
   it('alarms every held-back document through a metric filter on each importer log group', () => {
-    expectLogEventAlarms('RAG_INGEST_HELD_BACK');
+    expectLogEventAlarms(EXCLUDED_DOCUMENT_LOG_EVENT);
+  });
+
+  // R10 (ADR-0025): the filters match the literal terms the Node.js code logs. A renamed constant must not silence them.
+  it('the metric filter terms are the literal lines the ingestion code logs', () => {
+    expect([EXCLUDED_DOCUMENT_LOG_EVENT, LISTING_FAILED_LOG_EVENT, IMPORT_BATCH_LOG_EVENT])
+      .toEqual(['RAG_INGEST_HELD_BACK', 'RAG_INGEST_PROJECT_STALE', 'RAG_INGEST_SCOPE_DONE']);
+    const patterns = Object.values(t.findResources('AWS::Logs::MetricFilter')).map((r) => r.Properties.FilterPattern as string);
+    expect(patterns).toContain('"RAG_INGEST_HELD_BACK"');
+    expect(patterns).toContain('"RAG_INGEST_PROJECT_STALE"');
+    // The end-of-call line has no filter and no alarm: it is a log record only.
+    expect(patterns).not.toContain('"RAG_INGEST_SCOPE_DONE"');
   });
 
   // 6. A project or space that cannot be listed is kept and marked stale, and the run still
   // completes (D-74), so no failure metric moves.
   it('alarms every stale project or space through a metric filter on each importer log group', () => {
-    expectLogEventAlarms('RAG_INGEST_PROJECT_STALE');
+    expectLogEventAlarms(LISTING_FAILED_LOG_EVENT);
   });
 
   // 7. D23: no in-Lambda time budget, so the Duration Maximum at 840 s, 60 s before the importer timeout, is the
@@ -144,17 +156,14 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
     expect(JSON.stringify(t.toJSON())).not.toContain('RAG_INGEST_BUDGET_STOP');
   });
 
-  // 8. D-266: a busy importer call runs until TIME_MARGIN_MS is left (ingestion/common/import_worker.py), so
+  // 8. D-266: a busy importer call runs until TIME_MARGIN_MS is left (ingestion/core/import-worker.ts), so
   // every busy call reaches timeout - margin. The alarm must sit above that point and below the timeout.
-  // Source text is read here because no runtime link joins the Python constant to the CDK value.
+  // The test imports the TypeScript constant: the worker and this test read the same value.
   it('alarms each importer Duration above the worker stop point (timeout - TIME_MARGIN_MS) and below the timeout', () => {
-    const worker = readFileSync(new URL('../../ingestion/common/import_worker.py', import.meta.url), 'utf8');
-    const margin = /^TIME_MARGIN_MS = ([\d_]+)$/m.exec(worker);
-    expect(margin, 'TIME_MARGIN_MS in import_worker.py').not.toBeNull();
-    const marginMs = Number(margin![1]!.replaceAll('_', ''));
+    const marginMs = TIME_MARGIN_MS;
     const importers = Object.values(t.findResources('AWS::Lambda::Function'))
-      .map((r) => r.Properties as { Handler?: string; Timeout?: number })
-      .filter((p) => /^(gitlab|confluence)_import\./.test(p.Handler ?? ''));
+      .map((r) => r.Properties as { Environment?: { Variables?: Record<string, unknown> }; Timeout?: number })
+      .filter((p) => p.Environment?.Variables?.REQUESTS_PER_MINUTE !== undefined);
     expect(importers).toHaveLength(2);
     const duration = alarms().filter((a) => a.Namespace === 'AWS/Lambda' && a.MetricName === 'Duration');
     expect(duration).toHaveLength(2);

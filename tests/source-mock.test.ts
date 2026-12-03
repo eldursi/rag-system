@@ -1,6 +1,6 @@
 // SourceMock (infra/constructs/source-mock-construct.ts, infra/lambdas/source-mock): fake GitLab and
-// Confluence APIs for a dev sync test. The paths below are the ones the Python clients build
-// (ingestion/gitlab_import/gitlab_client.py, ingestion/confluence_import/confluence_client.py).
+// Confluence APIs for a dev sync test. The paths below are the ones the ingestion clients build
+// (ingestion/sources/gitlab-client.ts, ingestion/sources/confluence-client.ts).
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { handler, rateLimited } from '../infra/lambdas/source-mock/index.js';
 import { synthIngestion } from './support/synth.js';

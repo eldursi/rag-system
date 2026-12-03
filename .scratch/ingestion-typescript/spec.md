@@ -10,13 +10,14 @@ Tickets: `issues/02` to `issues/08`, in build order (01, the ADR, is done: ADR-0
   session has uncommitted comment edits there.
 - Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274), ticket 02
   (`ingestion/core`, commit `78324d57`), the 5 SDK clients (D3), ticket 03 (control path) and ticket 04
-  (import path, sources, AWS stores, 6 handlers, sample generators in TypeScript). Each ticket's commit
+  (import path, sources, AWS stores, 6 handlers, sample generators in TypeScript) and ticket 05 (the 6
+  Lambdas on Node.js 24 in `infra/`; the Python code is still in the repo). Each ticket's commit
   message holds its Done-when list and test map. D5 is recorded in D-274.
 - Builders run on cheaper models (owner, 2026-12-03): Sonnet high for rule-heavy parts, Sonnet medium
   for mechanical ports, Haiku for scripts. The lead reviews, re-runs the checks and commits; builders run
   no git.
-- Next: ticket 05 (infra on Node.js), then 06 (remove the Python), 07 (dev switch), 08 (company account).
-- For ticket 05: put `TransientAwsError` in `CONTROL_RETRY` in place of `ClientError` (ticket 03).
+- Next: ticket 06 (remove the Python), then 07 (dev switch: start with the `cdk diff` preview and measure
+  cold start), then 08 (company account).
 - Live suites: dev table `RagIngestionStack-FreshnessTableC5DCCC22-1U9J1OHUYN96I`, dev bucket
   `ragingestionstack-corpusbucket36de2aaa-b7oa3bgr3jpb` (`RAG_LIVE_TABLE`, `RAG_LIVE_BUCKET`).
 

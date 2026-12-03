@@ -1,14 +1,18 @@
 // The importer allowlists ship as JSON files in the Lambda package, written at synth time (D-121):
 // Lambda env vars are capped at 4 KB in total, and 960 GitLab project paths join to about 47 KB.
-// A company-size list synthesizes, stays out of the environment, and lands in the bundle.
+// A company-size list synthesizes, stays out of the environment, and lands in the bundle next to `index.js`
+// (ADR-0025). These tests bundle for real (esbuild), so they set `aws:cdk:bundling-stacks`; the other
+// synth tests skip bundling (tests/support/test-app.ts).
 import { describe, it, expect, afterAll, vi } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import { Code } from 'aws-cdk-lib/aws-lambda';
 import { Template } from 'aws-cdk-lib/assertions';
 import { buildIngestionStack } from '../infra/ingestion-stack.js';
+import { ALLOWED_PROJECTS_FILE, ALLOWED_SPACES_FILE } from '../ingestion/handlers/config.js';
 import jsonata from 'jsonata';
 import { definitions, simulate, type TaskCall } from './support/asl-simulator.js';
 
@@ -26,22 +30,46 @@ afterAll(() => {
 function synth(context: Record<string, unknown>) {
   const outdir = mkdtempSync(join(tmpdir(), 'rag-synth-'));
   outdirs.push(outdir);
-  const app = new App({ outdir, context });
+  const app = new App({ outdir, context: { 'aws:cdk:bundling-stacks': ['**'], ...context } });
   const template = Template.fromStack(buildIngestionStack(app, false)).toJSON() as { Resources: Record<string, Resource> };
-  const functions = Object.values(template.Resources).filter((r) => r.Type === 'AWS::Lambda::Function' && r.Properties.Handler?.includes('_import.'));
-  const byHandler = (handler: string) => functions.find((f) => f.Properties.Handler === handler)!;
+  // The importer is the Node.js function with a source name and a request rate; the cleanup function has no rate.
+  const functions = Object.values(template.Resources).filter((r) => r.Type === 'AWS::Lambda::Function'
+    && r.Properties.Environment?.Variables?.REQUESTS_PER_MINUTE !== undefined);
+  const bySource = (source: string) => functions.find((f) => f.Properties.Environment.Variables.SOURCE_NAME === source)!;
+  const bundleDir = (fn: Resource): string => join(outdir, `asset.${String(fn.Properties.Code.S3Key).replace(/\.zip$/, '')}`);
   const bundleFile = (fn: Resource, name: string): string | undefined => {
-    const hash = String(fn.Properties.Code.S3Key).replace(/\.zip$/, '');
-    const path = join(outdir, `asset.${hash}`, name);
+    const path = join(bundleDir(fn), name);
     return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
   };
-  return { byHandler, bundleFile, template };
+  return { bySource, bundleDir, bundleFile, template };
 }
 
+// Runs the bundled `index.js` of a function the way Lambda does (`LAMBDA_TASK_ROOT` is the bundle folder), with the
+// allowlist file replaced, and returns how the call ended. A bad list must fail before any AWS or HTTP call.
+function coldStart(bundle: string, allowlistFile: string, listText: string | null, env: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'rag-coldstart-'));
+  outdirs.push(root);
+  cpSync(bundle, root, { recursive: true });
+  rmSync(join(root, allowlistFile), { force: true });
+  if (listText !== null) writeFileSync(join(root, allowlistFile), listText);
+  const script = `const { handler } = require(${JSON.stringify(join(root, 'index.js'))});`
+    + "Promise.resolve().then(() => handler({source: 'x', projectOrSpace: 'x', owner: 'x'}, {getRemainingTimeInMillis: () => 900000, awsRequestId: 'r'}))"
+    + '.then(() => process.exit(0), (e) => { console.log(`${e.name}: ${e.message}`); process.exit(3); })';
+  const run = spawnSync(process.execPath, ['-e', script], {
+    encoding: 'utf8', timeout: 15_000,
+    env: { PATH: process.env.PATH ?? '', LAMBDA_TASK_ROOT: root, AWS_REGION: 'eu-west-1', ...env },
+  });
+  return { status: run.status, out: run.stdout.trim() };
+}
+const IMPORT_ENV = {
+  SOURCE_NAME: 'x', REQUESTS_PER_MINUTE: '60', S3_BUCKET: 'b', SYSTEM_STATE_TABLE_NAME: 't',
+  GITLAB_TOKEN_SECRET_ARN: 'arn:x', CONFLUENCE_BASE_URL: 'https://example.atlassian.net', CONFLUENCE_SECRET_ARN: 'arn:x',
+};
+
 describe('importer allowlists are bundled files, not env vars (D-121)', () => {
-  const { byHandler, bundleFile } = synth({ gitlabProjects: projects.join(','), confluenceSpaces: spaces.join(',') });
-  const gitlab = byHandler('gitlab_import.handler.lambda_handler');
-  const confluence = byHandler('confluence_import.handler.lambda_handler');
+  const { bySource, bundleDir, bundleFile, template } = synth({ gitlabProjects: projects.join(','), confluenceSpaces: spaces.join(',') });
+  const gitlab = bySource('gitlab');
+  const confluence = bySource('confluence');
 
   it('synthesises a 960-project list and a 127-space list', () => {
     expect(gitlab).toBeDefined();
@@ -72,72 +100,93 @@ describe('importer allowlists are bundled files, not env vars (D-121)', () => {
     expect(bundleFile(confluence, 'allowed-projects.json')).toBeUndefined();
   });
 
-  it('ships the Python source next to the list, so the loader finds the file beside `common/`', () => {
-    expect(bundleFile(gitlab, 'common/allowlist.py')).toContain('def load_allowlist');
+  it('ships 1 bundled `index.js` next to the list, so the loader finds the file at LAMBDA_TASK_ROOT', () => {
+    expect(readdirSync(bundleDir(gitlab)).sort()).toEqual(['allowed-projects.json', 'index.js']);
+    expect(readdirSync(bundleDir(confluence)).sort()).toEqual(['allowed-spaces.json', 'index.js']);
+    expect(bundleFile(gitlab, 'index.js')).toContain('is missing from the deployment package');
   });
 
-  it('keeps tests and notes out of the bundle', () => {
-    expect(bundleFile(gitlab, 'tests/test_allowlist.py')).toBeUndefined();
-    expect(bundleFile(gitlab, 'README.md')).toBeUndefined();
+  it('bundles with the AWS SDK and keeps names, so an ops email shows `LockLost` and not a minified name (R6)', () => {
+    const code = bundleFile(gitlab, 'index.js')!;
+    expect(code).toContain('@aws-sdk/client-s3'); // a bundled SDK keeps its package banner comments
+    expect(code).toContain('__name('); // esbuild --keep-names
+    expect(code).toContain('LockLost');
   });
 
   it('changes the bundle hash when the list changes, so a list change redeploys the function', () => {
     const other = synth({ gitlabProjects: [...projects, 'company/extra'].join(','), confluenceSpaces: spaces.join(',') });
-    const changed = other.byHandler('gitlab_import.handler.lambda_handler');
+    const changed = other.bySource('gitlab');
     expect(changed.Properties.Code.S3Key).not.toBe(gitlab.Properties.Code.S3Key);
   });
 
   it('ships no sync protocol contract: the scope worker reads no batch plan (D-260)', () => {
     for (const fn of [gitlab, confluence]) expect(bundleFile(fn, 'sync-protocol.contract.json')).toBeUndefined();
-    expect(existsSync(join(__dirname, '..', 'ingestion', 'common', 'protocol.py'))).toBe(false);
   });
 
-  it('uses the file names that the Python configs read', () => {
-    expect(readFileSync(join(__dirname, '..', 'ingestion', 'gitlab_import', 'config.py'), 'utf8')).toContain('"allowed-projects.json"');
-    expect(readFileSync(join(__dirname, '..', 'ingestion', 'confluence_import', 'config.py'), 'utf8')).toContain('"allowed-spaces.json"');
+  it('uses the file names that the handler configs read', () => {
+    expect(bundleFile(gitlab, ALLOWED_PROJECTS_FILE)).toBeDefined();
+    expect(bundleFile(confluence, ALLOWED_SPACES_FILE)).toBeDefined();
+  });
+
+  // ADR-0010 trust boundary: no list, no import. The bundled code, run with its list removed or emptied, fails
+  // on the first call with a `ConfigError` naming the file, before any AWS or HTTP call.
+  describe('a missing or empty list fails at cold start', () => {
+    it.each([
+      ['gitlab', 'allowed-projects.json', null, 'is missing from the deployment package'],
+      ['gitlab', 'allowed-projects.json', '[]', 'is empty'],
+      ['gitlab', 'allowed-projects.json', '["a/b", ""]', 'must contain only non-empty strings'],
+      ['confluence', 'allowed-spaces.json', null, 'is missing from the deployment package'],
+      ['confluence', 'allowed-spaces.json', '[]', 'is empty'],
+    ] as const)('%s importer, %s %j: %s', (source, file, listText, message) => {
+      const fn = source === 'gitlab' ? gitlab : confluence;
+      const run = coldStart(bundleDir(fn), file, listText, IMPORT_ENV);
+      expect(run.out).toContain('ConfigError');
+      expect(run.out).toContain(file);
+      expect(run.out).toContain(message);
+      expect(run.status).toBe(3);
+    });
+
+    it('the cleanup function fails the same way (a list that removes everything must never be assumed)', () => {
+      const cleanup = Object.values(template.Resources).find((r) => r.Type === 'AWS::Lambda::Function'
+        && r.Properties.Environment?.Variables?.SOURCE_NAME === 'gitlab' && r.Properties.Environment.Variables.REQUESTS_PER_MINUTE === undefined)!;
+      const run = coldStart(bundleDir(cleanup), 'allowed-projects.json', null, { SOURCE_NAME: 'gitlab', S3_BUCKET: 'b', SYSTEM_STATE_TABLE_NAME: 't' });
+      expect(run.out).toContain('ConfigError');
+      expect(run.out).toContain('allowed-projects.json');
+    });
   });
 
   it('drops blank and repeated entries, keeping the first position', () => {
     const s = synth({ gitlabProjects: 'team/b, team/a ,team/b,,', confluenceSpaces: 'ENG' });
-    expect(JSON.parse(s.bundleFile(s.byHandler('gitlab_import.handler.lambda_handler'), 'allowed-projects.json')!)).toEqual(['team/b', 'team/a']);
+    expect(JSON.parse(s.bundleFile(s.bySource('gitlab'), 'allowed-projects.json')!)).toEqual(['team/b', 'team/a']);
   });
 });
 
-// M2: the importer copies `ingestion/` to a temp folder before CDK stages it. CDK copies the folder
-// into the cloud assembly inside the Lambda constructor, so the temp folder is dead after that call.
-describe('the staged temp folder does not outlive the synth (M2, D-123)', () => {
-  const stagedCount = (root: string) => readdirSync(root).filter((n) => n.startsWith('rag-import-asset-')).length;
-  const hashes = (context: Record<string, unknown>) => {
-    const s = synth(context);
-    return ['gitlab_import', 'confluence_import'].map((n) => s.byHandler(`${n}.handler.lambda_handler`).Properties.Code.S3Key);
-  };
+// M2: the bundled files go through a temp folder (`ingestionFunction`), and `afterBundling` copies them. CDK bundles
+// inside the Lambda constructor, so the folder is dead after that call and must be removed, also when the bundling fails.
+describe('the temp folder of the bundled files does not outlive the synth (M2, D-123)', () => {
+  const staged = (root: string) => readdirSync(root).filter((n) => n.startsWith('rag-ingestion-bundle-')).length;
 
-  it('leaves no rag-import-asset folder after a synth, and the asset hash is the same as with the folder kept', () => {
+  it('leaves no rag-ingestion-bundle folder after a synth', () => {
     const root = mkdtempSync(join(tmpdir(), 'rag-m2-'));
     outdirs.push(root);
     const previous = process.env.TMPDIR;
     process.env.TMPDIR = root; // os.tmpdir() reads TMPDIR on each call
     try {
-      const context = { gitlabProjects: 'team/a', confluenceSpaces: 'ENG' };
-      const cleaned = hashes(context);
-      expect(stagedCount(root)).toBe(0);
-      // With staging disabled, CDK points the Lambda at the temp folder itself, so it must stay.
-      const kept = hashes({ ...context, 'aws:cdk:disable-asset-staging': true });
-      expect(stagedCount(root)).toBe(2);
-      expect(kept).toEqual(cleaned);
+      synth({ gitlabProjects: 'team/a', confluenceSpaces: 'ENG' });
+      expect(staged(root)).toBe(0);
     } finally {
       if (previous === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previous;
     }
   });
 
-  it('removes the staged folder when the Lambda constructor throws', () => {
+  it('removes the folder when the Lambda constructor throws', () => {
     const root = mkdtempSync(join(tmpdir(), 'rag-m2-'));
     outdirs.push(root);
     const previous = process.env.TMPDIR;
     process.env.TMPDIR = root;
     try {
-      // Code.fromAsset runs while the Lambda is built, after the folder is staged.
+      // Code.fromAsset runs while the Lambda is built, after the folder is written.
       const spy = vi.spyOn(Code, 'fromAsset').mockImplementation(() => {
         throw new Error('staging failed');
       });
@@ -147,7 +196,7 @@ describe('the staged temp folder does not outlive the synth (M2, D-123)', () => 
       } finally {
         spy.mockRestore();
       }
-      expect(stagedCount(root)).toBe(0);
+      expect(staged(root)).toBe(0);
     } finally {
       if (previous === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previous;

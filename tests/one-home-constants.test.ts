@@ -16,7 +16,7 @@ const NO_COPY: ReadonlyArray<readonly [string, string]> = [
   ['infra/lambdas/budget-watcher/index.ts', "'spend-stop'"],
   ['infra/constructs/cost-control-construct.ts', "'spend-stop'"],
   // The source union: home SyncSource in infra/constructs/sync-timing.ts
-  ['infra/constructs/python-import-lambda.ts', "'gitlab' | 'confluence'"],
+  ['infra/constructs/import-lambda.ts', "'gitlab' | 'confluence'"],
   // The KB text key and the index dimension: home contracts/runtime-constants.ts
   // (NON_FILTERABLE_METADATA_KEYS keeps its literals: it cannot change in place; document-metadata-contract.test.ts
   // checks the synthesized list.)
