@@ -25,7 +25,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Agentic loop | No answer path runs an agentic loop. It reopens only with evidence and a new ADR. | [D-142](#d-142) |
 | Guardrail | The output PII mask excludes NAME, EMAIL, PHONE and USERNAME; 3 content filters at MEDIUM. No denied topics; 1 block text with its own title. | [D-118](#d-118), [D-125](#d-125), [D-155](#d-155) |
 | Exact lookup | Retired. Hybrid retrieval supplies answer evidence; deterministic related links are removed. | [D-98](#d-98), [D-209](#d-209), [D-268](#d-268), [ADR-0024](adr/0024-three-dynamodb-tables.md) |
-| Citations | Source chips and `[n]` markers in the answer link only to the page URL. The chat shows no related links (D-268). | [D-271](#d-271), [D-119](#d-119), [D-163](#d-163), [D-160](#d-160), [D-264](#d-264) |
+| Citations | The model writes `[n]` markers that our code checks; Converse native citations are not used (token cost). Source chips and `[n]` markers in the answer link only to the page URL. The chat shows no related links (D-268). | [D-272](#d-272), [D-271](#d-271), [D-119](#d-119), [D-163](#d-163), [D-160](#d-160), [D-264](#d-264) |
 | API access | Mode `none` is the default: no authentication, no IP allowlist (owner re-confirmed 2026-11-27). Mode `secret-header` is available. | [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md), [ADR-0020](adr/0020-api-protection-modes-none-and-secret-header.md), [D-198](#d-198) |
 | API endpoint | REGIONAL REST API, TLS 1.2 or 1.3. No `GET` method. Only allowlisted browser origins pass. | [D-169](#d-169), [D-186](#d-186) |
 | Backstage limits | Per-user limits in the Backstage backend; stage throttle 3 requests a second, burst 10. Plugin versions pinned to Backstage 1.51.0. | [D-139](#d-139), [D-141](#d-141), [D-140](#d-140) |
@@ -2944,3 +2944,13 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Verified (2026-12-03).** An independent check of AC1-AC13 in Chromium, light and dark, 420 and 360 px: all text pairs at least 4.5:1 after 2 fixes (amber age dot on a stale refusal; placeholder colour). Focus stays in the question box after send and Stop, and moves to the confirmation after a report. Not checked: Firefox, WebKit, VoiceOver, a real Backstage host.
 - **Code review (2026-12-03, 2 passes, 20 findings fixed test-first).** Focus stays in the question box while typing after feedback; Cancel returns focus to the report button; a failed send keeps focus on "Send report". Adjacent markers `[1][2]` both link; a URL with a space is percent-encoded. Copy reports "Copy failed" and announces the result. A new turn scrolls to its top. The thread has no `aria-live`; 1 hidden status line says "Answer ready" or "No answer found". All wording, including the widget header, comes from `answer-view.ts`. 183 plugin tests.
 - **Tests changed.** `RagChat.test.tsx`: the category tests use chips, "Submit" is "Send report", loading shows Stop in place of Ask; 5 new layout tests. `answer-view.test.ts`: marker links and the refusal hint.
+
+<a id="d-272"></a>
+### D-272 🟢 Keep our `[n]` markers; do not use Converse native citations *(2026-12-03, owner decision: reject on token cost; ticket 82)*
+
+- **Decision.** The answer path keeps the numbered Passages and the `[n]` markers that `parseCitationMarkers` checks. It does not use Converse native citations (`searchResult` blocks with `citations: { enabled: true }`).
+- **Reason: tokens.** A spike in dev ran the 28 sample cases twice on the same 12 Passages with Claude Haiku 4.5. Native citations used 4,289 input + output tokens per question, against 2,588 with markers: +66 %. The adopt rule allowed +10 %. 1 `document` with 12 `content` blocks would cost an estimated +20 to +25 % (synthetic test, not measured on the 28 cases). That also fails.
+- **Other results.** Citation recall 18/25 against 17/25, refusal correctness 3/3 against 2/3: each a 1-case difference, within model noise. Markers caused 0 unknown-marker refusals, so the main expected gain did not show. p95 latency was not worse.
+- **Also found.** Haiku 4.5 supports native citations, though the AWS model list omits it. Nova Lite refuses the `searchResult` block, so adoption would also have limited the model setting to Claude.
+- **Evidence.** Script, scorer and raw results: `.scratch/architecture-review-2026-11/spike-82/`.
+- **Reopen** only if the citation token overhead falls to 10 % or less, or markers start to cause refusals.
