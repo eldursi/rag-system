@@ -1,0 +1,233 @@
+// The planner rules of the scope run (spec 2.6, rule numbers as there) and the write order of 1 document
+// (spec 2.7). Pure: plain data in, plain data out, no I/O. Imports no source file (RQ-108). There is no
+// size cap on a body (RD-8). The scope run (tickets 07 and 08) calls these functions in this order:
+// `plan` on the listing, then per ref `read`, then `classify` + `operationsFor` + `recordChange`, or
+// `countFailure` for an unread result, and at the end `finish`.
+import { contentSha } from './formats.js';
+import { METADATA_OVER_CAP, checkBudget } from './metadata.js';
+import type { ListOutcome, ReadResult, Ref } from './scope-adapter.js';
+import type { Cursor, HeldBackReason, HeldBackRecord, ScopeState, StoredObject } from './state.js';
+
+/** The import run: `id` is the import owner string (`import#<run id>`, DR-8); `at` is now (`utcIso`). */
+export interface Run { readonly id: string; readonly at: string }
+
+/** Failed reads in this many runs in a row hold a document back (RD-5). */
+export const FAILED_RUNS_TO_HOLD = 3;
+
+export interface Plan {
+  /** The state with rules 2 and 4 applied: removed keys and records an inventory did not report are gone. */
+  readonly state: ScopeState;
+  /** Keys to remove: delete the body, then the metadata file. */
+  readonly removals: readonly string[];
+  /** Refs to read, in listing order. */
+  readonly refs: readonly Ref[];
+  /** Keys due for the held-back retry (rule 9) that no ref names: read each with `adapter.retryRef(key)`. */
+  readonly retries: readonly string[];
+  /** The cursor to reach (`finish`), or `null` when the listing paused. */
+  readonly target: Cursor | null;
+}
+
+/** The new text of 1 object, with its SHA-256. `null` in a `write` change: the gate says unchanged. */
+export interface ObjectWrite { readonly text: string; readonly sha: string }
+type HoldReason = Exclude<HeldBackReason, 'unread-3-runs'>;
+
+/** What to do with 1 document. */
+export type Change =
+  | { readonly kind: 'write'; readonly key: string; readonly v: string; readonly deprecated: boolean;
+      readonly body: ObjectWrite | null; readonly meta: ObjectWrite | null }
+  /** Rule 7: a held-back new version of a stored document. The stored pair stays; its metadata file gets `deprecated: true`. */
+  | { readonly kind: 'withdraw'; readonly key: string; readonly v: string; readonly reason: HoldReason }
+  /** Rule 6: a held-back document with nothing stored. Nothing is written. */
+  | { readonly kind: 'hold'; readonly key: string; readonly v: string; readonly reason: HoldReason }
+  | { readonly kind: 'remove'; readonly key: string };
+/** The change of 1 read document: what `classify` returns and `recordChange` takes. */
+export type DocChange = Exclude<Change, { readonly kind: 'remove' }>;
+/** A read result `classify` judges; an `unread` one goes to `countFailure`. */
+export type ReadOutcome = Exclude<ReadResult, { readonly kind: 'unread' }>;
+
+export type ObjectName = 'body' | 'meta';
+/**
+ * 1 object operation. `deprecate`: read the stored metadata file, apply `markDeprecated` and put it when
+ * its SHA differs from the stored one (the stored text is not in the state file).
+ */
+export type Operation =
+  | { readonly action: 'put'; readonly object: ObjectName; readonly text: string; readonly sha: string }
+  | { readonly action: 'delete'; readonly object: ObjectName }
+  | { readonly action: 'deprecate'; readonly object: 'meta' };
+
+/** A state after 1 document's result. `heldBack`: it became held back now, so log `RAG_INGEST_HELD_BACK`. */
+export interface Settled { readonly state: ScopeState; readonly heldBack: boolean }
+
+/** DR-13: every record holds a real version identity. A result with none is a bug in the adapter. */
+function checkVersion(v: string): void {
+  if (v === '' || v === 'commit:') throw new RangeError(`not a version identity: ${JSON.stringify(v)}`);
+}
+
+/** Rule 3: only a real listed identity can equal a record's. Unknown, empty and `commit:` values never match. */
+const sameVersion = (record: string, listed: string | null): boolean =>
+  listed !== null && record !== '' && !record.startsWith('commit:') && record === listed;
+
+function without<T>(map: Readonly<Record<string, T>>, drop: (key: string) => boolean): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).filter(([key]) => !drop(key)));
+}
+
+/** Rule 9: the `unread-3-runs` keys not yet tried in this run. */
+export function retryHeldBack(state: ScopeState, run: Run): string[] {
+  return Object.entries(state.heldBack).filter(([, r]) => r.reason === 'unread-3-runs' && r.run !== run.id).map(([key]) => key);
+}
+
+/**
+ * Plan 1 listing: rules 1 to 4 and the due retries of rule 9. A paused listing plans nothing and keeps
+ * every record (rule 1). A failed listing never gets here: the adapter throws `ListingUnavailable`.
+ */
+export function plan(state: ScopeState, outcome: ListOutcome, run: Run): Plan {
+  if (!('done' in outcome)) return { state, removals: [], refs: [], retries: [], target: null };
+  const { kind, target, refs: listed, removals: named } = outcome.done;
+  const listedKeys = new Set(listed.map((r) => r.key));
+  const namedRemovals = new Set(named);
+  // An inventory reports a key as a ref, or as a docs entry it did not name as removed (scope-adapter.ts).
+  const unreported = (key: string): boolean =>
+    kind === 'inventory' && !listedKeys.has(key) && (!(key in state.docs) || namedRemovals.has(key));
+  // Rule 2: a key the listing names as a ref is never removed. A refetch key an inventory lost is a removal (2.7).
+  const removals = [...new Set([...named, ...state.refetch.filter(unreported)])].filter((key) => !listedKeys.has(key));
+  const removed = new Set(removals);
+  const drop = (key: string): boolean => removed.has(key) || unreported(key); // rule 4
+  const refs = listed.filter((r) => {
+    const held = state.heldBack[r.key];
+    return !(kind === 'inventory' && held !== undefined && held.reason !== 'unread-3-runs' && sameVersion(held.v, r.v));
+  });
+  return {
+    state: {
+      ...state,
+      docs: without(state.docs, (key) => removed.has(key)),
+      heldBack: without(state.heldBack, drop),
+      failures: without(state.failures, drop),
+      refetch: state.refetch.filter((key) => !removed.has(key)),
+    },
+    removals,
+    refs,
+    retries: retryHeldBack(state, run).filter((key) => !listedKeys.has(key) && !drop(key)),
+    target,
+  };
+}
+
+/**
+ * Rule 8: 1 unread result, with the `v` the adapter gave. Counts once per run. In the third run the document
+ * is held back (`unread-3-runs`). A failed held-back retry keeps its record, sets its `run` and is no event.
+ */
+export function countFailure(state: ScopeState, key: string, v: string, run: Run): Settled {
+  checkVersion(v);
+  const held = state.heldBack[key];
+  if (held?.reason === 'unread-3-runs') {
+    return { state: { ...state, heldBack: { ...state.heldBack, [key]: { ...held, run: run.id } } }, heldBack: false };
+  }
+  const old = state.failures[key];
+  if (old?.run === run.id) return { state, heldBack: false };
+  const count = (old?.count ?? 0) + 1;
+  if (count < FAILED_RUNS_TO_HOLD) {
+    return { state: { ...state, failures: { ...state.failures, [key]: { v, count, run: run.id } } }, heldBack: false };
+  }
+  const record: HeldBackRecord = { v, reason: 'unread-3-runs', at: run.at, run: run.id };
+  return {
+    state: { ...state, failures: without(state.failures, (k) => k === key), heldBack: { ...state.heldBack, [key]: record } },
+    heldBack: true,
+  };
+}
+
+function budgetReason(metadata: string): HoldReason | null {
+  const reason = checkBudget(metadata);
+  if (reason === null) return null;
+  return reason === METADATA_OVER_CAP ? 'metadata-over-budget' : 'metadata-malformed';
+}
+
+function isDeprecated(metadata: string): boolean {
+  const parsed = JSON.parse(metadata) as { metadataAttributes?: Record<string, { value: { booleanValue?: unknown } }> };
+  return parsed.metadataAttributes?.deprecated?.value.booleanValue === true;
+}
+
+/**
+ * Rules 5, 6 and 7 for 1 read or permanent result. Held back: not UTF-8 (the reader's result), metadata
+ * malformed or over the budget (`checkBudget`). Otherwise each object is written when it has no stored SHA,
+ * a different SHA, or the key is in `refetch`.
+ */
+export function classify(key: string, result: ReadOutcome, state: ScopeState): DocChange {
+  checkVersion(result.v);
+  const record = state.docs[key];
+  const hold = (reason: HoldReason): DocChange => ({ kind: record ? 'withdraw' : 'hold', key, v: result.v, reason });
+  if (result.kind === 'permanent') return hold(result.reason);
+  const { body, metadata } = result.doc;
+  const reason = budgetReason(metadata);
+  if (reason !== null) return hold(reason);
+  const refetch = state.refetch.includes(key);
+  const gate = (text: string, stored: StoredObject | undefined): ObjectWrite | null => {
+    const sha = contentSha(text);
+    return refetch || stored?.sha !== sha ? { text, sha } : null;
+  };
+  return { kind: 'write', key, v: result.v, deprecated: isDeprecated(metadata), body: gate(body, record?.body), meta: gate(metadata, record?.meta) };
+}
+
+/** Spec 2.7: removal body first; a deprecated new version metadata file first; otherwise body first. */
+export function operationsFor(change: Change): Operation[] {
+  switch (change.kind) {
+    case 'remove': return [{ action: 'delete', object: 'body' }, { action: 'delete', object: 'meta' }];
+    case 'hold': return [];
+    case 'withdraw': return [{ action: 'deprecate', object: 'meta' }];
+    case 'write': {
+      const put = (object: ObjectName, w: ObjectWrite | null): Operation[] => (w ? [{ action: 'put', object, text: w.text, sha: w.sha }] : []);
+      const [first, second] = change.deprecated ? (['meta', 'body'] as const) : (['body', 'meta'] as const);
+      return [...put(first, change[first]), ...put(second, change[second])];
+    }
+  }
+}
+
+/**
+ * Record 1 settled change. `written` holds the SHA and ETag of each object the run wrote or adopted. A write
+ * releases the document (no `heldBack`, no `failures`, out of `refetch`). A hold or withdrawal keeps the key
+ * in `refetch` until a write: its stored bytes stay unknown.
+ */
+export function recordChange(
+  state: ScopeState,
+  change: DocChange,
+  run: Run,
+  written: { readonly body?: StoredObject; readonly meta?: StoredObject },
+): Settled {
+  const { key, v } = change;
+  const record = state.docs[key];
+  const object = (name: ObjectName): StoredObject => {
+    const stored = written[name] ?? record?.[name];
+    if (!stored) throw new Error(`${key}: no ${name} object written or stored`);
+    return stored;
+  };
+  const failures = without(state.failures, (k) => k === key);
+  if (change.kind === 'write') {
+    return {
+      state: {
+        ...state,
+        docs: { ...state.docs, [key]: { v, body: object('body'), meta: object('meta') } },
+        heldBack: without(state.heldBack, (k) => k === key),
+        failures,
+        refetch: state.refetch.filter((k) => k !== key),
+      },
+      heldBack: false,
+    };
+  }
+  const old = state.heldBack[key];
+  const docs = change.kind === 'withdraw' && record ? { ...state.docs, [key]: { ...record, meta: object('meta') } } : state.docs;
+  return {
+    state: { ...state, docs, failures, heldBack: { ...state.heldBack, [key]: { v, reason: change.reason, at: run.at, run: run.id } } },
+    heldBack: !(old && old.reason === change.reason && old.v === v),
+  };
+}
+
+/**
+ * Rules 10 and 11 at the end of a listing. `unread`: the keys whose read failed in this call. The cursor
+ * moves to `target` only when each of them is held back as `unread-3-runs`. The saved listing goes either way.
+ */
+export function finish(state: ScopeState, target: Cursor, unread: readonly string[]): { state: ScopeState; complete: boolean; partial: boolean } {
+  const complete = unread.every((key) => state.heldBack[key]?.reason === 'unread-3-runs');
+  return {
+    state: { ...state, cursor: complete ? target : state.cursor, listing: null },
+    complete,
+    partial: Object.keys(state.heldBack).length > 0,
+  };
+}
