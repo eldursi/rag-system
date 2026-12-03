@@ -1,0 +1,27 @@
+# 18 - Docs, ADR amendments, RUNBOOK, system docs
+
+Status: ready-for-agent
+Blocked by: 17
+Spec: ../spec.md (section 8)
+
+## What to build
+Replaces old ticket `ingestion-typescript/06`, part 2. Update every doc that names Python ingestion files, the checkpoint, the claim, the repair or the 1 MB cap. Use plain words ("metadata file", "state file"). Define a term once.
+- `AGENTS.md` (area list, commands), `ingestion/AGENTS.md` (rewrite from scratch: it still describes the Python), `ingestion/README.md`, `infra/AGENTS.md`, `tests/AGENTS.md` (live suites, no oracle).
+- `docs/RUNBOOK.md`: error rows (remove `UnrepairedClaims`; rename `CheckpointOwned` to `ScopeOwned` and change the alarm text in the same edit (LD-4); rewrite `StateCorruptError` and `CleanupUnsafe`; add `CorpusWriteRefused`), "Delete 1 corrupt checkpoint" becomes "Reset 1 scope" (LD-5: pause the sync, wait until the source is drained, delete the scope's objects under its prefix and its state file, resume; the scope is embedded again), "Withdrawn content" (cleanup by prefix), held-back rows (3 runs, read again on every import, no 1 MB cap), the `RAG_INGEST_RECOVERED` term, the `CI verification jobs` row for `ingestion`.
+- `docs/system/architecture.md` (cites files by symbol), `system-map.md`, `failure-modes.md` (document path: the torn pair and the write order), `data-flow-inventory.md` (the state file holds paths, ids and hashes, no text), `non-functional-requirements.md`, `alternatives-and-cost.md` (sync resilience), `docs/ci-pipeline.md`, `GLOSSARY.md` (state file, change token, respect the _Avoid_ lists), `docs/04_domain_model.md` if it names the checkpoint.
+- `DEPLOYER.md`: the switch steps of spec section 7 (ticket 20 uses them).
+- ADR and decision-log records are done in ticket 02. Add the result of tickets 17 and 18 as 1 decision-log line if needed.
+- Update the Mermaid diagrams that show the checkpoint, claim or repair (`docs/system/diagrams.md` and others). Check the diagram style rules in the repo before editing.
+
+## Done when
+- [ ] `grep -rn "checkpoint claim\|UnrepairedClaims\|CheckpointOwned\|repair" docs AGENTS.md infra/AGENTS.md ingestion/AGENTS.md` finds only dated records (decision log, ADRs, archive) and the RUNBOOK sentences that name the removed terms as removed.
+- [ ] `grep -rn "\.py\b" docs AGENTS.md infra/AGENTS.md ingestion/AGENTS.md` finds no ingestion file (eval and archive excepted).
+- [ ] `ingestion/AGENTS.md` describes the TypeScript layout (`core`, `sources`, `aws`, `handlers`), the 5 rules for this area, the tests and the live suites.
+- [ ] Every alarm and error name in the spec section 2.11 has a RUNBOOK row.
+- [ ] `zensical build --strict` exits 0. Doc tests (`doc-drift`, `deploy-guide`, `alarm-names`) pass.
+- [ ] Green checkpoint with test counts.
+
+## Test seam
+`zensical build --strict`, doc tests.
+
+## Comments

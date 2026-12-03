@@ -3,23 +3,17 @@
 Status: ready-for-agent (owner approved D1 and D3, 2026-12-03). Written 2026-12-03.
 Tickets: `issues/02` to `issues/08`, in build order (01, the ADR, is done: ADR-0025, D-274).
 
-## Handoff (2026-12-03)
+## Handoff (2026-12-03): superseded
 
-- Work happens on branch `ingestion-typescript`, in the worktree
-  `/Users/hibaeldursi/Code/rag-system-ingestion-ts`. Do not build in the main checkout: another
-  session has uncommitted comment edits there.
-- Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274), ticket 02
-  (`ingestion/core`, commit `78324d57`), the 5 SDK clients (D3), ticket 03 (control path) and ticket 04
-  (import path, sources, AWS stores, 6 handlers, sample generators in TypeScript) and ticket 05 (the 6
-  Lambdas on Node.js 24 in `infra/`; the Python code is still in the repo). Each ticket's commit
-  message holds its Done-when list and test map. D5 is recorded in D-274.
-- Builders run on cheaper models (owner, 2026-12-03): Sonnet high for rule-heavy parts, Sonnet medium
-  for mechanical ports, Haiku for scripts. The lead reviews, re-runs the checks and commits; builders run
-  no git.
-- Next: ticket 06 (remove the Python), then 07 (dev switch: start with the `cdk diff` preview and measure
-  cold start), then 08 (company account).
-- Live suites: dev table `RagIngestionStack-FreshnessTableC5DCCC22-1U9J1OHUYN96I`, dev bucket
-  `ragingestionstack-corpusbucket36de2aaa-b7oa3bgr3jpb` (`RAG_LIVE_TABLE`, `RAG_LIVE_BUCKET`).
+The owner decided on 2026-12-03 that the TypeScript ingestion is a redesign from scratch, not a translation.
+`.scratch/ingestion-redesign/` (requirements, research, spec, tickets 01 to 20) supersedes sections 6 (Plan),
+7 (How to test) and 8 (Switch procedure) of this spec. Sections 1 to 5 stay as history. The Python decision
+oracle is dropped (redesign RD-9).
+
+- Tickets 01 to 05 of this spec are done and committed; the redesign reuses part of their output (redesign
+  spec section 2.1).
+- Replaced and deleted: 06 (remove Python) by redesign 17 and 18; 07 (dev switch) by redesign 19, which holds
+  the Python baseline table; 08 (company account switch) by redesign 20.
 
 Scope: the production Python in `ingestion/` (6 Lambdas). Out of scope: `eval/` scoring and judges,
 the diagram builders, the slide scripts. The 2 sample generators in `scripts/` move with ingestion,

@@ -1,0 +1,25 @@
+# 16 - Quality gate: coverage, mutation checks, rule review
+
+Status: ready-for-agent
+Blocked by: 09, 12, 13
+Spec: ../spec.md (sections 4 K12, 6 items 4 and 5; RQ-114)
+
+## What to build
+No new feature. A review ticket that closes the test gap before the old code goes.
+- Run `pnpm run test:coverage:ingestion`. Each of `core`, `sources`, `aws`, `handlers` must reach 90 % lines and branches. Add tests, not exclusions, for gaps. Record the table.
+- Rule review: list the old test names (the Python `test_*.py` and the old port `*.test.ts` in `ingestion/tests/`) and map each to a new test or a written reason to drop it (the spec section 3 table gives the dropped rules: RQ-23, RQ-41, RQ-42, RQ-55, RQ-62, RQ-110, RQ-115). Include the old tests that tickets 12 and 13 deleted (their Comments list them). Save the map in Comments. Any rule with no test and no reason gets a test.
+- Retained-requirement map (RQ-114, RQ-105, RQ-108): list **every** `must` RQ that the design keeps, which is all `must` rows of `requirements.md` except the dropped ones (RQ-23, RQ-41, RQ-42, RQ-55, RQ-62, RQ-110, RQ-115, and RQ-54 and RQ-57 as reshaped). For each, 1 named test (file and title) or "covered by an untouched test" with its name, so rows already covered stay on the list. No `must` row may be blank. RQ-18, RQ-25 to RQ-28, RQ-56, RQ-70 to RQ-72, RQ-90, RQ-91 must have named tests. RQ-105 points to the sentinel test of ticket 12 and the engine test of ticket 08. RQ-108 points to the third-source test and the import-graph test of ticket 08.
+- Run the hand mutation checks of spec section 6 item 4 again on the integrated code, 1 at a time, and record each as "broke, test X failed, restored". The list includes the recovery gate, the cursor decision, the inventory-or-delta rule, the compare-ref rule, the cleanup lease and the held-back retry.
+- Contract tests: the state file example, the 5-key index request, the metadata keys, the source record items. All pass.
+- Real SDK error classes: grep the fakes. No fake throws a plain `Error` with an AWS error name.
+
+## Done when
+- [ ] Coverage table in Comments, all 4 areas at least 90 % lines and branches.
+- [ ] The old-to-new test map is in Comments with no unmapped rule.
+- [ ] Every mutation check in the list has a result line.
+- [ ] Green checkpoint with test counts.
+
+## Test seam
+The whole suite.
+
+## Comments

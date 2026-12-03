@@ -1,0 +1,30 @@
+# 12 - Worker and handlers
+
+Status: ready-for-agent
+Blocked by: 08, 10, 11
+Spec: ../spec.md (sections 2.3, 2.11; RD-6; RQ-105)
+
+## What to build
+Wire the pieces. No new rules. This ticket switches the importer handlers from the old path to the new one.
+- New `core/scope-worker.ts`: check the event, `assertOwner` (lock owner, expiry, draining; `LockLost`), call the scope run, map its result to `WorkerResult` (`more`, `retry`, `complete`, `failed`). It holds `TIME_MARGIN_MS` (120 s), `CHECKPOINT_EVERY` (25), `CLAIM_MARGIN_MS` (60 s) and `LambdaCall` (1 home). The old `import-worker.ts` re-exports them until ticket 17; update `tests/import-step-time.test.ts` and the other readers to import from the new file.
+- `handlers/gitlab-import.ts`, `confluence-import.ts`, `run-import.ts`: build the clients, the new adapter, the stores and the lock; per-worker pacing at rate / concurrency; read the allowlist at cold start (`parseAllowlist` with the overlap check, DR-9). Only handlers read `process.env`.
+- The `parseAllowlist` overlap check lives in `core/config.ts`. If ticket 13 landed it, reuse it; else this ticket adds it. Say so in Comments.
+- The handlers are still the 6 `NodejsFunction` entries. `ListingUnavailable` and `DocumentReadFailed` keep their `failed` contract in `contracts/sync-protocol.contract.json`.
+- List in Comments every old piece that no code uses after this switch (old `import-worker.ts`, old adapters, old engine, claim, checkpoint store). Ticket 17 deletes them. Old tests that pin only these pieces and now fail may be deleted here, listed in Comments.
+
+Failing tests first (RQ-1, RQ-2, RQ-3, RQ-10, RQ-11, RQ-12, RQ-37, RQ-38, RQ-39, RQ-66, RQ-67, RQ-102, RQ-105, RQ-113): a missing, empty or malformed allowlist fails at cold start; a scope outside the allowlist is `ImportRequestInvalid`; a draining lock stops the call before any write; the result mapping for each of the 4 statuses; `RAG_INGEST_SCOPE_DONE` carries `calls`, `http429`, `rateRemaining`, `stateBytes`; pacing is rate / concurrency; secrets are read at start and never logged; source base URLs must be `https` with no credentials; the importer asks for read scopes only.
+- **RQ-105 (no document text in operational logs):** run a full call through the handler with fake sources whose documents hold a sentinel string, including a failing read, a held-back document and a thrown `CorpusWriteRefused`. Capture every `console` line and every error message. The sentinel (and the secret values) appear nowhere. This is the owner test for RQ-105.
+
+## Done when
+- [ ] The failing tests exist, failed for the right reason, and pass.
+- [ ] A 3-project, 2-run end-to-end test through the handler entry points with fake clients: run 1 writes, run 2 writes 0 objects.
+- [ ] `tests/lambda-handler-targets.test.ts` and the handler wiring tests pass.
+- [ ] No `process.env` read outside `ingestion/handlers/**` (architecture test).
+- [ ] Coverage of the handlers at least 90 % lines and branches.
+- [ ] The Comments list the old pieces now unused.
+- [ ] Green checkpoint with test counts.
+
+## Test seam
+Handler `run` functions with injected clients. Fake `fetch`, fake stores, fake lock.
+
+## Comments

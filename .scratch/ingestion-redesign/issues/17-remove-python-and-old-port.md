@@ -1,0 +1,26 @@
+# 17 - Remove the Python and the old port leftovers
+
+Status: ready-for-agent
+Blocked by: 14, 16
+Spec: ../spec.md (sections 2.1, 3 RQ-110, RQ-115)
+
+## What to build
+Delete what the redesign replaced. Replaces old ticket `ingestion-typescript/06`, part 1 (code and CI). The docs part is ticket 18.
+- Python: `ingestion/**/*.py`, `ingestion/requirements.txt`, `ingestion/oracle/`, `ingestion/fixtures/oracle/`, the Python test fakes. Keep `.python-version`: `eval/` and the docs builder (`zensical`) need it.
+- Old port code and old ports. Tickets 03 to 16 were additive, so this is the first removal of: the old `listTree`, `listSpace` and `deprecatedIds` methods and their fakes, the `STATE_PREFIX` and `SourceShape` fields of the content modules, and the 1 MB-cap leftovers, plus the old files that nothing imports now: `core/engine-state.ts`, `core/engine-run.ts`, `core/checkpoint-claim.ts`, `core/import-worker.ts` (old), `core/gitlab-adapter.ts`, `core/confluence-adapter.ts`, `core/cleanup-removed-content.ts` (old), `aws/s3-object-store.ts`, `aws/checkpoint-store.ts`, the old `SourceShape` leftovers. Check each with a search before deleting. Say in Comments what stayed and why.
+- Old tests of replaced modules and the oracle tests: `core-oracle`, `control-oracle`, `run-oracle`, `plan-sync`, `sync-state`, `checkpoint-*`, `engine*`, the old `import-worker`, `import-export`, `interrupted-export`, `resumable-listing`, `change-only-sync`, `withdrawn-content`, `error-policy`, `project-isolation`, `import-concurrency`, `import-completeness`, `cleanup-*`, `sync`, and the old fixtures `checkpoint-golden.json`, `checkpoint_golden.json`. Ticket 16's map says which new test covers each. Delete only those it lists.
+- Sample generators: run `pnpm run gen:seed-metadata -- --check` and `pnpm run gen:confluence-samples -- --check` once against the new rendering. If a committed sample differs, regenerate once and review the diff. Then delete `scripts/gen-seed-metadata.ts`, `scripts/gen-confluence-samples.ts`, `scripts/sample-import.ts`, the 2 `gen:*` scripts in `package.json`, `ingestion/tests/seed-metadata.test.ts` and `confluence-samples.test.ts`. The `sample-corpus/` and `sample-confluence/` files stay as plain fixtures; `metadata-size-budget.test.ts` keeps checking them.
+- CI and tooling: remove the `ingestion` job from `.gitlab-ci.yml` and the `ingestion` line from the green checkpoint in `AGENTS.md` (3 commands for the backend remain: `pnpm run check`, eval, zensical). Remove the `.claude/settings.json` allow entry for the Python suite.
+- Add 1 repo test: no tracked file matches `ingestion/**/*.py` (use `tests/support/repo.ts`).
+
+## Done when
+- [ ] `git ls-files 'ingestion/*.py'` is empty (the lead runs it).
+- [ ] No import of a deleted file remains (`tsc` passes).
+- [ ] Coverage still at least 90 % in the 4 areas.
+- [ ] The sample files are unchanged, or their regeneration diff is in Comments.
+- [ ] Green checkpoint with test counts (3 backend commands, plus the frontend line is not needed).
+
+## Test seam
+Full checkpoint, the new no-Python test, `doc-drift`.
+
+## Comments
