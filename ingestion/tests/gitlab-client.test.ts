@@ -1,0 +1,278 @@
+// Twin of test_gitlab_client.py, plus the cases of the HTTP layer the Python tests reach through urllib
+// mocks: `GitLabHttpSource` (ingestion/sources/gitlab-client.ts) against a fake GitLab REST API and the
+// error shapes the real `fetch` raises.
+import { describe, expect, it, vi } from 'vitest';
+import { ListingUnavailable, PermanentDocumentError } from '../core/engine-state.js';
+import { RetryPolicy, WaitRequired } from '../core/retry.js';
+import { GitLabHttpSource } from '../sources/gitlab-client.js';
+import type { GitLabFile } from '../sources/models.js';
+import { SleepRecorder, fetchFailed, jsonResponse, noWaitRetry, timeoutError } from './support/fake-http.js';
+import { GitLabApi, type GitLabApiOptions, type FileContent } from './support/gitlab-api.js';
+
+const PROJECT = 'team/repo';
+
+function sourceFor(api: GitLabApi, retry: RetryPolicy = noWaitRetry()): GitLabHttpSource {
+  return new GitLabHttpSource({
+    baseUrl: 'https://gitlab.example.com', token: 'tok', allowedProjects: Object.keys(api.projects), retry, fetch: api.fetch,
+  });
+}
+
+/** The files of 1 project from a full tree walk, and the files read. */
+async function listing(
+  files: Record<string, FileContent>,
+  options: GitLabApiOptions = {},
+): Promise<{ listed: GitLabFile[]; docs: Array<Awaited<ReturnType<GitLabHttpSource['readFile']>>> }> {
+  const api = new GitLabApi({ [PROJECT]: files }, options);
+  const source = sourceFor(api);
+  const listed = [...(await source.listTree(PROJECT, await source.head(PROJECT)))];
+  return { listed, docs: await Promise.all(listed.map((f) => source.readFile(f))) };
+}
+
+describe('TestGitLabHttpSource', () => {
+  it('requires https base url', () => {
+    for (const baseUrl of ['http://gitlab.example.com', 'https://user:pw@gitlab.example.com']) {
+      expect(() => new GitLabHttpSource({ baseUrl, token: 't', allowedProjects: ['a/b'] }), baseUrl).toThrow(/plain https URL/);
+    }
+  });
+
+  it('paginates with lowercase next page header', async () => {
+    const { listed } = await listing({ 'a.md': '# a\nbody', 'b.md': '# b\nbody' }, { pageSize: 1 });
+    expect(listed.map((f) => f.path).sort()).toEqual(['a.md', 'b.md']);
+  });
+
+  it('malformed replies leave the file unread not empty', async () => {
+    for (const reply of [{ last_commit_id: 'c1' }, ['not', 'an', 'object'], { content: 5 }]) {
+      const { listed, docs } = await listing({ 'x.md': reply });
+      expect(listed, JSON.stringify(reply)).toHaveLength(1);
+      expect(docs, JSON.stringify(reply)).toEqual([null]);
+    }
+  });
+
+  it('enumeration failure raises fail closed', async () => {
+    const api = new GitLabApi({ [PROJECT]: {} }, { failing: { [PROJECT]: new Error('gitlab down') } });
+    await expect(sourceFor(api).head(PROJECT)).rejects.toBeInstanceOf(ListingUnavailable);
+    const tree = new GitLabApi({ [PROJECT]: {} });
+    const source = sourceFor(tree);
+    const head = await source.head(PROJECT);
+    const down = new GitLabApi({ [PROJECT]: {} }, { failing: { [PROJECT]: 403 } });
+    await expect(sourceFor(down).listTree(PROJECT, head)).rejects.toBeInstanceOf(ListingUnavailable);
+    await expect(sourceFor(down).listTreePage(PROJECT, head, '1')).rejects.toMatchObject({ name: 'ListingUnavailable' });
+  });
+
+  it('consumes only dot md', async () => {
+    const { listed, docs } = await listing({ 'keep.md': '# keep', 'drop.markdown': '# d', 'notes.txt': 'n', 'diagram.png': 'p' });
+    expect(listed.map((f) => f.path)).toEqual(['keep.md']);
+    expect(docs.map((d) => d?.path)).toEqual(['keep.md']);
+  });
+});
+
+describe('TestGitLabClientReads', () => {
+  it('head reads the project then its default branch', async () => {
+    const api = new GitLabApi({ [PROJECT]: { 'a.md': '# a' } }, { branch: 'trunk' });
+    const head = await sourceFor(api).head(PROJECT);
+    expect(head).toEqual({ branch: 'trunk', sha: api.headSha(PROJECT), webUrl: `https://gitlab.example.com/${PROJECT}` });
+    expect(api.urls).toEqual([
+      'https://gitlab.example.com/api/v4/projects/team%2Frepo',
+      'https://gitlab.example.com/api/v4/projects/team%2Frepo/repository/branches/trunk',
+    ]);
+  });
+
+  it('head without a commit id is unavailable', async () => {
+    const api = new GitLabApi({ [PROJECT]: {} }, { sha: '' });
+    await expect(sourceFor(api).head(PROJECT)).rejects.toBeInstanceOf(ListingUnavailable);
+  });
+
+  it('compare returns the changed paths', async () => {
+    const diffs = [
+      { old_path: 'a.md', new_path: 'b.md', renamed_file: true, deleted_file: false },
+      { old_path: 'c.md', new_path: 'c.md', deleted_file: true },
+    ];
+    const api = new GitLabApi({ [PROJECT]: {} }, { compare: { diffs } });
+    expect(await sourceFor(api).compare(PROJECT, 'f', 't')).toEqual([
+      { oldPath: 'a.md', newPath: 'b.md', renamedFile: true, deletedFile: false },
+      { oldPath: 'c.md', newPath: 'c.md', renamedFile: false, deletedFile: true },
+    ]);
+    expect(api.urls).toEqual(['https://gitlab.example.com/api/v4/projects/team%2Frepo/repository/compare?from=f&to=t&straight=true']);
+  });
+
+  it('compare that is incomplete or failed returns null so the tree is walked', async () => {
+    for (const compare of [404, { compare_timeout: true, diffs: [] }, { diffs: 'x' }, { diffs: [{ old_path: 'a' }] }, {}]) {
+      const api = new GitLabApi({ [PROJECT]: {} }, { compare });
+      expect(await sourceFor(api).compare(PROJECT, 'f', 't'), JSON.stringify(compare)).toBeNull();
+    }
+  });
+
+  it('read file builds the document with its citation url title and identifiers', async () => {
+    const markdown = '---\nidentifiers: jira-key=ABC-1\n---\n# Heading\nbody';
+    const api = new GitLabApi({ [PROJECT]: { 'docs/a b#.md': { blobId: 'b1', raw: markdown } } }, { branch: 'feat x' });
+    const source = sourceFor(api);
+    const head = await source.head(PROJECT);
+    const [file] = await source.listTree(PROJECT, head);
+    const doc = await source.readFile(file!);
+    expect(doc).toMatchObject({
+      path: 'docs/a b#.md', repo: PROJECT, commitSha: api.headSha(PROJECT), content: markdown, title: 'Heading', blobId: 'b1',
+      url: `https://gitlab.example.com/${PROJECT}/-/blob/feat%20x/docs/a%20b%23.md`,
+    });
+    expect(api.urls.at(-1)).toContain(`/repository/files/docs%2Fa%20b%23.md?ref=${api.headSha(PROJECT)}`);
+  });
+
+  it('a read answer with broken base64 leaves the file unread', async () => {
+    const file: GitLabFile = { repo: PROJECT, path: 'a.md', blobId: 'b', ref: 'main', webUrl: '', commit: 'c' };
+    for (const content of ['not base64!', 'QUJD\nREVG', 'QUJDR', 'QUJ=D']) {
+      const api = new GitLabApi({ [PROJECT]: { 'a.md': { content, blob_id: 'b' } } });
+      expect(await sourceFor(api).readFile(file), content).toBeNull();
+    }
+  });
+
+  it('a read answer that is not utf-8 is held back and not read as text', async () => {
+    const file: GitLabFile = { repo: PROJECT, path: 'a.md', blobId: 'b', ref: 'main', webUrl: '', commit: 'c' };
+    const api = new GitLabApi({ [PROJECT]: { 'a.md': { blobId: 'b2', raw: new Uint8Array([0x23, 0xff, 0xfe]) } } });
+    await expect(sourceFor(api).readFile(file)).rejects.toMatchObject({
+      name: 'PermanentDocumentError', reason: 'not UTF-8', version: 'b2',
+    });
+    expect(await sourceFor(api).readFile(file).catch((e: unknown) => e)).toBeInstanceOf(PermanentDocumentError);
+  });
+
+  it('a read answer with a body that is not json is left unread and not retried', async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls += 1;
+      return new Response('{"content": "QU', { status: 200 });
+    }) as typeof fetch;
+    const source = new GitLabHttpSource({
+      baseUrl: 'https://gitlab.example.com', token: 't', allowedProjects: [PROJECT], retry: noWaitRetry(), fetch: fetchFn,
+    });
+    expect(await source.readFile({ repo: PROJECT, path: 'a.md', blobId: 'b', ref: 'main', webUrl: '', commit: 'c' })).toBeNull();
+    expect(calls).toBe(1); // a JSON syntax error is not transient
+  });
+});
+
+describe('TestGitLabClientHttp', () => {
+  const file: GitLabFile = { repo: PROJECT, path: 'a.md', blobId: 'b', ref: 'main', webUrl: '', commit: 'c' };
+
+  it('every request has a 30 s timeout, refuses redirects and sends the token', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const api = new GitLabApi({ [PROJECT]: { 'a.md': '# a' } });
+    await sourceFor(api).head(PROJECT);
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    expect(timeout).toHaveBeenCalledTimes(2);
+    for (const init of api.fake.inits) {
+      expect(init.redirect).toBe('error');
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(init.headers).toMatchObject({ 'PRIVATE-TOKEN': 'tok', Accept: 'application/json' });
+    }
+    timeout.mockRestore();
+  });
+
+  it('a redirect is refused and not retried', async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls += 1;
+      throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+    }) as typeof fetch;
+    const source = new GitLabHttpSource({ baseUrl: 'https://gitlab.example.com', token: 't', allowedProjects: [PROJECT], fetch: fetchFn });
+    await expect(source.head(PROJECT)).rejects.toBeInstanceOf(ListingUnavailable);
+    expect(calls).toBe(1);
+  });
+
+  it('transient failures are retried and a file then reads', async () => {
+    const api = new GitLabApi({ [PROJECT]: { 'a.md': '# a' } });
+    api.failures.set('a.md', [[503, undefined], [429, 2]]);
+    const sleep = new SleepRecorder();
+    const doc = await sourceFor(api, noWaitRetry(sleep)).readFile(file);
+    expect(doc?.path).toBe('a.md');
+    expect(sleep.waits).toEqual([0, 2]);
+  });
+
+  it('a file that keeps failing after the retries is unread', async () => {
+    const api = new GitLabApi({ [PROJECT]: { 'a.md': '# a' } });
+    api.failures.set('a.md', null);
+    expect(await sourceFor(api).readFile(file)).toBeNull();
+    expect(api.fileReads).toHaveLength(4);
+  });
+
+  it('connection resets and timeouts are retried', async () => {
+    const errors = [fetchFailed('ECONNRESET'), timeoutError(), fetchFailed('UND_ERR_HEADERS_TIMEOUT')];
+    const inner = new GitLabApi({ [PROJECT]: { 'a.md': '# a' } });
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const error = errors.shift();
+      if (error) throw error;
+      return inner.fetch(input, init);
+    }) as typeof fetch;
+    const source = new GitLabHttpSource({ baseUrl: 'https://gitlab.example.com', token: 't', allowedProjects: [PROJECT], retry: noWaitRetry(), fetch: fetchFn });
+    expect(await source.readFile(file)).not.toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it('a retry after longer than a worker call can sleep is not swallowed as an unread file', async () => {
+    const api = new GitLabApi({ [PROJECT]: { 'a.md': '# a' } });
+    api.failures.set('a.md', [[429, 500]]);
+    const retry = new RetryPolicy({ sleep: new SleepRecorder().sleep, sleepBudget: () => 100 });
+    await expect(sourceFor(api, retry).readFile(file)).rejects.toBeInstanceOf(WaitRequired);
+  });
+
+  it('the remaining request header of the last answer is kept', async () => {
+    const retry = noWaitRetry();
+    const fetchFn = (async () => jsonResponse({ default_branch: 'main', commit: { id: 's' } }, { 'ratelimit-remaining': '41' })) as typeof fetch;
+    const source = new GitLabHttpSource({ baseUrl: 'https://gitlab.example.com', token: 't', allowedProjects: [PROJECT], retry, fetch: fetchFn });
+    await source.head(PROJECT);
+    expect(retry.rateRemaining).toBe('41');
+    expect(source.projects).toEqual([PROJECT]);
+    expect(source.inScope('x.MD')).toBe(true);
+  });
+});
+
+describe('TestGitLabClientEdges', () => {
+  const route = (answers: Record<string, unknown>): GitLabHttpSource =>
+    new GitLabHttpSource({
+      baseUrl: 'https://gitlab.example.com/', token: 't', allowedProjects: [PROJECT], retry: noWaitRetry(),
+      fetch: (async (input: string | URL | Request) => {
+        const url = String(input);
+        const key = Object.keys(answers).find((k) => url.includes(k))!;
+        return jsonResponse(answers[key]);
+      }) as typeof fetch,
+    });
+  const file: GitLabFile = { repo: PROJECT, path: 'a.md', blobId: 'listed', ref: 'main', webUrl: '', commit: '' };
+
+  it('a project without a default branch name falls back to main and a missing web url is empty', async () => {
+    const source = route({ '/branches/main': { commit: { id: 's' } }, '/projects/': {} });
+    expect(await source.head(PROJECT)).toEqual({ branch: 'main', sha: 's', webUrl: '' });
+  });
+
+  it('a default branch that is not text is unavailable', async () => {
+    await expect(route({ '/projects/': { default_branch: 5 } }).head(PROJECT)).rejects.toBeInstanceOf(ListingUnavailable);
+    await expect(route({ '/branches/': { commit: 'x' }, '/projects/': { default_branch: 'm' } }).head(PROJECT)).rejects.toBeInstanceOf(ListingUnavailable);
+  });
+
+  it('a tree page that is not a list is unavailable and an item without a path is dropped', async () => {
+    const head = { branch: 'main', sha: 's', webUrl: '' };
+    await expect(route({ '/tree': { not: 'a list' } }).listTreePage(PROJECT, head, '1')).rejects.toBeInstanceOf(ListingUnavailable);
+    const [files, next] = await route({ '/tree': [{ type: 'blob' }, { type: 'tree', path: 'd.md' }, { type: 'blob', path: 'k.md' }] }).listTreePage(PROJECT, head, '1');
+    expect(files).toEqual([{ repo: PROJECT, path: 'k.md', blobId: '', ref: 'main', webUrl: '', commit: 's' }]);
+    expect(next).toBe('');
+  });
+
+  it('a file answer without blob id and commit uses the listed blob id and the branch, and a url without a project url', async () => {
+    const doc = await route({ '/files/': { content: Buffer.from('# T\nbody').toString('base64') } }).readFile(file);
+    expect(doc).toMatchObject({ blobId: 'listed', commitSha: 'main', url: 'main/a.md', title: 'T' });
+    const web = await route({ '/files/': { content: '' } }).readFile({ ...file, webUrl: 'https://gitlab.example.com/team/repo', commit: 'c' });
+    expect(web).toMatchObject({ content: '', url: 'https://gitlab.example.com/team/repo/-/blob/main/a.md', title: 'a.md' });
+  });
+
+  it('a file over 1 MB is held back', async () => {
+    const big = Buffer.alloc(1024 * 1024 + 1, 0x61).toString('base64');
+    await expect(route({ '/files/': { content: big } }).readFile(file)).rejects.toMatchObject({ reason: 'over 1 MB', version: 'listed' });
+  });
+
+  it('a wait for step functions passes through head compare and listing', async () => {
+    const api = new GitLabApi({ [PROJECT]: {} }, { failing: { [PROJECT]: 429 } });
+    const waiting = (): RetryPolicy => new RetryPolicy({ sleep: async () => undefined, sleepBudget: () => 0 });
+    const retryAfter = (async () => new Response('x', { status: 429, headers: { 'retry-after': '9' } })) as typeof fetch;
+    const source = new GitLabHttpSource({ baseUrl: 'https://gitlab.example.com', token: 't', allowedProjects: [PROJECT], retry: waiting(), fetch: retryAfter });
+    const head = { branch: 'main', sha: 's', webUrl: '' };
+    await expect(source.head(PROJECT)).rejects.toBeInstanceOf(WaitRequired);
+    await expect(source.compare(PROJECT, 'a', 'b')).rejects.toBeInstanceOf(WaitRequired);
+    await expect(source.listTreePage(PROJECT, head, '1')).rejects.toBeInstanceOf(WaitRequired);
+    expect(api.urls).toEqual([]);
+  });
+});

@@ -69,3 +69,53 @@ Vitest; fake source APIs and an in-memory S3 with ETags.
   `importBatch`.
 - From ticket 02: until ticket 05, the Python Lambda assets also ship `ingestion/core`, `oracle`
   and `fixtures` (inert files; only the asset hashes change).
+
+### Builder part B, 2026-12-03
+
+Files: `ingestion/core/retry.ts` (checked, 1 change), `ingestion/sources/{http,models,gitlab-client,confluence-client}.ts`,
+tests `retry`, `source-http`, `gitlab-client`, `confluence-client` (`ingestion/tests/*.test.ts`), support
+`tests/support/{fake-http,gitlab-api}.ts`.
+
+Review of the earlier builder's files: `retry.ts` matches `retry.py` (4 attempts, 1 s base, 20 s and 60 s caps,
+180 s budget, rate limit, `sleepBudget` branch). One change: `TRANSIENT_CAUSE_CODES` had 6 codes; R7 names 3, so
+it now holds exactly `ECONNRESET`, `UND_ERR_SOCKET`, `UND_ERR_HEADERS_TIMEOUT`. `retry.test.ts` and
+`fake-http.ts` kept; added a test for the 180 s run budget (no Python test covered it).
+
+Test map:
+- `test_retry.py` (6 + 1 tests) -> `retry.test.ts` `TestRetryPolicy`, `TestRequestRateLimit`, same names.
+  Python `http.client` and `URLError` cases become the undici shapes (`fetch failed` + `cause.code`, `terminated`,
+  `TimeoutError`). Added: the transient rule case by case, the 180 s budget, `WaitRequired`.
+- `test_gitlab_client.py` (5 tests) -> `gitlab-client.test.ts` `TestGitLabHttpSource`, same names, driven through
+  `head`, `listTree`, `readFile` (the Python tests went through the adapter, which is part A's).
+  Added: `TestGitLabClientReads`, `TestGitLabClientHttp`, `TestGitLabClientEdges` (head, compare, citation URL,
+  broken base64 -> `null`, non-UTF-8 -> `PermanentDocumentError`, 30 s timeout, `redirect: 'error'`, retries,
+  `WaitRequired` not swallowed).
+- No Python test of `http.py` exists: new `source-http.test.ts` (base URL checks, `quote`/`urlencode` parity with
+  urllib, `getJson`).
+- No Python test of the Confluence client alone: `TestConfluenceClient` in `test_change_only_sync.py` (4 tests, via
+  the adapter) -> `confluence-client.test.ts` `TestConfluenceClient`, same names, via the client. Added
+  `TestConfluenceClientFailures` (unreachable host link, malformed results, label failure, guard, `WaitRequired`).
+
+Counts: retry 10, source-http 8, gitlab-client 26, confluence-client 16 tests; `pnpm run check` 118 files, 1418 passed, 2
+skipped; Python unittest 393 OK; `zensical build --strict` exit 0.
+
+Coverage (`retry.ts` + `sources/**`): lines 99.6 %, branches 94.3 %, statements 98.1 %. `http.ts` 100 %.
+
+Mutations (each applied, tests run, restored, files compared byte for byte):
+- retry budget 180 -> 100000 | `the waits of 1 run never add up to more than 180 s`
+- Retry-After over call budget no longer raises (`if (false)`) | `a worker sleeps a retry after that fits...`, 3 client `WaitRequired` tests
+- strict base64 check removed | `a read answer with broken base64 leaves the file unread`
+- fatal UTF-8 decode off (`core/engine-state.ts`, restored) | `a read answer that is not utf-8 is held back...`, `holds back bytes that are not UTF-8`
+- `redirect: 'follow'` | `returns the body and headers...`, both clients' `...refuse redirects` tests
+- 429 removed from `isTransient` | `only the listed fetch failures are transient` and 5 more
+First run left 1 surviving mutation (budget): fixed by the new budget test.
+
+Open points:
+- Models `ProjectHead`, `GitLabFile`, `Diff`, `PageSummary` are in `ingestion/sources/models.ts` (camelCase of
+  `models.py`); `SourceDoc` and `ConfluencePage` are the `core/` ones. Part A may define the same: join on 1.
+- Constructors take 1 options object (`{ baseUrl, token, allowedProjects, retry?, fetch? }`;
+  `{ baseUrl, email, apiToken, spaces, retry?, fetch? }`), not positional arguments.
+- A GitLab body with a UTF-8 BOM: `TextDecoder` strips it, Python kept it (`readableText`, ticket 02): same
+  content-hash effect only for BOM files; not changed here.
+- `retryAfterSeconds` accepts the IMF HTTP date only (Python accepted other RFC 2822 forms).
+- Clients log with `console`; the handler's structured logging is part A's.
