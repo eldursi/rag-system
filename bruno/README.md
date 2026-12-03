@@ -63,7 +63,7 @@ Each request with real text spends 1 question of the org-wide Daily question cap
 | 5 | `Feedback - thumbs up` | `POST /feedback` accepts the `traceId` from request 1 and answers `ok: true`. | no |
 | 7 | `Query - wrong shared secret` | In mode `secret-header`, a wrong secret gets 403 `request/forbidden`. When `sharedSecret` is empty (mode `none`) Bruno skips this request. | no |
 | 8 | `Query - prompt attack blocked` | A prompt-attack question is blocked by the input guardrail: status 200, `refused: true`, no citations, the sentence "I can't help with this request." (a grounding refusal says "I couldn't find an answer to this in the docs."). | yes |
-| 9 | `Feedback - thumbs down` | `POST /feedback` accepts a thumbs-down with a `category` and a `comment` and answers `ok: true`. It also sends 1 email to the alarm inbox within about 6 minutes (check by hand). A second run on the same `traceId` sends no email. | no |
+| 9 | `Feedback - thumbs down` | `POST /feedback` accepts a thumbs-down with a `category` and a `comment` and answers `ok: true`. It also sends 1 email to the alarm inbox within about 1 minute (check by hand). A second run on the same `traceId` sends another email (D-270). | no |
 
 Requests 1, 2, 3 and 8 spend 4 questions per run. Request 4 sends empty text on purpose, so even
 if the API is in mode `none` it answers 400 and spends none.

@@ -18,7 +18,7 @@ There is no overlap and no post-chunking Lambda. Semantic chunking has no overla
 name carries the suffix `-sem` (`rag-s3v-kb-s3-gitlab-sem`, `rag-s3v-kb-s3-confluence-sem`). A later chunking
 change must change the suffix again, or the replacement collides with the old name (the D-22 class of 409).
 
-`tests/fitness/stack-ownership.fitness.test.ts` ("IngestionStack has one single-prefix data source per indexed
+`tests/architecture/stack-ownership.architecture.test.ts` ("IngestionStack has one single-prefix data source per indexed
 prefix") pins the strategy, the 3 values and the names.
 
 ## Alternatives

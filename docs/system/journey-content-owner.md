@@ -48,7 +48,7 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 
 - **A page cannot be read temporarily:** the old copy stays. The import is incomplete and the last complete sync does not advance.
 - **A page is excluded:** a page over 1 MB, invalid UTF-8, or metadata over the cap is excluded.
-  The old copy stays, but its metadata is marked deprecated and its exact identifiers are removed.
+  The old copy stays, but its metadata is marked deprecated, so answers leave it out.
   The importer retries the page after its source version changes. The index reports a partial update, and the Owner receives an alarm.
 - **A project or space cannot be listed:** its old content remains. Answers can still use that content.
   The index reports a partial update and the Owner receives an alarm. If every project or space is unreadable, the import fails and the Owner receives an email.

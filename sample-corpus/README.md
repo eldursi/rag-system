@@ -15,8 +15,8 @@ and seeding a Knowledge Base data source in dev. The bake-off is closed. All con
   service-repo`). The importer copies these into the metadata file. Each file also
   declares a `date:`; `scripts/gen_seed_metadata.py` runs the files through the real exporter, which
   writes it as `modified_at` in the `.metadata.json` metadata file.
-- Each identifier is declared by **exactly one** doc (a doc claiming an identifier another doc also
-  claims is dropped as ambiguous - by design), so they all index cleanly.
+- Each identifier is declared by **exactly one** doc. The identifiers feed Evaluation set drafting; there is
+  no exact lookup (ADR-0024).
 
 ## Contents
 - `runbooks/` - operational procedures (deploy/rollback, incident response).

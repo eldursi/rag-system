@@ -24,7 +24,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 | Path | What |
 |---|---|
 | `infra/` | AWS CDK app: `RagIngestionStack`, `RagRetrievalStack` (`infra/app.ts`) and their constructs |
-| `src/` | The query Lambda (`POST /query`, `POST /feedback`) and the feedback-email Lambda: core, modules, implementations. Unit tests sit next to the code |
+| `src/` | The query Lambda (`POST /query`, `POST /feedback`): core, modules, implementations. The thumbs-down email is an EventBridge Pipe in `infra/` (D-270). Unit tests sit next to the code |
 | `ingestion/` | Python importers (GitLab, Confluence) on 1 shared engine |
 | `eval/` | Answer and refusal regression harness through `/query` |
 | `frontend/` | The 2 Backstage plugins: the chat widget (frontend) and the backend plugin that forwards to the API |

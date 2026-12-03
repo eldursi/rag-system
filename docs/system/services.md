@@ -123,7 +123,7 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
 | `FreshnessTable` (SystemStateTable) | `RagIngestionStack`, imported by `RagRetrievalStack` | 1 item per key: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>`. Only counters get a `ttl` (2 days). Production has point-in-time recovery ([ADR-0024](../adr/0024-three-dynamodb-tables.md)) |
-| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds `FeedbackNotify/Fn` |
+| `FeedbackTable` | `RagRetrievalStack` only | One item per answer (`pk = traceId`) for `/feedback` verdicts, harvested into the Evaluation set. An item can hold an optional `category` on a thumbs-down. `ttl` expires it ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-feedback.ts`). A `NEW_AND_OLD_IMAGES` stream feeds the Pipe `FeedbackNotify` |
 | `ConversationTable` | `RagRetrievalStack` only | Follow-ups: 1 item per session (`sessionId`), the last 3 turns, with a `ttl` ([retention](data-flow-inventory.md), `src/implementations/dynamo/dynamo-conversation-store.ts`). The query role has only `GetItem` and `PutItem` on it. No point-in-time recovery |
 
 ### 7. AWS Lambda
@@ -250,13 +250,14 @@ The CDK construct ids and AWS state machine names are `ImportSource` and `IndexS
 - `IndexSource/Machine` = **IndexSource** (`infra/constructs/index-source-construct.ts`; 10 states; 24 h timeout, a backstop):
   1 run per index request, started by the consumer. `AcceptIndexRequest` → `StartIngestionJob` (deterministic
   `ClientToken`) → `RecordIndexJob` (native DynamoDB update: the job id on the source lock) → `WaitJob` / `GetJob` (60 s poll, no renewal) → `Finished?` → `FinaliseResult` → `Done`, or
-  `Notify` and `Failed` (Fail state `IndexFailed`). `FinaliseResult` invokes the finalise Lambda, which writes the last
+  `Notify` and the Fail state `Failed` (error `IndexFailed`). `FinaliseResult` invokes the finalise Lambda, which writes the last
   complete sync and removes the source lock in one transaction and then publishes the freshness metric (best
   effort); `RecordIndexJob` is IndexSource's only DynamoDB write. ImportSource writes in `MarkDraining` and `Release`.
 - The managed policy `SyncNoRedrive` (`infra/ingestion-stack.ts`) denies `states:RedriveExecution` on
   both machines' executions and on the Map children, because a redrive resets the machine timeout; the deployer attaches it to the Owner's roles.
 - 1 new IAM policy resource, `IndexSourceOwnershipInspection` (`states:DescribeExecution` only on the 2 machines' executions, for the acceptance Lambda), is an
-  owner-accepted deviation from "no new infrastructure" (D-265). Nothing is deployed, and the dev mock acceptance of the amended design has not run.
+  owner-accepted deviation from "no new infrastructure" (D-265). It runs in dev on the source mock; its live acceptance checks passed on 2026-12-02 and 2026-12-03
+  ([where it runs](system-map.md#where-it-runs)).
 
 ### 15. AWS Secrets Manager
 `GitlabToken` and `ConfluenceToken` in `RagIngestionStack`
@@ -397,7 +398,9 @@ version parameter, which is infrastructure, not app config.
 `nonAnswerCheck`, `rerankerModelArn`, `guardrailTier`, `embeddingModelArn`,
 `queryApiMigration` (`regional-first`, [D-169](../decision-log.md#d-169)),
 `monthlyBudgetUsd`, `dailyBudgetUsd`, `organizationManagementAccount`, `anomalyMonitorArn`,
-`evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`. The list is `grep tryGetContext infra`.
+`evalSchedule`, `invocationLogging` (`on` or `off`), `docsStack`, `sourceImport`, `syncSchedulesEnabled`,
+`mcpGateway` (dev only), and the dev mock keys `sourceMock`, `sourceMockLatencyMs`, `sourceMockRetryAfterSeconds`,
+`sourceMockSlowGitlab`. The list is `grep tryGetContext infra`.
 
 **Query Lambda environment**: the full list, with defaults, readers and context keys, is
 `contracts/query-settings.ts` ([D-104](../decision-log.md#d-104)). `infra/retrieval-stack.ts` parses the context with it,

@@ -64,7 +64,7 @@ generation metrics.
 
 ## Lower / ongoing
 - **R7. Metadata-filter hardening (S):** S3 Vectors KBs support only `equals/greaterThan/lessThan/in/notIn`
-  (no `startsWith`/`stringContains`). Our `deprecated!=true` + `modified_at` filters are within that set.
+  (no `startsWith`/`stringContains`). Our only filter is `deprecated != true` (`$ne`, `hybrid-retrieval.ts`); `modified_at` is read, not filtered.
   Optionally test Bedrock *implicit* metadata filtering (adds an inference hop).
 - **R8. Multi-turn query rewriting (S, built):** a follow-up is
   rewritten into a standalone question for retrieval (1 `Converse` call, the last 3 turns from

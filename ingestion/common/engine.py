@@ -157,7 +157,7 @@ class Changes:
 
 @dataclass(frozen=True)
 class StateEntry:
-    """The stored state of one document: its write-gate SHAs, change token and indexed identifiers."""
+    """The stored state of one document: its write-gate SHAs, change token, label and parent."""
 
     key: str
     body_sha: str
@@ -465,8 +465,8 @@ def finish_state(
     """Pure: the full state saved after a checkpoint.
 
     Entries: each fetched document's new entry; a seen but unfetched document keeps its stored
-    entry; a key marked removed is dropped. A withdrawn key keeps its entry with no identifiers and
-    no claims, and the metadata SHA in ``withdrawn_shas`` (None: no metadata file stored, the old SHA
+    entry; a key marked removed is dropped. A withdrawn key keeps its entry,
+    with the metadata SHA from ``withdrawn_shas`` (None: no metadata file stored, the old SHA
     stays). Cursors: a project_or_space's new cursor from ``cursors``, unless a held key is under its prefix:
     then its cursor from the run start (``prior_cursors``), or none."""
     entries: dict[str, StateEntry] = {}

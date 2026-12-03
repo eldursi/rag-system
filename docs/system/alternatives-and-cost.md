@@ -78,7 +78,8 @@ Also checked: Amazon Kendra is closed to new customers. VERIFIED
 
 - Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search.
   With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
-- Our exact-ID lookup covers their example failure ("Error code TS-999") for known ID formats. REPO
+- Our exact-ID lookup is retired ([D-268](../decision-log.md#d-268), ADR-0024). Their example failure ("Error code TS-999")
+  now depends on the keyword (BM25) part of hybrid search, which matches the identifier in the page text. REPO
 - Semantic against hybrid on our index, in dev: over 25 Evaluation set cases recall@12 is equal in every category.
   Exact-identifier recall@1 goes from 4 to 5, recall@5 from 7 to 8 (the A/B script has since been removed, D-235). REPO
 - We have no measured comparison of 2 engines. ADR-0017 lists this as an accepted risk. The real-corpus Evaluation
@@ -184,7 +185,7 @@ most of the rest. The measured Lambda time is lower: the longest recorded answer
 
 Not in the total `[VERIFY]`:
 
-- DynamoDB calls other than the cost guard (freshness, conversation, exact-ID lookup). Each extra write
+- DynamoDB calls other than the cost guard (freshness, conversation). Each extra write
   unit a question adds 0.0026 USD a month at the cap.
 - S3 Vectors bytes processed and returned. Processed bytes depend on the index size.
 - Lambda log lines, and audit records of answered questions, which are larger than a refusal.
@@ -276,8 +277,8 @@ What keeps the sync going when something fails:
 | 4 | A large first sync | ImportSource saves 1 checkpoint per project or space, so a timeout loses little. The time of a first import of about 960 projects is not measured. It depends on `requestsPerMinute` and `concurrency`. | `failure-modes.md` D3.10; `SOURCE_IMPORT_DEFAULTS` (`infra/constructs/sync-timing.ts`) |
 | 5 | An unsafe import | An unsafe import (a call that may still write, an unrepaired claim, a failed Map Run or a cleanup error) marks the lock draining, waits 960 s, releases it and sends 1 email. Other failures release at once. | `infra/constructs/import-source-construct.ts` (`MarkDraining`, `DrainBeforeRelease`) |
 | 6 | An over-cap metadata file | A metadata file is the small JSON file next to each document. Over 921 bytes or 30 keys, its document is excluded as `metadata-over-cap`. Only that document fails, not the job. | `METADATA_MAX_BYTES`, `METADATA_MAX_KEYS` (`ingestion/common/metadata.py`) |
-| 7 | 1 source fails | Each source runs in its own ImportSource execution, so a GitLab failure cannot affect Confluence. An architecture test proves the separation. Dev has no Confluence space, so no live run proves it. | `infra/constructs/import-source-construct.ts` |
-| 8 | A job ends half-way | IndexSource writes the last complete sync and `partial` and deletes the source lock only after a clean job on a complete import. It does this in 1 DynamoDB transaction. The dev acceptance run of this design has not run. | `ingestion/common/lock.py`, `ingestion/finalise_index/` |
+| 7 | 1 source fails | Each source runs in its own ImportSource execution, so a GitLab failure cannot affect Confluence. An architecture test proves the separation. Live check L2 in dev (source mock, 2026-12-02) proves it: GitLab failed and Confluence succeeded. | `infra/constructs/import-source-construct.ts` |
+| 8 | A job ends half-way | IndexSource writes the last complete sync and `partial` and deletes the source lock only after a clean job on a complete import. It does this in 1 DynamoDB transaction. Live check L1 in dev (source mock, 2026-12-02) passed. | `ingestion/common/lock.py`, `ingestion/finalise_index/` |
 | 9 | Content is withdrawn | A label-only deprecation, a confirmed deletion and an excluded newer version stop being cited. A project the token can no longer list stays an Owner step (`docs/RUNBOOK.md`, "Withdrawn content"). | `docs/RUNBOOK.md` |
 | 10 | The index is old | Past 48 hours (the `indexWarnAfterHours` default, `contracts/query-settings.ts`), every answer shows a warning. Only the Content pause blocks answers. | `src/implementations/dynamo/dynamo-freshness-check.ts` |
 

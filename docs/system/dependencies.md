@@ -9,7 +9,7 @@ Check the lock files before changing a package. Follow the owner approval rule f
 
 | Language | Where | Runtime |
 |---|---|---|
-| TypeScript | The query Lambda (`src/`), the CDK stacks (`infra/`), the scripts (`scripts/`), the chat UIs and the 2 Backstage plugins (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts`) |
+| TypeScript | The query Lambda (`src/`), the CDK stacks (`infra/`), the scripts (`scripts/`), the 2 Backstage plugins with the chat widget (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts`) |
 | Python | The Python Lambdas that import GitLab and Confluence pages into S3 and run the index steps (`ingestion/`), and the offline evaluation suite (`eval/`) | Python 3.14 (`.python-version`; `Runtime.PYTHON_3_14` in `infra/constructs/python-import-lambda.ts`) |
 
 ### Why these 2 languages
@@ -120,6 +120,7 @@ pinned SDK version ships, not the runtime's.
 | `vitest` | `^5.1.1` | 5.1.1 | Unit + architecture tests (`tests/architecture/*.architecture.test.ts`) |
 | `eslint` | `^10.15.0` | 10.15.0 | Flat-config lint |
 | `typescript-eslint` | `^8.73.0` | 8.73.0 | TS parser + plugin for the flat config |
+| `jsonata` | `1.8.7` (exact) | 1.8.7 | Evaluates the JSONata states of the sync machines in the ASL simulator (`tests/support/asl-simulator.ts`, `tests/export-allowlist-synth.test.ts`; owner approval, D-256) |
 | `@types/node` | `^24.19.2` | 24.19.2 | `types: ["node"]` in `tsconfig.json` (node:net, node:fs, node:url, node:path are used in infra) |
 
 ---
@@ -234,7 +235,7 @@ Mitigation: `tests/architecture/no-aws-in-core.architecture.test.ts`.
 
 ### 9. XSS safety of the answer is a dependency default (High)
 
-`AnswerView` renders the model's answer with `react-markdown` (`^10.1.0`). The answer comes from employee-written documents. `react-markdown` escapes raw HTML unless a plugin turns it back on.
-Checked 2026-11-27: `frontend/**/src` has no `rehype-raw`, no `dangerouslySetInnerHTML` and no `skipHtml` override.
+`AnswerView` renders the model's answer with `react-markdown` (`10.1.0`, exact). The answer comes from employee-written documents. `react-markdown` escapes raw HTML unless a plugin turns it back on.
+Checked 2026-12-03: `frontend/**/src` has no `rehype-raw`, no `dangerouslySetInnerHTML` and no `skipHtml` override.
 Adding `rehype-raw` would turn a malicious corpus document into script in a colleague's browser: stored XSS from a 1-line dependency change.
 Mitigation: review notes. No test exists, because nothing has happened yet.

@@ -107,8 +107,7 @@ Each folder also has its own `AGENTS.md`.
 
 ```
 src/           core/ (result, entities, errors, assert) · modules/ (router, answering, conversation, serving, interfaces)
-               implementations/ (bedrock, s3vectors, dynamo, cloudwatch, serving, secrets, notify, sns, fake,
-               test-support) · compose.ts (wiring file, fake and production wiring)
+               implementations/ (bedrock, s3vectors, dynamo, cloudwatch, serving, secrets, fake, test-support) · compose.ts (wiring file, fake and production wiring)
 infra/         app.ts, ingestion-stack.ts, retrieval-stack.ts, web-stack.ts, constructs/, lambdas/
                (budget-watcher, eval-runner), prompts/
 ingestion/     common/ (the engine and shared helpers) · gitlab_import/ · confluence_import/
@@ -123,7 +122,7 @@ contracts/     contracts that 2 or more folders share: JSON files and pure TS mo
 | Layer | Path | Owns |
 |---|---|---|
 | Core | `src/core/` | `result/result.ts` (`Result` and `match`), `entities/entities.ts` (the domain words), `errors/errors.ts` (the `AppError` union), `assert.ts` (`assertNever`) |
-| Interfaces | `src/modules/interfaces/` | The 9 AWS-free interface files |
+| Interfaces | `src/modules/interfaces/` | The 8 AWS-free interface files |
 | Router | `src/modules/router/` | `router.ts` (the 1 answer path) |
 | Answering | `src/modules/answering/answer-policy.ts` | The 1 gate for grounding, refusal and citation numbers |
 | Conversation | `src/modules/conversation/conversation.ts` | `Conversation`: `open(sessionId)` before generation, `record` after the Answer policy |
@@ -149,7 +148,7 @@ The folders of `src/implementations/`:
 - `src/compose.ts` `createProductionApp` and `createFakeRouter`. `compose.ts` reads the environment through
   `readQuerySettings` (`contracts/query-settings.ts`). A missing required variable fails at cold start and names it.
 
-**Dependencies.** 7 AWS SDK v3 packages (the `"dependencies"` block of `package.json`; the table is in
+**Dependencies.** 6 AWS SDK v3 packages (the `"dependencies"` block of `package.json`; the table is in
 [dependencies.md](dependencies.md)). There is no RAG framework: none removes more code than it adds for a 1-call path
 (AGENTS.md rule 11). The implementations share 1 narrow client shape, `src/implementations/aws-send-client.ts`
 (`AwsSendClient.send`). It makes them mockable without a mocking library.
@@ -216,7 +215,7 @@ A missing, empty or malformed file raises. The file is part of the asset hash, s
    machines (ImportSource, IndexSource) with 1 schedule per source, the SQS index request queue and its consumer, the
    `SyncNoRedrive` managed policy and the shared `OpsAlerts` SNS topic. The sync parts exist only when
    `gitlabProjects` or `confluenceSpaces` is set.
-2. `RagRetrievalStack` (`infra/retrieval-stack.ts`): the cost, conversation and feedback tables, the audit log group,
+2. `RagRetrievalStack` (`infra/retrieval-stack.ts`): `ConversationTable` and `FeedbackTable`, the audit log group,
    `QueryApiConstruct`, `ObservabilityConstruct` (dashboard and query alarms), cost control and
    `FeedbackNotifyConstruct` (the feedback email Pipe). 2 constructs are opt-in: `InvocationLoggingConstruct` (context
    `invocationLogging`) and `EvaluationScheduleConstruct` (context `evalSchedule`).
@@ -255,7 +254,8 @@ drawer). It renders `<RagChat>` through a MUI v4 theme bridge (`ThemedRagChat`).
 
 - `client.ts` `RagClient` and `types.ts` (the TypeScript copy of the `/query` response v2 and `/feedback` contracts).
   `query()` and `submitFeedback()` never reject. Failures come back as a discriminated `RagResult`.
-- `answer-view.ts`: the answer view-model (`toAnswerView`, `toErrorView`).
+- `answer-view.ts`: the answer view-model (`toAnswerView`, `toErrorView`), all the chat wording, and the remark
+  plugin `citationLinker`, which links each `[n]` marker in the answer to source n (D-271).
 - `hooks.ts`: `useRagQuery`, `useRagConversation` and `useRagFeedback`. `useRagConversation` keeps the turns and the
   session id in memory only.
 - The React components `RagChat`, `AnswerView`, `CitationCard` and `FeedbackControl`. A `CitationCard` shows its
@@ -632,7 +632,7 @@ Scroll horizontally or open the image to read the diagram.
     error, not the answer. The API entry logs `audit-delivery-failed`, which `AuditDeliveryFailedAlarm` counts. The
     policy per request kind is `AUDIT_FAILURE_POLICY` (`src/modules/serving/handler.ts`, ADR-0019).
 11. The user can `POST /feedback` with the `traceId` and an up or down verdict. It goes to `FeedbackTable` and never
-    touches retrieval, cost or the answer path. A new thumbs-down passes the filter `verdict = down` of the Pipe `FeedbackNotify`
+    touches retrieval, cost or the answer path. Each thumbs-down write passes the filter `verdict = down` of the Pipe `FeedbackNotify`
     through the table stream (batch 1, 2 retries). The Pipe sends 1 email per report to `OpsAlerts`, with no cap (D-270).
     A record that still fails, or is older than 1 hour, goes to `FeedbackNotifyDlq` (14 days).
 
@@ -854,7 +854,7 @@ Recovery is 1 conditional write that names the exact lock it inspected. A concur
   So the later IndexSource run gets `ConflictException`, waits 3 times 300 s, and then ends as `startRejected` or
   `activeJob`.
 - **Nothing stops a job or an execution.** A failed Map Run stops no importer call that already started; the drain
-  covers it. Whether stopping ImportSource also stops its Map children is `[VERIFY]`. Bedrock can show an earlier job
+  covers it. LIVE (dev, 2026-12-03, D-265): stopping ImportSource aborts the Map run; pending items never start, running children finish their current call, and the lock stays until it expires or a person releases it. Bedrock can show an earlier job
   after a takeover, and that job can overlap later import writes. This is an accepted risk (D-265).
 - **Redrive is denied.** A redrive resets the machine timeout, which breaks the lock bound. The `SyncNoRedrive` managed
   policy denies `states:RedriveExecution` on both machines and the Map children. The deployer attaches it to the Owner
@@ -865,7 +865,8 @@ Recovery is 1 conditional write that names the exact lock it inspected. A concur
 - **Alarms.** The importer alarms `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` warn at 840 s: above the 780 s stop point of a busy call, below the 900 s timeout (D-266). The alarm list and the first
   action for each alarm are in the [RUNBOOK](../RUNBOOK.md).
 
-**Not yet accepted.** The dev mock acceptance run of this design has not run, and nothing is deployed. 1 IAM policy,
+**Not yet in production.** This design is deployed to dev (2026-12-02, D-265), not to production.
+Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265). 1 IAM policy,
 `IndexSourceOwnershipInspection` (`states:DescribeExecution` on the executions of both machines, for the acceptance
 Lambda), is an owner-accepted deviation from "no new infrastructure" (D-265).
 
@@ -1023,5 +1024,5 @@ This section lists what the repository cannot prove or has not finished.
 3. **Checked live, not from this repository.** The `project` cost-allocation tag is Active in the dev account's
    Billing console. `aws ce list-cost-allocation-tags` showed it, with `LastUpdatedDate` 2026-11-25T11:48:46Z
    (read 2026-11-25). Without it, the tag-filtered budgets (ADR-0018) protect nothing.
-4. **The sync design is not deployed.** The dev mock acceptance of D-265 has not run (see
+4. **The sync design is not in production.** It is deployed to dev only (D-265). Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265) (see
    [The ingestion path, end to end](#the-ingestion-path-end-to-end)).

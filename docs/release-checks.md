@@ -161,7 +161,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** Nothing on a deploy.
 
-**Expected:** The filter test over 10 identifier fixtures belongs to ticket 39. It settles whether a KB `equals` filter matches a list element, and whether the 35-key limit counts a list as 1 key.
+**Expected:** Nothing. Retired: this check tested whether a filtered query could replace the exact-ID table, and D-268 retired that table (ticket 39 closed).
 
 **If it fails:** None.
 

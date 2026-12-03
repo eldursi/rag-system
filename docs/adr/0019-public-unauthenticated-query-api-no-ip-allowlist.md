@@ -60,7 +60,7 @@ Adding a control later does not change the answer code path.
 
 ## Tests
 
-`tests/fitness/query-api.fitness.test.ts` pins: no resource policy; exactly the modes `none` and `secret-header`;
+`tests/architecture/query-api.architecture.test.ts` pins: no resource policy; exactly the modes `none` and `secret-header`;
 no `allowedCidrs` or `aws:SourceIp` text in `infra/`, `src/`, `scripts/` or `deployment/`; no `GET` method.
 `tests/silent-limits.test.ts` pins the stage numbers.
 

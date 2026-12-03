@@ -19,8 +19,8 @@ The components only draw what it gives them. This design adds no field that the 
 - The host mounts `RagChatWidget` in `packages/app/src/App.tsx`, right after `<SignalsDisplay />`.
 - A MUI v4 `Fab` sits fixed at the bottom right, 24 px from both edges.
 - The Fab opens a right-anchored MUI `Drawer` (variant `temporary`, so it is modal).
-- The panel header holds the title "Ask the docs" and a close `IconButton`.
-- The panel body holds `<RagChat>`: question form at the top, result below it, body scrolls.
+- The panel header holds the title "Ask the docs", a "New conversation" `IconButton` (shown once a turn exists) and a close `IconButton`.
+- The panel body holds `<RagChat>` as a chat thread (D-271): the thread scrolls, and the question box is pinned at the bottom.
 - The Drawer uses `keepMounted`. If the reader closes the panel, the answer stays, and so does any request that is still running.
 - No global keyboard shortcut opens the panel.
 
@@ -28,18 +28,17 @@ On a desktop screen (600 px and wider), the panel is 420 px wide on the right. T
 
 ```
 +---------------------------------------------+---------------------+
-| Backstage sidebar | page content (dimmed)   | Ask the docs     [x]|
+| Backstage sidebar | page content (dimmed)   | Ask the docs  [+][x]|
 |                   |                         |---------------------|
-|                   |                         | Ask a question      |
-|                   |                         | [textarea, 3 rows ] |
-|                   |                         |        [Stop] [Ask] |
-|                   |                         | question 1          |
-|                   |                         | answer / error      |
-|                   |                         | [1] citation link   |
-|                   |                         | index line          |
-|                   |                         | feedback            |
-|                   |                         | question 2 ...      |
-|                   |                         | [New conversation]  |
+|                   |                         |  [question 1 bubble]|
+|                   |                         | answer text [1] [2] |
+|                   |                         | (1) chip  (2) chip  |
+|                   |                         | copy  up  down  age |
+|                   |                         |  [question 2 bubble]|
+|                   |                         | (thread scrolls)    |
+|                   |                         |---------------------|
+|                   |                         | [question box][Ask] |
+|                   |                         | hint line           |
 +---------------------------------------------+------- 420 px ------+
 ```
 
@@ -47,13 +46,12 @@ On a 390 px screen (below the MUI `sm` breakpoint, 600 px), the panel is `100vw`
 
 ```
 +----------------------------+
-| Ask the docs            [x]|
+| Ask the docs         [+][x]|
 |----------------------------|
-| Ask a question             |
-| [textarea               ]  |
-|              [Stop] [Ask]  |
-| answer, citations          |
-| (body scrolls)             |
+| thread: questions, answers |
+| (thread scrolls)           |
+|----------------------------|
+| [question box       ][Ask] |
 +---------- 390 px ----------+
 ```
 
@@ -101,34 +99,39 @@ Contrast is how well text stands out from its background. In both themes, the ch
 
 ## 3. States
 
-`RagChat` has 1 result region. It shows 1 state at a time. Each subsection names the field that decides which state shows.
+`RagChat` shows a thread of turns, then the pending question while a request runs. Each subsection names the field that decides what shows. All wording comes from `answer-view.ts` (`EMPTY_STATE`, `COMPOSER`, `FEEDBACK`, `COPY_BUTTON`, `WIDGET`).
 
 ### 3.1 Idle
 
-- The reader sees the label "Ask a question", an empty 3-row field with the placeholder "Ask about internal docs...", and "Ask".
-- "Ask" is disabled while the field is empty or holds only spaces.
+- An empty thread shows `EMPTY_STATE`: "Ask a question about the internal docs" and 1 line on what the docs cover. No example questions (D-271).
+- The question box has the hidden label "Ask a question" and the placeholder "Ask about the internal docs" ("Ask a follow-up" after the first turn). It starts 1 row high and grows with the text up to 9rem (CSS `field-sizing: content`, with a `scrollHeight` fallback where the browser lacks it).
+- The icon button "Ask" is disabled while the box is empty or holds only spaces. Under the box: "Answers can be wrong: check the source."
 - Driven by: `RagChat` local state. No view-model field.
 
 ### 3.2 Asking
 
-- The field becomes `readOnly`, not disabled. So the focus and the typed question stay in place.
-- The button reads "Asking…" and is disabled. A "Stop" button shows next to it.
-- The result region shows "Thinking…".
+- The box clears on send, and the question shows as a bubble with a "Thinking…" indicator. A failed request puts the question back in the box.
+- The box becomes `readOnly`, not disabled, so focus stays in it.
+- "Stop" replaces "Ask". Stop keeps focus in the box.
+- The thread scrolls to the bottom while a request runs. When the answer arrives, the top of the new turn scrolls to the top of the thread.
 - Driven by: `useRagConversation().loading` (it builds on `useRagQuery`).
 
 ### 3.3 Answer with citations
 
 Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
 
-1. Body: `view.body` as Markdown.
-2. Citations: an ordered list labelled "Citations". Each card shows the number `CitationView.index`
+1. Body: `view.body` as Markdown, with no box around it. A `[n]` marker becomes a small numbered link to source n.
+   The remark plugin `citationLinker` (`answer-view.ts`) links markers in parsed text only, never in code or in
+   existing links, and only for a source with an http(s) URL.
+2. Citations: an ordered list labelled "Citations" of small chips. Each chip shows the number `CitationView.index`
    and the `label` (a link in a new tab when `href` is set), nothing else.
-3. Index line: `IndexView.age`, for example "Docs last refreshed 3 hours ago".
-4. Feedback: a thumbs-up button and a "Report a problem" button (section 3.12).
+3. Action row: "Copy answer" (it changes to "Copied" or "Copy failed", also for a screen reader), the feedback
+   buttons (section 3.12) and the index age, for example "Docs last refreshed 3 hours ago". A stale or partial
+   index gives the age an amber dot.
 
-Each question stays above its answer, so the result region shows the whole conversation. A
-"New conversation" button follows the last turn. It stops any request in flight and forgets the
-turns and the session. Driven by: `useRagConversation().conversation.turns`.
+Each question stays above its answer, so the thread shows the whole conversation. "New conversation" in the
+panel header stops any request in flight, forgets the turns and the session, and focuses the box.
+Driven by: `useRagConversation().conversation.turns`.
 
 ### 3.4 Related links (retired)
 
@@ -139,8 +142,9 @@ The answer view has no related links. The API response has no `related` field (A
 - Driven by: `toAnswerView(answer)` with `kind: 'refusal'`.
 - Title: "Couldn't find an answer". When the answer equals `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."), the title is "Outside what I can answer" (`answer-view.ts`).
 - Body: the API's sentence, or "This question could not be answered from the indexed corpus."
-- The box uses the `refusal-*` tokens and a dashed border. It shows no citations.
-- It shows the index line when present, and the feedback control.
+- A "not found" refusal adds the hint "Try other words, or name the project or space." A guardrail block does not.
+- The box uses the `refusal-*` tokens and a left border. It shows no citations.
+- It shows the feedback control and the index age when present.
 
 ### 3.6 Stale or partial index
 
@@ -193,18 +197,20 @@ Sections 3.7 to 3.11 share 1 error box. It has `role="alert"`, the `error-*` tok
 
 ### 3.12 Feedback
 
-- Thumbs up sends `up` at once. "Report a problem" opens a form: "Category (optional)" (a select with "Not factually correct", "Outdated", "Missing source" and "Other"), "What went wrong?" ("Optional details..."), and "Submit" (`down`) and "Cancel".
-- On success it shows "Thanks — reported". On failure it shows "Couldn't submit feedback. Please try again."
+- 2 icon buttons: "This answer was helpful" sends `up` at once; "Report a problem with this answer" opens a form.
+- The form: "Category (optional)" with 4 toggle chips ("Not factually correct", "Outdated", "Missing source", "Other"; a 2nd click clears), a comment box ("What went wrong? (optional)"), "Send report" (`down`) and "Cancel". The form scrolls into view when it opens.
+- On success it shows "Thanks — reported" and moves focus to it once. Cancel returns focus to the report button.
+- On failure it shows "Couldn't submit feedback. Please try again." (`role="alert"`), and focus stays on "Send report" for a retry. While sending, the buttons are `aria-disabled`, so focus is not lost.
+- The wire payload does not change. A thumbs-down emails the ops topic through the Pipe (D-270).
 
 ## 4. Keyboard and screen reader
 
 Tab order in the open panel:
 
-1. Close button.
-2. Question field (focus lands here when the panel opens).
-3. "Ask" (skipped while disabled), then "Stop" while a request runs.
-4. Citation links, in number order.
-5. Feedback buttons, or the report form fields.
+1. "New conversation" (once a turn exists), then the close button.
+2. The thread, in reading order: marker links, citation chips, copy, feedback buttons or the report form.
+3. Question box (focus lands here when the panel opens).
+4. "Ask" (skipped while disabled), or "Stop" while a request runs.
 
 Keys:
 
@@ -218,8 +224,8 @@ Roles and labels:
 - Close button: `aria-label="Close Ask the docs"`.
 - Panel: `role="dialog"`, `aria-modal="true"`, `aria-labelledby` set to the title id.
 - Result region: no `aria-live`. The pending bubble announces "Thinking…" (`role="status"`). A visually hidden status line outside the thread then announces "Answer ready" or "No answer found"; an error box reads itself (`role="alert"`).
-- Error box: `role="alert"`. Refusal, index warnings and feedback confirmation: `role="status"`.
-- The citation number is read aloud, so "[1]" in the text maps to card 1.
+- Error box and feedback failure: `role="alert"`. Index warnings, the copy result and the feedback confirmation: `role="status"`. The refusal box has no role: the status line already says "No answer found".
+- A marker link is named "Source n", and the chip number is read aloud, so "[1]" in the text maps to chip 1.
 
 
 ## 5. Not built or not checked
@@ -230,7 +236,6 @@ Roles and labels:
    Both default to 35 s, so the reader usually sees "Request stopped" and not the 504 sentence.
 4. A browser network failure (`network_error`) shows the raw cause, for example "Failed to fetch".
 5. "Thanks — reported" also shows after a thumbs-up, which reports nothing.
-6. After "Stop", the Stop button unmounts and focus can drop.
-7. The z-order, `SignalsDisplay`, and a bottom navigation bar below 600 px are not checked in a host:
+6. The z-order, `SignalsDisplay`, and a bottom navigation bar below 600 px are not checked in a host:
    a 24 px inset can put the Fab on such a bar.
-8. No reduced-motion handling.
+7. Checked in Chromium only (light, dark, 420 and 360 px). Firefox, WebKit and a screen reader are not checked.

@@ -1,6 +1,8 @@
 # ADR-0024 - Three DynamoDB tables
 
 - **Status:** accepted 2026-12-02; owner-approved implementation, not deployed.
+- **Amended 2026-12-03 ([D-268](../decision-log.md#d-268)):** deployed to dev and live-checked on 2026-12-03; only the
+  3 tables exist there. Not deployed to production.
 - **Decision:** D-268; supersedes ADR-0023 and the lazy conversation-expiry decision in D-180.
 
 ## Rule today

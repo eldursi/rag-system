@@ -26,7 +26,7 @@ To run it without stops, add `--yes`. It then uses the suggested questions and a
 
 ## Questions cost money
 
-Each call to `POST /query` is 1 question. The whole organisation shares a daily cap (`DAILY_CAP` on the query Lambda; the dev default is `DEFAULT_DAILY_CAP` in `infra/config.ts`).
+Each call to `POST /query` is 1 question. The whole organisation shares a daily cap (`DAILY_CAP` on the query Lambda; the dev default is `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`).
 Stage 1 reads the cap from the deployed query Lambda and shows it.
 After the cap, the API answers 429 until midnight UTC. A normal run spends 8 questions: 4 in stages 2 to 4 and 4 in the Bruno run.
 Stage 8 adds 2 more calls if you choose it.

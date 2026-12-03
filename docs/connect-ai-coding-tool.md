@@ -64,8 +64,8 @@ If the command prints nothing, no gateway exists in that account. Ask a develope
   ([ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md)).
 - Each answered question counts toward the daily cap ([dev value](system/system-map.md#where-it-runs)) and costs Bedrock money.
 - An API 4xx error comes back as a generic `isError` result: "An internal error occurred".
-- The dev index is stale. The dev GitLab source is fake ([D-205](decision-log.md#d-205), [D-206](decision-log.md#d-206)).
-  Answers show `stale: true`.
+- Dev imports from a source mock, not from a real GitLab or Confluence ([where it runs](system/system-map.md#where-it-runs)).
+  The sync schedules are off in dev, so answers can show `stale: true`.
 - The gateway also lists its own search tool, `x_amz_bedrock_agentcore_search`. Ignore it.
 - The test gateway is temporary. When the company gateway exists, we hand over and remove it
   (ticket `03-hand-over-to-company-gateway`).

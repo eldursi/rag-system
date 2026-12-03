@@ -220,7 +220,8 @@ own. 1 ImportSource execution runs per schedule, then 1 IndexSource run per inde
 [diagrams, section 6](diagrams.md#6-sync-machines-state-by-state). The full story is in
 [architecture](architecture.md#the-ingestion-path-end-to-end).
 
-This section describes the D-265 design. Nothing of it is deployed yet, and the dev mock acceptance has not run.
+This section describes the D-265 design. It is deployed to dev (2026-12-02), not to production.
+Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265).
 LIVE marks a fact seen before D-265. The AWS console shows the same names as this page (D-266).
 
 ### How 1 source run ends
@@ -622,7 +623,7 @@ refusals prove that no job started. Then FinaliseResult inspects the data source
 lock (`startRejected`), and the machine emails. The source is not indexed this run, and the next schedule tries again.
 The email "RAG sync: index failed" names `startRejected`. Test: `index-source-construct.test.ts`.
 
-Probe: R5 with both sources configured. Gap: [VERIFY] that a busy Knowledge Base returns `ConflictException`. Only 1
+Probe: R5 with both sources configured. LIVE (dev, ADR-0022): a busy Knowledge Base returns `ConflictException` (HTTP 409). Only 1
 job runs per Knowledge Base. The Service Quotas default `(Knowledge Bases) Concurrent ingestion jobs per knowledge
 base` is 1 and not adjustable (eu-west-1, read 2026-12-02). Accepted risk (owner, D-265): Bedrock can show an earlier
 job after a takeover.
@@ -1319,7 +1320,8 @@ Medium): a process control on the service account's access (ADR-0010).
 
 **S6. `POST /feedback` accepts any `traceId` and any verdict without auth.** The handler is
 `src/modules/serving/feedback-handler.ts` `handleFeedback`. Spam can poison the Feedback that Evaluation set cases
-come from (D-226). Nothing detects it.
+come from (D-226). Each thumbs-down also sends 1 email with no cap, so spam can fill the ops mailbox (D-270, accepted
+risk). Nothing detects it.
 
 Probe: `curl` `/feedback` with a made-up `traceId`. Gap (design, Low): the Owner approves each Evaluation set case
 (D-226). Ticket 55 (M3).
@@ -1423,7 +1425,8 @@ owner misses 1 thumbs-down email. Users see nothing, and the report stays in `Fe
 fires on 1 message in 5 min. A possible duplicate or missed email is an accepted risk.
 
 Probe: give a thumbs-down in dev, then read the Pipe error log and the queue. Gap (Low): first action in the
-[runbook alarm table](../RUNBOOK.md#alarms-audit), `FeedbackNotifyDlqAlarm` row. Dev proof is open (ticket 71).
+[runbook alarm table](../RUNBOOK.md#alarms-audit), `FeedbackNotifyDlqAlarm` row. LIVE (dev, 2026-12-03, D-270): 6 thumbs-down writes gave 6 emails, 0 failures and an
+empty DLQ.
 
 Row numbers stay stable so links hold. Q7.11 (denied topics), O4, Q1.3, D5.3, D5.4 and Q6.1 to Q6.3 no longer apply.
 

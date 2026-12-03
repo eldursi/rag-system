@@ -521,7 +521,7 @@ graph TD
     QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
 
-**Part 9 of 11 - the feedback email.** A new thumbs-down becomes 1
+**Part 9 of 11 - the feedback email.** Each thumbs-down write becomes 1
 email per report to `OpsAlerts`, with no daily cap (D-270). The query Lambda and `/feedback` do not change.
 
 ```mermaid
@@ -1223,7 +1223,7 @@ that the next scheduled `AcquireImport` makes 1 Bedrock read and then recovers t
   index request and does not release. Saved progress survives. The next schedule resumes after the expiry and the drain.
   Every per-state event count is `[VERIFY]`.
 - Redrive is denied on both machines and on the Map children (`SyncNoRedrive`).
-- Dev mock acceptance of this design has not run, and nothing is deployed.
+- This design is deployed to dev (2026-12-02, D-265), not to production. Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265).
 
 ---
 

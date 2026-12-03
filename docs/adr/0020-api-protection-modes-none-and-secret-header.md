@@ -57,9 +57,9 @@ secret header is the smallest fix. It also keeps callers who know only the URL a
 
 ## Tests
 
-`tests/fitness/query-api.fitness.test.ts` pins exactly these 2 modes: `none` deploys no secret and no protection
+`tests/architecture/query-api.architecture.test.ts` pins exactly these 2 modes: `none` deploys no secret and no protection
 variables; `secret-header` deploys 1 secret, the 2 variables and the read grant.
-`tests/fitness/env-contract.fitness.test.ts` proves that the composition root accepts the `secret-header`
+`tests/architecture/env-contract.architecture.test.ts` proves that the composition root accepts the `secret-header`
 environment.
 
 ## History

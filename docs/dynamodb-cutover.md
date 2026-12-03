@@ -3,6 +3,8 @@
 This procedure applies only to an existing 5-table deployment. A new deployment creates 3 tables directly.
 The owner approves permanent deletion of ExactIndexTable and CostTable after the checks below.
 Implementation and local verification do not execute this procedure.
+Status (2026-12-03): dev already runs the 3 tables (D-268 live check). Production has no deployment yet, because the
+GitLab CI pipeline has not run. So today no deployment needs this procedure.
 
 SystemStateTable uses the existing `FreshnessTableC5DCCC22` resource and its physical name.
 ConversationTable and FeedbackTable also keep their resource identities.
@@ -72,16 +74,19 @@ again, then repeat the check.
 Do not delete checkpoint objects, saved listings, source versions or corpus prefixes.
 Unresolved writes or unsupported checkpoints block cutover; they do not justify a complete reimport.
 
-## 3. Preserve pending feedback notifications
+## 3. Drain pending feedback notifications
+
+The new code removes the old notifier (`FeedbackNotifyFn` and its event source mapping). It adds the EventBridge
+Pipe `FeedbackNotify` on the same table stream (D-270). The Pipe starts at `LATEST`, so it does not send a record
+that the old mapping did not process.
 
 1. Keep the existing feedback mapping enabled while pending records and batches drain.
 2. Inspect iterator age, retries, errors and the notification failure queue.
-3. Resolve pending notification failures through the existing runbook before pausing consumption.
-4. Disable the existing mapping; wait for in-flight notification invocations to finish.
-5. Record the pause time and oldest remaining record age.
+3. Resolve pending notification failures through the existing runbook before the deploy.
+4. Record the deploy time. A thumbs-down that the old mapping did not process sends no email. The report stays in
+   `FeedbackTable`.
 
-Keep the table stream enabled. Preserve the mapping UUID, stream ARN, retry settings and failure destination.
-Re-enable that mapping after deployment; do not recreate it with a new `LATEST` starting position.
+Keep the table stream enabled: the Pipe reads it.
 
 DynamoDB stream records expire after 24 hours. Maintenance must fit within each pending record's remaining lifetime.
 If retention becomes unsafe, resume the original processing and postpone the cutover.
@@ -109,6 +114,7 @@ That can discard events instead of preserving them for later processing.
 
 Read CostTable consistently after query and notification writers stop.
 Copy its `spend-stop` and `count#<date>` records through one-time operator commands.
+Do not copy `notify-cap#<date>` records: D-270 removed the daily email cap.
 Preserve counter values and original `ttl` values; do not reset daily usage.
 Copy all remaining counter records, including the current UTC date.
 
@@ -136,7 +142,7 @@ The application rename must not change these historical table export names.
 1. Publish the reviewed code assets using the existing deployment process.
 2. Create and review a RetrievalStack CloudFormation change set without executing dependent stacks automatically.
 3. Require the expected CostTable deletion and no persistent-resource replacements.
-4. Execute RetrievalStack first. Query, budget and notification components now use SystemStateTable.
+4. Execute RetrievalStack first. Query and budget components now use SystemStateTable. The Pipe replaces the old notifier.
 5. Verify neither exact-table export has any remaining stack imports:
    - `RagIngestionStack:ExportsOutputRefExactIndexTable87449505EB4A6300`;
    - `RagIngestionStack:ExportsOutputFnGetAttExactIndexTable87449505Arn4992CB19`.
@@ -166,7 +172,7 @@ See [CloudFormation deletion policies](https://docs.aws.amazon.com/AWSCloudForma
 2. Confirm retained table names, ownership records, freshness, Content pause and spending stop.
 3. Verify counters, feedback writes, logical conversation expiry and a cited hybrid answer.
 4. Confirm checkpoints and saved pagination remain available; an unchanged import must not rewrite the corpus.
-5. Re-enable the same feedback mapping and check pending notifications resume without new errors.
+5. Confirm that the Pipe `FeedbackNotify` is `RUNNING` and that 1 test thumbs-down sends 1 email (D-270).
 6. Restore the indexing mapping, query traffic and other prior settings after verification.
 7. Restore schedules only when real source credentials are valid. Mock schedules remain disabled.
 

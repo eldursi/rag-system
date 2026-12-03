@@ -46,7 +46,7 @@ A Bruno collection holds ready-made manual calls to `/query` and `/feedback`. Fi
 
 **CI verification jobs (`stage: validate` in `.gitlab-ci.yml`).** CI means continuous integration:
 the automatic checks that the pipeline defines for every change. The pipeline is defined but has never run. The jobs are `backend`, `ingestion`, `eval-harness`,
-`eval-gate`, `documentation`, `frontend` and `backstage-plugin`. You can run each job by hand with the command in its definition.
+`eval-gate`, `documentation` and `frontend`. You can run each job by hand with the command in its definition.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
 **How the quick check reports a failure.** These are the results against a local server that returns a fixed status:
@@ -439,7 +439,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   `PendingConfirmation`.
 - The table lists all 31 alarms, 1 row per alarm. The Alarm column gives the logical id without its
   8-character suffix. The console name is `<stack>-<logical id>-<suffix>`, so search the console for
-  the id in the table. An `Ingestion...` alarm is the GitLab importer; a `ConfluenceImport...` alarm is
+  the id in the table. A `GitLabImport...` alarm is the GitLab importer; a `ConfluenceImport...` alarm is
   the Confluence importer. Most alarms fire on the first event (a count of 1 or
   more in 5 minutes). The row says so when the trigger is different.
   `tests/architecture/alarm-names.architecture.test.ts` fails when an alarm has no row here.
@@ -672,7 +672,7 @@ deliberately rejects the checked-in recipient `replace-me@example.invalid` befor
 
 ## Concurrent-sync safety - read before any manual ingestion
 
-Each source has 1 source lock: the item `lock#<source>` on the freshness and control table
+Each source has 1 source lock: the item `lock#<source>` in SystemStateTable
 (`ingestion/common/lock.py`). It names its owner, `import#<run>` or `index#<run>`. 1 hold lasts from the import to the
 end of its indexing job (ADR-0022, D-265):
 

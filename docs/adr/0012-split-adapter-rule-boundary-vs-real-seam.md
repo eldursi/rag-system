@@ -20,7 +20,7 @@ double, not a production adapter.
 - Boundary ports: `AnswerGeneration` (1 production adapter, `ConverseGeneration`, since
   [D-203](../decision-log.md#d-203); a second engine is a new adapter behind it), `CostGuard`, `AuditLog`, `FreshnessCheck`, `Grounding`,
   `NonAnswerCheck`, `Feedback`, and `ConversationStore`. Each hides DynamoDB,
-  Bedrock, CloudWatch or SNS. Their seams are hypothetical; we keep the interface and the fake and do not treat them
+  Bedrock or CloudWatch (no SNS since D-270). Their seams are hypothetical; we keep the interface and the fake and do not treat them
   as substitution points.
 - Ingestion is Python. GitLab and Confluence are 2 source adapters on 1 engine (`ingestion/common/engine.py`,
   `ingestion/<source>_import/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.

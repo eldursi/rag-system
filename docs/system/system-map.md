@@ -26,31 +26,27 @@ has not run. `deployment/production.json` still holds placeholder values.
 
 ## Where it runs
 
-Updated 2026-11-30. The dev stacks were last read live on 2026-11-27. This is the only dev status block. Other pages
-link here and do not repeat it.
+Updated 2026-12-03. This is the only dev status block. Other pages link here and do not repeat it.
 
-- **Dev runs older code than `main`.** On 2026-11-30 `main` renamed stored keys, error codes, the shared-secret
-  header, sync-state and lock fields, env variables and context keys
-  ([D-219](../decision-log.md#d-219) to [D-231](../decision-log.md#d-231)), with no compatibility code. The
-  next dev deploy is a breaking change; its steps are in ticket 00f.
-- Dev account: `RagIngestionStack` last deployed 2026-11-27 16:05 UTC and `RagRetrievalStack` 16:08 UTC, from commit
-  `8c3f609`, with the cleanup of 2026-11-27 (no query console, 1 sync-state layout). The state prefix
-  `ingestion-state/` was already empty, so no state reset was needed ([D-205](../decision-log.md#d-205)).
-- Dev runs with context `gitlabProjects=meridian/handbook`. Dev kept that value from before
-  [D-206](../decision-log.md#d-206); a deploy with no source now starts. That project is not real: the GitLab import
-  fails twice a day with `401` and emails the ops topic.
+- Dev account: both stacks were deployed on 2026-12-02 from commit `ca8b0d8`, in the cutover order
+  ([dynamodb-cutover.md](../dynamodb-cutover.md)): `RagRetrievalStack` first, then `RagIngestionStack`. On
+  2026-12-03 the feedback email Pipe ([D-270](../decision-log.md#d-270)) was deployed. Only the 3 DynamoDB tables
+  exist ([D-268](../decision-log.md#d-268)).
+- Dev imports from the source mock (context `sourceMock=true`, `gitlabProjects=meridian/handbook`,
+  `confluenceSpaces=ENG`), not from a real GitLab or Confluence. Both schedules are `DISABLED`; a person starts each
+  sync by hand.
 - Dev answer path: Converse, the only path ([D-203](../decision-log.md#d-203)). Retrieval is hybrid
   ([D-235](../decision-log.md#d-235)), with no reranker.
 - Proven in dev (2026-11-26): a question, a guardrail block and an unknown session answer as designed.
   Proven in dev (2026-11-27): a follow-up answers in context with a citation ([D-205](../decision-log.md#d-205)).
+- Proven in dev (2026-12-03, [D-268](../decision-log.md#d-268)): the daily counter, a stored follow-up, a new session
+  after expiry, the daily cap, the Spend stop, the Content pause and a stale source record. Open: 1 follow-up that
+  needs the earlier turn was refused by grounding; the cause is not known.
 - Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email Pipe
-  `FeedbackNotify`. 1 email per thumbs-down is not yet proven `[VERIFY]`.
-- Dev corpus: sample pages only, no real source. The Knowledge Base holds the 11 GitLab sample pages and 10 Confluence
-  sample pages under `confluence/`, loaded by hand. The last complete sync is 2026-11-18,
-  so answers show "stale".
-- Dev sync: the GitLab token gets HTTP 401. On 2026-11-26 only the failure path of the old ExportAll machine ran. No
-  run of ImportSource or IndexSource is recorded here `[VERIFY]`. The sync design of
-  [D-265](../decision-log.md#d-265) is not deployed, and its dev mock acceptance has not run.
+  `FeedbackNotify`. On 2026-12-03, 6 thumbs-down reports gave 6 emails and an empty DLQ ([D-270](../decision-log.md#d-270)).
+- Dev sync: the ImportSource and IndexSource design of [D-265](../decision-log.md#d-265) runs on the source mock.
+  Its live acceptance checks L1 to L12 passed on 2026-12-02 and 2026-12-03; L5 (history events) is partly done
+  (`.scratch/resumable-per-scope-export/live-acceptance.md`). No sync has run against a real GitLab or Confluence.
 - Not yet proven in dev: a delivered test alarm (the email subscription is confirmed), and tagged spend in Cost
   Explorer (the `project` cost tag is active).
 - Dev daily cap: 40 questions, the code default (`DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`). A plain redeploy
@@ -150,8 +146,8 @@ Read next: [architecture.md](architecture.md) section 4 (the RAG stages) and
 
 ### Path 2: Sync
 
-The sync copies configured pages into S3, then indexes them. It exists only when at least 1 source is configured. It is
-not deployed yet. Each source runs on its own:
+The sync copies configured pages into S3, then indexes them. It exists only when at least 1 source is configured. It
+runs in dev on the source mock, not yet in production. Each source runs on its own:
 
 1. A schedule starts 1 ImportSource execution per source at 03:00 and 12:00 UTC.
 2. ImportSource takes the source lock, or skips this run.

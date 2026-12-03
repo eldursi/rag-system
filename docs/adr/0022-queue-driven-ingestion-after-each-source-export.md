@@ -2,6 +2,8 @@
 
 - **Status:** accepted 2026-12-02; amended 2026-12-02 ([D-265](../decision-log.md#d-265), [D-266](../decision-log.md#d-266)). Built and tested locally with mocks;
   not deployed in its amended form.
+- **Amended 2026-12-03 ([D-265](../decision-log.md#d-265), [D-268](../decision-log.md#d-268)):** the amended form is
+  deployed to dev at `ca8b0d8` and live-checked there; not deployed to production.
 - **Supersedes:** IngestAll and the `StartIngestAll` step of ExportAll ([D-133](../decision-log.md#d-133)), and the
   uncommitted SyncTarget prototype.
 - **Foundation:** the AWS reference
@@ -201,8 +203,9 @@ First version (35 and 40 states):
 | Commit and lock | Both last complete syncs written; no lock item left; heartbeat published. |
 | Replay guard | A 2nd run for the GitLab export while the 1st held `ingest#gitlab-live-e2e-1` was refused (`LockLost`); lock unchanged. |
 
-The current amended workflow has not completed its dev mock acceptance. A lost start answer, a killed scope,
-a DLQ replay, and retrieval after updates and deletions also need live checks.
+The current amended workflow passed 11 of 12 dev mock acceptance checks on 2026-12-02 and 2026-12-03 (D-265); the
+history event counts (L5) are partly done. A lost start answer cannot be forced live; the simulator covers it.
+Retrieval after updates and deletions against a real source still needs a live check.
 
 ## Rejected
 

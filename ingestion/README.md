@@ -44,7 +44,8 @@ identifiers: service-repo:payments-api, route:/checkout
 # body...
 ```
 `identifiers` is a comma list of `kind:value`; kinds must be one of `jira-key | feature-flag |
-route | service-repo` (matches `IdentifierKind` in `src/core/entities/entities.ts`). Unknown
+route | service-repo` (matches `IDENTIFIER_KINDS` in `gitlab_import/models.py` and `identifierKinds` in
+`contracts/document-metadata.contract.json`). Unknown
 kinds are dropped.
 
 ## Run the tests
@@ -62,7 +63,7 @@ cd ingestion && python3 -m unittest discover -s tests -t .
   the package root, written at synth time from the CDK context `gitlabProjects` and `confluenceSpaces`.
   `common/allowlist.py` `load_allowlist` reads one; a missing, empty or malformed file raises at cold
   start (ADR-0010: closed by default).
-- Both: `SOURCE_NAME`, `CONTROL_TABLE_NAME`, `REQUESTS_PER_MINUTE`, `CONCURRENCY`,
+- Both: `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`, `REQUESTS_PER_MINUTE`, `CONCURRENCY`,
   `AWS_REGION` (default eu-west-1, AGENTS.md rule 1).
 
 ## Remaining live checks

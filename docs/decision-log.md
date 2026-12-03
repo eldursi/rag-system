@@ -12,7 +12,7 @@ This log records settled choices below the ADR bar, and amendments to ADRs. The 
 
 ## Current decisions
 
-The rules in force on 2026-12-02. Each row names the entry or ADR that holds the reason.
+The rules in force on 2026-12-03. Each row names the entry or ADR that holds the reason.
 
 | Topic | Rule today | Entry |
 |---|---|---|
@@ -86,7 +86,8 @@ The rules in force on 2026-12-02. Each row names the entry or ADR that holds the
 | [0020](adr/0020-api-protection-modes-none-and-secret-header.md) | API protection modes `none` (default) and `secret-header`. |
 | [0021](adr/0021-semantic-chunking-on-both-kb-data-sources.md) | Semantic chunking on both KB data sources. |
 | [0022](adr/0022-queue-driven-ingestion-after-each-source-export.md) | Queue-driven indexing: each source import sends 1 index request to SQS; IndexSource indexes that source. |
-| [0023](adr/0023-exact-index-per-document.md) | Exact index rows per document; the query Lambda may call `Query` on the exact table. |
+| [0023](adr/0023-exact-index-per-document.md) | Retired by ADR-0024 (D-268): no exact lookup and no related links. |
+| [0024](adr/0024-three-dynamodb-tables.md) | 3 DynamoDB tables: SystemStateTable, ConversationTable and FeedbackTable. |
 
 Archived: 0013 (deleted 2026-12-02; outcome recorded here) and
 [0015](archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md) (the cancelled bake-off gate).
@@ -2805,7 +2806,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Checks.** Python exact-index and sync tests; `dynamo-exact-lookup.test.ts`; `query-api-iam.architecture.test.ts`.
 
 <a id="d-260"></a>
-### D-260 ⚪ Resumable per-scope export: 1 Map item per scope, bounded worker calls *(2026-12-02, tickets 02 to 06 of `.scratch/resumable-per-scope-export`, owner-approved spec; not deployed)*
+### D-260 ⚪ Resumable per-scope export: 1 Map item per scope, bounded worker calls *(2026-12-02, tickets 02 to 06 of `.scratch/resumable-per-scope-export`, owner-approved spec; deployed to dev with D-265, not to production)*
 - **Decision.** ExportSource runs a Distributed Map over the allowlist: 1 Standard child execution per project or space (no batching, no nested Map), `MaxConcurrencyPath` from the source configuration; Step Functions starts the next scope when a child ends (owner, 2026-12-02). Each item loops a bounded worker call (`ingestion/common/scope_worker.py`) that returns `done`, `more`, `wait` or `busy`, up to `maxRoundsPerScope`. `CleanupRemovedScopes` runs after the Map, loops `more` up to `maxCleanupRounds`, and then completion runs. The batch plan (`plan_batches`, contract `plan` and `actions`), the `plan`/`exportBatch` actions, `engine.export_batch`, the single `state.json` and the `sync_ingest` Lambda are gone.
 - **Checkpoints.** 1 checkpoint per scope (spec 3.1). A worker claims it before its first write; each step records its keys and exact rows in flight. A claim past `expiresAt` (now + the remaining Lambda time + 60 s) belongs to a stopped call: the next claimant, worker or cleanup, repairs the in-flight pairs and rows, then goes on (spec 9.1.3). D-258 is about the source lock and is unchanged.
 - **Settings.** Context and production key `sourceExport.<source>`: `requestsPerMinute` (200 and 300, unmeasured), `concurrency` (1, at most 40), `maxRoundsPerScope` (8), `maxWaitSeconds` (3,600), `maxCleanupRounds` (8). Each worker paces at rate / concurrency; the exporter's reserved concurrency equals `concurrency`. A `Retry-After` (seconds or HTTP date) longer than the call can sleep returns `wait`; Step Functions waits, and a wait over `maxWaitSeconds` ends the scope `incomplete`.
@@ -2820,7 +2821,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 *(Superseded 2026-12-02, [D-265](#d-265): `maxRoundsPerScope`, `maxWaitSeconds`, `maxCleanupRounds`, the export deadline, the `busy` answer, `scope_worker.py` and the unresolved-start search are removed. Ticket 06's rule "no Lambda holds both Bedrock and DynamoDB permissions" is reversed. The per-project-or-space Map, checkpoints, listing continuation and draining remain.)*
 
 <a id="d-261"></a>
-### D-261 ⚪ D-74 kept as a narrow exception; a claimed scope blocks the request *(2026-12-02, owner decision on spec 3.6; not deployed)*
+### D-261 ⚪ D-74 kept as a narrow exception; a claimed scope blocks the request *(2026-12-02, owner decision on spec 3.6; deployed to dev with D-265, not to production)*
 - **Decision.** Stale (unreadable) scopes give `ok` with `partial = true` only when every other scope completed and the cleanup finished. Any unread document, round cap, deadline, long wait, pending listing or cleanup round cap is `incomplete`: freshness does not move. Every scope stale is `failed`, with no request. Partial freshness stays visible: the commit's `partial`, `index.partial` in every answer (D-75) and the `StaleProjects-<source>` alarm.
 - **Torn pairs.** A crashed call can leave a body without its metadata file. If no later call repairs that scope (deadline, round cap), an `incomplete` export would have indexed it. `CleanupRemovedScopes` now also counts approved scopes still claimed after the Map (`unrepaired`); any makes the export `interrupted` (no request, lock released). No new Lambda.
 - **Access revocation.** ADR-0010's allowlist and attestation authorise content, not the export token. A scope unreadable after revocation keeps its documents until an Owner removes it from the allowlist and deploys (`docs/RUNBOOK.md`, "Withdrawn content that a sync does not remove"). No automatic removal: an outage and a revocation look the same.
@@ -2876,10 +2877,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Bedrock and DynamoDB in 1 Lambda.** The acceptance and finalisation Lambdas now make the Bedrock inspection beside their ownership writes. This reverses ticket 06's rule (D-260) that no Lambda holds both permissions; its test in `tests/ingest-source-construct.test.ts` is removed. No new Lambda is added.
 - **Superseded.** D-258's manual-only recovery, and the parts of D-260 to D-263 that this plan replaces (see the dated lines under each). D-74, authorisation cleanup, source independence, durable incremental imports and the indexing safety gate remain.
 - **Owner-accepted deviation (2026-12-02).** The plan says "no new infrastructure". The owner keeps 1 new IAM policy resource, `IngestSourceOwnershipInspection`. It grants `states:DescribeExecution` only on the executions of the 2 state machines, for the acceptance Lambda. It is a separate policy because the Lambda's default policy would form a CloudFormation dependency cycle. This is least privilege.
-- **Local verification:** see the chief's final report; not deployed.
+- **Local verification:** see the chief's final report. Deployed to dev later the same day (header).
+- **Live check (dev, source mock, 2026-12-02 and 2026-12-03).** 11 of 12 checks passed; run ids in `.scratch/resumable-per-scope-export/live-acceptance.md`, spot-checked in Step Functions. Both sources import alone; a failing source does not stop the other; a held lock gives `Skipped`; the Map runs at concurrency 5; a `Retry-After` of 876 s waits durably; an old index request is refused; a removed scope loses its checkpoints. A busy Knowledge Base returns `BedrockAgent.ConflictException` (HTTP 409); the lock is per KB. Stopping ImportSource aborts the Map run: pending items never start, running children finish their call, and the lock stays until expiry or a hand release. Open: L5, the event counts per state (the History bounds line above stays `[VERIFY]`).
 
 <a id="d-266"></a>
-### D-266 🟢 Sync names follow the code; the importer Duration alarm moves above the worker stop point *(2026-12-02, owner decision: greenfield rename; ADR-0022 amendment; not deployed)*
+### D-266 🟢 Sync names follow the code; the importer Duration alarm moves above the worker stop point *(2026-12-02, owner decision: greenfield rename; ADR-0022 amendment; deployed to dev with D-265, not to production)*
 
 - **Decision.** The CDK names now use the words the docs use. The construct ids `ExportSource` and `IngestSource` become `ImportSource` and `IndexSource`. The importer construct ids `Ingestion` and `ConfluenceIngestion` become `GitLabImport` and `ConfluenceImport`; the importer Lambda id `ExportFn` becomes `Fn` under each (`GitLabImportFn`, `ConfluenceImportFn`). The FinaliseResult Lambda id `CommitFn` becomes `FinaliseFn` (log group `FinaliseLogs`).
 - **Alarms.** `ExportErrorsAlarm` and `ExportDurationAlarm` become `ErrorsAlarm` and `DurationAlarm` under the importer id, so the synthesized ids are `GitLabImportErrorsAlarm`, `GitLabImportDurationAlarm` and the `ConfluenceImport...` twins (no doubled word). `HeldBackAlarm` and `StaleProjectAlarm` follow: `GitLabImportHeldBackAlarm`, `ConfluenceImportStaleProjectAlarm`. The execution, schedule DLQ, queue and freshness alarms take the new prefixes, for example `ImportSourceScheduleDlqAlarm` and `IndexSourceSourceFreshnessAlarmgitlab`. The alarm and secret texts say "import", "importer" and "index request".
@@ -2890,7 +2892,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Tests changed with this entry (rule 9).** `alarm-names`, `sync-alarms`, `sync-machines`, `source-record`, `stack-ownership`, `sync-cadence` (`*.architecture.test.ts`), `ingestion-engine-synth`, `export-allowlist-synth`, `index-source-construct`. Each keeps its assertions; only the names and the alarm threshold changed.
 
 <a id="d-267"></a>
-### D-267 🟢 Synth refuses an importer rate and concurrency whose 1 step outlasts the Duration alarm headroom *(2026-12-02, code review finding 1; not deployed)*
+### D-267 🟢 Synth refuses an importer rate and concurrency whose 1 step outlasts the Duration alarm headroom *(2026-12-02, code review finding 1; deployed to dev with D-265, not to production)*
 
 - **Decision.** `sourceImportSettings` (`infra/constructs/sync-timing.ts`) computes the worst-case seconds of 1 importer step: `IMPORT_STEP_DOCUMENTS` (25) x requests per document (1 for GitLab `read_file`, 1 for Confluence `read_page`) x 60 x `concurrency` / `requestsPerMinute`. Each call is paced at `requestsPerMinute / concurrency` (`ingestion/common/handler.py`). Synth throws, naming `context sourceImport.<source>.concurrency`, when that time is over `IMPORT_STEP_HEADROOM_SECONDS`: the alarm threshold minus the planned stop point, 840 - 780 = 60 s. The headroom also lies inside the 120 s `TIME_MARGIN_MS`, so a healthy call can neither trip the alarm nor time out.
 - **Why.** The worker checks its deadline only after a whole step (`CHECKPOINT_EVERY` = 25 documents). A busy call ends between 780 s and 780 s + 1 step. With `concurrency` 10 on GitLab at 200 a minute, 1 step is 75 s, so healthy calls reached the 840 s alarm; from `concurrency` 17 they could pass the 900 s timeout. The D-249 step-time bound (`tests/sync-timing-bounds.test.ts`, removed in ec272dd) used to guard the old exporter and was not replaced.
@@ -2910,7 +2912,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Feedback.** No stored source IP; the writer receives only `PutItem`. The existing stream, notification behaviour and 30-day TTL remain.
 - **Resource approval.** The owner explicitly approves deleting ExactIndexTable and CostTable during a future reviewed deployment, after required CostTable records are preserved. No live action occurs during implementation. See [cutover](dynamodb-cutover.md).
 - **Architecture tests.** Table ownership, IAM, environment and wire-contract checks change with this decision. Retired-feature tests disappear; hybrid, checkpoint, authorisation, ownership and notification guarantees remain tested.
-- **Live check (2026-12-03, dev).** Only the 3 tables exist. Passed: answer with `count#<date>` +1; follow-up stored (`lastTurn`, `ttl` now + 24 h); expired session (`ttl <= now`) starts a new session (`sessionRestarted`); daily cap 429 `cost/over-cap`; Spend stop 429 `cost/spend-stop`; Content pause 503 `content/paused`; stale `source#` gives `index.stale`; feedback items have no `sourceIp`. Open: a context-dependent follow-up was refused by grounding (0.63 < 0.7) though retrieval found the right page; cause unverified.
+- **Live check (2026-12-03, dev).** Only the 3 tables exist. Passed: answer with `count#<date>` +1; follow-up stored (`lastTurn`, `ttl` now + 24 h); expired session (`ttl <= now`) starts a new session (`sessionRestarted`); daily cap 429 `cost/over-cap`; Spend stop 429 `cost/spend-stop`; Content pause 503 `content/paused`; stale `source#` gives `index.stale`; feedback items have no `sourceIp`. Open: a context-dependent follow-up was refused by grounding (0.63 < 0.7) though retrieval found the right page; cause unverified. Ticket 39 (can a filter replace the exact-ID table) is closed as moot, and release check META-4 is retired.
 
 <a id="d-269"></a>
 ### D-269 🟢 The corpus is what is configured for import; no Content owner approval *(2026-12-03, owner decision; supersedes [D-233](#d-233); amends [ADR-0010](adr/0010-index-only-employee-readable-corpus.md))*
@@ -2922,7 +2924,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Renamed (2026-12-03, owner decision).** Test names and fixtures that used "approved" in the removed sense now say "configured" (for example `test_unconfigured_scope_never_creates_a_claim`, `group/configured-repository`).
 
 <a id="d-270"></a>
-### D-270 🟢 A thumbs-down sends 1 email through an EventBridge Pipe; no daily cap *(2026-12-03, owner decision; replaces the notifier of [D-167](#d-167); not deployed)*
+### D-270 🟢 A thumbs-down sends 1 email through an EventBridge Pipe; no daily cap *(2026-12-03, owner decision; replaces the notifier of [D-167](#d-167); deployed to dev 2026-12-03, not to production)*
 
 - **Decision.** An EventBridge Pipe reads the `FeedbackTable` stream and publishes to `OpsAlerts`. It keeps only `NewImage.verdict = down` (1 filter). 1 report gives 1 email. The owner: "Think MVP and KISS. The requirement is simple: a thumbs-down sends an email to operations."
 - **Email.** The subject is always "AWS Notification Message": a Pipe cannot set the subject or attributes. The body is data only: `{"report": "thumbs-down", "traceId", "timestamp", "category", "comment"}`. A missing field is `""`.
@@ -2930,7 +2932,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Removed.** `FeedbackNotifyFn`, its mapping and failure queue, the daily cap of 25 and the `notify-cap#` key family with its IAM grant, `FeedbackNotifyError`, `@aws-sdk/client-sns`, and the 2nd wiring file (AGENTS.md rule 3). `MAX_ATTEMPTS_FOR_AUDIT_AND_NOTIFY` is now `MAX_ATTEMPTS_FOR_AUDIT`.
 - **Accepted risks.** A repeated down sends again. No cap on a public route (mode `none`, ADR-0019). Occasional duplicate or missed emails; the report stays in `FeedbackTable`.
 - **Tests changed.** `alarm-names.architecture.test.ts` pins `FeedbackNotifyDlqAlarm` (rule 9). `feedback-notify-synth.test.ts` is rewritten; `removed-features.test.ts` gains the notifier entry.
-- **Live check (2026-12-03, dev).** Deployed; the Pipe is `RUNNING`; no event source mapping remains. 6 thumbs-down writes gave 6 Pipe invocations, 6 SNS deliveries, 0 failures, an empty DLQ and 0 Pipe log events; up-votes and invalid requests gave none. A comment with quotes, a backslash and a newline went through without a DLQ message. The full chain chat UI → Backstage backend plugin → API → `FeedbackTable` → Pipe → `OpsAlerts` passed in 1 test. Email bodies, from the owner's inbox screenshots (2026-12-03): 6 emails, 06:40-06:43 UTC, subject "AWS Notification Message", sender `rag-ops-alerts`. The Pipe escapes values: the hostile comment arrived as valid JSON with its quotes, backslash and newline escaped. A report without category or comment shows `""` for both. No fallback template is needed (D5).
+- **Live check (2026-12-03, dev).** Deployed; the Pipe is `RUNNING`; no event source mapping remains. 6 thumbs-down writes gave 6 Pipe invocations, 6 SNS deliveries, 0 failures, an empty DLQ and 0 Pipe log events; up-votes and invalid requests gave none. A comment with quotes, a backslash and a newline went through without a DLQ message. The full chain chat UI → Backstage backend plugin → API → `FeedbackTable` → Pipe → `OpsAlerts` passed in 1 test. Ticket 71 is closed. Email bodies, from the owner's inbox screenshots (2026-12-03): 6 emails, 06:40-06:43 UTC, subject "AWS Notification Message", sender `rag-ops-alerts`. The Pipe escapes values: the hostile comment arrived as valid JSON with its quotes, backslash and newline escaped. A report without category or comment shows `""` for both. No fallback template is needed (D5).
 
 <a id="d-271"></a>
 ### D-271 🟢 The chat panel uses a chat-thread layout *(2026-12-03, owner decision: option A of 4 mock-ups)*

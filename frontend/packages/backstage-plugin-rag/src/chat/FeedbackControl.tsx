@@ -26,6 +26,7 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
   const commentId = useId();
   const confirmationRef = useRef<HTMLParagraphElement>(null);
   const reportButtonRef = useRef<HTMLButtonElement>(null);
+  const reportFormRef = useRef<HTMLFormElement>(null);
   // While sending, buttons are `aria-disabled` and ignore clicks: a `disabled` button drops focus
   // to the page body. So after a failed send, focus is still on the button that sent it, ready
   // for a retry, and the error's `role="alert"` reads the failure.
@@ -36,6 +37,12 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
   useEffect(() => {
     if (state === 'sent') confirmationRef.current?.focus();
   }, [state]);
+
+  // On a narrow panel the form can open below the visible part of the thread: bring it into view.
+  // `nearest` scrolls only as far as needed. Guarded: jsdom has no `scrollIntoView`.
+  useEffect(() => {
+    if (reportOpen) reportFormRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [reportOpen]);
 
   const handleUp = (): void => {
     if (sending) return;
@@ -98,7 +105,7 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
         </button>
       </div>
       {reportOpen && (
-        <form className="rag-chat__feedback-report" onSubmit={handleReportSubmit}>
+        <form className="rag-chat__feedback-report" ref={reportFormRef} onSubmit={handleReportSubmit}>
           <p className="rag-chat__feedback-heading" id={categoryLabelId}>
             {FEEDBACK.categoryHeading}
           </p>

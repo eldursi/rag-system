@@ -218,7 +218,7 @@ The Questions and Answers in 1 chat thread. A follow-up Question can build on ea
 _Avoid_: session (except in "session id"), chat history, memory, thread
 
 **Feedback**:
-A thumbs up or down, with an optional comment, that a user gives on 1 Answer.
+A thumbs up or down, with an optional comment, that a user gives on 1 Answer. A thumbs down can also carry 1 optional category.
 _Avoid_: rating, review, vote
 
 **Audit record**:

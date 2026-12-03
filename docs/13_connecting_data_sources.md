@@ -277,7 +277,6 @@ Every query Lambda setting, with the context key that sets it, is in
 | Where | Value |
 |---|---|
 | Backstage plugins | `app-config.yaml`: `rag.apiBaseUrl` (required) is the `QueryApiEndpoint` output. The backend plugin `@internal/plugin-rag-backend` checks the Backstage sign-in and forwards `/query` and `/feedback`. `rag.sharedSecret` (a Backstage secret) is sent as `x-rag-shared-secret` in API mode `secret-header`. Install guide: `frontend/packages/backstage-plugin-rag/README.md`. |
-| Standalone app (local dev harness) | Build-time env `VITE_RAG_API_BASE_URL` = the `QueryApiEndpoint` output. The API must be in mode `none` and list the page's origin in context `allowedOrigins`; otherwise the browser gets 403. |
 
 ## Security posture
 

@@ -14,13 +14,13 @@ A cost-allocation tag is a label on a resource that lets AWS group spend.
    every resource in every stack.
 3. **Both budgets filter on it.** The monthly budget (the automatic stop) and the daily budget (alert only) carry
    `costFilters: { TagKeyValue: ['user:project$rag-system'] }` (ADR-0007). A budget with no filter is not
-   supported: it would couple the kill switch to the whole account again.
-4. **Pinned.** `tests/fitness/cost-controls.fitness.test.ts` checks the filter on both budgets.
+   supported: it would couple the Spend stop to the whole account again.
+4. **Pinned.** `tests/architecture/cost-controls.architecture.test.ts` checks the filter on both budgets.
 
 **The anomaly monitor depends on the account type.** AWS allows a tag-based anomaly monitor only in the management
 account. With context `organizationManagementAccount=true`, the monitor watches `project = rag-system`. Otherwise
 (the default) it watches AWS services across the whole account, so it also sees the other project's spend. It only
-alerts; it never trips the kill switch.
+alerts; it never sets the Spend stop.
 
 ## The prerequisite, which fails silently
 
@@ -48,7 +48,7 @@ fix, but a migration of several days).
 These stay shared between the 2 projects (`docs/system/services.md`, "Cross-project coupling"):
 
 - Bedrock throughput quotas per account and Region.
-- Lambda concurrency: `QueryFn` reserves 20; the exporters, the sync machines and the circuit breaker use the
+- Lambda concurrency: `QueryFn` reserves 20; the exporters, the sync machines and the Budget watcher use the
   unreserved rest.
 - General service quotas and the IAM blast radius.
 

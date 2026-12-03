@@ -649,7 +649,8 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      `AVAILABLE`, and the `curl` call fails at the TLS handshake (no HTTP status).
 
 7. **A thumbs-down sends 1 email.** A User gives 1 thumbs-down in Backstage.
-   - Worked when: 1 email (its subject gives the report count) arrives at `opsAlertEmail` within about 6 minutes.
+   - Worked when: 1 email arrives at `opsAlertEmail` within about 1 minute. Its subject is "AWS Notification Message",
+     and its body is JSON with `"report": "thumbs-down"` (D-270).
 
 8. **The Evaluation over the company pages.** Do this check after check 2 shows `"status":"indexed"` for a source. It
    builds the Evaluation set: questions from the company pages with known good answers, each approved

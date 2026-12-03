@@ -54,7 +54,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - Evidence: `infra/constructs/index-source-construct.ts`, `tests/index-source-construct.test.ts`.
 - **FR-ING-10** (`Partial`) The system must sync every configured source twice a day with 2 Standard Step Functions machines, as the only sync owners.
     - How: ImportSource runs 1 execution per source, then IndexSource runs 1 execution per index request. Each source has its own schedule, off until `syncSchedulesEnabled` is `true` (`infra/constructs/sync-timing.ts`: `SYNC_SCHEDULE_HOURS_UTC`). Design: [architecture](architecture.md), [diagrams](diagrams.md) section 6, ADR-0022, D-133, D-265.
-    - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/stack-ownership.architecture.test.ts`. The dev mock acceptance of D-265 has not run, nothing is deployed, and IndexSource has not run on a real token.
+    - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/stack-ownership.architecture.test.ts`. Dev runs it on the source mock: its live acceptance checks passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). It has not run against a real GitLab or Confluence.
 - **FR-ING-11** (`Partial`) The system must index only employee-readable GitLab projects and Confluence spaces configured for import.
     - How: restricted content is made employee-readable upstream or excluded (ADR-0010). The allowlists in `ingestion/*/config.py` enforce the technical part.
     - Evidence: `docs/adr/0010-index-only-employee-readable-corpus.md`; the configuration is the record; no separate approval exists (D-269). No company source is configured yet.
@@ -144,7 +144,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - Evidence: `src/implementations/serving/lambda-handler.test.ts`.
 - **FR-ANS-09** (`Partial`) The system must answer multi-turn follow-ups with the earlier turns as context.
     - How: a follow-up sends `x-rag-session-id`. `ConverseGeneration` reads the last 3 turns from `ConversationTable` and rewrites the question into a standalone one for retrieval. Detail below the list.
-    - Evidence: live in dev on 2026-11-19 (stale id) and 2026-11-27 (follow-up, D-205); `conversation-expiry.test.ts` (expired id, D-268). Open: mode `secret-header`.
+    - Evidence: live in dev on 2026-11-19 (stale id) and 2026-11-27 (follow-up, D-205); `conversation-expiry.test.ts` and live in dev on 2026-12-03 (expired id, D-268). Open: mode `secret-header`.
 - **FR-ANS-10** (`Not built (owner decision)`) The system must stream answers to the chat UI.
     - How: not built. The API Gateway REST API precludes streaming (ADR-0019).
     - Evidence: none; no code.
@@ -162,7 +162,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
 - **Tests:** `src/modules/router/router.test.ts` ("hands the caller session to generation and returns the session the turn ended in"; "another user's token starts a new session: 200, never a 4xx, and the mismatch is in the audit record"); `frontend/packages/backstage-plugin-rag/test/chat/useRagConversation.test.tsx`.
 - **Live, 2026-11-19 (deploy 11):** a made-up id in `x-rag-session-id` answered 200 with a new session and `sessionRestarted: true` ([owner checklist](../owner-checklist.md) row 7.1, D-122).
 - **Live, 2026-11-27:** "What is its escalation path?" after a question on the incident process answered in context with 1 citation. `ConversationTable` held 2 turns and the audit record said `sessionRestarted: false` (D-205).
-- **Expiry (D-268):** a session expires logically 24 h after its last saved turn. A read returns no history when `ttl` is expired (`ttl <= now`), missing or invalid. The turn then starts a new session id, and its save sets a fresh 24 h `ttl` (`dynamo-conversation-store.ts`, `conversation-expiry.test.ts`). Not proven live.
+- **Expiry (D-268):** a session expires logically 24 h after its last saved turn. A read returns no history when `ttl` is expired (`ttl <= now`), missing or invalid. The turn then starts a new session id, and its save sets a fresh 24 h `ttl` (`dynamo-conversation-store.ts`, `conversation-expiry.test.ts`). Live in dev on 2026-12-03: an expired session started a new session with `sessionRestarted` (D-268).
 - **Open:** the user binding in mode `secret-header` (dev runs mode `none`).
 - **Limit:** 2 requests at the same moment in 1 session do not lose a turn. The save is conditional on the last turn number. On a conflict it reads again, adds the turn after the stored turns and retries once. A second conflict loses that turn, still returns the answer and sets `sessionSaveFailed` on the audit record (D-234, `dynamo-conversation-store.ts`; [failure-modes](failure-modes.md) Q7.18).
 
@@ -229,7 +229,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: `frontend/packages/backstage-plugin-rag/`.
     - Evidence: `frontend/packages/backstage-plugin-rag/test/plugin.test.ts`. It is not installed in a real Backstage host.
 - **FR-UX-05** (`Implemented`) The system must render each citation with its number and its title as a link to the source.
-    - How: the card shows no snippet and no freshness date, and the answer has no footer chips. `modifiedAt` and `snippet` stay in the wire type (`CitationCard.tsx`, `toCitationView` in `answer-view.ts`).
+    - How: each source is a small chip under the answer. A `[n]` marker in the answer text links to source n (remark plugin `citationLinker`, [D-271](../decision-log.md#d-271)). The chip shows no snippet and no freshness date. `modifiedAt` and `snippet` stay in the wire type (`CitationCard.tsx`, `toCitationView` in `answer-view.ts`).
     - Evidence: `test/chat/answer-view.test.ts`, `test/chat/RagChat.test.tsx` in the plugin.
 - **FR-UX-06** (`Implemented`) The system must let a user report a problem with an answer: thumbs up or down, an optional category and a comment.
     - How: `FeedbackControl.tsx`.

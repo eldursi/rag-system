@@ -21,14 +21,15 @@ A CDK stack is 1 unit of deployment. `infra/app.ts` builds 2 stacks with a 1-way
 
 - the REST API (no resource policy, ADR-0019) and the query Lambda with its guardrails;
 - the conversation table, the feedback table and the audit log group;
-- the budgets, the circuit breaker (ADR-0007) and the thumbs-down email Lambda;
+- the budgets, the Budget watcher (ADR-0007) and the thumbs-down email: an EventBridge Pipe from the feedback
+  table stream to `OpsAlerts` (amended 2026-12-03, [D-270](../decision-log.md#d-270); it was a Lambda);
 - the observability alarms.
 
 It reads the ingestion stack's identifiers (tables, source list, topic, vector index ARN, embedding model ARN) across stacks. (Amended 2026-12-01: the Knowledge Base id is no longer passed, D-254, D-255.)
 
 **Table rule.** SystemStateTable stays in the ingestion stack, where it was the freshness table. The retrieval stack
-reads its name and ARN across stacks. The query Lambda, the Budget watcher and the thumbs-down
-email Lambda each get only their own keys (ADR-0024). The exact-lookup table and the cost table are retired.
+reads its name and ARN across stacks. The query Lambda and the Budget watcher each get only their own keys (ADR-0024).
+The thumbs-down email Pipe reads no key there (amended 2026-12-03, [D-270](../decision-log.md#d-270)). The exact-lookup table and the cost table are retired.
 
 **Sync rule.** The workflows are Standard, not Express: Express stops after 5 minutes, and an ingestion job can run
 longer. Ingestion jobs never run in parallel on 1 Knowledge Base: parallel `StartIngestionJob` calls return

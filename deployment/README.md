@@ -5,7 +5,7 @@
 
 `production.json` is the checked-in, non-secret configuration for the 2 stacks,
 `RagIngestionStack` and `RagRetrievalStack`. It holds placeholders until the destination account and
-the approved sources exist. `deploy:validate` accepts it (structure only). `deploy:review` and
+the sources to import are known. `deploy:validate` accepts it (structure only). `deploy:review` and
 `deploy:production` refuse every placeholder before they call CDK. Never put a credential in this directory.
 
 The parser and the full key list are `parseDeploymentConfig` in `infra/deployment-config.ts`. Each query

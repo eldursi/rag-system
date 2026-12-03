@@ -753,10 +753,10 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 
 A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs through the tool `ask_the_docs` (D-207).
 
-1. Add it: `./scripts/deploy-dev.sh --deploy --context mcpGateway=true`.
+1. Add it: `./scripts/deploy-dev.sh --deploy $CTX --context mcpGateway=true`. Pass your `$CTX` too: each deploy replaces the whole configuration ([Deploy](#deploy)).
 2. Read the MCP URL from the stack output `GatewayUrl` of `RagRetrievalStack`.
 3. Add the URL to Cursor (`.cursor/mcp.json`) or Kiro (`.kiro/settings/mcp.json`) as a remote MCP server.
-4. Remove it: deploy again without the flag.
+4. Remove it: deploy again with `$CTX` and without the flag.
 
 To connect a tool, see [Ask the docs from an AI coding tool](connect-ai-coding-tool.md).
 Anyone with the URL can ask (no sign-in), the same as the API URL today (ADR-0019). A production build refuses the flag.

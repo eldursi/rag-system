@@ -262,6 +262,30 @@ describe('<RagChat>', () => {
     expect(document.activeElement).toBe(reportButton);
   });
 
+  // On a narrow panel the form can open below the visible part of the thread (seen at 360 px).
+  it('scrolls the report form into view when it opens', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(200, { ok: true })
+    );
+    const scrolled: Element[] = [];
+    const scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this); });
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render(<RagChat client={client} />);
+      await askQuestion('why is the sky blue?');
+      await screen.findByText(/Rayleigh scattering/);
+      scrolled.length = 0;
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Report a problem with this answer' }));
+
+      const form = screen.getByRole('button', { name: 'Send report' }).closest('form');
+      expect(scrolled).toContain(form);
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   // A `disabled` button drops focus to the page body in a browser; `aria-disabled` keeps it, so a
   // failed send leaves focus on "Send report", ready for a retry, while the alert reads the error.
   it('keeps focus on "Send report" while sending and after a failed send', async () => {
