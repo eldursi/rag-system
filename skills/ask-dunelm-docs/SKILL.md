@@ -1,11 +1,11 @@
 ---
 name: ask-dunelm-docs
-description: Asks Dunelm's internal engineering docs (the GitLab Markdown and Confluence pages indexed by Ask the docs) a question through its API and returns an answer with the pages it cites. Use it whenever the user asks how an internal Dunelm service, system, API, process, runbook, on-call step or team convention works, asks where something is documented internally, says "check the internal docs", "search Confluence" or "look in the GitLab docs", or asks a follow-up to an earlier Ask the docs answer, even when they do not name the tool. Also use it to send feedback when the user says an Ask the docs answer was wrong or helped. Not for public or third-party library documentation, or for code questions that the open repository answers.
+description: Asks Dunelm's internal engineering docs (the GitLab Markdown and Confluence pages indexed by Ask Dunelm Docs) a question through its API and returns an answer with the pages it cites. Use it whenever the user asks how an internal Dunelm service, system, API, process, runbook, on-call step or team convention works, asks where something is documented internally, says "check the internal docs", "search Confluence" or "look in the GitLab docs", or asks a follow-up to an earlier Ask Dunelm Docs answer, even when they do not name the tool. Also use it to send feedback when the user says an Ask Dunelm Docs answer was wrong or helped. Not for public or third-party library documentation, or for code questions that the open repository answers.
 ---
 
-# Ask the docs
+# Ask Dunelm Docs
 
-Ask the docs answers questions from indexed internal documentation. Each answer is **cited**: it comes with the
+Ask Dunelm Docs answers questions from indexed internal documentation. Each answer is **cited**: it comes with the
 pages it was built from. The citations are the evidence; the answer is only as good as they are.
 
 Base URL: `${ASK_THE_DOCS_URL:-https://782bgq1zob.execute-api.eu-west-1.amazonaws.com/prod/}` (development
@@ -45,7 +45,7 @@ This skill works only when the API runs with `apiProtection` `none` (no credenti
      when the answer seems obvious: the user checks the source, not the tone.
    - `refused: true`: tell the user the docs do not cover this question, in those words. A refusal is a
      correct result: the docs hold no evidence for an answer. Exception: when `answer` is
-     "I can't help with this request.", a safety filter blocked it; say the question is outside what Ask the docs answers.
+     "I can't help with this request.", a safety filter blocked it; say the question is outside what Ask Dunelm Docs answers.
    - `index.stale: true` or `index.partial: true`: add 1 line saying the docs index may be out of date or incomplete.
    - Anything you add from your own knowledge goes after the cited answer, under the label "Not from the docs:".
 
