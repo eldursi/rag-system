@@ -1221,9 +1221,10 @@ that the next scheduled `AcquireImport` makes 1 Bedrock read and then recovers t
   owner holds (`LockLost`). It moves the lock from `import#<importId>` to `index#<name>`.
 - Limitation: a very large cleanup workload can reach the 25,000-event history limit. The parent then fails, sends no
   index request and does not release. Saved progress survives. The next schedule resumes after the expiry and the drain.
-  Every per-state event count is `[VERIFY]`.
+  The per-state event counts match live dev histories (2026-12-03, `GetExecutionHistory`): Pass, Choice, Wait and
+  Succeed 2; Fail 1; Task 2 + 3 per attempt; Distributed Map 6.
 - Redrive is denied on both machines and on the Map children (`SyncNoRedrive`).
-- This design is deployed to dev (2026-12-02, D-265), not to production. Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265).
+- This design is deployed to dev (2026-12-02, D-265), not to production. Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265). Not observed live: a failed Map run and a timed-out task.
 
 ---
 

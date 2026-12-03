@@ -51,7 +51,8 @@ Region for a call. A reranker is a model that puts the found passages in a bette
    yet resolve the reranker ARN (`infra/model-region-check.ts`).
 2. `InvocationLoggingConstruct` (`infra/constructs/invocation-logging-construct.ts`, wired in
    `infra/retrieval-stack.ts`) writes the log group. See the row "Bedrock model invocation logs" below.
-   `[VERIFY]` the account-level setting in the console, because an account setting can exist outside this repo.
+   An account setting can exist outside this repo. Live dev, 2026-12-03: `GetModelInvocationLoggingConfiguration` in
+   eu-west-1 returns no configuration. `[VERIFY: read it in the production account.]`
 
 ## Inventory
 
@@ -74,10 +75,10 @@ Each row is 1 kind of data. The numbered notes under the table hold the detail.
 | Cost counter and Spend stop | DynamoDB SystemStateTable (`IngestionStack`): `count#<date>`, `spend-stop` | `ttl`; daily counters expire after 2 days (`COUNTER_TTL_DAYS`, `src/implementations/dynamo/dynamo-cost-guard.ts`) | Query Lambda, only keys `count#*`; Budget watcher Lambda (`CostControl`), only `spend-stop` | Query Lambda |
 | Model prompts and completions at Bedrock | Sent from the query Lambda to Bedrock; the model call runs in an EU Region through the `eu.` profile (note 8) | Not stored by this repo unless `invocationLogging=on`; Bedrock keeps no invocation log unless the account enables one | Query Lambda role | Bedrock service |
 | Bedrock model invocation logs | **Off by default, and off in dev.** Only with `invocationLogging=on`: log group `/rag/bedrock-invocations` (`InvocationLoggingConstruct`, `RetrievalStack`, eu-west-1) (note 9) | 1 month (`RetentionDays.ONE_MONTH`); KMS key with rotation; a data protection policy masks (note 10) | Bedrock, through the `DeliveryRole` (only Bedrock in this account can assume it) | Humans with CloudWatch Logs read access (masked unless they hold `logs:Unmask`). Only the Owner's AWS role holds `logs:Unmask` (owner rule, D-236). |
-| Answer-quality Eval judge data | Only when an Owner runs `python3 eval/score.py --judge agentcore` (note 11) | Not stored by this repo. AWS retention of on-demand `Evaluate` input `[VERIFY]`. | `eval/score.py` with Owner credentials (`bedrock-agentcore:Evaluate`) | Owner |
+| Answer-quality Eval judge data | Only when an Owner runs `python3 eval/score.py --judge agentcore` (note 11) | Not stored by this repo. AWS retention of on-demand `Evaluate` input `[VERIFY: AWS docs do not say; needs an AWS answer]`. | `eval/score.py` with Owner credentials (`bedrock-agentcore:Evaluate`) | Owner |
 | CloudWatch logs (operational) | 1 log group per Lambda and state machine (`opsLogGroup`, `infra/constructs/log-retention.ts`): query, importers, cleanup, consumer, acceptance, finalise Lambdas, Budget watcher, the 2 sync machines (level ERROR), the Pipe `FeedbackNotify` (level ERROR, without the record: no `traceId`, comment or IP), API access logs, KB logs | 1 month, `DESTROY` | The function or service itself | Humans with CloudWatch Logs read access |
 | Scheduled evaluation results | Only with `--context evalSchedule` (dev): log group `RunnerLogs` (`EvaluationScheduleConstruct`, `RetrievalStack`, eu-west-1). Each run logs 1 `eval-run` line with every Evaluation set Question's answer text, citation snippets and audit record (`infra/lambdas/eval-runner/index.ts`) | 1 month, `DESTROY` (`opsLogGroup`) | The eval runner Lambda | Humans with CloudWatch Logs read access |
-| Dead-letter queues | 3 SQS queues, none with corpus or feedback text. `ImportSource/ScheduleDlq` (`import-source-construct.ts`) holds failed schedule events. `IndexSource/Dlq` (`index-source-construct.ts`) holds an index request that failed 5 receives. `FeedbackNotifyDlq` (`feedback-notify-construct.ts`) holds the stream position of a failed record (note 3) `[VERIFY]`. | 14 days each (`retentionPeriod`) | EventBridge Scheduler, after its retries fail; SQS, after 5 failed receives of an index request; the Pipe `FeedbackNotify`, after 2 retries or 1 hour | Owner |
+| Dead-letter queues | 3 SQS queues, none with corpus or feedback text. `ImportSource/ScheduleDlq` (`import-source-construct.ts`) holds failed schedule events. `IndexSource/Dlq` (`index-source-construct.ts`) holds an index request that failed 5 receives. `FeedbackNotifyDlq` (`feedback-notify-construct.ts`) holds the stream position of a failed record (note 3) `[VERIFY: the Pipes docs do not describe the DLQ message body; needs 1 forced failure]`. | 14 days each (`retentionPeriod`) | EventBridge Scheduler, after its retries fail; SQS, after 5 failed receives of an index request; the Pipe `FeedbackNotify`, after 2 retries or 1 hour | Owner |
 | Secrets | Secrets Manager: `GitlabToken`, `ConfluenceToken`, and `ProxySecret` in `secret-header` mode | Until replaced; `removalPolicy` follows the stack | Owner by `put-secret-value`; CDK for the first `ProxySecret` value | Importer Lambdas; the query Lambda for `ProxySecret` |
 
 Notes on the table:
@@ -96,7 +97,12 @@ Notes on the table:
    from the item: `traceId`, `timestamp`, `category` and `comment`, in the body as JSON. It never
    copies the question text (owner decision; no SMS). The email is a copy outside the 30-day
    rule, in an inbox this repo does not control, and it cannot be edited later; the owner accepts this. There is no
-   daily cap counter. A failed record leaves only its stream position in `FeedbackNotifyDlq` (14 days) `[VERIFY]`.
+   daily cap counter. A failed record leaves only its stream position in `FeedbackNotifyDlq` (14 days) `[VERIFY]`. The EventBridge
+   Pipes pages on error handling and on DynamoDB stream sources say a stream source can send failed events to an SQS
+   DLQ. They do not say whether the message holds the record or only its position
+   (https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-error-troubleshooting.html,
+   https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html, read 2026-12-03). Proof needs 1
+   forced Pipe failure in dev and a read of the DLQ message.
    The Pipe error log (level ERROR) holds the error, not the record (D-270).
 
 

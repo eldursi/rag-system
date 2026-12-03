@@ -31,7 +31,7 @@ no alarm and no error.
 - Activation can take up to 48 hours: up to 24 h for the key to appear, then up to 24 h to activate.
 - It does not backfill earlier usage.
 - The tag is active in the Billing console since 2026-11-25 (ticket 63 still shows `ready-for-human`).
-- Open `[VERIFY]` (ticket 02): confirm in Cost Explorer that the tagged model profile's spend carries the tag.
+- Partly verified (live dev, 2026-12-03): the `project` tag is active, and Cost Explorer shows `project$rag-system` spend (1.22 USD for November). Still `[VERIFY: split the tagged spend by service to see the Bedrock model profile line]`.
 
 ## Why
 

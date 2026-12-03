@@ -41,8 +41,10 @@ Both budgets filter on the project cost tag (ADR-0018).
 - **Daily budget** (context `dailyBudgetUsd`, default 20 USD). ACTUAL above 100 % alerts OpsAlerts only.
 - **Cost Anomaly Detection.** 1 subscription, `IMMEDIATE`, total impact of 10 USD or more, to OpsAlerts. Alert only.
 - A Budgets notification has 1 SNS subscriber. So the ops team learns of a trip from the `SpendStopSet` alarm.
-- After a monthly trip, an operator resets the Spend stop by hand. Budgets does not re-arm it in the same month
-  `[VERIFY]`. Until the month ends, only the cap and the alerts protect spend.
+- After a monthly trip, an operator resets the Spend stop by hand. Budgets does not re-arm it in the same month:
+  "Actual alerts are only sent out once per budget, per budget period" (AWS docs:
+  [Best practices for AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html),
+  read 2026-12-03). Until the month ends, only the cap and the alerts protect spend.
 
 ## Why
 

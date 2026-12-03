@@ -452,7 +452,7 @@ model write the answer from them. The retrieval is close to "naive RAG"; the ans
 | Reranker | None by default. The answer path reranks only when `rerankerModelArn` is set. | A reranker re-orders passages by relevance (Anthropic, Contextual Retrieval, 2024). | Ticket 21 |
 | Follow-up questions | The last 3 turns are kept ([retention](data-flow-inventory.md)), and a follow-up is rewritten into a standalone question for retrieval. | n/a | none |
 | Answering | Deprecated documents are filtered out. A cite-or-refuse gate runs 1 grounding check and the Non-answer check. | "Naive RAG" answers from whatever it retrieved. | none |
-| Visibility and brakes | Every answer shows the index age. An audit record keeps the steps. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY]`. | none |
+| Visibility and brakes | Every answer shows the index age. An audit record keeps the steps. Hard cost brakes stop a runaway bill. | Often absent `[VERIFY: needs a cited survey of RAG systems]`. | none |
 | Evaluation | Not yet measured against an Evaluation set. | A measured Evaluation set (D-213). | The real-corpus Evaluation set (D-226); ticket 42 |
 
 The AWS best-practices check (deleted 2026-12-02; outcomes are in the decision log)

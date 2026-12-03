@@ -45,13 +45,13 @@ If the command prints nothing, no gateway exists in that account. Ask a develope
 3. Ask a question about the docs. Claude Code calls `ask_the_docs`.
 4. To remove it, run `claude mcp remove rag-docs -s local`.
 
-**Cursor.** Put this in `.cursor/mcp.json`. The owner has not tested Cursor yet `[VERIFY]`.
+**Cursor.** Put this in `.cursor/mcp.json`. The owner has not tested Cursor yet `[VERIFY: needs a test in Cursor]`.
 
 ```json
 { "mcpServers": { "rag-docs": { "url": "<URL>" } } }
 ```
 
-**Kiro.** Put the same JSON in `.kiro/settings/mcp.json`. The owner has not tested Kiro yet `[VERIFY]`.
+**Kiro.** Put the same JSON in `.kiro/settings/mcp.json`. The Kiro docs give this path and a `url` field for a remote server (Kiro docs: MCP configuration, https://kiro.dev/docs/mcp/configuration/, read 2026-12-03). The owner has not tested Kiro yet `[VERIFY: needs a test in Kiro]`.
 
 ## Limits
 

@@ -134,7 +134,10 @@ flowchart TD
 2. List the ImportSource and IndexSource runs that are in progress (`ImportSourceMachine`, `IndexSourceMachine`).
 3. Stop each run with `stop-execution`. Disabling the schedule does not stop a run in flight.
 4. List the child executions of a stopped ImportSource run (1 per project or space) and stop any that still run.
-   Whether Step Functions stops them with the parent is `[VERIFY]`.
+   Step Functions aborts the Map Run, and its running children, when the parent stops (AWS docs: Troubleshooting
+   issues in Step Functions, https://docs.aws.amazon.com/step-functions/latest/dg/troubleshooting.html, read 2026-12-03;
+   live dev, 2026-12-03: run `gitlab-l7-001003` stopped at 00:10:07, its Map Run was `ABORTED` about 8 s later with
+   `running` 0 and `aborted` 1). So this step is a check.
 5. Stop the Knowledge Base ingestion job of a stopped IndexSource run (`aws bedrock-agent stop-ingestion-job`).
 6. **Re-enable the schedules when the cost cause is fixed.** The corpus does not update while a schedule
    is off. Run the same `update-schedule` command with `--state ENABLED`.
@@ -391,8 +394,8 @@ In this mode, the query Lambda accepts only requests whose `x-rag-shared-secret`
 keeps that value until the environment is recycled. After `put-secret-value`, the warm environments
 (the ones that are already running) still accept only the old value. New environments accept only
 the new value. Expect 403 errors until every warm environment has recycled and Backstage holds the
-new value. (Backstage is the developer portal that shows the chat.) AWS states no maximum life for a
-warm environment [VERIFY]. Right after `put-secret-value`, set the new `rag.sharedSecret` in
+new value. (Backstage is the developer portal that shows the chat.) AWS states no exact maximum life for a
+warm environment, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html, read 2026-12-03). Right after `put-secret-value`, set the new `rag.sharedSecret` in
 Backstage and restart its backend. Plan a rotation as a short outage of the chat.
 
 Session ids are signed with a key derived from this secret. Until a warm environment recycles,

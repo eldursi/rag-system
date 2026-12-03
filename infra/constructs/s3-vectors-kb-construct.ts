@@ -4,7 +4,8 @@
 // Cannot change in place (D-22): chunking, the index dimension and metric, and nonFilterableMetadataKeys;
 // changing any replaces the data source or index. Metadata budget: a KB on S3 Vectors caps custom
 // metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits (D-25, D-44).
-// [VERIFY at first dev deploy]: the live create lifecycle and the chunking option set.
+// Live create lifecycle and chunking option set proven (live dev, 2026-12-03: KB rag-s3v-kb ACTIVE, VECTOR on
+// S3_VECTORS; data sources rag-s3v-kb-s3-gitlab-sem and rag-s3v-kb-s3-confluence-sem AVAILABLE, SEMANTIC 512/1/95).
 import { RemovalPolicy, Stack, Duration } from 'aws-cdk-lib';
 import { AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId } from 'aws-cdk-lib/custom-resources';
 import { CfnKnowledgeBase, CfnDataSource } from 'aws-cdk-lib/aws-bedrock';
@@ -29,8 +30,8 @@ import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../contracts/runtime-constant
 const DEFAULT_EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSION = EMBEDDING_DIMENSIONS;
 
-// Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28, [VERIFY]
-// resolved): S3 Vectors caps *filterable* metadata at 2048 bytes PER VECTOR, and the Bedrock KB
+// Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28, D-22):
+// S3 Vectors caps *filterable* metadata at 2048 bytes PER VECTOR, and the Bedrock KB
 // itself writes two large free-text keys into every vector's metadata - `AMAZON_BEDROCK_TEXT`
 // (the chunk body, ~1.3-3 KB) and `AMAZON_BEDROCK_METADATA` (source attribution, ~0.5 KB). If
 // those are left filterable, any chunk whose text pushes the filterable total past 2048 bytes is
@@ -76,7 +77,10 @@ export class S3VectorsKbConstruct extends Construct {
     const stack = Stack.of(this);
 
     // Vector bucket + index. NOTE: a vector bucket only deletes when EMPTY - dev teardown after a
-    // real ingestion needs an empty-first step ([VERIFY] at the first dev teardown).
+    // real ingestion needs an empty-first step. AWS docs: "All vector indexes in the vector bucket must be
+    // deleted before the vector bucket can be deleted" (DeleteVectorBucket,
+    // https://docs.aws.amazon.com/aws-sdk-php/v3/api/api-s3vectors-2025-07-15.html, read 2026-12-03). CloudFormation
+    // deletes the index first, because it depends on the bucket; D-22 records the dev teardown as live-proven.
     const vectorBucket = new CfnVectorBucket(this, 'VectorBucket');
     vectorBucket.applyRemovalPolicy(props.removalPolicy);
 

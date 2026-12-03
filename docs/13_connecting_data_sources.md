@@ -78,7 +78,7 @@ no email: `IndexSourceSourceFreshnessAlarm<source>` fires after about 22 h witho
 - Each child loops an importer call of up to 15 minutes (the Lambda maximum). The importer returns `more`, `retry`,
   `complete` or `failed`. There is no round cap: AWS's 25,000-event history limit is the backstop (D-265).
 - The rate limits are settings, not measured numbers: `requestsPerMinute` 200 for GitLab and 300 for Confluence.
-  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY].
+  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY: needs a real GitLab or Confluence sync; the dev importer logs hold no such line in the 14 days to 2026-12-03].
 - Only changed documents are read. After the first sync, an unchanged project or space costs few calls.
 - The list size does not bound the run: each child execution has its own history. Synth refuses a list whose
   state data passes 200,000 bytes (see "Long project and space lists").
@@ -131,7 +131,7 @@ flowchart TD
 |---|---|---|
 | 880 GitLab paths of 48 characters | Yes. State data is 4,096 + 2 x 44,881 + 120 x 880 = 199,458 bytes, under 200,000. | `checkImportPayload` (`infra/constructs/sync-timing.ts`) |
 | 960 GitLab paths of 48 characters | No. State data is about 217,000 bytes, so synth refuses it. A list of 960 paths fits only when the paths average 39 characters or less. | `tests/export-allowlist-synth.test.ts` uses short names |
-| About 2,500 project paths | No. The state data limit binds first. The limit of 1 command-line argument, about 128 KB on Linux, binds later [VERIFY: Linux kernel limit, not an AWS number]. | - |
+| About 2,500 project paths | No. The state data limit binds first. The limit of 1 command-line argument, about 128 KB on Linux, binds later. Linux limits 1 argument to 32 pages (`MAX_ARG_STRLEN`), 128 KiB with 4 KiB pages (Linux man page execve(2), https://man7.org/linux/man-pages/man2/execve.2.html, read 2026-12-03). | - |
 
 The estimate is `4096 + 2 x (list bytes) + 120 x (entries)`. If synth refuses a list, stop and report.
 

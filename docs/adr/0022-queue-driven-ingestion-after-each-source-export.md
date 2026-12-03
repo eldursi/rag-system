@@ -70,12 +70,17 @@ CDK construct ids are `ImportSource` and `IndexSource` (D-266), so the AWS conso
 9. **Limits.** Redrive stays denied for both machines and the Map children. AWS limits a Standard execution history to
    25,000 events ([quotas](https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html)); there is no
    application counter.
-   - IndexSource: at most 13,038 events, 52 % of the quota (the 86,400 s timeout ends it first). An estimate: the per-state event counts are still [VERIFY].
+   - IndexSource: at most 13,038 events, 52 % of the quota (the 86,400 s timeout ends it first). An estimate: the 1,440 polls x 9 events
+     make 12,960 of it, and the 9 per poll is proven live (below).
    - ImportSource: 77 fixed events; cleanup rounds have no proven bound. The quota would be reached after about 996 to
      3,560 rounds.
    - Child: 4 fixed events; no proven bound. The quota would be reached after about 925 to 3,570 rounds; the 12 h parent
      timeout normally ends it first.
-   - Every per-state event count is [VERIFY] until checked on 1 real execution history. Source: D-265.
+   - Per-state event counts, checked on real dev execution histories (2026-12-03): Task 5 per attempt (Entered, Scheduled,
+     Started, Succeeded or Failed, Exited), Pass, Wait, Choice and Succeed 2 each, Map 6, Fail 1. IndexSource success
+     with 1 poll: 35 events, as estimated (`gitlab-gitlab-l6-003014`); IndexSource Accept failure: 13 (`replay-l9-20261202T230332Z`).
+     ImportSource success with 1 cleanup round: 31 (`gitlab-l6-003014`). Child: 11 for 1 round, 20 with a Retry-After round.
+     Each retried attempt adds 3 events (live dev, 2026-12-03: `confluence-confluence-3table-1796250901` ran `StartIngestionJob` twice and has 38 events, against 35 without a retry). Source: D-265.
    - **Limitation:** a very large cleanup workload can reach the 25,000-event limit. The parent fails, sends no index
      request and does not release. Saved progress survives, and the next schedule resumes it after the ownership expiry.
 
@@ -203,8 +208,7 @@ First version (35 and 40 states):
 | Commit and lock | Both last complete syncs written; no lock item left; heartbeat published. |
 | Replay guard | A 2nd run for the GitLab export while the 1st held `ingest#gitlab-live-e2e-1` was refused (`LockLost`); lock unchanged. |
 
-The current amended workflow passed 11 of 12 dev mock acceptance checks on 2026-12-02 and 2026-12-03 (D-265); the
-history event counts (L5) are partly done. A lost start answer cannot be forced live; the simulator covers it.
+The current amended workflow passed all 12 dev mock acceptance checks on 2026-12-02 and 2026-12-03 (D-265). A lost start answer cannot be forced live; the simulator covers it.
 Retrieval after updates and deletions against a real source still needs a live check.
 
 ## Rejected

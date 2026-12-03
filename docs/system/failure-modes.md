@@ -148,8 +148,10 @@ to change them. No code change and no ticket exists.
 1. **A configuration error reads as "busy".** A cold-start failure gives an API Gateway 502 whose body has no
    `error` field. The client maps a 429, 502, 503 or 504 without `error` to `request/rate-limited`
    (`client.ts` `toRagError`, `isBusy`). So a permanent misconfiguration (Q3.7, P5) shows "Ask the docs
-   is busy" to a direct caller. `[VERIFY]` the Backstage route: the backend passes JSON bodies through, and
-   a non-JSON body becomes `serving/unexpected` (`router.ts`).
+   is busy" to a direct caller. The Backstage route shows the same text. The backend passes a JSON body and its
+   status through unchanged (`router.ts` `callApi`), so the gateway's `{"message": ...}` 502 reaches the client,
+   which maps it to "busy". Only a non-JSON body becomes `serving/unexpected` (code: `router.ts` `callApi`,
+   `client.ts` `isBusy`, read 2026-12-03).
 2. **A backend fault reads as a pause.** `freshness/backend-unavailable` has tone `paused`
    (`types.ts` `errorTone`), so the title is "Answering is paused". The text under it is the our-side text
    (`handler.ts` `messageForError`). The reader sees a deliberate pause above a fault message (Q4.3).
@@ -221,7 +223,7 @@ own. 1 ImportSource execution runs per schedule, then 1 IndexSource run per inde
 [architecture](architecture.md#the-ingestion-path-end-to-end).
 
 This section describes the D-265 design. It is deployed to dev (2026-12-02), not to production.
-Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265).
+Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265). Not observed live: a failed Map run and a timed-out task.
 LIVE marks a fact seen before D-265. The AWS console shows the same names as this page (D-266).
 
 ### How 1 source run ends
@@ -480,9 +482,12 @@ Probe: deploy with `--context gitlabProjects=meridian/handbook,meridian/does-not
 `RAG_INGEST_PROJECT_STALE` in the importer log.
 
 **D3.3. A GitLab project is renamed or moved.** Object keys hold the project path (`gitlab_import/content.py`
-`s3_key_for`). [VERIFY] whether the GitLab API follows the old path. If the API returns 404, the project is unreadable
-(D3.2) until the allowlist changes. Then the importer fetches the new path in full, and the old keys get removal
-markers (inferred). Old citations stay until the allowlist is updated. `GitLabImportStaleProjectAlarm` fires on a 404.
+`s3_key_for`). GitLab redirects requests on the old path, also API requests, while no other group, user or project
+claims that path (GitLab docs: "Repository path changes", https://docs.gitlab.com/user/project/repository/#repository-path-changes,
+read 2026-12-03). The importer uses `urllib.request.urlopen` (`common/http.py`), whose default opener follows a GET
+redirect. So the importer keeps importing under the old keys `[VERIFY: needs a live rename]`. When another project
+claims the old path, the API returns that project or 404, and a 404 makes the project unreadable (D3.2) until the
+allowlist changes. Then the importer fetches the new path in full, and the old keys get removal markers (inferred). Old citations stay until the allowlist is updated. `GitLabImportStaleProjectAlarm` fires on a 404.
 
 Probe: rename a test project, run R5, read the importer log. Gap (test missing, Low): ticket 00f (live proof).
 
@@ -664,8 +669,12 @@ Probe: never on the shared dev account. Use a scratch stack only. Gap (test miss
 `ENHANCED`.
 
 **D6.5. `ClientToken` limits on `StartIngestionJob` are unproven.** The token is the SHA-256 of the execution name, 64
-characters (`index-source-construct.ts` `StartIngestionJob`) [VERIFY]. If AWS rejects or ignores it, a state retry
-could start a second paid job (inferred).
+characters (`index-source-construct.ts` `StartIngestionJob`). AWS accepts 33 to 256 characters and ignores a
+request whose token matches a previous request, with no error (AWS docs: StartIngestionJob,
+https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent_StartIngestionJob.html, read 2026-12-03). Live dev,
+2026-12-03: `ListIngestionJobs` shows 1 job per IndexSource run, each with the execution name as its description. In
+`confluence-confluence-3table-1796250901` the first call got `ConflictException` (409) and the retry with the same token
+started the job. That a retry after a started job starts no second job is from the docs only (not observed).
 
 Probe: read `ListIngestionJobs` after R5. Gap (test missing, Low).
 
@@ -754,7 +763,8 @@ audit record is written. Feedback shares the stage bucket. Only the API 4xx grap
 throttle; no alarm fires.
 
 Probe: R1 (100-question burst). Gap (alarm missing, Low): new ticket. The rate assumes about 6 s per answer.
-[VERIFY] the `QueryFn` Duration p95 after real use.
+Live dev, 2026-12-03: `QueryFn` `Duration` p95 4.4 s, p99 5.3 s, over 81 invocations in 15 days (CloudWatch). That is
+test traffic. [VERIFY] the p95 after real use in production.
 
 **Q2.2. All 20 Lambda slots are busy.** Reserved concurrency 20 is full (`query-api-construct.ts`
 `QUERY_RESERVED_CONCURRENCY`, `QueryFn`), so the Lambda throttles. A sudden parallel burst passes the stage burst. Dev
@@ -1018,7 +1028,9 @@ Probe: as Q7.6.
 shows `hybridFallback: true`, and no alarm fires.
 
 Probe: read the index with the S3 Vectors `GetIndex` call while the field builds. Gap (test missing, Low): [VERIFY]
-the exact S3 Vectors error message. `TEXT_FIELD_NOT_READY` matches it narrowly until a live check.
+the exact S3 Vectors error message. The `QueryVectors` API reference lists no error for this case (only generic
+`ValidationException` and others; https://docs.aws.amazon.com/AmazonS3/latest/API/API_S3VectorBuckets_QueryVectors.html,
+read 2026-12-03), so it needs a live query while a field builds. `TEXT_FIELD_NOT_READY` matches it narrowly until a live check.
 
 **Q7.16. The embedding or `QueryVectors` fails.** The question embedding (`InvokeModel` on `EMBEDDING_MODEL_ARN`) or
 `QueryVectors` fails for another reason. The error goes through `toRetrievalError`. A missing index
@@ -1167,8 +1179,12 @@ The pre-deploy checks now fail and name the fix (`deploy-dev.sh` `pre_deploy_che
 Probe: `./scripts/deploy-dev.sh --checks` without `anomalyMonitorArn`. Gap (Low).
 
 **P4. Reserved concurrency 20 can exceed a new account's unreserved concurrency floor.** The value is
-`QUERY_RESERVED_CONCURRENCY` (`query-api-construct.ts`). New accounts can start at 10; [VERIFY] the account limit.
-Then the retrieval stack fails to create (inferred). The pre-deploy checks do not check it.
+`QUERY_RESERVED_CONCURRENCY` (`query-api-construct.ts`). The default account quota is 1,000, and Lambda always keeps 100
+unreserved: a function can reserve at most the unreserved value minus 100 (AWS docs: "Understanding Lambda Event Function
+scaling", https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html, read 2026-12-03). An account can hold
+less than the default: dev holds 400 (live dev, 2026-12-03, `GetAccountSettings`). That "new accounts start at 10" is
+not in the AWS docs read. [VERIFY: run R14 in the production account.] An account with too little unreserved
+concurrency fails to create the retrieval stack (inferred). The pre-deploy checks do not check it.
 
 Probe: R14 (account concurrency). Gap (pre-deploy check missing, Medium): ticket 00f.
 
@@ -1415,8 +1431,10 @@ keeps the value it read at cold start. So warm environments accept only the old 
 refused") until every warm environment recycles and Backstage holds the new value. Open conversations restart (Q7.14).
 `pnpm run quick-check` fails with 403.
 
-Probe: rotate in dev, then ask through Backstage. Gap (design, Low): plan a rotation as a short outage. No maximum
-warm life is known `[VERIFY]`.
+Probe: rotate in dev, then ask through Backstage. Gap (design, Low): plan a rotation as a short outage. AWS gives no exact maximum warm
+life. Lambda terminates execution environments every few hours, also for functions invoked continuously (AWS docs:
+"Understanding the Lambda execution environment lifecycle", https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html,
+read 2026-12-03).
 
 **O8. The feedback email Pipe fails.** The Pipe `FeedbackNotify` cannot publish to `OpsAlerts`: the role or the topic policy
 blocks it, or the template makes invalid JSON (`infra/constructs/feedback-notify-construct.ts`, D-270). The Pipe retries
@@ -1647,7 +1665,10 @@ aws cloudwatch describe-alarms --state-value ALARM --query 'MetricAlarms[].Alarm
 aws lambda get-account-settings --query 'AccountLimit.[ConcurrentExecutions,UnreservedConcurrentExecutions]'
 ```
 
-The query Lambda reserves 20. [VERIFY] that the account keeps its unreserved minimum after that.
+The query Lambda reserves 20. Lambda refuses a reservation that leaves under 100 unreserved
+([AWS docs](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html), read 2026-12-03). Live dev,
+2026-12-03: `ConcurrentExecutions` 400, `UnreservedConcurrentExecutions` 378. [VERIFY: run this in the production
+account.]
 
 ## Reference: each failure and its signal
 

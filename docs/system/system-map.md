@@ -45,7 +45,7 @@ Updated 2026-12-03. This is the only dev status block. Other pages link here and
 - Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email Pipe
   `FeedbackNotify`. On 2026-12-03, 6 thumbs-down reports gave 6 emails and an empty DLQ ([D-270](../decision-log.md#d-270)).
 - Dev sync: the ImportSource and IndexSource design of [D-265](../decision-log.md#d-265) runs on the source mock.
-  Its live acceptance checks L1 to L12 passed on 2026-12-02 and 2026-12-03; L5 (history events) is partly done
+  Its live acceptance checks L1 to L12 passed on 2026-12-02 and 2026-12-03; L5 (history events) passed
   (`.scratch/resumable-per-scope-export/live-acceptance.md`). No sync has run against a real GitLab or Confluence.
 - Not yet proven in dev: a delivered test alarm (the email subscription is confirmed), and tagged spend in Cost
   Explorer (the `project` cost tag is active).

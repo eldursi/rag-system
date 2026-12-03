@@ -12,7 +12,7 @@ Both data sources (`gitlab/`, `confluence/`) use `SEMANTIC` chunking (`infra/con
 - `bufferSize: 1`: Bedrock embeds a window of 3 sentences to find a breakpoint.
 - `breakpointPercentileThreshold: 95`: Bedrock splits only at the 5 % least similar sentence pairs.
 
-There is no overlap and no post-chunking Lambda. Semantic chunking has no overlap setting.
+There is no overlap setting and no post-chunking Lambda. Adjacent chunks can still repeat a sentence (see Live checks).
 
 **A one-way door.** In CloudFormation, `ChunkingConfiguration` is "Update requires: Replacement". So each data source
 name carries the suffix `-sem` (`rag-s3v-kb-s3-gitlab-sem`, `rag-s3v-kb-s3-confluence-sem`). A later chunking
@@ -36,9 +36,12 @@ prefix") pins the strategy, the 3 values and the names.
 - In production the data sources have `UpdateReplacePolicy: Retain`. A replacement there keeps the old data source
   and its vectors in the index; delete each old data source by hand (`DeleteDataSource`) after the deploy.
 - Cost: semantic chunking calls a model to find breakpoints. A first full ingestion of the estimated corpus costs
-  about 10 USD in embeddings `[VERIFY]`.
-- Open checks: the dev Knowledge Base holds the 11 sample pages (job `KQTPTW08QN`: 11 indexed, 0 failed). Whether 2
-  adjacent chunks of 1 document repeat text is not recorded `[VERIFY]`. The real GitLab source still returns HTTP 401.
+  about 10 USD in embeddings `[VERIFY: needs the bill after the first full ingestion]`.
+- Live checks: the dev Knowledge Base holds 14 pages as 31 vectors (live dev, 2026-12-03, `ListVectors`). 2 adjacent
+  chunks of 1 document can repeat text (live dev, 2026-12-03, `ListVectors` on the dev index, 31 vectors from 14 pages):
+  in page 98004 "Auth token lifetimes", 2 chunks both hold "Refresh tokens live for 30 days and rotate on every use."
+  and the heading "Token types", and 2 other chunks both hold the title and owner row. 8 of 33 same-page chunk pairs
+  share a 60-character run. The real GitLab source still returns HTTP 401.
 
 ## History
 

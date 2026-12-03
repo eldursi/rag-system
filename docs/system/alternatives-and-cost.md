@@ -63,7 +63,7 @@ Business.
 |---|---|---|---|
 | **Ours: KB on S3 Vectors** (`RagIngestionStack` + `RagRetrievalStack`) | n/a | Lowest running cost; plain CloudFormation; full control of the answer gate, cost cap and audit. Retrieval is hybrid (keyword plus vector), with no reranker by default. REPO | [ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md); owner 2026-11-18 |
 | **Bedrock Managed KB** | Hybrid search always on; a managed reranker (with the managed embedding model only); native connectors including Confluence; sync scheduling; your own KMS key. VERIFIED | It cannot use our S3 Vectors bucket (owner rule). AWS does not say where its managed models run, so the EU rule is unconfirmed. Price: about 4 USD per 1,000 agentic calls plus 5 USD per GB-month. VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)); ADR-0017 |
-| **KB on OpenSearch Serverless** | AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. Our code calls the S3 Vectors hybrid query itself instead. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | OpenSearch has a standing cost, with or without questions. That does not fit about 100 users. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. The standing price was not re-checked on 2026-11-18 `[VERIFY]`. | ADR-0015 (archived) amendment (hybrid search facts); ADR-0017 (lowest running cost) |
+| **KB on OpenSearch Serverless** | AWS documents KB hybrid search on RDS, OpenSearch Serverless and MongoDB, not on S3 Vectors. Our code calls the S3 Vectors hybrid query itself instead. The Confluence connector on a customer-managed KB works only with OpenSearch Serverless. VERIFIED | Classic OpenSearch Serverless had a standing cost, with or without questions. That did not fit about 100 users. Correction 2026-12-03: a collection group now accepts a minimum of 0 OCUs for indexing and for search, so idle compute can cost 0 (AWS docs: Managing capacity limits for Amazon OpenSearch Serverless, https://docs.aws.amazon.com/opensearch-service/latest/developerguide/serverless-scaling.html, read 2026-12-03). An OCU above the minimum costs 0.251 USD an hour in eu-west-1 (Price List API, read 2026-12-03: SKU `2YZ5SY9HGB8A5FTN` search, `DBZRWXD8CUQAHNXK` indexing). Whether a Bedrock KB works on a 0-OCU collection group is `[VERIFY: needs a test KB]`. The Confluence connector is closed to new customer-managed KBs since 2026-09-30. | ADR-0015 (archived) amendment (hybrid search facts); ADR-0017 (lowest running cost) |
 | **Amazon Q Business** | Per-user permissions (Identity Center); connectors for Confluence, Jira, GitHub. VERIFIED | No GitLab connector; you cannot choose or pin the model; about 400 USD per month fixed at 100 users. AWS calls Quick Suite its "next evolution". VERIFIED | Closed by the owner ([D-149](../decision-log.md#d-149)) |
 | **AWS sample: `aws-samples/bedrock-chat`** (and the Generative AI Application Builder solution) | Cognito sign-in with WAF; hybrid search through OpenSearch Serverless; multi-tenant KBs; WebSocket streaming. VERIFIED from each README | No cite-or-refuse gate, no Content pause and no hard Daily question cap.<br>By default, anyone with the URL can sign up.<br>It defaults Bedrock to us-east-1.<br>AWS support for the Application Builder ends 2027-02-28; AWS points to native Bedrock KB.<br>`aws-genai-llm-chatbot` is archived.<br>VERIFIED | AGENTS.md rule 11: a library earns its place by removing more code than it adds. |
 
@@ -113,14 +113,16 @@ personal data in the answer (`infra/constructs/query-guardrails.ts`).
 
 ### Token and text sizes: an upper bound
 
-No recorded data holds token counts. The dev answers of 2026-11-30 record latency and answer length only
-(`.claude/reports/dev-answers-2026-11-30/`). So each size below is the largest size the code allows. A
-measured typical size is outstanding. INFERRED
+The dev answers of 2026-11-30 record latency and answer length only
+(`.claude/reports/dev-answers-2026-11-30/`). So each size below is the largest size the code allows. INFERRED
+CloudWatch holds measured token counts per Haiku call (`AWS/Bedrock` `InputTokenCount`, `OutputTokenCount`).
+In the 14 days to 2026-12-03, across 4 dev model ids (641 calls with token data), the largest call had 5,231 input tokens and the
+largest answer 412 output tokens. Both are under the bounds below (live dev, 2026-12-03, `GetMetricData`, statistic `Maximum`).
 
 | Input | Upper bound | Derivation |
 |---|---:|---|
-| Question | 4,000 tokens | `MAX_QUERY_CHARS` = 4,000 (`src/modules/serving/handler.ts`), at most 1 token a character `[VERIFY]` for non-Latin text |
-| Passages | 6,144 tokens | 12 passages (`numberOfResults`, `deployment/production.json`) × 512 tokens (`maxTokens`, `infra/constructs/s3-vectors-kb-construct.ts`). The KB counts with the embedding tokenizer, not the Claude one `[VERIFY]`. Passage titles are not counted `[VERIFY]` |
+| Question | 4,000 tokens | `MAX_QUERY_CHARS` = 4,000 (`src/modules/serving/handler.ts`), at most 1 token a character `[VERIFY: needs a token count of non-Latin text, for example Bedrock CountTokens]` for non-Latin text |
+| Passages | 6,144 tokens | 12 passages (`numberOfResults`, `deployment/production.json`) × 512 tokens (`maxTokens`, `infra/constructs/s3-vectors-kb-construct.ts`). The KB counts with the embedding tokenizer, not the Claude one `[VERIFY: AWS docs name no tokenizer for maxTokens; needs a token count of a stored chunk]`. Passage titles are sent too (`[n] title` before each passage, code: `src/implementations/bedrock/converse-generation.ts:278`) and are not in this count |
 | Answer system prompt | 363 tokens | 363 characters (`SYSTEM_PROMPT`, `converse-generation.ts`) |
 | Answer output | 800 tokens | `generationMaxTokens` default (`contracts/query-settings.ts`) |
 | Answer call input | 10,507 tokens | 363 + 6,144 + 4,000 |
@@ -128,9 +130,9 @@ measured typical size is outstanding. INFERRED
 | Follow-up answer call input | 24,907 tokens | 10,507 + 14,400 |
 | Rewrite call | 18,621 in, 200 out | 221-character prompt + 14,400 + 4,000; `REWRITE_MAX_TOKENS` = 200 |
 | Non-answer check | 5,250 in, 8 out | 408-character prompt + 4,000 + 800 + labels, rounded up; `maxTokens: 8` (`bedrock-non-answer-check.ts`) |
-| Grounding check | 56 text units | Clamps in `guardrails-grounding.ts`: source 50 + query 1 + answer 5. Which of the 3 inputs AWS bills `[VERIFY]` |
+| Grounding check | 56 text units | Clamps in `guardrails-grounding.ts`: source 50 + query 1 + answer 5. AWS bills all 3: it counts "all the characters in the source, query, and model response" (Amazon Bedrock pricing, https://aws.amazon.com/bedrock/pricing/, read 2026-12-03) |
 | Content and prompt-attack filters | 4 text units | 4,000 characters; 1 text unit = 1,000 characters |
-| Personal-data masking | 5 text units | Answers over 5,000 characters fail grounding; characters per output token `[VERIFY]` |
+| Personal-data masking | 5 text units | Correction 2026-12-03: masking runs in the Converse call on the whole answer (`converse-generation.ts:39`; `outputEnabled: true`, `infra/constructs/query-guardrails.ts:119`), before grounding. So the 5,000-character grounding clamp does not bound it. The bound is 800 output tokens × characters per token / 1,000: 5 units holds only at 6.25 characters a token or less `[VERIFY: needs characters per output token]` |
 
 ### Prices
 
@@ -141,7 +143,7 @@ measured typical size is outstanding. INFERRED
 | Titan Text Embeddings V2 | 0.000026004 | 1,000 tokens | `3WCTR7VK48VUCXDZ` |
 | Guardrail contextual grounding | 0.10 | 1,000 text units | `YHDM8CUH7R33FGFC` |
 | Guardrail content filters (prompt attack is a content filter) | 0.15 | 1,000 text units | `DNBN6C5UR33R4K85` |
-| Guardrail sensitive information (personal data) | 0.10 | 1,000 text units | `NPW68ZD7BGZPHCV6` (paid units; the free SKU `CBYZU98UJTTT7AGT` is regex `[VERIFY]`) |
+| Guardrail sensitive information (personal data) | 0.10 | 1,000 text units | `NPW68ZD7BGZPHCV6` (paid units). The free SKU `CBYZU98UJTTT7AGT` is the regex filter: its usage type is `EU-Guardrail-SensitiveInformationPolicyFreeUnitsConsumed` at 0 USD (Price List API, read 2026-12-03), and the pricing page lists "regular-expression sensitive information filters" as free (https://aws.amazon.com/bedrock/pricing/, read 2026-12-03) |
 | S3 Vectors `QueryVectors` | 0.0025 | 1,000 requests | `ZKD7YDW4CCCFT4D4` |
 | S3 Vectors storage | 0.06 | GB-month | `YETM5A6BS576AP85` |
 | S3 Vectors PUT | 0.20 | GB put | `UE6SCDEFKZ5FG6ZE` |
@@ -183,13 +185,18 @@ The Haiku calls make 76 % (first question) to 89 % (follow-up) of the total. The
 most of the rest. The measured Lambda time is lower: the longest recorded answer took 3.2 s (`latencyMs`
 3,196, `q-escalation-21.json`), 0.000027 USD.
 
-Not in the total `[VERIFY]`:
+Not in the total:
 
 - DynamoDB calls other than the cost guard (freshness, conversation). Each extra write
-  unit a question adds 0.0026 USD a month at the cap.
-- S3 Vectors bytes processed and returned. Processed bytes depend on the index size.
-- Lambda log lines, and audit records of answered questions, which are larger than a refusal.
-- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153).
+  unit a question adds 0.0026 USD a month at the cap. The number of units a question uses is `[VERIFY: needs a measured count]`.
+- S3 Vectors bytes processed and returned. Processed bytes depend on the index size `[VERIFY: needs a measured size]`.
+- Lambda log lines: 36,510 bytes for 81 invocations in 14 days, about 450 bytes a question, under 0.000001 USD
+  (live dev, 2026-12-03: `AWS/Logs` `IncomingBytes` of the query Lambda log group, `AWS/Lambda` `Invocations`).
+- Audit records: in dev, answered records are at most 1,664 bytes (23 records), refused records at most 1,449 bytes
+  (25 records). So the 1,764-byte refusal above is larger than every dev record, and an answered record is not
+  larger than it (live dev, 2026-12-03: `/rag/audit-retrieval`, 62 records of 2026-12-02 and 2026-12-03).
+- Bedrock model invocation logging. It is off unless context `invocationLogging=on` (D-153). In dev it is off:
+  `GetModelInvocationLoggingConfiguration` returns no configuration (live dev, 2026-12-03).
 
 ### Cost a month at the production cap
 
@@ -256,7 +263,7 @@ What is still missing:
 |---|---|---|
 | **Anonymous Users can spend the cap** | In mode `none` ([access](system-map.md#read-this-first-access-and-status)), any caller can use the org-wide cap. Mode `secret-header` is the control (ADR-0020). | Ticket 55 (caller fairness) |
 | **Rejected requests still cost a little** | They read the freshness record and write an audit event. | Ticket 55 (caller fairness) |
-| **Tagged spend not yet proven** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. | Ticket 02; `[VERIFY]` that it shows |
+| **Tagged spend shown in dev, not yet in production** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. In dev the tag is `Active` since 2026-11-25, and Cost Explorer shows `project$rag-system` 1.22 USD for November 2026 and 0.13 USD for 2026-12-01 to 2026-12-02 (live dev, 2026-12-03: `ListCostAllocationTags`, `GetCostAndUsage`). | Ticket 02; check the company account after its first month `[VERIFY: needs the company account]` |
 | **Budget data lags** | Billing data arrives hours late, so a budget trips after the money is spent. The Daily question cap is the real-time brake. | INFERRED |
 | **The sync is not capped** | The budget and the Spend stop close `/query` only. They do not stop import or indexing, so a large first sync still runs. | none |
 

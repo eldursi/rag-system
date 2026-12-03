@@ -36,8 +36,9 @@ The reason is owning the vector store, not cost ([D-148](../decision-log.md#d-14
 Managed Knowledge Base costs only about 3 to 8 USD a month more. Owning the bucket gives:
 
 1. control: a visible index, hybrid search on our terms and semantic chunking (ADR-0021);
-2. EU certainty: Titan Text Embeddings V2 runs in eu-west-1. No AWS page states where a Managed Knowledge Base's
-   embedding model and reranker run `[VERIFY]`;
+2. EU certainty: Titan Text Embeddings V2 runs in eu-west-1. The AWS page
+   [Create a managed knowledge base](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-create.html)
+   does not state where its managed embedding model and reranker run (read 2026-12-03);
 3. our own conversation store and answer prompt: the Converse path calls the models directly, so nothing
    depends on a Bedrock-managed session.
 

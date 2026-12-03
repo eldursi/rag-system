@@ -51,7 +51,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Expected:** No events.
 
-**If it fails:** An event for `InvokeModel` on the embedding model is a known open question `[VERIFY]`. Stop and report with the event.
+**If it fails:** An event for `InvokeModel` on the embedding model is not expected: the role allows `foundation-model/*` in eu-west-1, and the dev query log has no `AccessDenied` event in the 30 days to 2026-12-03, across 62 audited requests (live dev, 2026-12-03: `GetRolePolicy`, `FilterLogEvents`). Stop and report with the event.
 
 ### API-1
 
@@ -73,7 +73,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** Read `RAG_BASE_URL` again and compare it with the value from before the deploy. The host `${API_ID}.execute-api.eu-west-1.amazonaws.com` must keep the same `API_ID`.
 
-**Expected:** Same API id, so the URL is unchanged `[VERIFY]`.
+**Expected:** Same API id, so the URL is unchanged. The URL holds only the API id, the Region and the stage (AWS docs: Invoke REST APIs in API Gateway, https://docs.aws.amazon.com/apigateway/latest/developerguide/how-to-call-api.html, read 2026-12-03).
 
 **If it fails:** A different URL: set the new one in Backstage (`DEPLOYER.md` section 4, step 9) and report both values.
 
@@ -81,7 +81,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** `curl -sS -o /dev/null --tlsv1.1 --tls-max 1.1 "${RAG_BASE_URL}query"`, then `curl -sS -o /dev/null -w '%{http_code}\n' --tlsv1.2 -X POST -H 'Content-Type: application/json' -d '{"text":" "}' "${RAG_BASE_URL}query"`
 
-**Expected:** The first command fails at the handshake (a `curl` TLS error, no HTTP status). The second prints `400` (empty text, so no daily-cap unit is used). A local `curl` build without TLS 1.1 also fails the first command: use `openssl s_client -tls1_1 -connect "${API_HOST}:443"` `[VERIFY]` as a second check.
+**Expected:** The first command fails at the handshake (a `curl` TLS error, no HTTP status). The second prints `400` (empty text, so no daily-cap unit is used). A local `curl` build without TLS 1.1 also fails the first command: use `openssl s_client -tls1_1 -cipher 'DEFAULT@SECLEVEL=0' -servername "${API_HOST}" -connect "${API_HOST}:443" </dev/null` as a second check. Expected: "no peer certificate available" and "SSL handshake has read 7 bytes" (the server's refusal). OpenSSL 3 and 4 need `-cipher 'DEFAULT@SECLEVEL=0'`: without it they print "no protocols available" and send nothing to the server, so that output proves nothing (tested 2026-12-03 on the dev API with OpenSSL 3.6.4, OpenSSL 4.0.3 and LibreSSL 3.3.6; TLS 1.2 connects).
 
 **If it fails:** The first command gets an answer: the old policy is still live, so repeat API-2. The second fails: stop and report with the `curl -v` output.
 
@@ -89,9 +89,9 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** A User asks 1 question in Backstage.
 
-**Expected:** Backstage shows an answer with at least 1 citation. The Backstage backend log shows no header-name error (`[VERIFY]`: a Regional API passes header names as sent).
+**Expected:** Backstage shows an answer with at least 1 citation. The Backstage backend log shows no header-name error. Header case does not matter: the query Lambda finds each header case-insensitively (code: `src/implementations/serving/lambda-handler.ts:216`), and API Gateway runs no header check of its own (no `requestParameters` in `infra/`).
 
-**If it fails:** A `403` in mode `secret-header` points to a header name that changed case. Stop and report with the backend log.
+**If it fails:** A `403` in mode `secret-header` points to a secret value that differs between Backstage and `ProxySecret`, not to header case. Stop and report with the backend log.
 
 ### FB-1
 
@@ -137,7 +137,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** After the next sync (`DEPLOYER.md` section 5, check 2): `aws cloudwatch describe-alarms --region eu-west-1 --alarm-name-prefix RagIngestionStack-S3VectorsKbKbIngestionFailureAlarm --query 'MetricAlarms[].StateValue' --output text`, then `aws bedrock-agent get-ingestion-job --region eu-west-1 --knowledge-base-id <KB_ID> --data-source-id <DS_ID> --ingestion-job-id <JOB_ID> --query 'ingestionJob.statistics'`
 
-**Expected:** The alarm is `OK`. `numberOfDocumentsFailed` is `0` (exact key `[VERIFY]`: read the whole `statistics` object).
+**Expected:** The alarm is `OK`. `numberOfDocumentsFailed` is `0`. The key is exact (AWS docs: IngestionJobStatistics, https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent_IngestionJobStatistics.html; live dev, 2026-12-03: `GetIngestionJob` on both data sources returns `numberOfDocumentsFailed`).
 
 **If it fails:** `KbIngestionFailure` in `ALARM`, or failed documents above 0: `DEPLOYER.md` section 6. A possible cause: the Knowledge Base refuses the `STRING_LIST` attribute.
 
@@ -185,7 +185,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** Run the deploy job after the review job, on the same revision.
 
-**Expected:** The hash check passes. The job does not print "the synthesized templates differ from the reviewed templates". The hash in CI matches the local hash `[VERIFY]`.
+**Expected:** The hash check passes. The job does not print "the synthesized templates differ from the reviewed templates". The hash in CI matches the local hash `[VERIFY: needs a CI run]`.
 
 **If it fails:** A refusal means the templates changed: run the review job again and approve the new diff. A refusal on an unchanged revision means CI output is not repeatable. Stop and report with both hashes.
 

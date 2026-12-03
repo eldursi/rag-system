@@ -184,7 +184,7 @@ The monthly budget is not a step in the request. It acts later: at 100 % it sets
 | Query Lambda | 20 slots, 25 s, 4,000 characters | `QUERY_RESERVED_CONCURRENCY`, `queryTimeout` (`query-api-construct.ts`); `MAX_QUERY_CHARS` (`src/modules/serving/handler.ts`) |
 | Cost guard | `dailyCap` a UTC day, `monthlyBudgetUsd` a month; values: `DEPLOYER.md`, "The file, filled" | `deployment/production.json` |
 | Haiku 4.5, grounding | 5,000,000 TPM and 10,000 RPM; 106 text units/s | AWS quotas, read live ([scalability review](../research/scalability-review-2026-11-25.md) rows KB-4, KB-11) |
-| Embedding and `QueryVectors` | Not read yet `[VERIFY]` | The only answer path calls both on every question |
+| Embedding and `QueryVectors` | Titan Text Embeddings V2 on-demand: 6,000 requests and 300,000 tokens a minute, not adjustable (live dev Service Quotas `L-26C560CE`, `L-DE641971`, 2026-12-03). `QueryVectors`: "hundreds" of requests/s per index, no fixed number ([S3 Vectors best practices](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html), read 2026-12-03) | The only answer path calls both on every question |
 
 At 20 slots and about 5 s an answer, the Lambda serves about 3 to 4 questions/s. This is inferred; no load test exists (KB-2).
 
@@ -351,7 +351,7 @@ These are settings, not measured times. At steady state, a project or space with
 - **NFR-SEC-11** (`Partial`) IAM grants must be least-privilege and name their resources.
     - Target: the KB service role and the query Lambda grants name the KB ARN, the guardrail ARN, and the model and profile ARNs.
     - How: `infra/constructs/query-api-construct.ts`. 2 documented exceptions: `bedrock:Rerank` is granted on `*` because it has no resource type (only when `rerankerModelArn` is set); `ConversationTable` gets only `GetItem` and `PutItem`; `FeedbackTable` gets only `PutItem`. On SystemStateTable each role gets only its own keys: the query role reads `content-pause`, `source#<source>` and `spend-stop` and updates `count#*`; the Budget watcher puts `spend-stop`; the Pipe role `FeedbackNotify/PipeRole` reads the `FeedbackTable` stream, publishes to `OpsAlerts` and sends to `FeedbackNotifyDlq`, with no SystemStateTable grant. `s3vectors:QueryVectors` and `GetVectors` are on the 1 index ARN.
-    - Evidence: `tests/architecture/query-api-iam.architecture.test.ts`. The deploy role is still admin-broad `[VERIFY]`.
+    - Evidence: `tests/architecture/query-api-iam.architecture.test.ts`. The deploy role is still admin-broad: the CDK CloudFormation execution role `cdk-hnb659fds-cfn-exec-role-<account>-eu-west-1` has `AdministratorAccess` attached (live dev, 2026-12-03, `ListAttachedRolePolicies`).
 - **NFR-SEC-12** (`Implemented`) Input must be validated and bounded at the API entry.
     - Target: NFR-SCALE-04.
     - How: `src/implementations/serving/lambda-handler.ts`.

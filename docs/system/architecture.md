@@ -446,7 +446,8 @@ inside inline or fenced code. It keeps a bracketed number that names no passage 
 - Converse has its own citations option (`CitationsConfig` on a document content block; the
   [Citations API for Claude models](https://aws.amazon.com/about-aws/whats-new/2025/06/citations-api-pdf-claude-models-amazon-bedrock/),
   June 2025). This system does not use it: the passages go to the model as numbered text, so Converse returns plain
-  text. No decision has evaluated that option yet. [VERIFY] which `eu.` models support it.
+  text. No decision has evaluated that option yet. [VERIFY] which `eu.` models support it: the Bedrock model pages
+  read on 2026-12-03 give no per-model list for this option.
 - Bedrock Guardrails grounding scores support. It does not check that a citation number names a retrieved passage.
 
 **Follow-ups.** `ConversationTable` (RetrievalStack) holds 1 item per session (pk `sessionId`) with the last 3 turns.
@@ -467,6 +468,10 @@ copies it from the `eu.` profile in context `modelArn` ([D-107](../decision-log.
 `project=rag-system` because of that copy. If `MODEL_ARN` is missing, the Lambda fails at cold start. The profile
 routes across EU Regions, so the role has a region-wildcarded foundation-model grant. The role also keeps
 `bedrock:GetInferenceProfile`; whether Converse needs it is `[VERIFY]` (`infra/constructs/query-api-construct.ts`).
+The AWS example policy grants inference with `bedrock:InvokeModel*` on the profile and the foundation models, and lists
+`GetInferenceProfile` with the profile-management actions ("Prerequisites for inference profiles",
+https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html, read 2026-12-03). Proof needs a dev
+deploy without the grant.
 The Non-answer check's `nonAnswerCheckModelArn` defaults to `modelArn`. Only `eu.` profiles pass `assertEuModelArn`
 (`infra/config.ts`). No code contains a model ID.
 
@@ -849,7 +854,10 @@ Recovery is 1 conditional write that names the exact lock it inspected. A concur
   data quota. Synth refuses an allowlist whose estimate is over 200,000 bytes (`checkImportPayload`).
 - **Execution history.** A very large cleanup workload can reach the 25,000-event history limit of a Standard execution.
   The 12 h timeout normally ends the run first. Then the parent fails with no email, sends no index request and keeps
-  the lock. Saved progress survives. The per-state event counts are `[VERIFY]` (`.claude/reports/d265-history-bounds.md`).
+  the lock. Saved progress survives. The per-state event counts (`.claude/reports/d265-history-bounds.md`) match live
+  dev histories (2026-12-03, `GetExecutionHistory` on ImportSource `gitlab-l6-003014` and `gitlab-l4-235050`, IndexSource
+  `gitlab-gitlab-l6-003014` and `confluence-confluence-3table-1796250901`, 1 Map child): Pass, Choice, Wait and Succeed 2
+  each; Fail 1 (`FailStateEntered`); Task 2 + 3 per attempt (5 for 1 attempt, 8 for 2); Distributed Map 6.
 - **2 sources share 1 Knowledge Base.** Only 1 ingestion job runs per Knowledge Base: the Service Quotas default `(Knowledge Bases) Concurrent ingestion jobs per knowledge base` is 1 and not adjustable (eu-west-1, read 2026-12-02).
   So the later IndexSource run gets `ConflictException`, waits 3 times 300 s, and then ends as `startRejected` or
   `activeJob`.
@@ -866,7 +874,7 @@ Recovery is 1 conditional write that names the exact lock it inspected. A concur
   action for each alarm are in the [RUNBOOK](../RUNBOOK.md).
 
 **Not yet in production.** This design is deployed to dev (2026-12-02, D-265), not to production.
-Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265). 1 IAM policy,
+Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265). Not observed live: a failed Map run and a timed-out task. 1 IAM policy,
 `IndexSourceOwnershipInspection` (`states:DescribeExecution` on the executions of both machines, for the acceptance
 Lambda), is an owner-accepted deviation from "no new infrastructure" (D-265).
 
@@ -1024,5 +1032,5 @@ This section lists what the repository cannot prove or has not finished.
 3. **Checked live, not from this repository.** The `project` cost-allocation tag is Active in the dev account's
    Billing console. `aws ce list-cost-allocation-tags` showed it, with `LastUpdatedDate` 2026-11-25T11:48:46Z
    (read 2026-11-25). Without it, the tag-filtered budgets (ADR-0018) protect nothing.
-4. **The sync design is not in production.** It is deployed to dev only (D-265). Its dev mock acceptance passed 11 of 12 checks on 2026-12-02 and 2026-12-03; L5 (history event counts) is partly done (D-265) (see
+4. **The sync design is not in production.** It is deployed to dev only (D-265). Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265) (see
    [The ingestion path, end to end](#the-ingestion-path-end-to-end)).

@@ -734,7 +734,8 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
      access mode `BASIC`).
 
   The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
-  stays, so the URL is expected to stay the same `[VERIFY]`. After that deploy, read the API URL again
+  stays, so the URL stays the same: the URL holds only the API id, the Region and the stage (AWS docs: Invoke REST APIs
+  in API Gateway, https://docs.aws.amazon.com/apigateway/latest/developerguide/how-to-call-api.html, read 2026-12-03). After that deploy, read the API URL again
   ([Quick check](#quick-check)). If it differs from the URL that Backstage
   holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
   restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.

@@ -43,7 +43,9 @@ const KB_METADATA_KEY = 'AMAZON_BEDROCK_METADATA';
 const QUERY_TEXT_LIMIT = 1024; // S3 Vectors: "Query text length per queryTexts entry: Up to 1,024 characters"
 
 // A full-text query on a field that is not ACTIVE is a ValidationException that names the field or its
-// state. [VERIFY]: the exact message; until then the match is deliberately narrow.
+// state. [VERIFY: needs a query while the text field builds]: the exact message. The S3 Vectors API
+// reference does not state it, and the dev logs hold no such error (read 2026-12-03). Until then the match is
+// deliberately narrow.
 const TEXT_FIELD_NOT_READY = /BUILDING|not (yet )?active|text search configuration/i;
 
 export function hybridRetriever(embedder: AwsSendClient, vectors: AwsSendClient, settings: HybridSettings): Retriever {

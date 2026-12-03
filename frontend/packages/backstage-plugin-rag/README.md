@@ -141,7 +141,7 @@ a request that lacks the header `x-rag-shared-secret`. It answers 403 `request/f
 The query Lambda (the AWS function that answers questions) reads the secret once each time it starts from cold.
 So a running (warm) Lambda keeps the old value after you change the secret.
 Expect 403 errors until both sides hold the same value.
-AWS states no maximum life for a warm Lambda [VERIFY]. So plan a change of the secret as a short outage of the chat.
+AWS states no exact maximum life for a warm Lambda, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html, read 2026-12-03). So plan a change of the secret as a short outage of the chat.
 
 With mode `none`, the API has no key or token to store, so there are no production secrets.
 Keep `backend.auth.dangerouslyDisableDefaultAuthPolicy` at `false`.
