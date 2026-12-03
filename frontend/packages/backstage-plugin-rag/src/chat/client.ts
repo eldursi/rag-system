@@ -24,6 +24,7 @@ import type {
  */
 export type RagApiBaseUrl = () => string | Promise<string>;
 
+/** How `RagClient` finds the API and calls it. */
 export interface RagClientOptions {
   /** Resolves the base URL of the `/query` + `/feedback` API, e.g. `http://backstage/api/rag`. */
   apiBaseUrl: RagApiBaseUrl;
@@ -31,6 +32,7 @@ export interface RagClientOptions {
   fetchImpl: typeof fetch;
 }
 
+/** Options for any request: `/query` or `/feedback`. */
 export interface RagRequestOptions {
   /**
    * Aborts the in-flight request. Passed straight to `fetch`, so the connection is actually torn
@@ -44,6 +46,7 @@ export interface RagRequestOptions {
   signal?: AbortSignal;
 }
 
+/** Options for a `/query` request. */
 export interface RagQueryOptions extends RagRequestOptions {
   /**
    * The conversation to continue: the `sessionId` of the previous answer, sent as

@@ -25,7 +25,7 @@ The rules in force on 2026-12-02. Each row names the entry or ADR that holds the
 | Agentic loop | No answer path runs an agentic loop. It reopens only with evidence and a new ADR. | [D-142](#d-142) |
 | Guardrail | The output PII mask excludes NAME, EMAIL, PHONE and USERNAME; 3 content filters at MEDIUM. No denied topics; 1 block text with its own title. | [D-118](#d-118), [D-125](#d-125), [D-155](#d-155) |
 | Exact lookup | Retired. Hybrid retrieval supplies answer evidence; deterministic related links are removed. | [D-98](#d-98), [D-209](#d-209), [D-268](#d-268), [ADR-0024](adr/0024-three-dynamodb-tables.md) |
-| Citations | Citation cards show only the link, to the page URL. The chat shows no related links (D-268). | [D-119](#d-119), [D-163](#d-163), [D-160](#d-160), [D-264](#d-264) |
+| Citations | Source chips and `[n]` markers in the answer link only to the page URL. The chat shows no related links (D-268). | [D-271](#d-271), [D-119](#d-119), [D-163](#d-163), [D-160](#d-160), [D-264](#d-264) |
 | API access | Mode `none` is the default: no authentication, no IP allowlist (owner re-confirmed 2026-11-27). Mode `secret-header` is available. | [ADR-0019](adr/0019-public-unauthenticated-query-api-no-ip-allowlist.md), [ADR-0020](adr/0020-api-protection-modes-none-and-secret-header.md), [D-198](#d-198) |
 | API endpoint | REGIONAL REST API, TLS 1.2 or 1.3. No `GET` method. Only allowlisted browser origins pass. | [D-169](#d-169), [D-186](#d-186) |
 | Backstage limits | Per-user limits in the Backstage backend; stage throttle 3 requests a second, burst 10. Plugin versions pinned to Backstage 1.51.0. | [D-139](#d-139), [D-141](#d-141), [D-140](#d-140) |
@@ -2901,7 +2901,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 
 
 <a id="d-268"></a>
-### D-268 Three DynamoDB tables; exact related links retire; conversations expire logically *(2026-12-02, owner-approved; ADR-0024; not deployed)*
+### D-268 Three DynamoDB tables; exact related links retire; conversations expire logically *(2026-12-02, owner-approved; ADR-0024; deployed to dev)*
 
 - **Decision.** SystemStateTable reuses the `FreshnessTable` resource and holds ownership, freshness, controls and counters. Only counters receive `ttl`. Production PITR remains enabled. Action-specific key restrictions preserve least privilege.
 - **Retired.** Exact lookup and deterministic related links, including row writes, checkpoint bookkeeping, repair markers and frontend rendering. The owner accepts losing aliases absent from document bodies. Identifier metadata used by evaluation drafting remains.
@@ -2910,6 +2910,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Feedback.** No stored source IP; the writer receives only `PutItem`. The existing stream, notification behaviour and 30-day TTL remain.
 - **Resource approval.** The owner explicitly approves deleting ExactIndexTable and CostTable during a future reviewed deployment, after required CostTable records are preserved. No live action occurs during implementation. See [cutover](dynamodb-cutover.md).
 - **Architecture tests.** Table ownership, IAM, environment and wire-contract checks change with this decision. Retired-feature tests disappear; hybrid, checkpoint, authorisation, ownership and notification guarantees remain tested.
+- **Live check (2026-12-03, dev).** Only the 3 tables exist. Passed: answer with `count#<date>` +1; follow-up stored (`lastTurn`, `ttl` now + 24 h); expired session (`ttl <= now`) starts a new session (`sessionRestarted`); daily cap 429 `cost/over-cap`; Spend stop 429 `cost/spend-stop`; Content pause 503 `content/paused`; stale `source#` gives `index.stale`; feedback items have no `sourceIp`. Open: a context-dependent follow-up was refused by grounding (0.63 < 0.7) though retrieval found the right page; cause unverified.
 
 <a id="d-269"></a>
 ### D-269 🟢 The corpus is what is configured for import; no Content owner approval *(2026-12-03, owner decision; supersedes [D-233](#d-233); amends [ADR-0010](adr/0010-index-only-employee-readable-corpus.md))*
@@ -2929,4 +2930,15 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Removed.** `FeedbackNotifyFn`, its mapping and failure queue, the daily cap of 25 and the `notify-cap#` key family with its IAM grant, `FeedbackNotifyError`, `@aws-sdk/client-sns`, and the 2nd wiring file (AGENTS.md rule 3). `MAX_ATTEMPTS_FOR_AUDIT_AND_NOTIFY` is now `MAX_ATTEMPTS_FOR_AUDIT`.
 - **Accepted risks.** A repeated down sends again. No cap on a public route (mode `none`, ADR-0019). Occasional duplicate or missed emails; the report stays in `FeedbackTable`.
 - **Tests changed.** `alarm-names.architecture.test.ts` pins `FeedbackNotifyDlqAlarm` (rule 9). `feedback-notify-synth.test.ts` is rewritten; `removed-features.test.ts` gains the notifier entry.
-- **Open.** The template escaping of quotes and newlines in a comment `[VERIFY]` in dev after a deploy.
+- **Live check (2026-12-03, dev).** Deployed; the Pipe is `RUNNING`; no event source mapping remains. 6 thumbs-down writes gave 6 Pipe invocations, 6 SNS deliveries, 0 failures, an empty DLQ and 0 Pipe log events; up-votes and invalid requests gave none. A comment with quotes, a backslash and a newline went through without a DLQ message. The full chain chat UI → Backstage backend plugin → API → `FeedbackTable` → Pipe → `OpsAlerts` passed in 1 test. Email bodies, from the owner's inbox screenshots (2026-12-03): 6 emails, 06:40-06:43 UTC, subject "AWS Notification Message", sender `rag-ops-alerts`. The Pipe escapes values: the hostile comment arrived as valid JSON with its quotes, backslash and newline escaped. A report without category or comment shows `""` for both. No fallback template is needed (D5).
+
+<a id="d-271"></a>
+### D-271 🟢 The chat panel uses a chat-thread layout *(2026-12-03, owner decision: option A of 4 mock-ups)*
+
+- **Decision.** The question box is pinned at the bottom of the panel, and the thread scrolls above it. A question shows as a bubble. The answer has no box. A `[n]` marker in the text links to source n: a remark plugin (`citationLinker`, `answer-view.ts`) links markers in parsed text nodes only, never in code or existing links, and uses no regex lookbehind (Safari before 16.4 rejects it). Sources are small chips. Copy, thumbs-up and thumbs-down sit in 1 row with the index age. While a question is in flight, the send button is the Stop button. The question box empties on send; after an error, a timeout or a Stop, the question comes back into the box. "New conversation" is an icon in the panel header, shown once there is a turn (owner decisions, 2026-12-03).
+- **Feedback.** Thumbs-down opens 1-click category chips (optional) and a comment. The button is "Send report". The wire payload does not change.
+- **Empty state.** A title and 1 line on what the docs cover. No example questions: fixed examples could name docs a company does not have (owner decision).
+- **Not changed.** Material UI v4 in the widget only; the chat core stays plain React and CSS with inline SVG icons. No new dependency, no backend or contract change.
+- **Verified (2026-12-03).** An independent check of AC1-AC13 in Chromium, light and dark, 420 and 360 px: all text pairs at least 4.5:1 after 2 fixes (amber age dot on a stale refusal; placeholder colour). Focus stays in the question box after send and Stop, and moves to the confirmation after a report. Not checked: Firefox, WebKit, VoiceOver, a real Backstage host.
+- **Code review (2026-12-03, 2 passes, 20 findings fixed test-first).** Focus stays in the question box while typing after feedback; Cancel returns focus to the report button; a failed send keeps focus on "Send report". Adjacent markers `[1][2]` both link; a URL with a space is percent-encoded. Copy reports "Copy failed" and announces the result. A new turn scrolls to its top. The thread has no `aria-live`; 1 hidden status line says "Answer ready" or "No answer found". All wording, including the widget header, comes from `answer-view.ts`. 183 plugin tests.
+- **Tests changed.** `RagChat.test.tsx`: the category tests use chips, "Submit" is "Send report", loading shows Stop in place of Ask; 5 new layout tests. `answer-view.test.ts`: marker links and the refusal hint.

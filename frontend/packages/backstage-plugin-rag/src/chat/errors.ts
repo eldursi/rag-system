@@ -27,6 +27,7 @@ export const RAG_ERROR_KIND = {
   notAllowed: 'not_allowed',
 } as const;
 
+/** An error kind the client makes itself, not the backend. */
 export type RagClientErrorKind = (typeof RAG_ERROR_KIND)[keyof typeof RAG_ERROR_KIND];
 
 /**
@@ -34,9 +35,10 @@ export type RagClientErrorKind = (typeof RAG_ERROR_KIND)[keyof typeof RAG_ERROR_
  *
  * An `AbortSignal` carries its `reason`, and `fetch` rejects with exactly that value, so the
  * reason is the only channel through which the client can learn which abort happened.
- * `useRagQuery` (`react.ts`) says why it composes the two sources by hand.
+ * `useRagQuery` (`hooks.ts`) says why it composes the two sources by hand.
  */
 export const RAG_TIMEOUT_ABORT_REASON = 'rag:timeout';
+/** The abort reason for a Stop, a newer question or an unmount: reported as `cancelled`. */
 export const RAG_CANCEL_ABORT_REASON = 'rag:cancelled';
 
 /**

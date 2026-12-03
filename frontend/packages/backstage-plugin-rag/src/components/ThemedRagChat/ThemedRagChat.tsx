@@ -2,7 +2,7 @@
 // It decides no wording: that is `src/chat/answer-view.ts`.
 import { useMemo, type CSSProperties } from 'react';
 import { darken, lighten, useTheme, type Theme } from '@material-ui/core';
-import { RagChat } from '../../chat/RagChat.js';
+import { RagChat, type RagChatProps } from '../../chat/RagChat.js';
 import { useRagClient } from '../../hooks/useRagClient.js';
 
 // The refusal and error boxes use the formula of MUI v4's own Alert ("standard" variant), which
@@ -42,14 +42,16 @@ export function ragChatThemeVars(theme: Theme): Record<`--rag-chat-${string}`, s
  * `<RagChat>` with a client from Backstage's APIs and colours from the host theme. The wrapper
  * carries `data-theme` (`light` or `dark`) from `theme.palette.type`, for host CSS and tests.
  */
-export function ThemedRagChat(): React.JSX.Element {
+export function ThemedRagChat({
+  onNewConversationChange,
+}: Pick<RagChatProps, 'onNewConversationChange'> = {}): React.JSX.Element {
   const theme = useTheme<Theme>();
   const client = useRagClient();
   const style = useMemo(() => ragChatThemeVars(theme) as CSSProperties, [theme]);
 
   return (
-    <div data-theme={theme.palette.type}>
-      <RagChat client={client} style={style} />
+    <div data-theme={theme.palette.type} style={{ height: '100%' }}>
+      <RagChat client={client} style={style} onNewConversationChange={onNewConversationChange} />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RagClient } from '../../src/chat/client.js';
 import { RAG_QUERY_TIMEOUT_MS } from '../../src/chat/errors.js';
+import { AnswerView } from '../../src/chat/AnswerView.js';
 import { RagChat } from '../../src/chat/RagChat.js';
 import { GUARDRAIL_BLOCK_TEXT, type RagAnswer } from '../../src/chat/types.js';
 
@@ -49,6 +50,30 @@ const refusalAnswer: RagAnswer = {
   refused: true,
   traceId: 'trace-refused-1',
 };
+
+/** A fetch that hangs until its signal fires, like a real request to a wedged backend. */
+function hangingClient(): { client: RagClient; signals: AbortSignal[] } {
+  const signals: AbortSignal[] = [];
+  const fetchImpl = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init?.signal;
+    if (signal) signals.push(signal);
+    return new Promise<Response>((_resolve, reject) => {
+      if (!signal) return;
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  }) as typeof fetch;
+  return { client: new RagClient({ apiBaseUrl: () => 'https://api.example.com', fetchImpl }), signals };
+}
+
+function typeAndSubmit(question: string): void {
+  const textarea = screen.getByRole('textbox', { name: /ask a question/i });
+  fireEvent.change(textarea, { target: { value: question } });
+  fireEvent.submit(textarea.closest('form') as HTMLFormElement);
+}
 
 async function askQuestion(question: string): Promise<void> {
   const user = userEvent.setup();
@@ -131,7 +156,7 @@ describe('<RagChat>', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /report a problem/i }));
     await user.type(screen.getByLabelText(/what went wrong/i), 'wrong citation');
-    await user.click(screen.getByRole('button', { name: /^submit$/i }));
+    await user.click(screen.getByRole('button', { name: 'Send report' }));
 
     expect(await screen.findByText(/thanks.+reported/i)).toBeInTheDocument();
 
@@ -156,16 +181,16 @@ describe('<RagChat>', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /report a problem/i }));
 
-    const select = screen.getByLabelText(/category/i) as HTMLSelectElement;
-    expect(select.value).toBe('');
-    const options = Array.from(select.options).filter((o) => o.value !== '');
-    expect(options.map((o) => o.textContent)).toEqual([
-      'Not factually correct',
-      'Outdated',
-      'Missing source',
-      'Other',
-    ]);
-    expect(options.map((o) => o.value)).toEqual(['not-factually-correct', 'outdated', 'missing-source', 'other']);
+    // 1-click category chips: toggle buttons in a labelled group, none chosen at first.
+    const group = screen.getByRole('group', { name: /category/i });
+    const chips = within(group).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['Not factually correct', 'Outdated', 'Missing source', 'Other']);
+    expect(chips.every((c) => c.getAttribute('aria-pressed') === 'false')).toBe(true);
+    // A 2nd click on the chosen chip clears the choice: the category stays optional.
+    await user.click(chips[1]!);
+    expect(chips[1]).toHaveAttribute('aria-pressed', 'true');
+    await user.click(chips[1]!);
+    expect(chips[1]).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('reports a problem: a chosen category goes into the feedback payload', async () => {
@@ -180,8 +205,8 @@ describe('<RagChat>', () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /report a problem/i }));
-    await user.selectOptions(screen.getByLabelText(/category/i), 'Outdated');
-    await user.click(screen.getByRole('button', { name: /^submit$/i }));
+    await user.click(within(screen.getByRole('group', { name: /category/i })).getByRole('button', { name: 'Outdated' }));
+    await user.click(screen.getByRole('button', { name: 'Send report' }));
 
     expect(await screen.findByText(/thanks.+reported/i)).toBeInTheDocument();
     const feedbackCall = calls.find((c) => c.url.endsWith('/feedback'));
@@ -190,6 +215,81 @@ describe('<RagChat>', () => {
       verdict: 'down',
       category: 'outdated',
     });
+  });
+
+  it('reports a problem from the keyboard: Space picks a chip, focus is never lost after the confirmation', async () => {
+    const { client, calls } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(200, { ok: true })
+    );
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: /report a problem/i }).focus();
+    await user.keyboard('{Enter}');
+    within(screen.getByRole('group', { name: /category/i })).getByRole('button', { name: 'Outdated' }).focus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Outdated' })).toHaveAttribute('aria-pressed', 'true');
+    screen.getByRole('button', { name: 'Send report' }).focus();
+    await user.keyboard('{Enter}');
+
+    const thanks = await screen.findByText(/thanks.+reported/i);
+    // The focused button is gone; focus moves to the confirmation, not to the page body.
+    expect(document.activeElement).toBe(thanks);
+    expect(JSON.parse(String(calls.find((c) => c.url.endsWith('/feedback'))?.init?.body))).toEqual({
+      traceId: 'trace-grounded-1', verdict: 'down', category: 'outdated',
+    });
+  });
+
+  // Cancel unmounts the focused button: focus goes back to the button that opened the form.
+  it('reports a problem from the keyboard: Cancel puts focus on the report button', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(200, { ok: true })
+    );
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const user = userEvent.setup();
+    const reportButton = screen.getByRole('button', { name: 'Report a problem with this answer' });
+    reportButton.focus();
+    await user.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(reportButton);
+  });
+
+  // A `disabled` button drops focus to the page body in a browser; `aria-disabled` keeps it, so a
+  // failed send leaves focus on "Send report", ready for a retry, while the alert reads the error.
+  it('keeps focus on "Send report" while sending and after a failed send', async () => {
+    let failFeedback: (response: Response) => void = () => undefined;
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/query')) return jsonResponse(200, groundedAnswer);
+      return new Promise<Response>((resolve) => { failFeedback = resolve; });
+    }) as typeof fetch;
+    const client = new RagClient({ apiBaseUrl: () => 'https://api.example.com', fetchImpl });
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: 'Report a problem with this answer' }).focus();
+    await user.keyboard('{Enter}');
+    const send = screen.getByRole('button', { name: 'Send report' });
+    send.focus();
+    await user.keyboard('{Enter}');
+
+    expect(send).not.toBeDisabled();
+    expect(send).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).toBe(send);
+
+    await act(async () => failFeedback(jsonResponse(500, { error: 'down', kind: 'serving/unexpected' })));
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't submit feedback");
+    expect(document.activeElement).toBe(send);
+    expect(send).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('reports a problem: thumbs-up submits verdict "up" immediately', async () => {
@@ -213,6 +313,26 @@ describe('<RagChat>', () => {
       verdict: 'up',
     });
   });
+
+  // The confirmation takes focus once, when it appears; typing later must not pull focus back to it.
+  it('keeps focus in the question box while typing after a feedback is sent', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(200, { ok: true })
+    );
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /this answer was helpful/i }));
+    await screen.findByText(/thanks.+reported/i);
+
+    const input = screen.getByLabelText('Ask a question') as HTMLTextAreaElement;
+    await user.click(input);
+    await user.type(input, 'ab');
+    expect(input.value).toBe('ab');
+    expect(document.activeElement).toBe(input);
+  });
 });
 
 /**
@@ -220,30 +340,6 @@ describe('<RagChat>', () => {
  * whether the request timed out or was cancelled.
  */
 describe('<RagChat> when a request does not come back', () => {
-  /** A fetch that hangs until its signal fires, like a real request to a wedged backend. */
-  function hangingClient(): { client: RagClient; signals: AbortSignal[] } {
-    const signals: AbortSignal[] = [];
-    const fetchImpl = ((_input: RequestInfo | URL, init?: RequestInit) => {
-      const signal = init?.signal;
-      if (signal) signals.push(signal);
-      return new Promise<Response>((_resolve, reject) => {
-        if (!signal) return;
-        if (signal.aborted) {
-          reject(signal.reason);
-          return;
-        }
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      });
-    }) as typeof fetch;
-    return { client: new RagClient({ apiBaseUrl: () => 'https://api.example.com', fetchImpl }), signals };
-  }
-
-  function typeAndSubmit(question: string): void {
-    const textarea = screen.getByRole('textbox', { name: /ask a question/i });
-    fireEvent.change(textarea, { target: { value: question } });
-    fireEvent.submit(textarea.closest('form') as HTMLFormElement);
-  }
-
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -254,7 +350,9 @@ describe('<RagChat> when a request does not come back', () => {
     render(<RagChat client={client} />);
 
     act(() => typeAndSubmit('why is the sky blue?'));
-    expect(screen.getByRole('button', { name: 'Asking…' })).toBeInTheDocument();
+    // While a question is in flight, the send button is the Stop button.
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask' })).not.toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RAG_QUERY_TIMEOUT_MS);
@@ -306,6 +404,25 @@ describe('<RagChat> when a request does not come back', () => {
 
 // Input properties a keyboard or screen-reader user can feel.
 describe('RagChat: input handling a keyboard or screen-reader user depends on', () => {
+  // jsdom has no `CSS.supports`, like a browser without `field-sizing: content`: the box grows by script.
+  it('grows the question box to its content when CSS cannot, and shrinks it back after a send', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(404, {})
+    );
+    render(<RagChat client={client} />);
+    const input = screen.getByRole('textbox', { name: /ask a question/i }) as HTMLTextAreaElement;
+    // jsdom does no layout: the content height is the line count times 20 px.
+    Object.defineProperty(input, 'scrollHeight', { get: () => input.value.split('\n').length * 20 });
+
+    const user = userEvent.setup();
+    await user.type(input, 'line one{Shift>}{Enter}{/Shift}line two');
+    expect(input.style.height).toBe('40px');
+
+    await user.keyboard('{Enter}');
+    await screen.findByText(/Rayleigh scattering/);
+    expect(input.style.height).toBe('20px');
+  });
+
   it('does not submit when Enter confirms an IME candidate', async () => {
     const { client, calls } = makeClient(() => jsonResponse(200, groundedAnswer));
     render(<RagChat client={client} />);
@@ -326,24 +443,128 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     await waitFor(() => expect(calls).toHaveLength(1));
   });
 
-  it('keeps the question focused and readable while the request is in flight', async () => {
-    let release: (r: Response) => void = () => {};
-    const pending = new Promise<Response>((resolve) => { release = resolve; });
-    const { client } = makeClient(() => pending as unknown as Response);
+  // Owner decision: the box empties on send and the question shows as the pending bubble; after a
+  // failure (error, timeout, Stop) the question comes back, so 1 press sends it again.
+  it('empties the question box on send, keeps focus in it, and gives the question back after a Stop', async () => {
+    const { client } = hangingClient();
     render(<RagChat client={client} />);
     const input = screen.getByLabelText('Ask a question') as HTMLTextAreaElement;
+    const user = userEvent.setup();
 
-    await userEvent.type(input, 'how do I roll back a deploy?');
-    fireEvent.keyDown(input, { key: 'Enter' });
+    await user.type(input, 'how do I roll back a deploy?');
+    await user.keyboard('{Enter}');
 
-    // `disabled` would drop focus to <body> while the request runs: no way to re-read or
-    // copy your own question, and nothing for a screen reader to return to.
+    // `disabled` would drop focus to <body> while the request runs; `readOnly` keeps it.
     await waitFor(() => expect(input.readOnly).toBe(true));
     expect(input.disabled, 'a disabled field cannot hold focus').toBe(false);
     expect(document.activeElement).toBe(input);
-    expect(input.value).toBe('how do I roll back a deploy?');
+    expect(input.value).toBe('');
+    expect(document.querySelector('.rag-chat__question')).toHaveTextContent('how do I roll back a deploy?');
 
-    await act(async () => { release(jsonResponse(200, groundedAnswer)); });
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/cancel/i);
+    expect(input.value).toBe('how do I roll back a deploy?');
+  });
+
+  it('gives the question back after a timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client } = hangingClient();
+      render(<RagChat client={client} />);
+      const input = screen.getByLabelText('Ask a question') as HTMLTextAreaElement;
+
+      act(() => typeAndSubmit('how do I roll back a deploy?'));
+      expect(input.value).toBe('');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RAG_QUERY_TIMEOUT_MS);
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/no response after/i);
+      expect(input.value).toBe('how do I roll back a deploy?');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the question box empty after an answer', async () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+    expect((screen.getByLabelText('Ask a question') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  // Send and Stop replace each other, so the focused button unmounts; focus must go back to the box.
+  it('keeps focus in the question box after a click on send and a click on Stop', async () => {
+    const { client } = hangingClient();
+    render(<RagChat client={client} />);
+    const input = screen.getByLabelText('Ask a question');
+    const user = userEvent.setup();
+
+    await user.type(input, 'why is the sky blue?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(document.activeElement).toBe(input);
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await screen.findByRole('alert');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('keeps focus in the question box when send and Stop are activated from the keyboard', async () => {
+    const { client } = hangingClient();
+    render(<RagChat client={client} />);
+    const input = screen.getByLabelText('Ask a question');
+    const user = userEvent.setup();
+
+    await user.type(input, 'why is the sky blue?');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ask' }));
+    await user.keyboard('{Enter}');
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(document.activeElement).toBe(input);
+
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }));
+    await user.keyboard('{Enter}');
+    await screen.findByRole('alert');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('tabs through an answer in reading order: markers, sources, copy, thumbs-up, thumbs-down', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse(200, {
+        ...groundedAnswer,
+        answer: 'Blue light scatters [1] and so does red [2].',
+        citations: [
+          { title: 'Sky FAQ', sourceUri: 'https://docs.example.com/sky' },
+          { title: 'Sea FAQ', sourceUri: 'https://docs.example.com/sea' },
+        ],
+      })
+    );
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    const first = await screen.findByRole('link', { name: 'Source 1' });
+
+    const user = userEvent.setup();
+    first.focus();
+    const order = [document.activeElement];
+    for (let i = 0; i < 6; i += 1) {
+      await user.tab();
+      order.push(document.activeElement);
+    }
+    expect(order.map((el) => el?.getAttribute('aria-label') ?? el?.textContent)).toEqual([
+      'Source 1',
+      'Source 2',
+      'Sky FAQ',
+      'Sea FAQ',
+      'Copy answer',
+      'This answer was helpful',
+      'Report a problem with this answer',
+    ]);
   });
 
   it('numbers each citation for a screen reader without adding a dead tab stop', async () => {
@@ -364,6 +585,191 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     expect(marker, 'the number is still rendered').not.toBeNull();
     expect(marker?.getAttribute('aria-hidden'), 'not interactive is not the same as not readable').toBeNull();
     expect(marker?.textContent?.trim()).toBe('1');
+  });
+});
+
+describe('<RagChat> chat layout', () => {
+  // The thread holds its own status and alert regions; a live thread around them reads each twice.
+  // A new turn is announced instead by 1 short line in a status region outside the thread.
+  it('announces a new answer once, in 1 status line outside the thread, not a live thread', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, groundedAnswer) : jsonResponse(404, {})
+    );
+    const { container } = render(<RagChat client={client} />);
+    const thread = container.querySelector('.rag-chat__result') as HTMLElement;
+    expect(thread).not.toHaveAttribute('aria-live');
+
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+
+    const announcer = container.querySelector('.rag-chat__announcer') as HTMLElement;
+    expect(announcer).toHaveAttribute('role', 'status');
+    expect(thread.contains(announcer)).toBe(false);
+    expect(announcer).toHaveTextContent(/^Answer ready$/);
+  });
+
+  it('announces a refusal as "No answer found", and the refusal box is not a second status region', async () => {
+    const { client } = makeClient((call) =>
+      call.url.endsWith('/query') ? jsonResponse(200, refusalAnswer) : jsonResponse(404, {})
+    );
+    const { container } = render(<RagChat client={client} />);
+    await askQuestion('something totally ungrounded');
+    await screen.findByText(/couldn.t find an answer/i);
+
+    expect(container.querySelector('.rag-chat__announcer')).toHaveTextContent(/^No answer found$/);
+    expect(container.querySelector('.rag-chat__refusal')).not.toHaveAttribute('role');
+  });
+
+  it('shows an empty state with no example questions before the first question', () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    expect(screen.getByText('Ask a question about the internal docs')).toBeInTheDocument();
+    expect(document.querySelector('.rag-chat__empty')?.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('puts the thread above the question box and the question in its own bubble', async () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+    expect(screen.queryByText('Ask a question about the internal docs')).not.toBeInTheDocument();
+    const thread = document.querySelector('.rag-chat__result')!;
+    const form = document.querySelector('.rag-chat__form')!;
+    expect(thread.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('.rag-chat__question')).toHaveTextContent('why is the sky blue?');
+  });
+
+  it('links a [n] marker in the answer text to source n', async () => {
+    const { client } = makeClient(() => jsonResponse(200, { ...groundedAnswer, answer: 'Blue light scatters more [1].' }));
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    const marker = await screen.findByRole('link', { name: 'Source 1' });
+    expect(marker).toHaveTextContent('1');
+    expect(marker).toHaveAttribute('href', 'https://docs.example.com/sky');
+    expect(marker).toHaveAttribute('target', '_blank');
+  });
+
+  // A raw space would end the Markdown link early, so the marker would stay text.
+  it('links a marker whose source URL has a space, with the encoded URL', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse(200, {
+        ...groundedAnswer,
+        answer: 'See the page [1].',
+        citations: [{ title: 'Page Name', sourceUri: 'https://c.example/x/Page Name' }],
+      })
+    );
+    render(<RagChat client={client} />);
+    await askQuestion('where is the page?');
+    const marker = await screen.findByRole('link', { name: 'Source 1' });
+    expect(marker).toHaveAttribute('href', 'https://c.example/x/Page%20Name');
+  });
+
+  it('copies the answer text', async () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByText(/Rayleigh scattering/);
+    // user-event puts a clipboard stub on navigator; read it back.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Copy answer' }));
+    expect(await navigator.clipboard.readText()).toBe(groundedAnswer.answer);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    // A changed button name is not read out by itself: a status line says it.
+    expect(document.querySelector('.rag-chat__copy-status')).toHaveAttribute('role', 'status');
+    expect(document.querySelector('.rag-chat__copy-status')).toHaveTextContent(/^Copied$/);
+  });
+
+  // On plain http there is no `navigator.clipboard`: a copy button there would do nothing.
+  it('shows no copy button when the clipboard API is missing', async () => {
+    const { client } = makeClient(() => jsonResponse(200, groundedAnswer));
+    render(<RagChat client={client} />);
+    // user-event installs its clipboard stub in setup(); remove it after that.
+    const user = userEvent.setup();
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    try {
+      await user.type(screen.getByRole('textbox', { name: /ask a question/i }), 'why is the sky blue?');
+      await user.keyboard('{Enter}');
+      await screen.findByText(/Rayleigh scattering/);
+      expect(screen.queryByRole('button', { name: 'Copy answer' })).not.toBeInTheDocument();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  // While loading, the pending bubble at the bottom stays in view. A long answer is read from its
+  // start, so a new turn scrolls its top, not its end, to the top of the thread.
+  it('keeps the pending question in view, then scrolls the top of the new turn to the top of the thread', async () => {
+    let respond: (response: Response) => void = () => undefined;
+    const fetchImpl = (() => new Promise<Response>((resolve) => { respond = resolve; })) as typeof fetch;
+    const client = new RagClient({ apiBaseUrl: () => 'https://api.example.com', fetchImpl });
+    render(<RagChat client={client} />);
+    const thread = document.querySelector<HTMLElement>('.rag-chat__result')!;
+    Object.defineProperty(thread, 'scrollHeight', { configurable: true, value: 640 });
+    // Layout jsdom lacks: the thread starts 100 px down the page; the newest turn starts 250 px into
+    // the thread's content, so on screen it moves up as the thread scrolls down.
+    const TURN_OFFSET = 250;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this === thread ? 100 : 100 + TURN_OFFSET - thread.scrollTop;
+      return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) };
+    });
+
+    try {
+      await askQuestion('why is the sky blue?');
+      await screen.findByRole('button', { name: 'Stop' });
+      expect(thread.scrollTop).toBe(640);
+
+      await act(async () => respond(jsonResponse(200, groundedAnswer)));
+      await screen.findByText(/Rayleigh scattering/);
+      expect(thread.scrollTop).toBe(TURN_OFFSET);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('says "Copy failed" when the clipboard refuses', async () => {
+    const { client } = makeClient(() => jsonResponse(404, {}));
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      render(<AnswerView answer={groundedAnswer} client={client} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy answer' }));
+      expect(await screen.findByRole('button', { name: 'Copy failed' })).toHaveAttribute('title', 'Copy failed');
+      expect(document.querySelector('.rag-chat__copy-status')).toHaveTextContent(/^Copy failed$/);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  it('clears the "Copied" timer when the answer unmounts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { client } = makeClient(() => jsonResponse(404, {}));
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
+    try {
+      const { unmount } = render(<AnswerView answer={groundedAnswer} client={client} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy answer' }));
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  it('gives a not-found refusal a hint on what to try next', async () => {
+    const { client } = makeClient(() => jsonResponse(200, refusalAnswer));
+    render(<RagChat client={client} />);
+    await askQuestion('something totally ungrounded');
+    expect(await screen.findByText('Try other words, or name the project or space.')).toBeInTheDocument();
   });
 });
 
@@ -397,6 +803,16 @@ describe('<RagChat> index age', () => {
     expect(await screen.findByText('Docs last refreshed 3 hours ago')).toBeTruthy();
   });
 
+  it('marks the age line as a warning (amber dot) for a stale index, on an answer and on a refusal', async () => {
+    for (const body of [{ ...groundedAnswer, index: index({ stale: true }) }, { ...refusalAnswer, index: index({ stale: true }) }]) {
+      const { unmount } = render(<RagChat client={makeClient(() => jsonResponse(200, body)).client} />);
+      await askQuestion('why is the sky blue?');
+      const age = await screen.findByText('Docs last refreshed 3 hours ago');
+      expect(age).toHaveClass('rag-chat__index-age--warn');
+      unmount();
+    }
+  });
+
   it('shows the age under a paused error', async () => {
     await askWith({ error: 'Answering is paused.', kind: 'content/paused', index: index() }, 503);
     expect(await screen.findByText('Answering is paused.')).toBeTruthy();
@@ -405,7 +821,7 @@ describe('<RagChat> index age', () => {
 });
 
 // Continuing a conversation. The thread keeps every turn; a follow-up sends
-// back the session; "New conversation" starts again.
+// back the session. "New conversation" is in the widget header: `test/RagChatWidget.test.tsx`.
 describe('<RagChat> conversation thread', () => {
   const sessionHeader = (call: RecordedCall | undefined) =>
     (call?.init?.headers as Record<string, string> | undefined)?.['x-rag-session-id'];
@@ -431,21 +847,5 @@ describe('<RagChat> conversation thread', () => {
     expect(screen.getAllByText(/Rayleigh scattering/)).toHaveLength(2);
     expect(sessionHeader(calls[0])).toBeUndefined();
     expect(sessionHeader(calls[1])).toBe('sess-1');
-  });
-
-  it('offers "New conversation" once there is a turn; it clears the thread and the session', async () => {
-    const { client, calls } = makeClient(() => jsonResponse(200, { ...groundedAnswer, sessionId: 'sess-1' }));
-    render(<RagChat client={client} />);
-    expect(screen.queryByRole('button', { name: 'New conversation' })).not.toBeInTheDocument();
-
-    await askQuestion('why is the sky blue?');
-    await screen.findByText(/Rayleigh scattering/);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'New conversation' }));
-
-    expect(screen.queryByText(/Rayleigh scattering/)).not.toBeInTheDocument();
-    expect(document.querySelector('.rag-chat__question')).toBeNull();
-    await askQuestion('something else');
-    await screen.findByText(/Rayleigh scattering/);
-    expect(sessionHeader(calls[1])).toBeUndefined();
   });
 });

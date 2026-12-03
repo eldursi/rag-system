@@ -5,6 +5,7 @@ import { RAG_CANCEL_ABORT_REASON, RAG_QUERY_TIMEOUT_MS, RAG_TIMEOUT_ABORT_REASON
 import { NEW_CONVERSATION, addTurn, type RagConversation } from './conversation.js';
 import type { RagFeedbackInput, RagResult } from './types.js';
 
+/** What `useRagQuery` returns. */
 export interface UseRagQueryResult {
   /**
    * Asks one question. Resolves to the result it stored, or null when the result was dropped (a
@@ -24,8 +25,8 @@ export interface UseRagQueryResult {
  * three things that can go wrong with an in-flight request are handled once, here:
  *
  * 1. **It never comes back.** Every call carries a `timeoutMs` deadline, after which the request
- *    is aborted and reported as `kind: 'timeout'`, so a wedged backend cannot leave the UI on
- *    "Asking…".
+ *    is aborted and reported as `kind: 'timeout'`, so a wedged backend cannot leave the UI
+ *    in the loading state.
  * 2. **The tree unmounts while it is in flight.** The request is aborted on unmount, so the
  *    browser does not hold a socket for a page nobody is looking at, and its response is dropped.
  * 3. **A newer question supersedes it.** Two Enter presses in the same frame both observe
@@ -96,6 +97,7 @@ export function useRagQuery(
   return { ask, cancel, loading, result };
 }
 
+/** What `useRagConversation` returns. */
 export interface UseRagConversationResult {
   /**
    * Asks a question in this conversation: it sends back the session the last answer ended in.
@@ -151,8 +153,10 @@ export function useRagConversation(
   return { ask, cancel, reset, loading, conversation };
 }
 
+/** Where a feedback post is: not sent, in flight, sent or failed. */
 export type UseRagFeedbackState = 'idle' | 'sending' | 'sent' | 'error';
 
+/** What `useRagFeedback` returns: `submit` posts 1 feedback, `state` says where it is. */
 export interface UseRagFeedbackResult {
   submit: (input: RagFeedbackInput) => Promise<void>;
   state: UseRagFeedbackState;

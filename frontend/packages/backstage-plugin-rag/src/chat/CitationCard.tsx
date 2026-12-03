@@ -2,6 +2,7 @@
 // Must not decide the label or link; that is `answer-view.ts`.
 import type { CitationView } from './answer-view.js';
 
+/** Props of `<CitationCard>`. */
 export interface CitationCardProps {
   citation: CitationView;
 }

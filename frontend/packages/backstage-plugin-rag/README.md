@@ -156,7 +156,7 @@ Do this test in the real Backstage, after you sign in.
 3. Expect an answer with at least 1 numbered citation (a link to a source), and an index line "Docs last refreshed ...".
 
 4. Ask a follow-up in the same panel: `And who approves it?` Expect a second answer below the first, and a
-   "New conversation" button.
+   "New conversation" icon button in the panel header, next to the close button.
 
 The question comes from `sample-corpus/runbooks/deployment-and-rollback.md`.
 A source can be connected but not hold that page. Then you get a refusal, "Couldn't find an answer", instead.

@@ -1,35 +1,118 @@
 // Draws one answer from `toAnswerView`.
 // Must not decide wording; that is `answer-view.ts`.
-import ReactMarkdown from 'react-markdown';
-import { toAnswerView, type IndexView } from './answer-view.js';
+import { useEffect, useRef, useState } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import { CITATIONS_LABEL, COPY_BUTTON, citationLinker, isMarkerTitle, toAnswerView, type IndexView } from './answer-view.js';
 import type { RagClient } from './client.js';
 import type { RagAnswer } from './types.js';
 import { CitationCard } from './CitationCard.js';
 import { FeedbackControl } from './FeedbackControl.js';
+import { Icon } from './icons.js';
 
+/** Props of `<AnswerView>`. */
 export interface AnswerViewProps {
   answer: RagAnswer;
   client: RagClient;
 }
 
-/** The index age under a response, with a visible warning when the index is stale or partial. */
+/** The index warnings: visible, never only a muted line. */
+function IndexWarnings({ index }: { index?: IndexView }): React.JSX.Element | null {
+  if (!index?.warnings.length) return null;
+  return (
+    <>
+      {index.warnings.map((warning) => (
+        <p key={warning} className="rag-chat__index-warning" role="status">
+          <Icon name="warn" />
+          {warning}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The index age: a green dot, amber when `index.warn`. A `span` at the end of the action row, a
+ * `p` on its own line under an error.
+ */
+function IndexAge({ index, as: Tag = 'span' }: { index?: IndexView; as?: 'span' | 'p' }): React.JSX.Element | null {
+  if (!index) return null;
+  return <Tag className={`rag-chat__index-age${index.warn ? ' rag-chat__index-age--warn' : ''}`}>{index.age}</Tag>;
+}
+
+/** The index age with its warnings, under an error. */
 export function IndexNotice({ index }: { index?: IndexView }): React.JSX.Element | null {
   if (!index) return null;
   return (
     <div className="rag-chat__index">
-      <p className="rag-chat__index-age">{index.age}</p>
-      {index.warnings.map((warning) => (
-        <p key={warning} className="rag-chat__index-warning" role="status">
-          {warning}
-        </p>
-      ))}
+      <IndexWarnings index={index} />
+      <IndexAge index={index} as="p" />
     </div>
+  );
+}
+
+// Every link in an answer opens in a new tab. A `[n]` marker link (its title made by
+// `markerTitle`) is drawn as a small numbered pill, and its title is its screen-reader name.
+const MARKDOWN_COMPONENTS: Components = {
+  a: ({ href, title, children }) => {
+    const marker = isMarkerTitle(title);
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={marker ? 'rag-chat__marker' : undefined}
+        aria-label={marker ? title : undefined}
+        title={title}
+      >
+        {children}
+      </a>
+    );
+  },
+};
+
+/** How long the button says "Copied" or "Copy failed" before it goes back to "Copy answer". */
+const COPY_RESULT_MS = 2000;
+const COPY_ICONS = { idle: 'copy', copied: 'check', failed: 'warn' } as const;
+
+/**
+ * Copies the answer text; says "Copied", or "Copy failed" if the browser refuses, for 2 s.
+ * Absent without the clipboard API (plain http).
+ */
+function CopyButton({ text }: { text: string }): React.JSX.Element | null {
+  const [copyState, setCopyState] = useState<keyof typeof COPY_BUTTON>('idle');
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(resetTimer.current), []);
+
+  if (typeof navigator.clipboard?.writeText !== 'function') return null;
+
+  const showResult = (state: 'copied' | 'failed'): void => {
+    setCopyState(state);
+    clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setCopyState('idle'), COPY_RESULT_MS);
+  };
+  const copy = (): void => {
+    void navigator.clipboard.writeText(text).then(
+      () => showResult('copied'),
+      () => showResult('failed')
+    );
+  };
+  const name = COPY_BUTTON[copyState];
+  return (
+    <>
+      <button type="button" className="rag-chat__icon-button" onClick={copy} aria-label={name} title={name}>
+        <Icon name={COPY_ICONS[copyState]} />
+      </button>
+      {/* A changed button name is not read out: this status line says the result. */}
+      <span className="rag-chat__sr-only rag-chat__copy-status" role="status">
+        {copyState === 'idle' ? '' : name}
+      </span>
+    </>
   );
 }
 
 /**
  * Draws a single `/query` answer from the `answer-view.ts` view-model. A refused answer gets a
- * visually and structurally distinct surface - never the normal answer bubble with citations.
+ * visually and structurally distinct surface - never the normal answer with citations.
  * What to show is decided in `toAnswerView`, not here.
  */
 export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Element {
@@ -37,32 +120,45 @@ export function AnswerView({ answer, client }: AnswerViewProps): React.JSX.Eleme
 
   if (view.kind === 'refusal') {
     return (
-      <div className="rag-chat__refusal" role="status">
-        <p className="rag-chat__refusal-title">{view.title}</p>
-        <p className="rag-chat__refusal-body">{view.body}</p>
-        <IndexNotice index={view.index} />
-        <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
+      <div className="rag-chat__bot">
+        {/* No `role="status"`: the chat's status line already says "No answer found". */}
+        <div className="rag-chat__refusal">
+          <p className="rag-chat__refusal-title">{view.title}</p>
+          <p className="rag-chat__refusal-body">{view.body}</p>
+          {view.hint && <p className="rag-chat__refusal-hint">{view.hint}</p>}
+        </div>
+        <IndexWarnings index={view.index} />
+        <div className="rag-chat__answer-foot">
+          <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
+          <IndexAge index={view.index} />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="rag-chat__answer">
+    <div className="rag-chat__bot rag-chat__answer">
       <div className="rag-chat__answer-body">
-        <ReactMarkdown>{view.body}</ReactMarkdown>
+        <ReactMarkdown components={MARKDOWN_COMPONENTS} remarkPlugins={[citationLinker(view.citations)]}>
+          {view.body}
+        </ReactMarkdown>
       </div>
 
       {view.citations.length > 0 && (
-        <ol className="rag-chat__citations" aria-label="Citations">
+        <ol className="rag-chat__citations" aria-label={CITATIONS_LABEL}>
           {view.citations.map((citation) => (
             <CitationCard key={`${view.traceId}-${citation.index}`} citation={citation} />
           ))}
         </ol>
       )}
 
-      <IndexNotice index={view.index} />
+      <IndexWarnings index={view.index} />
 
-      <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
+      <div className="rag-chat__answer-foot">
+        <CopyButton text={view.body} />
+        <FeedbackControl key={view.traceId} client={client} traceId={view.traceId} />
+        <IndexAge index={view.index} />
+      </div>
     </div>
   );
 }

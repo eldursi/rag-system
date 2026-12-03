@@ -12,16 +12,21 @@ import { opsLogGroup } from './log-retention.js';
 import { opsAlarm } from './ops-alarm.js';
 
 // The email body: data only (K2). A missing optional field (category, comment) becomes "".
+// The Pipes docs page contradicts itself on escaping a `<$.path>` value inside JSON. Live check
+// 2026-12-03 (D-270): a comment with quotes, a backslash and a newline arrived as valid, escaped JSON.
 export const FEEDBACK_EMAIL_TEMPLATE = '{"report": "thumbs-down", "traceId": <$.dynamodb.NewImage.pk.S>, '
   + '"timestamp": <$.dynamodb.NewImage.timestamp.S>, "category": <$.dynamodb.NewImage.category.S>, '
   + '"comment": <$.dynamodb.NewImage.comment.S>}';
 
+/** What `FeedbackNotifyConstruct` reads from and sends to. */
 export interface FeedbackNotifyConstructProps {
-  // FeedbackTable. It must have a stream with new images.
+  /** FeedbackTable. It must have a stream with new images. */
   readonly feedbackTable: Table;
+  /** The ops topic (`OpsAlerts`) that emails each thumbs-down report. */
   readonly opsTopic: ITopic;
 }
 
+/** The thumbs-down email: an EventBridge Pipe from the FeedbackTable stream to the ops topic, its DLQ, its error log group and the DLQ alarm. */
 export class FeedbackNotifyConstruct extends Construct {
   constructor(scope: Construct, id: string, props: FeedbackNotifyConstructProps) {
     super(scope, id);

@@ -3,7 +3,8 @@
 // `<SignalsDisplay />`, so it is on every page.
 import { useCallback, useId, useRef, useState } from 'react';
 import { Drawer, Fab, IconButton, Typography, makeStyles } from '@material-ui/core';
-import { Close as CloseIcon, QuestionAnswer as AskIcon } from '@material-ui/icons';
+import { AddBox as NewConversationIcon, Close as CloseIcon, QuestionAnswer as AskIcon } from '@material-ui/icons';
+import { WIDGET } from '../../chat/answer-view.js';
 import { ThemedRagChat } from '../ThemedRagChat/ThemedRagChat.js';
 
 const useStyles = makeStyles(
@@ -31,10 +32,11 @@ const useStyles = makeStyles(
       padding: theme.spacing(1, 1, 1, 2),
       borderBottom: `1px solid ${theme.palette.divider}`,
     },
+    // The chat fills the panel: its thread scrolls and its question box stays at the bottom.
     body: {
       flex: 1,
-      overflowY: 'auto',
-      padding: theme.spacing(2),
+      minHeight: 0,
+      overflow: 'hidden',
     },
   }),
   { name: 'RagChatWidget' }
@@ -52,6 +54,10 @@ export function RagChatWidget(): React.JSX.Element {
   const panelId = useId();
   const titleId = useId();
   const paperRef = useRef<HTMLDivElement>(null);
+  // `<RagChat>` hands over its `reset` once there is a turn (a callback, not a remount, so the
+  // chat core keeps its own reset and stays free of Material UI); null hides the button.
+  const [newConversation, setNewConversation] = useState<(() => void) | null>(null);
+  const offerNewConversation = useCallback((reset: (() => void) | null) => setNewConversation(() => reset), []);
 
   const close = useCallback(() => setOpen(false), []);
   // The question field, not the panel, gets focus: asking is the only thing to do here.
@@ -64,7 +70,7 @@ export function RagChatWidget(): React.JSX.Element {
       <Fab
         className={classes.fab}
         color="primary"
-        aria-label="Ask the docs"
+        aria-label={WIDGET.open}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
@@ -89,14 +95,29 @@ export function RagChatWidget(): React.JSX.Element {
       >
         <div className={classes.header}>
           <Typography id={titleId} component="h2" variant="h6">
-            Ask the docs
+            {WIDGET.title}
           </Typography>
-          <IconButton aria-label="Close Ask the docs" onClick={close}>
-            <CloseIcon />
-          </IconButton>
+          <div>
+            {newConversation && (
+              <IconButton
+                aria-label={WIDGET.newConversation}
+                title={WIDGET.newConversation}
+                onClick={() => {
+                  newConversation();
+                  // The button disappears with the thread: focus goes to the question box.
+                  focusQuestion();
+                }}
+              >
+                <NewConversationIcon />
+              </IconButton>
+            )}
+            <IconButton aria-label={WIDGET.close} onClick={close}>
+              <CloseIcon />
+            </IconButton>
+          </div>
         </div>
         <div className={classes.body}>
-          <ThemedRagChat />
+          <ThemedRagChat onNewConversationChange={offerNewConversation} />
         </div>
       </Drawer>
     </>

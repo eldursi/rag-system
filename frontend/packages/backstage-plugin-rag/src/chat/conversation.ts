@@ -1,5 +1,5 @@
 // The conversation model: the turns a thread shows, and the session the next question continues.
-// Pure functions, no React; `useRagConversation` (`./react`) holds the state.
+// Pure functions, no React; `useRagConversation` (`hooks.ts`) holds the state.
 //
 // The server keeps the conversation's memory. The API stores the last 3 turns of a session
 // (question and answer text) in its `ConversationTable` for 24 hours after the last turn. This client keeps

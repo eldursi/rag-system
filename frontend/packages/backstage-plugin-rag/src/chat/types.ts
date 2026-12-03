@@ -17,6 +17,7 @@ export interface RagCitation {
  * - `partial`: true when a source recorded content it could not update.
  */
 export const RAG_INDEX_FIELDS = ['updatedAt', 'stale', 'partial'] as const;
+/** The `index` field of a response: the fields are described above `RAG_INDEX_FIELDS`. */
 export interface RagIndexStatus {
   updatedAt: string | null;
   stale: boolean;
@@ -81,6 +82,7 @@ export type RagErrorKind =
  */
 export type RagErrorTone = 'budget' | 'paused' | 'broken' | 'stopped' | 'rejected' | 'blocked';
 
+/** The tone of an error kind: what sort of problem the reader sees. */
 export function errorTone(kind: RagErrorKind): RagErrorTone {
   switch (kind) {
     // A budget, not a fault. The user needs to know it resets, not that something failed.
@@ -174,6 +176,7 @@ export type RagResult =
   | { ok: true; answer: RagAnswer }
   | { ok: false; status: number; error: RagError };
 
+/** Thumbs-up or thumbs-down. */
 export type FeedbackVerdict = 'up' | 'down';
 
 /**
@@ -181,6 +184,7 @@ export type FeedbackVerdict = 'up' | 'down';
  * `contracts/query-response.contract.json` `feedbackCategories` - see `test/contract.test.ts`.
  */
 export const FEEDBACK_CATEGORIES = ['not-factually-correct', 'outdated', 'missing-source', 'other'] as const;
+/** One of the thumbs-down categories in `FEEDBACK_CATEGORIES`. */
 export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
 /**
@@ -204,6 +208,7 @@ export function feedbackCategoryLabel(category: FeedbackCategory): string {
   }
 }
 
+/** The body of a `/feedback` request. */
 export interface RagFeedbackInput {
   traceId: string;
   verdict: FeedbackVerdict;
@@ -212,6 +217,7 @@ export interface RagFeedbackInput {
   comment?: string;
 }
 
+/** The result of a `/feedback` request: `ok` is false when the API refused it or did not answer. */
 export interface RagFeedbackResult {
   ok: boolean;
 }

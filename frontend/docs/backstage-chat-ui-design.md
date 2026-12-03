@@ -217,7 +217,7 @@ Roles and labels:
 - Fab: `aria-label="Ask the docs"`, `aria-expanded`, `aria-controls` set to the panel id.
 - Close button: `aria-label="Close Ask the docs"`.
 - Panel: `role="dialog"`, `aria-modal="true"`, `aria-labelledby` set to the title id.
-- Result region: `aria-live="polite"`. It announces "Thinking…" and the result.
+- Result region: no `aria-live`. The pending bubble announces "Thinking…" (`role="status"`). A visually hidden status line outside the thread then announces "Answer ready" or "No answer found"; an error box reads itself (`role="alert"`).
 - Error box: `role="alert"`. Refusal, index warnings and feedback confirmation: `role="status"`.
 - The citation number is read aloud, so "[1]" in the text maps to card 1.
 

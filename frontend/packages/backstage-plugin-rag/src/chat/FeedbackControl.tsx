@@ -1,32 +1,50 @@
 // The thumbs-up / report-a-problem control under an answer, on `useRagFeedback`.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { FEEDBACK } from './answer-view.js';
 import type { RagClient } from './client.js';
 import { useRagFeedback } from './hooks.js';
+import { Icon } from './icons.js';
 import { FEEDBACK_CATEGORIES, feedbackCategoryLabel, type FeedbackCategory } from './types.js';
 
+/** Props of `<FeedbackControl>`: the client that posts `/feedback` and the answer's trace id. */
 export interface FeedbackControlProps {
   client: RagClient;
   traceId: string;
 }
 
 /**
- * The "report a problem" control. 👍 submits verdict
- * 'up' immediately; 👎 / "Report a problem" reveals an optional category
- * picker and a short comment textarea whose Submit posts verdict 'down' with both. Either path
- * ends in a "Thanks — reported" confirmation.
+ * The feedback control. Thumbs-up submits verdict 'up' at once; thumbs-down ("Report a problem")
+ * opens 1-click category chips (optional; a 2nd click clears the choice) and a short comment,
+ * and "Send report" posts verdict 'down' with both. Either path ends in "Thanks — reported".
  */
 export function FeedbackControl({ client, traceId }: FeedbackControlProps): React.JSX.Element {
   const { submit, state } = useRagFeedback(client);
   const [reportOpen, setReportOpen] = useState(false);
   const [category, setCategory] = useState<FeedbackCategory | ''>('');
   const [comment, setComment] = useState('');
+  const categoryLabelId = useId();
+  const commentId = useId();
+  const confirmationRef = useRef<HTMLParagraphElement>(null);
+  const reportButtonRef = useRef<HTMLButtonElement>(null);
+  // While sending, buttons are `aria-disabled` and ignore clicks: a `disabled` button drops focus
+  // to the page body. So after a failed send, focus is still on the button that sent it, ready
+  // for a retry, and the error's `role="alert"` reads the failure.
+  const sending = state === 'sending';
+
+  // The button that sent it is gone: focus moves to the confirmation, so a keyboard user is not
+  // dropped to the page body. Once, when it appears: later re-renders must not pull focus back.
+  useEffect(() => {
+    if (state === 'sent') confirmationRef.current?.focus();
+  }, [state]);
 
   const handleUp = (): void => {
+    if (sending) return;
     void submit({ traceId, verdict: 'up' });
   };
 
   const handleReportSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
+    if (sending) return;
     void submit({
       traceId,
       verdict: 'down',
@@ -35,76 +53,92 @@ export function FeedbackControl({ client, traceId }: FeedbackControlProps): Reac
     });
   };
 
+  // Cancel removes the focused button: focus goes back to the button that opened the form.
+  const cancelReport = (): void => {
+    if (sending) return;
+    setReportOpen(false);
+    reportButtonRef.current?.focus();
+  };
+
   if (state === 'sent') {
     return (
-      <p className="rag-chat__feedback-confirmation" role="status">
-        Thanks — reported
+      <p className="rag-chat__feedback-confirmation" role="status" tabIndex={-1} ref={confirmationRef}>
+        {FEEDBACK.sent}
       </p>
     );
   }
 
   return (
     <div className="rag-chat__feedback">
-      {!reportOpen && (
-        <div className="rag-chat__feedback-buttons">
-          <button
-            type="button"
-            className="rag-chat__feedback-button"
-            onClick={handleUp}
-            disabled={state === 'sending'}
-            aria-label="This answer was helpful"
-          >
-            <span aria-hidden="true">👍</span>
-          </button>
-          <button
-            type="button"
-            className="rag-chat__feedback-button"
-            onClick={() => setReportOpen(true)}
-            disabled={state === 'sending'}
-            aria-label="Report a problem with this answer"
-          >
-            <span aria-hidden="true">👎</span> Report a problem
-          </button>
-        </div>
-      )}
+      <div className="rag-chat__feedback-buttons">
+        <button
+          type="button"
+          className="rag-chat__icon-button"
+          onClick={handleUp}
+          disabled={reportOpen}
+          aria-disabled={sending}
+          aria-label={FEEDBACK.helpfulName}
+          title={FEEDBACK.helpfulTitle}
+        >
+          <Icon name="up" />
+        </button>
+        <button
+          type="button"
+          className="rag-chat__icon-button"
+          ref={reportButtonRef}
+          onClick={() => {
+            if (!sending) setReportOpen(true);
+          }}
+          aria-disabled={sending}
+          aria-label={FEEDBACK.reportName}
+          aria-expanded={reportOpen}
+          title={FEEDBACK.reportTitle}
+        >
+          <Icon name="down" />
+        </button>
+      </div>
       {reportOpen && (
         <form className="rag-chat__feedback-report" onSubmit={handleReportSubmit}>
-          <label htmlFor={`rag-chat-feedback-category-${traceId}`}>Category (optional)</label>
-          <select
-            id={`rag-chat-feedback-category-${traceId}`}
-            className="rag-chat__feedback-select"
-            value={category}
-            onChange={(e) => setCategory(e.target.value as FeedbackCategory | '')}
-          >
-            <option value="">Choose a category</option>
-            {FEEDBACK_CATEGORIES.map((key) => (
-              <option key={key} value={key}>
-                {feedbackCategoryLabel(key)}
-              </option>
+          <p className="rag-chat__feedback-heading" id={categoryLabelId}>
+            {FEEDBACK.categoryHeading}
+          </p>
+          <div className="rag-chat__feedback-chips" role="group" aria-labelledby={categoryLabelId}>
+            {FEEDBACK_CATEGORIES.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                className="rag-chat__chip"
+                aria-pressed={category === chip}
+                onClick={() => setCategory(category === chip ? '' : chip)}
+              >
+                {feedbackCategoryLabel(chip)}
+              </button>
             ))}
-          </select>
-          <label htmlFor={`rag-chat-feedback-comment-${traceId}`}>What went wrong?</label>
+          </div>
+          <label className="rag-chat__sr-only" htmlFor={commentId}>
+            {FEEDBACK.commentLabel}
+          </label>
           <textarea
-            id={`rag-chat-feedback-comment-${traceId}`}
+            id={commentId}
             className="rag-chat__feedback-textarea"
             value={comment}
-            onChange={(e) => setComment(e.target.value)}
+            onChange={(event) => setComment(event.target.value)}
             rows={2}
-            placeholder="Optional details..."
+            placeholder={FEEDBACK.commentPlaceholder}
           />
           <div className="rag-chat__feedback-report-actions">
-            <button type="submit" disabled={state === 'sending'}>
-              Submit
+            <button type="button" className="rag-chat__text-button" onClick={cancelReport} aria-disabled={sending}>
+              {FEEDBACK.cancel}
             </button>
-            <button type="button" onClick={() => setReportOpen(false)} disabled={state === 'sending'}>
-              Cancel
+            <button type="submit" className="rag-chat__primary-button" aria-disabled={sending}>
+              {FEEDBACK.send}
             </button>
           </div>
         </form>
       )}
       {state === 'error' && (
         <p className="rag-chat__feedback-error" role="alert">
-          Couldn&apos;t submit feedback. Please try again.
+          {FEEDBACK.failed}
         </p>
       )}
     </div>

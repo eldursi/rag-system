@@ -96,3 +96,43 @@ describe('RagChatWidget: Backstage refusals', () => {
     expect(alert.textContent).toContain('Ask the docs refused this request. If you use Backstage, sign in again.');
   });
 });
+
+// "New conversation" is an icon button in the panel header (owner decision, mock-up A).
+describe('RagChatWidget: New conversation', () => {
+  const sessionHeader = (call: FetchCall | undefined) =>
+    (call?.init?.headers as Record<string, string> | undefined)?.['x-rag-session-id'];
+
+  it('shows New conversation in the header once there is a turn; it clears the thread and the session', async () => {
+    const { calls } = mountWidget(() => json(200, { ...fixture, sessionId: 'sess-1' }));
+    const { user, panel } = await openPanel();
+    expect(within(panel).queryByRole('button', { name: 'New conversation' })).toBeNull();
+
+    const field = within(panel).getByRole('textbox', { name: /ask a question/i });
+    await user.type(field, 'how do I roll back?');
+    await user.keyboard('{Enter}');
+    await within(panel).findByText('Release runbook');
+
+    // 1 button, in the header before the close button (the thread has no text button).
+    const [newConversation, ...others] = within(panel).getAllByRole('button', { name: 'New conversation' });
+    expect(others).toHaveLength(0);
+    const close = within(panel).getByRole('button', { name: 'Close Ask the docs' });
+    expect(newConversation!.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(newConversation!.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.querySelector('.rag-chat')?.contains(newConversation!)).toBe(false);
+
+    await user.click(newConversation!);
+
+    expect(within(panel).queryByText('Release runbook')).toBeNull();
+    expect(panel.querySelector('.rag-chat__question')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'New conversation' })).toBeNull();
+    // The button is gone, so focus goes back to the question box.
+    expect(document.activeElement).toBe(field);
+
+    await user.type(field, 'something else');
+    await user.keyboard('{Enter}');
+    await within(panel).findByText('Release runbook');
+    const queries = calls.filter((c) => c.url.endsWith('/query'));
+    expect(sessionHeader(queries[0])).toBeUndefined();
+    expect(sessionHeader(queries[1])).toBeUndefined();
+  });
+});

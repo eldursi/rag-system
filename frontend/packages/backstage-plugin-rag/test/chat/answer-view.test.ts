@@ -1,7 +1,13 @@
 // The one answer view-model. Every display decision (refusal wording, how a
 // cap or pause reads) is made here; both render surfaces only draw the result.
 import { describe, it, expect } from 'vitest';
-import { toAnswerView, toErrorView } from '../../src/chat/answer-view.js';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown from 'react-markdown';
+import { citationLinker, toAnswerView, toErrorView, type CitationView } from '../../src/chat/answer-view.js';
 import { GUARDRAIL_BLOCK_TEXT } from '../../src/chat/types.js';
 import type { RagAnswer, RagError } from '../../src/chat/types.js';
 
@@ -37,6 +43,93 @@ describe('toAnswerView: answer', () => {
   });
 });
 
+// Markers are linked in the parsed Markdown tree (a remark plugin), so these tests render through
+// react-markdown, the same parser the chat uses, and read the HTML.
+describe('citationLinker: citation markers', () => {
+  const twoSources: CitationView[] = [
+    { index: 1, label: 'A', href: 'https://docs.example.com/a' },
+    { index: 2, label: 'B', href: 'https://docs.example.com/b' },
+  ];
+  const html = (markdown: string, citations: CitationView[] = twoSources): string =>
+    renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [citationLinker(citations)] }, markdown));
+  const pill = (n: number, href: string) => `<a href="${href}" title="Source ${n}">${n}</a>`;
+  const A = pill(1, 'https://docs.example.com/a');
+  const B = pill(2, 'https://docs.example.com/b');
+
+  it('links [n] to source n when that source has a web link, and leaves an s3 source and an unknown number as text', () => {
+    const citations = [{ index: 1, label: 'A', href: 'https://docs.example.com/a' }, { index: 2, label: 'B', href: null }];
+    expect(html('See [1], [2] and [7].', citations)).toBe(`<p>See ${A}, [2] and [7].</p>`);
+  });
+
+  it('links each of 2 adjacent markers, [1][2]', () => {
+    expect(html('See [1][2].')).toBe(`<p>See ${A}${B}.</p>`);
+  });
+
+  it('links a marker whose source URL has a space, with the encoded URL', () => {
+    const citations = [{ index: 1, label: 'P', href: 'https://c.example/x/Page Name "v2" (old)' }];
+    expect(html('See [1].', citations)).toBe(
+      '<p>See <a href="https://c.example/x/Page%20Name%20%22v2%22%20(old)" title="Source 1">1</a>.</p>',
+    );
+  });
+
+  it('leaves an existing Markdown link [1](url) alone', () => {
+    expect(html('[1](https://x.example) here.')).toBe('<p><a href="https://x.example">1</a> here.</p>');
+  });
+
+  it('leaves a reference link [the guide][1] with its definition as the reference link, not a marker', () => {
+    expect(html('Read [the guide][1].\n\n[1]: https://x.example/guide')).toBe(
+      '<p>Read <a href="https://x.example/guide">the guide</a>.</p>',
+    );
+  });
+
+  it('leaves an image reference ![img][1] with its definition alone', () => {
+    expect(html('![img][1]\n\n[1]: https://x.example/i.png')).toBe('<p><img src="https://x.example/i.png" alt="img"/></p>');
+  });
+
+  it('leaves a marker inside link text alone', () => {
+    expect(html('[see [1]](https://x.example)')).toBe('<p><a href="https://x.example">see [1]</a></p>');
+  });
+
+  it('leaves [n] in inline code literal and still links the text next to it', () => {
+    expect(html('Use `a[1]` here [1].')).toBe(`<p>Use <code>a[1]</code> here ${A}.</p>`);
+  });
+
+  // No blank line before the fence: it still opens a code block inside the list item.
+  it('leaves [n] in a fenced code block nested in a list (fence indented 5 spaces) literal', () => {
+    const out = html('1. Step one [1]\n     ```js\n     const x = arr[1];\n     ```\n');
+    expect(out).toContain('<code class="language-js">const x = arr[1];\n</code>');
+    expect(out).toContain(`Step one ${A}`);
+  });
+
+  it('leaves [n] in a fenced code block inside a blockquote literal', () => {
+    expect(html('> ```\n> arr[1]\n> ```')).toContain('<code>arr[1]\n</code>');
+  });
+
+  // 4 spaces after a blank line inside a list item is a paragraph, not an indented code block.
+  it('links a marker in a list continuation paragraph', () => {
+    const out = html('- First point.\n\n    More detail [1]\n');
+    expect(out).toContain(`<p>More detail ${A}</p>`);
+  });
+
+  it('leaves [n] in an indented code block literal', () => {
+    expect(html('Example [1].\n\n    const x = arr[1];\n\nDone.')).toBe(
+      `<p>Example ${A}.</p>\n<pre><code>const x = arr[1];\n</code></pre>\n<p>Done.</p>`,
+    );
+  });
+
+  // Regex lookbehind throws at module load on Safari before 16.4 and takes the whole widget down.
+  it('uses no regex lookbehind anywhere in the plugin source', () => {
+    const srcDir = join(dirname(fileURLToPath(import.meta.url)), '../../src');
+    const files = readdirSync(srcDir, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file));
+    expect(files).toContain(join('chat', 'answer-view.ts'));
+    for (const file of files) {
+      const source = readFileSync(join(srcDir, file), 'utf8');
+      expect(source, file).not.toContain('(?<=');
+      expect(source, file).not.toContain('(?<!');
+    }
+  });
+});
+
 describe('toAnswerView: Refusal', () => {
   it('returns a distinct refusal view with the backend wording', () => {
     const view = toAnswerView(answer({ refused: true, answer: 'No source covers this.', citations: [{ title: 'x' }] }));
@@ -44,6 +137,7 @@ describe('toAnswerView: Refusal', () => {
       kind: 'refusal',
       title: "Couldn't find an answer",
       body: 'No source covers this.',
+      hint: 'Try other words, or name the project or space.',
       traceId: 'trace-1',
     });
   });
@@ -58,6 +152,7 @@ describe('toAnswerView: Refusal', () => {
 });
 
 describe('toAnswerView: guardrail block', () => {
+  // No hint: other words would not change a blocked question.
   it('gives a blocked question its own title and keeps the body and the tone of a refusal', () => {
     const view = toAnswerView(answer({ refused: true, answer: GUARDRAIL_BLOCK_TEXT }));
     expect(view).toEqual({
@@ -150,7 +245,7 @@ describe('index view', () => {
   it('shows the age and no warning for a fresh, complete index', () => {
     const view = toAnswerView(answer({ index: index() }), NOW);
     if (view.kind !== 'answer') throw new Error('expected an answer view');
-    expect(view.index).toEqual({ age: 'Docs last refreshed 3 hours ago', warnings: [] });
+    expect(view.index).toEqual({ age: 'Docs last refreshed 3 hours ago', warnings: [], warn: false });
   });
 
   it('words minutes and days, and singular units', () => {
@@ -168,6 +263,8 @@ describe('index view', () => {
     if (view.kind !== 'answer') throw new Error('expected an answer view');
     expect(view.index?.age).toBe('Docs last refreshed 8 days ago');
     expect(view.index?.warnings).toEqual(['These docs may be out of date. Recent edits could be missing.']);
+    // The age line turns amber: decided here, not in the component.
+    expect(view.index?.warn).toBe(true);
   });
 
   it('warns when some docs could not be refreshed', () => {

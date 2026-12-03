@@ -113,7 +113,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** `TRACE=<traceId from an answered /query>`, then `curl -sS -X POST -H 'Content-Type: application/json' -d "{\"traceId\":\"$TRACE\",\"verdict\":\"down\",\"category\":\"outdated\",\"comment\":\"release check fb-3\"}" "${RAG_BASE_URL}feedback"`. Or run the Bruno collection in `bruno/rag-system` (`bru run --env dev`): request 9, `Feedback - thumbs down`, sends it with the `traceId` of request 1
 
-**Expected:** HTTP 200 or another 2xx. In about 1 minute `[VERIFY]`, 1 email arrives. The subject is always "AWS Notification Message". The body is JSON with `"report": "thumbs-down"`, `traceId`, `timestamp`, `category` and `comment`; a missing `category` or `comment` is `""`. It shows no IP address and no question. Valid `category` keys: `not-factually-correct`, `outdated`, `missing-source`, `other` (`FEEDBACK_CATEGORIES`, `src/modules/interfaces/feedback.ts`). A 400 names the bad field.
+**Expected:** HTTP 200 or another 2xx. In about 1 minute, 1 email arrives (seen in dev 2026-12-03, D-270). The subject is always "AWS Notification Message". The body is JSON with `"report": "thumbs-down"`, `traceId`, `timestamp`, `category` and `comment`; a missing `category` or `comment` is `""`. It shows no IP address and no question. Valid `category` keys: `not-factually-correct`, `outdated`, `missing-source`, `other` (`FEEDBACK_CATEGORIES`, `src/modules/interfaces/feedback.ts`). A 400 names the bad field.
 
 **If it fails:** No email after 10 min: `DEPLOYER.md` section 6.
 

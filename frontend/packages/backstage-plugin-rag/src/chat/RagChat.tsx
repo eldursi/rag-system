@@ -1,22 +1,28 @@
-// `<RagChat>`: the question box, status line and the conversation thread. It only draws what
-// `answer-view.ts` decides; request and thread state live in `useRagConversation`.
+// `<RagChat>`: the conversation thread with the question box pinned under it (a chat layout). It
+// only draws what `answer-view.ts` decides; request and thread state live in `useRagConversation`.
 // The widget renders it through `ThemedRagChat`, which themes it through `style`.
 import {
   useCallback,
+  useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type Ref,
 } from 'react';
-import { toErrorView, type ErrorView } from './answer-view.js';
+import { COMPOSER, COMPOSER_HINT, EMPTY_STATE, THINKING, toErrorView, turnAnnouncement, type ErrorView } from './answer-view.js';
 import type { RagClient } from './client.js';
 import type { RagTurn } from './conversation.js';
 import { useRagConversation } from './hooks.js';
 import { isSubmitKey } from './submit-key.js';
 import { AnswerView, IndexNotice } from './AnswerView.js';
+import { Icon } from './icons.js';
 import './styles.css';
 
+/** Props of `<RagChat>`. */
 export interface RagChatProps {
   client: RagClient;
   className?: string;
@@ -25,6 +31,12 @@ export interface RagChatProps {
    * `--rag-chat-*` custom properties from `styles.css` here; inline values win over the defaults.
    */
   style?: CSSProperties;
+  /**
+   * Lets the host draw "New conversation" (the widget puts it in its header, with Material UI,
+   * which the chat core must not import). Called with `reset` once the thread has a turn, and
+   * with null when it has none. `reset` clears the thread and the session and stops a request.
+   */
+  onNewConversationChange?: (reset: (() => void) | null) => void;
 }
 
 /** Draws an `ErrorView`; the title, tone and sentence are decided in `answer-view.ts`. */
@@ -39,32 +51,114 @@ function ErrorBox({ error }: { error: ErrorView }): React.JSX.Element {
 }
 
 /** One turn of the thread: the question as asked, then its answer, refusal or error. */
-function Turn({ turn, client }: { turn: RagTurn; client: RagClient }): React.JSX.Element {
+function Turn({ turn, client, turnRef }: { turn: RagTurn; client: RagClient; turnRef?: Ref<HTMLDivElement> }): React.JSX.Element {
   const { question, result } = turn;
   return (
-    <div className="rag-chat__turn">
-      <p className="rag-chat__question">{question}</p>
+    <div className="rag-chat__turn" ref={turnRef}>
+      <QuestionBubble text={question} />
       {result.ok ? <AnswerView answer={result.answer} client={client} /> : <ErrorBox error={toErrorView(result.error)} />}
     </div>
   );
 }
 
+/** The reader's question, as a bubble on the right. */
+function QuestionBubble({ text }: { text: string }): React.JSX.Element {
+  return (
+    <div className="rag-chat__question-row">
+      <p className="rag-chat__question">{text}</p>
+    </div>
+  );
+}
+
+/** Before the first question: what the chat answers from. No example questions (owner decision). */
+function EmptyState(): React.JSX.Element {
+  return (
+    <div className="rag-chat__empty">
+      <span className="rag-chat__empty-icon">
+        <Icon name="chat" />
+      </span>
+      <p className="rag-chat__empty-title">{EMPTY_STATE.title}</p>
+      <p className="rag-chat__empty-body">{EMPTY_STATE.body}</p>
+    </div>
+  );
+}
+
+/** True when the browser sizes the question box to its text itself (CSS `field-sizing: content`). */
+const CSS_SIZES_INPUT = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+
+/** Without `field-sizing`, sets the box height to its text; the CSS `max-height` still caps it. */
+function fitToText(textarea: HTMLTextAreaElement): void {
+  textarea.style.height = 'auto';
+  textarea.style.height = `${textarea.scrollHeight}px`;
+}
+
+/** Scrolls `thread` so that the top of `turn` is at the top of the thread. */
+function scrollTurnToTop(thread: HTMLElement, turn: HTMLElement): void {
+  thread.scrollTop += turn.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+}
+
 /** The chat: question box, loading state and one turn per question. */
 export function RagChat(props: RagChatProps): React.JSX.Element {
-  const { client } = props;
+  const { client, onNewConversationChange } = props;
   const { ask, cancel, reset, loading, conversation } = useRagConversation(client);
   const [text, setText] = useState('');
+  // The question in flight, drawn as a bubble until its turn joins the thread.
+  const [pending, setPending] = useState<string | null>(null);
   const inputId = useId();
+  const hintId = useId();
+  const threadRef = useRef<HTMLDivElement>(null);
+  const newestTurnRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const turnCount = conversation.turns.length;
+  const hasTurns = turnCount > 0;
+  const newestTurn = conversation.turns[turnCount - 1];
+  // Empty while loading, so the same line twice in a row ("Answer ready") is read again.
+  const announcement = newestTurn && !loading ? turnAnnouncement(newestTurn.result) : '';
+
+  useEffect(() => {
+    onNewConversationChange?.(hasTurns ? reset : null);
+  }, [hasTurns, reset, onNewConversationChange]);
+
+  // While a question is in flight, keep its pending bubble, at the bottom, in view.
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (loading && thread) thread.scrollTop = thread.scrollHeight;
+  }, [loading]);
+
+  // A new turn shows from its start, so a long answer is read from the top, not from its end.
+  useEffect(() => {
+    const thread = threadRef.current;
+    const newestTurn = newestTurnRef.current;
+    if (turnCount > 0 && thread && newestTurn) scrollTurnToTop(thread, newestTurn);
+  }, [turnCount]);
+
+  // On every text change, typed or set (a send empties the box), so it also shrinks back.
+  useLayoutEffect(() => {
+    if (!CSS_SIZES_INPUT && inputRef.current) fitToText(inputRef.current);
+  }, [text]);
 
   const submit = useCallback(() => {
     const trimmed = text.trim();
     if (!trimmed || loading) return;
-    // The field empties once an answer is in the thread; after an error, a timeout or a Stop the
-    // question stays, so the reader can send it again with one press.
+    setPending(trimmed);
+    // The field empties at once (the question shows as the pending bubble); after an error, a
+    // timeout or a Stop the question comes back, so the reader can send it again with one press.
+    setText('');
+    // Send and Stop replace each other, so a focused send button unmounts: keep focus in the box.
+    inputRef.current?.focus();
     void ask(trimmed).then((result) => {
-      if (result?.ok) setText('');
+      // Null means this question was dropped (a reset, or a newer question): the pending bubble
+      // may already be a newer question's, so only a question that got its turn clears it.
+      if (!result) return;
+      setPending(null);
+      if (!result.ok) setText(trimmed);
     });
   }, [ask, loading, text]);
+
+  const stop = useCallback(() => {
+    inputRef.current?.focus();
+    cancel();
+  }, [cancel]);
 
   const handleFormSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
@@ -94,53 +188,76 @@ export function RagChat(props: RagChatProps): React.JSX.Element {
 
   return (
     <div className={rootClassName} style={props.style}>
+      {/*
+        Not `aria-live`: the thread holds its own status and alert regions, which a live thread
+        would read twice. This 1 line outside it announces each new turn.
+      */}
+      <p className="rag-chat__sr-only rag-chat__announcer" role="status">
+        {announcement}
+      </p>
+      <div className="rag-chat__result" ref={threadRef}>
+        {!hasTurns && !loading && <EmptyState />}
+        {conversation.turns.map((turn, position) => (
+          // Turns are only ever appended or all cleared, so the position is a stable key.
+          <Turn
+            key={position}
+            turn={turn}
+            client={client}
+            turnRef={position === turnCount - 1 ? newestTurnRef : undefined}
+          />
+        ))}
+        {loading && (
+          <div className="rag-chat__turn">
+            {pending && <QuestionBubble text={pending} />}
+            <div className="rag-chat__status" role="status">
+              <span className="rag-chat__dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="rag-chat__sr-only">{THINKING}</span>
+            </div>
+          </div>
+        )}
+      </div>
+
       <form className="rag-chat__form" onSubmit={handleFormSubmit}>
-        <label className="rag-chat__label" htmlFor={inputId}>
-          Ask a question
+        <label className="rag-chat__sr-only" htmlFor={inputId}>
+          {COMPOSER.label}
         </label>
-        {/*
-          `readOnly`, not `disabled`, while a request is in flight: a disabled field loses focus,
-          while `readOnly` blocks edits, keeps focus and selection, and stays in the tab order.
-        */}
-        <textarea
-          id={inputId}
-          className="rag-chat__input"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask about internal docs..."
-          rows={3}
-          readOnly={loading}
-        />
-        <div className="rag-chat__actions">
-          <button className="rag-chat__submit" type="submit" disabled={loading || !text.trim()}>
-            {loading ? 'Asking…' : 'Ask'}
-          </button>
-          {/* Shown only while a request is in flight, the only time it can do something. */}
-          {loading && (
-            <button className="rag-chat__cancel" type="button" onClick={cancel}>
-              Stop
+        <div className="rag-chat__composer">
+          {/*
+            `readOnly`, not `disabled`, while a request is in flight: a disabled field loses focus,
+            while `readOnly` blocks edits, keeps focus and selection, and stays in the tab order.
+          */}
+          <textarea
+            id={inputId}
+            ref={inputRef}
+            className="rag-chat__input"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={hasTurns ? COMPOSER.followUpPlaceholder : COMPOSER.firstPlaceholder}
+            rows={1}
+            readOnly={loading}
+            aria-describedby={hintId}
+          />
+          {/* 1 button: Ask, or Stop while a request is in flight, the only time Stop can do something. */}
+          {loading ? (
+            <button className="rag-chat__send rag-chat__send--stop" type="button" onClick={stop} aria-label={COMPOSER.stop}>
+              <span className="rag-chat__stop-square" aria-hidden="true" />
+            </button>
+          ) : (
+            <button className="rag-chat__send" type="submit" disabled={!text.trim()} aria-label={COMPOSER.send}>
+              <Icon name="send" />
             </button>
           )}
         </div>
+        <p className="rag-chat__hint" id={hintId}>
+          <span>{COMPOSER.keyboardHint}</span>
+          <span>{COMPOSER_HINT}</span>
+        </p>
       </form>
-
-      <div className="rag-chat__result" aria-live="polite">
-        {conversation.turns.map((turn, i) => (
-          // Turns are only ever appended or all cleared, so the position is a stable key.
-          <Turn key={i} turn={turn} client={client} />
-        ))}
-        {loading && <p className="rag-chat__status">Thinking…</p>}
-      </div>
-      {/*
-        "New conversation": the next question starts without the earlier turns' context. Shown
-        once there is something to forget; it also stops a request in flight.
-      */}
-      {conversation.turns.length > 0 && (
-        <button className="rag-chat__new" type="button" onClick={reset}>
-          New conversation
-        </button>
-      )}
     </div>
   );
 }

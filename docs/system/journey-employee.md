@@ -14,11 +14,12 @@ Scroll horizontally or open the image to read the diagram.
 
 [![A chat answer with citations](../assets/slides/ui-answer.png)](../assets/slides/ui-answer.png)
 
-1. Enter a question in "Ask a question". Select "Ask" or press Enter.
-2. The chat shows "Thinking…" while it waits. Select "Stop" to cancel the request.
-3. Read the answer and open its numbered citations to check the source pages.
-4. Check the index age below the answer. A warning can say that recent changes or some sources are missing.
-5. Ask a follow-up in the same conversation, or select "New conversation" to start again.
+1. Enter a question in the box at the bottom of the panel. Select the send button or press Enter.
+2. The question moves into the thread, and the chat shows 3 moving dots while it waits. The send button becomes "Stop": select it to cancel the request. After a Stop or an error, the question comes back into the box, so you can send it again.
+3. Read the answer. Select a number in the text, or a source chip under the answer, to open the source page.
+4. Check the index age at the right of the row under the answer. A warning can say that recent changes or some sources are missing.
+5. Ask a follow-up in the same conversation, or select the "New conversation" icon in the panel header to start again.
+6. Select the copy button under an answer to copy its text.
 
 The system searches indexed pages and checks the draft against its sources. If it cannot support an answer, it returns a refusal.
 
@@ -27,8 +28,8 @@ Deletion is asynchronous, so the data can remain longer. See [personal data and 
 
 ## Give feedback
 
-Use the thumbs-up button or select "Report a problem" below an answer or refusal.
-The report form accepts an optional category and comment. Select "Submit" to send the report.
+Use the thumbs-up or thumbs-down button below an answer or refusal.
+Thumbs-down opens a short report. Select 1 category (optional) and add a comment (optional). Select "Send report".
 Feedback does not change the answer. If submission fails, the chat shows an error.
 
 ## When the chat cannot answer

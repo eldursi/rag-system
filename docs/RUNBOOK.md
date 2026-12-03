@@ -562,7 +562,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
     - The stream of `FeedbackTable` feeds the EventBridge Pipe `FeedbackNotify`. Only items with
       `verdict = down` pass the filter. The Pipe publishes 1 message per report to `OpsAlerts`.
-      The email arrives in about 1 minute `[VERIFY]`.
+      The email arrives in about 1 minute (seen in dev 2026-12-03, D-270).
     - The body is JSON: `{"report": "thumbs-down", "traceId", "timestamp", "category", "comment"}`.
       A missing `category` or `comment` is `""`. The email never shows an IP address or the question.
       Feedback stores no IP address (D-268).
