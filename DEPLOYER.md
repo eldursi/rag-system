@@ -285,6 +285,11 @@ Replace each `<…>` by the rule below the block.
   | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, check 6 says.
+- `conversationWindowTurns`: leave it out. The default is 6: a follow-up keeps and sends the latest 6 turns.
+  Set a value from 1 to 20 only if an Owner asks. A larger window costs more per follow-up question (D-273).
+- The 0.07 USD in the budget rule covers a follow-up with at most 3 earlier turns. With 6 turns, the worst case is
+  0.098 USD a question. If every question is a long follow-up, the Spend stop can stop answers before the month
+  ends. The Owner accepted this risk (D-273, 2026-12-03). Do not change the rule.
 - `syncSchedulesEnabled`: leave it out for the first deploy. Add `true` only after a manual sync with the real
   tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
 - `sourceImport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
