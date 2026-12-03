@@ -1,5 +1,5 @@
 {
-  "note": "Hand-written Confluence sample pages (fictional Meridian company, like sample-corpus/). bodies/<id>.html is the page body in the style of the Confluence Cloud REST v2 body-format=export_view. It is hand-written, not captured from a live site. scripts/gen_confluence_samples.py runs each page through the real exporter (ConfluenceAdapter.fetch) and writes corpus/. Each page tests 1 or more Confluence features listed in 'features'.",
+  "note": "Hand-written Confluence sample pages (fictional Meridian company, like sample-corpus/). bodies/<id>.html is the page body in the style of the Confluence Cloud REST v2 body-format=export_view. It is hand-written, not captured from a live site. `pnpm run gen:confluence-samples` (scripts/gen-confluence-samples.ts) runs each page through the real importer (ConfluenceHttpSource.readPage, ConfluenceAdapter and the engine) and writes corpus/. Each page tests 1 or more Confluence features listed in 'features'.",
   "site": "https://meridian.atlassian.net/wiki",
   "pages": [
     {"space": "ENG", "id": "98001", "title": "Payments platform ports and endpoints", "version": 7, "updated_at": "2026-10-02T09:14:00.000Z", "parent_id": "", "deprecated": false,

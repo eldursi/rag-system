@@ -880,15 +880,14 @@ KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
 aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $DS
 # poll: aws bedrock-agent get-ingestion-job --knowledge-base-id $KB --data-source-id $DS --ingestion-job-id <id> --query 'ingestionJob.statistics'
 ```
-- The command `python3 scripts/gen_seed_metadata.py` generates the metadata files of the development
+- The command `pnpm run gen:seed-metadata` generates the metadata files of the development
   seed corpus. It runs each page of `sample-corpus/` through the real GitLab importer, so there is no
   second copy of the metadata format. Run it before you deploy if you change `sample-corpus/`. Each page
   must declare a `date:` in front matter, or its metadata file has no `modified_at`. In the job statistics,
   `numberOfMetadataDocumentsScanned` should equal the number of documents. A value of `0` means that
   the metadata files are missing, and then freshness and citations get worse.
-  `python3 scripts/gen_seed_metadata.py --check` exits 1 when a committed metadata file is stale. The
-  ingestion tests (`ingestion/tests/test_seed_metadata.py`) make the same check. `pnpm run check`
-  runs no Python, so run `cd ingestion && python3 -m unittest discover -s tests -t .` (or the CI job `ingestion`).
+  `pnpm run gen:seed-metadata --check` exits 1 when a committed metadata file is stale. The test
+  `ingestion/tests/seed-metadata.test.ts` makes the same check, and `pnpm run check` runs it.
 
 ## Rollback
 

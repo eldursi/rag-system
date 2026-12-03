@@ -96,8 +96,8 @@ A third source needs all of these, in 1 change:
 - Metadata: `test_metadata_module.py` (`common/metadata.py`), `test_metadata_size_budget.py` (every metadata file fits the budget), `test_metadata_identifiers.py`
   (the `identifiers` list attribute, kept for Evaluation set drafting, ADR-0024), `test_document_metadata_contract.py`
   (`../contracts/document-metadata.contract.json`).
-- Samples: `test_seed_metadata.py` and `test_confluence_samples.py` (the committed samples equal the importer output;
-  regenerate with `python3 scripts/gen_seed_metadata.py` and `python3 scripts/gen_confluence_samples.py`).
+- Samples: `seed-metadata.test.ts` and `confluence-samples.test.ts` (the committed samples equal the importer output;
+  regenerate with `pnpm run gen:seed-metadata` and `pnpm run gen:confluence-samples`).
 
 ## Gotchas
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the last complete sync;

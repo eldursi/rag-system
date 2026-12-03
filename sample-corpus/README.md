@@ -13,7 +13,7 @@ and seeding a Knowledge Base data source in dev. The bake-off is closed. All con
 - Files use the GitLab-ingestion **front-matter contract**: a leading `---` fence with `title:` and
   optional `identifiers:` (a comma list of `kind:value`, kinds = `jira-key | feature-flag | route |
   service-repo`). The importer copies these into the metadata file. Each file also
-  declares a `date:`; `scripts/gen_seed_metadata.py` runs the files through the real exporter, which
+  declares a `date:`; `pnpm run gen:seed-metadata` runs the files through the real importer, which
   writes it as `modified_at` in the `.metadata.json` metadata file.
 - Each identifier is declared by **exactly one** doc. The identifiers feed Evaluation set drafting; there is
   no exact lookup (ADR-0024).

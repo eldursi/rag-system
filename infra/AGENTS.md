@@ -36,7 +36,7 @@ Rules: see the root AGENTS.md.
   - `quick-check.mjs` - 7-check quick check of a deployed API (`pnpm run quick-check`).
   - `try-it.sh` - 9-stage manual wizard for the dev stack; needs `EXPECTED_ACCOUNT_ID` (`README-try-it.md`).
   - `content-pause.ts` - Content pause and resume (`pnpm run content-pause`).
-  - `gen_seed_metadata.py`, `gen_confluence_samples.py` - build the sample metadata files through the real importers.
+  - `gen-seed-metadata.ts`, `gen-confluence-samples.ts` - build the sample metadata files through the real importers (`pnpm run gen:seed-metadata`, `pnpm run gen:confluence-samples`).
   - `lint-mermaid.mjs` - Mermaid lint in `pnpm run check`. `vendor-fonts.mjs` - downloads the docs fonts.
   - `block-non-dev-deploy.sh` - Claude Code hook that blocks deploy commands other than `deploy-dev.sh`.
 - `../deployment/production.json` - the reviewed production context. It holds no secrets.

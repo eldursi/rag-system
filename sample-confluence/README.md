@@ -15,15 +15,15 @@ Confluence site, so they prove our pipeline and Bedrock's parsing, not Confluenc
 
 ## Regenerate
 
-`scripts/gen_confluence_samples.py` runs each page through the real exporter: `read_page`, the adapter
+`scripts/gen-confluence-samples.ts` runs each page through the real importer: `readPage`, the adapter
 and the engine. So the files in `corpus/` are the bytes a real sync writes.
 
 ```bash
-python3 scripts/gen_confluence_samples.py           # rewrite corpus/
-python3 scripts/gen_confluence_samples.py --check   # exit 1 when corpus/ is stale
+pnpm run gen:confluence-samples             # rewrite corpus/
+pnpm run gen:confluence-samples --check     # exit 1 when corpus/ is stale
 ```
 
-`ingestion/tests/test_confluence_samples.py` fails when `corpus/` differs from what the generator writes, or a page loses its feature.
+`ingestion/tests/confluence-samples.test.ts` fails when `corpus/` differs from what the generator writes, or a page loses its feature.
 `tests/evaluation-set-corpus.test.ts` checks the Confluence cases in `eval/evaluation_set.json` (ids `c1` to
 `c13`, `r3`) against these pages.
 
