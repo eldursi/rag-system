@@ -25,8 +25,8 @@ const s = useAutoStep(3, 5000)
 
 type R = { id: string, x: number, y: number, icon: string, name: string, sub: string[], hi: Hi }
 const res: R[] = [
-  { id: 'ddb', x: 790, y: 112, icon: 'AmazonDynamoDB', name: 'Amazon DynamoDB', sub: ['source lock'], hi: range(1, 3) },
-  { id: 'sns', x: 790, y: 250, icon: 'AmazonSimpleNotificationService', name: 'Amazon SNS', sub: ['OpsAlerts topic email'], hi: [2, 3] },
+  { id: 'ddb', x: 762, y: 112, icon: 'AmazonDynamoDB', name: 'Amazon DynamoDB', sub: ['source lock'], hi: range(1, 3) },
+  { id: 'sns', x: 762, y: 250, icon: 'AmazonSimpleNotificationService', name: 'Amazon SNS', sub: ['OpsAlerts topic email'], hi: [2, 3] },
 ]
 const halo = 'paint-order: stroke; stroke: var(--page); stroke-width: 5px'
 const captions = [
@@ -55,7 +55,7 @@ const captions = [
     <AStateNode :x="320" :y="130" :w="150" :h="48" label="MarkDraining" sub="stop its writes" icon="AmazonDynamoDB" kind="r" :hi="1" />
     <AEdge d="M395,130 L418,130" kind="r" dashed :hi="1" />
     <ANode :x="520" :y="130" :w="200" :h="48" label="DrainBeforeRelease" sub="wait 16 minutes" kind="r" :size="15" :hi="1" />
-    <AEdge d="M320,106 L320,98 L768,98" kind="r" dashed :hi="1" :flow="1" label="mark lock" :lx="620" :ly="92" :size="14" />
+    <AEdge d="M320,106 L320,98 L740,98" kind="r" dashed :hi="1" :flow="1" label="mark lock" :lx="620" :ly="92" :size="14" />
     <AEdge d="M520,154 L520,196 L300,196 L300,226" kind="r" dashed :hi="2" />
 
     <!-- way 2: every importer call has ended -->
@@ -68,8 +68,8 @@ const captions = [
     <AStateNode :x="480" :y="250" :w="156" :h="48" label="NotifyFailure" sub="send 1 email" icon="AmazonSimpleNotificationService" kind="r" :hi="[2, 3]" />
     <AEdge d="M558,250 L573,250" kind="r" dashed :hi="[2, 3]" />
     <ANode :x="630" :y="250" :w="110" :h="48" label="ImportFailed" kind="r" hatch :size="15" :hi="[2, 3]" />
-    <AEdge d="M340,226 L340,212 L740,212 L740,126 L768,126" kind="r" dashed :hi="[2, 3]" :flow="[2, 3]" label="delete" :lx="660" :ly="206" :size="14" />
-    <AEdge d="M480,274 L480,300 L790,300 L790,272" kind="r" dashed :hi="[2, 3]" :flow="[2, 3]" label="publish" :lx="640" :ly="294" :size="14" />
+    <AEdge d="M340,226 L340,212 L722,212 L722,126 L740,126" kind="r" dashed :hi="[2, 3]" :flow="[2, 3]" label="delete" :lx="660" :ly="206" :size="14" />
+    <AEdge d="M480,274 L480,300 L762,300 L762,272" kind="r" dashed :hi="[2, 3]" :flow="[2, 3]" label="publish" :lx="640" :ly="294" :size="14" />
 
     <!-- AWS resources: icon, official service name, our resource -->
     <g v-for="r in res" :key="r.id">

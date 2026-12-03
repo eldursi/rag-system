@@ -110,7 +110,7 @@ clicks: 4
 
 # Chunking
 
-<div style="width: 900px; margin: 10px auto 0"><ChunkCompare :step="$clicks" /></div>
+<div style="width: 900px; margin: 22px auto 0"><ChunkCompare :step="$clicks" /></div>
 
 <!--
 So let's talk about chunking.

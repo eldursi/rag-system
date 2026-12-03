@@ -94,7 +94,7 @@ const captions = [
     <text x="416" y="216" text-anchor="end" font-weight="600" :style="`font-size: 14px; fill: var(--muted); ${halo}`">1 request</text>
     <text x="416" y="232" text-anchor="end" font-weight="600" :style="`font-size: 14px; fill: var(--muted); ${halo}`">per source</text>
     <AEdge :d="`M368,${G} L442,${G} L442,183`" kind="x" dashed :hi="2" :flow="2" />
-    <AEdge :d="`M462,197 L490,197 L490,${G} L518,${G}`" kind="x" dashed :hi="2" :flow="2" label="starts" :lx="496" :ly="160" anchor="start" :size="13" />
+    <AEdge :d="`M462,197 L490,197 L490,${G} L518,${G}`" kind="x" dashed :hi="2" :flow="2" label="starts" :lx="474" :ly="108" anchor="middle" :size="13" />
     <AEdge :d="`M368,${C} L442,${C} L442,223`" kind="x" dashed :dim="[2, 3, 4]" />
     <AEdge :d="`M462,211 L490,211 L490,${C} L518,${C}`" kind="x" dashed :dim="[2, 3, 4]" />
 

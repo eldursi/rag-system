@@ -102,7 +102,7 @@ clicks: 3
 
 # How we import documents from Confluence and GitLab
 
-<div style="width: 820px; margin: 0 auto"><SyncChoice :step="$clicks" /></div>
+<div style="width: 820px; margin: 12px auto 0"><SyncChoice :step="$clicks" /></div>
 
 <!--
 There were 2 options I considered here.
@@ -264,7 +264,7 @@ clicks: 4
 
 # Each source syncs independently
 
-<div style="width: 900px; margin: 0 auto"><OwnershipHandoff :step="$clicks" /></div>
+<div style="width: 900px; margin: 10px auto 0"><OwnershipHandoff :step="$clicks" /></div>
 
 <!--
 Each source has its own schedule.

@@ -22,7 +22,7 @@ const s = computed(() => props.step)
 
 // Step Functions panel and its 3 rows; the Bedrock panel on the right. Compact: the diagram must sit
 // between the slide title and the caption with clear space (owner R5-10).
-const H = 372
+const H = 392
 const PX = 140, PR = 760, PT = 46, PB = 292
 const A = 98, B = 178, C = 258
 const C1 = 235, C2 = 425, C3 = 615
@@ -40,7 +40,7 @@ const res: R[] = [
   { id: 'sqs', x: 68, y: 76, icon: 'AmazonSimpleQueueService', name: ['Amazon SQS'], sub: ['index requests'], at: 0, hi: [0, 1], dim: START },
   { id: 'fn', x: 68, y: 176, icon: 'AWSLambda', name: ['AWS Lambda'], sub: ['consumer'], at: 1, hi: 1, dim: START },
   { id: 'ddb', x: 68, y: 284, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: ['Source lock'], at: 1, hi: [1, 3, 8], dim: [2, 4, 5, 6, 7] },
-  { id: 'sns', x: 535, y: 334, icon: 'AmazonSimpleNotificationService', name: ['Amazon SNS'], sub: ['email to the owner'], at: 9, hi: 9, side: true },
+  { id: 'sns', x: 535, y: 346, icon: 'AmazonSimpleNotificationService', name: ['Amazon SNS'], sub: ['OpsAlerts topic email'], at: 9, hi: 9, side: true },
   { id: 's3', x: BI, y: 104, icon: 'AmazonSimpleStorageService', name: ['Amazon S3'], sub: ['corpus bucket'], at: 5, hi: 5, dim: BED, side: true },
   { id: 'titan', x: BI, y: 248, icon: 'AmazonBedrock', name: ['Titan Text', 'Embeddings V2'], sub: [], at: 6, hi: 6, dim: BED, side: true },
   { id: 'vec', x: BI, y: 322, icon: 'AmazonSimpleStorageServiceS3Vectors', name: ['Amazon S3 Vectors'], sub: ['vector index'], at: 6, hi: 6, dim: BED, outline: true, side: true },
@@ -72,7 +72,7 @@ const captions = [
   'Titan Text Embeddings V2 turns each chunk into a vector in S3 Vectors',
   'When the job ends, FinaliseResult decides the outcome',
   'A clean job records the last complete sync and releases the lock',
-  'A failed job or document sends 1 email through Amazon SNS, and the run ends Failed',
+  'A failure sends 1 email through Amazon SNS; the run ends Failed',
 ]
 </script>
 
@@ -103,7 +103,7 @@ const captions = [
     <AEdge :d="`M${C2 + 55},${A - 23} L${C2 + 55},62 L${BX - 2},62`" :at="2" :hi="2" :dim="START" dashed label="start 1 job" :lx="700" :ly="57" :size="14" />
     <AEdge :d="`M${C2},${B + 23} L${C2},212 L${BX - 2},212`" :at="4" :hi="[4, 5, 6]" :dim="[7, 8]" dashed label="job status" :lx="735" :ly="207" :size="14" />
     <AEdge :d="`M${C1 - 80},${C + 8} L148,${C + 8} L148,290 L92,290`" :at="8" :hi="8" dashed />
-    <AEdge :d="`M560,${C + 23} L560,310`" kind="r" :at="9" :hi="9" :flow="9" label="1 email" :lx="552" :ly="306" anchor="end" :size="14" />
+    <AEdge :d="`M560,${C + 23} L560,319`" kind="r" :at="9" :hi="9" :flow="9" label="1 email" :lx="552" :ly="312" anchor="end" :size="14" />
 
     <!-- row A: take the lock, start the job, record its id -->
     <ANode :x="C1" :y="A" :w="160" :h="46" label="AcceptIndexRequest" sub="take the lock" :at="1" :hi="1" :dim="START" :size="15" />

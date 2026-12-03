@@ -216,7 +216,7 @@ Screens the owner marked are in `reference/owner-images/round3-<n>.png`.
 - [x] R7-5 Remove the appendix slides. (Chief: unlinked `sections/appendix.md` from slides.md; the file was never committed, so it stays on disk, unlinked, as the only copy. Notes that point to "the appendix" are fixed in the final sweep.)
 
 - [x] R7-6 Move the deleted demo run sheet into the "Backstage live demo" notes.
-- [ ] R7-7 After the slide updates: rewrite the spoken script so it narrates and tells a story. Owner supplies the style. (Chief, 2026-12-03: drafted, reviewed and style-passed in `.claude/plans/presenter-script-2026-12-03.md`. Style source: `.claude/plans/style-refs/script.md` only (owner, 2026-12-03). Open: the script is not yet copied into the slide notes.)
+- [x] R7-7 After the slide updates: rewrite the spoken script so it narrates and tells a story. Owner supplies the style. (Chief, 2026-12-03: drafted, reviewed and style-passed in `.claude/plans/presenter-script-2026-12-03.md`. Style source: `.claude/plans/style-refs/script.md` only (owner, 2026-12-03). Open: the script is not yet copied into the slide notes.)
 
 ## 2026-12-03 (eighth round, presenter script)
 
@@ -255,7 +255,7 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R10-9 Slide 25 "Phase 3": a dashed box around the answering part of the map.
 - [x] R10-10 Slide 27: "The API keeps the conversation messages in a DynamoDB table, ConversationTable, for 24 hours"; notes say why 24 hours.
 - [x] R10-11 Slide 31: the Spend stop is configured (monthly budget 84 USD dev, 263 USD production); the notes say so. Daily cap card phrased like the Spend stop: "A number of questions per day, set in configuration. Over the cap, every question gets 429 until the next day." Notes: Spend stop read is strongly consistent; the cap is 1 conditional atomic counter write, exact without a lock.
-- [ ] R10-12 Slide 32: the arrow from the Query Lambda to SystemStateTable does not show well when presenting.
+- [x] R10-12 Slide 32: the arrow from the Query Lambda to SystemStateTable does not show well when presenting.
 - [x] R10-13 Slide 33 "Managing conversations": owner asks whether to remove it (may confuse more than help).
 - [x] R10-14 Slide 34: say what the combined ranking is; it is hybrid search and it is what we use; "By keywords" must not look chosen.
 - [x] R10-15 Slide 38 "Choosing the model": notes explain "up to 800 output tokens"; remove "Guardrail attached: screens the question, masks secrets in the answer" and "markers name chunk numbers, the code checks them later"; notes say there are other model options and the LLM can change by configuration, unlike the embedding model.
@@ -278,3 +278,5 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R10-32 The page fills the screen: the area around the 16:9 slide uses the slide background (no black bars on a 16:10 screen); content stays centred (style.css).
 - [x] R10-33 "What happens when you ask a question": the handwritten-style notes looked chunky; they now use the deck font (QuestionTimeFlow.vue).
 - [x] R10-34 "Where to look when an answer goes wrong": the audit record picture no longer shows the "sourceIp, sessionHash (omitted)" line; fields left out are simply not shown.
+- [x] R10-35 Visual fixes after the rehearsal: import-choice spacing, import-failure labels inside the frame, sync slide spacing, indexing SNS label "OpsAlerts topic email", chunking spacing, chips stop before icons, phase-box labels inside their boxes, Bedrock label "Haiku 4.5 (dev)".
+- [ ] R10-36 Speaker notes not too much and chunked: spoken part about 180 words at most per slide, 1 short sentence per line (15 words or fewer); detail that is cut moves to "Not spoken", no fact is lost; joins and [click] alignment kept.

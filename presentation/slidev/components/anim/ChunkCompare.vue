@@ -130,7 +130,7 @@ const captions = computed(() => [
           class="anim-node slow" :class="{ 'is-hidden': phase < 3 }" :opacity="phase >= 3 ? 1 : 0" :style="delay(phase === 3 && s === 1, 1100)" />
 
         <!-- cut lines -->
-        <line v-for="(k, i) in fixedCuts" :key="k" :x1="x - 6" :x2="x + CW + 6" :y1="top(k) - 1" :y2="top(k) - 1"
+        <line v-for="(k, i) in fixedCuts" :key="k" :x1="x + 2" :x2="x + CW - 2" :y1="top(k) - 1" :y2="top(k) - 1"
           stroke="var(--amber)" stroke-width="3" stroke-dasharray="8 5" class="anim-fade slow" :opacity="phase >= 1 ? 1 : 0" :style="delay(phase === 1, i * 500)" />
 
         <!-- 1 bracket per chunk; with overlap each later chunk reaches 1 line up -->

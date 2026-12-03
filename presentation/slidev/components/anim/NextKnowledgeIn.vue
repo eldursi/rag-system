@@ -32,8 +32,29 @@ const cards: C[] = [
   { id: 'attach', at: 4, y: 290, glyph: 'clip', name: 'Page attachments', sub: 'Confluence, GitLab files', today: false, tok: 'file' },
   { id: 'images', at: 5, y: 354, glyph: 'image', name: 'Images and diagrams', sub: 'pictures on our pages', today: false, tok: 'image' },
 ]
-// Each source's arrow ends at the importers icon; the ends are spread so the arrowheads do not stack.
-const edge = (c: C, i: number) => `M${X2 + 2},${c.y} C${X2 + 44},${c.y} ${IMP - 80},${PY - 15 + i * 6} ${IMP - 30},${PY - 15 + i * 6}`
+// Each source's arrow ends at the importers icon; the ends are spread over the icon's height, 9 apart,
+// so the arrowheads do not stack.
+type P = [number, number]
+const curve = (c: C, i: number): P[] => {
+  const y = PY + (i - (cards.length - 1) / 2) * 9
+  return [[X2 + 2, c.y], [X2 + 44, c.y], [IMP - 80, y], [IMP - 30, y]]
+}
+const toD = (p: P[]) => `M${p[0][0]},${p[0][1]} C${p[1][0]},${p[1][1]} ${p[2][0]},${p[2][1]} ${p[3][0]},${p[3][1]}`
+const edge = (c: C, i: number) => toD(curve(c, i))
+// The chip's path: the same curve, cut (de Casteljau) where the chip's right edge is 6 left of the importers
+// label (x IMP - 50), so the resting chip covers neither the icon nor its name (as tokenPath in FeedbackWalk.vue).
+const tokenPath = (c: C, i: number) => {
+  const p = curve(c, i)
+  const stopX = IMP - 50 - 6 - (c.tok.length * 14 * 0.6 + 22) / 2
+  const lerp = (a: P, b: P, t: number): P => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+  const xAt = (t: number) => (1 - t) ** 3 * p[0][0] + 3 * (1 - t) ** 2 * t * p[1][0] + 3 * (1 - t) * t * t * p[2][0] + t ** 3 * p[3][0]
+  let lo = 0, hi = 1
+  for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (xAt(m) < stopX) lo = m; else hi = m }
+  const t = lo
+  const a = lerp(p[0], p[1], t), b = lerp(p[1], p[2], t), d = lerp(a, b, t)
+  const e = lerp(b, lerp(p[2], p[3], t), t)
+  return toD([p[0], a, d, lerp(d, e, t)])
+}
 const shown = (c: C) => s.value >= c.at
 const lit = (c: C) => s.value === c.at
 const fl = (c: C) => [c.at, LAST]
@@ -86,7 +107,7 @@ const captions = [
 
     <!-- the sources: an arrow each into our importers -->
     <AEdge v-for="(c, i) in cards" :key="'e' + c.id" :d="edge(c, i)" kind="p" :at="c.at" :hi="c.at" :flow="fl(c)" />
-    <AToken v-for="(c, i) in cards" :key="'t' + c.id" :d="edge(c, i)" :at="c.at" :until="c.at + 1" :label="c.tok" kind="p" :size="14" :ms="1100" vanish :hold="300" />
+    <AToken v-for="(c, i) in cards" :key="'t' + c.id" :d="tokenPath(c, i)" :at="c.at" :until="c.at + 1" :label="c.tok" kind="p" :size="14" :ms="1100" vanish :hold="300" />
     <g v-for="c in cards" :key="c.id" class="anim-node" :class="{ 'is-hidden': !shown(c) }" :opacity="shown(c) ? 1 : 0">
       <rect :x="X1" :y="c.y - H2" :width="X2 - X1" :height="2 * H2" rx="10" :fill="lit(c) ? 'var(--tint-green)' : 'var(--card)'"
         stroke="var(--green)" :stroke-width="lit(c) ? 3.5 : 2" :stroke-dasharray="c.today ? undefined : '8 5'" class="anim-fade" />

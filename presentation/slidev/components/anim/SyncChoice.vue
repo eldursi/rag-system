@@ -35,17 +35,17 @@ const captions = [
 
 <template>
   <AnimStage :step="s" :w="900" :h="380" :caption="captions">
-    <rect x="8" y="8" width="436" height="368" rx="12" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="7 5" />
+    <rect x="8" y="8" width="446" height="368" rx="12" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="7 5" />
     <text x="24" y="34" font-weight="700" style="font-size: 18px">Webhooks: considered</text>
-    <rect x="456" y="8" width="436" height="368" rx="12" fill="none" stroke="var(--green)" :stroke-width="s >= 3 ? 4 : 2" class="anim-fade" />
-    <text x="472" y="34" font-weight="700" style="font-size: 18px">Scheduled sync: chosen</text>
+    <rect x="466" y="8" width="426" height="368" rx="12" fill="none" stroke="var(--green)" :stroke-width="s >= 3 ? 4 : 2" class="anim-fade" />
+    <text x="482" y="34" font-weight="700" style="font-size: 18px">Scheduled sync: chosen</text>
 
     <ANode v-for="(n, i) in ev" :key="n.t" :x="120" :y="n.y" :w="190" :h="54" :label="n.t" :sub="n.sub" kind="x" :at="1" />
     <AEdge v-for="i in 3" :key="'ee' + i" :d="`M120,${ev[i - 1].y + 27} L120,${ev[i].y - 29}`" kind="x" dashed :at="1" />
     <g v-for="r in risks" :key="r.a" class="anim-fade" :opacity="s >= 2 ? 1 : 0">
-      <path :d="`M226,${r.y + 6} L240,${r.y + 6}`" stroke="var(--amber)" stroke-width="3" />
-      <text x="248" :y="r.y" font-weight="700" style="font-size: 15px; fill: var(--amber)">{{ r.a }}</text>
-      <text x="248" :y="r.y + 20" font-weight="700" style="font-size: 15px; fill: var(--amber)">{{ r.b }}</text>
+      <path :d="`M222,${r.y + 6} L234,${r.y + 6}`" stroke="var(--amber)" stroke-width="3" />
+      <text x="242" :y="r.y" font-weight="700" style="font-size: 15px; fill: var(--amber)">{{ r.a }}</text>
+      <text x="242" :y="r.y + 20" font-weight="700" style="font-size: 15px; fill: var(--amber)">{{ r.b }}</text>
     </g>
 
     <ANode v-for="(n, i) in sc" :key="n.t" :x="580" :y="n.y" :w="200" :h="54" :label="n.t" :sub="n.sub" kind="p" :at="3" :hi="3" />

@@ -69,7 +69,7 @@ const captions = [
         <ANode :x="780" :y="210" :w="150" :h="70" label="12 nearest" sub="chunks" kind="p" :at="1" :size="18" />
         <AToken d="M240,88 L240,150" :at="1" :until="2" label="question" kind="q" :ms="900" :size="15" vanish />
         <AToken d="M240,285 L520,285" :at="1" :until="2" label="1,024 numbers" kind="q" :ms="1000" :delay="1000" :size="15" vanish />
-        <AToken d="M520,285 L780,285" :at="1" :until="2" label="chunks" kind="p" :ms="1000" :delay="2100" :size="15" />
+        <AToken d="M520,285 L780,285 L780,256" :at="1" :until="2" label="chunks" kind="p" :ms="1000" :delay="2100" :size="15" vanish :hold="300" />
         <text x="450" y="336" text-anchor="middle" style="font-size: 16px; fill: var(--muted)">Searching the vector store covered how keyword and meaning matches combine</text>
       </g>
 

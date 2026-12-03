@@ -30,8 +30,11 @@ type G = 'q' | 'i' | 'x' | 'o' // generating (question path), import, index, ope
 // Columns and rows of the icon centres.
 const C1 = 180, C2 = 325, C3 = 470, C4 = 615, C5 = 760, C6 = 905
 const R1 = 56, R2 = 156, R3 = 256, R4 = 356
-const H = 504 // canvas height
-const OPS = R4 + 114 // the operations band (R4 + 84 to R4 + 144)
+const TP = 5 // space above the map, so the phase 3 box keeps clear of the slide title
+const OPS = R4 + 121 // the operations band (OPS - 30 to OPS + 30); the gap above it holds the phase 2 label
+const H = OPS + 36 // canvas height: the phase 4 box runs just under the band
+const FL = OPS - 38 // the failure-email lane above the band
+const PB = OPS - 34 // the bottom of the phase 1 and 2 boxes and the top of the phase 4 box, under the failure-email lane
 const BN = C1, BS = 450, BC = 650 // band icons: the feedback Pipe (under FeedbackTable), SNS, CloudWatch
 
 // dx: the labels sit dx px right of the icon centre, so neighbouring 1-line labels keep clear space.
@@ -40,7 +43,7 @@ const nodes: N[] = [
   // Generating: the question path (RagRetrievalStack)
   { id: 'apigw', x: C1, y: R1, icon: 'AmazonAPIGateway', name: ['Amazon API Gateway'], sub: '/query, /feedback', g: ['q'] },
   { id: 'query', x: C2, y: R1, icon: 'AWSLambda', name: ['AWS Lambda'], sub: 'Query Lambda', g: ['q'] },
-  { id: 'bedrock', x: C4, y: R1, icon: 'AmazonBedrock', name: ['Amazon Bedrock'], sub: 'Titan V2 · Haiku 4.5', g: ['q'] },
+  { id: 'bedrock', x: C4, y: R1, icon: 'AmazonBedrock', name: ['Amazon Bedrock'], sub: 'Titan V2 · Haiku 4.5 (dev)', g: ['q'], dx: 12 },
   { id: 'guard', x: C5, y: R1, icon: 'AmazonBedrockGuardrails', name: ['Amazon Bedrock', 'Guardrails'], g: ['q'], outline: true },
   { id: 'feedback', x: C1, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'FeedbackTable', g: ['o'] },
   { id: 'conv', x: C2, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'ConversationTable', g: ['q'], dx: 8 },
@@ -92,7 +95,7 @@ const edges: E[] = [
   { id: 'state', g: 'q', kind: 'q', d: `M${C2 + 62},${L} L${C5},${L} L${C5},${R2 - 22}`, label: 'pause, spend stop, cap', lx: C3 - 8, ly: L - 7 },
   { id: 'fb', g: 'o', kind: 'q', d: `M${C2 - 26},${R1 + 62} L${C2 - 26},${L} L${C1 + 15},${L} L${C1 + 15},${R2 - 22}` },
   // Importing
-  { id: 'gl', g: 'i', kind: 'p', d: `M98,${R3 - 8} L${lt(C3)},${R3 - 8}`, label: 'changed pages', lx: C2 + 15, ly: R3 - 16 },
+  { id: 'gl', g: 'i', kind: 'p', d: `M98,${R3 - 8} L${lt(C3)},${R3 - 8}`, label: 'changed pages', lx: C2 + 32, ly: R3 - 16 },
   { id: 'cf', g: 'i', kind: 'p', d: `M98,${R3 + 56} L${C3 - 47},${R3 + 56} L${C3 - 47},${R3 + 10} L${lt(C3)},${R3 + 10}` },
   { id: 'sec', g: 'i', kind: 'p', d: `M${C3},${R2 + 62} L${C3},${R3 - 22}` },
   { id: 'wr', g: 'i', kind: 'p', d: `M${rt(C3)},${R3} L${lt(C4)},${R3}` },
@@ -109,11 +112,11 @@ const edges: E[] = [
   { id: 'emb', g: 'x', kind: 'p', d: `M${C6},${R3 - 22} L${C6},${R2 + 62}` },
   // Operations: the FeedbackTable stream to the feedback Pipe, which keeps down votes only and publishes to
   // OpsAlerts; alarms to OpsAlerts.
-  { id: 'stream', g: 'o', kind: 'x', d: `M${C1},${R2 + 62} L${C1},${OPS - 20}`, label: 'table stream', lx: C1 + 8, ly: R4 + 8, anchor: 'start' },
+  { id: 'stream', g: 'o', kind: 'x', d: `M${C1},${R2 + 62} L${C1},${OPS - 20}`, label: 'table stream', lx: C1 + 8, ly: R4 - 10, anchor: 'start' },
   { id: 'notif', g: 'o', kind: 'x', d: `M${BN + 186},${OPS} L${BS - 22},${OPS}` },
   // Failure emails: both state machines publish to OpsAlerts (sns:Publish in their roles).
   { id: 'fail1', g: 'i', kind: 'r', d: `M${C3 - 10},${R4 + 78} L${C3 - 10},${OPS - 20}` },
-  { id: 'fail2', g: 'x', kind: 'r', d: `M${rt(C6)},${R4 + 14} L${C6 + 50},${R4 + 14} L${C6 + 50},${R4 + 80} L${BS + 12},${R4 + 80} L${BS + 12},${OPS - 20}` },
+  { id: 'fail2', g: 'x', kind: 'r', d: `M${rt(C6)},${R4 + 14} L${C6 + 50},${R4 + 14} L${C6 + 50},${FL} L${BS + 12},${FL} L${BS + 12},${OPS - 20}` },
   { id: 'alarm', g: 'o', kind: 'x', dashed: true, d: `M${BC - 22},${OPS} L${BS + 150},${OPS}`, label: 'alarms', lx: BS + 151, ly: OPS - 8 },
 ]
 
@@ -129,18 +132,18 @@ const full = computed<G[]>(() => {
 const op = (gs: G[]) => gs.some(g => full.value.includes(g)) ? 1 : 0.3
 
 // Focus 'all': 1 labelled dashed box per phase, 1 at a time (steps 1 to 4).
-type P = { step: number, d: string, kind: Kind, label: string, l2?: string, lx: number, ly: number, anchor?: string }
+type P = { step: number, d: string, kind: Kind, label: string, l2?: string, lx: number, ly: number, anchor?: string, bg?: string }
 const phases: P[] = [
   // Each edge runs in a gap between labels: no edge crosses an icon or a label.
-  { step: 1, kind: 'p', label: 'Importing the docs', lx: 8, ly: R3 + 110, anchor: 'start', // notch at the corpus bucket: clear of the Source lock label
-    d: `M2,${R3 - 37} H${C3 - 59} V${R2 - 26} H${C3 + 72} V${R3 - 37} H${C4 + 28} V${R3 - 8} H${C4 + 70} V${LK - 6} H${C3 + 70} V${R4 + 80} H${C2 - 85} V${R3 + 118} H2 Z` },
-  { step: 2, kind: 'p', label: 'Indexing the docs', lx: (C4 + C5) / 2, ly: R4 + 73,
-    d: `M${C4 - 70},${LK + 8} H${C6 - 80} V${R2 - 26} H977 V${R4 + 80} H${C4 - 70} Z` },
-  { step: 3, kind: 'q', label: 'Generating from the docs', lx: 968, ly: 30, anchor: 'end',
+  { step: 1, kind: 'p', label: 'Importing the docs', lx: 14, ly: R3 + 106, anchor: 'start', // notch at the corpus bucket: clear of the Source lock label
+    d: `M2,${R3 - 37} H${C3 - 59} V${R2 - 26} H${C3 + 72} V${R3 - 37} H${C4 + 28} V${R3 - 8} H${C4 + 70} V${LK - 6} H${C3 + 70} V${PB} H${C2 - 85} V${R3 + 124} H2 Z` },
+  { step: 2, kind: 'p', label: 'Indexing the docs', lx: C5 - 10, ly: R4 + 74,
+    d: `M${C4 - 70},${LK + 8} H${C6 - 80} V${R2 - 26} H977 V${PB} H${C4 - 70} Z` },
+  { step: 3, kind: 'q', label: 'Generating', l2: 'from the docs', lx: 962, ly: 50, anchor: 'end',
     d: `M2,1.5 H977 V${R2 + 66} H${C5 - 96} V${R2 - 26} H${C3 - 59} V${R2 + 66} H${C2 - 69} V${R2 - 24} H2 Z` },
-  { step: 4, kind: 'r', label: 'Gathering', l2: 'feedback', lx: 966, ly: OPS - 3, anchor: 'end', // 2 lines: clear of the CloudWatch label;
+  { step: 4, kind: 'r', label: 'Gathering', l2: 'feedback', lx: 948, ly: OPS - 5, anchor: 'end', bg: 'var(--tint-amber)', // 2 lines in the band: clear of the CloudWatch label;
     // the step at the Scheduler keeps the edge clear of the 'table stream' and Scheduler labels
-    d: `M106,${R2 - 26} H${C2 - 69} V${R2 + 66} H${C2 - 49} V${R4 + 16} H${C1 + 65} V${R4 + 80} H972 V${H - 4} H106 Z` },
+    d: `M106,${R2 - 26} H${C2 - 69} V${R2 + 66} H${C2 - 33} V${R4 + 16} H${C1 + 65} V${PB} H972 V${H - 4} H106 Z` },
 ]
 
 // Which phase box shows: focus 'all' shows step n's box on click n; a phase opener (import, index, query,
@@ -214,20 +217,21 @@ const zNodesQ: ZN[] = [
   { id: 'apigw', x: 270, y: 190, icon: 'AmazonAPIGateway', name: ['Amazon API Gateway'], sub: 'POST /query', side: 'below' },
   { id: 'query', x: 470, y: 190, icon: 'AWSLambda', name: ['AWS Lambda'], sub: 'Query Lambda', side: 'below' },
   { id: 'state', x: 470, y: 346, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'SystemStateTable', side: 'left' },
-  { id: 'bedrock', x: 750, y: 68, icon: 'AmazonBedrock', name: ['Amazon Bedrock'], sub: 'Titan V2 · Haiku 4.5', side: 'right' },
+  { id: 'bedrock', x: 734, y: 68, icon: 'AmazonBedrock', name: ['Amazon Bedrock'], sub: 'Titan V2 · Haiku 4.5 (dev)', side: 'right' },
   { id: 'guard', x: 750, y: 184, icon: 'AmazonBedrockGuardrails', name: ['Amazon Bedrock', 'Guardrails'], side: 'right', outline: true },
   { id: 'vectors', x: 750, y: 324, icon: 'AmazonSimpleStorageServiceS3Vectors', name: ['Amazon S3 Vectors'], sub: 'vector index', side: 'right', outline: true },
 ]
 const zExtQ = [{ id: 'backstage', y: 176, name: 'Backstage', sub: 'plugin' }, { id: 'agent', y: 268, name: 'Coding agent', sub: 'skill' }]
+// Bedrock sits 16 px left of the other icons, so its longer model label '(dev)' stays inside the cloud.
 // Each hop has its own path; the static arrows below draw the same paths, the trace replays them in order.
 // Sources as for TRACE.query. The audit record (to CloudWatch) and the session save are not drawn here.
 const ZHOPSQ: Hop[] = [
   { d: 'M128,172 L440,172', token: 'question', bx: 190, by: 172 }, // Backstage -> API Gateway POST /query -> Lambda
   { d: 'M490,270 L490,316', token: 'pause, cap', bx: 522, by: 293 }, // SystemStateTable: pause, Spend stop, daily cap; badge beside the arrow
-  { d: 'M462,162 L462,60 L720,60', token: 'embed', bx: 540, by: 60 }, // InvokeModel Titan V2
+  { d: 'M462,162 L462,60 L704,60', token: 'embed', bx: 540, by: 60 }, // InvokeModel Titan V2
   { d: 'M498,200 L560,200 L560,316 L720,316', token: 'hybrid query', bx: 560, by: 258 }, // QueryVectors
   { d: 'M720,332 L576,332 L576,212 L500,212', token: '12 chunks', kind: 'p', bx: 660, by: 332 }, // DEFAULT_NUMBER_OF_RESULTS
-  { d: 'M478,162 L478,76 L720,76', token: 'Converse', bx: 650, by: 76 }, // Haiku 4.5 with guardrailConfig
+  { d: 'M478,162 L478,76 L704,76', token: 'Converse', bx: 650, by: 76 }, // Haiku 4.5 with guardrailConfig
   { d: 'M498,184 L720,184', token: 'grounding', bx: 660, by: 184 }, // ApplyGuardrail
   { d: 'M440,204 L130,204', token: 'answer', bx: 190, by: 204 }, // back through API Gateway
 ]
@@ -270,14 +274,25 @@ const zLabelsO = [
   { x: 61, y: RA + 52, t: 'thumbs-down', a: 'middle' }, { x: 345, y: RA + 26, t: 'request', a: 'middle' },
   { x: 545, y: RA + 26, t: 'PutItem', a: 'middle' }, { x: 760, y: RA + 26, t: 'every change', a: 'middle' },
   { x: 860, y: 238, t: 'verdict = down', a: 'end' },
-  { x: 520, y: 212, t: 'publish: 1 message', a: 'middle' }, { x: 196, y: RB - 16, t: 'email to the owner', a: 'middle' },
+  { x: 520, y: 212, t: 'publish: 1 message', a: 'middle' }, { x: 196, y: RB - 16, t: 'ops alert email', a: 'middle' },
   { x: 390, y: RB + 30, t: 'alarm action', a: 'middle' },
 ]
 const Z = computed(() => props.focus === 'ops'
   ? { nodes: zNodesO, ext: zExtO, hops: ZHOPSO, edges: zEdgesO, labels: zLabelsO }
   : { nodes: zNodesQ, ext: zExtQ, hops: ZHOPSQ, edges: zEdgesQ, labels: zLabelsQ })
 const LOW = new Set(['stream', 'notif', 'alarm', 'fail1', 'fail2'])
-const shownEdges = computed(() => cropped.value ? edges.filter(e => e.g === 'q' && !LOW.has(e.id)) : edges)
+// Compact view (the staleness and cost slide): the checks arrow leaves under the Query Lambda and runs along row 2
+// on its own, clear of the 'hybrid query' lane; only it, the Query Lambda and SystemStateTable stay at full strength.
+// The full map keeps the shared lane: SecretsManager sits on row 2 there.
+const STATE_C: E = { id: 'state', g: 'q', kind: 'q', d: `M${C2 + 34},${R1 + 62} L${C2 + 34},${R2} L${lt(C5)},${R2}`,
+  label: 'checks: pause, spend stop, cap', lx: (C3 + C4) / 2, ly: R2 - 9 }
+const HOT = new Set(['query', 'state'])
+const shownEdges = computed(() => cropped.value
+  ? edges.filter(e => e.g === 'q' && !LOW.has(e.id)).map(e => e.id === 'state' ? STATE_C : e)
+  : edges)
+const hot = (id: string) => cropped.value && HOT.has(id)
+const opE = (e: E) => cropped.value ? (e.id === 'state' ? 1 : 0.3) : op([e.g])
+const opN = (n: N) => cropped.value ? (HOT.has(n.id) ? 1 : 0.3) : op(n.g)
 const shownExt = computed(() => cropped.value ? ext.filter(x => x.g === 'q') : ext)
 const shownNodes = computed(() => cropped.value ? nodes.filter(n => n.y <= R2 && n.g.includes('q')) : nodes)
 // Phase slides (import, index, query, ops): dots march along that phase's data-flow arrows (as AEdge `flow`).
@@ -305,7 +320,7 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
 </script>
 
 <template>
-  <AnimStage class="core-map" :class="{ 'core-map-zoom': zoomed }" :step="step" :w="zoomed ? 980 : 988" :h="zoomed ? ZH : cropped ? HZ : H" :caption="captions[focus]">
+  <AnimStage class="core-map" :class="{ 'core-map-zoom': zoomed }" :step="step" :w="zoomed ? 980 : 988" :h="zoomed ? ZH : cropped ? HZ : H + TP" :caption="captions[focus]">
     <template v-if="zoomed">
       <!-- zoomed view: question path or feedback path -->
       <rect x="140" y="6" width="834" :height="ZH - 12" fill="none" stroke="var(--slate)" stroke-width="2" />
@@ -341,7 +356,7 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
       </g>
       <ATrace :at="1" :ms="2000" :rest="1000" :hops="Z.hops" />
     </template>
-    <template v-else>
+    <g v-else :transform="cropped ? undefined : `translate(0, ${TP})`">
     <!-- AWS Cloud group -->
     <rect x="102" y="4" width="880" :height="(cropped ? HZ : H) - 6" fill="none" stroke="var(--slate)" stroke-width="2" />
     <image href="/aws-icons/AWSCloudlogo.svg" x="102" y="4" width="32" height="32" />
@@ -360,7 +375,7 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
 
     <!-- operations band -->
     <g v-if="!cropped">
-      <rect class="anim-fade" :opacity="op(['o', 'i', 'x'])" x="112" :y="R4 + 84" width="852" height="60" rx="8" fill="var(--tint-amber)" stroke="var(--amber)" stroke-width="1.5" />
+      <rect class="anim-fade" :opacity="op(['o', 'i', 'x'])" x="112" :y="OPS - 30" width="852" height="60" rx="8" fill="var(--tint-amber)" stroke="var(--amber)" stroke-width="1.5" />
       <g v-for="b in band" :key="b.id" class="anim-fade" :opacity="op(b.g)">
         <image :href="`/aws-icons/${b.icon}.svg`" :x="b.x - 18" :y="OPS - 18" width="36" height="36" />
         <text v-for="(t, i) in b.name" :key="i" :x="b.x + 26" :y="bandY(b) + i * 17" font-weight="700" style="font-size: 15px">{{ t }}</text>
@@ -369,27 +384,28 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
     </g>
 
     <!-- edges -->
-    <g v-for="e in shownEdges" :key="e.id" class="anim-fade" :opacity="op([e.g])">
-      <path :d="e.d" fill="none" :stroke="stroke(e.kind)" stroke-width="2" stroke-linejoin="round"
+    <g v-for="e in shownEdges" :key="e.id" class="anim-fade" :opacity="opE(e)">
+      <path :d="e.d" fill="none" :stroke="stroke(e.kind)" :stroke-width="hot(e.id) ? 3 : 2" stroke-linejoin="round"
         :stroke-dasharray="e.dashed ? '7 5' : undefined" marker-end="url(#anim-arrow)" />
       <path v-if="flows(e)" :d="e.d" fill="none" :stroke="stroke(e.kind)" stroke-width="5" stroke-linecap="round"
         stroke-dasharray="2 14" class="anim-flow" />
     </g>
     <!-- edge labels after all edges: the halo keeps a crossing arrow from running through the text -->
     <template v-for="e in shownEdges" :key="'l' + e.id">
-      <text v-if="e.label" class="anim-fade" :opacity="op([e.g])" :x="e.lx" :y="e.ly" :text-anchor="e.anchor ?? 'middle'" font-weight="600"
+      <text v-if="e.label" class="anim-fade" :opacity="opE(e)" :x="e.lx" :y="e.ly" :text-anchor="e.anchor ?? 'middle'" font-weight="600"
         :style="`font-size: 14px; fill: var(--muted); ${halo}`">{{ e.label }}</text>
     </template>
 
     <!-- systems outside AWS -->
-    <g v-for="x in shownExt" :key="x.id" class="anim-fade" :opacity="op([x.g])">
+    <g v-for="x in shownExt" :key="x.id" class="anim-fade" :opacity="cropped ? 0.3 : op([x.g])">
       <rect x="2" :y="x.y - 26" width="96" height="52" rx="8" fill="var(--card)" stroke="var(--slate)" stroke-width="2" stroke-dasharray="6 4" />
       <text x="50" :y="x.y - 3" text-anchor="middle" font-weight="700" style="font-size: 14px">{{ x.name }}</text>
       <text x="50" :y="x.y + 15" text-anchor="middle" font-weight="600" style="font-size: 14px; fill: var(--muted)">{{ x.sub }}</text>
     </g>
 
     <!-- AWS resources: official icon, official service name, our resource name -->
-    <g v-for="n in shownNodes" :key="n.id" class="anim-fade" :opacity="op(n.g)">
+    <g v-for="n in shownNodes" :key="n.id" class="anim-fade" :opacity="opN(n)">
+      <rect v-if="hot(n.id)" :x="n.x + (n.dx ?? 0) - 80" :y="n.y - 26" width="160" height="86" rx="8" fill="var(--tint-blue)" stroke="var(--blue)" stroke-width="2.5" />
       <rect v-if="n.outline" :x="n.x - 21" :y="n.y - 21" width="42" height="42" rx="5" fill="#ffffff" />
       <image :href="`/aws-icons/${n.icon}.svg`" :x="n.x - 20" :y="n.y - 20" width="40" height="40" />
       <text v-for="(t, i) in n.name" :key="i" :x="n.x + (n.dx ?? 0)" :y="nameY(n, i)" text-anchor="middle" font-weight="700"
@@ -403,13 +419,13 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
       <g v-for="p in phases" :key="p.step" class="anim-fade" :opacity="boxOn(p) ? 1 : 0">
         <path :d="p.d" fill="none" :stroke="stroke(p.kind)" stroke-width="3" stroke-dasharray="10 6" stroke-linejoin="round" />
         <text :x="p.lx" :y="p.ly" :text-anchor="p.anchor ?? 'middle'" font-weight="800"
-          :style="`font-size: 18px; fill: ${stroke(p.kind)}; paint-order: stroke; stroke: var(--page); stroke-width: 7px`">{{ p.label }}<tspan v-if="p.l2" :x="p.lx" dy="21">{{ p.l2 }}</tspan></text>
+          :style="`font-size: 18px; fill: ${stroke(p.kind)}; paint-order: stroke; stroke: ${p.bg ?? 'var(--page)'}; stroke-width: 7px`">{{ p.label }}<tspan v-if="p.l2" :x="p.lx" dy="21">{{ p.l2 }}</tspan></text>
       </g>
     </template>
 
     <!-- execution order: 1 numbered hop at a time -->
     <ATrace v-if="focus !== 'all' && focus !== 'whole'" :at="1" :ms="1600" :rest="700" :hops="cropped ? TRACE.query.filter(h => !h.audit) : TRACE[focus]" />
-    </template>
+    </g>
   </AnimStage>
 </template>
 
