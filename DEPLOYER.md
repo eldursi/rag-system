@@ -648,7 +648,8 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
    - Worked when: `types` is `["REGIONAL"]`, `policy` is `SecurityPolicy_TLS13_1_2_2021_06`, `status` is
      `AVAILABLE`, and the `curl` call fails at the TLS handshake (no HTTP status).
 
-7. **A thumbs-down sends 1 email.** A User gives 1 thumbs-down in Backstage.
+7. **A thumbs-down report sends 1 email.** In Backstage, a User clicks thumbs-down, optionally picks a category or
+   writes a comment, and clicks "Send report". The thumbs-down alone sends nothing (D-271).
    - Worked when: 1 email arrives at `opsAlertEmail` within about 1 minute. Its subject is "AWS Notification Message",
      and its body is JSON with `"report": "thumbs-down"` (D-270).
 
@@ -745,7 +746,7 @@ before it and a random suffix after it.
 | `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the S3 Vectors `UpdateIndexMode` API changes it in place. No re-ingest is needed. Then run section 4, step 4 again. |
 | `FeedbackNotifyDlqAlarm` is in `ALARM` | A thumbs-down email failed 3 times or was over 1 hour old. Users are not affected. | Read the message in `FeedbackNotifyDlq`, the Pipe error log and the row in [docs/RUNBOOK.md][runbook]. A permission error means a role or topic policy fault: stop and report, because code would need to change. |
 | `S3VectorsKbKbIngestionFailureAlarm`, or failed documents in an ingestion job | The Knowledge Base may refuse the `STRING_LIST` attribute `identifiers` | Read the failure reasons with `aws bedrock-agent get-ingestion-job`. If they name `identifiers`, stop and report them with the document keys: code would need to change. |
-| No feedback email arrives within 10 minutes of a thumbs-down | The email subscription is `PendingConfirmation`, the Pipe is not `RUNNING`, or the email failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check the Pipe `FeedbackNotify` is `RUNNING` (`aws pipes describe-pipe`). Check `FeedbackNotifyDlq` and `FeedbackNotifyDlqAlarm`. If both are clear and the subscription is confirmed, stop and report. |
+| No feedback email arrives within 10 minutes of a sent thumbs-down report | The email subscription is `PendingConfirmation`, the Pipe is not `RUNNING`, or the email failed | Check the subscription of `OpsAlerts` is confirmed (section 4, step 9). Check the Pipe `FeedbackNotify` is `RUNNING` (`aws pipes describe-pipe`). Check `FeedbackNotifyDlq` and `FeedbackNotifyDlqAlarm`. If both are clear and the subscription is confirmed, stop and report. |
 
 ---
 
@@ -755,6 +756,8 @@ before it and a random suffix after it.
   The test gateway is development-only and exists only when a developer deploys it. Production builds refuse it.
   A company gateway needs client identity, access controls and approval before use.
   See `docs/connect-ai-coding-tool.md`.
+- **Agent skill:** `skills/ask-dunelm-docs/SKILL.md` calls the development API by default and works only in mode
+  `none`. To point it at another deployment, a User sets `ASK_THE_DOCS_URL` to that API's URL.
 - `frontend/packages/backstage-plugin-rag/README.md`: the Backstage install and the shared secret (section 4, step 9).
 - [docs/manual-cdk-deployment.md][manual-cdk]: the checks before access opens, and the cleanup after a failed first deploy, for the person with AWS admin rights.
 - [docs/13_connecting_data_sources.md][sources]: each source, its token and its settings.
