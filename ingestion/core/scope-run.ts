@@ -67,6 +67,9 @@ export interface ScopeRunDeps {
   readonly log: Logger;
 }
 
+/** What `openScope` and `takeLease` need: the cleanup reuses them with `invocation` `cleanup:<import owner>` (DR-12). */
+export type LeaseDeps = Pick<ScopeRunDeps, 'source' | 'invocation' | 'states' | 'assertOwner' | 'clock' | 'remainingMs' | 'log'>;
+
 /** The open state file of 1 scope: the state as last read or written, and its ETag (`null`: no file yet). */
 export interface ScopeFile {
   readonly scope: string;
@@ -112,13 +115,13 @@ export interface ScopeRequest {
 const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
 /** `expiresAt`: now plus the remaining time (the Lambda deadline) plus the margin, rounded up to a second. */
-function leaseEnd(deps: ScopeRunDeps): string {
+function leaseEnd(deps: LeaseDeps): string {
   const end = deps.clock().getTime() + deps.remainingMs() + LEASE_MARGIN_MS;
   return utcIso(new Date(Math.ceil(end / 1000) * 1000));
 }
 
 /** A lease that blocks this call: another invocation's, not past its `expiresAt`. */
-const foreignLive = (lease: Lease | null, deps: ScopeRunDeps): boolean =>
+const foreignLive = (lease: Lease | null, deps: LeaseDeps): boolean =>
   lease !== null && lease.invocation !== deps.invocation && Date.parse(lease.expiresAt) >= deps.clock().getTime();
 
 /**
@@ -126,7 +129,7 @@ const foreignLive = (lease: Lease | null, deps: ScopeRunDeps): boolean =>
  * a live lease of another invocation throws `ScopeOwned`. A lease past its `expiresAt` is taken over by the
  * next write.
  */
-export async function openScope(deps: ScopeRunDeps, scope: string): Promise<ScopeFile> {
+export async function openScope(deps: LeaseDeps, scope: string): Promise<ScopeFile> {
   const stored = await deps.states.read(deps.source, scope);
   if (stored.body === null) return { scope, state: emptyState(deps.source, scope), etag: null, bytes: 0, leased: false };
   const state = parseState(deps.source, scope, stored.body);
@@ -137,7 +140,7 @@ export async function openScope(deps: ScopeRunDeps, scope: string): Promise<Scop
 }
 
 /** The 1 state write: the owner check, then a write conditional on the previous ETag. */
-async function write(deps: ScopeRunDeps, file: ScopeFile, next: ScopeState): Promise<number> {
+async function write(deps: LeaseDeps, file: ScopeFile, next: ScopeState): Promise<number> {
   await deps.assertOwner();
   const body = serializeState(next);
   try {
@@ -155,7 +158,7 @@ async function write(deps: ScopeRunDeps, file: ScopeFile, next: ScopeState): Pro
  * Take the lease (DR-2): the first state write of the call. It also moves the in-flight keys of a stopped
  * call into `refetch` and logs `RAG_INGEST_RECOVERED` (DR-11). Returns `stateBytes`.
  */
-export async function takeLease(deps: ScopeRunDeps, file: ScopeFile): Promise<number> {
+export async function takeLease(deps: LeaseDeps, file: ScopeFile): Promise<number> {
   const { inFlight, refetch } = file.state;
   const next: ScopeState = {
     ...file.state,

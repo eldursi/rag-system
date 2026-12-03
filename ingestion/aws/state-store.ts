@@ -74,25 +74,51 @@ export class StateStore implements StateStorePort {
     }
   }
 
+  /**
+   * Delete the state file if it still has this ETag (the cleanup's last step, DR-12). `false` when S3 refused
+   * the condition (412, 409, or the file is gone); any other error is thrown.
+   */
+  async deleteIfMatch(source: string, scope: string, etag: string): Promise<boolean> {
+    try {
+      await this.delete(source, scope, etag);
+      return true;
+    } catch (e) {
+      if (e instanceof StateConflict) return false;
+      throw e;
+    }
+  }
+
   /** The scope names that have a state file for this source, decoded (`a%2Fb` is `a/b`). */
   async *listScopes(source: string): AsyncGenerator<string> {
+    for await (const file of this.listStateFiles(source)) {
+      if ('invalidKey' in file) throw new StateKeyInvalid(file.invalidKey);
+      yield file.scope;
+    }
+  }
+
+  /** Like `listScopes`, but a key that no scope writes comes back as `{invalidKey}` instead of an error. */
+  async *listStateFiles(source: string): AsyncGenerator<{ scope: string } | { invalidKey: string }> {
     const prefix = this.prefix(source);
     let token: string | undefined;
     do {
       const page = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }));
-      for (const item of page.Contents ?? []) yield this.scopeOf(source, item.Key!);
+      for (const item of page.Contents ?? []) {
+        const scope = this.scopeOf(source, item.Key!);
+        yield scope === null ? { invalidKey: item.Key! } : { scope };
+      }
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
   }
 
-  private scopeOf(source: string, key: string): string {
+  /** The scope of a state key, or `null` for a key that no scope writes. */
+  private scopeOf(source: string, key: string): string | null {
     const encoded = key.slice(this.prefix(source).length, -'.json'.length);
     let scope = '';
     let roundTrip = '';
     // A malformed escape, or a scope name that `stateKey` refuses: the key is invalid, below.
     try { scope = decodeURIComponent(encoded); roundTrip = this.key(source, scope); } catch { /* invalid */ }
     // A key that does not round-trip is not one of ours (wrong extension, a nested path, a bad escape, no name).
-    if (!key.endsWith('.json') || roundTrip !== key) throw new StateKeyInvalid(key);
+    if (!key.endsWith('.json') || roundTrip !== key) return null;
     return scope;
   }
 }

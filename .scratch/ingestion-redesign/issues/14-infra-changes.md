@@ -32,3 +32,4 @@ Failing tests first: **with 1 `unsafe` child the simulator never enters the clea
 Synth tests, ASL simulator, architecture tests.
 
 ## Comments
+- From ticket 13 (2026-12-03): the cleanup handler now returns `{status, deferred}` with no `unrepaired`, so the ImportSource machine of today would call the result invalid until this ticket lands. Cleanup calls: `ListObjectsV2` on `ingestion-state/<source>/` and `<source>/<scope>/`, `GetObject` and `PutObject` (lease) and `DeleteObject` with `If-Match` on the state prefix, `DeleteObjects` (action `s3:DeleteObject`) on the corpus prefix. It no longer touches the old checkpoint or saved-listing objects.

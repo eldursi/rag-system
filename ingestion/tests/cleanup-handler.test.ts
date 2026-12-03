@@ -1,6 +1,8 @@
 // Twin of test_cleanup_handler.py: cleanup accepts only its configured source and a live source lock.
 import { describe, expect, it, vi } from 'vitest';
 import { LockLost } from '../core/source-record.js';
+import { CorpusStore } from '../aws/corpus-store.js';
+import { StateStore } from '../aws/state-store.js';
 import { handle, type CleanupDeps } from '../handlers/cleanup-removed-content.js';
 import { FakeDynamo } from './support/fake-dynamo.js';
 
@@ -12,22 +14,25 @@ const context = (ms = 120_000) => ({ awsRequestId: 'invocation-1', getRemainingT
 function setUp(item: Record<string, unknown> = { lockOwner: 'import#run-1', lockExpiresAt: '2026-12-03T00:00:00Z' }) {
   const dynamo = new FakeDynamo();
   dynamo.items['lock#gitlab'] = { pk: 'lock#gitlab', ...item };
-  const cleanup = vi.fn<NonNullable<CleanupDeps['cleanup']>>(async () => ({ status: 'done' as const, unrepaired: 0 }));
+  const cleanup = vi.fn<NonNullable<CleanupDeps['cleanup']>>(async () => ({ status: 'done' as const, deferred: 0 }));
   const deps: CleanupDeps = { s3: {} as never, dynamo: { send: dynamo.send }, cleanup };
   return { dynamo, cleanup, deps };
 }
 
 describe('CleanupHandlerTest', () => {
+  // Ticket 13: the request is the cleanup by prefix's (spec 2.9). The lease invocation is `cleanup:<owner>`,
+  // built in the core from `owner`; the lease end comes from `clock` and `remainingMs`.
   it('checks source owner timeout and passes only configured scopes', async () => {
     const { dynamo, cleanup, deps } = setUp();
-    expect(await handle(EVENT, context(), ENV, deps, ['group/configured'], { now: NOW })).toEqual({ status: 'done', unrepaired: 0 });
+    expect(await handle(EVENT, context(), ENV, deps, ['group/configured'], { now: NOW })).toEqual({ status: 'done', deferred: 0 });
     const request = cleanup.mock.calls[0]![0];
-    expect(request.adapter.projectsOrSpaces).toEqual(['group/configured']);
-    expect(request.adapter.documentPrefix('group/project')).toBe('gitlab/group/project/');
-    expect(request.limit).toBe(500);
-    expect(request.invocation).toBe('invocation-1');
+    expect(request.allowlist).toEqual(['group/configured']);
+    expect([request.source, request.owner]).toEqual(['gitlab', 'import#run-1']);
+    expect(request.states).toBeInstanceOf(StateStore);
+    expect(request.corpus).toBeInstanceOf(CorpusStore);
     expect(request.shouldStop()).toBe(false);
-    expect(request.expiresAt).toBe('2026-12-02T00:03:00Z');
+    expect(request.remainingMs()).toBe(120_000);
+    expect(request.clock()).toEqual(NOW);
     await request.assertOwner();
     dynamo.items['lock#gitlab']!.lockOwner = 'import#other';
     await expect(request.assertOwner()).rejects.toBeInstanceOf(LockLost);
@@ -66,14 +71,14 @@ describe('CleanupHandlerTest', () => {
     expect(dynamo.reads[0]).toEqual({ TableName: 'control', Key: { pk: 'lock#gitlab' }, ConsistentRead: true });
   });
 
-  it('a Confluence cleanup adapter has the Confluence state shape', async () => {
+  // Ticket 13: the cleanup knows no state shape any more (RQ-109); a Confluence cleanup differs only in its source.
+  it('a Confluence cleanup runs on the Confluence source', async () => {
     const { deps, cleanup } = setUp();
     const dynamo = new FakeDynamo();
     dynamo.items['lock#confluence'] = { pk: 'lock#confluence', lockOwner: 'import#run-1', lockExpiresAt: '2026-12-03T00:00:00Z' };
     await handle({ source: 'confluence', owner: 'import#run-1' }, context(), { ...ENV, SOURCE_NAME: 'confluence' },
       { ...deps, dynamo: { send: dynamo.send } }, ['ENG'], { now: NOW });
-    const adapter = cleanup.mock.calls[0]![0].adapter;
-    expect([adapter.cursorFields, adapter.optionalCursorFields, adapter.keyPrefix, adapter.checkpointPrefix, adapter.documentPrefix('ENG')])
-      .toEqual([['spaceId'], ['deprecated'], 'confluence/', 'ingestion-state/confluence/', 'confluence/ENG/']);
+    const request = cleanup.mock.calls[0]![0];
+    expect([request.source, request.allowlist]).toEqual(['confluence', ['ENG']]);
   });
 });

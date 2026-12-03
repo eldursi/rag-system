@@ -26,3 +26,4 @@ Full checkpoint, the new no-Python test, `doc-drift`.
 ## Comments
 
 - From ticket 07 (2026-12-03): remove the log-term re-export from `engine-run.ts`; `sync-alarms.architecture.test.ts` then imports them from `scope-run.ts`.
+- From ticket 13 (2026-12-03): no handler uses `core/cleanup-removed-content.ts` any more; delete it with `tests/cleanup-removed-content.test.ts` and its uses in `tests/support/runs.ts` and `tests/run-oracle.test.ts`. `StateStore.listScopes` has no production caller (the cleanup uses `listStateFiles`); delete it or keep it for tests.

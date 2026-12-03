@@ -1,14 +1,15 @@
-// Wire 1 source's cleanup to its checkpoints, corpus and source lock. The Lambda event is
-// `{source, owner}`; the source name and the bucket come from the environment.
-import { CheckpointStore } from '../aws/checkpoint-store.js';
+// Wire 1 source's cleanup by prefix (spec 2.9) to its state files, corpus and source lock. The Lambda event
+// is `{source, owner}`; the source name and the bucket come from the environment. The answer is
+// `{status: "done" | "more", deferred}` (ticket 14 reads it in ImportSource).
 import { DynamoSourceLock } from '../aws/source-lock.js';
 import type { SendClient } from '../aws/send-client.js';
 import { bundleDir, loadAllowlist } from '../aws/allowlist.js';
-import { S3ObjectStore, type S3Sender } from '../aws/s3-object-store.js';
-import { cleanupRemovedContent, type CleanupAdapter } from '../core/cleanup-removed-content.js';
+import { CorpusStore } from '../aws/corpus-store.js';
+import type { S3Sender } from '../aws/s3-conditional.js';
+import { StateStore } from '../aws/state-store.js';
+import { cleanupByPrefix } from '../core/cleanup-by-prefix.js';
 import { required, type Env } from '../core/config.js';
-import { STATE_PREFIX as CONFLUENCE_STATE_PREFIX, CONFLUENCE_SOURCE } from '../core/confluence-content.js';
-import { GITLAB_SOURCE } from '../core/gitlab-content.js';
+import { consoleLogger } from '../core/scope-run.js';
 import { DRAINING_ATTR, EXPIRES_ATTR, LockLost, OWNER_ATTR } from '../core/source-record.js';
 import type { LambdaCall } from '../core/import-worker.js';
 import { utcIso } from '../core/formats.js';
@@ -18,9 +19,8 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 
-// Cleanup stops at a checkpoint once less than this is left of the Lambda call (not the importer's margin).
+// Cleanup stops between batches once less than this is left of the Lambda call (not the importer's margin).
 export const CLEANUP_TIME_MARGIN_MS = 60_000;
-export const CLEANUP_BATCH = 500;
 
 const WHOLE_SECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -29,25 +29,11 @@ export interface CleanupEvent {
   readonly owner?: unknown;
 }
 
-/** What cleanup needs of a source: the shape of its state, and the projects or spaces that stay. */
-export function cleanupAdapter(source: string, projectsOrSpaces: readonly string[]): CleanupAdapter {
-  const shape = source === 'gitlab' ? GITLAB_SOURCE : CONFLUENCE_SOURCE;
-  return {
-    name: source,
-    projectsOrSpaces,
-    checkpointPrefix: source === 'gitlab' ? GITLAB_SOURCE.checkpointPrefix : CONFLUENCE_STATE_PREFIX,
-    keyPrefix: shape.keyPrefix,
-    cursorFields: shape.cursorFields,
-    optionalCursorFields: shape.optionalCursorFields,
-    documentPrefix: (name) => `${shape.keyPrefix}${name.replace(/^\/+|\/+$/g, '')}/`,
-  };
-}
-
 export interface CleanupDeps {
   readonly s3: S3Sender;
   readonly dynamo: SendClient;
   /** Replaced in tests. */
-  readonly cleanup?: typeof cleanupRemovedContent;
+  readonly cleanup?: typeof cleanupByPrefix;
 }
 
 export async function handle(
@@ -77,17 +63,17 @@ export async function handle(
   };
 
   await assertOwner();
-  const expiresAt = utcIso(new Date(clock().getTime() + context.getRemainingTimeInMillis() + CLEANUP_TIME_MARGIN_MS));
-  return (deps.cleanup ?? cleanupRemovedContent)({
-    adapter: cleanupAdapter(source, projectsOrSpaces),
-    checkpoints: new CheckpointStore(deps.s3, bucket, source),
-    objects: new S3ObjectStore(deps.s3, bucket),
+  return (deps.cleanup ?? cleanupByPrefix)({
+    source,
+    owner,
+    allowlist: projectsOrSpaces,
+    states: new StateStore(deps.s3, bucket),
+    corpus: new CorpusStore(deps.s3, bucket),
     assertOwner,
-    limit: CLEANUP_BATCH,
+    clock,
+    remainingMs: () => context.getRemainingTimeInMillis(),
     shouldStop: () => context.getRemainingTimeInMillis() <= CLEANUP_TIME_MARGIN_MS,
-    invocation: context.awsRequestId,
-    expiresAt,
-    now: clock(),
+    log: consoleLogger,
   });
 }
 

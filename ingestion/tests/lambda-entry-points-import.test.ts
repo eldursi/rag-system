@@ -22,7 +22,7 @@ describe('TestCleanupEntryPoint', () => {
     const context = { awsRequestId: 'invocation-1', getRemainingTimeInMillis: () => 600_000 };
     const regions: string[] = [];
     const allowlist = vi.fn<typeof loadAllowlist>(() => ['group/project']);
-    const cleanup = vi.fn<NonNullable<CleanupDeps['cleanup']>>(async () => ({ status: 'done' as const, unrepaired: 0 }));
+    const cleanup = vi.fn<NonNullable<CleanupDeps['cleanup']>>(async () => ({ status: 'done' as const, deferred: 0 }));
     const out = await runCleanup({ source: 'gitlab', owner: 'import#exec-1' }, context, env, {
       loadAllowlist: allowlist,
       createClients: (region) => {
@@ -31,10 +31,10 @@ describe('TestCleanupEntryPoint', () => {
       },
       cleanup,
     });
-    expect(out).toEqual({ status: 'done', unrepaired: 0 });
+    expect(out).toEqual({ status: 'done', deferred: 0 });
     expect(allowlist).toHaveBeenCalledOnce();
     expect(allowlist.mock.calls[0]![0]).toBe('allowed-projects.json');
-    expect(cleanup.mock.calls[0]![0].adapter.projectsOrSpaces).toEqual(['group/project']);
+    expect(cleanup.mock.calls[0]![0].allowlist).toEqual(['group/project']);
     expect(regions).toEqual(['eu-west-1']);
   });
 
@@ -45,7 +45,7 @@ describe('TestCleanupEntryPoint', () => {
     dynamo.items['lock#confluence'] = { pk: 'lock#confluence', lockOwner: 'import#e', lockExpiresAt: '2999-01-01T00:00:00Z' };
     await runCleanup({ source: 'confluence', owner: 'import#e' }, { awsRequestId: 'i', getRemainingTimeInMillis: () => 600_000 },
       { SOURCE_NAME: 'confluence', S3_BUCKET: 'corpus', SYSTEM_STATE_TABLE_NAME: 'control', AWS_REGION: 'eu-central-1', LAMBDA_TASK_ROOT: '/var/task' },
-      { loadAllowlist: allowlist, createClients: () => ({ s3: new FakeS3(), dynamo: { send: dynamo.send } }), cleanup: async () => ({ status: 'done', unrepaired: 0 }) });
+      { loadAllowlist: allowlist, createClients: () => ({ s3: new FakeS3(), dynamo: { send: dynamo.send } }), cleanup: async () => ({ status: 'done', deferred: 0 }) });
     expect(allowlist).toHaveBeenCalledWith('allowed-spaces.json', '/var/task');
   });
 });

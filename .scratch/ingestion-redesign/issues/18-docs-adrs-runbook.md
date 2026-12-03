@@ -25,3 +25,4 @@ Replaces old ticket `ingestion-typescript/06`, part 2. Update every doc that nam
 `zensical build --strict`, doc tests.
 
 ## Comments
+- From ticket 13 (2026-12-03): RUNBOOK: the cleanup logs `<source> cleanup deferred scope <scope>` for a scope under another call's live lease, and `<source> cleanup ignores state key <key>` for a state file name no scope writes (remove it by hand). A corrupt state file of a removed scope stops the cleanup with `StateCorruptError`: reset the scope by hand (LD-5). The allowlist refuses a path that is a `/`-prefix of another (DR-9).

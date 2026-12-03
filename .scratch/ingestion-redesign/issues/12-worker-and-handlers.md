@@ -30,3 +30,4 @@ Handler `run` functions with injected clients. Fake `fetch`, fake stores, fake l
 ## Comments
 
 - From ticket 07 (2026-12-03): fill `ScopeRunDeps` (scope-run.ts); map `""` from `lastSnapshot` to `null`.
+- From ticket 13 (2026-12-03): the `parseAllowlist` overlap check (DR-9) is in `core/config.ts`; reuse it. `scope-run.ts` exports `LeaseDeps` (the subset of `ScopeRunDeps` that `openScope` and `takeLease` need).

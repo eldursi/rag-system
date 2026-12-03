@@ -70,6 +70,17 @@ describe('TestLoadAllowlist', () => {
     expect(load).toThrow(/allowed-projects.json.*non-empty strings/);
   });
 
+  // Ticket 13 (DR-9): a path that is a `/`-prefix of another would let a removed scope's prefix hold a
+  // configured scope's objects, or the reverse. A shared name start (`a/b`, `a/bc`) is no overlap.
+  it('a path that is a /-prefix of another fails loudly', () => {
+    write(JSON.stringify(['team/repo-a', 'team', 'other']));
+    expect(load).toThrow(expect.objectContaining({ name: 'ConfigError', message: expect.stringMatching(/"team".*"team\/repo-a"/) }));
+    write(JSON.stringify(['a/b/c', 'a/b']));
+    expect(load).toThrow(expect.objectContaining({ name: 'ConfigError' }));
+    write(JSON.stringify(['a/b', 'a/bc']));
+    expect(load()).toEqual(['a/b', 'a/bc']);
+  });
+
   it('default directory is the package root', () => {
     // In the Lambda package the files sit next to the bundle (LAMBDA_TASK_ROOT, /var/task).
     expect(bundleDir({ LAMBDA_TASK_ROOT: '/var/task' })).toBe('/var/task');

@@ -6,7 +6,7 @@ import { StateConflict, StateKeyInvalid, StateStore } from '../aws/state-store.j
 import { conditionalConflict, FakeS3, md5Etag, preconditionFailed } from './support/fake-s3.js';
 
 const fresh = () => { const s3 = new FakeS3(); return { s3, store: new StateStore(s3, 'corpus') }; };
-const names = async (gen: AsyncIterable<string>) => { const out: string[] = []; for await (const n of gen) out.push(n); return out; };
+const names = async <T,>(gen: AsyncIterable<T>) => { const out: T[] = []; for await (const n of gen) out.push(n); return out; };
 
 describe('StateStore read and write', () => {
   it('a missing state file reads as body null', async () => {
@@ -125,6 +125,33 @@ describe('StateStore.delete', () => {
     const { s3, store } = fresh();
     s3.failNextDelete = preconditionFailed('SlowDown', 503);
     await expect(store.delete('gitlab', 'p', '"e"')).rejects.toMatchObject({ name: 'SlowDown' });
+  });
+});
+
+// Ticket 13: the cleanup's 2 calls. A bad key is reported, not thrown; a refused delete is `false`.
+describe('StateStore for the cleanup: listStateFiles and deleteIfMatch', () => {
+  it('listStateFiles names each key that no scope writes and goes on', async () => {
+    const { s3, store } = fresh();
+    s3.pageSize = 2;
+    await store.write('gitlab', 'a/b', 'one', null);
+    for (const key of ['ingestion-state/gitlab/readme.txt', 'ingestion-state/gitlab/a/b.json', 'ingestion-state/gitlab/%E0%A4%A.json']) {
+      s3.objects.set(key, { body: new Uint8Array(), etag: '"e"' });
+    }
+    expect(await names(store.listStateFiles('gitlab'))).toEqual([
+      { invalidKey: 'ingestion-state/gitlab/%E0%A4%A.json' }, { scope: 'a/b' },
+      { invalidKey: 'ingestion-state/gitlab/a/b.json' }, { invalidKey: 'ingestion-state/gitlab/readme.txt' },
+    ]);
+  });
+
+  it('deleteIfMatch: true when deleted, false when refused or gone, and another error passes through', async () => {
+    const { s3, store } = fresh();
+    const first = await store.write('gitlab', 'p', 'one', null);
+    const current = await store.write('gitlab', 'p', 'two', first);
+    expect(await store.deleteIfMatch('gitlab', 'p', first)).toBe(false);
+    expect(await store.deleteIfMatch('gitlab', 'p', current)).toBe(true);
+    expect(await store.deleteIfMatch('gitlab', 'p', current)).toBe(false);
+    s3.failNextDelete = preconditionFailed('SlowDown', 503);
+    await expect(store.deleteIfMatch('gitlab', 'p', current)).rejects.toMatchObject({ name: 'SlowDown' });
   });
 });
 
