@@ -13,14 +13,14 @@
 // Refusal texts: GUARDRAIL_BLOCK_TEXT and REFUSAL_TEXT (src/modules/answering/answer-policy.ts).
 // Steps: 0 overview, the 3 Guardrails points lit · 1 question screen · 2 the model's answer ·
 // 3 PII masking · 4 citation check · 5 grounding · 6 non-answer · 7 answer · 8 every refusal.
-import { computed } from 'vue'
+// It plays on its own when the slide is shown (useAutoStep), 1 step every 6 s; print and export show step 8.
+import { useAutoStep } from './useAutoStep'
 import AnimStage from './AnimStage.vue'
 import ANode from './ANode.vue'
 import AEdge from './AEdge.vue'
 import { isHi, type Hi } from './step'
 
-const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
-const s = computed(() => props.step)
+const s = useAutoStep(8, 6000)
 
 const Y1 = 104 // Converse row
 const Y2 = 276 // Query Lambda row

@@ -46,12 +46,14 @@ And what comes next.
 
 I've left time at the end for your challenges.
 
+So let's start with the problem.
+
 **Not spoken:**
 - Presenter view: `p`. Light theme on stage: `d`. Go to a slide: `g`, then the number.
-- Before the talk: raise the dev `dailyCap` (40 a day) for the room and the demos, and restore it after (demo run sheet on slide 28).
+- Before the talk: raise the dev `dailyCap` (40 a day) for the room and the demos, and restore it after (run sheets in the notes of the 2 live demo slides, "Backstage live demo" and "Agent skill live demo").
 
 **Reference (not spoken):**
-- The payment question is the running example from slide 2 to the last slide.
+- The payment question is the running example in the first sections (problem, RAG, embeddings).
 -->
 
 ---

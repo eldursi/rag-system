@@ -4,15 +4,16 @@
 // Steps: 0 the question · 1 the places docs live (Backstage shows the GitLab docs) · 2 which repository? ·
 // 3 which space, which words? · 4 the answer sits in 3 places, combined by hand.
 // The searched place is highlighted while the others fade back; its candidate count counts up then.
-import { computed } from 'vue'
 import AnimStage from './AnimStage.vue'
 import ANode from './ANode.vue'
 import AEdge from './AEdge.vue'
 import AToken from './AToken.vue'
 import ACount from './ACount.vue'
+import { useAutoStep } from './useAutoStep'
 
-const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
-const s = computed(() => props.step)
+// It plays on its own when the slide is shown, slowly (owner 2026-12-03): 1 step every 4.5 s, about 18 s in all.
+// Print and export show the last step (useAutoStep).
+const s = useAutoStep(4, 4500)
 
 const cols = (x0: number) => [x0 + 64, x0 + 176]
 const rows = [170, 222, 274]
@@ -82,8 +83,8 @@ const captions = [
 
     <!-- the questions you have to answer first -->
     <g font-weight="700">
-      <text class="anim-label" :opacity="s >= 2 ? 1 : 0" x="430" y="214" style="font-size: 16px; fill: var(--amber)">which repo?</text>
-      <text class="anim-label" :opacity="s >= 3 ? 1 : 0" x="430" y="242" style="font-size: 16px; fill: var(--amber)">which space? which words?</text>
+      <text class="anim-label" :opacity="s >= 2 ? 1 : 0" x="450" y="214" text-anchor="middle" style="font-size: 16px; fill: var(--amber)">which repo?</text>
+      <text class="anim-label" :opacity="s >= 3 ? 1 : 0" x="450" y="242" text-anchor="middle" style="font-size: 16px; fill: var(--amber)">which space? which words?</text>
     </g>
   </AnimStage>
 </template>

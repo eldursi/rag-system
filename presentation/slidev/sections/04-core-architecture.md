@@ -13,7 +13,7 @@ clicks: 4
 /* Full-height map: less page padding so the caption fits, with no text shrunk. */
 .slidev-layout { padding-top: 12px; padding-bottom: 2px; }
 .slidev-layout .sec { margin-bottom: 2px; }
-.w-core { width: 800px; margin: 0 auto; }
+.w-core { width: 800px; margin: 14px auto 0; }
 </style>
 
 <!--
@@ -21,7 +21,7 @@ Alright.
 
 This is what I've put together.
 
-Everything in the big box runs in one AWS account, in eu-west-1.
+Everything in the big box runs on AWS.
 
 On the left are the things it talks to.
 
@@ -62,6 +62,8 @@ Indexing writes the vectors, and every question reads them.
 And all of it is defined in AWS CDK.
 
 So the first thing I needed to solve was getting the documentation into AWS.
+
+So let's start there.
 
 **Not spoken:**
 - Schedules: 03:00 and 12:00 UTC (`infra/constructs/sync-timing.ts`, `SYNC_SCHEDULE_HOURS_UTC`). Both schedules stay disabled until `syncSchedulesEnabled` is true.

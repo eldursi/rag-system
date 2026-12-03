@@ -131,6 +131,10 @@ A cost I could predict.
 
 And answers I could check.
 
+So that's the choice.
+
+But what exactly is RAG?
+
 **Not spoken:**
 - Optional, if time: "People call that long-prompt effect context rot."
 - "Chunk" is defined here, once. From now on just say "chunk".

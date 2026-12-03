@@ -20,9 +20,9 @@ const slides = [
   { name: 'architecture-full', title: 'Ask the Docs system: the full architecture', crop: '.core-map', lastClick: 0 },
   { name: 'sync-path-2', title: 'We run the job; Bedrock does the indexing', crop: '.anim-stage', lastClick: 9 },
   { name: 'question-path', title: 'Asking a question, end to end', crop: '.slidev-layout', lastClick: 1 },
-  { name: 'question-path-2', title: 'When a question is refused', crop: '.anim-stage', lastClick: 8 },
+  { name: 'question-path-2', title: 'When a question is refused', crop: '.anim-stage', lastClick: 0, auto: { steps: 8, ms: 6000 } },
   { name: 'guardrails', title: 'The guardrails we enabled', crop: '.slidev-layout', lastClick: 1 },
-  { name: 'refusal', title: 'When a question is refused', crop: '.anim-stage', lastClick: 8 },
+  { name: 'refusal', title: 'When a question is refused', crop: '.anim-stage', lastClick: 0, auto: { steps: 8, ms: 6000 } },
   { name: 'cost-timeline', title: 'Staleness and cost management', crop: '.slidev-layout', lastClick: 4 },
   { name: 'feedback-flow', title: 'Giving feedback through Backstage', crop: '.anim-stage', lastClick: 6 },
 ];
@@ -61,7 +61,18 @@ try {
   }
   for (const slide of slides) {
     const frames = [];
-    for (let click = 0; click <= slide.lastClick; click++) {
+    const frameCount = slide.auto ? slide.auto.steps + 1 : slide.lastClick + 1
+    for (let frameNo = 0; frameNo < frameCount; frameNo++) {
+      const click = slide.auto ? 0 : frameNo
+      // An auto-playing slide loads once; its later frames wait for the next step instead of a new click.
+      if (slide.auto && frameNo > 0) {
+        await page.waitForTimeout(slide.auto.ms)
+        const frame = join(tempDir, `${slide.name}-${frameNo}.png`);
+        const layout = page.locator('.slidev-layout').filter({ has: page.getByRole('heading', { name: slide.title, exact: true }) }).first();
+        await layout.locator(slide.crop).first().screenshot({ path: frame, animations: 'disabled' });
+        frames.push(frame);
+        continue
+      }
       await page.goto(`${baseUrl}/#/${slide.number}?clicks=${click}`);
       await page.reload({ waitUntil: 'load' });
       const heading = page.getByRole('heading', { name: slide.title, exact: true });

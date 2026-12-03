@@ -102,8 +102,8 @@ const captions = [
     <image href="/aws-icons/AmazonBedrock.svg" x="845" y="185" width="40" height="40" />
     <text x="865" y="244" text-anchor="middle" font-weight="700" :style="`font-size: 14px; ${halo}`">Amazon Bedrock</text>
     <text x="865" y="260" text-anchor="middle" font-weight="700" :style="`font-size: 14px; ${halo}`">Knowledge Bases</text>
-    <text x="865" y="277" text-anchor="middle" font-weight="600" :style="`font-size: 14px; fill: var(--muted); ${halo}`">1 KB, 2 data</text>
-    <text x="865" y="293" text-anchor="middle" font-weight="600" :style="`font-size: 14px; fill: var(--muted); ${halo}`">sources on S3</text>
+    <text x="865" y="277" text-anchor="middle" font-weight="600" :style="`font-size: 14px; fill: var(--muted); ${halo}`">1 Knowledge Base,</text>
+    <text x="865" y="293" text-anchor="middle" font-weight="600" :style="`font-size: 14px; fill: var(--muted); ${halo}`">2 data sources</text>
     <AEdge :d="`M770,${G} L800,${G} L800,198 L843,198`" kind="p" :hi="3" :flow="3" label="ingestion job" :lx="806" :ly="160" anchor="start" :size="13" />
     <AEdge :d="`M770,${C} L800,${C} L800,214 L843,214`" kind="p" :dim="[2, 3, 4]" />
 

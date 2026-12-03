@@ -5,7 +5,7 @@
 // 12 results: DEFAULT_NUMBER_OF_RESULTS (src/implementations/s3vectors/hybrid-retrieval.ts) and
 // deployment/production.json; the prompt and the message: SYSTEM_PROMPT, passagesPrompt() and userContent()
 // in src/implementations/bedrock/converse-generation.ts; temperature 0.2 and 800 tokens:
-// contracts/query-settings.ts; the guardrail: infra/constructs/query-guardrails.ts.
+// contracts/query-settings.ts.
 // Scenes: 0 the question · 1 the search · 2 the returned chunks · 3 the system prompt · 4 the user message ·
 // 5 the model call, an answer out · 6 the model choice. The deck splits them over 4 slides with `part`:
 // search (scenes 0-2, clicks 2), system (3), user (4), model (5-6, clicks 1). The slide passes its own click count.
@@ -98,10 +98,8 @@ const captions = [
           <text x="410" y="206" text-anchor="middle" style="font-size: 15px; fill: var(--muted)">Converse API</text>
         </ANode>
         <g class="anim-label" :opacity="on(5)">
-          <text x="320" y="262" font-weight="700" style="font-size: 15px">temperature 0.2</text>
-          <text x="320" y="285" font-weight="700" style="font-size: 15px">up to 800 output tokens</text>
-          <text x="320" y="308" font-weight="700" style="font-size: 15px">guardrail attached:</text>
-          <text x="320" y="330" style="font-size: 14px; fill: var(--muted)">screens the question, masks sensitive data in the answer</text>
+          <text x="320" y="266" font-weight="700" style="font-size: 17px">temperature 0.2</text>
+          <text x="320" y="292" font-weight="700" style="font-size: 17px">up to 800 output tokens</text>
         </g>
         <AEdge d="M517,175 L585,175" kind="q" :at="5" :flow="5" />
         <g class="anim-node" :class="{ 'is-hidden': s !== 5 }" :style="{ transitionDelay: s === 5 ? '450ms' : '0ms' }">
@@ -113,8 +111,6 @@ const captions = [
           <text x="606" y="208" style="font-size: 16px">They re-deploy the last-good</text>
           <text x="606" y="232" style="font-size: 16px">image tag. <tspan font-weight="800" style="fill: var(--blue)">[2][3]</tspan></text>
         </g>
-        <text x="735" y="276" text-anchor="middle" style="font-size: 15px; fill: var(--muted)">markers name chunk numbers;</text>
-        <text x="735" y="297" text-anchor="middle" style="font-size: 15px; fill: var(--muted)">the code checks them later</text>
       </g>
 
       <!-- 6 the model choice -->

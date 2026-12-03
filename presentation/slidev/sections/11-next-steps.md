@@ -1,163 +1,228 @@
 ---
 layout: default
+clicks: 4
 ---
 
 <div class="sec">10 · Next steps</div>
 
-# What's next?
+# What's next: ask from where you already work
 
-<div class="cols c2 nx">
-  <div class="nx-it"><b>Our own MCP server</b><span>Cursor, Kiro or any MCP agent</span></div>
-  <div class="nx-it"><b>Test sets from our pages</b><span>Questions with known answers</span></div>
-  <div class="nx-it"><b>Testing each change</b><span>Shows whether a change helps</span></div>
-  <div class="nx-it"><b>Lucid diagrams</b><span>Answers from Lucidchart too</span></div>
-  <div class="nx-it"><b>Page attachments</b><span>Confluence and GitLab files</span></div>
-  <div class="nx-it"><b>Images and diagrams</b><span>Multimodal RAG reads pictures</span></div>
-</div>
-
-<style>
-/* 6 equal boxes, 1 neutral colour: slate rule on a card background, no grey fill. */
-.nx { gap: 20px; margin-top: 28px; grid-auto-rows: 108px; }
-.nx-it { border: 2px solid var(--line); border-left: 6px solid var(--slate); border-radius: 10px; background: var(--card); padding: 0 20px; display: flex; flex-direction: column; justify-content: center; }
-.nx-it b { display: block; font-size: 24px; font-weight: 700; line-height: 1.25; }
-.nx-it span { display: block; font-size: 21px; line-height: 1.3; color: var(--muted); margin-top: 4px; }
-</style>
+<div style="width: 900px; margin: 22px auto 0"><NextAskFrom :step="$clicks" /></div>
 
 <!--
-This isn't fully production-ready yet.
+Alright.
+
+So that's the system as it stands.
+
+It isn't fully production-ready yet.
 
 But it works.
 
 And you can use the skill today, against the sample pages in dev.
 
-So what does it open up?
+So what's next?
 
-First, our own MCP server.
+What does this open up?
+
+I'll go through it in 3 parts.
+
+Where you ask from.
+
+What it knows.
+
+And how we prove that a change helps.
+
+Let's start with where you ask from.
+
+In the middle is the Ask the Docs API.
+
+That's API Gateway and the Query Lambda.
+
+Every answer comes out of it, with the same grounding check, guardrails and audit record.
+
+[click] Today there are 2 ways in.
+
+The Backstage plugin, and the agent skill in your coding agent.
+
+[click] The first option is our own MCP server.
 
 With that, you can ask from Cursor, Kiro or any MCP agent.
 
-I've tried a test gateway in dev, in front of the same API, so the same checks apply.
+I've tried a test gateway in dev, in front of the same API.
 
-Next, test sets from our own pages.
+So the same checks apply.
+
+[click] Another option is a Slack app.
+
+You'd ask in a channel or in a direct message.
+
+And the app calls the same API.
+
+[click] And the same again for Microsoft Teams, or Microsoft 365 Copilot.
+
+So you can see the pattern.
+
+Each one is a thin layer in front of the same API.
+
+Same checks, wherever you ask from.
+
+**Not spoken:**
+- MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".
+- Slack, Teams and Microsoft 365 Copilot are the owner's examples (2026-12-03). Not researched and nothing built: each needs a small service that takes the chat message and calls `POST /query`, and a security review of a new way in `[VERIFY]`. Do not name Amazon Q Business or a chat-app service from AWS: closed (D-149).
+- The slide says "option" on each new channel: none of them is a promise.
+
+**Reference (not spoken):**
+- MCP: D-152 (our own MCP server allowed; owner's reading of company policy, confirm with the policy owner [VERIFY]); D-162 (built on AgentCore Gateway, ticket 76, `needs-info`, not MVP); D-207 (context `mcpGateway=true`, `infra/constructs/mcp-gateway-construct.ts`, dev only, no sign-in; pilot of 3 calls on 2026-11-27, tool `ask_the_docs`). [VERIFY] that the company counts a Gateway-hosted MCP server as "our own" (D-162 open item).
+- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with `apiProtection` `none`); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
+- The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
+- "Same checks": every route calls `POST /query`, so each answer passes `AnswerPolicy.finalise` (the grounding check), the guardrail and the audit write (AGENTS.md rules 5 and 8).
+- Diagram: components/anim/NextAskFrom.vue (steps 0 to 4). AWS icons from `public/aws-icons/`; the channels use neutral line glyphs (components/anim/NGlyph.vue), never brand logos (owner-feedback.md: third-party pictures never go on a slide).
+-->
+
+---
+layout: default
+clicks: 5
+---
+
+<div class="sec">10 · Next steps</div>
+
+# What's next: more sources to answer from
+
+<div style="width: 900px; margin: 22px auto 0"><NextKnowledgeIn :step="$clicks" /></div>
+
+<!--
+Now moving on to what it knows.
+
+Everything it answers from goes through 1 pipeline.
+
+Our importers copy documents into the corpus bucket.
+
+Then Bedrock Knowledge Bases indexes them into S3 Vectors.
+
+[click] Today that's 2 sources.
+
+GitLab Markdown and Confluence pages.
+
+[click] The first option is Lucid diagrams.
+
+So answers could come from Lucidchart too.
+
+That would be 1 more importer.
+
+I haven't looked yet at how we'd export them.
+
+[click] Then SharePoint.
+
+Now, Bedrock does have a SharePoint connector.
+
+But it can no longer be added to a knowledge base like ours.
+
+So it would be our own importer, the same as GitLab.
+
+[click] Then page attachments, from Confluence and GitLab.
+
+Bedrock already reads the text in PDF, Word and Excel files.
+
+So the work is on our side.
+
+Our importers only take text files today.
+
+[click] And images and diagrams.
+
+Bedrock can give each picture to a vision model, and index the text the model writes about it.
+
+They're out for now, for 2 reasons.
+
+Each picture would need a vision model call.
+
+And we'd have to rebuild the data source.
+
+So more sources mostly means more importers.
+
+The pipeline stays the same.
+
+But every new source, and every change, raises the same question.
+
+How do we know it actually helped?
+
+**Not spoken:**
+- Attachments: future work (Current decisions, "Corpus"). Images out for now: D-210 (no safe way to show an image in an answer, an extra vision call each, limited EU options). Lucid export not researched `[OWNER]`: do not promise it.
+- SharePoint: since 30 September 2026 Bedrock no longer creates new SharePoint (or Confluence, Salesforce, web crawler) connectors on customer-managed knowledge bases; AWS points to the Managed Knowledge Base, which is closed for us (D-149). So SharePoint would be our own importer on the shared engine (D-50), like GitLab.
+- No Jira source (AGENTS.md rule 7), no document-level access control: only content everyone with Backstage access may read (D-269).
+
+**Reference (not spoken):**
+- Bedrock connectors: https://docs.aws.amazon.com/bedrock/latest/userguide/data-source-connectors.html ("Starting September 30, 2026, the creation of new connectors for Confluence, Microsoft SharePoint, Salesforce, and Web Crawler will no longer be supported on customer-managed knowledge bases"; multimodal files only from Amazon S3 and custom data sources; read 2026-12-03).
+- Parsing: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-advanced-parsing.html (default parser reads text in .txt, .md, .html, .doc/.docx, .xls/.xlsx and .pdf at no charge; a foundation-model parser or Bedrock Data Automation reads figures, charts, tables and .jpeg and .png images, charged per token or page). Parser models: https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-supported.html (Claude, Nova and Llama 4 vision models; Bedrock Data Automation parser only in US West (Oregon), preview). EU availability of a vision parser model in eu-west-1 [VERIFY].
+- Rebuild: `ParsingConfiguration` on `AWS::Bedrock::DataSource` is "Update requires: Replacement" (https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-bedrock-datasource-vectoringestionconfiguration.md), so a vision parser means a new data source and a new name suffix, as for chunking (D-22).
+- Multimodal and attachments: D-210 (images and video out for now; text attachments and draw.io files are future work, ticket 81, `needs-info`; the engine needs a binary path, `readable_text` takes UTF-8 up to 1 MB). Lucid diagrams: owner example; how they would be exported is not researched [VERIFY].
+- More sources: D-50 (1 shared engine; a source is an adapter). GitLab attachments: which file types join `.md` is an open question in ticket 81 [VERIFY].
+- Diagram: components/anim/NextKnowledgeIn.vue (steps 0 to 5), same resources as the core map (import-source-construct.ts, index-source-construct.ts).
+-->
+
+---
+layout: default
+clicks: 4
+---
+
+<div class="sec">10 · Next steps</div>
+
+# What's next: proving each change helps
+
+<div style="width: 900px; margin: 22px auto 0"><NextProveChange :step="$clicks" /></div>
+
+<!--
+That's the last part.
+
+Proving that a change helps.
+
+Remember the evaluation set from a moment ago?
+
+Those were 28 questions on sample pages I wrote.
+
+Say we change a prompt, a model or a search setting.
+
+How do we know the answers got better, and not worse?
+
+[click] We start from a test set made from our own pages.
 
 Questions where we already know the right answer.
 
 A script can already draft them.
 
-Then we test each change.
+[click] We run the set through the API.
 
-We run the set before and after.
+And AgentCore Evaluations scores each answer against the known answer.
 
-And we keep a change only if the answers get better.
+The scoring code is already there.
 
-Then Lucid diagrams.
+The option is to run it on every change.
 
-So answers could come from Lucidchart too.
+[click] Then we compare the scores, before and after the change.
 
-Page attachments, from Confluence and GitLab.
+[click] And we keep a change only if the answers get better.
 
-Those are recorded as future work.
+Then the next change goes round the same loop.
 
-And images and diagrams.
+So, to recap: more places to ask from, more sources to answer from, and a way to prove each change helps.
 
-They're out for now, because each one would need a vision model call.
-
-Apart from those first steps, none of this has started.
+Apart from the test gateway, the drafting script and the scoring code, none of this has started.
 
 And each one needs a decision first.
 
+And that brings me to the end.
+
 **Not spoken:**
-- MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".
-- Test sets: D-226 (`eval/draft_evaluation_set.py`, each case approved). Attachments: future work (Current decisions, "Corpus"). Images out for now: D-210 (no safe way to show an image in an answer, an extra vision call each, limited EU options). Lucid export not researched `[OWNER]`: do not promise it.
+- Test sets: D-226 (`eval/draft_evaluation_set.py`, each case approved). Today the scores measure and block nothing (D-213); keeping a change only when scores improve would be a team practice, not a gate, unless the owner decides otherwise.
+- AgentCore Evaluations is adopted as the judge (D-149, D-154, D-155) and runs offline: `eval/score.py --judge agentcore`. Not deployed because of permissions (section 9 notes, `[OWNER]`). Calibration of the judges is ticket 73, `ready-for-human`.
 - If asked where things stand: implemented and tested locally; ImportSource and IndexSource in dev on a source mock; 21 sample pages indexed by hand-started jobs; no real-source sync; production never deployed.
 
 **Reference (not spoken):**
-- MCP: D-152 (our own MCP server allowed; owner's reading of company policy, confirm with the policy owner [VERIFY]); D-162 (built on AgentCore Gateway, ticket 76, not MVP); D-207 (context `mcpGateway=true`, `infra/constructs/mcp-gateway-construct.ts`, dev only, no sign-in; pilot of 3 calls on 2026-11-27, tool `ask_the_docs`). [VERIFY] that the company counts a Gateway-hosted MCP server as "our own" (D-162 open item).
+- AgentCore Evaluations: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations.html (automated assessment with LLM-as-a-judge, built-in and custom evaluators; works with agents hosted outside AgentCore, https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/how-it-works-evaluations.html). Ground truth: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ground-truth-evaluations.html (`expected_response` scored by `Builtin.Correctness`). On-demand evaluation for CI quality gates, batch evaluation for before-and-after runs: https://aws.amazon.com/blogs/machine-learning/automated-agent-evaluation-with-amazon-bedrock-agentcore-and-github-actions/. eu-west-1 is a supported source Region (cross-Region inference within Europe): https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/cross-region-inference.html. All read 2026-12-03.
+- Open risk (D-149): `Evaluate` takes OpenTelemetry spans; our pipeline is not an agent, so `aws_judges.agentcore_spans` (`eval/aws_judges.py`) builds them from the question, the cited chunks and the answer (`eval/builtin_judges.py:3-4`).
 - Test sets: D-213 (measures, gates nothing), D-226 (company set drafted by `eval/draft_evaluation_set.py`, each case approved).
-- Multimodal and attachments: D-210 (images and video out for now; text attachments and draw.io files are future work, ticket 81, `needs-info`; the engine needs a binary path, `readable_text` takes UTF-8 up to 1 MB). Lucid diagrams: owner example; how they would be exported is not researched [VERIFY].
-- More sources: D-50 (1 shared engine; a source is an adapter). No Jira source (AGENTS.md rule 7).
-- GitLab attachments: which file types join `.md` is an open question in ticket 81 [VERIFY].
-- Agent skill: skills/ask-dunelm-docs/SKILL.md:11-13 (base URL is the development API, a shared daily allowance, works only with `apiProtection` `none`); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
-- The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
 - Register: SEC-01, SEC-02, SEC-04, EVAL-01, OPS-01, OPS-02, OPS-04, DX-01, SYNC-01, SYNC-04, DATA-02.
 - Sources: docs/decision-log.md D-265 (deployed to dev 2026-12-02), D-206 (hand-started jobs BOTD9LSZ0L and GLYWCG5RXQ); docs/archive/live-proof-2026-11-26.md:11; .claude/reports/retrieval-ab-2026-11-26.md; docs/system/system-map.md; docs/system/failure-modes.md; .claude/reports/architecture-review-2026-12-01.md.
--->
-
----
-layout: default
----
-
-<div class="sec">10 · Next steps</div>
-
-# Back to the payment question
-
-<div class="q center" style="margin-top: 10px">“What payment types do we offer on the website?”</div>
-
-<div class="cols c3 crit2 mt-m">
-  <div class="panel a"><div class="k a">Correct</div><p>No method we don't offer</p></div>
-  <div class="panel a"><div class="k a">Complete</div><p>All 7 methods in the reference answer</p></div>
-  <div class="panel a"><div class="k a">Attributable</div><p>Cites indexed pages for the whole list</p></div>
-</div>
-
-<div class="k mt-l">Where I want your challenge</div>
-<ol class="dq3">
-  <li>How should we judge whether an answer is correct and complete?</li>
-  <li>Is choosing whole projects and spaces enough, or do we need control per page?</li>
-  <li>Which injection safeguards and tests do we need before company pages are indexed?</li>
-</ol>
-
-<style>
-.crit2 p { font-size: 20px; }
-.dq3 { margin: 4px 0 0; padding-left: 1.4em; }
-.dq3 li { font-size: 21px; margin: 4px 0; }
-</style>
-
-<!--
-And that brings me back to where we started.
-
-What payment types do we offer on the website?
-
-The system hasn't answered this one yet, because our real docs aren't indexed.
-
-But I can tell you what a pass would look like.
-
-It has to be correct, so it names no method we don't offer.
-
-It has to be complete, so it names all 7 from the start of the talk.
-
-And it has to be attributable, so it cites pages for the whole list.
-
-Completeness is the hard part.
-
-An answer could miss Klarna and still pass today.
-
-That's because the evaluation fails a case only when the answer says something its chunks don't support.
-
-Correctness against the reference answer is reported, not enforced.
-
-So there are 3 places where I'd really like your challenge.
-
-How should we judge correct and complete?
-
-Is choosing whole spaces enough, or do we need control per page?
-
-And what injection safeguards do we need before company pages go in?
-
-Because anyone who can edit an indexed page could plant an instruction.
-
-I started this because finding things in our docs was hard.
-
-And the payment question is how I'll know when it isn't.
-
-**Not spoken:**
-- The old notes say "A content owner agreed the reference answer". The repo records the owner's own approval (2026-11-30). Do not say "content owner" unless that is true `[OWNER]`.
-- Spare discussion prompts: hybrid retrieval with a single pass; 12 chunks; a 4th decision, API access protection before company data (ADR-0019).
-- Register: EVAL-01, SEC-04, SEC-02, AI-01.
-- Pass and fail: `eval/builtin_judges.py` and `eval/AGENTS.md`: `Builtin.Faithfulness` at 0.75 or lower fails a case; `Builtin.Correctness` (against `expectAnswerContains`) and relevance are reported only, because no judge pass marks are set (D-226). Nothing blocks a release (D-213).
-
-**Reference (not spoken):**
-- Register: EVAL-01 (correctness and completeness are report-only), SEC-04 (scope chosen per project or space), SEC-02 (injection), AI-01 (hybrid default).
-- Sources: .claude/reports/dev-answers-2026-11-30/README.md (reference answer); .claude/reports/architecture-review-2026-12-01.md sections 2, 3 and 6; eval/scoring.py.
+- Diagram: components/anim/NextProveChange.vue (steps 0 to 4). No official AgentCore icon is in the repo, so the node uses the Amazon Bedrock icon with the full service name.
 -->
 
 ---
@@ -178,7 +243,8 @@ Any questions?
 *(pause)*
 
 **Not spoken:**
-- This slide shows only "Any questions?". The 3 discussion points are on the previous slide, "Back to the payment question": go back to it if the discussion needs them. Leave this slide up until the end.
+- This slide shows only "Any questions?". Leave it up until the end.
+- If the room is quiet, 3 points where I want a challenge (from the removed slide "Back to the payment question", owner 2026-12-03): How should we judge whether an answer is correct and complete? Is choosing whole projects and spaces enough, or do we need control per page? Which injection safeguards and tests do we need before company pages are indexed? (anyone who can edit an indexed page could plant an instruction).
 - No clicks.
 
 **Reference (not spoken):**

@@ -13,11 +13,17 @@ layout: default
 <!--
 Now that we've got the documents in S3, the next thing we need to do is make them searchable by meaning.
 
-That is indexing, and it's the bottom right of the map.
+That is indexing, phase 2.
+
+It's the right of the map, inside the green dashed box.
 
 You might be wondering why there's a queue in between.
 
-It means the import never has to wait on Bedrock, and a request isn't lost if indexing can't start.
+It means the import never has to wait on Bedrock.
+
+And a request isn't lost if indexing can't start.
+
+So let's look at what happens once that request is on the queue.
 
 **Not spoken:**
 - Queue: `IndexSourceRequests`, retention 14 days, dead-letter queue after 5 receives; both alarmed.
@@ -40,7 +46,7 @@ clicks: 9
 <div style="width: 900px; margin: 18px auto 0"><IndexWalk :step="$clicks" /></div>
 
 <!--
-If you look at the colours here, blue is ours.
+Looking at the colours here, blue is ours.
 
 That is the IndexSource state machine.
 
@@ -62,6 +68,8 @@ Then the run takes over the lock.
 
 [click] And every 60 seconds, the run polls the job's status.
 
+There's no limit on the number of polls, but the whole run times out after 24 hours, and a timeout raises an alarm.
+
 [click] Meanwhile, Bedrock reads the documents, including our payments page, and splits them into chunks.
 
 [click] Titan turns each chunk into 1,024 numbers, and they're written into S3 Vectors.
@@ -73,6 +81,10 @@ Then the run takes over the lock.
 Only now can a question find that edit.
 
 [click] If the job failed, or a document failed, it sends one email, and the run ends as Failed.
+
+Now, I went quite quickly past one step there.
+
+The step where Bedrock splits the documents into chunks.
 
 **Not spoken:**
 - Checked against `cdk synth` (2026-12-03): 10 states, `infra/constructs/index-source-construct.ts`. Start retries 3 times, 300 s apart, if the Knowledge Base is busy. IndexSource times out after 24 hours.
@@ -91,7 +103,7 @@ Only now can a question find that edit.
 
 ---
 layout: default
-clicks: 6
+clicks: 4
 ---
 
 <div class="sec i">6 · Indexing</div>
@@ -101,9 +113,9 @@ clicks: 6
 <div style="width: 900px; margin: 10px auto 0"><ChunkCompare :step="$clicks" /></div>
 
 <!--
-I mentioned earlier that the documents get split into chunks.
+So let's talk about chunking.
 
-How we cut them matters.
+How we cut the documents matters.
 
 A chunk is what we search, and it's also what we cite.
 
@@ -119,17 +131,19 @@ And none.
 
 To compare them, here's an invented payments page.
 
-[click] Fixed size cuts every so many tokens, and a token is roughly three-quarters of a word.
+[click] *(1 animation, about 7 seconds: the cuts, then the split fact, then overlap)*
+
+Fixed size cuts every so many tokens, and a token is roughly three-quarters of a word.
 
 But look at what happens here.
 
 "They cannot buy gift cards" ends up in a chunk without the sentence that says who "they" are.
 
-[click] And the refund sentence gets cut in half.
+And the refund sentence gets cut in half.
 
 So if you ask "How long do refunds take?", neither half answers it.
 
-[click] One way to deal with that is overlap.
+One way to deal with that is overlap.
 
 It repeats the end of each chunk in the next one, so the fact appears whole at least once.
 
@@ -149,7 +163,7 @@ That's because the parent text goes into the metadata and can hit the metadata s
 
 And it still cuts at fixed counts.
 
-[click] So I chose semantic.
+[click] So I chose semantic, and it's configured in the Knowledge Base.
 
 The reason I went this way is that our pages already have sections and paragraphs.
 
@@ -160,6 +174,8 @@ There is a gap, though.
 A chunk is capped at 512 tokens, so a long section on one topic gets cut at the cap, with no overlap.
 
 And I haven't compared the strategies on company docs.
+
+So let's see what that choice looks like in code.
 
 **Not spoken:**
 - AWS quote (checked 2026-12-03, Bedrock user guide "How content chunking works for knowledge bases"): "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store." ADR-0021, D-128.
@@ -212,17 +228,21 @@ This is all of our chunking code.
 
 Bedrock does the parsing, the splitting, the embedding and the writing, and we just configure it.
 
-*(point to: line 8, then line 10)*
+*(point to: the SEMANTIC line, then the line under it)*
 
-If you look at line 8, that's where we pick semantic.
+If you look at the highlighted line that says SEMANTIC, that's where we pick it.
 
-Line 10 has the 3 settings.
+The line under it has the 3 settings.
 
 The first is 512, which is the most tokens a chunk can have.
 
-Then a buffer of 1 means each sentence is judged together with its neighbours.
+Then a buffer of 1 means Bedrock embeds each sentence together with the one before and the one after, and compares each group with the next one.
 
-And 95 means it only cuts at the 5% of sentence pairs that are least similar.
+And 95 is the breakpoint percentile threshold.
+
+A new chunk starts only where the difference in meaning between neighbours is in the top 5% of all those gaps in the document.
+
+So a higher number gives fewer, bigger chunks.
 
 Before this, the system used fixed-size chunks of 512 tokens.
 
@@ -230,17 +250,25 @@ I kept 512, so the prompt size stays comparable.
 
 But these are starting values, not ones I've measured.
 
-*(point to: line 2, the name)*
+*(point to: the name, at the top)*
 
 And chunking can't change in place.
 
-A change replaces the data source, so the name, which ends in "-sem", has to change as well.
+The name reads "s3", then the source, then "sem", which is short for semantic.
+
+A chunking change replaces the data source, and the new one can't reuse a name that's still in use, so that suffix has to change as well.
+
+So that's how the chunks are made.
+
+Each one is then embedded and written into S3 Vectors.
 
 **Not spoken:**
 - Source: `infra/constructs/s3-vectors-kb-construct.ts` (`CfnDataSource`); the slide wraps `semanticChunkingConfiguration` onto 3 lines.
 - 512 rationale: ADR-0021; Titan V2 accepts up to 8,192 tokens, so there is room to raise it if evaluation shows chunks are too small.
 - AWS values, checked 2026-12-03: the AWS ML blog on advanced chunking recommends buffer 1 and breakpoint 95, but max tokens 300, not 512. So 1 and 95 match AWS; 512 is our own choice (ADR-0021: the old fixed-size ceiling). Do not call 512 an AWS value. Spoken only as "starting values".
 - In production the old data source is retained on replacement, so its vectors stay until someone deletes them by hand.
+- Breakpoint percentile threshold, AWS wording (API reference SemanticChunkingConfiguration, read 2026-12-03): "adjacent sentences that are less similar than that percentage of sentence pairs are divided into separate chunks. For example, if you set the threshold to 90, then the 10 percent of sentence pairs that are least similar are split." Range 50 to 99; buffer size 0 or 1. User guide kb-chunking.html: "A higher threshold results in fewer chunks and typically larger average chunk size." Chunks over maxTokens are split again.
+- Name: `-s3-` marks the S3 data source, the suffix is the prefix name (`gitlab`, `confluence`), `-sem` marks semantic chunking (D-22, ADR-0021; CloudFormation creates the replacement before deleting the old one, so the same name would conflict).
 
 **Reference (not spoken):**
 - Shown lines are copied from the `CfnDataSource` block. Line 5 stands for the omitted `dataSourceConfiguration` block, and `semanticChunkingConfiguration` is wrapped onto 3 lines to fit at 18 px. The source has it on 1 line. The synthesized template (2026-12-03) has the same 3 values on both data sources, `rag-s3v-kb-s3-gitlab-sem` and `rag-s3v-kb-s3-confluence-sem`.
@@ -304,7 +332,7 @@ clicks: 4
 </style>
 
 <!--
-I've been saying S3 Vectors all along.
+Now, I've been saying S3 Vectors all along.
 
 So let me explain why I picked it, out of 3 realistic options.
 
@@ -349,6 +377,8 @@ This is an internal tool with light, uneven traffic, and that suits paying per q
 I didn't benchmark the 3, though.
 
 If quality or latency falls short, I'd revisit it.
+
+So what does one of those vectors actually look like?
 
 **Not spoken:**
 - Managed Knowledge Base closed: D-149. Its reranker works only with its own embedding model, and AWS doesn't say where its managed models run, so the EU rule would be unconfirmed.
@@ -406,6 +436,10 @@ And third, there's the metadata.
 That's the name, the link, the source, the date and the deprecated flag, all copied from the import's metadata file.
 
 The link is what becomes the citation, and deprecated pages get skipped.
+
+So that's indexing.
+
+Every changed page is now chunks, numbers and metadata in S3 Vectors, ready to be searched.
 
 **Not spoken:**
 - Image: `/screenshots/s3-vectors-vector.png`, a labelled rendering of 1 read-only GetVectors result (2026-12-03).

@@ -56,13 +56,12 @@ review findings behind the deck are in `.claude/reports/architecture-review-2026
 | 8 · Feedback and observability | `sections/08-feedback-observability.md` | Phase 4: gathering feedback ... Where to look when an answer goes wrong |
 | 9 · The full architecture | `sections/09-evaluation.md` | Ask the Docs system: the full architecture |
 | 10 · Live demo | `sections/10-demo.md` | Game placeholder (hidden, `hide: true`) |
-| 10 · Next steps | `sections/11-next-steps.md` | What's next? ... Back to the payment question |
+| 10 · Next steps | `sections/11-next-steps.md` | What's next: ask from where you already work ... Any questions? |
 
 `sections/appendix.md` (Technical appendix) is on disk, but `slides.md` does not import it, so it is not in the deck.
 
-The running example is the question "What payment types do we offer on the website?", from the first
-section to "Back to the payment question". It is never shown as a system output: the sample pages hold no
-payment documentation.
+The running example is the question "What payment types do we offer on the website?", in the first sections. It is
+never shown as a system output: the sample pages hold no payment documentation.
 
 PDF copies of earlier deck versions are in `backup/`, `backup-0112/`, `backup-13.10/` and `backup-14.25/`. They are snapshots only; `backup/slides-2026-12-01.md` names components that no longer exist and does not build.
 
@@ -119,8 +118,8 @@ committed). `public/ui-answer.png` is not shown in the deck; `scripts/docs-image
   question path or the feedback path alone). `AnimStage.vue` holds the click step for a walkthrough, and
   `ANode`, `AEdge`, `AToken`, `ATrace`, `ACount` and `AStateNode` are its parts (`step.ts` has the shared
   step and colour helpers). The other components draw 1 slide each, for example `ImportWalk.vue`,
-  `IndexWalk.vue`, `SessionLanes.vue` and `FeedbackWalk.vue`. Shared SVG arrowheads and hatching are in
-  `global-bottom.vue`. `scripts/vector-space-embeddings.py` regenerates `components/anim/vector-space-data.json`.
+  `IndexWalk.vue` and `FeedbackWalk.vue`. Shared SVG arrowheads and hatching are in
+  `global-bottom.vue`.
 - The docs use the images listed in `scripts/docs-images.mjs`. When a listed slide changes, run
   `pnpm run docs-images` and commit the images in `docs/assets/slides/`. The script starts its own Slidev
   server, opens the deck in headless Chromium and reads each slide's number and title from the running

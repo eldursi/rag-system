@@ -2,15 +2,16 @@
 // Walkthrough: only configured projects and spaces enter (allowlist: ingestion/common/allowlist.py,
 // allowed-projects.json, allowed-spaces.json). Steps: 0 the Sources · 1 the configuration gate ·
 // 2 configured projects and spaces pass into the import · 3 the rest stays outside; the corpus is shared.
+// It plays on its own when the slide is shown (useAutoStep); print and export show step 3.
 // Project and space names are illustrative.
 import { computed } from 'vue'
 import AnimStage from './AnimStage.vue'
 import ANode from './ANode.vue'
 import AEdge from './AEdge.vue'
 import AToken from './AToken.vue'
+import { useAutoStep } from './useAutoStep'
 
-const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
-const s = computed(() => props.step)
+const s = useAutoStep(3)
 const items = [
   { y: 78, t: 'payments-api', ok: true },
   { y: 124, t: 'platform-docs', ok: true },

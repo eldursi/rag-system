@@ -71,7 +71,7 @@ const captions = [
     <AEdge :d="`M262,146 L262,272`" kind="r" dashed :at="2" :hi="2" label="same model" :lx="272" :ly="214" anchor="start" :size="16" />
     <AToken :d="`M72,${TQ} L262,${TQ}`" :at="2" :until="3" label="question" kind="q" :ms="900" :size="14" vanish />
 
-    <!-- 3 retrieval: a light picture of the similarity search; VectorSpace shows the detail -->
+    <!-- 3 retrieval: a light picture of the similarity search; the embedding slides explain it -->
     <g class="anim-fade" :opacity="s >= 3 ? (s === 3 || s === 6 ? 1 : 0.45) : 0">
       <rect x="384" y="172" width="96" height="56" rx="8" :fill="s === 3 ? 'var(--tint-blue)' : 'var(--card)'" stroke="var(--blue)" stroke-width="2" class="anim-fade" />
       <path d="M474,228 L474,272" stroke="var(--blue)" stroke-width="2" stroke-dasharray="4 4" fill="none" />

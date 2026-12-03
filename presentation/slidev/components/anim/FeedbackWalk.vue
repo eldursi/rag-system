@@ -44,7 +44,7 @@ const HALF = 22 // half the icon size
 // The hops, in order; hop k is explained on click k.
 type Hop = { d: string, dashed?: boolean, label: string, lx: number, ly: number, anchor?: 'start' | 'middle' | 'end', token: string, kind?: 'q' | 'x' }
 const hops: Hop[] = [
-  { d: `M136,${R1} L244,${R1}`, label: 'thumbs-down', lx: 190, ly: R1 + 24, token: 'down + comment', kind: 'q' },
+  { d: `M136,${R1} L244,${R1}`, label: 'thumbs-down', lx: 190, ly: R1 + 24, token: 'report', kind: 'q' },
   { d: `M296,${R1} L429,${R1}`, label: 'request', lx: 362, ly: R1 + 24, token: 'request', kind: 'q' },
   { d: `M481,${R1} L614,${R1}`, label: 'PutItem', lx: 548, ly: R1 + 24, token: '1 item', kind: 'q' },
   { d: `M666,${R1} L824,${R1}`, label: 'every change', lx: 745, ly: R1 + 24, token: 'change', kind: 'x' },
@@ -52,6 +52,16 @@ const hops: Hop[] = [
   { d: `M824,${R2 + 8} L586,${R2 + 8}`, label: 'publish: 1 message', lx: 690, ly: R2 + 30, token: '1 message', kind: 'x' },
   { d: `M534,${R2} L136,${R2}`, label: 'email subscription', lx: 340, ly: R2 - 12, token: 'email', kind: 'x' },
 ]
+// The travelling chip stops before the icon at the end of its arrow, so it never hides behind it:
+// its path is the hop's straight line, cut short by half the chip's length (AToken: width = n * size * 0.6 + 22) plus a gap.
+// Chips on a vertical hop are cut by half the chip's height instead.
+const tokenPath = (h: Hop) => {
+  const [x1, y1, x2, y2] = h.d.match(/-?\d+(\.\d+)?/g)!.map(Number)
+  const len = Math.hypot(x2 - x1, y2 - y1)
+  const cut = (x1 === x2 ? 14 * 0.85 : (h.token.length * 14 * 0.6 + 22) / 2) + 6
+  const t = Math.max(0, (len - cut) / len)
+  return `M${x1},${y1} L${x1 + (x2 - x1) * t},${y1 + (y2 - y1) * t}`
+}
 const captions = [
   'In Backstage, "Send report" sends the verdict, a category and a comment',
   'API Gateway passes POST /feedback to the query Lambda',
@@ -59,7 +69,7 @@ const captions = [
   'Every change to FeedbackTable goes onto its DynamoDB stream',
   'The EventBridge Pipe keeps only changes whose new verdict is down',
   'Each thumbs-down becomes 1 message to the OpsAlerts topic',
-  'OpsAlerts emails the trace id, category and comment to the owner',
+  'The OpsAlerts topic emails the trace id, category and comment',
 ]
 </script>
 
@@ -81,7 +91,7 @@ const captions = [
     <!-- every hop is drawn on every click; the one being explained is lit and flowing -->
     <AEdge v-for="(h, k) in hops" :key="k" :d="h.d" kind="x" :hi="k" :flow="k" :label="h.label"
       :lx="h.lx" :ly="h.ly" :anchor="h.anchor ?? 'middle'" :size="14" />
-    <AToken v-for="(h, k) in hops" :key="'t' + k" :d="h.d" :at="k" :until="k + 1" :label="h.token" :kind="h.kind" :size="14" :ms="1100" vanish :hold="600" />
+    <AToken v-for="(h, k) in hops" :key="'t' + k" :d="tokenPath(h)" :at="k" :until="k + 1" :label="h.token" :kind="h.kind" :size="14" :ms="1100" vanish :hold="600" />
 
     <!-- AWS resources -->
     <g v-for="r in res" :key="r.id">

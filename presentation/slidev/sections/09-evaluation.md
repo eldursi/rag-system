@@ -15,19 +15,15 @@ layout: default
 </style>
 
 <!--
-Alright.
+So here's the whole system, with every phase lit.
 
-Here's the whole system, with every phase lit.
+Along the bottom, the docs are imported and indexed.
 
-Pages flow in along the bottom.
+Along the top, questions come in, and Amazon Bedrock generates the answers from what was indexed.
 
-Questions come in along the top.
+And in the orange band, feedback and alarms come back to one inbox.
 
-And S3 Vectors joins the two.
-
-That's the system as it stands.
-
-So how do we actually evaluate whether it's working?
+So how do we actually know whether it's working?
 
 A good demo isn't enough.
 
@@ -42,6 +38,10 @@ It's 28 questions on the invented sample pages, and each one has the page the an
 It measures retrieval and scores the answers with automated judges, but it doesn't block anything.
 
 I haven't been able to deploy the evaluation part yet, because of permissions, so I can't show it to you today.
+
+So proving that each change actually helps is still ahead of us.
+
+And that's part of what comes next.
 
 **Not spoken:**
 - The 2 evaluation slides were removed (owner R7-1). This is the only place evaluation is explained; there is no visual for it.

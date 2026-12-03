@@ -11,15 +11,21 @@ layout: default
 <style>.w-map { width: 800px; margin: 0 auto; }</style>
 
 <!--
-Import is the bottom left of the map, and its job is quite narrow.
+That's phase 1, import.
 
-It copies the configured pages from GitLab and Confluence into a bucket we control.
+It's the left of the map, inside the green dashed box.
+
+And its job is quite narrow.
+
+It copies the configured pages from GitLab and Confluence into an S3 bucket that we control.
 
 But before I could build it, I had to decide 2 things.
 
 What do we import?
 
 And how do we notice when something changes?
+
+Let's take those one at a time.
 
 **Not spoken:**
 - No trace on this slide; the map lights the import area only.
@@ -31,27 +37,34 @@ And how do we notice when something changes?
 
 ---
 layout: default
-clicks: 3
 ---
 
 <div class="sec i">5 · Import</div>
 
 # Configuring the spaces and projects to import
 
-<div style="width: 830px; margin: 0 auto"><TrustBoundary :step="$clicks" /></div>
+<div style="width: 830px; margin: 14px auto 0"><TrustBoundary /></div>
 
 <!--
-Let's start with what we import.
+So first, what do we import?
 
 Not every project or space is meant for everyone, right?
 
-[click] So the deployment configuration names the projects and spaces to import.
+So the deployment configuration names the projects and spaces to import.
 
-They're meant to be ones that every employee can already read.
+And they're meant to be ones that every employee can already read.
 
-[click] The importer reads only that list, and that is enforced in the code.
+That's the wall you see go up in the middle.
 
-[click] But here's the part I'm least comfortable with.
+Only the configured ones pass through it, into ImportSource and on to the corpus bucket.
+
+The importer reads only that list, and that's enforced in the code.
+
+And that edited page in the PAY space is the one we'll follow in a moment.
+
+Everything else stays outside and is never imported.
+
+But here's the part I'm least comfortable with.
 
 The choice is per space, not per page.
 
@@ -61,11 +74,16 @@ And anyone with access to Backstage can get answers from it.
 
 I'd really like your view on that at the end.
 
+So that's what we import.
+
+The second question is how we notice that something's changed.
+
 **Not spoken:**
 - D-269 (2026-12-03): the corpus is what is configured for import; no separate approval step; everyone with Backstage access can read what is indexed. ADR-0010.
 - The intention is that the service accounts have an ordinary employee's read rights. That is a configuration intention, not a verified control.
 - Likely question, "Who can add a space?": whoever can change `deployment/production.json` and pass the reviewed CI diff. Production has never been deployed.
 - Names on the diagram are illustrative.
+- The animation plays on its own when the slide opens (about 7 seconds, no clicks); print and export show the final state.
 
 **Reference (not spoken):**
 - Register: SEC-04 (High, open): check the open-to-all pages in each configured project or space before the first company sync.
@@ -85,9 +103,7 @@ clicks: 3
 <div style="width: 820px; margin: 0 auto"><SyncChoice :step="$clicks" /></div>
 
 <!--
-The next thing I needed to solve was how we notice that something's changed.
-
-There were a couple of options I considered here.
+There were 2 options I considered here.
 
 [click] The first option was webhooks.
 
@@ -117,6 +133,8 @@ For internal docs, I think that's fine.
 
 And if it isn't, the schedule is easy to change.
 
+So let's follow one of those scheduled runs and see what it actually does.
+
 **Not spoken:**
 - D-211; `infra/constructs/sync-timing.ts`. Gaps between runs: 9 and 15 hours. A start is not a completed run.
 - Change detection: GitLab compares commit SHAs; Confluence compares page versions. Unchanged content is never rewritten.
@@ -131,76 +149,56 @@ And if it isn't, the schedule is easy to change.
 
 ---
 layout: default
-clicks: 6
+clicks: 3
 ---
 
 <div class="sec i">5 · Import</div>
 
 # How an edited page reaches the corpus bucket
 
-<div style="width: 900px; margin: 0 auto"><ImportWalk :step="$clicks" /></div>
+<div style="width: 900px; margin: 18px auto 0"><ImportWalk :step="$clicks" /></div>
 
 <!--
-Let's follow one edit through.
+Let's say someone edits a payments page in the PAY space in Confluence.
 
-It's a payments page in a Confluence space, and both of them are made up.
+At 03:00 or 12:00, the schedule starts one ImportSource run for that source.
 
-The pink box is one run of ImportSource, and each box inside it is a step.
+The pink dashed box is that run.
 
-The schedule starts a run like this for one source.
+[click] First, it takes the source's lock in DynamoDB.
 
-[click] The first step is AcquireImport.
+If another run still holds it, this run just skips.
 
-It takes this source's lock, which is a record in DynamoDB.
+[click] Then each space gets its own child run.
 
-If another run still holds the lock, this one ends as Skipped.
+The importer Lambda takes its token from Secrets Manager.
 
-And that isn't counted as a failure.
+And it copies only the changed pages, each with its metadata file, into the corpus bucket.
 
-I'll come back to why we need a lock at all.
+So that's our payments page, now in S3.
 
-[click] Then a Distributed Map, which is a Step Functions loop, starts one child run for each configured space.
+[click] Finally, it removes the content of any space that has left the configuration.
 
-[click] Each child calls the Confluence importer Lambda.
+And it puts one small indexing request on SQS, with no documents in it.
 
-The importer reads its token from Secrets Manager.
+The lock stays held, because indexing takes it over next.
 
-It fetches only the pages whose version has changed.
-
-And if Confluence tells it to slow down, it waits as long as it's asked to.
-
-[click] So the edited page lands in the corpus bucket, which holds our copy of the docs, with its metadata file.
-
-That file holds the URL.
-
-The title.
-
-When the page changed.
-
-And whether it's deprecated.
-
-If a page has gone from Confluence, it gets a removal marker instead, which means our copy and its metadata file are deleted.
-
-[click] After the Map, there's a cleanup step that removes whole spaces that have left the configuration.
-
-Then a choice state, ImportResult?, checks that every space answered and nothing was left half written.
-
-[click] And finally, one small message goes onto SQS, naming the source and this import.
-
-Notice there are no documents in it, because they're already in S3.
-
-And the lock stays held, because indexing takes it over next.
+So that's a normal run.
 
 **Not spoken:**
-- States checked against `cdk synth` (2026-12-03): `infra/constructs/import-source-construct.ts`, `import-batch-steps.ts`. The diagram leaves out SelectSource and ImportComplete?.
+- States checked against `cdk synth` (2026-12-03): `infra/constructs/import-source-construct.ts`, `import-batch-steps.ts`. To keep the slide short, the diagram leaves out SelectSource, ImportResult? (the check that every space answered and nothing was left half written), RequestSent, and the child's ImportComplete? and WaitForRetryAfter.
+- A skipped run (lock held) is not a failure and sends no email.
+- The metadata file holds the page URL, the title, when the page changed and whether it is deprecated. A page that has gone from Confluence gets a removal marker instead: our copy and its metadata file are deleted.
+- If Confluence asks the importer to slow down, the child run waits as long as it is asked to (WaitForRetryAfter).
 - Map concurrency: default 1, cap 40 per source. The importer saves a checkpoint after each batch, so a large space never needs 1 long Lambda call.
 - Confluence pages are stored as rendered HTML (D-126; our own Markdown converter lost macros). GitLab: `.md` files only.
 - The index request has 5 keys (`contracts/sync-protocol.contract.json`).
 - If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
 
 **Reference (not spoken):**
-- Checked against `cdk synth` (both sources configured, 2026-12-03). ImportSource has 14 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The Map child (Distributed, STANDARD) has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. The diagram leaves out SelectSource (a Pass state that picks the source settings) and ImportComplete? (the loop test in the child).
-- What changed from the old slide: AcquireImport is a Lambda invoke (the acceptance Lambda does the conditional put), not a direct DynamoDB call; Acquired? and Skipped, ImportResult?, the importer Lambda and Secrets Manager were missing; the failure states moved to the next slide.
+- Checked against `cdk synth` (both sources configured, 2026-12-03). ImportSource has 14 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The Map child (Distributed, STANDARD) has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. The diagram leaves out SelectSource (a Pass state that picks the source settings), ImportResult? (Choice), RequestSent (Succeed), ImportComplete? (the loop test in the child) and WaitForRetryAfter (Wait).
+- AcquireImport is a Lambda invoke (the acceptance Lambda does the conditional put on the lock record), not a direct DynamoDB call. The failure states are on the next slide.
+- Owner 2026-12-03: 6 clicks were too many and the slide said too much; now 3 clicks, 1 spoken line per click.
 - Space names on the diagram are illustrative.
 - Rendered HTML replaced our own Markdown converter (D-126, replacing D-62). It rests on an observed failure, not a measured format comparison.
 - Sources: infra/constructs/import-source-construct.ts; infra/constructs/import-batch-steps.ts; infra/constructs/sync-timing.ts (importTimeout 12 h, importerLambdaTimeout 15 min, MAX_IMPORT_CONCURRENCY = 40, default concurrency 1, requestsPerMinute 200 and 300); ingestion/common/lock.py (acquire_import); contracts/sync-protocol.contract.json (indexRequest, 5 keys); ingestion/common/engine.py; ingestion/common/cleanup_removed_content.py; contracts/document-metadata.contract.json; D-126; D-257; D-260; D-265; ADR-0022.
@@ -208,35 +206,45 @@ And the lock stays held, because indexing takes it over next.
 
 ---
 layout: default
-clicks: 3
 ---
 
 <div class="sec i">5 · Import</div>
 
 # When an import fails
 
-<div style="width: 900px; margin: 0 auto"><ImportEndings :step="$clicks" /></div>
+<div style="width: 900px; margin: 28px auto 0"><ImportEndings /></div>
 
 <!--
-So what happens if an import fails?
+But what happens if an import fails?
 
-There's one question that decides it.
+There are 2 ways it can end.
 
-Could an importer still be writing?
+And what decides it is whether an importer call could still be running.
 
-[click] If it could, the run marks the lock as draining, and it waits 960 seconds.
+If a space or the cleanup failed, an importer call could still be running.
 
-That's longer than any importer call can run.
+So the run first marks the lock in DynamoDB, and from then on the importer writes nothing more.
 
-So by the end of the wait, nothing can still be writing.
+Then it waits 16 minutes.
 
-[click] Then it releases the lock, sends one email, and ends as ImportFailed.
+That's longer than any importer call can run, because the importer Lambda stops at 15 minutes.
 
-[click] And if nothing can still be writing, it releases the lock straight away and sends the same email.
+After that, it deletes the lock, sends one email through the OpsAlerts topic, and ends as ImportFailed.
+
+Now, if no importer call was running, for example when taking the lock, listing the spaces or sending the indexing request failed, there's nothing to wait for.
+
+So it deletes the lock straight away and sends the same failure email.
+
+Either way, nothing is left writing, the lock is gone, and someone gets an email.
+
+And notice that all of this happens per source.
 
 **Not spoken:**
-- First candidate to skip if running late: say only "If an import fails, it makes sure nothing is still writing, releases the lock and emails me," and click through.
-- 960 s drain versus the 15-minute importer timeout (`sync-timing.ts`). Redrive is denied (`SyncNoRedrive`) because it would reset the timeout.
+- First candidate to skip if running late: say only "If an import fails, it makes sure nothing is still writing, deletes the lock and sends an email."
+- The animation plays on its own when the slide opens (about 15 seconds, no clicks); print and export show the final state.
+- 16 minutes is `drainWait` (960 s) against the 15-minute importer Lambda timeout (`sync-timing.ts`). Redrive is denied (`SyncNoRedrive`) because it would reset the timeout.
+- "Mark the lock": MarkDraining sets `draining` on the lock record; the importer checks the lock before each write and stops when it sees `draining` (`ingestion/common/import_worker.py`, `assert_owner`).
+- The email goes to the address subscribed to the OpsAlerts SNS topic (context `opsAlertEmail`; display name `rag-ops-alerts`), subject "RAG sync: import failed".
 
 **Reference (not spoken):**
 - Checked against `cdk synth` (2026-12-03): Map catch, CleanupRemovedContent catch and the ImportResult? unsafe or unrepaired branch go to MarkDraining (dynamodb:updateItem) → DrainBeforeRelease (Wait 960 s) → Release (dynamodb:deleteItem) → NotifyFailure (sns:publish, subject "RAG sync: import failed") → ImportFailed. AcquireImport catch, SendIndexRequest catch (after 3 retries) and the ImportResult? default go to Release. MarkDraining and Release catches go to NotifyFailure.
@@ -275,6 +283,8 @@ But GitLab isn't affected, so it carries on and hands its lock straight to index
 
 [click] Indexing then touches only the GitLab data source.
 
+There's 1 Knowledge Base, with 2 data sources, 1 for GitLab and 1 for Confluence.
+
 A data source is one source's part of the Knowledge Base.
 
 [click] When it's done, GitLab records its last complete sync and releases the lock, and Confluence tries again at 12:00.
@@ -288,6 +298,10 @@ As for where this stands, it runs in our dev account against a stand-in for both
 The schedules are switched off.
 
 And no sync from the real sources has run yet.
+
+So that's import.
+
+The pages are in the bucket, but nothing can search them yet.
 
 **Not spoken:**
 - Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The D-265 heading in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.

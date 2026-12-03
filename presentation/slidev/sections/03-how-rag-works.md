@@ -10,7 +10,7 @@ clicks: 4
 <RagDefinition :step="$clicks" />
 
 <!--
-The name tells you the steps, if you take it one word at a time.
+Well, the name tells you the steps, if you take it one word at a time.
 
 [click] Retrieval means finding the chunks that match the question, in a source that sits outside the model.
 
@@ -98,6 +98,8 @@ I'll come back to why in a minute.
 
 The blue point is the question, and its nearest chunks light up.
 
+Top K on the screen just means the closest few.
+
 [click] What happens at this point is the augmented step.
 
 Those chunks go into the prompt as text, along with the question and our instructions.
@@ -113,6 +115,14 @@ Nothing gets retrained on our documents.
 [click] So that is the flow.
 
 Indexing fills the vector store ahead of time, and every question reads from it.
+
+Now, I went quickly over 2 things there.
+
+What an embedding really is.
+
+And why the question needs the same model.
+
+Let's take those one at a time.
 
 **Not spoken:**
 - "Vector store" is the deck's word (owner). Do not say "vector database".
@@ -136,7 +146,7 @@ clicks: 3
 <EmbeddingTable :step="$clicks" />
 
 <!--
-Before we go further, what is an embedding actually for?
+So first, what is an embedding actually for?
 
 We want to find text by what it means, not by the exact words it uses.
 
@@ -180,9 +190,19 @@ A real model doesn't have columns like these.
 
 Nobody decides what each dimension means; the model learns that during training.
 
+It has read a huge amount of text, and words and sentences that get used in similar ways end up with similar numbers.
+
+So the numbers carry what the model learned about meaning.
+
+And it embeds a whole chunk, not single words, so the context counts.
+
+"Apple" next to "pie" lands near fruit, and "Apple" next to "iPhone launch" lands near technology.
+
 But the idea holds.
 
 Similar meaning gives similar numbers, and similar numbers sit close together.
+
+That brings me to the second thing.
 
 **Not spoken:**
 - Model: Amazon Titan Text Embeddings V2, 1,024 dimensions (`infra/constructs/s3-vectors-kb-construct.ts`, `contracts/runtime-constants.ts` `EMBEDDING_DIMENSIONS`).
@@ -228,144 +248,30 @@ That is why the embedding model is fixed for the whole index.
 
 If you change it, you have to embed every chunk again.
 
+And "close" has a precise meaning here.
+
+The search uses cosine similarity: the angle between the question's vector and a chunk's vector, across all 1,024 numbers.
+
+It measures direction, not length, so pointing the same way scores 1.
+
+Then it keeps the 12 closest chunks.
+
+That's the top K from earlier: for us, K is 12.
+
+That's a count, not a threshold, so a weak match can still get in, and that's one reason the answer gets checked later.
+
+We'll come back to that check in the answering part.
+
+So now we have all the pieces.
+
 **Not spoken:**
 - The answering path embeds each question with the Knowledge Base's own model ARN (`infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`) and the same 1,024 dimensions (`src/implementations/s3vectors/hybrid-retrieval.ts`).
 - Model B's landing spot is illustrative: it is meaningless, not predictably wrong.
+- From the removed slides "Related meaning sits close together" and "Context decides meaning" (owner 2026-12-03): real Titan V2 data showed the payment chunks grouping and the question landing among them; the card chunk ("pay at checkout with Visa") never says "payment" yet scored close, so it matches on meaning. Cosine scores: PayPal 0.57, Visa/Mastercard/Amex 0.44, Apple Pay and Google Pay 0.38, gift cards 0.23, Klarna 0.18. 12: `DEFAULT_NUMBER_OF_RESULTS` (`src/implementations/s3vectors/hybrid-retrieval.ts`), `numberOfResults` 12 in `deployment/production.json`; `distanceMetric: 'cosine'` on the index.
 
 **Reference (not spoken):**
 - Idea from the owner's reference picture reference/owner-images/embedding-documents-to-vector-space-nearest.png (a query and its nearest chunks).
 - Sources: infra/constructs/s3-vectors-kb-construct.ts:30-31 (model ID, `EMBEDDING_DIMENSION`), :93 (cosine); contracts/runtime-constants.ts:19; src/implementations/s3vectors/hybrid-retrieval.ts:86 (question embedded with `EMBEDDING_DIMENSIONS`); infra/ingestion-stack.ts:101 and infra/retrieval-stack.ts:108 (the KB embedding model ARN passed to answering); components/anim/EmbeddingSameModel.vue.
--->
-
----
-layout: default
-clicks: 5
----
-
-<div class="sec">3 · How RAG works</div>
-
-# Related meaning sits close together
-
-<VectorSpace :step="$clicks" />
-
-<!--
-This one is real data, 16 chunks plus the payment question.
-
-They're embedded with Amazon Titan Text Embeddings V2, which is the model the system uses.
-
-To draw them on a slide, I squeezed the 1,024 numbers down to 2.
-
-[click] The first thing you'll notice is that chunks on the same topic group together.
-
-Payments.
-
-Refunds.
-
-On-call.
-
-And deployments.
-
-On-call and deployments overlap a bit, which makes sense: they're both about running services.
-
-[click] And the question lands among the payment chunks.
-
-Now, that is important.
-
-The question says "payment types", but the card chunk just says "pay at checkout with Visa".
-
-It never uses the word "payment", and it still lands right there, so it's matching on meaning.
-
-[click] The search doesn't use this picture, though.
-
-It uses a number called cosine similarity.
-
-It's based on the angle between the question's arrow and a chunk's arrow, across all 1,024 numbers.
-
-It measures direction, not length.
-
-If they point the same way, the score is 1, and at a right angle it's 0.
-
-The best match here is PayPal, at 0.57.
-
-[click] Then we keep the top of the ranking.
-
-That's 5 here, and up to 12 in Ask the Docs.
-
-It is a count, not a threshold, so a weak match can still get in.
-
-That is one reason the answer gets checked later.
-
-[click] And look at Klarna.
-
-It looks far away here, but it ranks 5th.
-
-That's because this picture is only a rough flat view.
-
-The ranking always uses all 1,024 numbers.
-
-**Not spoken:**
-- PCA is not said out loud and not on a slide (owner, 2026-12-03). If asked how the picture was drawn: principal component analysis, which keeps 24% of the variation here.
-- Data: `components/anim/vector-space-data.json`, Titan V2, eu-west-1, generated 2026-12-02; explained variance 0.133 + 0.108 = 24%.
-- All 5 scores: PayPal 0.57, Visa/Mastercard/Amex 0.44, Apple Pay and Google Pay 0.38, gift cards 0.23, Klarna 0.18; refund 0.12.
-- 12: `DEFAULT_NUMBER_OF_RESULTS` (`src/implementations/s3vectors/hybrid-retrieval.ts`), `numberOfResults` 12 in `deployment/production.json`. Cosine: `distanceMetric: 'cosine'` on the index.
-- Optional, if time: "Similarity is weak on exact strings like error codes. That's where keyword search does better, and Ask the Docs combines the 2. I'll show that in the answering section."
-
-**Reference (not spoken):**
-- The cosine part of the former slide "How similarity search scores a chunk" (components/anim/SimilarityScore.vue) is folded in here (owner feedback 2026-12-03).
-- Answering uses hybrid search, meaning plus keywords (D-235); this slide shows only the meaning half.
-- Sources: components/anim/VectorSpace.vue; src/implementations/s3vectors/hybrid-retrieval.ts:31 (`DEFAULT_NUMBER_OF_RESULTS = 12`); infra/constructs/s3-vectors-kb-construct.ts (`distanceMetric: 'cosine'`, 1024).
--->
-
----
-layout: default
-clicks: 6
----
-
-<div class="sec">3 · How RAG works</div>
-
-# Context decides meaning
-
-<WordSense :step="$clicks" />
-
-<!--
-Here's one more experiment.
-
-It shows why we compare chunks of text rather than single keywords.
-
-[click] If we embed some fruit words, they group together.
-
-[click] Technology words do the same, and they sit away from the fruit.
-
-[click] So where does "apple" go on its own?
-
-It sits almost halfway between the two.
-
-[click] Give it a capital letter, and it leans towards technology.
-
-[click] But put it in a sentence, and the context decides.
-
-Look at the scores on the right.
-
-The apple pie sentence is closer to "fruit", and the iPhone launch is much closer to "iPhone".
-
-[click] And the sentences sit apart from the single words.
-
-Questions are sentences, and chunks are runs of sentences.
-
-So we're comparing like with like.
-
-And that is also why it matters where we cut the chunks.
-
-I'll come back to that when we get to indexing.
-
-**Not spoken:**
-- If running long, this whole slide can go fast: 6 clicks in about 30 seconds, saying only the last paragraph.
-- Scores: "apple" 0.49 to "fruit", 0.47 to "iPhone"; "Apple" 0.58 to "iPhone", 0.36 to "fruit". Data: `components/anim/word-sense-data.json`.
-
-**Reference (not spoken):**
-- Data: components/anim/word-sense-data.json, amazon.titan-embed-text-v2:0, 1,024 dimensions, normalised, eu-west-1, generated 2026-12-02; PCA on all 16 items, explained variance 0.123 + 0.115.
-- Scores are cosine similarity in all 1,024 dimensions.
-- Sources: components/anim/WordSense.vue (captions).
 -->
 
 ---

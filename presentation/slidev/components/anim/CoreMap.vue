@@ -34,7 +34,8 @@ const H = 504 // canvas height
 const OPS = R4 + 114 // the operations band (R4 + 84 to R4 + 144)
 const BN = C1, BS = 450, BC = 650 // band icons: the feedback Pipe (under FeedbackTable), SNS, CloudWatch
 
-type N = { id: string, x: number, y: number, icon: string, name: string[], sub?: string, g: G[], outline?: boolean }
+// dx: the labels sit dx px right of the icon centre, so neighbouring 1-line labels keep clear space.
+type N = { id: string, x: number, y: number, icon: string, name: string[], sub?: string, g: G[], outline?: boolean, dx?: number }
 const nodes: N[] = [
   // Generating: the question path (RagRetrievalStack)
   { id: 'apigw', x: C1, y: R1, icon: 'AmazonAPIGateway', name: ['Amazon API Gateway'], sub: '/query, /feedback', g: ['q'] },
@@ -42,11 +43,11 @@ const nodes: N[] = [
   { id: 'bedrock', x: C4, y: R1, icon: 'AmazonBedrock', name: ['Amazon Bedrock'], sub: 'Titan V2 · Haiku 4.5', g: ['q'] },
   { id: 'guard', x: C5, y: R1, icon: 'AmazonBedrockGuardrails', name: ['Amazon Bedrock', 'Guardrails'], g: ['q'], outline: true },
   { id: 'feedback', x: C1, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'FeedbackTable', g: ['o'] },
-  { id: 'conv', x: C2, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'ConversationTable', g: ['q'] },
-  { id: 'state', x: C5, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'SystemStateTable', g: ['q', 'i', 'x'] },
-  { id: 'vectors', x: C6, y: R2, icon: 'AmazonSimpleStorageServiceS3Vectors', name: ['Amazon S3 Vectors'], sub: 'vector index', g: ['q', 'x'], outline: true },
+  { id: 'conv', x: C2, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'ConversationTable', g: ['q'], dx: 8 },
+  { id: 'state', x: C5, y: R2, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'SystemStateTable', g: ['q', 'i', 'x'], dx: -14 },
+  { id: 'vectors', x: C6, y: R2, icon: 'AmazonSimpleStorageServiceS3Vectors', name: ['Amazon S3 Vectors'], sub: 'vector index', g: ['q', 'x'], outline: true, dx: -3 },
   // Importing (RagIngestionStack)
-  { id: 'secrets', x: C3, y: R2, icon: 'AWSSecretsManager', name: ['AWS Secrets', 'Manager'], g: ['i'] },
+  { id: 'secrets', x: C3, y: R2, icon: 'AWSSecretsManager', name: ['AWS Secrets', 'Manager'], g: ['i'], dx: 8 },
   { id: 'importers', x: C3, y: R3, icon: 'AWSLambda', name: ['AWS Lambda'], sub: '2 importers', g: ['i'] },
   { id: 'corpus', x: C4, y: R3, icon: 'AmazonSimpleStorageService', name: ['Amazon S3'], sub: 'corpus bucket', g: ['i', 'x'] },
   { id: 'sched', x: C2, y: R4, icon: 'AmazonEventBridgeScheduler', name: ['Amazon EventBridge', 'Scheduler'], sub: '03:00, 12:00 UTC', g: ['i'], outline: true },
@@ -88,10 +89,10 @@ const edges: E[] = [
   { id: 'gr', g: 'q', kind: 'q', d: `M${C2 + 16},${R1 - 20} L${C2 + 16},18 L${C5},18 L${C5},${R1 - 22}`, label: 'ApplyGuardrail: grounding', lx: (C2 + C4) / 2 + 20, ly: 32 },
   { id: 'conv', g: 'q', kind: 'q', d: `M${C2},${R1 + 62} L${C2},${R2 - 22}` },
   { id: 'vec', g: 'q', kind: 'q', d: `M${rt(C2)},${R1 + 12} L${C2 + 62},${R1 + 12} L${C2 + 62},${L} L${C6},${L} L${C6},${R2 - 22}`, label: 'hybrid query', lx: C6 - 8, ly: L - 7, anchor: 'end' },
-  { id: 'state', g: 'q', kind: 'q', d: `M${C2 + 62},${L} L${C5},${L} L${C5},${R2 - 22}`, label: 'pause, daily count', lx: C3 - 30, ly: L - 7 },
+  { id: 'state', g: 'q', kind: 'q', d: `M${C2 + 62},${L} L${C5},${L} L${C5},${R2 - 22}`, label: 'pause, spend stop, cap', lx: C3 - 8, ly: L - 7 },
   { id: 'fb', g: 'o', kind: 'q', d: `M${C2 - 26},${R1 + 62} L${C2 - 26},${L} L${C1 + 15},${L} L${C1 + 15},${R2 - 22}` },
   // Importing
-  { id: 'gl', g: 'i', kind: 'p', d: `M98,${R3 - 8} L${lt(C3)},${R3 - 8}`, label: 'changed pages', lx: (C1 + C2) / 2, ly: R3 - 16 },
+  { id: 'gl', g: 'i', kind: 'p', d: `M98,${R3 - 8} L${lt(C3)},${R3 - 8}`, label: 'changed pages', lx: C2 + 15, ly: R3 - 16 },
   { id: 'cf', g: 'i', kind: 'p', d: `M98,${R3 + 56} L${C3 - 47},${R3 + 56} L${C3 - 47},${R3 + 10} L${lt(C3)},${R3 + 10}` },
   { id: 'sec', g: 'i', kind: 'p', d: `M${C3},${R2 + 62} L${C3},${R3 - 22}` },
   { id: 'wr', g: 'i', kind: 'p', d: `M${rt(C3)},${R3} L${lt(C4)},${R3}` },
@@ -104,7 +105,7 @@ const edges: E[] = [
   { id: 'start', g: 'x', kind: 'p', dashed: true, d: `M${rt(C5)},${R4} L${lt(C6)},${R4}` },
   { id: 'job', g: 'x', kind: 'p', dashed: true, d: `M${rt(C6)},${R4} L${C6 + 62},${R4} L${C6 + 62},${R3} L${rt(C6)},${R3}` },
   { id: 'lock2', g: 'x', kind: 'x', dashed: true, d: `M${C6 - 10},${R4 - 20} L${C6 - 10},${LK + 4} L${C5 + 25},${LK + 4} L${C5 + 25},${R2 + 62}` },
-  { id: 'read', g: 'x', kind: 'p', d: `M${rt(C4)},${R3} L${lt(C6)},${R3}`, label: 'reads documents', lx: C4 + 40, ly: R3 + 18, anchor: 'start' },
+  { id: 'read', g: 'x', kind: 'p', d: `M${rt(C4)},${R3} L${lt(C6)},${R3}`, label: 'reads documents', lx: C4 + 76, ly: R3 + 18, anchor: 'start' },
   { id: 'emb', g: 'x', kind: 'p', d: `M${C6},${R3 - 22} L${C6},${R2 + 62}` },
   // Operations: the FeedbackTable stream to the feedback Pipe, which keeps down votes only and publishes to
   // OpsAlerts; alarms to OpsAlerts.
@@ -130,14 +131,16 @@ const op = (gs: G[]) => gs.some(g => full.value.includes(g)) ? 1 : 0.3
 // Focus 'all': 1 labelled dashed box per phase, 1 at a time (steps 1 to 4).
 type P = { step: number, d: string, kind: Kind, label: string, l2?: string, lx: number, ly: number, anchor?: string }
 const phases: P[] = [
+  // Each edge runs in a gap between labels: no edge crosses an icon or a label.
   { step: 1, kind: 'p', label: 'Importing the docs', lx: 8, ly: R3 + 110, anchor: 'start', // notch at the corpus bucket: clear of the Source lock label
-    d: `M2,${R3 - 40} H${C3 - 62} V${R2 - 26} H${C3 + 62} V${R3 - 40} H${C4 + 28} V${R3 - 8} H${C4 + 70} V${LK - 6} H${C3 + 70} V${R4 + 80} H${C2 - 85} V${R3 + 118} H2 Z` },
-  { step: 2, kind: 'p', label: 'Indexing the docs', lx: (C4 + C5) / 2, ly: R4 + 74,
-    d: `M${C4 - 70},${LK + 8} H${C6 - 92} V${R2 - 26} H974 V${R4 + 80} H${C4 - 70} Z` },
+    d: `M2,${R3 - 37} H${C3 - 59} V${R2 - 26} H${C3 + 72} V${R3 - 37} H${C4 + 28} V${R3 - 8} H${C4 + 70} V${LK - 6} H${C3 + 70} V${R4 + 80} H${C2 - 85} V${R3 + 118} H2 Z` },
+  { step: 2, kind: 'p', label: 'Indexing the docs', lx: (C4 + C5) / 2, ly: R4 + 73,
+    d: `M${C4 - 70},${LK + 8} H${C6 - 80} V${R2 - 26} H977 V${R4 + 80} H${C4 - 70} Z` },
   { step: 3, kind: 'q', label: 'Generating from the docs', lx: 968, ly: 30, anchor: 'end',
-    d: `M2,6 H974 V${R2 + 66} H${C5 - 72} V${R2 - 26} H${C3 - 72} V${R2 + 66} H${C2 - 75} V${R2 - 24} H2 Z` },
-  { step: 4, kind: 'r', label: 'Gathering', l2: 'feedback', lx: 966, ly: OPS - 3, anchor: 'end', // 2 lines: clear of the CloudWatch label
-    d: `M106,${R2 - 26} H${C1 + 72} V${R4 + 78} H972 V${H - 4} H106 Z` },
+    d: `M2,1.5 H977 V${R2 + 66} H${C5 - 96} V${R2 - 26} H${C3 - 59} V${R2 + 66} H${C2 - 69} V${R2 - 24} H2 Z` },
+  { step: 4, kind: 'r', label: 'Gathering', l2: 'feedback', lx: 966, ly: OPS - 3, anchor: 'end', // 2 lines: clear of the CloudWatch label;
+    // the step at the Scheduler keeps the edge clear of the 'table stream' and Scheduler labels
+    d: `M106,${R2 - 26} H${C2 - 69} V${R2 + 66} H${C2 - 49} V${R4 + 16} H${C1 + 65} V${R4 + 80} H972 V${H - 4} H106 Z` },
 ]
 
 // Which phase box shows: focus 'all' shows step n's box on click n; a phase opener (import, index, query,
@@ -210,7 +213,7 @@ type ZN = { id: string, x: number, y: number, icon: string, name: string[], sub?
 const zNodesQ: ZN[] = [
   { id: 'apigw', x: 270, y: 190, icon: 'AmazonAPIGateway', name: ['Amazon API Gateway'], sub: 'POST /query', side: 'below' },
   { id: 'query', x: 470, y: 190, icon: 'AWSLambda', name: ['AWS Lambda'], sub: 'Query Lambda', side: 'below' },
-  { id: 'state', x: 470, y: 340, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'SystemStateTable', side: 'left' },
+  { id: 'state', x: 470, y: 346, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'SystemStateTable', side: 'left' },
   { id: 'bedrock', x: 750, y: 68, icon: 'AmazonBedrock', name: ['Amazon Bedrock'], sub: 'Titan V2 · Haiku 4.5', side: 'right' },
   { id: 'guard', x: 750, y: 184, icon: 'AmazonBedrockGuardrails', name: ['Amazon Bedrock', 'Guardrails'], side: 'right', outline: true },
   { id: 'vectors', x: 750, y: 324, icon: 'AmazonSimpleStorageServiceS3Vectors', name: ['Amazon S3 Vectors'], sub: 'vector index', side: 'right', outline: true },
@@ -220,7 +223,7 @@ const zExtQ = [{ id: 'backstage', y: 176, name: 'Backstage', sub: 'plugin' }, { 
 // Sources as for TRACE.query. The audit record (to CloudWatch) and the session save are not drawn here.
 const ZHOPSQ: Hop[] = [
   { d: 'M128,172 L440,172', token: 'question', bx: 190, by: 172 }, // Backstage -> API Gateway POST /query -> Lambda
-  { d: 'M490,282 L490,308', token: 'pause, cap', bx: 490, by: 295 }, // SystemStateTable: pause, Spend stop, daily count
+  { d: 'M490,270 L490,316', token: 'pause, cap', bx: 522, by: 293 }, // SystemStateTable: pause, Spend stop, daily cap; badge beside the arrow
   { d: 'M462,162 L462,60 L720,60', token: 'embed', bx: 540, by: 60 }, // InvokeModel Titan V2
   { d: 'M498,200 L560,200 L560,316 L720,316', token: 'hybrid query', bx: 560, by: 258 }, // QueryVectors
   { d: 'M720,332 L576,332 L576,212 L500,212', token: '12 chunks', kind: 'p', bx: 660, by: 332 }, // DEFAULT_NUMBER_OF_RESULTS
@@ -233,7 +236,7 @@ const zEdgesQ: { d: string, dashed?: boolean }[] = [
   ...ZHOPSQ.slice(1, 7).map(h => ({ d: h.d })), { d: 'M440,204 L130,204' },
 ]
 const zLabelsQ = [
-  { x: 422, y: 301, t: 'pause, daily count', a: 'end' }, { x: 590, y: 42, t: 'embed', a: 'middle' },
+  { x: 476, y: 299, t: 'checks: pause, spend stop, cap', a: 'end' }, { x: 590, y: 42, t: 'embed', a: 'middle' },
   { x: 532, y: 116, t: 'Converse, guardrail attached', a: 'start' }, { x: 608, y: 163, t: 'ApplyGuardrail: grounding', a: 'middle' },
   { x: 632, y: 285, t: 'hybrid query', a: 'start' }, { x: 712, y: 366, t: 'up to 12 chunks', a: 'end' },
 ]
@@ -282,7 +285,7 @@ const flows = (e: E) => !cropped.value && !e.dashed && ['import', 'index', 'quer
 
 const captions: Record<Focus, string[]> = {
   all: [
-    'The whole system, in 1 AWS account in eu-west-1',
+    '4 phases: importing, indexing, generating and gathering feedback',
     'Importing the docs: GitLab and Confluence pages into Amazon S3',
     'Indexing the docs: Bedrock Knowledge Bases fills S3 Vectors',
     'Generating from the docs: 1 Query Lambda, Bedrock, S3 Vectors',
@@ -292,7 +295,7 @@ const captions: Record<Focus, string[]> = {
   index: ['Index: SQS, IndexSource and the Knowledge Bases ingestion job', 'Index, in order: take the lock, start the job, embed, release'],
   query: ['Answering: the Query Lambda calls Bedrock, Guardrails and S3 Vectors', 'A question, in order: checks, embed, search, answer, grounding'],
   ops: ['Gathering feedback: feedback, logs, alarms, email', 'A thumbs-down becomes an email; so does an alarm'],
-  whole: ['Import and indexing fill the index; answering reads it'],
+  whole: ['Docs are imported and indexed; Bedrock generates answers'],
 }
 const nameY = (n: N, i: number) => n.y + 38 + i * 17
 const subY = (n: N) => n.y + 38 + n.name.length * 17
@@ -371,9 +374,12 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
         :stroke-dasharray="e.dashed ? '7 5' : undefined" marker-end="url(#anim-arrow)" />
       <path v-if="flows(e)" :d="e.d" fill="none" :stroke="stroke(e.kind)" stroke-width="5" stroke-linecap="round"
         stroke-dasharray="2 14" class="anim-flow" />
-      <text v-if="e.label" :x="e.lx" :y="e.ly" :text-anchor="e.anchor ?? 'middle'" font-weight="600"
-        :style="`font-size: 14px; fill: var(--muted); ${halo}`">{{ e.label }}</text>
     </g>
+    <!-- edge labels after all edges: the halo keeps a crossing arrow from running through the text -->
+    <template v-for="e in shownEdges" :key="'l' + e.id">
+      <text v-if="e.label" class="anim-fade" :opacity="op([e.g])" :x="e.lx" :y="e.ly" :text-anchor="e.anchor ?? 'middle'" font-weight="600"
+        :style="`font-size: 14px; fill: var(--muted); ${halo}`">{{ e.label }}</text>
+    </template>
 
     <!-- systems outside AWS -->
     <g v-for="x in shownExt" :key="x.id" class="anim-fade" :opacity="op([x.g])">
@@ -386,9 +392,9 @@ const bandY = (b: B) => OPS - 3 - (b.name.length - 1) * 9
     <g v-for="n in shownNodes" :key="n.id" class="anim-fade" :opacity="op(n.g)">
       <rect v-if="n.outline" :x="n.x - 21" :y="n.y - 21" width="42" height="42" rx="5" fill="#ffffff" />
       <image :href="`/aws-icons/${n.icon}.svg`" :x="n.x - 20" :y="n.y - 20" width="40" height="40" />
-      <text v-for="(t, i) in n.name" :key="i" :x="n.x" :y="nameY(n, i)" text-anchor="middle" font-weight="700"
+      <text v-for="(t, i) in n.name" :key="i" :x="n.x + (n.dx ?? 0)" :y="nameY(n, i)" text-anchor="middle" font-weight="700"
         :style="`font-size: 15px; ${halo}`">{{ t }}</text>
-      <text v-if="n.sub" :x="n.x" :y="subY(n)" text-anchor="middle" font-weight="600"
+      <text v-if="n.sub" :x="n.x + (n.dx ?? 0)" :y="subY(n)" text-anchor="middle" font-weight="600"
         :style="`font-size: 14px; fill: var(--muted); ${halo}`">{{ n.sub }}</text>
     </g>
 

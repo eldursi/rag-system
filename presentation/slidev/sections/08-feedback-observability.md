@@ -11,15 +11,21 @@ layout: default
 <style>.w-map { width: 800px; margin: 0 auto; }</style>
 
 <!--
-So passing the checks doesn't make an answer right.
+So now that people can ask questions, how do we know if the answers are actually useful?
 
-Now that people can ask questions, how do we know if the answers are actually useful?
+That's phase 4, gathering feedback.
 
-That's this band, and it sits under all 3 phases.
+It's this band, inside the orange dashed box, and it sits under all 3 phases.
 
-Thumbs-downs and CloudWatch alarms both go to one SNS topic.
+A thumbs-down is saved in a DynamoDB table, FeedbackTable.
+
+An EventBridge Pipe reads that table's stream of changes, keeps only the thumbs-downs, and sends each one to an SNS topic.
+
+CloudWatch alarms go to the same topic.
 
 So I hear from people and from the system in the same inbox.
+
+Let's walk through what happens when someone reports a problem.
 
 **Not spoken:**
 - Alarms cover import, indexing, answering, audit delivery and cost; each has a RUNBOOK row.
@@ -43,7 +49,7 @@ clicks: 6
 <div style="width: 900px; margin: 0 auto"><FeedbackWalk :step="$clicks" /></div>
 
 <!--
-Under each answer there's a thumbs-up, and a thumbs-down called "report a problem", with an optional category and a comment.
+So, under each answer there's a thumbs-up, and a thumbs-down called "report a problem", with an optional category and a comment.
 
 The report only goes when you press "Send report".
 
@@ -81,6 +87,10 @@ For now it comes to me, and later it'll go to the team that owns the system.
 
 This version is deployed to dev, but not to production.
 
+So now you've got an email with a trace id.
+
+What do you do with it?
+
 **Not spoken:**
 - The visual matches (deck updated 2026-12-03): click 4 the Pipe with its 1 filter, click 5 the Pipe publishing to OpsAlerts, click 6 the email. The CoreMap ops band also shows the Pipe.
 - D-270 (2026-12-03, owner decision, deployed to dev, not to production): 1 filter (`NewImage.verdict = down`), 1 email per report, no cap, 3 tries or 1 hour, then `FeedbackNotifyDlq` with `FeedbackNotifyDlqAlarm` (`infra/constructs/feedback-notify-construct.ts`). It replaced a Lambda that batched reports and capped them at 25 emails a day (D-167). Mention that only if asked.
@@ -114,14 +124,12 @@ layout: default
 </div>
 
 <style>
-.obs-audit { display: flex; flex-direction: column; align-items: center; }
+.obs-audit { margin-top: 16px; display: flex; flex-direction: column; align-items: center; }
 .obs-shot { display: block; border: 2px solid var(--line); border-radius: 8px; }
 .obs-audit .obs-shot { height: 405px; width: auto; }
 </style>
 
 <!--
-So when an answer's wrong, where do you start?
-
 I start from the trace id, because every response, every feedback email and every audit record carries it.
 
 This is a real record, for a question the sample pages don't cover, about guest Wi-Fi at a Lisbon site.
@@ -135,6 +143,10 @@ So it's a coverage gap.
 It's not the model ignoring a good chunk.
 
 And because the record keeps the retrieval scores, I can tell a retrieval miss from a generation miss.
+
+So that's the last of the 4 phases.
+
+Let's put them all together.
 
 **Not spoken:**
 - Screenshot: trace 65e49e7f, 2026-12-02 23:07 UTC, log group `/rag/audit-retrieval`; same question and outcome as recorded trace 9c68d541.

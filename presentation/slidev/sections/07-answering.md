@@ -11,16 +11,20 @@ layout: default
 <style>.w-map { width: 800px; margin: 0 auto; }</style>
 
 <!--
-Now that we've got our index, the next thing I started thinking about was how we actually want to use it.
+Alright.
+
+So now every chunk sits in the vector store, with its text and its metadata.
+
+The next thing I started thinking about was how we actually want to use it.
 
 That is phase 3, answering.
 
-It's the top of the map, where every question comes through API Gateway to one Query Lambda.
+It's the top of the map, inside the blue dashed box, where every question comes through API Gateway to one Query Lambda.
 
 But before that, where do people actually ask their questions?
 
 **Not spoken:**
-- Keep this short. Slide 32 walks the full path; do not walk it twice.
+- Keep this short. "Asking a question, end to end" walks the full path; do not walk it twice.
 
 **Reference (not spoken):**
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
@@ -77,11 +81,13 @@ I'll give you a minute.
 
 *(pause)*
 
+So let's start with Backstage.
+
 **Not spoken:**
 - PLACEHOLDER: the install command on the slide is a placeholder. The repo skill is `skills/ask-dunelm-docs/SKILL.md` (`name: ask-dunelm-docs`, owner 2026-12-03). The real install command and publishing location are still open `[OWNER]`.
 - Every question from the room spends the shared dev daily cap (40). Raise `dailyCap` before the talk, or the Backstage demo can get 429.
 - The skill points at the dev API, which has no authentication (`apiProtection` `none`, ADR-0019). Sharing the skill shares the URL.
-- The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud. See the sequence problems at the end.
+- The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud.
 -->
 
 ---
@@ -100,7 +106,7 @@ layout: default
 
 <ul class="bs-list mt-m">
   <li>Each citation opens the original GitLab or Confluence page.</li>
-  <li>The API keeps the last 3 turns of a conversation in ConversationTable for 24 hours.</li>
+  <li>The API keeps the conversation messages in a DynamoDB table, ConversationTable, for 24 hours.</li>
   <li>The browser holds only the session id, in memory, so a page reload starts a new conversation.</li>
 </ul>
 
@@ -117,22 +123,27 @@ The backend runs on the Backstage server, and it passes the question on to API G
 
 Each citation opens the original page.
 
-The conversation itself is kept on the server, and the browser only holds a session id.
+The API keeps the conversation messages in a DynamoDB table, ConversationTable, for 24 hours, and the browser only holds a session id.
+
+Why 24 hours? It started as the lifetime of a Bedrock Knowledge Base session, which is what we used for follow-ups at first. And the questions people type are worth keeping only as long as a conversation lasts.
 
 That means if you reload the page, you start a new conversation.
 
-I'll come back to how that works.
+When you ask a follow-up, the server reads the latest turns and turns your follow-up into a full question before the search, so "and which of those work for click and collect?" still finds the right pages. It keeps the latest 6 turns, and that number is a setting.
 
-Let me show you.
+So let me show you how that looks.
 
 **Not spoken:**
+- The table keeps the last 6 turns per session (setting `conversationWindowTurns`, D-273); the expiry is a `ttl` 24 hours after the last turn (`infra/retrieval-stack.ts:61`). An expired item is not read, so the next question starts a new session (D-268); DynamoDB deletes it later.
+- Why 24 hours: the value came from the Bedrock Knowledge Base session lifetime, about 24 hours (D-120, D-180; AWS re:Post `bedrock-reuse-knowledge-base-session`), and question text is personal data, kept 24 hours (D-180, D-236). No separate decision sets 24 hours on its own merits.
+- Follow-ups (from the removed slide "Managing conversations", owner 2026-12-03): Converse keeps no session, so we store the turns. 1 extra model call (temperature 0, no guardrail, SEC-03) rewrites the follow-up as a full question for the search; the answer call sees the original words plus the history. If the rewrite fails, the search uses the original question. The turn is saved before the answer returns. Every question, follow-ups included, costs 1 of the daily cap. If asked why not Bedrock sessions: RetrieveAndGenerate keeps its own sessions, but it can't run hybrid search on S3 Vectors, so we moved to Converse (D-180, D-203). Sources: src/implementations/bedrock/converse-generation.ts, src/modules/router/router.ts:87-92, src/implementations/dynamo/dynamo-conversation-store.ts.
 - Citation cards show only the link to the page (D-264). The chat shows no related-page links (D-268): the old notes still mention them.
 - Both plugins are built and tested against Backstage 1.51.0; a company Backstage host hasn't installed them yet.
 - Sources: `frontend/packages/backstage-plugin-rag/src/chat/conversation.ts`, `CitationCard.tsx`; `frontend/packages/backstage-plugin-rag-backend/src/router.ts`.
 
 **Reference (not spoken):**
 - Citations render as links (`CitationCard.tsx`, `href`); related pages are a separate list (`AnswerView.tsx`).
-- Sources: frontend/packages/backstage-plugin-rag/src/chat/RagChat.tsx, CitationCard.tsx, AnswerView.tsx, conversation.ts:4-7 (server keeps 3 turns for 24 h; the client keeps only the session id and the shown thread, in memory); frontend/packages/backstage-plugin-rag-backend/src/router.ts; frontend/packages/backstage-plugin-rag/README.md (Backstage 1.51.0 versions; ADR-0019: Backstage is the intended route).
+- Sources: frontend/packages/backstage-plugin-rag/src/chat/RagChat.tsx, CitationCard.tsx, AnswerView.tsx, conversation.ts:4-7 (server keeps 6 turns by default for 24 h; the client keeps only the session id and the shown thread, in memory); frontend/packages/backstage-plugin-rag-backend/src/router.ts; frontend/packages/backstage-plugin-rag/README.md (Backstage 1.51.0 versions; ADR-0019: Backstage is the intended route).
 -->
 
 ---
@@ -175,18 +186,22 @@ Who owns the communications?
 
 Notice I didn't repeat the context.
 
-The server rewrote the question from the conversation, and I'll show you how in a few slides.
+Like I said a moment ago, the server rewrote it into a full question from the conversation.
 
 And the page actually says "comms", so that's been matched on meaning.
 
 *(share screen: back to the slides)*
+
+So that's Backstage.
+
+Now let's look at the second way in, the agent skill.
 
 **Not spoken:**
 - `[OWNER, on the day]` a Backstage host with the plugin is available. Without it, ask the same questions from Bruno (`bruno/README.md`, requests 1 and 2; the follow-up sends `x-rag-session-id` and must run second) and say "This is the same endpoint the plugin calls."
 - Do not read the answer out before it appears. Expected, from the recordings (answers vary between runs): escalation, about 3 s, 3 citations drawn from both sources; follow-up, about 3 s, 1 citation, the Incident Response Runbook (the incident commander owns communications).
 - If the answer cites pages from both GitLab and Confluence, say so: "That's pulled from 2 different sources."
 - If the citations differ from the recording, describe what is on screen; do not insist on the recording.
-- Skip the refusal question here: slide 39 shows a refusal screenshot.
+- Skip the refusal question here: "The guardrails we enabled" shows a refusal screenshot.
 - Switch rule: if a step fails twice, or you wait more than 30 seconds, switch to the recording and say so: "The live system isn't playing along, so here's the recording from rehearsal."
 - Page count, confirmed: 21 = 11 GitLab pages in `sample-corpus/` plus 10 Confluence pages in `sample-confluence/`, both indexed in dev on 2026-11-30 (`.claude/reports/dev-answers-2026-11-30/README.md`, lines 3 to 6 and 17). Spoken only as "a small set".
 - "I'd expect a refusal" is a prediction, not a recorded result; `checkout-api.md` is a payments page with no list of methods. Do not ask it live.
@@ -248,6 +263,8 @@ The agent writes its own reply from our answer, and that step is outside our che
 
 So the skill tells it to keep the citations, and to label anything it adds as "Not from the docs".
 
+Let me show you that in action.
+
 **Not spoken:**
 - MCP: the Model Context Protocol, the standard way for agents to call tools. Define it only if someone asks.
 - "MCP isn't approved here yet" is the owner's statement (talk-script.md) `[OWNER]`; D-152 allows only an MCP server we write ourselves. Confirm the wording with the policy owner.
@@ -293,10 +310,14 @@ Anything the agent added itself is under "Not from the docs".
 
 *(share screen: back to the slides)*
 
+So that's the 2 ways in.
+
+Both of them call the same API, so from here on it's the same path.
+
 **Not spoken:**
 - `[OWNER, on the day]` the skill is installed in the demo editor and `ASK_THE_DOCS_URL` points at the development API.
 - If the agent adds no "Not from the docs" section, say: "This time it added nothing of its own."
-- Same switch rule and recording fallback as slide 28.
+- Same switch rule and recording fallback as the Backstage live demo.
 
 **Reference (not spoken):**
 - Each question spends 1 of the daily cap.
@@ -318,7 +339,7 @@ layout: default
 <div class="cols c3 sc mt-s">
   <div v-click class="panel a"><div class="k a">Staleness</div><h3>Index age</h3><p>Over 48 hours since the last complete sync: the answer still goes out, flagged as possibly out of date.</p></div>
   <div v-click class="panel r"><div class="k r">Cost</div><h3>Spend stop</h3><p>Set when the month's AWS spend reaches the budget. Every question gets 429 until someone clears it.</p></div>
-  <div v-click class="panel r"><div class="k r">Cost</div><h3>Daily question cap</h3><p>1 count for the whole organisation, per UTC day. Over the cap: 429 until the next day.</p></div>
+  <div v-click class="panel r"><div class="k r">Cost</div><h3>Daily question cap</h3><p>A number of questions per day, set in configuration. Over the cap, every question gets 429 until the next day.</p></div>
 </div>
 
 <p v-click class="note sc-end">These checks read DynamoDB before any model call, so a stopped question costs almost nothing.</p>
@@ -348,15 +369,21 @@ If it's more than 48 hours old, we still answer, but the answer is flagged as po
 
 I'd rather warn people than refuse them.
 
-[click] The spend stop is the monthly backstop.
+[click] The spend stop is the monthly backstop, and it's configured.
 
-When AWS Budgets sees that the budget's been reached, a small Lambda sets the stop.
+The monthly budget is set in configuration: 84 dollars in dev, and 263 for production.
+
+When AWS Budgets sees that the month's actual spend has reached that budget, a small Lambda sets the stop.
 
 Then every question gets a 429 until someone clears it.
 
-[click] The daily cap is the everyday limit, and it's one count for the whole organisation.
+[click] The daily cap is the everyday limit: a number of questions per day, set in configuration.
 
 It's 40 in dev, and 125 is proposed for production.
+
+Over the cap, every question gets a 429 until the next day, in UTC.
+
+It's one count for everyone, and each question adds 1 to it with a single conditional write, so 2 questions at the same moment can't both slip past the cap.
 
 So why have both?
 
@@ -368,7 +395,13 @@ And it resets each day.
 
 So a stopped question costs only a couple of DynamoDB calls.
 
+That's what happens before any money is spent.
+
+Now let's follow the rest of the path.
+
 **Not spoken:**
+- Reads and writes (`src/implementations/dynamo/dynamo-cost-guard.ts:1-6, 75, 84-105`): the Spend stop is read with a strongly consistent `GetItem` (`ConsistentRead: true`). The cap is 1 `UpdateItem` per question, `ADD 1` with `ConditionExpression: attribute_not_exists(#c) OR #c < :cap`. DynamoDB applies conditional writes on 1 item one at a time, so the cap is exact under concurrency without a lock or a read first. That is the AWS-documented pattern for a conditional atomic counter. No idempotency item: a retry counts again.
+- Spend stop: `CostControlConstruct` is always deployed (`infra/retrieval-stack.ts:128`): a MONTHLY AWS Budget, 100% ACTUAL, to an SNS topic, to the Budget watcher Lambda, which sets the item. Budgets data updates up to 3 times a day, so it is a backstop.
 - 48 h: `contracts/query-settings.ts` `indexWarnAfterHours`. 40: `DEFAULT_DAILY_CAP`. 125 and 263 USD: `deployment/production.json`. Dev budget 84 USD (`infra/config.ts`).
 - Order: freshness check, then cost guard, then generation (`src/modules/router/router.ts`). Spend stop: `infra/lambdas/budget-watcher/index.ts`.
 - If asked about the "pause": the Content pause is a rare manual switch that stops every answer with a 503, for an emergency page removal (RUNBOOK, "Content pause").
@@ -392,13 +425,13 @@ clicks: 1
 <style>.w-e2e { width: 900px; margin: 40px auto 0; } .w-e2e :deep(.core-map) { max-width: none; }</style>
 
 <!--
-Here's one question, from start to finish.
+So here's one question, from start to finish.
 
 If you follow the arrows, every step starts or ends at the Query Lambda.
 
 [click] Number 1, the question comes in through API Gateway.
 
-Number 2 is the SystemStateTable checks we just saw.
+Number 2, the Lambda reads the SystemStateTable, for the checks we just saw.
 
 At 3, the Lambda embeds the question with Titan.
 
@@ -426,69 +459,20 @@ Because it can't run hybrid search on S3 Vectors.
 
 That means more of this is our own code, but it's all in one place we can test and trace.
 
+Now, I said step 4 is hybrid.
+
+Let's look at what that actually means.
+
 **Not spoken:**
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
-- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The next slides cover them.
+- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the knowledge base through Backstage"; the non-answer check on "When a question is refused".
 - Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
 - Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
 **Reference (not spoken):**
 - The zoomed map leaves out the audit hop (it goes to CloudWatch, outside the crop).
 - Sources: components/anim/CoreMap.vue (TRACE.query, zoom); src/modules/router/router.ts:64-102; src/implementations/bedrock/converse-generation.ts:155-185; src/modules/answering/answer-policy.ts; src/modules/serving/handler.ts; infra/constructs/query-api-construct.ts (25 s timeout); D-180, D-203 (RetrieveAndGenerate path removed, about 700 lines), D-235, D-246.
--->
-
----
-layout: default
-clicks: 6
----
-
-<div class="sec a">7 · Answering</div>
-
-# Managing conversations
-
-<div class="w-walk"><SessionLanes :step="$clicks" /></div>
-
-<style>.w-walk { width: 820px; margin: 0 auto; }</style>
-
-<!--
-I didn't want every question to be isolated.
-
-Let's say you get the payment answer, and then you ask "and which of those work for click and collect?"
-
-On its own, that question means nothing to a search.
-
-And Converse doesn't keep a session for us, so we store the conversation ourselves.
-
-[click] The first question has no session id, so the server starts one.
-
-[click] The id comes back with the answer, and the plugin keeps only that, in memory.
-
-[click] When you ask the follow-up, it sends the id, and the server reads the latest 3 turns from DynamoDB.
-
-[click] Then one extra model call rewrites the follow-up as a full question, and that is what the search uses.
-
-But the answer step still sees your own words, plus the history.
-
-[click] Once the answer has passed its checks, the turn gets saved, keeping the latest 3, and only then does the answer come back.
-
-The session expires 24 hours after the last turn.
-
-That 3 is how much context we keep.
-
-It's not a limit on how many questions you can ask.
-
-[click] And "New conversation" clears the id in the browser.
-
-**Not spoken:**
-- Optional, if asked why not Bedrock sessions: "RetrieveAndGenerate keeps its own sessions, but it can't run hybrid search on S3 Vectors, so we moved to Converse, which keeps none." (D-180, D-203)
-- `CONVERSATION_WINDOW_TURNS = 3` (`src/modules/interfaces/conversation-store.ts`); 24 h logical expiry (D-268). Why 3: no reason or measurement recorded (D-180, D-268), checked 2026-12-03; if asked, it is a configured value. A new ticket (`.scratch/conversation-window/`, owner 2026-12-03) makes it a deployment setting with a default of 6; until it ships, 3 is true.
-- The rewrite runs at temperature 0 with no guardrail (SEC-03); if it fails, the search uses the original question (`src/implementations/bedrock/converse-generation.ts`).
-- The rewritten question on screen is illustrative; the rewrite is not logged.
-- Every question, follow-ups included, costs 1 of the daily cap.
-
-**Reference (not spoken):**
-- Sources: components/anim/SessionLanes.vue; src/modules/interfaces/conversation-store.ts:1-2 (no engine session on Converse), 21 (`CONVERSATION_WINDOW_TURNS = 3`); src/implementations/bedrock/converse-generation.ts:15-19, 70, 132-151 (temperature 0, 200 tokens, fall-through), 174 (history in the answer call); src/modules/router/router.ts:87-92 (the turn is saved before the answer returns); src/implementations/dynamo/dynamo-conversation-store.ts:1-4, 59 (24 h TTL, window slice); src/modules/conversation/conversation.ts:45-49; src/modules/router/router.ts:73-80 (cost guard on every question); frontend/packages/backstage-plugin-rag/src/chat/conversation.ts:4-7; D-180, D-203, D-268 (3-turn window kept, logical expiry).
 -->
 
 ---
@@ -500,16 +484,14 @@ clicks: 5
 
 # Searching the vector store
 
-<p class="sub">Exact identifiers, such as error codes, need keyword matching.</p>
+<p class="sub">1 query searches by meaning and by keywords at the same time.</p>
 
 <div class="w-rank"><RankMerge :step="$clicks" /></div>
 
 <style>.w-rank { width: 720px; margin: 0 auto; }</style>
 
 <!--
-Let's go back to step 4, the search.
-
-I said it's hybrid, so let me show you why that matters.
+So here's step 4, the search.
 
 Similarity search is weak on exact strings, so here's a different example.
 
@@ -523,23 +505,33 @@ But the string itself carries very little meaning.
 
 So if we search by meaning alone, where do you think that page ends up?
 
-[click] It might rank 9th.
+[click] The list by meaning appears, and the PAY-418 page might rank 9th.
 
 These ranks are illustrative.
 
-[click] If we search by keywords, it ranks 1st.
+[click] The list by keywords appears, and there it ranks 1st.
 
 That's because rare words count for more.
 
-[click] What S3 Vectors does is run both in one query and merge the 2 rankings.
+These 2 lists are only inputs: we don't pick one of them.
 
-[click] So PAY-418 ends up 2nd overall.
+[click] The pages slide into a third column, the combined ranking.
+
+In one query, S3 Vectors ranks by meaning and by keywords, then merges the 2 rankings into 1.
+
+Each page gets points for its place in each list, more for a higher place, and the points add up, so a page near the top of either list rises.
+
+[click] PAY-418 is highlighted: it lands 2nd in the combined ranking.
 
 We don't set any weights, which keeps it simple.
 
 But it does mean we can't tune the balance.
 
-[click] The top 12 go on to the prompt, and 12 is a configured number, not a tuned one.
+[click] The top 12 are marked, with the label "What Ask the Docs uses".
+
+That's hybrid search: by meaning plus by keywords, merged into this one combined ranking.
+
+The top 12 go on to the prompt, and 12 is a configured number, not a tuned one.
 
 I did measure the switch to hybrid, on 25 test questions over invented pages.
 
@@ -549,10 +541,14 @@ That's a small difference.
 
 But it's the problem I set out to fix, so I kept it.
 
+So now we've got our 12 chunks.
+
+Next, they need to get into the prompt.
+
 **Not spoken:**
 - Optional, if time: "Both methods found the right page somewhere in the top 12 for all 25 cases. Hybrid improved the order, not the coverage."
 - Measurement: `.claude/reports/retrieval-ab-2026-11-26.md` (25 cases, top 12; identifiers 4 vs 5 at rank 1; all 25 found by both). IDN-388 moved from 10th to 2nd. Judges: relevance and correctness about the same; faithfulness 0.983 hybrid vs 1.0 semantic, on 2 runs each.
-- The merge is reciprocal rank fusion inside S3 Vectors; keyword ranking is BM25 (owner R4-7: not on the slide, fine if asked).
+- The merge is reciprocal rank fusion inside S3 Vectors: each page scores 1 / (k + its rank) in each list, and the 2 scores add up (the slide's ranks use k = 60). Keyword ranking is BM25 (owner R4-7: not on the slide, fine if asked).
 - While the keyword index is building, the query falls back to meaning only, and the audit record says `hybridFallback`.
 
 **Reference (not spoken):**
@@ -575,9 +571,9 @@ clicks: 2
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-Let's follow a question into the model.
+So let's follow a question into the model.
 
-This time it's one from the sample pages.
+This time it's one from the sample pages, not the PAY-418 example.
 
 What is the rollback time expectation for a deployment?
 
@@ -588,6 +584,8 @@ What is the rollback time expectation for a deployment?
 They're from an invented runbook and an architecture page, numbered 1 to 12.
 
 The model cites those numbers, and afterwards we check them.
+
+But before the model sees any of this, it gets its instructions.
 
 **Not spoken:**
 - Question: `eval/evaluation_set.json` case f2. Chunks: `sample-corpus/runbooks/deployment-and-rollback.md`, `sample-corpus/architecture/system-overview.md`; their order is illustrative.
@@ -610,7 +608,7 @@ layout: default
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-This is the system prompt, exactly as it is in the code.
+And those instructions are the system prompt, exactly as it is in the code.
 
 It tells the model to use only the numbered chunks, and to cite after each statement.
 
@@ -621,6 +619,8 @@ And if the chunks don't answer the question, it has to say so and cite nothing.
 The code says "passages", but it's the same thing.
 
 There are no placeholders in it, so the rules never change.
+
+So where do the chunks and the question go?
 
 **Not spoken:**
 - `SYSTEM_PROMPT`, `src/implementations/bedrock/converse-generation.ts` lines 63 to 67.
@@ -643,7 +643,7 @@ layout: default
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-The chunks and the question go in a separate message.
+They go in a separate message.
 
 The parts in angle brackets are filled in by the code.
 
@@ -653,9 +653,13 @@ The chunks aren't screened, because they're our own docs, and filtering them cou
 
 But that choice has a consequence, and I'll come back to it.
 
+So now both messages are ready.
+
+Which model do they go to?
+
 **Not spoken:**
 - `passagesPrompt`, `userContent`, `historyMessages` in `converse-generation.ts`. Follow-ups: earlier turns go in before this message, oldest first; only the new question is guard content.
-- "I'll come back to it" is answered on slide 39 (an instruction hidden in a page isn't screened) and on "Back to the payment question" (injection safeguards).
+- "I'll come back to it" is answered on "The guardrails we enabled" (an instruction hidden in a page isn't screened); injection safeguards are a discussion point in the "Any questions?" notes.
 
 **Reference (not spoken):**
 - src/implementations/bedrock/converse-generation.ts (passagesPrompt, userContent, historyMessages).
@@ -676,32 +680,43 @@ clicks: 1
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-Both messages go through the Bedrock Converse API.
+They go to the model through the Bedrock Converse API.
 
-It runs at temperature 0.2, with up to 800 output tokens and the guardrail attached.
+It runs at temperature 0.2, which keeps the wording steady and close to the chunks.
 
-What comes back is the answer, with chunk numbers in brackets.
+And it can write up to 800 output tokens.
 
-[click] In development, the model is Claude Haiku 4.5, and that's mainly because it's cheaper.
+That's the most text the model may write in 1 answer.
 
-A bigger reasoning model would be better at combining facts.
+A token is roughly three-quarters of a word, so that's about 600 words.
 
-But it costs more, and the answer has to come from the chunks anyway.
+So it caps how long an answer can get, and what it can cost.
 
-It's configuration, so it's easy to change.
+What comes back is the answer, with chunk numbers in brackets, and we'll see how those get checked in a moment.
 
-But it is a cost decision, not a measured one.
+[click] Right now, in development, we use Claude Haiku 4.5, mainly because it's cheaper per question.
+
+There are other options, like the larger Claude models or other Bedrock models with an EU inference profile, so this could change.
+
+Changing it is a configuration change, and nothing needs to be indexed again.
+
+The embedding model is different: change that, and every chunk has to be embedded again and the index rebuilt, because vectors from 2 embedding models can't be compared.
+
+So that's the model.
+
+Now let's look at what sits around it.
 
 **Not spoken:**
-- Optional, if time: "I'd revisit the model once we can evaluate on company documents."
 - Production has no model yet: `deployment/production.json` `modelArn` is `replace-me`, and D-45's amendment says production chooses by measurement (ticket 14). `[OWNER]` decide whether Haiku 4.5 is your production proposal before saying more than "in development".
 - Sonnet 4.5 is marked Legacy in the dev account and Bedrock refuses it (D-45 amendment), if asked why not Sonnet.
-- 0.2 and 800: `contracts/query-settings.ts` defaults, not tuned. `assertEuModelArn` refuses any non-EU inference profile.
+- 0.2 and 800: `contracts/query-settings.ts` defaults (`generationTemperature`, `generationMaxTokens`, allowed 64 to 4096), not tuned; sent as `inferenceConfig` on the Converse call. `assertEuModelArn` refuses any non-EU inference profile.
+- 800 tokens is a ceiling, not a target: in the D-272 spike on the 28 sample cases, answers averaged about 50 output tokens (largest 233). "Three-quarters of a word per token" is a common rule of thumb for English, not a measured Claude figure. `[VERIFY]`
+- Changing the model: context `modelArn` (AGENTS.md rule 2; dev: env `MODEL_ARN` for `scripts/deploy-dev.sh`, default `eu.anthropic.claude-haiku-4-5-20251001-v1:0`). The embedding model stays fixed on purpose: changing it replaces the index and the Knowledge Base (D-45, D-22).
 - Owner R6-4: do not dwell on Haiku.
 
 **Reference (not spoken):**
 - The answer shown is illustrative. The build refuses any inference profile outside the EU (`assertEuModelArn`).
-- Settings: contracts/query-settings.ts (generationTemperature 0.2, generationMaxTokens 800); the Converse call: src/implementations/bedrock/converse-generation.ts (line ~170); guardrail: infra/constructs/query-guardrails.ts (OUTPUT_PII_ENTITIES, PROMPT_ATTACK).
+- Settings: contracts/query-settings.ts (generationTemperature 0.2, generationMaxTokens 800); the Converse call: src/implementations/bedrock/converse-generation.ts (`inferenceConfig`).
 - Why Haiku: owner-feedback.md (cheaper; a reasoning model would bring more capability); AGENTS.md rule 6 (cost-reducing options win ties); D-45 and its amendment (Sonnet 4.5 Legacy in the dev account).
 - Component: components/anim/PromptBuild.vue (part "model").
 -->
@@ -781,6 +796,8 @@ Remember that we don't screen the chunks?
 
 So an instruction hidden inside a page isn't screened either.
 
+Now let's see where each of these checks runs.
+
 **Not spoken:**
 - Settings: `infra/constructs/query-guardrails.ts`. Prompt attack HIGH, question only. Sexual and hate HIGH; violence, insults and misconduct MEDIUM, because HIGH tripped on words like "kill the process" (D-125). PII masked: address, password, AWS access key, AWS secret key, card number, UK National Insurance number. Names, emails and phones are not masked on purpose (D-118, D-125).
 - Grounding threshold 0.7: `contracts/query-settings.ts`, `deployment/production.json`; Classic tier.
@@ -796,41 +813,44 @@ So an instruction hidden inside a page isn't screened either.
 -->
 ---
 layout: default
-clicks: 8
 ---
 
 <div class="sec a">7 · Answering</div>
 
 # When a question is refused
 
-<div class="w-walk"><ValidationFlow :step="$clicks" /></div>
+<div class="w-walk"><ValidationFlow /></div>
 
 <style>.w-walk { width: 820px; margin: 0 auto; }</style>
 
 <!--
-This is where they act, in the order the code runs.
+So here are those checks, in the order the code runs.
 
-The boxes with the AWS icon are Guardrails, and the other 2 are our own code.
+The boxes with the AWS icon are Guardrails, and the other 2 checks are our own code.
 
-[click] First, Guardrails screens the question, and if it blocks, the model never answers.
+First, Guardrails screens the question, and if it blocks, the model never answers.
 
 And you get "I can't help with this request."
 
-[click] Otherwise, the model answers, citing chunk numbers.
+Otherwise, the model answers, citing chunk numbers in square brackets.
 
 But nothing has checked it yet.
 
-[click] Next, Guardrails masks sensitive data in the answer.
+Next, Guardrails masks sensitive data in the answer.
 
 Masking on its own doesn't refuse anything.
 
-[click] Then our code checks that every cited number points to a chunk we retrieved.
+Then comes the citation check, which is our own code.
+
+It checks that every cited number points to a chunk we retrieved.
 
 A bad number, or no citation at all, means a refusal.
 
-That shows the citation is real, but it doesn't show that it supports the claim.
+Bedrock does have its own citation features, but when we tried them they used about 66 % more tokens per question, with no clear gain, so we kept our own check.
 
-[click] And that's what grounding is for.
+The citation check shows the citation is real, but it doesn't show that the chunk supports the claim.
+
+And that's what grounding is for.
 
 It scores from 0 to 1 how well the cited chunks support the answer.
 
@@ -838,15 +858,15 @@ Below 0.7, we refuse.
 
 0.7 is a starting value, and I haven't calibrated it yet, because that needs an evaluation set of real questions.
 
-[click] Then there's a non-answer check, which asks whether the answer really answers the question.
+Then there's a non-answer check, which asks whether the answer really answers the question.
 
 This one fails open.
 
 That means if it's unavailable, the answer still goes out, and the audit record notes it.
 
-[click] If everything passes, the answer goes out with its citations.
+If everything passes, the answer goes out with its citations.
 
-[click] Any failure gives one sentence.
+And any failure gives one sentence.
 
 "I couldn't find an answer to this in the docs."
 
@@ -858,10 +878,19 @@ In one test, it cited the right runbook but swapped 2 steps.
 
 That's because grounding checks support, not order or completeness.
 
+So the checks can't catch everything, and that's why we also need people to tell us.
+
 **Not spoken:**
 - Who does what: `converse-generation.ts` (guardrail config, `parseCitationMarkers`), `src/modules/answering/answer-policy.ts` (`AnswerPolicy.finalise`), `src/implementations/bedrock/guardrails-grounding.ts` (ApplyGuardrail, grounding source = cited chunks only), `src/implementations/bedrock/bedrock-non-answer-check.ts`.
 - The swapped-steps test: `.claude/reports/dev-answers-2026-11-30/README.md` ("What is the incident response process and who owns it?", trace 79b28d9b: steps 2 and 3 swapped, never names SRE as owner).
 - 0.7: ADR-0008 calls it provisional and uncalibrated (calibration needs the owner's evaluation set and pass marks). It is the value in AWS's example: the AWS contextual grounding page uses 0.7 for both thresholds, and calls 0.7 "a reasonable starting point" for Standard tier (we run Classic). Checked 2026-12-03.
+- The animation plays on its own (no clicks), 1 step every 6 s, about 45 s in all, then holds the final state; it restarts when the slide is entered again.
+- Why not Bedrock's own citations (recorded: D-272, owner decision, ticket 82):
+  - Knowledge Bases `RetrieveAndGenerate` returns `citations` (each a span of the generated text plus `retrievedReferences`). It is not on our path: Knowledge Bases offer hybrid search only on Amazon RDS, OpenSearch Serverless and MongoDB stores, so on S3 Vectors we call `QueryVectors` ourselves and then Converse (D-180, ADR-0017). The `RetrieveAndGenerate` rollback and its permission were deleted (D-203).
+  - Converse has native citations: `citations: { enabled: true }` on a `document` or `searchResult` content block, and the reply comes back as citation content blocks. The API reference says `searchResult` is supported only by Claude Opus 4.1, Opus 4, Sonnet 4.5, Sonnet 4, Sonnet 3.7 and 3.5 Haiku; Haiku 4.5 is not listed, but it worked in the D-272 spike, and Nova Lite refused the block. So it would also tie the model setting to Claude. Which models support citations on a `document` block: the API reference does not say. `[VERIFY]`
+  - The D-272 spike (dev, 28 sample cases, the same 12 chunks, Haiku 4.5): native citations 4,289 input and output tokens per question against 2,588 with our markers, +66 %; the adopt rule allowed +10 %. Citation recall 18/25 against 17/25 and refusal correctness 3/3 against 2/3, each within noise; markers caused 0 unknown-marker refusals. Reopen only if the overhead falls to 10 % or less, or markers start to cause refusals.
+  - Ours is deterministic and free: `parseCitationMarkers` (converse-generation.ts) refuses an out-of-range number (`converse-unknown-marker`) or no number (`no-evidence`), and only the cited chunks become the evidence that `AnswerPolicy.finalise` passes to the grounding check (answer-policy.ts, guardrails-grounding.ts `grounding_source`).
+  - Sources: docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html (Search type note); docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_Citation.html; API_runtime_SearchResultBlock.html; API_runtime_DocumentBlock.html (read 2026-12-03).
 - Refusal is HTTP 200 with `refused: true`, no sources, and an audit record with the reason. Grounding or audit unavailable is 502 and no answer.
 - Calls per answered first question: 1 Titan embedding, 1 Converse answer, 1 grounding check, 1 non-answer check, plus 1 S3 Vectors query. A follow-up adds the rewrite.
 
@@ -869,7 +898,7 @@ That's because grounding checks support, not order or completeness.
 - Who does what. Guardrail on the question and the answer: the Converse call in src/implementations/bedrock/converse-generation.ts (`answer`, `guardrailConfig`; the question is the only guard content, `userContent`). Citation check: `parseCitationMarkers` and `toDraft` in the same file (unknown marker: step `converse-unknown-marker`; no marker: `no-evidence`), then `AnswerPolicy.finalise` in src/modules/answering/answer-policy.ts refuses when no citation resolves. Grounding: `AnswerPolicy.finalise` calls src/implementations/bedrock/guardrails-grounding.ts (ApplyGuardrail with grounding_source = the cited chunks only, query, guard_content). Non-answer: src/implementations/bedrock/bedrock-non-answer-check.ts.
 - Texts: `GUARDRAIL_BLOCK_TEXT` and `REFUSAL_TEXT` in src/modules/answering/answer-policy.ts. Threshold: contracts/query-settings.ts (`groundingThreshold`, default 0.7); deployment/production.json (0.7); tier default `classic` (contracts/query-settings.ts `guardrailTier`).
 - Retrieval without the Knowledge Base: src/implementations/s3vectors/hybrid-retrieval.ts (QueryVectors).
-- Component: components/anim/ValidationFlow.vue. ADR-0008; D-49; D-155; .claude/reports/dev-answers-2026-11-30/ (trace 9c68d541).
+- Component: components/anim/ValidationFlow.vue (plays on its own, useAutoStep). ADR-0008; D-49; D-155; D-180; D-272; .claude/reports/dev-answers-2026-11-30/ (trace 9c68d541).
 - Moved here from the removed slide "What one question costs" (R5-4): the calls per question. The budget figures stay on "Staleness and cost management"; the 1.17 USD development spend over 1 month (sample corpus, not a production figure) is not on a slide.
 -->
 
