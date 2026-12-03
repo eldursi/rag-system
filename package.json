@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "lint:mermaid": "node scripts/lint-mermaid.mjs",
     "test": "vitest run",
+    "test:coverage:ingestion": "vitest run ingestion --coverage.enabled --coverage.provider=v8 --coverage.include='ingestion/core/**' --coverage.reporter=text",
     "synth": "cdk synth --quiet",
     "quick-check": "node scripts/quick-check.mjs",
     "eval:live": "node eval/run_live_eval.mjs",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "@vitest/coverage-v8": "5.1.1",
     "aws-cdk": "^2.1148.1",
     "aws-cdk-lib": "^2.277.0",
     "constructs": "^10.8.1",

@@ -1,12 +1,13 @@
-// Architecture test (AGENTS.md rule 3, ADR-0012): src/core and src/modules import no AWS SDK or CDK, and
-// their production code imports nothing from src/implementations. ESLint mirrors the first rule only.
+// Architecture test (AGENTS.md rule 3, ADR-0012, ADR-0025): src/core, src/modules and ingestion/core import
+// no AWS SDK or CDK, and their production code imports nothing from src/implementations. ESLint mirrors
+// the first rule only.
 // Static `from '...'` clauses only: a dynamic import would slip through.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { REPO, repoPath, walkFiles } from '../support/repo.js';
 
-const ROOTS = ['src/core', 'src/modules'];
+const ROOTS = ['src/core', 'src/modules', 'ingestion/core'];
 const FORBIDDEN: ReadonlyArray<RegExp> = [
   /from\s+['"]@aws-sdk\//,
   /from\s+['"]aws-cdk-lib/,
@@ -26,7 +27,9 @@ describe('architecture: no AWS in core/modules (AGENTS.md rule 3)', () => {
     // Verifies one protected root at a time, because a precise failing path makes architecture
     // violations easier to fix without weakening the rule.
     it(`${root} imports no AWS SDK/CDK`, () => {
-      for (const file of tsFiles(root)) {
+      const files = tsFiles(root);
+      expect(files.length, `${root} has no .ts files: the scan would pass on nothing`).toBeGreaterThan(0);
+      for (const file of files) {
         const src = readFileSync(file, 'utf8');
         for (const re of FORBIDDEN) {
           expect(re.test(src), `${file} must not match ${re}`).toBe(false);
@@ -45,6 +48,20 @@ describe('architecture: no AWS in core/modules (AGENTS.md rule 3)', () => {
         ).toBe(false);
       }
     });
+  }
+});
+
+// The scan itself: each import form it must refuse matches a FORBIDDEN pattern, so a violation in a
+// root fails the test above.
+it('the forbidden patterns match every AWS import form', () => {
+  for (const line of [
+    "import { S3Client } from '@aws-sdk/client-s3';",
+    'import { Stack } from "aws-cdk-lib";',
+    "import * as s3 from 'aws-cdk-lib/aws-s3';",
+    "import { Template } from '@aws-cdk/assertions';",
+    "const sdk = require('@aws-sdk/client-s3');",
+  ]) {
+    expect(FORBIDDEN.some((re) => re.test(line)), line).toBe(true);
   }
 });
 

@@ -1,5 +1,6 @@
-// Flat ESLint config with 1 rule: no AWS import in src/core and src/modules (rule 3). The architecture test
-// test tests/architecture/no-aws-in-core.architecture.test.ts is the authoritative guard.
+// Flat ESLint config with 1 rule: no AWS import in src/core, src/modules and ingestion/core (rule 3,
+// ADR-0025). The architecture test tests/architecture/no-aws-in-core.architecture.test.ts is the
+// authoritative guard.
 import tseslint from 'typescript-eslint';
 
 const AWS_IMPORT_PATTERNS = ['@aws-sdk/*', 'aws-cdk-lib', 'aws-cdk-lib/*', '@aws-cdk/*', 'aws-cdk'];
@@ -13,8 +14,8 @@ export default [
     languageOptions: { parser: tseslint.parser },
   },
   {
-    // No AWS SDK or CDK import in core or modules: AWS only in implementations.
-    files: ['src/core/**/*.ts', 'src/modules/**/*.ts'],
+    // No AWS SDK or CDK import in core or modules: AWS only in implementations (ingestion: ingestion/aws).
+    files: ['src/core/**/*.ts', 'src/modules/**/*.ts', 'ingestion/core/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: AWS_IMPORT_PATTERNS }],
     },

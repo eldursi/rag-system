@@ -1,0 +1,4484 @@
+{
+ "_comment": "Written by ingestion/oracle/gen_core_oracle.py from the Python ingestion. Decisions, not bytes (D2).",
+ "budget": [
+  {
+   "expected": "metadata-malformed",
+   "name": "not JSON",
+   "text": "{\"metadataAttributes\": "
+  },
+  {
+   "expected": "metadata-malformed",
+   "name": "null attributes",
+   "text": "{\"metadataAttributes\": null}"
+  },
+  {
+   "expected": "metadata-malformed",
+   "name": "list attributes",
+   "text": "{\"metadataAttributes\": [1, 2]}"
+  },
+  {
+   "expected": "metadata-malformed",
+   "name": "array file",
+   "text": "[]"
+  },
+  {
+   "expected": "metadata-malformed",
+   "name": "flat value",
+   "text": "{\"metadataAttributes\": {\"title\": \"T\"}}"
+  },
+  {
+   "expected": "metadata-malformed",
+   "name": "untyped value",
+   "text": "{\"metadataAttributes\": {\"title\": {\"type\": \"STRING\"}}}"
+  },
+  {
+   "expected": null,
+   "name": "no attributes key",
+   "text": "{\"other\": 1}"
+  },
+  {
+   "expected": null,
+   "name": "typed",
+   "text": "{\"metadataAttributes\": {\"title\": {\"value\": {\"type\": \"STRING\", \"stringValue\": \"T\"}}}}"
+  }
+ ],
+ "confluence": [
+  {
+   "expected": {
+    "budget": null,
+    "key": "confluence/ENG/1.html",
+    "metadata": {
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "page_id": {
+      "value": {
+       "stringValue": "1",
+       "type": "STRING"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "confluence",
+       "type": "STRING"
+      }
+     },
+     "space": {
+      "value": {
+       "stringValue": "ENG",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Runbook",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://x.atlassian.net/wiki/spaces/ENG/pages/1",
+       "type": "STRING"
+      }
+     },
+     "version": {
+      "value": {
+       "stringValue": "3",
+       "type": "STRING"
+      }
+     }
+    },
+    "pageText": "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Runbook</title></head>\n<body>\n<h1>Runbook</h1>\n<p>x</p>\n</body></html>\n"
+   },
+   "name": "plain",
+   "page": {
+    "body_html": "<p>x</p>",
+    "page_id": "1",
+    "space": "ENG",
+    "title": "Runbook",
+    "version": 3
+   }
+  },
+  {
+   "expected": {
+    "budget": null,
+    "key": "confluence/ENG/2.html",
+    "metadata": {
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "page_id": {
+      "value": {
+       "stringValue": "2",
+       "type": "STRING"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "confluence",
+       "type": "STRING"
+      }
+     },
+     "space": {
+      "value": {
+       "stringValue": "ENG",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Deploy <prod> & \"roll\" 'back'",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://x.atlassian.net/wiki/spaces/ENG/pages/2",
+       "type": "STRING"
+      }
+     },
+     "version": {
+      "value": {
+       "stringValue": "1",
+       "type": "STRING"
+      }
+     }
+    },
+    "pageText": "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Deploy &lt;prod&gt; &amp; &quot;roll&quot; &#x27;back&#x27;</title></head>\n<body>\n<h1>Deploy &lt;prod&gt; &amp; &quot;roll&quot; &#x27;back&#x27;</h1>\n<table></table>\n</body></html>\n"
+   },
+   "name": "escaped title",
+   "page": {
+    "body_html": "<table></table>",
+    "page_id": "2",
+    "space": "ENG",
+    "title": "Deploy <prod> & \"roll\" 'back'",
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "budget": null,
+    "key": "confluence/OPS/7.html",
+    "metadata": {
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "page_id": {
+      "value": {
+       "stringValue": "7",
+       "type": "STRING"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "confluence",
+       "type": "STRING"
+      }
+     },
+     "space": {
+      "value": {
+       "stringValue": "OPS",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Runbook",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://x.atlassian.net/wiki/spaces/OPS/pages/7",
+       "type": "STRING"
+      }
+     },
+     "version": {
+      "value": {
+       "stringValue": "1",
+       "type": "STRING"
+      }
+     }
+    },
+    "pageText": "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Runbook</title></head>\n<body>\n  <h1>Runbook</h1><p>Restart.</p>\n</body></html>\n"
+   },
+   "name": "body starts with heading",
+   "page": {
+    "body_html": "  <h1>Runbook</h1><p>Restart.</p>",
+    "page_id": "7",
+    "space": "OPS",
+    "title": "Runbook",
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "budget": null,
+    "key": "confluence/ENG/9.html",
+    "metadata": {
+     "deprecated": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "modified_at": {
+      "value": {
+       "numberValue": 1717200000,
+       "type": "NUMBER"
+      }
+     },
+     "page_id": {
+      "value": {
+       "stringValue": "9",
+       "type": "STRING"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "confluence",
+       "type": "STRING"
+      }
+     },
+     "space": {
+      "value": {
+       "stringValue": "ENG",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Old",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://x.atlassian.net/wiki/spaces/ENG/pages/9",
+       "type": "STRING"
+      }
+     },
+     "version": {
+      "value": {
+       "stringValue": "5",
+       "type": "STRING"
+      }
+     }
+    },
+    "pageText": "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Old</title></head>\n<body>\n<h1>Old</h1>\n\n</body></html>\n"
+   },
+   "name": "deprecated with date",
+   "page": {
+    "body_html": "",
+    "deprecated": true,
+    "page_id": "9",
+    "space": "ENG",
+    "title": "Old",
+    "updated_at": "2024-06-01T00:00:00.000Z",
+    "version": 5
+   }
+  },
+  {
+   "expected": {
+    "budget": null,
+    "key": "confluence/ENG/10.html",
+    "metadata": {
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "page_id": {
+      "value": {
+       "stringValue": "10",
+       "type": "STRING"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "confluence",
+       "type": "STRING"
+      }
+     },
+     "space": {
+      "value": {
+       "stringValue": "ENG",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "T",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://x.atlassian.net/wiki/spaces/ENG/pages/10",
+       "type": "STRING"
+      }
+     },
+     "version": {
+      "value": {
+       "stringValue": "1",
+       "type": "STRING"
+      }
+     }
+    },
+    "pageText": "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>T</title></head>\n<body>\n<h1>T</h1>\n\n</body></html>\n"
+   },
+   "name": "garbage date",
+   "page": {
+    "body_html": "",
+    "page_id": "10",
+    "space": "ENG",
+    "title": "T",
+    "updated_at": "yesterday",
+    "version": 1
+   }
+  }
+ ],
+ "decode": [
+  {
+   "expected": {
+    "corrupt": false,
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": [
+     "gitlab/team/a/x.md"
+    ],
+    "excluded": [
+     "gitlab/team/a/bad.md"
+    ],
+    "unreadable": [
+     "team/b"
+    ]
+   },
+   "name": "good",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": false,
+    "cursors": {},
+    "entries": [],
+    "excluded": [],
+    "unreadable": []
+   },
+   "name": "minimal",
+   "source": "gitlab",
+   "state": {
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "another version",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 2
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "version as text",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": "1"
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "entries is a list",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": [],
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "entries is null",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": null,
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "entry outside the prefix",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "confluence/E/1.html": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     },
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "empty metadata sha",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "missing label",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "cursor key without slash",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "cursor with unknown field",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1",
+      "x": "1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "held-back key outside the prefix",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     },
+     "other/x.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "held-back record with a number",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": 2
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "old quarantined name",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "quarantined": {},
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "2026-11-17T03:00:00Z",
+      "reason": "HTTP 404"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "unreadable record with a number",
+   "source": "gitlab",
+   "state": {
+    "cursors": {
+     "gitlab/team/a/": {
+      "defaultBranch": "main",
+      "sha": "s1"
+     }
+    },
+    "entries": {
+     "gitlab/team/a/x.md": {
+      "body_sha": "b1",
+      "label": "x.md",
+      "metadata_sha": "m1",
+      "parent": "",
+      "version": "v"
+     }
+    },
+    "excluded": {
+     "gitlab/team/a/bad.md": {
+      "path": "bad.md",
+      "projectOrSpace": "team/a",
+      "reason": "not UTF-8",
+      "version": "v2"
+     }
+    },
+    "unreadable": {
+     "team/b": {
+      "lastGoodSync": "",
+      "reason": 1
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": false,
+    "cursors": {
+     "confluence/ENG/": {
+      "deprecated": "",
+      "spaceId": "9"
+     }
+    },
+    "entries": [],
+    "excluded": [],
+    "unreadable": []
+   },
+   "name": "confluence optional cursor field",
+   "source": "confluence",
+   "state": {
+    "cursors": {
+     "confluence/ENG/": {
+      "deprecated": "",
+      "spaceId": "9"
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "confluence empty space id",
+   "source": "confluence",
+   "state": {
+    "cursors": {
+     "confluence/ENG/": {
+      "spaceId": ""
+     }
+    },
+    "version": 1
+   }
+  },
+  {
+   "expected": {
+    "corrupt": true
+   },
+   "name": "not an object",
+   "source": "gitlab",
+   "state": [
+    1
+   ]
+  }
+ ],
+ "deprecate": [
+  {
+   "expected": {
+    "deprecated": {
+     "value": {
+      "booleanValue": true,
+      "type": "BOOLEAN"
+     }
+    },
+    "title": {
+     "value": {
+      "stringValue": "T",
+      "type": "STRING"
+     }
+    }
+   },
+   "name": "typed file",
+   "text": "{\"metadataAttributes\":{\"deprecated\":{\"value\":{\"booleanValue\":false,\"type\":\"BOOLEAN\"}},\"title\":{\"value\":{\"stringValue\":\"T\",\"type\":\"STRING\"}}}}"
+  },
+  {
+   "expected": {
+    "deprecated": {
+     "value": {
+      "booleanValue": true,
+      "type": "BOOLEAN"
+     }
+    }
+   },
+   "name": "no attributes",
+   "text": "{\"t\":\"x/a.md\"}"
+  },
+  {
+   "expected": {
+    "deprecated": {
+     "value": {
+      "booleanValue": true,
+      "type": "BOOLEAN"
+     }
+    },
+    "title": {
+     "value": {
+      "stringValue": "T",
+      "type": "STRING"
+     }
+    }
+   },
+   "name": "already deprecated",
+   "text": "{\"metadataAttributes\":{\"deprecated\":{\"value\":{\"booleanValue\":true,\"type\":\"BOOLEAN\"}},\"title\":{\"value\":{\"stringValue\":\"T\",\"type\":\"STRING\"}}}}"
+  }
+ ],
+ "epoch": [
+  {
+   "expected": 1717200000,
+   "raw": "2024-06-01T00:00:00Z"
+  },
+  {
+   "expected": 1717200000,
+   "raw": "2024-06-01"
+  },
+  {
+   "expected": 1717200000,
+   "raw": "2024-06-01T02:00:00+02:00"
+  },
+  {
+   "expected": 1717200000,
+   "raw": "2024-06-01T00:00:00"
+  },
+  {
+   "expected": 1717200000,
+   "raw": "2024-06-01T00:00:00.999Z"
+  },
+  {
+   "expected": 1717237230,
+   "raw": " 2024-06-01T10:20:30Z "
+  },
+  {
+   "expected": 1717219800,
+   "raw": "2024-06-01T00:00:00-05:30"
+  },
+  {
+   "expected": null,
+   "raw": "2024-02-30"
+  },
+  {
+   "expected": null,
+   "raw": "2024-13-01"
+  },
+  {
+   "expected": null,
+   "raw": "not-a-date"
+  },
+  {
+   "expected": null,
+   "raw": ""
+  },
+  {
+   "expected": null,
+   "raw": "June 1 2024"
+  },
+  {
+   "expected": null,
+   "raw": "2024-06-01T25:00:00Z"
+  },
+  {
+   "expected": 1717236000,
+   "raw": "2024-06-01 10:00"
+  }
+ ],
+ "fit": [
+  {
+   "attributes": {
+    "title": "T"
+   },
+   "expected": {
+    "budget": null,
+    "kept": [
+     "a#1",
+     "b#2"
+    ]
+   },
+   "list": [
+    "a#1",
+    "b#2"
+   ],
+   "name": "fits whole"
+  },
+  {
+   "attributes": {
+    "title": "T"
+   },
+   "expected": {
+    "budget": null,
+    "kept": [
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-0",
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-1",
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-2",
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-3",
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-4",
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-5",
+     "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-6"
+    ]
+   },
+   "list": [
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-0",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-1",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-2",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-3",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-4",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-5",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-6",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-7",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-8",
+    "service-repo#xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-9"
+   ],
+   "name": "byte overflow drops from the end"
+  },
+  {
+   "attributes": {
+    "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+   },
+   "expected": {
+    "budget": "metadata-over-cap",
+    "kept": []
+   },
+   "list": [
+    "a#1"
+   ],
+   "name": "over budget without the list"
+  },
+  {
+   "attributes": {
+    "title": "T"
+   },
+   "expected": {
+    "budget": null,
+    "kept": [
+     "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-0",
+     "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-1"
+    ]
+   },
+   "list": [
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-0",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-1",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-2",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-3",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-4",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-5",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-6",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-7",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-8",
+    "route#/üääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää-9"
+   ],
+   "name": "non-ASCII items"
+  }
+ ],
+ "gitlab": [
+  {
+   "content": "# Title\nhello",
+   "expected": {
+    "body": "# Title\nhello",
+    "budget": null,
+    "cleanMarkdown": "# Title\nhello\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/docs/a.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Title",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/docs/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "# Title\nhello\n",
+    "title": "Title"
+   },
+   "name": "plain",
+   "path": "docs/a.md"
+  },
+  {
+   "content": "# Title\r\nhello world  \r\n\r\n\r\n",
+   "expected": {
+    "body": "# Title\nhello world  \n\n\n",
+    "budget": null,
+    "cleanMarkdown": "# Title\nhello world\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Title",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "# Title\nhello world\n",
+    "title": "Title"
+   },
+   "name": "crlf and trailing space",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ntitle: Deploy Runbook\n---\n# Deploy\nsteps",
+   "expected": {
+    "body": "# Deploy\nsteps",
+    "budget": null,
+    "cleanMarkdown": "# Deploy\nsteps\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "title": "Deploy Runbook"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Deploy Runbook",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: Deploy Runbook\n---\n# Deploy\nsteps\n",
+    "title": "Deploy Runbook"
+   },
+   "name": "front matter title",
+   "path": "a.md"
+  },
+  {
+   "content": "---\r\ntitle: X\r\n---\r\n# body",
+   "expected": {
+    "body": "# body",
+    "budget": null,
+    "cleanMarkdown": "# body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "title": "X"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "X",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: X\n---\n# body\n",
+    "title": "X"
+   },
+   "name": "crlf front matter",
+   "path": "a.md"
+  },
+  {
+   "content": "﻿---\ntitle: Y\n---\nbody",
+   "expected": {
+    "body": "body",
+    "budget": null,
+    "cleanMarkdown": "body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "title": "Y"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Y",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "﻿---\ntitle: Y\n---\nbody\n",
+    "title": "Y"
+   },
+   "name": "bom front matter",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ntitle: x\n# no closing fence",
+   "expected": {
+    "body": "---\ntitle: x\n# no closing fence",
+    "budget": null,
+    "cleanMarkdown": "---\ntitle: x\n# no closing fence\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "no closing fence",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: x\n# no closing fence\n",
+    "title": "no closing fence"
+   },
+   "name": "unterminated fence",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ntitle: Z\n---\nintro\n---\nmore",
+   "expected": {
+    "body": "intro\n---\nmore",
+    "budget": null,
+    "cleanMarkdown": "intro\n---\nmore\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "title": "Z"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Z",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: Z\n---\nintro\n---\nmore\n",
+    "title": "Z"
+   },
+   "name": "horizontal rule in body",
+   "path": "a.md"
+  },
+  {
+   "content": "\n\n  \n",
+   "expected": {
+    "body": "\n\n  \n",
+    "budget": null,
+    "cleanMarkdown": "",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/dir/empty.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "empty.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/dir/empty.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "",
+    "title": "empty.md"
+   },
+   "name": "empty body",
+   "path": "dir/empty.md"
+  },
+  {
+   "content": "---\njunk\ntitle:  spaced : value \n\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "title": "spaced : value"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "spaced : value",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\njunk\ntitle:  spaced : value\n\n---\nb\n",
+    "title": "spaced : value"
+   },
+   "name": "lines without colon",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ndeprecated: TRUE\n---\nbody",
+   "expected": {
+    "body": "body",
+    "budget": null,
+    "cleanMarkdown": "body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "deprecated": "TRUE"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ndeprecated: TRUE\n---\nbody\n",
+    "title": "a.md"
+   },
+   "name": "deprecated true",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nDeprecated: yes\n---\nbody",
+   "expected": {
+    "body": "body",
+    "budget": null,
+    "cleanMarkdown": "body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "Deprecated": "yes"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nDeprecated: yes\n---\nbody\n",
+    "title": "a.md"
+   },
+   "name": "deprecated yes",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nstatus: Deprecated\n---\nbody",
+   "expected": {
+    "body": "body",
+    "budget": null,
+    "cleanMarkdown": "body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "status": "Deprecated"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nstatus: Deprecated\n---\nbody\n",
+    "title": "a.md"
+   },
+   "name": "status deprecated",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ndeprecated: no\nstatus: live\n---\nbody",
+   "expected": {
+    "body": "body",
+    "budget": null,
+    "cleanMarkdown": "body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "deprecated": "no",
+     "status": "live"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ndeprecated: no\nstatus: live\n---\nbody\n",
+    "title": "a.md"
+   },
+   "name": "deprecated false",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nupdated: 2024-06-01\n---\nbody",
+   "expected": {
+    "body": "body",
+    "budget": null,
+    "cleanMarkdown": "body\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "updated": "2024-06-01"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "modified_at": {
+      "value": {
+       "numberValue": 1717200000,
+       "type": "NUMBER"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nupdated: 2024-06-01\n---\nbody\n",
+    "title": "a.md"
+   },
+   "name": "updated date",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ndate: 2020-01-01\nmodified_at: 2024-06-01T00:00:00Z\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "date": "2020-01-01",
+     "modified_at": "2024-06-01T00:00:00Z"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "modified_at": {
+      "value": {
+       "numberValue": 1717200000,
+       "type": "NUMBER"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ndate: 2020-01-01\nmodified_at: 2024-06-01T00:00:00Z\n---\nb\n",
+    "title": "a.md"
+   },
+   "name": "date key order",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nupdated_at: soon\ndate: 2024-06-01\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "date": "2024-06-01",
+     "updated_at": "soon"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "modified_at": {
+      "value": {
+       "numberValue": 1717200000,
+       "type": "NUMBER"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nupdated_at: soon\ndate: 2024-06-01\n---\nb\n",
+    "title": "a.md"
+   },
+   "name": "garbage date falls through",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nupdated: soon\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "updated": "soon"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nupdated: soon\n---\nb\n",
+    "title": "a.md"
+   },
+   "name": "only garbage date",
+   "path": "a.md"
+  },
+  {
+   "content": "intro\n# Heading  \nmore",
+   "expected": {
+    "body": "intro\n# Heading  \nmore",
+    "budget": null,
+    "cleanMarkdown": "intro\n# Heading\nmore\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/x/y.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Heading",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/x/y.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "intro\n# Heading\nmore\n",
+    "title": "Heading"
+   },
+   "name": "heading title",
+   "path": "x/y.md"
+  },
+  {
+   "content": "## Not level 1",
+   "expected": {
+    "body": "## Not level 1",
+    "budget": null,
+    "cleanMarkdown": "## Not level 1\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/x/y.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "y.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/x/y.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "## Not level 1\n",
+    "title": "y.md"
+   },
+   "name": "level 2 heading",
+   "path": "x/y.md"
+  },
+  {
+   "content": "---\nidentifiers: service-repo:payments, route:/checkout, bogus:thing, nocolon, route:\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [
+     "service-repo#payments",
+     "route#/checkout"
+    ],
+    "inScope": true,
+    "kept": [
+     "service-repo#payments",
+     "route#/checkout"
+    ],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "identifiers": "service-repo:payments, route:/checkout, bogus:thing, nocolon, route:"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "identifiers": {
+      "value": {
+       "stringListValue": [
+        "service-repo#payments",
+        "route#/checkout"
+       ],
+       "type": "STRING_LIST"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nidentifiers: service-repo:payments, route:/checkout, bogus:thing, nocolon, route:\n---\nb\n",
+    "title": "a.md"
+   },
+   "name": "known and unknown identifiers",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nidentifiers: jira-key:ABC-1, jira-key:ABC-1, feature-flag:new\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [
+     "jira-key#ABC-1",
+     "feature-flag#new"
+    ],
+    "inScope": true,
+    "kept": [
+     "jira-key#ABC-1",
+     "feature-flag#new"
+    ],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "identifiers": "jira-key:ABC-1, jira-key:ABC-1, feature-flag:new"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "identifiers": {
+      "value": {
+       "stringListValue": [
+        "jira-key#ABC-1",
+        "feature-flag#new"
+       ],
+       "type": "STRING_LIST"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nidentifiers: jira-key:ABC-1, jira-key:ABC-1, feature-flag:new\n---\nb\n",
+    "title": "a.md"
+   },
+   "name": "duplicate identifiers",
+   "path": "a.md"
+  },
+  {
+   "content": "---\nidentifiers: jira-key:ABC-1, jira-key:ABC-2, jira-key:ABC-3, jira-key:ABC-4, jira-key:ABC-5, jira-key:ABC-6, jira-key:ABC-7, jira-key:ABC-8, jira-key:ABC-9, jira-key:ABC-10, jira-key:ABC-11, jira-key:ABC-12\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [
+     "jira-key#ABC-1",
+     "jira-key#ABC-2",
+     "jira-key#ABC-3",
+     "jira-key#ABC-4",
+     "jira-key#ABC-5",
+     "jira-key#ABC-6",
+     "jira-key#ABC-7",
+     "jira-key#ABC-8",
+     "jira-key#ABC-9",
+     "jira-key#ABC-10",
+     "jira-key#ABC-11",
+     "jira-key#ABC-12"
+    ],
+    "inScope": true,
+    "kept": [
+     "jira-key#ABC-1",
+     "jira-key#ABC-2",
+     "jira-key#ABC-3",
+     "jira-key#ABC-4",
+     "jira-key#ABC-5",
+     "jira-key#ABC-6",
+     "jira-key#ABC-7",
+     "jira-key#ABC-8",
+     "jira-key#ABC-9",
+     "jira-key#ABC-10"
+    ],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "identifiers": "jira-key:ABC-1, jira-key:ABC-2, jira-key:ABC-3, jira-key:ABC-4, jira-key:ABC-5, jira-key:ABC-6, jira-key:ABC-7, jira-key:ABC-8, jira-key:ABC-9, jira-key:ABC-10, jira-key:ABC-11, jira-key:ABC-12"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "identifiers": {
+      "value": {
+       "stringListValue": [
+        "jira-key#ABC-1",
+        "jira-key#ABC-2",
+        "jira-key#ABC-3",
+        "jira-key#ABC-4",
+        "jira-key#ABC-5",
+        "jira-key#ABC-6",
+        "jira-key#ABC-7",
+        "jira-key#ABC-8",
+        "jira-key#ABC-9",
+        "jira-key#ABC-10"
+       ],
+       "type": "STRING_LIST"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\nidentifiers: jira-key:ABC-1, jira-key:ABC-2, jira-key:ABC-3, jira-key:ABC-4, jira-key:ABC-5, jira-key:ABC-6, jira-key:ABC-7, jira-key:ABC-8, jira-key:ABC-9, jira-key:ABC-10, jira-key:ABC-11, jira-key:ABC-12\n---\nb\n",
+    "title": "a.md"
+   },
+   "name": "12 identifiers",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ntitle: Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook\nidentifiers: service-repo:company/platform/core-services/svc-00, service-repo:company/platform/core-services/svc-01, service-repo:company/platform/core-services/svc-02, service-repo:company/platform/core-services/svc-03, service-repo:company/platform/core-services/svc-04, service-repo:company/platform/core-services/svc-05, service-repo:company/platform/core-services/svc-06, service-repo:company/platform/core-services/svc-07, service-repo:company/platform/core-services/svc-08, service-repo:company/platform/core-services/svc-09\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [
+     "service-repo#company/platform/core-services/svc-00",
+     "service-repo#company/platform/core-services/svc-01",
+     "service-repo#company/platform/core-services/svc-02",
+     "service-repo#company/platform/core-services/svc-03",
+     "service-repo#company/platform/core-services/svc-04",
+     "service-repo#company/platform/core-services/svc-05",
+     "service-repo#company/platform/core-services/svc-06",
+     "service-repo#company/platform/core-services/svc-07",
+     "service-repo#company/platform/core-services/svc-08",
+     "service-repo#company/platform/core-services/svc-09"
+    ],
+    "inScope": true,
+    "kept": [
+     "service-repo#company/platform/core-services/svc-00",
+     "service-repo#company/platform/core-services/svc-01",
+     "service-repo#company/platform/core-services/svc-02",
+     "service-repo#company/platform/core-services/svc-03"
+    ],
+    "key": "gitlab/company/platform/core-services/identity/auth-platform/documentation/operations/runbooks/incidents/authentication/token-audience-mismatch-auth-4031.md",
+    "meta": {
+     "identifiers": "service-repo:company/platform/core-services/svc-00, service-repo:company/platform/core-services/svc-01, service-repo:company/platform/core-services/svc-02, service-repo:company/platform/core-services/svc-03, service-repo:company/platform/core-services/svc-04, service-repo:company/platform/core-services/svc-05, service-repo:company/platform/core-services/svc-06, service-repo:company/platform/core-services/svc-07, service-repo:company/platform/core-services/svc-08, service-repo:company/platform/core-services/svc-09",
+     "title": "Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "identifiers": {
+      "value": {
+       "stringListValue": [
+        "service-repo#company/platform/core-services/svc-00",
+        "service-repo#company/platform/core-services/svc-01",
+        "service-repo#company/platform/core-services/svc-02",
+        "service-repo#company/platform/core-services/svc-03"
+       ],
+       "type": "STRING_LIST"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/company/platform/core-services/identity/auth-platform/-/blob/main/documentation/operations/runbooks/incidents/authentication/token-audience-mismatch-auth-4031.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook\nidentifiers: service-repo:company/platform/core-services/svc-00, service-repo:company/platform/core-services/svc-01, service-repo:company/platform/core-services/svc-02, service-repo:company/platform/core-services/svc-03, service-repo:company/platform/core-services/svc-04, service-repo:company/platform/core-services/svc-05, service-repo:company/platform/core-services/svc-06, service-repo:company/platform/core-services/svc-07, service-repo:company/platform/core-services/svc-08, service-repo:company/platform/core-services/svc-09\n---\nb\n",
+    "title": "Token Audience Mismatch (AUTH-4031): Diagnosis, Mitigation and Escalation Runbook"
+   },
+   "name": "near budget identifiers",
+   "path": "documentation/operations/runbooks/incidents/authentication/token-audience-mismatch-auth-4031.md",
+   "repo": "company/platform/core-services/identity/auth-platform"
+  },
+  {
+   "content": "---\ntitle: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\nidentifiers: jira-key:ABC-1\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": "metadata-over-cap",
+    "cleanMarkdown": "b\n",
+    "identifiers": [
+     "jira-key#ABC-1"
+    ],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "identifiers": "jira-key:ABC-1",
+     "title": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\nidentifiers: jira-key:ABC-1\n---\nb\n",
+    "title": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   },
+   "name": "multi-byte title near budget",
+   "path": "a.md"
+  },
+  {
+   "content": "---\ntitle: TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\nidentifiers: jira-key:ABC-1\n---\nb",
+   "expected": {
+    "body": "b",
+    "budget": "metadata-over-cap",
+    "cleanMarkdown": "b\n",
+    "identifiers": [
+     "jira-key#ABC-1"
+    ],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/a.md",
+    "meta": {
+     "identifiers": "jira-key:ABC-1",
+     "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+    },
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/a.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "---\ntitle: TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\nidentifiers: jira-key:ABC-1\n---\nb\n",
+    "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+   },
+   "name": "over budget title",
+   "path": "a.md"
+  },
+  {
+   "content": "b",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/g/r/docs/A.MD",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "A.MD",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/docs/A.MD",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "b\n",
+    "title": "A.MD"
+   },
+   "name": "upper case extension",
+   "path": "docs/A.MD"
+  },
+  {
+   "content": "b",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": false,
+    "kept": [],
+    "key": "gitlab/g/r/docs/a.txt",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "a.txt",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com/g/r/-/blob/main/docs/a.txt",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "b\n",
+    "title": "a.txt"
+   },
+   "name": "not markdown",
+   "path": "docs/a.txt"
+  },
+  {
+   "content": "b",
+   "expected": {
+    "body": "b",
+    "budget": null,
+    "cleanMarkdown": "b\n",
+    "identifiers": [],
+    "inScope": true,
+    "kept": [],
+    "key": "gitlab/team/repo/docs/x.md",
+    "meta": {},
+    "metadata": {
+     "commit": {
+      "value": {
+       "stringValue": "cccccccccccccccccccccccccccccccccccccccc",
+       "type": "STRING"
+      }
+     },
+     "deprecated": {
+      "value": {
+       "booleanValue": false,
+       "type": "BOOLEAN"
+      }
+     },
+     "source": {
+      "value": {
+       "stringValue": "gitlab",
+       "type": "STRING"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "x.md",
+       "type": "STRING"
+      }
+     },
+     "url": {
+      "value": {
+       "stringValue": "https://gitlab.example.com//team/repo//-/blob/main//docs/x.md",
+       "type": "STRING"
+      }
+     }
+    },
+    "normalize": "b\n",
+    "title": "x.md"
+   },
+   "name": "slashes in repo and path",
+   "path": "/docs/x.md",
+   "repo": "/team/repo/"
+  }
+ ],
+ "metadata": [
+  {
+   "attributes": {
+    "flag": true,
+    "list": [
+     "a",
+     "b"
+    ],
+    "missing": null,
+    "n": 123,
+    "s": "x"
+   },
+   "expected": {
+    "budget": null,
+    "metadata": {
+     "flag": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "list": {
+      "value": {
+       "stringListValue": [
+        "a",
+        "b"
+       ],
+       "type": "STRING_LIST"
+      }
+     },
+     "n": {
+      "value": {
+       "numberValue": 123,
+       "type": "NUMBER"
+      }
+     },
+     "s": {
+      "value": {
+       "stringValue": "x",
+       "type": "STRING"
+      }
+     }
+    }
+   },
+   "name": "every value type"
+  },
+  {
+   "attributes": {
+    "list": [],
+    "title": "T"
+   },
+   "expected": {
+    "budget": null,
+    "metadata": {
+     "list": {
+      "value": {
+       "stringListValue": [],
+       "type": "STRING_LIST"
+      }
+     },
+     "title": {
+      "value": {
+       "stringValue": "T",
+       "type": "STRING"
+      }
+     }
+    }
+   },
+   "name": "empty list is a list"
+  },
+  {
+   "attributes": {
+    "k0": true,
+    "k1": true,
+    "k10": true,
+    "k11": true,
+    "k12": true,
+    "k13": true,
+    "k14": true,
+    "k15": true,
+    "k16": true,
+    "k17": true,
+    "k18": true,
+    "k19": true,
+    "k2": true,
+    "k20": true,
+    "k21": true,
+    "k22": true,
+    "k23": true,
+    "k24": true,
+    "k25": true,
+    "k26": true,
+    "k27": true,
+    "k28": true,
+    "k29": true,
+    "k3": true,
+    "k30": true,
+    "k4": true,
+    "k5": true,
+    "k6": true,
+    "k7": true,
+    "k8": true,
+    "k9": true
+   },
+   "expected": {
+    "budget": "metadata-over-cap",
+    "metadata": {
+     "k0": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k1": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k10": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k11": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k12": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k13": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k14": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k15": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k16": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k17": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k18": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k19": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k2": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k20": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k21": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k22": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k23": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k24": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k25": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k26": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k27": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k28": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k29": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k3": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k30": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k4": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k5": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k6": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k7": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k8": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k9": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     }
+    }
+   },
+   "name": "too many keys"
+  },
+  {
+   "attributes": {
+    "k0": true,
+    "k1": true,
+    "k10": true,
+    "k11": true,
+    "k12": true,
+    "k13": true,
+    "k14": true,
+    "k15": true,
+    "k16": true,
+    "k17": true,
+    "k18": true,
+    "k19": true,
+    "k2": true,
+    "k20": true,
+    "k21": true,
+    "k22": true,
+    "k23": true,
+    "k24": true,
+    "k25": true,
+    "k26": true,
+    "k27": true,
+    "k28": true,
+    "k29": true,
+    "k3": true,
+    "k4": true,
+    "k5": true,
+    "k6": true,
+    "k7": true,
+    "k8": true,
+    "k9": true
+   },
+   "expected": {
+    "budget": "metadata-over-cap",
+    "metadata": {
+     "k0": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k1": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k10": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k11": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k12": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k13": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k14": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k15": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k16": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k17": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k18": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k19": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k2": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k20": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k21": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k22": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k23": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k24": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k25": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k26": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k27": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k28": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k29": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k3": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k4": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k5": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k6": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k7": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k8": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     },
+     "k9": {
+      "value": {
+       "booleanValue": true,
+       "type": "BOOLEAN"
+      }
+     }
+    }
+   },
+   "name": "30 keys"
+  },
+  {
+   "attributes": {
+    "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": {
+    "budget": null,
+    "metadata": {
+     "title": {
+      "value": {
+       "stringValue": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "type": "STRING"
+      }
+     }
+    }
+   },
+   "name": "ascii title at 921 bytes"
+  },
+  {
+   "attributes": {
+    "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expected": {
+    "budget": "metadata-over-cap",
+    "metadata": {
+     "title": {
+      "value": {
+       "stringValue": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "type": "STRING"
+      }
+     }
+    }
+   },
+   "name": "ascii title at 922 bytes"
+  },
+  {
+   "attributes": {
+    "title": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   },
+   "expected": {
+    "budget": null,
+    "metadata": {
+     "title": {
+      "value": {
+       "stringValue": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+       "type": "STRING"
+      }
+     }
+    }
+   },
+   "name": "2-byte title at the Python budget"
+  },
+  {
+   "attributes": {
+    "title": "–––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––"
+   },
+   "expected": {
+    "budget": "metadata-over-cap",
+    "metadata": {
+     "title": {
+      "value": {
+       "stringValue": "–––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––",
+       "type": "STRING"
+      }
+     }
+    }
+   },
+   "name": "3-byte title just over the Python budget"
+  }
+ ],
+ "plan": [
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ]
+   },
+   "name": "first run writes everything",
+   "prior": []
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "unchanged writes nothing",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "body": "hello  \r\n",
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello  \r\n",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "cosmetic change is unchanged",
+   "prior": [
+    {
+     "body": "hello",
+     "path": "a.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "body": "changed",
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-changed",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": []
+   },
+   "name": "body change",
+   "prior": [
+    {
+     "path": "a.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md",
+     "title": "New"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "title change rewrites metadata only",
+   "prior": [
+    {
+     "path": "a.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [
+     "gitlab/r/b.md",
+     "gitlab/r/c.md"
+    ],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "removed key",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    },
+    {
+     "path": "c.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/r/b.md"
+   ],
+   "name": "seen but not fetched",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ]
+  },
+  {
+   "docs": [],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [
+     "gitlab/r/b.md"
+    ],
+    "removed": [
+     "gitlab/r/c.md"
+    ],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/r/a.md"
+   ],
+   "name": "removal while another key is unread",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    },
+    {
+     "path": "c.md"
+    }
+   ],
+   "unread": [
+    "gitlab/r/b.md"
+   ]
+  },
+  {
+   "docs": [],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "pending keys stay",
+   "pending": [
+    "gitlab/r/a.md",
+    "gitlab/r/b.md"
+   ],
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "README.md",
+     "repo": "a"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/a/README.md",
+      "b-hello",
+      "README.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [
+     "gitlab/b/README.md"
+    ],
+    "seen": [
+     "gitlab/a/README.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "same path in two repos",
+   "prior": [
+    {
+     "path": "README.md",
+     "repo": "a"
+    },
+    {
+     "path": "README.md",
+     "repo": "b"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "b.md"
+    }
+   ],
+   "excluded": [
+    {
+     "key": "gitlab/r/a.md",
+     "path": "a.md",
+     "projectOrSpace": "r",
+     "reason": "not UTF-8",
+     "version": "v2"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [
+     "gitlab/r/a.md"
+    ],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/r/a.md"
+   ],
+   "name": "held-back token unchanged: listed, not fetched, kept",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "b.md"
+    }
+   ],
+   "excluded": [
+    {
+     "key": "gitlab/r/a.md",
+     "path": "a.md",
+     "projectOrSpace": "r",
+     "reason": "not UTF-8",
+     "version": "v2"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [
+     "gitlab/r/a.md"
+    ],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "held-back record listed as a ref is kept",
+   "prior": [
+    {
+     "path": "b.md"
+    }
+   ],
+   "refsOnly": [
+    "gitlab/r/a.md"
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "b.md"
+    }
+   ],
+   "excluded": [
+    {
+     "key": "gitlab/r/a.md",
+     "path": "a.md",
+     "projectOrSpace": "r",
+     "reason": "not UTF-8",
+     "version": "v3"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      true
+     ],
+     [
+      "gitlab/r/b.md",
+      "b-hello",
+      "b.md",
+      null
+     ]
+    ],
+    "excludedKept": [
+     "gitlab/r/a.md"
+    ],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [
+     "gitlab/r/a.md"
+    ],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/r/a.md"
+   ],
+   "name": "held-back token changed: held back again, stored version withdrawn",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "b.md"
+    }
+   ],
+   "superseded": [
+    "gitlab/r/a.md"
+   ],
+   "withdrawnShas": {
+    "gitlab/r/a.md": "new-sha"
+   }
+  },
+  {
+   "docs": [],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [
+     "gitlab/r/a.md"
+    ],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/r/a.md"
+   ],
+   "name": "withdrawn without a stored metadata file",
+   "prior": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "superseded": [
+    "gitlab/r/a.md"
+   ],
+   "withdrawnShas": {
+    "gitlab/r/a.md": null
+   }
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "excluded": [
+    {
+     "key": "gitlab/r/new.md",
+     "path": "new.md",
+     "projectOrSpace": "r",
+     "reason": "not UTF-8",
+     "version": "v2"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [
+     "gitlab/r/new.md"
+    ],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/new.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/r/new.md"
+   ],
+   "name": "new document held back is not withdrawn",
+   "prior": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "superseded": [
+    "gitlab/r/new.md"
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "excluded": [
+    {
+     "key": "gitlab/s/x.md",
+     "path": "x.md",
+     "projectOrSpace": "s",
+     "reason": "not UTF-8",
+     "version": "v2"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "name": "held-back record nobody lists is dropped",
+   "prior": [
+    {
+     "path": "a.md"
+    }
+   ]
+  },
+  {
+   "cursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    },
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "old"
+    }
+   },
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "excluded": [
+    {
+     "key": "gitlab/s/y.md",
+     "path": "y.md",
+     "projectOrSpace": "s",
+     "reason": "not UTF-8",
+     "version": "v2"
+    }
+   ],
+   "expected": {
+    "cursors": {
+     "gitlab/r/": {
+      "defaultBranch": "main",
+      "sha": "new"
+     },
+     "gitlab/s/": {
+      "defaultBranch": "main",
+      "sha": "old"
+     }
+    },
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ],
+     [
+      "gitlab/s/x.md",
+      "b-hello",
+      "x.md",
+      null
+     ]
+    ],
+    "excludedKept": [
+     "gitlab/s/y.md"
+    ],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/s/x.md",
+     "gitlab/s/y.md"
+    ],
+    "unreadable": [
+     "s"
+    ],
+    "withdraw": [],
+    "writeBody": [],
+    "writeMetadata": []
+   },
+   "extraSeen": [
+    "gitlab/s/x.md"
+   ],
+   "name": "unreadable scope keeps its records",
+   "prior": [
+    {
+     "path": "a.md"
+    },
+    {
+     "path": "x.md",
+     "repo": "s"
+    }
+   ],
+   "priorCursors": {
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "old"
+    }
+   },
+   "unreadable": {
+    "s": "2026-11-30T03:00:00Z"
+   },
+   "unreadableScopes": {
+    "s": "HTTP 503"
+   }
+  },
+  {
+   "cursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    },
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    }
+   },
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {
+     "gitlab/r/": {
+      "defaultBranch": "main",
+      "sha": "new"
+     },
+     "gitlab/s/": {
+      "defaultBranch": "main",
+      "sha": "new"
+     }
+    },
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "cursor: nothing held takes the new one",
+   "prior": []
+  },
+  {
+   "cursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    },
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    }
+   },
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {
+     "gitlab/r/": {
+      "defaultBranch": "main",
+      "sha": "old"
+     },
+     "gitlab/s/": {
+      "defaultBranch": "main",
+      "sha": "new"
+     }
+    },
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [
+     "gitlab/r/b.md"
+    ],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "cursor: unread keeps the prior one",
+   "prior": [],
+   "priorCursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "old"
+    }
+   },
+   "unread": [
+    "gitlab/r/b.md"
+   ]
+  },
+  {
+   "cursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    }
+   },
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [
+     "gitlab/r/b.md"
+    ],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/r/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "cursor: unread without a prior one has none",
+   "prior": [],
+   "unread": [
+    "gitlab/r/b.md"
+   ]
+  },
+  {
+   "cursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    },
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    }
+   },
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {
+     "gitlab/r/": {
+      "defaultBranch": "main",
+      "sha": "new"
+     },
+     "gitlab/s/": {
+      "defaultBranch": "main",
+      "sha": "old"
+     }
+    },
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [
+     "gitlab/s/b.md"
+    ],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/s/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "cursor: pending keeps the prior one",
+   "pending": [
+    "gitlab/s/b.md"
+   ],
+   "prior": [],
+   "priorCursors": {
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "old"
+    }
+   }
+  },
+  {
+   "cursors": {
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "new"
+    }
+   },
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {
+     "gitlab/s/": {
+      "defaultBranch": "main",
+      "sha": "new"
+     }
+    },
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [
+     "gitlab/ss/b.md"
+    ],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md",
+     "gitlab/ss/b.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "cursor: prefix is not a near match",
+   "prior": [],
+   "priorCursors": {
+    "gitlab/s/": {
+     "defaultBranch": "main",
+     "sha": "old"
+    }
+   },
+   "unread": [
+    "gitlab/ss/b.md"
+   ]
+  },
+  {
+   "docs": [
+    {
+     "path": "a.md"
+    }
+   ],
+   "expected": {
+    "cursors": {},
+    "entries": [
+     [
+      "gitlab/r/a.md",
+      "b-hello",
+      "a.md",
+      null
+     ]
+    ],
+    "excludedKept": [],
+    "held": [],
+    "removed": [],
+    "seen": [
+     "gitlab/r/a.md"
+    ],
+    "unreadable": [],
+    "withdraw": [],
+    "writeBody": [
+     "gitlab/r/a.md"
+    ],
+    "writeMetadata": [
+     "gitlab/r/a.md"
+    ]
+   },
+   "name": "cursor: absent new cursor drops it",
+   "prior": [],
+   "priorCursors": {
+    "gitlab/r/": {
+     "defaultBranch": "main",
+     "sha": "old"
+    }
+   }
+  }
+ ],
+ "utcIso": [
+  {
+   "expected": "1970-01-01T00:00:00Z",
+   "millis": 0
+  },
+  {
+   "expected": "2025-12-03T10:00:00Z",
+   "millis": 1764756000999
+  },
+  {
+   "expected": "2025-12-03T10:00:00Z",
+   "millis": 1764756000000
+  },
+  {
+   "expected": "2025-11-19T08:00:04Z",
+   "millis": 1763539204123
+  },
+  {
+   "expected": "2099-12-31T23:59:59Z",
+   "millis": 4102444799999
+  }
+ ]
+}
