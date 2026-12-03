@@ -1,6 +1,6 @@
 # Speaker notes
 
-Generated from the slide comments in `slides.md` and `pages/`. Do not edit here; edit the slide, then run `python3 scripts/speaker-notes.py`.
+Generated from the slide comments in `slides.md` and `sections/`. Do not edit here; edit the slide, then run `python3 scripts/speaker-notes.py`.
 
 ## 1. Ask the Docs
 
@@ -275,7 +275,7 @@ So this is what I've put together. It's the whole system on 1 slide, and everyth
 
 [click] Third, generating from the docs, once per question. Backstage, or a coding agent, calls API Gateway, and API Gateway calls 1 Query Lambda. The Lambda checks the pause switch and today's question count in the SystemStateTable, and it keeps the conversation in the ConversationTable. It embeds the question, runs a hybrid query on S3 Vectors, and passes the question and up to 12 chunks to Claude Haiku 4.5 on Bedrock. Before the answer goes back, Bedrock Guardrails checks that it's grounded in those chunks. So: retrieval, augmentation, generation.
 
-[click] And underneath all 3 sits operations. A thumbs-down lands in the FeedbackTable, and its stream sends an email through SNS. CloudWatch holds the logs, the audit records, the dashboard and the alarms, and the alarms email the same topic. So does a failed import or indexing run.
+[click] And underneath all 3 sits operations. A thumbs-down lands in the FeedbackTable, and an EventBridge Pipe on its stream sends an email through SNS. CloudWatch holds the logs, the audit records, the dashboard and the alarms, and the alarms email the same topic. So does a failed import or indexing run.
 
 That's the map for the rest of the talk. S3 Vectors is where the 2 halves meet: indexing writes it and generating reads it. All of it is defined in AWS CDK.
 
@@ -287,12 +287,12 @@ So let's start where the docs start: importing.
 - Schedule start times are not completion times. A run finishes later, and only a complete run moves the freshness marker.
 
 **Reference (not spoken):**
-- Every icon on the map is a resource in the synthesized templates (`cdk synth` with 1 GitLab project and 1 Confluence space): RagIngestionStack holds the Scheduler schedules, ImportSource, the importer and cleanup Lambdas, the 2 Secrets Manager secrets, the corpus bucket, SystemStateTable (construct id `FreshnessTable`), the SQS queue, the consumer Lambda, IndexSource, the Knowledge Base `rag-s3v-kb` with 2 S3 data sources, the S3 Vectors index and the `OpsAlerts` topic. RagRetrievalStack holds API Gateway (`POST /query`, `POST /feedback`), the Query Lambda, 2 guardrails (input and output, grounding), ConversationTable, FeedbackTable, FeedbackNotifyFn, the audit log group, the dashboard and the alarms.
+- Every icon on the map is a resource in the synthesized templates (`cdk synth` with 1 GitLab project and 1 Confluence space): RagIngestionStack holds the Scheduler schedules, ImportSource, the importer and cleanup Lambdas, the 2 Secrets Manager secrets, the corpus bucket, SystemStateTable (construct id `FreshnessTable`), the SQS queue, the consumer Lambda, IndexSource, the Knowledge Base `rag-s3v-kb` with 2 S3 data sources, the S3 Vectors index and the `OpsAlerts` topic. RagRetrievalStack holds API Gateway (`POST /query`, `POST /feedback`), the Query Lambda, 2 guardrails (input and output, grounding), ConversationTable, FeedbackTable, the feedback EventBridge Pipe with its dead-letter queue, the audit log group, the dashboard and the alarms.
 - Not drawn: the cleanup Lambdas (they write the removal markers), the dead-letter queues, and the Budget watcher and AWS Budgets (they set the Spend stop, D-84). Drawn in the operations band: the failure emails from ImportSource and IndexSource to `OpsAlerts` (sns:Publish in both state machine roles).
 - "2 importers": GitLabImportFn and ConfluenceImportFn, 1 per configured source. Neither exists when no source is configured.
-- Icons: official AWS Architecture Icons (package 07312026, in `public/aws-icons/`). The Knowledge Bases node uses the Amazon Bedrock icon.
+- Icons: official AWS Architecture Icons (package 07312026, in `public/aws-icons/`). The Knowledge Bases node uses the Amazon Bedrock icon. The feedback Pipe uses the Amazon EventBridge icon: the repo has no EventBridge Pipes icon.
 - "Ingestion job" is the AWS name (StartIngestionJob); in our terms it is indexing.
-- Sources: components/anim/CoreMap.vue; infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/sync-timing.ts (cron 0 3,12); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/query-api-construct.ts; infra/constructs/feedback-notify-construct.ts (stream filter verdict = down); src/implementations/s3vectors/hybrid-retrieval.ts:31, 52; infra/config.ts (assertEuModelArn); docs/system/system-map.md; D-265.
+- Sources: components/anim/CoreMap.vue; infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/sync-timing.ts (cron 0 3,12); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/query-api-construct.ts; infra/constructs/feedback-notify-construct.ts (the EventBridge Pipe, filter verdict = down; D-270, not deployed); src/implementations/s3vectors/hybrid-retrieval.ts:31, 52; infra/config.ts (assertEuModelArn); docs/system/system-map.md; D-265.
 
 ## 13. Phase 1: importing documents into S3
 
@@ -623,7 +623,7 @@ This is 1 question, in order. It comes in through API Gateway. The Lambda reads 
 
 **If useful:**
 - 1 question makes more model calls than the single arrow suggests. In the normal case: 1 embedding, 1 Converse answer call, 1 grounding check and 1 non-answer check.
-- The trace leaves out the steps that run only sometimes: the follow-up rewrite, the optional reranker and the session save.
+- The trace leaves out the steps that run only sometimes: the follow-up rewrite and the session save.
 
 **Reference (not spoken):**
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
@@ -796,34 +796,14 @@ On the measurement: across 8 identifier questions, semantic-only ranked the expe
 **If useful:**
 - While the keyword index is still building, the query falls back to meaning only, and the audit record says `hybridFallback`.
 - Keyword search runs on the Knowledge Base's chunk text field with the default analyser, so nothing was re-embedded (D-180).
-- Likely question: "Why not tune the weights?" The S3 Vectors hybrid query exposes none. A reranker is the supported lever, and it's off.
+- Likely question: "Why not tune the weights?" The S3 Vectors hybrid query exposes none.
 
 **Reference (not spoken):**
 - The merge is reciprocal rank fusion: each list gives a chunk 1 / (k + rank), and the scores add up. The ranks on screen follow k = 60, a sketch value; S3 Vectors does the merge. The keyword ranking is BM25.
 - Spec rows 26 and 27 are merged here: RankMerge steps 0 to 2 show why identifiers need keywords.
 - Sources: components/anim/RankMerge.vue; src/implementations/s3vectors/hybrid-retrieval.ts:1-8, 31, 53-71; contracts/query-settings.ts:192 (`numberOfResults`); deployment/production.json (`numberOfResults: 12`); .claude/reports/retrieval-ab-2026-11-26.md:5-13; eval/evaluation_set.json (case ce2); D-180, D-235.
 
-## 33. Reranking is optional and switched off
-
-*7 · Answering*
-
-After retrieval, there's 1 optional step before the prompt: reranking.
-
-[click] A reranker is a model that reads the question and each chunk together, scores them, and reorders the list. The new order sets the chunk numbers in the prompt.
-
-[click] It can only reorder what retrieval found. If retrieval missed the right page, reranking can't bring it back.
-
-[click] It's off by default. It runs only when `rerankerModelArn` is set. I haven't shown that it helps on company docs, so I'd turn it on only with evaluation evidence: hold the retrieved chunks fixed and compare answer quality, latency and cost with reranking on and off.
-
-**If useful:**
-- When on, it's 1 Bedrock Rerank call in eu-central-1, which is still in the EU. The Lambda sends the search question and the chunk texts and asks for every chunk back.
-- A failed Rerank call or an empty ranking stops the request.
-
-**Reference (not spoken):**
-- Chunk titles are illustrative.
-- Sources: components/anim/RerankBA.vue; src/implementations/bedrock/converse-generation.ts (rerank, lines 149-205); contracts/query-settings.ts:198 (`rerankerModelArn`, absent = no Rerank step); src/AGENTS.md (Rerank client pinned to eu-central-1).
-
-## 34. Building the prompt
+## 33. Building the prompt
 
 *7 · Answering*
 
@@ -838,7 +818,7 @@ Let's follow 1 question all the way into the model. Someone asks: what is the ro
 - Search: src/implementations/s3vectors/hybrid-retrieval.ts (DEFAULT_NUMBER_OF_RESULTS = 12); deployment/production.json (numberOfResults 12).
 - Component: components/anim/PromptBuild.vue (part "search").
 
-## 35. Building the system prompt
+## 34. Building the system prompt
 
 *7 · Answering*
 
@@ -848,7 +828,7 @@ This is the real system prompt, exactly as it sits in the code. Use only the num
 - src/implementations/bedrock/converse-generation.ts (SYSTEM_PROMPT, lines 59-63; sent as `system` in the Converse call at line ~170).
 - Component: components/anim/PromptBuild.vue (part "system").
 
-## 36. Building the user message
+## 35. Building the user message
 
 *7 · Answering*
 
@@ -862,7 +842,7 @@ The chunks and the question go in a separate user message, which the code builds
 - src/implementations/bedrock/converse-generation.ts (passagesPrompt, userContent, historyMessages).
 - Component: components/anim/PromptBuild.vue (part "user").
 
-## 37. Choosing the model
+## 36. Choosing the model
 
 *7 · Answering*
 
@@ -881,7 +861,7 @@ Both messages go to the model through the Bedrock Converse API, at temperature 0
 - Why Haiku: owner-feedback.md (cheaper; a reasoning model would bring more capability); AGENTS.md rule 6 (cost-reducing options win ties); D-45 and its amendment (Sonnet 4.5 Legacy in the dev account).
 - Component: components/anim/PromptBuild.vue (part "model").
 
-## 38. The guardrails we enabled
+## 37. The guardrails we enabled
 
 *7 · Answering*
 
@@ -915,7 +895,7 @@ These settings reduce the risk of injection and hallucination. They don't remove
 - UI texts: frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts (`toAnswerView`: "Outside what I can answer" when the answer equals `GUARDRAIL_BLOCK_TEXT`, else "Couldn't find an answer"); contracts/query-response.contract.json (`guardrailBlockText`); response shape: src/modules/serving/handler.ts (`toResponse`).
 - Screenshot: public/screenshots/plugin-refusal.png. Masking check: docs/archive/live-proof-2026-11-26.md (0.47).
 
-## 39. When a question is refused
+## 38. When a question is refused
 
 *7 · Answering*
 
@@ -953,7 +933,7 @@ So a returned answer has passed the citation check and grounding. It can still b
 - Component: components/anim/ValidationFlow.vue. ADR-0008; D-49; D-155; .claude/reports/dev-answers-2026-11-30/ (trace 9c68d541).
 - Moved here from the removed slide "What one question costs" (R5-4): the calls per question. The budget figures stay on "Staleness and cost management"; the 1.17 USD development spend over 1 month (sample corpus, not a production figure) is not on a slide.
 
-## 40. Phase 4: gathering feedback
+## 39. Phase 4: gathering feedback
 
 *8 · Feedback and observability*
 
@@ -969,9 +949,9 @@ Next, I'll follow a thumbs-down from Backstage to that inbox, step by step.
 
 **Reference (not spoken):**
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
-- Sources: components/anim/CoreMap.vue; infra/constructs/query-api-construct.ts:284-289 (POST /feedback on the query Lambda); infra/retrieval-stack.ts:74-82 (FeedbackTable and its stream); infra/constructs/feedback-notify-construct.ts:83-88 (stream filter verdict = down); infra/ingestion-stack.ts:58-64 (OpsAlerts and its email subscription); infra/constructs/observability-construct.ts; docs/RUNBOOK.md:57-81; deployment/production.json; infra/deployment-config.ts:260-261.
+- Sources: components/anim/CoreMap.vue; infra/constructs/query-api-construct.ts:284-289 (POST /feedback on the query Lambda); infra/retrieval-stack.ts:74-82 (FeedbackTable and its stream); infra/constructs/feedback-notify-construct.ts:49-66 (the EventBridge Pipe and its filter, verdict = down); infra/ingestion-stack.ts:58-64 (OpsAlerts and its email subscription); infra/constructs/observability-construct.ts; docs/RUNBOOK.md:57-81; deployment/production.json; infra/deployment-config.ts:260-261.
 
-## 41. Giving feedback through Backstage
+## 40. Giving feedback through Backstage
 
 *8 · Feedback and observability*
 
@@ -983,30 +963,30 @@ Feedback doesn't change the index, the model or retrieval. It is a signal to a p
 
 [click] The table has a DynamoDB stream: every change to an item goes onto it, with the item before and after the change.
 
-[click] An event filter lets through only changes whose new verdict is down, so a thumbs-up never starts anything. The notifier Lambda doesn't run per click. It gathers up to 25 changes, or waits at most 5 minutes, and handles them as 1 batch. If an answer already had a thumbs-down, a repeat is skipped: there is nothing new to report.
+[click] An Amazon EventBridge Pipe reads that stream. It has 1 filter: only a change whose new verdict is down gets through, so a thumbs-up never starts anything. There is no code of ours here, no Lambda function: just the Pipe, its filter and its target.
 
-[click] For each batch it sends at most 1 message to the OpsAlerts topic. Before it sends, it adds 1 to a daily counter in DynamoDB. 25 emails a UTC day go out; the 26th becomes 1 "limit reached" notice, and after that nothing more that day. The feedback items are still stored; only the email stops.
+[click] For each thumbs-down the Pipe sends 1 message to the OpsAlerts SNS topic. 1 report, 1 email. There is no daily cap, and a second thumbs-down on the same answer sends again. I kept it that simple on purpose: the requirement is that a thumbs-down reaches operations.
 
-[click] OpsAlerts delivers the email. It says how many new reports there are, the time range, the table and the runbook section, then lists up to 5 reports, each with its trace id, time, category and comment. It never holds the question, the answer or where the request came from. With the trace id I can open the audit record, which is the next slide. Today the email reaches my inbox; later it should go to the team that owns the documentation. Nobody owns reviewing feedback yet: that is an open operational decision.
+[click] OpsAlerts delivers the email. The body is data only: the trace id, the time, the category and the comment. The subject is always "AWS Notification Message", because a Pipe can't set it. The email never holds the question, the answer or where the request came from. With the trace id I can open the audit record, which is the next slide. Today the email reaches my inbox; later it should go to the team that owns the documentation. Nobody owns reviewing feedback yet: that is an open operational decision.
 
 **If useful:**
-- The email cap limits notifications only. The daily question cap and the spend stop are the controls on model calls.
-- A failed batch is retried 2 times, then goes to a failure queue that keeps it for 14 days, and an alarm fires. The reports stay in the table.
+- Status: this Pipe design (D-270) is built and tested in code, but it is not deployed yet. No email from the Pipe has reached an inbox so far [VERIFY: a live thumbs-down in dev after the deploy would show it, and would check how quotes and new lines in a comment come through].
+- If sending fails, the Pipe tries each record 3 times. A record that still fails, or is more than 1 hour old, goes to a dead-letter queue (Amazon SQS, kept 14 days), and an alarm emails OpsAlerts. The queue holds only the stream position, not the comment. The report stays in the table; only that email is lost.
+- The Pipe logs errors only, without the event data, so the log names the failure but not the comment text.
+- No cap means a flood of thumbs-downs on the public route would send a flood of emails. The owner accepted that risk (D-270). The daily question cap and the spend stop are the controls on model calls.
 - Feedback items become eligible for deletion after 30 days (DynamoDB TTL). They are the source for new evaluation cases (D-226).
-- Built and deployed in development. End-to-end delivery of a batched email to an inbox is not yet shown [VERIFY: a live thumbs-down in dev would test it].
 
 **Reference (not spoken):**
 - Backstage: the thumbs-up posts verdict up at once; "report a problem" opens a category picker and a comment box, then posts verdict down (frontend/packages/backstage-plugin-rag/src/chat/FeedbackControl.tsx). The Backstage backend plugin forwards POST /api/rag/feedback to the API (frontend/packages/backstage-plugin-rag-backend/src/router.ts).
 - Categories: not-factually-correct, outdated, missing-source, other; a category only with verdict down; comment up to 2,000 characters (src/modules/interfaces/feedback.ts:11; src/modules/serving/feedback-handler.ts).
 - Route: POST /feedback integrates the query Lambda (infra/constructs/query-api-construct.ts:284-289; synth QueryApifeedbackPOST -> QueryApiQueryFn). The Lambda may only PutItem on FeedbackTable (:152).
 - Item: pk = traceId, 30-day TTL, a changed verdict overwrites (src/implementations/dynamo/dynamo-feedback.ts:1-12). Table: stream NEW_AND_OLD_IMAGES, TTL attribute ttl (infra/retrieval-stack.ts:74-82).
-- Event source mapping (synth): BatchSize 25, MaximumBatchingWindowInSeconds 300, MaximumRetryAttempts 2, filter {"dynamodb":{"NewImage":{"verdict":{"S":["down"]}}}}; failure queue retention 14 days (infra/constructs/feedback-notify-construct.ts:26-30, 77-88).
-- Repeat skipped: newThumbsDown drops a change whose old image was already down; cap: capDecision and buildLimitNotice; email body: buildNotice, MAX_LISTED_REPORTS 5, never the source IP, the question or the answer (src/modules/serving/feedback-notify.ts:13, 51-110). Wiring: src/implementations/notify/feedback-notify-entry.ts.
-- Counter: notify-cap#<UTC date> in SystemStateTable; the role may update only those keys (feedback-notify-construct.ts:68-73); DEFAULT_FEEDBACK_NOTIFY_DAILY_MAX 25 (contracts/runtime-constants.ts:19).
+- The Pipe (CfnPipe, infra/constructs/feedback-notify-construct.ts:49-66): source the FeedbackTable stream, startingPosition LATEST, batchSize 1, maximumRetryAttempts 2 (3 tries), maximumRecordAgeInSeconds 3600, deadLetterConfig the DLQ; filter {"dynamodb":{"NewImage":{"verdict":{"S":["down"]}}}}; target OpsAlerts with inputTemplate FEEDBACK_EMAIL_TEMPLATE (:15-17: report, traceId, timestamp, category, comment; a missing field is ""); logConfiguration level ERROR. Wired in infra/retrieval-stack.ts:138.
+- Failure handling: the DLQ is an SQS queue, 14-day retention, SQS-managed encryption (:30-34). FeedbackNotifyDlqAlarm fires when the queue has 1 or more visible messages in a 5-minute period (:70-75; ops-alarm.ts default comparison is greater than or equal). D-270: not deployed; it removed FeedbackNotifyFn, the daily cap of 25 and the notify-cap# keys.
 - Email: OpsAlerts gets an email subscription from context opsAlertEmail; AWS sends a confirmation email first (infra/ingestion-stack.ts:58-64).
-- Diagram: components/anim/FeedbackWalk.vue. The stream uses the Amazon DynamoDB icon: public/aws-icons/ has no DynamoDB Streams icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-167.
+- Diagram: components/anim/FeedbackWalk.vue. The stream uses the Amazon DynamoDB icon: public/aws-icons/ has no DynamoDB Streams icon. No official EventBridge Pipes icon is in the repo: the Pipe uses the Amazon EventBridge icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-270.
 
-## 42. Where to look when an answer goes wrong
+## 41. Where to look when an answer goes wrong
 
 *8 · Feedback and observability*
 
@@ -1030,7 +1010,7 @@ This is the audit record of the Lisbon guest Wi-Fi question, a question the samp
 - Conversation expiry: src/implementations/dynamo/dynamo-conversation-store.ts:4-12.
 - Refusal record: .claude/reports/dev-answers-2026-11-30/audit-lisbon.json.
 
-## 43. Ask the Docs system: the full architecture
+## 42. Ask the Docs system: the full architecture
 
 *9 · The full architecture*
 
@@ -1047,7 +1027,7 @@ That's what is built today. Next, what it makes possible.
 - Section 9 holds only this recap (owner R7-1 removed the 2 evaluation slides, 2026-12-03). It closes the build story of sections 4 to 8, so it keeps its own section label instead of opening "Next steps".
 - Sources: components/anim/CoreMap.vue; sections 5 to 8 of this talk.
 
-## 44. Game placeholder
+## 43. Game placeholder
 
 *10 · Live demo*
 
@@ -1056,7 +1036,7 @@ Placeholder only. This page is hidden and does not show in the talk.
 **Reference (not spoken):**
 - Spec row 40: optional, owner decides.
 
-## 45. What's next?
+## 44. What's next?
 
 *10 · Next steps*
 
@@ -1066,7 +1046,7 @@ So what does this open up? I group the possibilities in 3.
 
 *(New ways to ask.)* We could run our own MCP server, so any coding agent that speaks MCP can ask the docs directly, not only through the skill. Company policy allows an MCP server we write ourselves; it's the ones other people write that are the worry. I've already tried a test gateway in dev: AgentCore Gateway in front of the same POST /query, so every answer still goes through the same checks. Cursor and Kiro would be the first clients, so you could ask without leaving the editor.
 
-[click] *(Better answers.)* A test set drawn from our own pages could tell us how good the answers are: a list of questions with the page each answer should cite. A script can already draft one from our pages, and a person approves each case. With that in place, we could test whether the reranker earns its cost, and switch it on only if it does.
+[click] *(Better answers.)* A test set drawn from our own pages could tell us how good the answers are: a list of questions with the page each answer should cite. A script can already draft one from our pages, and a person approves each case. With that in place, we could run the set before and after each change, and keep a change only if the answers improve.
 
 [click] *(More content.)* Today the system reads page text only. A lot of what we know sits in our Lucid diagrams, so answers could draw on Lucidchart too. Attachments on Confluence and GitLab pages, such as PDF, Word and Excel files, are the simpler step: Bedrock already reads their text, we would only need to import them. And multimodal RAG could read the images and diagrams inside pages. I've left images out for now, because there is no safe way yet to show an image in an answer, each image adds a vision-model call, and the EU options are limited. Beyond that, each new source is 1 more importer on the same shared engine.
 
@@ -1083,43 +1063,16 @@ None of these is started as MVP work. Each one needs a decision, and some need e
 **Reference (not spoken):**
 - MCP: D-152 (our own MCP server allowed; owner's reading of company policy, confirm with the policy owner [VERIFY]); D-162 (built on AgentCore Gateway, ticket 76, not MVP); D-207 (context `mcpGateway=true`, `infra/constructs/mcp-gateway-construct.ts`, dev only, no sign-in; pilot of 3 calls on 2026-11-27, tool `ask_the_docs`). [VERIFY] that the company counts a Gateway-hosted MCP server as "our own" (D-162 open item).
 - Test sets: D-213 (measures, gates nothing), D-226 (company set drafted by `eval/draft_evaluation_set.py`, each case approved).
-- Reranker: off by default, on only when `rerankerModelArn` is set (section 7, "Reranking is optional and switched off").
 - Multimodal and attachments: D-210 (images and video out for now; text attachments and draw.io files are future work, ticket 81, `needs-info`; the engine needs a binary path, `readable_text` takes UTF-8 up to 1 MB). Lucid diagrams: owner example; how they would be exported is not researched [VERIFY].
 - More sources: D-50 (1 shared engine; a source is an adapter). No Jira source (AGENTS.md rule 7).
 - Cursor and Kiro first: D-154, D-162.
-- Icons: Amazon Bedrock on "Better answers" (the reranker is a Bedrock rerank model, `rerankerModelArn`) and "More content" (the Knowledge Base parser reads attachment text; multimodal parsing is a Bedrock option). No icon on "New ways to ask": the official AgentCore Gateway icon is not in public/aws-icons/.
 - GitLab attachments: which file types join `.md` is an open question in ticket 81 [VERIFY].
 - Agent skill: skills/ask-the-docs/SKILL.md:12-13 (base URL is the development API, no credentials, a shared daily allowance); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
 - The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
 - Register: SEC-01, SEC-02, SEC-04, EVAL-01, OPS-01, OPS-02, OPS-04, DX-01, SYNC-01, SYNC-04, DATA-02.
 - Sources: docs/decision-log.md D-265 ("not deployed"), D-206 (hand-started jobs BOTD9LSZ0L and GLYWCG5RXQ); docs/archive/live-proof-2026-11-26.md:11; .claude/reports/retrieval-ab-2026-11-26.md; docs/system/system-map.md; docs/system/failure-modes.md; .claude/reports/architecture-review-2026-12-01.md.
 
-## 46. 4 workstreams that can run in parallel
-
-*10 · Next steps*
-
-Those are possibilities. Before any of them, this is the work that takes the system to production with company documents. It isn't a sequence: these 4 workstreams have different owners, and most of them can start at the same time.
-
-*(Security and access.)* The first is security and access: how the API is protected before company data goes in, which address it is reached through, and confirming that processing stays in the EU. Today the API sits on the default API Gateway address with no authentication, so it needs a proper subdomain of ours and a decision on who gets API access. Company security should review it, because my acceptance of the current default is a project decision, not an organisational approval.
-
-[click] Operations: syncing from the real GitLab and Confluence sources, including a deletion, so we see a removed page leave the index. Then a reviewed schedule, a named operational owner, a real alert address, and monitoring that someone reads. The sync runs twice a day at the moment, at 03:00 and 12:00 UTC, and that may need to change once we see how often the real docs change. The platform team can provide the AWS account and the source service accounts.
-
-[click] Evaluation on real docs: reference questions with answers approved by content owners, and the comparisons I haven't run. Retrieval depth and the reranker, chunking and embedding settings, the generation model, and latency and cost. Most of those are deployment settings, so each value is a deploy, and chunking changes need a new data source.
-
-[click] Integration: installing the plugin on a Backstage host, and approved access for coding agents. An MCP server would need the same approval. All 4 can run in parallel, and I'd rather not wait for any of them to finish before starting the others.
-
-**If useful:**
-- Extensions are on "What's next?". A further source is 1 more importer on the shared engine, but each source brings its own API, rate limits, change detection and its own projects or spaces to configure. Splitting compound questions, still in a single retrieval pass, is another idea [VERIFY: D-203 removed the earlier query decomposition]. The agent loop stays closed until multi-hop questions fail in the evaluation set (D-142).
-- Suggested order of evaluation work: company reference set; real-source sync and deletion; separating retrieval from generation misses; adversarial injection cases; a grounding-threshold sweep; then retrieval depth, chunking and embedding, and the model. None has run yet.
-- Service accounts should have an ordinary employee's read rights so restricted pages stay out. That is a configuration intention, not a verified control.
-
-**Reference (not spoken):**
-- Company needs and who provides them: DEPLOYER.md section 2 ("Before you start") and docs/owner-checklist.md.
-- Subdomain: no custom domain is defined for the API in infra/ (grep for `domainName` finds only the docs site, infra/constructs/static-site-construct.ts:53); the skill's base URL is the default execute-api address (skills/ask-the-docs/SKILL.md:12). API protection mode `none` by default: infra/api-protection.ts, ADR-0019.
-- Schedule: infra/constructs/sync-timing.ts:41 (`SYNC_SCHEDULE_HOURS_UTC = [3, 12]`); D-211.
-- Sources: components/anim/Workstreams.vue; DEPLOYER.md section 5; docs/system/non-functional-requirements.md:261-270; D-50; D-142; D-210; .claude/reports/architecture-review-2026-12-01.md sections 4 and 6.
-
-## 47. Back to the payment question
+## 45. Back to the payment question
 
 *10 · Next steps*
 
@@ -1135,14 +1088,29 @@ Second, the corpus scope. We configure whole projects and spaces, so a sensitive
 
 Third, indirect prompt injection. Someone with write access to an indexed page could plant an instruction, and nothing detects it today. Which safeguards and adversarial tests should be in place before company documentation reaches anyone in the company?
 
-I'd also welcome your view on 2 defaults: hybrid retrieval with a single pass, and 12 chunks with no reranker.
-
-I'll leave this up for the discussion.
+I'd also welcome your view on 2 defaults: hybrid retrieval with a single pass, and 12 chunks.
 
 **If useful:**
-- The 4th decision, access protection for the API before company data, is in the security workstream on the previous page.
+- A 4th decision: access protection for the API before company data. Today the API has no authentication (ADR-0019), so company security should review it before company pages are indexed.
 - What the company deployment needs, and from whom: a company AWS account and GitLab and Confluence service accounts (platform team), the projects and spaces to import (project owner), a Backstage host with the plugin (Backstage owner), and the access protection and alert address (project owner, with a security review). Full list: DEPLOYER.md section 2 ("Before you start").
 
 **Reference (not spoken):**
 - Register: EVAL-01 (correctness and completeness are report-only), SEC-04 (scope chosen per project or space), SEC-02 (injection), AI-01 (hybrid default).
 - Sources: .claude/reports/dev-answers-2026-11-30/README.md (reference answer); .claude/reports/architecture-review-2026-12-01.md sections 2, 3 and 6; eval/scoring.py.
+
+## 46. Questions?
+
+*10 · Next steps*
+
+Thank you.
+
+I'd like to hear what you think, and especially where you'd challenge the design.
+
+These are the 3 places I'd start.
+
+But any question is welcome.
+
+So, over to you.
+
+**Reference (not spoken):**
+- The 3 points repeat the closing slide, "Back to the payment question", so they stay on screen during the discussion.

@@ -144,7 +144,7 @@ type Hop = { d: string, token?: string, kind?: Kind, bx?: number, by?: number, a
 const TRACE: Record<'query' | 'import' | 'index' | 'ops', Hop[]> = {
   // src/modules/router/router.ts:91-128, converse-generation.ts:120-180, hybrid-retrieval.ts:49-78,
   // answer-policy.ts:53-80, serving/handler.ts:358. Left out, as they run only sometimes: the follow-up
-  // session read and Converse rewrite, the optional reranker, the optional non-answer check, the session save.
+  // session read and Converse rewrite, the optional non-answer check, the session save.
   query: [
     { d: `M98,${R1 - 12} L${lt(C2)},${R1 - 12}`, token: 'question', bx: 120, by: R1 - 26 }, // via API Gateway POST /query
     { d: `M${rt(C2)},${R1 + 16} L${C2 + 70},${R1 + 16} L${C2 + 70},${L + 6} L${C5 - 6},${L + 6} L${C5 - 6},${R2 - 22}`, token: 'pause, cap', bx: C2 + 90, by: L + 6 }, // SystemStateTable

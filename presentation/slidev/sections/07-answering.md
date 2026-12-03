@@ -19,7 +19,7 @@ This is 1 question, in order. It comes in through API Gateway. The Lambda reads 
 
 **If useful:**
 - 1 question makes more model calls than the single arrow suggests. In the normal case: 1 embedding, 1 Converse answer call, 1 grounding check and 1 non-answer check.
-- The trace leaves out the steps that run only sometimes: the follow-up rewrite, the optional reranker and the session save.
+- The trace leaves out the steps that run only sometimes: the follow-up rewrite and the session save.
 
 **Reference (not spoken):**
 - Likely question: "Why not the Knowledge Base Retrieve API at query time?" Bedrock Knowledge Bases offer no hybrid search on an S3 Vectors store, so the Lambda calls `QueryVectors` itself (D-180, D-235).
@@ -393,43 +393,12 @@ On the measurement: across 8 identifier questions, semantic-only ranked the expe
 **If useful:**
 - While the keyword index is still building, the query falls back to meaning only, and the audit record says `hybridFallback`.
 - Keyword search runs on the Knowledge Base's chunk text field with the default analyser, so nothing was re-embedded (D-180).
-- Likely question: "Why not tune the weights?" The S3 Vectors hybrid query exposes none. A reranker is the supported lever, and it's off.
+- Likely question: "Why not tune the weights?" The S3 Vectors hybrid query exposes none.
 
 **Reference (not spoken):**
 - The merge is reciprocal rank fusion: each list gives a chunk 1 / (k + rank), and the scores add up. The ranks on screen follow k = 60, a sketch value; S3 Vectors does the merge. The keyword ranking is BM25.
 - Spec rows 26 and 27 are merged here: RankMerge steps 0 to 2 show why identifiers need keywords.
 - Sources: components/anim/RankMerge.vue; src/implementations/s3vectors/hybrid-retrieval.ts:1-8, 31, 53-71; contracts/query-settings.ts:192 (`numberOfResults`); deployment/production.json (`numberOfResults: 12`); .claude/reports/retrieval-ab-2026-11-26.md:5-13; eval/evaluation_set.json (case ce2); D-180, D-235.
--->
-
----
-layout: default
-clicks: 3
----
-
-<div class="sec a">7 · Answering</div>
-
-# Reranking is optional and switched off
-
-<div class="w-walk"><RerankBA :step="$clicks" /></div>
-
-<style>.w-walk { width: 820px; margin: 0 auto; }</style>
-
-<!--
-After retrieval, there's 1 optional step before the prompt: reranking.
-
-[click] A reranker is a model that reads the question and each chunk together, scores them, and reorders the list. The new order sets the chunk numbers in the prompt.
-
-[click] It can only reorder what retrieval found. If retrieval missed the right page, reranking can't bring it back.
-
-[click] It's off by default. It runs only when `rerankerModelArn` is set. I haven't shown that it helps on company docs, so I'd turn it on only with evaluation evidence: hold the retrieved chunks fixed and compare answer quality, latency and cost with reranking on and off.
-
-**If useful:**
-- When on, it's 1 Bedrock Rerank call in eu-central-1, which is still in the EU. The Lambda sends the search question and the chunk texts and asks for every chunk back.
-- A failed Rerank call or an empty ranking stops the request.
-
-**Reference (not spoken):**
-- Chunk titles are illustrative.
-- Sources: components/anim/RerankBA.vue; src/implementations/bedrock/converse-generation.ts (rerank, lines 149-205); contracts/query-settings.ts:198 (`rerankerModelArn`, absent = no Rerank step); src/AGENTS.md (Rerank client pinned to eu-central-1).
 -->
 
 ---

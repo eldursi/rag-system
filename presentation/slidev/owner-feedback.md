@@ -216,7 +216,7 @@ Screens the owner marked are in `reference/owner-images/round3-<n>.png`.
 - [x] R7-5 Remove the appendix slides. (Chief: unlinked `sections/appendix.md` from slides.md; the file was never committed, so it stays on disk, unlinked, as the only copy. Notes that point to "the appendix" are fixed in the final sweep.)
 
 - [x] R7-6 Move the deleted demo run sheet into the "Backstage live demo" notes.
-- [ ] R7-7 After the slide updates: rewrite the spoken script so it narrates and tells a story. Owner supplies the style. (Chief, 2026-12-03: drafted, reviewed and style-passed in `.claude/plans/presenter-script-2026-12-03.md`. Open: the 2 style reference scripts were never supplied, and the script is not yet copied into the slide notes.)
+- [ ] R7-7 After the slide updates: rewrite the spoken script so it narrates and tells a story. Owner supplies the style. (Chief, 2026-12-03: drafted, reviewed and style-passed in `.claude/plans/presenter-script-2026-12-03.md`. Style source: `.claude/plans/style-refs/script.md` only (owner, 2026-12-03). Open: the script is not yet copied into the slide notes.)
 
 ## 2026-12-03 (eighth round, presenter script)
 
@@ -224,3 +224,12 @@ Screens the owner marked are in `reference/owner-images/round3-<n>.png`.
 - [x] R8-2 Review the script's style against the guidance. (Chief: too compressed after the length cut; a style pass fixed colons, fragments and the missing owner phrases.)
 - [x] R8-3 Keep everything: no cuts for length (~57 to 61 minutes).
 - [x] R8-4 (Chief, from the script draft) The feedback slide and CoreMap showed the old notifier Lambda and its 25-a-day cap; both now show the EventBridge Pipe (D-270).
+
+## 2026-12-03 (ninth round)
+
+The reranker was never switched on in any environment, so it leaves the talk.
+
+- [x] R9-1 Delete "4 workstreams that can run in parallel". (Chief: deleted, with `components/anim/Workstreams.vue`; the closing slide notes no longer point to the security workstream.)
+- [x] R9-2 Delete "Reranking is optional and switched off". (Chief: deleted, with `components/anim/RerankBA.vue`.)
+- [x] R9-3 Remove reranking from what the audience sees and hears. (Chief: "What's next?" now has "Testing each change" in place of "Reranking, if it helps", so the 3 cards hold 2, 2 and 3 items at the same text size; notes and presenter script updated. "Hybrid search and a managed reranker" in section 6 stays: it describes the Managed Knowledge Base, the rejected alternative.)
+- [x] R9-4 Add a final slide that invites questions. (Chief: "Questions?" after "Back to the payment question", with the 3 discussion points.)

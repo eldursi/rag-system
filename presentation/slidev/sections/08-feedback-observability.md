@@ -53,7 +53,7 @@ Feedback doesn't change the index, the model or retrieval. It is a signal to a p
 [click] OpsAlerts delivers the email. The body is data only: the trace id, the time, the category and the comment. The subject is always "AWS Notification Message", because a Pipe can't set it. The email never holds the question, the answer or where the request came from. With the trace id I can open the audit record, which is the next slide. Today the email reaches my inbox; later it should go to the team that owns the documentation. Nobody owns reviewing feedback yet: that is an open operational decision.
 
 **If useful:**
-- Status: this Pipe design (D-270) is built and tested in code, but it is not deployed yet. No email from the Pipe has reached an inbox so far [VERIFY: a live thumbs-down in dev after the deploy would show it, and would check how quotes and new lines in a comment come through].
+- Status: this Pipe design (D-270) is deployed to dev, not to production. A live check on 2026-12-03 in dev: 6 thumbs-downs gave 6 emails, 0 failures and an empty DLQ, and a comment with quotes, a backslash and a new line arrived as valid JSON.
 - If sending fails, the Pipe tries each record 3 times. A record that still fails, or is more than 1 hour old, goes to a dead-letter queue (Amazon SQS, kept 14 days), and an alarm emails OpsAlerts. The queue holds only the stream position, not the comment. The report stays in the table; only that email is lost.
 - The Pipe logs errors only, without the event data, so the log names the failure but not the comment text.
 - No cap means a flood of thumbs-downs on the public route would send a flood of emails. The owner accepted that risk (D-270). The daily question cap and the spend stop are the controls on model calls.
