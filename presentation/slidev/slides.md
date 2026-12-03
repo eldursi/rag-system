@@ -28,14 +28,29 @@ class: cover
 <p class="cover-by">Hiba Eldursi</p>
 
 <!--
-Ask the Docs answers engineering questions from our GitLab and Confluence documentation, and shows the pages each answer came from.
+Hi everyone.
 
-This is a design review, so I follow the system the way the data moves. First the problem and why I chose retrieval-augmented generation, then how RAG works, with no AWS in it. Then the architecture on 1 map, and 4 phases on it: importing documents, indexing them, answering a question, and gathering feedback, which serves all 3. At each step I explain the decision, the alternatives and the evidence, including where the evidence is thin. Some of you build with RAG every day and some of you never have, so I introduce each idea where the design needs it.
+This is Ask the Docs.
 
-After that: the full architecture on 1 slide, what it opens up, and where I want your challenge.
+It answers questions from our GitLab and Confluence documentation, and it shows you the pages each answer came from.
+
+I'll take you through it in the order I worked through it myself.
+
+The problem.
+
+The idea I landed on.
+
+And then the architecture on AWS, one phase at a time.
+
+And what comes next.
+
+I've left time at the end for your challenges.
+
+**Not spoken:**
+- Presenter view: `p`. Light theme on stage: `d`. Go to a slide: `g`, then the number.
+- Before the talk: raise the dev `dailyCap` (40 a day) for the room and the demos, and restore it after (demo run sheet on slide 28).
 
 **Reference (not spoken):**
-- Presenter view: `p`. Light theme on stage: `d`. Go to a slide: `g`, then the number.
 - The payment question is the running example from slide 2 to the last slide.
 -->
 

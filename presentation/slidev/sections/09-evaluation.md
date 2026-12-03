@@ -15,13 +15,39 @@ layout: default
 </style>
 
 <!--
-So here is the whole system again, with every phase lit.
+Alright.
 
-An edited page starts at the bottom left. ImportSource finds the edit on the schedule, writes the page and its metadata file into the corpus bucket, and puts a small indexRequest on SQS. IndexSource takes the Source lock, runs the Knowledge Base ingestion job, and Titan V2 turns the page's chunks into vectors in S3 Vectors.
+Here's the whole system, with every phase lit.
 
-A question starts at the top left. Backstage, or the agent skill, sends it through API Gateway to the Query Lambda. The Lambda checks the limits, embeds the question, runs a hybrid search against those same vectors, and sends up to 12 chunks to the model. The citation and grounding checks decide whether the answer goes back, and every answer leaves an audit record. If the reader disagrees, the thumbs-down travels along the bottom band to an email.
+Pages flow in along the bottom.
 
-That's what is built today. Next, what it makes possible.
+Questions come in along the top.
+
+And S3 Vectors joins the two.
+
+That's the system as it stands.
+
+So how do we actually evaluate whether it's working?
+
+A good demo isn't enough.
+
+*(pause)*
+
+The demos were a few questions I chose, on pages I wrote, and the answers vary between runs.
+
+What I've built is an evaluation set.
+
+It's 28 questions on the invented sample pages, and each one has the page the answer should cite.
+
+It measures retrieval and scores the answers with automated judges, but it doesn't block anything.
+
+I haven't been able to deploy the evaluation part yet, because of permissions, so I can't show it to you today.
+
+**Not spoken:**
+- The 2 evaluation slides were removed (owner R7-1). This is the only place evaluation is explained; there is no visual for it.
+- 28 cases: `eval/evaluation_set.json`, `cases` has 28 entries (recounted 2026-12-03); recount if the file changes. Judges: AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The harness measures and gates nothing (D-213).
+- "Because of permissions" is the owner's statement (talk-script.md) `[OWNER]`; no repo record says which permission blocks it.
+- The hybrid comparison (slide 34) used 25 of these cases through the live API in dev; mention only if asked "so what have you measured?"
 
 **Reference (not spoken):**
 - CoreMap focus "whole": every phase at full strength, nothing highlighted, no trace.

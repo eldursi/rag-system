@@ -26,13 +26,24 @@ layout: default
 </style>
 
 <!--
-*(Pause on the question.)*
+That's the problem I kept running into.
 
-So that's the problem I kept running into. And the question I started asking was a simple one: how can I use AI to help with this?
+And so what I started thinking about was this.
 
-An LLM is good at reading text and answering in plain language. But it only knows what was in its training data, and our internal documentation was never in it. Ask it about our payment methods and it may still write a fluent answer that's wrong for us.
+How can I use AI to help with this problem?
 
-So the real question becomes: how do I give a model our documentation?
+*(pause)*
+
+An LLM, a large language model, is really good at reading text and answering in plain language.
+
+But it only knows what was in its training data, and our internal docs were never in there.
+
+So the real question becomes this.
+
+How do we get our documentation in front of the model?
+
+**Not spoken:**
+- The heading is the slide. Give it the pause; this is the turning point of the talk.
 
 **Reference (not spoken):**
 - The question is the slide: the heading is set large and centred.
@@ -56,22 +67,77 @@ clicks: 3
 </style>
 
 <!--
-When you want an LLM to use internal or private information, there are a few ways to do it. I looked at 3.
+Now, there are a few different ways we can do this, and I looked at 3 of them.
 
-The first is to put the documents straight into the context window. You take a document, or a few, paste them into the prompt, and the model answers from them. For a handful of documents that works well. For us it doesn't scale. We're talking about many files across many repositories, so I'd have to know which ones matter, which is the problem we started with. Or I paste everything and let the model decide what's relevant, which is expensive on every question, and models get worse at using information buried in a very long context. People call that last effect context rot.
+The first one, on screen now, is to paste the documents straight into the prompt.
 
-[click] The second is to let an agent loose with search tools. It decides what to search, reads the results and searches again. That's flexible, and it might solve some cases. But how is it going to search? Which keywords will it pick? It might find the page, it might not, and every extra search adds cost and time. It's also harder to evaluate, because the path changes from question to question.
+You take a few documents and paste them into the model's context with your question.
 
-[click] The third is to prepare an index of the documents ahead of time. For each question the application retrieves only the chunks that match, and gives those to the model with the question. It finds documents you didn't name, it searches once per question, and because we know which chunks went in, the answer can cite its sources. The cost is that the index has to stay up to date as the docs change, and a lot of this talk is about how we do that.
+And the model uses them to answer.
 
-[click] That third option is what I landed on: retrieval-augmented generation, or RAG.
+For a handful of documents, that works.
 
-These aren't exclusive. An agent can call a RAG service as 1 of its tools, and later I show coding agents doing exactly that with our API. People also ask about fine-tuning: it changes the model's parameters, but it gives no source to cite, and it goes stale as soon as the docs change.
+But the problem with that approach is that we don't have a handful.
 
-**If useful:**
-- Traditional search returns documents that might be relevant, but leaves the reading and combining to you, which is the problem we started with.
-- RAG doesn't guarantee a correct answer. Validation and evaluation, later on, are how we find out.
-- No ADR records the choice of RAG. It's engineering judgement, based on 2 properties: retrieval can cite its sources, and it can refuse when it finds nothing.
+Either I already know which files matter, and that is the original problem.
+
+Or I paste in everything and let the model decide what's relevant.
+
+That costs more on every question, and it works worse in a very long prompt.
+
+[click] The second option is agentic retrieval.
+
+You give an agent search tools for GitLab and Confluence, and you let it loose to find things.
+
+It's flexible, right?
+
+But how is it going to search?
+
+Which keywords will it use?
+
+How does it know where to look?
+
+And how does it know when it's found enough?
+
+Every extra search also adds time and cost.
+
+[click] The third option is to prepare an index ahead of time.
+
+We cut each document into chunks.
+
+A chunk is just a passage of text from a document.
+
+Then, for each question, we search the index once, and we give the model only the chunks that match.
+
+Because we know which chunks went in, the answer can cite them.
+
+The catch is that the index has to keep up as the docs change.
+
+[click] And that's where I landed.
+
+Retrieval-augmented generation, or RAG.
+
+*(pause)*
+
+That doesn't mean agents are out.
+
+An agent can still use RAG as a tool, and you'll see that later.
+
+But the reason I went down this route for a first version is this.
+
+I wanted the same steps for every question.
+
+A cost I could predict.
+
+And answers I could check.
+
+**Not spoken:**
+- Optional, if time: "People call that long-prompt effect context rot."
+- "Chunk" is defined here, once. From now on just say "chunk".
+- No answer path runs an agentic loop: AGENTS.md rule 5, D-142 (an owner decision on cost and control; reopens only with evidence and a new ADR).
+- Likely question, fine-tuning: it changes the model, gives no source to cite, and goes stale when the docs change.
+- Likely question, plain search: it returns pages that might be relevant, and leaves the reading and combining to you.
+- Component: `components/anim/ThreeWays.vue` (option 1 on arrival, then 2, 3, and the choice).
 
 **Reference (not spoken):**
 - Order and wording follow the owner's outline (talk-script.md). No answer path runs an agentic loop (AGENTS.md rule 5, D-142).

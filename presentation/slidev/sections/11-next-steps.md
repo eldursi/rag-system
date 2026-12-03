@@ -9,12 +9,11 @@ layout: default
 <div class="cols c3 nx">
   <div class="nx-card a">
     <div class="nx-h"><span>New ways to ask</span></div>
-    <div class="nx-it"><b>Our own MCP server</b><span>Ask from any MCP agent</span></div>
-    <div class="nx-it"><b>Cursor and Kiro first</b><span>Ask without leaving the editor</span></div>
+    <div class="nx-it"><b>Our own MCP server</b><span>Cursor, Kiro or any MCP agent</span></div>
   </div>
   <div class="nx-card i" v-click="1">
     <div class="nx-h"><span>Better answers</span></div>
-    <div class="nx-it"><b>Test sets from our pages</b><span>Each case approved by a person</span></div>
+    <div class="nx-it"><b>Test sets from our pages</b><span>Questions with known answers</span></div>
     <div class="nx-it"><b>Testing each change</b><span>Shows whether a change helps</span></div>
   </div>
   <div class="nx-card r" v-click="2">
@@ -45,32 +44,54 @@ layout: default
 </style>
 
 <!--
-This isn't fully production-ready yet, but it works, and you've seen it. You can also use it today. I have the agent skill here, so you can point your own coding agent at it right now. It runs against the development account, which only holds the sample pages, and the whole account shares 40 questions a day, so ask each question once.
+This isn't fully production-ready yet.
 
-So what does this open up? I group the possibilities in 3.
+But it works.
 
-*(New ways to ask.)* We could run our own MCP server, so any coding agent that speaks MCP can ask the docs directly, not only through the skill. Company policy allows an MCP server we write ourselves; it's the ones other people write that are the worry. I've already tried a test gateway in dev: AgentCore Gateway in front of the same POST /query, so every answer still goes through the same checks. Cursor and Kiro would be the first clients, so you could ask without leaving the editor.
+And you can use the skill today, against the sample pages in dev.
 
-[click] *(Better answers.)* A test set drawn from our own pages could tell us how good the answers are: a list of questions with the page each answer should cite. A script can already draft one from our pages, and a person approves each case. With that in place, we could run the set before and after each change, and keep a change only if the answers improve.
+So what does it open up?
 
-[click] *(More content.)* Today the system reads page text only. A lot of what we know sits in our Lucid diagrams, so answers could draw on Lucidchart too. Attachments on Confluence and GitLab pages, such as PDF, Word and Excel files, are the simpler step: Bedrock already reads their text, we would only need to import them. And multimodal RAG could read the images and diagrams inside pages. I've left images out for now, because there is no safe way yet to show an image in an answer, each image adds a vision-model call, and the EU options are limited. Beyond that, each new source is 1 more importer on the same shared engine.
+The first thing is new ways to ask.
 
-None of these is started as MVP work. Each one needs a decision, and some need evidence first.
+One way we could do that is our own MCP server.
 
-**If asked where things stand (the old status slide, not spoken by default):**
-- Implemented, tests passing locally: ImportSource and IndexSource with scheduled recovery; hybrid retrieval with citation and grounding checks; feedback emails, alarms and cost controls; the Backstage plugin and the evaluation harness. The latest ImportSource and IndexSource design, D-265, is tested locally and in the Step Functions simulator; it is not deployed yet.
-- Shown in dev, on invented pages: 21 of 21 sample pages indexed by 2 jobs I started by hand, not by a sync; cited answers, follow-ups and refusals; the hybrid against semantic comparison on 25 cases; 57 of 63 live checks in an earlier run.
-- Not validated: no sync from a real source has completed. 2 behaviours rest on assumptions, not tests: that a deleted page's vectors leave the index, and that the previous vectors keep serving after a failed indexing job. Feedback email delivery to an inbox hasn't been shown; masking in a live answer was refused by grounding in its only test; production has never been deployed.
-- Proposed, needs a decision or another team: company reference answers and pass marks; access protection for the API before company pages are indexed; indirect prompt injection safeguards and tests; a real alert address and an operational owner.
-- Deliberate constraints, not gaps: import is chosen per project or space, not per page; there is no latency or availability target yet (D-26).
-- Other open gaps: nothing detects conflicting documents beyond the deprecated flag; the 0.7 grounding threshold is uncalibrated; an oversized metadata file is skipped without an alarm; there is no production cost model. 2 runs a day are scheduled, but a run that doesn't complete holds freshness back, so freshness has to be measured, not assumed.
+With that, you can ask from any MCP agent, Cursor or Kiro included.
+
+I've tried a test gateway in dev, in front of the same API, so the same checks apply.
+
+[click] The second is better answers.
+
+That means an evaluation set from our own pages, with a person approving each case, and a script can already draft one.
+
+Then we can run it before and after each change.
+
+And we keep a change only if the answers get better.
+
+[click] And the third is more content.
+
+Lucid diagrams.
+
+Page attachments.
+
+And images.
+
+Attachments are recorded as future work.
+
+Images are out for now, because they'd each need a vision model call.
+
+Apart from those first steps, none of this has started, and each one needs a decision first.
+
+**Not spoken:**
+- MCP: D-152 (only our own MCP server), D-162 (on AgentCore Gateway), D-207 (dev test gateway, `mcpGateway=true`, pilot of 3 calls on 2026-11-27). `[OWNER]` the company counts a Gateway-hosted server as "our own".
+- Test sets: D-226 (`eval/draft_evaluation_set.py`, each case approved). Attachments: future work (Current decisions, "Corpus"). Images out for now: D-210 (no safe way to show an image in an answer, an extra vision call each, limited EU options). Lucid export not researched `[OWNER]`: do not promise it.
+- If asked where things stand: implemented and tested locally; ImportSource and IndexSource in dev on a source mock; 21 sample pages indexed by hand-started jobs; no real-source sync; production never deployed.
 
 **Reference (not spoken):**
 - MCP: D-152 (our own MCP server allowed; owner's reading of company policy, confirm with the policy owner [VERIFY]); D-162 (built on AgentCore Gateway, ticket 76, not MVP); D-207 (context `mcpGateway=true`, `infra/constructs/mcp-gateway-construct.ts`, dev only, no sign-in; pilot of 3 calls on 2026-11-27, tool `ask_the_docs`). [VERIFY] that the company counts a Gateway-hosted MCP server as "our own" (D-162 open item).
 - Test sets: D-213 (measures, gates nothing), D-226 (company set drafted by `eval/draft_evaluation_set.py`, each case approved).
 - Multimodal and attachments: D-210 (images and video out for now; text attachments and draw.io files are future work, ticket 81, `needs-info`; the engine needs a binary path, `readable_text` takes UTF-8 up to 1 MB). Lucid diagrams: owner example; how they would be exported is not researched [VERIFY].
 - More sources: D-50 (1 shared engine; a source is an adapter). No Jira source (AGENTS.md rule 7).
-- Cursor and Kiro first: D-154, D-162.
 - GitLab attachments: which file types join `.md` is an open question in ticket 81 [VERIFY].
 - Agent skill: skills/ask-the-docs/SKILL.md:12-13 (base URL is the development API, no credentials, a shared daily allowance); contracts/query-settings.ts:141 (`DEFAULT_DAILY_CAP = 40`, dev). The dev API has no authentication (`apiProtection` `none`, ADR-0019), so sharing the skill shares the URL.
 - The audience has access to the skill (owner, 2026-12-03). Confirm the dev corpus still holds only the 21 sample pages on the day.
@@ -108,23 +129,47 @@ layout: default
 </style>
 
 <!--
-We started with this question, and it is also the clearest test of the system. A content owner agreed the reference answer: card, gift card, PayPal, Google Pay, Apple Pay, Klarna and long-term credit.
+And that brings me back to where we started.
 
-For this question a pass is concrete. Correct: no method we don't offer. Complete: all 7. Attributable: it cites indexed pages that support the whole list. Completeness is the hard part. Today an answer could cite the right page, be faithful to it, miss Klarna, and still pass, because the evaluation reports correctness and completeness but doesn't enforce them.
+What payment types do we offer on the website?
 
-So these are the 3 places I want your challenge.
+The system hasn't answered this one yet, because our real docs aren't indexed.
 
-First, answer acceptance. How should we judge whether an answer is correct and complete, and at what thresholds? I'd set them from the company set, not from invented pages.
+But I can tell you what a pass would look like.
 
-Second, the corpus scope. We configure whole projects and spaces, so a sensitive page inside a configured space is eligible, and everyone with access to Backstage can read it through answers. Is that enough, or do we need control per page?
+It has to be correct, so it names no method we don't offer.
 
-Third, indirect prompt injection. Someone with write access to an indexed page could plant an instruction, and nothing detects it today. Which safeguards and adversarial tests should be in place before company documentation reaches anyone in the company?
+It has to be complete, so it names all 7 from the start of the talk.
 
-I'd also welcome your view on 2 defaults: hybrid retrieval with a single pass, and 12 chunks.
+And it has to be attributable, so it cites pages for the whole list.
 
-**If useful:**
-- A 4th decision: access protection for the API before company data. Today the API has no authentication (ADR-0019), so company security should review it before company pages are indexed.
-- What the company deployment needs, and from whom: a company AWS account and GitLab and Confluence service accounts (platform team), the projects and spaces to import (project owner), a Backstage host with the plugin (Backstage owner), and the access protection and alert address (project owner, with a security review). Full list: DEPLOYER.md section 2 ("Before you start").
+Completeness is the hard part.
+
+An answer could miss Klarna and still pass today.
+
+That's because the evaluation fails a case only when the answer says something its chunks don't support.
+
+Correctness against the reference answer is reported, not enforced.
+
+So there are 3 places where I'd really like your challenge.
+
+How should we judge correct and complete?
+
+Is choosing whole spaces enough, or do we need control per page?
+
+And what injection safeguards do we need before company pages go in?
+
+Because anyone who can edit an indexed page could plant an instruction.
+
+I started this because finding things in our docs was hard.
+
+And the payment question is how I'll know when it isn't.
+
+**Not spoken:**
+- The old notes say "A content owner agreed the reference answer". The repo records the owner's own approval (2026-11-30). Do not say "content owner" unless that is true `[OWNER]`.
+- Spare discussion prompts: hybrid retrieval with a single pass; 12 chunks; a 4th decision, API access protection before company data (ADR-0019).
+- Register: EVAL-01, SEC-04, SEC-02, AI-01.
+- Pass and fail: `eval/builtin_judges.py` and `eval/AGENTS.md`: `Builtin.Faithfulness` at 0.75 or lower fails a case; `Builtin.Correctness` (against `expectAnswerContains`) and relevance are reported only, because no judge pass marks are set (D-226). Nothing blocks a release (D-213).
 
 **Reference (not spoken):**
 - Register: EVAL-01 (correctness and completeness are report-only), SEC-04 (scope chosen per project or space), SEC-02 (injection), AI-01 (hybrid default).
@@ -135,39 +180,23 @@ I'd also welcome your view on 2 defaults: hybrid retrieval with a single pass, a
 layout: default
 ---
 
-<div class="sec">10 · Next steps</div>
-
-# Questions?
-
-<div class="qx-wrap">
-  <div class="panel a qx">
-    <div class="k a">Where I want your challenge</div>
-    <ol>
-      <li>Judging whether an answer is correct and complete</li>
-      <li>Choosing whole projects and spaces, or control per page</li>
-      <li>Injection safeguards before company pages are indexed</li>
-    </ol>
-  </div>
-</div>
+<div class="qend">Any questions?</div>
 
 <style>
-.qx-wrap { position: absolute; left: 40px; right: 40px; top: 130px; bottom: 20px; display: flex; align-items: center; justify-content: center; }
-.qx { padding: 24px 36px; }
-.qx ol { margin: 8px 0 0; padding-left: 1.4em; }
-.qx li { font-size: 28px; margin: 14px 0; }
+.qend { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 88px; font-weight: 800; letter-spacing: -0.02em; }
 </style>
 
 <!--
 Thank you.
 
-I'd like to hear what you think, and especially where you'd challenge the design.
+Any questions?
 
-These are the 3 places I'd start.
+*(pause)*
 
-But any question is welcome.
-
-So, over to you.
+**Not spoken:**
+- The 3 points on screen repeat the closing slide, so they stay up during the discussion. Leave this slide up until the end.
+- No clicks.
 
 **Reference (not spoken):**
-- The 3 points repeat the closing slide, "Back to the payment question", so they stay on screen during the discussion.
+- Owner, 2026-12-03: the last slide shows only "Any questions?" in the middle.
 -->

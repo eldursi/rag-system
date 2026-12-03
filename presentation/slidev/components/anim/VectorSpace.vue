@@ -25,7 +25,6 @@ const shown = ranked.slice(0, TOP + 1) // top 5 plus the first one below the cut
 const klarna = pts.find(p => p.id === 'p4')!
 // The small angle picture under the score list.
 const G = { x: 612, y: 404 }
-const kept = Math.round((data.explainedVariance[0] + data.explainedVariance[1]) * 100)
 
 const rowY = (i: number) => 92 + i * 44 + (i >= TOP ? 22 : 0)
 const legend: { t: Topic, label: string }[] = [
@@ -47,7 +46,7 @@ const captions = [
   'The question is embedded by the same model and lands among the payment chunks',
   'Search scores each chunk by its angle to the question: cosine similarity',
   'Keep the top 5 here, up to 12 in Ask the Docs: a count, not a score threshold',
-  `Klarna looks far away in 2D yet ranks 5th: the flat picture keeps ${kept}% of the variation`,
+  'Klarna looks far away here, yet ranks 5th: the ranking uses all 1,024 numbers',
 ]
 </script>
 

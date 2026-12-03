@@ -11,18 +11,19 @@ layout: default
 <style>.w-map { width: 800px; margin: 0 auto; }</style>
 
 <!--
-The first thing I needed to solve was getting the documents in. That is the bottom left of the map, and its job is narrow: copy the configured pages out of GitLab and Confluence into a bucket we control.
+Import is the bottom left of the map, and its job is quite narrow.
 
-The S3 corpus bucket is where import ends. Everything after it is indexing.
+It copies the configured pages from GitLab and Confluence into a bucket we control.
 
-Here is one import in the order it really runs. EventBridge Scheduler starts ImportSource, which is an AWS Step Functions state machine. It takes the Source lock, then the importer Lambdas fetch only the pages that changed and write them with their metadata files. Each importer reads its GitLab or Confluence token from AWS Secrets Manager, so no token is in code or configuration. Removed pages get a removal marker, and the last thing the run does is queue 1 indexing request.
+But before I could build it, I had to decide 2 things.
 
-I follow one document through this phase and the next: an edited payment page in a Confluence space.
+What do we import?
 
-**If useful:**
-- AWS also says "ingestion": a Bedrock ingestion job builds the index. In this talk that job belongs to indexing. Import is our own code that copies documents into S3.
-- The importers are Python, 1 Lambda per source, on 1 shared engine. The 2 secrets are `GitlabToken` and `ConfluenceToken`; the deployer fills them in.
-- Both schedules stay disabled until `syncSchedulesEnabled` is true. A manual start uses the same input, for example `{"source":"gitlab"}`.
+And how do we notice when something changes?
+
+**Not spoken:**
+- No trace on this slide; the map lights the import area only.
+- AWS also says "ingestion" for the Bedrock job. In this talk that belongs to indexing; import is our own code.
 
 **Reference (not spoken):**
 - Sources: components/anim/CoreMap.vue (TRACE.import); infra/constructs/import-source-construct.ts (SelectSource, AcquireImport, ImportProjectsOrSpaces, CleanupRemovedContent, SendIndexRequest); infra/constructs/import-batch-steps.ts (ImportBatch); infra/constructs/sync-timing.ts (SYNC_SCHEDULE_HOURS_UTC = [3, 12]); ingestion/common/engine.py.
@@ -40,26 +41,35 @@ clicks: 3
 <div style="width: 830px; margin: 0 auto"><TrustBoundary :step="$clicks" /></div>
 
 <!--
-The security boundary of the corpus sits here, where data comes in. It has 2 parts of different kinds.
+Let's start with what we import.
 
-[click] The first is a choice. We pick whole GitLab projects and Confluence spaces that every employee can already read, and I list them in the deployment configuration.
+Not every project or space is meant for everyone, right?
 
-[click] The second is code. The importer reads only the projects and spaces in that list, so it never asks for anything else. That part is enforced.
+[click] So the deployment configuration names the projects and spaces to import.
 
-[click] Everything else stays outside. The choice is per project or space, not per page. If a sensitive page is open to everyone inside a configured space, it is eligible, and everyone with access to Backstage can get answers from it. There is no document-level access control: the corpus is shared.
+They're meant to be ones that every employee can already read.
 
-Whether a choice per project or space is enough is one of the decisions I ask you about at the end.
+[click] The importer reads only that list, and that is enforced in the code.
 
-**If useful:**
-- There is no separate approval step: the configuration is the record, and it changes only through the reviewed deploy (D-269). That is our decision; an organisational governance view may differ.
-- Eligible is not the same as indexed. A page also needs a supported format, a successful extraction, metadata under the limit and a successful indexing job. Nothing checks its sensitivity.
-- The intention is that the Confluence service account has an ordinary employee's read rights, so restricted pages stay out. That is a configuration intention, not a verified control.
+[click] But here's the part I'm least comfortable with.
+
+The choice is per space, not per page.
+
+So if a sensitive page is open inside a configured space, it gets imported.
+
+And anyone with access to Backstage can get answers from it.
+
+I'd really like your view on that at the end.
+
+**Not spoken:**
+- D-269 (2026-12-03): the corpus is what is configured for import; no separate approval step; everyone with Backstage access can read what is indexed. ADR-0010.
+- The intention is that the service accounts have an ordinary employee's read rights. That is a configuration intention, not a verified control.
+- Likely question, "Who can add a space?": whoever can change `deployment/production.json` and pass the reviewed CI diff. Production has never been deployed.
+- Names on the diagram are illustrative.
 
 **Reference (not spoken):**
-- Project and space names on the diagram are illustrative.
 - Register: SEC-04 (High, open): check the open-to-all pages in each configured project or space before the first company sync.
 - Withdrawing a sensitive page depends on vector removal after deletion, which is designed, not demonstrated (DATA-02).
-- Likely question: "Who can add a project or space?" Whoever can change `deployment/production.json` and pass the reviewed CI diff. Production has never been deployed.
 - Sources: ADR-0010; ingestion/common/allowlist.py; allowed-projects.json and allowed-spaces.json (bundled, infra/AGENTS.md); infra/deployment-config.ts; D-269; DEPLOYER.md section 2.
 -->
 
@@ -75,19 +85,42 @@ clicks: 3
 <div style="width: 820px; margin: 0 auto"><SyncChoice :step="$clicks" /></div>
 
 <!--
-Next I had to decide how the importer finds out that something changed. I looked at 2 options.
+The next thing I needed to solve was how we notice that something's changed.
 
-[click] The first was webhooks. GitLab or Confluence calls us on every change, and we import that page straight away.
+There were a couple of options I considered here.
 
-[click] I considered it, but it costs more than it looks. We'd need a public endpoint to receive the calls, and our tokens are read-only. Confluence needs an app installed to send webhooks, and it doesn't tell you about deletions, so we'd still need a full listing to find removed pages.
+[click] The first option was webhooks.
 
-[click] So, for simplicity, I went with a scheduled sync twice a day, at 03:00 and 12:00 UTC. Each source lists everything in its configured projects and spaces and compares it with the last run: changed pages are written, and missing pages get a removal marker. The cost is freshness. A change can wait up to 15 hours for the next run, plus the run itself. For internal documentation I think that's fine, and I'd revisit it once we know how often pages really change and how much people mind the delay.
+The idea there is that GitLab or Confluence calls us every time something changes.
 
-There's also no managed connector that covers both sources for an index we own. AWS has no GitLab connector, and new Confluence connectors on a customer-managed Knowledge Base are no longer supported. So we own the import code, and with it change detection, removals and upkeep when the source APIs change.
+[click] But the problem with webhooks is what they need.
 
-**If useful:**
-- The gaps between runs are 9 and 15 hours. A scheduled start is not a completed run: a run can finish later, skip its source or fail.
-- Change detection: GitLab compares commit SHAs; Confluence compares page versions. Unchanged bytes are never rewritten.
+They need a public endpoint.
+
+Confluence needs an app installed.
+
+And they don't tell you about deletions.
+
+So we'd still need a full listing anyway.
+
+[click] So, for simplicity, I went with a scheduled sync.
+
+It runs twice a day, at 03:00 and 12:00 UTC.
+
+Each run lists everything and compares it with the last run.
+
+Changed pages get written, and pages that have gone missing get a removal marker.
+
+The trade-off is freshness, because a change can wait up to 15 hours.
+
+For internal docs, I think that's fine.
+
+And if it isn't, the schedule is easy to change.
+
+**Not spoken:**
+- D-211; `infra/constructs/sync-timing.ts`. Gaps between runs: 9 and 15 hours. A start is not a completed run.
+- Change detection: GitLab compares commit SHAs; Confluence compares page versions. Unchanged content is never rewritten.
+- Optional, if time: "There's also no managed connector that covers both. AWS has no GitLab connector, and new Confluence connectors aren't supported on a Knowledge Base like ours. So we own the import code." (D-149, `docs/system/alternatives-and-cost.md`.)
 
 **Reference (not spoken):**
 - Evidence type: constraint (connector coverage) and project decision (schedule).
@@ -108,27 +141,60 @@ clicks: 6
 <div style="width: 900px; margin: 0 auto"><ImportWalk :step="$clicks" /></div>
 
 <!--
-Somebody edits the payment methods page in a Confluence space. Here is what happens to that edit, on AWS. The diagram uses the AWS conventions: solid arrows carry data, dashed arrows are control, and a dashed pink box is 1 execution of a Step Functions state machine.
+Let's follow one edit through.
 
-It starts with the schedule. At 03:00 or 12:00 UTC, Amazon EventBridge Scheduler starts ImportSource for 1 source, here Confluence. ImportSource is an AWS Step Functions state machine, and every box inside the pink frame is one of its states. GitLab has its own schedule and its own execution, and neither waits for the other.
+It's a payments page in a Confluence space, and both of them are made up.
 
-[click] AcquireImport calls a small Lambda that takes the Source lock in DynamoDB with a conditional put. If another run still holds the lock, Acquired? says no and the execution ends as Skipped. A skip is not a failure, so no email goes out.
+The pink box is one run of ImportSource, and each box inside it is a step.
 
-[click] Then a Distributed Map starts 1 child execution per configured space, in parallel. Each child has its own history in the console. How many run at once is a per-source setting: the default is 1, and the cap is 40.
+The schedule starts a run like this for one source.
 
-[click] The child for the payment space runs ImportBatch, which calls the Confluence importer Lambda. The importer reads its token from AWS Secrets Manager, lists the space and fetches only the pages whose version changed. It works in batches and saves a checkpoint after each one, so a large space never needs 1 long Lambda call. If Confluence says slow down, the child goes to WaitForRetryAfter, waits the time Confluence asked for, and calls again.
+[click] The first step is AcquireImport.
 
-[click] The edited page lands in the S3 corpus bucket with its metadata file next to it: URL, title, the deprecated flag and the modified time. From Confluence we store the rendered HTML. Our first design converted pages to Markdown with our own converter, and it lost Confluence macros, so we replaced it. GitLab pages are stored as Markdown.
+It takes this source's lock, which is a record in DynamoDB.
 
-[click] Now the removals. A page that the space no longer lists gets a removal marker; the importer works that out in the same batches, by comparing the listing with the saved sync state. After the Map, CleanupRemovedContent runs a cleanup Lambda that deletes everything from a project or space that has left the configuration. Then ImportResult? checks the results of every child and decides how the run ends.
+If another run still holds the lock, this one ends as Skipped.
 
-[click] If the import is safe, SendIndexRequest puts 1 indexing request on Amazon SQS, and the execution ends as RequestSent. That message is small: 5 keys that name the source and this import. It carries no documents, because the documents are already in S3. The Source lock stays held, because indexing takes it over next.
+And that isn't counted as a failure.
 
-**If useful:**
-- The 2 sources share 1 engine with 2 small adapters. GitLab: configured projects, `.md` only, read-only token, 200 calls a minute by default, change by commit SHA. Confluence: configured spaces, service account, 300 calls a minute by default, change by page version. Those rates are settings, not measured provider limits.
-- The engine writes only on a hash change, holds back oversized files and saves 1 checkpoint per project or space in the same bucket, under `ingestion-state/`, which is not indexed. A new source is a new adapter on this engine.
-- If 1 space can't be read, the import is incomplete: the request still goes out so the changes get indexed, but the Last complete sync doesn't move.
-- Limits: ImportSource times out after 12 hours; an importer call after 15 minutes.
+I'll come back to why we need a lock at all.
+
+[click] Then a Distributed Map, which is a Step Functions loop, starts one child run for each configured space.
+
+[click] Each child calls the Confluence importer Lambda.
+
+The importer reads its token from Secrets Manager.
+
+It fetches only the pages whose version has changed.
+
+And if Confluence tells it to slow down, it waits as long as it's asked to.
+
+[click] So the edited page lands in the corpus bucket, which holds our copy of the docs, with its metadata file.
+
+That file holds the URL.
+
+The title.
+
+When the page changed.
+
+And whether it's deprecated.
+
+If a page has gone from Confluence, it gets a removal marker instead.
+
+[click] After the Map, there's a cleanup step that removes whole spaces that have left the configuration.
+
+[click] And finally, one small message goes onto SQS, naming the source and this import.
+
+Notice there are no documents in it, because they're already in S3.
+
+And the lock stays held, because indexing takes it over next.
+
+**Not spoken:**
+- States checked against `cdk synth` (2026-12-03): `infra/constructs/import-source-construct.ts`, `import-batch-steps.ts`. The diagram leaves out SelectSource and ImportComplete?.
+- Map concurrency: default 1, cap 40 per source. The importer saves a checkpoint after each batch, so a large space never needs 1 long Lambda call.
+- Confluence pages are stored as rendered HTML (D-126; our own Markdown converter lost macros). GitLab: `.md` files only.
+- The index request has 5 keys (`contracts/sync-protocol.contract.json`).
+- If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
 
 **Reference (not spoken):**
 - Checked against `cdk synth` (both sources configured, 2026-12-03). ImportSource has 14 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The Map child (Distributed, STANDARD) has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. The diagram leaves out SelectSource (a Pass state that picks the source settings) and ImportComplete? (the loop test in the child).
@@ -150,18 +216,25 @@ clicks: 3
 <div style="width: 900px; margin: 0 auto"><ImportEndings :step="$clicks" /></div>
 
 <!--
-That was the good path. When something goes wrong, the question that decides what happens next is simple: could an importer still be writing to the bucket?
+So what happens if an import fails?
 
-[click] If it could, the run doesn't just let go of the lock. That's the case when the Map fails, the cleanup fails, or a child reports that its writes are unsafe. MarkDraining marks the lock in DynamoDB as draining, and DrainBeforeRelease waits 960 seconds. That's longer than an importer call can run, so by the end nothing is still writing.
+There's one question that decides it.
 
-[click] Then Release deletes the lock, NotifyFailure publishes 1 email through Amazon SNS, and the execution ends as ImportFailed.
+Could an importer still be writing?
 
-[click] If nothing can still be writing, there's no reason to wait. That's the case when taking the lock fails, when no space could be listed at all, or when the request can't be sent to SQS. The run goes straight to Release, then the same email and ImportFailed.
+[click] If it could, the run marks the lock as draining, and it waits 960 seconds.
 
-**If useful:**
-- A partial import is not a failure: if 1 space can't be read, the request still goes out and the Last complete sync stays where it was.
-- If MarkDraining itself fails, the run emails without releasing. The lock then stays until its expiry plus 960 seconds, and the next schedule takes it over.
-- Redrive is denied by a managed policy, `SyncNoRedrive`, because a redrive resets the machine timeout and would break the lock guarantee.
+That's longer than any importer call can run.
+
+So by the end of the wait, nothing can still be writing.
+
+[click] Then it releases the lock, sends one email, and ends as ImportFailed.
+
+[click] And if nothing can still be writing, it releases the lock straight away and sends the same email.
+
+**Not spoken:**
+- First candidate to skip if running late: say only "If an import fails, it makes sure nothing is still writing, releases the lock and emails me," and click through.
+- 960 s drain versus the 15-minute importer timeout (`sync-timing.ts`). Redrive is denied (`SyncNoRedrive`) because it would reset the timeout.
 
 **Reference (not spoken):**
 - Checked against `cdk synth` (2026-12-03): Map catch, CleanupRemovedContent catch and the ImportResult? unsafe or unrepaired branch go to MarkDraining (dynamodb:updateItem) → DrainBeforeRelease (Wait 960 s) → Release (dynamodb:deleteItem) → NotifyFailure (sns:publish, subject "RAG sync: import failed") → ImportFailed. AcquireImport catch, SendIndexRequest catch (after 3 retries) and the ImportResult? default go to Release. MarkDraining and Release catches go to NotifyFailure.
@@ -180,26 +253,46 @@ clicks: 4
 <div style="width: 900px; margin: 0 auto"><OwnershipHandoff :step="$clicks" /></div>
 
 <!--
-GitLab and Confluence sync independently. Each has its own schedule, its own ImportSource execution, its own index request, its own IndexSource execution and its own Source lock. They share the queue and the Knowledge Base, but no run ever waits for the other source.
+Each source has its own schedule.
 
-[click] At 03:00 both schedules fire, and both imports start at the same time. Each takes its own lock: lock#gitlab and lock#confluence are separate rows in 1 DynamoDB table.
+Its own runs.
 
-[click] Say the Confluence import fails. It releases its lock, sends 1 email and ends. GitLab doesn't notice: its import finishes and puts its index request on SQS. The consumer starts IndexSource for GitLab, and the lock moves straight from the import to the indexing run, so the source is never unlocked in between.
+And its own lock.
 
-[click] IndexSource runs a Bedrock ingestion job on the GitLab data source only. The Knowledge Base has 2 data sources on S3, 1 per source, so GitLab indexing never touches the Confluence documents.
+The only things they share are the queue and the Knowledge Base.
 
-[click] When indexing ends, GitLab records its Last complete sync and releases the lock. Confluence just tries again at the next schedule, 12:00.
+Let me show you why that matters.
 
-The lock is there because 2 overlapping runs on the same source could let an older snapshot overwrite newer documents. If a run dies holding a lock, the next schedule takes it over only once that holder has ended and nothing can still write, otherwise it skips and tries again later.
+[click] At 03:00, both imports start, and each one takes its own lock.
 
-**If useful:**
-- I use a queue between import and indexing because it's a durable handoff: the import doesn't wait for Bedrock, and a request waits if indexing can't start. SQS can deliver twice, so the consumer starts IndexSource with a fixed run name per import, and a duplicate starts nothing.
-- The request has 5 keys and no documents; the ingestion job reads the documents from S3.
-- Lock expiry: import 12 hours plus a 30-minute queue handoff; indexing 24 hours from the IndexSource start. Nothing renews a lock.
-- The queue keeps a request for 14 days and moves it to a dead-letter queue after 5 receives. Both have alarms.
+[click] Now let's say Confluence fails.
+
+It releases its lock and sends an email.
+
+But GitLab isn't affected, so it carries on and hands its lock straight to indexing.
+
+[click] Indexing then touches only the GitLab data source.
+
+A data source is one source's part of the Knowledge Base.
+
+[click] When it's done, GitLab records its last complete sync and releases the lock, and Confluence tries again at 12:00.
+
+So why is the lock there at all?
+
+It's there so that 2 overlapping runs can't let an older copy overwrite newer pages.
+
+As for where this stands, it runs in our dev account against a stand-in for both sources.
+
+The schedules are switched off.
+
+And no sync from the real sources has run yet.
+
+**Not spoken:**
+- Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The D-265 heading in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.
+- The Confluence failure on the slide is illustrative.
+- Lock recovery: if a run dies holding a lock, the next schedule takes it over only once the holder has ended and nothing can still write (`ingestion/common/lock.py`).
 
 **Reference (not spoken):**
-- The Confluence failure on the slide is illustrative.
 - Synth (both sources configured, 2026-12-03): 2 `AWS::Scheduler::Schedule` (1 per source), 1 ImportSource and 1 IndexSource state machine (1 execution per source), 1 queue `IndexSourceRequests` with a Lambda consumer, 1 DynamoDB table, 2 `AWS::Bedrock::DataSource` on 1 Knowledge Base. IndexSource states: AcceptIndexRequest, StartIngestionJob, RecordIndexJob, WaitJob, GetJob, Finished?, FinaliseResult, Notify, Failed, Done.
 - Takeover rules: the holder run has ended; for an indexing holder, no ingestion job is still active; for an import holder, expiry plus 960 s has passed; the conditional put succeeds.
 - Sources: ingestion/common/lock.py (acquire_import, _safe_to_recover, take_over, commit, release); infra/constructs/index-source-construct.ts (queue, DLQ, consumer batch size 1, AcceptIndexRequest); infra/constructs/sync-timing.ts (IMPORT_LOCK, INDEX_LOCK, drainWait, queueHandoff, maxReceiveCount 5); ingestion/finalise_index/handler.py; ADR-0022; D-265.

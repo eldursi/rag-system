@@ -11,15 +11,20 @@ layout: default
 <style>.w-map { width: 800px; margin: 0 auto; }</style>
 
 <!--
-The last part of the map is about hearing when an answer was wrong. It is not a stage that runs after answering: it sits underneath the other 3. The feedback table, the audit records, the alarms and the email topic serve import, indexing and answering alike.
+So passing the checks doesn't make an answer right.
 
-2 things can end in an email: a thumbs-down, and a CloudWatch alarm. Both publish to the same SNS topic, so I hear from people and from the system in 1 inbox.
+Now that people can ask questions, how do we know if the answers are actually useful?
 
-Next, I'll follow a thumbs-down from Backstage to that inbox, step by step.
+That's this band, and it sits under all 3 phases.
 
-**If useful:**
-- The alarms cover import, indexing, answering, audit delivery and cost. Each alarm and its first action are in docs/RUNBOOK.md.
-- The alert address is still a placeholder in the production settings, so in production alarms would notify no one until it is set. The production configuration check refuses to deploy with the placeholder.
+Thumbs-downs and CloudWatch alarms both go to one SNS topic.
+
+So I hear from people and from the system in the same inbox.
+
+**Not spoken:**
+- Alarms cover import, indexing, answering, audit delivery and cost; each has a RUNBOOK row.
+- The production alert address is still a placeholder; the production configuration check refuses to deploy with it.
+- The band is being updated to the EventBridge Pipe (D-270). Check it before the talk.
 
 **Reference (not spoken):**
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
@@ -38,26 +43,49 @@ clicks: 6
 <div style="width: 900px; margin: 0 auto"><FeedbackWalk :step="$clicks" /></div>
 
 <!--
-Feedback doesn't change the index, the model or retrieval. It is a signal to a person. Under every answer in Backstage there is a thumbs-up and a "report a problem" button. A thumbs-down opens a short form: an optional category and a comment on what went wrong.
+Under each answer there's a thumbs-up, and a thumbs-down called "report a problem", with an optional category and a comment.
 
-[click] The plugin sends that to POST /feedback on API Gateway, with the answer's trace id. API Gateway passes it to the same query Lambda that answered the question.
+Nothing changes automatically, because it's a signal to a person.
 
-[click] The Lambda stores 1 item per answer in the FeedbackTable, keyed by the trace id. A second click on the same answer overwrites that item rather than adding one. A thumbs-up is stored too, but nothing else happens with it.
+[click] The report goes to the API with the answer's trace id, into the same Query Lambda.
 
-[click] The table has a DynamoDB stream: every change to an item goes onto it, with the item before and after the change.
+[click] There's one item per answer in the FeedbackTable.
 
-[click] An Amazon EventBridge Pipe reads that stream. It has 1 filter: only a change whose new verdict is down gets through, so a thumbs-up never starts anything. There is no code of ours here, no Lambda function: just the Pipe, its filter and its target.
+A thumbs-up is stored, and that's all.
 
-[click] For each thumbs-down the Pipe sends 1 message to the OpsAlerts SNS topic. 1 report, 1 email. There is no daily cap, and a second thumbs-down on the same answer sends again. I kept it that simple on purpose: the requirement is that a thumbs-down reaches operations.
+[click] Every change goes onto the table's stream.
 
-[click] OpsAlerts delivers the email. The body is data only: the trace id, the time, the category and the comment. The subject is always "AWS Notification Message", because a Pipe can't set it. The email never holds the question, the answer or where the request came from. With the trace id I can open the audit record, which is the next slide. Today the email reaches my inbox; later it should go to the team that owns the documentation. Nobody owns reviewing feedback yet: that is an open operational decision.
+[click] An EventBridge Pipe reads that stream.
 
-**If useful:**
-- Status: this Pipe design (D-270) is deployed to dev, not to production. A live check on 2026-12-03 in dev: 6 thumbs-downs gave 6 emails, 0 failures and an empty DLQ, and a comment with quotes, a backslash and a new line arrived as valid JSON.
-- If sending fails, the Pipe tries each record 3 times. A record that still fails, or is more than 1 hour old, goes to a dead-letter queue (Amazon SQS, kept 14 days), and an alarm emails OpsAlerts. The queue holds only the stream position, not the comment. The report stays in the table; only that email is lost.
-- The Pipe logs errors only, without the event data, so the log names the failure but not the comment text.
-- No cap means a flood of thumbs-downs on the public route would send a flood of emails. The owner accepted that risk (D-270). The daily question cap and the spend stop are the controls on model calls.
-- Feedback items become eligible for deletion after 30 days (DynamoDB TTL). They are the source for new evaluation cases (D-226).
+It has one filter, which is that the verdict is down.
+
+So only thumbs-downs get through, and there's no code of ours in this step.
+
+[click] The Pipe then publishes each report straight to the OpsAlerts SNS topic.
+
+So that's one report, one email, with no daily cap.
+
+The requirement was simple, so I kept the design simple.
+
+The trade-off is that a flood of thumbs-downs means a flood of emails.
+
+And if a delivery keeps failing, after 3 tries it goes to a dead-letter queue, and that queue has an alarm.
+
+[click] The email has the trace id, the time, the category and the comment.
+
+It never has the question or the answer.
+
+For now it comes to me, and later it'll go to the team that owns the system.
+
+This version is deployed to dev, but not to production.
+
+**Not spoken:**
+- The visual matches (deck updated 2026-12-03): click 4 the Pipe with its 1 filter, click 5 the Pipe publishing to OpsAlerts, click 6 the email. The CoreMap ops band also shows the Pipe.
+- D-270 (2026-12-03, owner decision, deployed to dev, not to production): 1 filter (`NewImage.verdict = down`), 1 email per report, no cap, 3 tries or 1 hour, then `FeedbackNotifyDlq` with `FeedbackNotifyDlqAlarm` (`infra/constructs/feedback-notify-construct.ts`). It replaced a Lambda that batched reports and capped them at 25 emails a day (D-167). Mention that only if asked.
+- Deploy status, checked read-only 2026-12-03 (coordinator): D-270 is deployed to dev, not to production. The dev account has 1 EventBridge Pipe, state RUNNING. A live check in dev the same day (another session's uncommitted decision-log note) sent 6 thumbs-downs and got 6 emails, 0 failures, empty DLQ. Say nothing about production.
+- Accepted risk (D-270): with API protection `none`, anyone with the URL could send many thumbs-downs, and each is an email.
+- Email body (D-270): report, traceId, timestamp, category, comment; subject is always "AWS Notification Message". A repeated thumbs-down sends again.
+- Feedback items expire after 30 days. Nobody owns reviewing feedback yet: an open operational decision.
 
 **Reference (not spoken):**
 - Backstage: the thumbs-up posts verdict up at once; "report a problem" opens a category picker and a comment box, then posts verdict down (frontend/packages/backstage-plugin-rag/src/chat/FeedbackControl.tsx). The Backstage backend plugin forwards POST /api/rag/feedback to the API (frontend/packages/backstage-plugin-rag-backend/src/router.ts).
@@ -90,17 +118,27 @@ layout: default
 </style>
 
 <!--
-When someone tells me an answer was wrong, I start from the trace id. Every response carries one, the feedback email carries it, and the audit record is written under it.
+So when an answer's wrong, where do you start?
 
-This is the audit record of the Lisbon guest Wi-Fi question, a question the sample pages don't cover. The outcome is refused, and the steps field says why: no-evidence. 12 chunks were retrieved and none was cited, so the citation check refused it. That one record already tells me this was a retrieval or coverage problem, not the model ignoring a good chunk. The audit record keeps what retrieval returned, with the scores, precisely so that a retrieval miss can be told apart from a generation miss.
+I start from the trace id, because every response, every feedback email and every audit record carries it.
 
-**If useful:**
-- If the audit write fails, the request returns an error and no answer: an answer can't go out without its record. Rejected requests are logged on a best-effort basis.
-- There are 2 levels of evidence. The audit record is always on and kept 1 month. It holds the question, the outcome and steps, and the pages retrieved and cited with their scores, as links only. It does not hold the answer text or the chunk text, so it can't rebuild the answer on its own.
-- The Bedrock invocation log is the opposite: the full prompt, the retrieved chunks and the answer of every Bedrock call in the account and Region. It is opt-in, with the context switch invocationLogging=on. I turn it on in the dev account for this demo only, with synthetic questions, 1-month retention and a KMS key; turning it off deletes that log group. It is a second store of document text and questions, so it is off by default.
-- The invocation log group masks names, email and postal addresses, card numbers and keys on read, for anyone without logs:Unmask. Masking starts when the data arrives; it is not retroactive.
-- The conversation table separately keeps the last 3 turns, including answer text, for 24 hours after the last turn.
-- A CloudWatch dashboard shows the trends from the same audit records: answered, refused and error counts, the refusal rate, latency at p50 and p95, and Bedrock throttles. It tells me whether something is wrong across many questions, not why 1 answer was wrong.
+This is a real record, for a question the sample pages don't cover, about guest Wi-Fi at a Lisbon site.
+
+It was refused, and the steps field says "no-evidence".
+
+That means 12 chunks were retrieved, and none of them was cited.
+
+So it's a coverage gap.
+
+It's not the model ignoring a good chunk.
+
+And because the record keeps the retrieval scores, I can tell a retrieval miss from a generation miss.
+
+**Not spoken:**
+- Screenshot: trace 65e49e7f, 2026-12-02 23:07 UTC, log group `/rag/audit-retrieval`; same question and outcome as recorded trace 9c68d541.
+- The audit record holds the question, outcome, steps, and the pages retrieved and cited with scores, as links. Not the answer text or chunk text. Kept 1 month.
+- Bedrock invocation logging (full prompts and answers) is opt-in and off by default (D-153).
+- A CloudWatch dashboard shows trends from the same records: answered, refused, errors, latency p50 and p95, throttles.
 
 **Reference (not spoken):**
 - The screenshot shows trace 65e49e7f, 2026-12-02 23:07 UTC, log group /rag/audit-retrieval: steps [{step 0, no-evidence}], 12 retrieved, 0 cited; sourceIp and sessionHash omitted. Same question and outcome as recorded trace 9c68d541 of 2026-11-30. The capture found records only from 2026-12-02 10:06 onward, so 9c68d541 was not in the log group.

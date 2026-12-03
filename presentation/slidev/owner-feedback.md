@@ -233,3 +233,8 @@ The reranker was never switched on in any environment, so it leaves the talk.
 - [x] R9-2 Delete "Reranking is optional and switched off". (Chief: deleted, with `components/anim/RerankBA.vue`.)
 - [x] R9-3 Remove reranking from what the audience sees and hears. (Chief: "What's next?" now has "Testing each change" in place of "Reranking, if it helps", so the 3 cards hold 2, 2 and 3 items at the same text size; notes and presenter script updated. "Hybrid search and a managed reranker" in section 6 stays: it describes the Managed Knowledge Base, the rejected alternative.)
 - [x] R9-4 Add a final slide that invites questions. (Chief: "Questions?" after "Back to the payment question", with the 3 discussion points.)
+- [x] R9-5 No PCA in the talk; define "embedding" and "dimension" in a sentence or two. (Slide "Related meaning sits close together": caption and notes no longer mention variation or PCA.)
+- [x] R9-6 "Each case approved by a person" sounds like AI writing → "Questions with known answers".
+- [x] R9-7 The last slide shows only "Any questions?" in the middle.
+- [x] R9-8 Drop "Cursor and Kiro first": our own MCP server already lets you ask from anywhere ("Cursor, Kiro or any MCP agent").
+- [x] R9-9 The spoken script must line up with the slides when presenting: it is now in the speaker notes, with 1 `[click]` marker per click (116, all 47 slides match); presenter view highlights the current click's sentences.
