@@ -7,14 +7,14 @@
 // base) · 4 option: page attachments (the default parser reads PDF, Word and Excel text; D-210) · 5 option: images
 // and diagrams (a foundation-model parser, a Claude or Nova vision model, turns each picture into text; a new data source).
 // AWS services use the official icons; products outside AWS use a neutral NGlyph and their name as text.
-import { computed } from 'vue'
+import { useAutoStep } from './useAutoStep'
 import AnimStage from './AnimStage.vue'
 import AEdge from './AEdge.vue'
 import AToken from './AToken.vue'
 import NGlyph, { type Glyph } from './NGlyph.vue'
 
-const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
-const s = computed(() => props.step)
+// It plays on its own when the slide is shown, 1 step every 9 s (about 45 s in all); print and export show the last step.
+const s = useAutoStep(5, 9000)
 const LAST = 5
 
 const halo = 'paint-order: stroke; stroke: var(--page); stroke-width: 5px'

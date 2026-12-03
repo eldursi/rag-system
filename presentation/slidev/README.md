@@ -67,7 +67,7 @@ PDF copies of earlier deck versions are in `backup/`, `backup-0112/`, `backup-13
 
 ## The live demo
 
-The demo slide has no title. It shows "Backstage live demo" and follows "Querying the knowledge base
+The demo slide has no title. It shows "Backstage live demo" and follows "Querying the Knowledge Base
 through Backstage" in section 7. Its speaker note is the run sheet. The demo asks 3 questions live in
 Backstage, against dev: "What is the on-call escalation process?", the follow-up "Who owns the
 communications?", and the Lisbon guest Wi-Fi question. Then it clicks thumbs-down on 1 answer. Without a

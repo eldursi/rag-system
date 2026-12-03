@@ -60,7 +60,7 @@ Every service has its own docs, and they're spread across GitLab and Confluence.
 
 The names here are made up.
 
-Backstage, in the middle, shows the GitLab docs.
+Backstage, at the bottom, shows the GitLab docs.
 
 So where do you start?
 
@@ -290,9 +290,9 @@ I'll come back to why in a minute.
 
 The blue point is the question, and its nearest chunks light up.
 
-Top K on the screen just means the closest few.
-
 [click] What happens at this point is the augmented step.
+
+Top K on the screen just means the closest few chunks.
 
 Those chunks go into the prompt as text, along with the question and our instructions.
 
@@ -531,7 +531,7 @@ And all of it is defined in AWS CDK.
 
 So the first thing I needed to solve was getting the documentation into AWS.
 
-So let's start there.
+Let's start there.
 
 **Not spoken:**
 - Schedules: 03:00 and 12:00 UTC (`infra/constructs/sync-timing.ts`, `SYNC_SCHEDULE_HOURS_UTC`). Both schedules stay disabled until `syncSchedulesEnabled` is true.
@@ -579,6 +579,8 @@ Let's take those one at a time.
 
 So first, what do we import?
 
+*(the diagram plays on its own, about 7 seconds; talk over it)*
+
 Not every project or space is meant for everyone, right?
 
 So the deployment configuration names the projects and spaces to import.
@@ -591,7 +593,7 @@ Only the configured ones pass through it, into ImportSource and on to the corpus
 
 The importer reads only that list, and that's enforced in the code.
 
-And that edited page in the PAY space is the one we'll follow in a moment.
+And keep an eye on the PAY space, because the edited page we'll follow in a moment comes from there.
 
 Everything else stays outside and is never imported.
 
@@ -722,6 +724,8 @@ So that's a normal run.
 
 But what happens if an import fails?
 
+*(the diagram plays on its own, about 15 seconds, then holds; talk through the final picture)*
+
 There are 2 ways it can end.
 
 And what decides it is whether an importer call could still be running.
@@ -817,7 +821,7 @@ Now that we've got the documents in S3, the next thing we need to do is make the
 
 That is indexing, phase 2.
 
-It's the right of the map, inside the green dashed box.
+It's the bottom right of the map, inside the green dashed box.
 
 You might be wondering why there's a queue in between.
 
@@ -1176,7 +1180,7 @@ So let's start with Backstage.
 - The skill points at the dev API, which has no authentication (`apiProtection` `none`, ADR-0019). Sharing the skill shares the URL.
 - The title says "Knowledge Base", but the question path reads S3 Vectors directly. Do not say "query the Knowledge Base" out loud.
 
-## 25. Querying the knowledge base through Backstage
+## 25. Querying the Knowledge Base through Backstage
 
 *7 · Answering*
 
@@ -1192,11 +1196,19 @@ Each citation opens the original page.
 
 The API keeps the conversation messages in a DynamoDB table, ConversationTable, for 24 hours, and the browser only holds a session id.
 
-Why 24 hours? It started as the lifetime of a Bedrock Knowledge Base session, which is what we used for follow-ups at first. And the questions people type are worth keeping only as long as a conversation lasts.
+Why 24 hours?
+
+It started as the lifetime of a Bedrock Knowledge Base session, which is what we used for follow-ups at first.
+
+And the questions people type are worth keeping only as long as a conversation lasts.
 
 That means if you reload the page, you start a new conversation.
 
-When you ask a follow-up, the server reads the latest turns and turns your follow-up into a full question before the search, so "and which of those work for click and collect?" still finds the right pages. It keeps the latest 6 turns, and that number is a setting.
+When you ask a follow-up, the server reads the latest turns and turns your follow-up into a full question before the search.
+
+So "and which of those work for click and collect?" still finds the right pages.
+
+It keeps the latest 6 turns, and that number is a setting.
 
 So let me show you how that looks.
 
@@ -1212,7 +1224,7 @@ So let me show you how that looks.
 - Citations render as links (`CitationCard.tsx`, `href`); related pages are a separate list (`AnswerView.tsx`).
 - Sources: frontend/packages/backstage-plugin-rag/src/chat/RagChat.tsx, CitationCard.tsx, AnswerView.tsx, conversation.ts:4-7 (server keeps 6 turns by default for 24 h; the client keeps only the session id and the shown thread, in memory); frontend/packages/backstage-plugin-rag-backend/src/router.ts; frontend/packages/backstage-plugin-rag/README.md (Backstage 1.51.0 versions; ADR-0019: Backstage is the intended route).
 
-## 26. Querying the knowledge base using an agent skill
+## 26. Querying the Knowledge Base using an agent skill
 
 *7 · Answering*
 
@@ -1357,12 +1369,12 @@ That means more of this is our own code, but it's all in one place we can test a
 
 Now, I said step 4 is hybrid.
 
-Let's look at what that actually means.
+Let's look at how that actually works.
 
 **Not spoken:**
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
-- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the knowledge base through Backstage"; the non-answer check on "When a question is refused".
+- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the Knowledge Base through Backstage"; the non-answer check on "When a question is refused".
 - Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
 - Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
@@ -1388,33 +1400,33 @@ But the string itself carries very little meaning.
 
 So if we search by meaning alone, where do you think that page ends up?
 
-[click] The list by meaning appears, and the PAY-418 page might rank 9th.
+[click] Here's the list by meaning, and the PAY-418 page might only rank 9th.
 
 These ranks are illustrative.
 
-[click] The list by keywords appears, and there it ranks 1st.
+[click] And here's the list by keywords, where it ranks 1st.
 
 That's because rare words count for more.
 
 These 2 lists are only inputs: we don't pick one of them.
 
-[click] The pages slide into a third column, the combined ranking.
+[click] So what we actually use is this third column, the combined ranking.
 
 In one query, S3 Vectors ranks by meaning and by keywords, then merges the 2 rankings into 1.
 
 Each page gets points for its place in each list, more for a higher place, and the points add up, so a page near the top of either list rises.
 
-[click] PAY-418 is highlighted: it lands 2nd in the combined ranking.
+[click] And look where PAY-418 lands: 2nd in the combined ranking.
 
 We don't set any weights, which keeps it simple.
 
 But it does mean we can't tune the balance.
 
-[click] The top 12 are marked, with the label "What Ask the Docs uses".
+[click] And the top 12 of that ranking are what Ask the Docs uses.
 
 That's hybrid search: by meaning plus by keywords, merged into this one combined ranking.
 
-The top 12 go on to the prompt, and 12 is a configured number, not a tuned one.
+They go on to the prompt, and 12 is a configured number, not a tuned one.
 
 I did measure the switch to hybrid, on 25 test questions over invented pages.
 
@@ -1439,17 +1451,17 @@ Next, they need to get into the prompt.
 - Spec rows 26 and 27 are merged here: RankMerge steps 0 to 2 show why identifiers need keywords.
 - Sources: components/anim/RankMerge.vue; src/implementations/s3vectors/hybrid-retrieval.ts:1-8, 31, 53-71; contracts/query-settings.ts:192 (`numberOfResults`); deployment/production.json (`numberOfResults: 12`); .claude/reports/retrieval-ab-2026-11-26.md:5-13; eval/evaluation_set.json (case ce2); D-180, D-235.
 
-## 30. Building the prompt
+## 30. Finding the chunks for the prompt
 
 *7 · Answering*
 
-So let's follow a question into the model.
+So let's follow a question all the way into the prompt.
 
 This time it's one from the sample pages, not the PAY-418 example.
 
 What is the rollback time expectation for a deployment?
 
-[click] First comes the search, where the question becomes 1,024 numbers and we get back the closest chunks.
+[click] First comes the same search as before: the question becomes 1,024 numbers, and we get back the closest chunks.
 
 [click] And these are the chunks that came back.
 
@@ -1491,11 +1503,13 @@ So where do the chunks and the question go?
 - src/implementations/bedrock/converse-generation.ts (SYSTEM_PROMPT, lines 63-67; sent as `system` in the Converse call at line 173).
 - Component: components/anim/PromptBuild.vue (part "system").
 
-## 32. Building the user message
+## 32. Building the user prompt
 
 *7 · Answering*
 
-They go in a separate message.
+They go in a separate part, the user prompt.
+
+So the prompt has 2 halves: the system prompt with the rules, and the user prompt with the chunks and the question.
 
 The parts in angle brackets are filled in by the code.
 
@@ -1505,11 +1519,12 @@ The chunks aren't screened, because they're our own docs, and filtering them cou
 
 But that choice has a consequence, and I'll come back to it.
 
-So now both messages are ready.
+So now both halves are ready.
 
-Which model do they go to?
+How do they actually get to the model?
 
 **Not spoken:**
+- "User prompt" is the message in the `user` role of the Converse API; "user" is the role in the prompt, not the person asking.
 - `passagesPrompt`, `userContent`, `historyMessages` in `converse-generation.ts`. Follow-ups: earlier turns go in before this message, oldest first; only the new question is guard content.
 - "I'll come back to it" is answered on "The guardrails we enabled" (an instruction hidden in a page isn't screened); injection safeguards are a discussion point in the "Any questions?" notes.
 
@@ -1517,11 +1532,46 @@ Which model do they go to?
 - src/implementations/bedrock/converse-generation.ts (passagesPrompt, userContent, historyMessages).
 - Component: components/anim/PromptBuild.vue (part "user").
 
-## 33. Choosing the model
+## 33. Sending both prompts to the model
 
 *7 · Answering*
 
-They go to the model through the Bedrock Converse API.
+Here they are together.
+
+This is the 1 call we make to Bedrock, through the Converse API.
+
+*(point to: the system line)*
+
+The system prompt goes in its own field, system.
+
+*(point to: the user line)*
+
+The user prompt goes in messages, with the role user.
+
+If it's a follow-up, the earlier turns of the conversation go in just before it, oldest first.
+
+Then there are 2 settings, temperature and the maximum tokens, which I'll come to in a moment.
+
+And the last line attaches our guardrail, so Bedrock screens the question and the answer inside this same call.
+
+So that's 1 call: the rules, the chunks, the question, the settings and the guardrail, all together.
+
+Which model does it go to?
+
+**Not spoken:**
+- The code is simplified: `modelId` is `this.config.modelArn` (context `modelArn`), `inferenceConfig` comes from `this.inferenceConfig()` (`generationTemperature` 0.2, `generationMaxTokens` 800, `contracts/query-settings.ts`), and `guardrailConfig` is sent only when a guardrail is configured, with `trace: 'enabled'`.
+- Earlier turns: `historyMessages(history)`, up to the latest 6 turns (`conversationWindowTurns`, D-273), as plain user and assistant messages; only the new question is guard content.
+- A follow-up also makes 1 earlier Converse call that rewrites the question for the search (temperature 0, no guardrail); this slide shows the answer call only.
+
+**Reference (not spoken):**
+- src/implementations/bedrock/converse-generation.ts: the answer ConverseCommand (`system`, `messages`, `inferenceConfig`, `guardrailConfig`), `historyMessages`, `userContent`.
+- Component: components/anim/PromptBuild.vue (part "call").
+
+## 34. Choosing the model
+
+*7 · Answering*
+
+Here's that call as a picture: the 2 prompts go in, and an answer comes out.
 
 It runs at temperature 0.2, which keeps the wording steady and close to the chunks.
 
@@ -1529,7 +1579,7 @@ And it can write up to 800 output tokens.
 
 That's the most text the model may write in 1 answer.
 
-A token is roughly three-quarters of a word, so that's about 600 words.
+Remember, a token is roughly three-quarters of a word, so that's about 600 words.
 
 So it caps how long an answer can get, and what it can cost.
 
@@ -1561,7 +1611,7 @@ Now let's look at what sits around it.
 - Why Haiku: owner-feedback.md (cheaper; a reasoning model would bring more capability); AGENTS.md rule 6 (cost-reducing options win ties); D-45 and its amendment (Sonnet 4.5 Legacy in the dev account).
 - Component: components/anim/PromptBuild.vue (part "model").
 
-## 34. The guardrails we enabled
+## 35. The guardrails we enabled
 
 *7 · Answering*
 
@@ -1612,11 +1662,13 @@ Now let's see where each of these checks runs.
 - UI texts: frontend/packages/backstage-plugin-rag/src/chat/answer-view.ts (`toAnswerView`: "Outside what I can answer" when the answer equals `GUARDRAIL_BLOCK_TEXT`, else "Couldn't find an answer"); contracts/query-response.contract.json (`guardrailBlockText`); response shape: src/modules/serving/handler.ts (`toResponse`).
 - Screenshot: public/screenshots/plugin-refusal.png. Masking check: docs/archive/live-proof-2026-11-26.md (0.47).
 
-## 35. When a question is refused
+## 36. When a question is refused
 
 *7 · Answering*
 
 So here are those checks, in the order the code runs.
+
+*(the flow plays on its own, 1 step every 6 seconds, about 45 seconds; talk over it in order)*
 
 The boxes with the AWS icon are Guardrails, and the other 2 checks are our own code.
 
@@ -1638,7 +1690,7 @@ It checks that every cited number points to a chunk we retrieved.
 
 A bad number, or no citation at all, means a refusal.
 
-Bedrock does have its own citation features, but when we tried them they used about 66 % more tokens per question, with no clear gain, so we kept our own check.
+Bedrock does have its own citation features, but when we tried them they used about 66% more tokens per question, with no clear gain, so we kept our own check.
 
 The citation check shows the citation is real, but it doesn't show that the chunk supports the claim.
 
@@ -1693,7 +1745,7 @@ So the checks can't catch everything, and that's why we also need people to tell
 - Component: components/anim/ValidationFlow.vue (plays on its own, useAutoStep). ADR-0008; D-49; D-155; D-180; D-272; .claude/reports/dev-answers-2026-11-30/ (trace 9c68d541).
 - Moved here from the removed slide "What one question costs" (R5-4): the calls per question. The budget figures stay on "Staleness and cost management"; the 1.17 USD development spend over 1 month (sample corpus, not a production figure) is not on a slide.
 
-## 36. Phase 4: gathering feedback
+## 37. Phase 4: gathering feedback
 
 *8 · Feedback and observability*
 
@@ -1722,7 +1774,7 @@ Let's walk through what happens when someone reports a problem.
 - No trace on this slide (owner 2026-12-03: the zoomed trace duplicated the next slide); the next slide, FeedbackWalk.vue, walks the hops.
 - Sources: components/anim/CoreMap.vue; infra/constructs/query-api-construct.ts:284-289 (POST /feedback on the query Lambda); infra/retrieval-stack.ts:74-82 (FeedbackTable and its stream); infra/constructs/feedback-notify-construct.ts:49-66 (the EventBridge Pipe and its filter, verdict = down); infra/ingestion-stack.ts:58-64 (OpsAlerts and its email subscription); infra/constructs/observability-construct.ts; docs/RUNBOOK.md:57-81; deployment/production.json; infra/deployment-config.ts:260-261.
 
-## 37. Giving feedback through Backstage
+## 38. Giving feedback through Backstage
 
 *8 · Feedback and observability*
 
@@ -1740,7 +1792,7 @@ A thumbs-up is stored, and that's all.
 
 [click] Every change goes onto the table's stream.
 
-[click] An EventBridge Pipe reads that stream.
+[click] That's where the Pipe from the map comes in: it reads that stream.
 
 It has one filter, which is that the verdict is down.
 
@@ -1786,7 +1838,7 @@ What do you do with it?
 - Email: OpsAlerts gets an email subscription from context opsAlertEmail; AWS sends a confirmation email first (infra/ingestion-stack.ts:58-64).
 - Diagram: components/anim/FeedbackWalk.vue. The stream uses the official Amazon DynamoDB Stream resource icon (`public/aws-icons/AmazonDynamoDBStream.svg`). No official EventBridge Pipes icon is in the repo: the Pipe uses the Amazon EventBridge icon. Docs: docs/RUNBOOK.md, "Feedback emails"; D-270.
 
-## 38. Where to look when an answer goes wrong
+## 39. Where to look when an answer goes wrong
 
 *8 · Feedback and observability*
 
@@ -1822,13 +1874,13 @@ Let's put them all together.
 - Conversation expiry: src/implementations/dynamo/dynamo-conversation-store.ts:4-12.
 - Refusal record: .claude/reports/dev-answers-2026-11-30/audit-lisbon.json.
 
-## 39. Ask the Docs system: the full architecture
+## 40. Ask the Docs system: the full architecture
 
 *9 · The full architecture*
 
 So here's the whole system, with every phase lit.
 
-Along the bottom, the docs are imported and indexed.
+Through the middle, the docs are imported and indexed.
 
 Along the top, questions come in, and Amazon Bedrock generates the answers from what was indexed.
 
@@ -1865,7 +1917,7 @@ And that's part of what comes next.
 - Section 9 holds only this recap (owner R7-1 removed the 2 evaluation slides, 2026-12-03). It closes the build story of sections 4 to 8, so it keeps its own section label instead of opening "Next steps".
 - Sources: components/anim/CoreMap.vue; sections 5 to 8 of this talk.
 
-## 40. Game placeholder
+## 41. Game placeholder
 
 *10 · Live demo*
 
@@ -1874,7 +1926,7 @@ Placeholder only. This page is hidden and does not show in the talk.
 **Reference (not spoken):**
 - Spec row 40: optional, owner decides.
 
-## 41. What's next: ask from where you already work
+## 42. What's next: ask from where you already work
 
 *10 · Next steps*
 
@@ -1946,11 +1998,13 @@ Same checks, wherever you ask from.
 - "Same checks": every route calls `POST /query`, so each answer passes `AnswerPolicy.finalise` (the grounding check), the guardrail and the audit write (AGENTS.md rules 5 and 8).
 - Diagram: components/anim/NextAskFrom.vue (steps 0 to 4). AWS icons from `public/aws-icons/`; the channels use neutral line glyphs (components/anim/NGlyph.vue), never brand logos (owner-feedback.md: third-party pictures never go on a slide).
 
-## 42. What's next: more sources to answer from
+## 43. What's next: more sources to answer from
 
 *10 · Next steps*
 
 Now moving on to what it knows.
+
+*(the diagram builds on its own, 1 source about every 9 seconds; talk over it)*
 
 Everything it answers from goes through 1 pipeline.
 
@@ -1958,11 +2012,11 @@ Our importers copy documents into the corpus bucket.
 
 Then Bedrock Knowledge Bases indexes them into S3 Vectors.
 
-[click] Today that's 2 sources.
+Today that's 2 sources.
 
 GitLab Markdown and Confluence pages.
 
-[click] The first option is Lucid diagrams.
+The first option is Lucid diagrams.
 
 So answers could come from Lucidchart too.
 
@@ -1970,7 +2024,7 @@ That would be 1 more importer.
 
 I haven't looked yet at how we'd export them.
 
-[click] Then SharePoint.
+Then SharePoint.
 
 Now, Bedrock does have a SharePoint connector.
 
@@ -1978,7 +2032,7 @@ But it can no longer be added to a knowledge base like ours.
 
 So it would be our own importer, the same as GitLab.
 
-[click] Then page attachments, from Confluence and GitLab.
+Then page attachments, from Confluence and GitLab.
 
 Bedrock already reads the text in PDF, Word and Excel files.
 
@@ -1986,7 +2040,7 @@ So the work is on our side.
 
 Our importers only take text files today.
 
-[click] And images and diagrams.
+And images and diagrams.
 
 Bedrock can give each picture to a vision model, and index the text the model writes about it.
 
@@ -2017,15 +2071,17 @@ How do we know it actually helped?
 - More sources: D-50 (1 shared engine; a source is an adapter). GitLab attachments: which file types join `.md` is an open question in ticket 81 [VERIFY].
 - Diagram: components/anim/NextKnowledgeIn.vue (steps 0 to 5), same resources as the core map (import-source-construct.ts, index-source-construct.ts).
 
-## 43. What's next: proving each change helps
+## 44. Evaluation
 
 *10 · Next steps*
 
-That's the last part.
+That's the last part, evaluation.
 
 Proving that a change helps.
 
-Remember the evaluation set from a moment ago?
+*(the loop builds on its own, 1 step about every 7 seconds; talk over it)*
+
+Remember the evaluation set I mentioned earlier?
 
 Those were 28 questions on sample pages I wrote.
 
@@ -2033,13 +2089,13 @@ Say we change a prompt, a model or a search setting.
 
 How do we know the answers got better, and not worse?
 
-[click] We start from a test set made from our own pages.
+We start from a test set made from our own pages.
 
 Questions where we already know the right answer.
 
 A script can already draft them.
 
-[click] We run the set through the API.
+We run the set through the API.
 
 And AgentCore Evaluations scores each answer against the known answer.
 
@@ -2047,9 +2103,9 @@ The scoring code is already there.
 
 The option is to run it on every change.
 
-[click] Then we compare the scores, before and after the change.
+Then we compare the scores, before and after the change.
 
-[click] And we keep a change only if the answers get better.
+And we keep a change only if the answers get better.
 
 Then the next change goes round the same loop.
 

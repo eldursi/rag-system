@@ -15,7 +15,7 @@ Now that we've got the documents in S3, the next thing we need to do is make the
 
 That is indexing, phase 2.
 
-It's the right of the map, inside the green dashed box.
+It's the bottom right of the map, inside the green dashed box.
 
 You might be wondering why there's a queue in between.
 

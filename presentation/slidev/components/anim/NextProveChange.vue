@@ -5,14 +5,14 @@
 // (built-in judges, today run by hand: eval/score.py --judge agentcore, D-154, D-155) · 3 compare the scores before
 // and after · 4 keep the change or drop it, then the next change. Today the scores block nothing (D-213).
 // No official AgentCore icon is in the repo: AgentCore Evaluations uses the Amazon Bedrock icon, with its full name.
-import { computed } from 'vue'
+import { useAutoStep } from './useAutoStep'
 import AnimStage from './AnimStage.vue'
 import AEdge from './AEdge.vue'
 import AToken from './AToken.vue'
 import NGlyph, { type Glyph } from './NGlyph.vue'
 
-const props = withDefaults(defineProps<{ step?: number }>(), { step: 0 })
-const s = computed(() => props.step)
+// It plays on its own when the slide is shown, 1 step every 7 s (about 28 s in all); print and export show the last step.
+const s = useAutoStep(4, 7000)
 const LAST = 4
 
 const T = 92, B = 290 // card row centres

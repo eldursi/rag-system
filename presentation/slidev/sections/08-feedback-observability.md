@@ -63,7 +63,7 @@ A thumbs-up is stored, and that's all.
 
 [click] Every change goes onto the table's stream.
 
-[click] An EventBridge Pipe reads that stream.
+[click] That's where the Pipe from the map comes in: it reads that stream.
 
 It has one filter, which is that the verdict is down.
 

@@ -96,7 +96,7 @@ layout: default
 
 <div class="sec a">7 · Answering</div>
 
-# Querying the knowledge base through Backstage
+# Querying the Knowledge Base through Backstage
 
 <div class="flow a mt-m bs-strip">
   <div class="st"><b>Frontend plugin</b>chat, citations, feedback</div><div class="ar"></div>
@@ -125,11 +125,19 @@ Each citation opens the original page.
 
 The API keeps the conversation messages in a DynamoDB table, ConversationTable, for 24 hours, and the browser only holds a session id.
 
-Why 24 hours? It started as the lifetime of a Bedrock Knowledge Base session, which is what we used for follow-ups at first. And the questions people type are worth keeping only as long as a conversation lasts.
+Why 24 hours?
+
+It started as the lifetime of a Bedrock Knowledge Base session, which is what we used for follow-ups at first.
+
+And the questions people type are worth keeping only as long as a conversation lasts.
 
 That means if you reload the page, you start a new conversation.
 
-When you ask a follow-up, the server reads the latest turns and turns your follow-up into a full question before the search, so "and which of those work for click and collect?" still finds the right pages. It keeps the latest 6 turns, and that number is a setting.
+When you ask a follow-up, the server reads the latest turns and turns your follow-up into a full question before the search.
+
+So "and which of those work for click and collect?" still finds the right pages.
+
+It keeps the latest 6 turns, and that number is a setting.
 
 So let me show you how that looks.
 
@@ -228,7 +236,7 @@ layout: default
 
 <div class="sec a">7 · Answering</div>
 
-# Querying the knowledge base using an agent skill
+# Querying the Knowledge Base using an agent skill
 
 <div><img class="skill-shot" src="/screenshots/skill-md.png" alt="The first 17 lines of skills/ask-dunelm-docs/SKILL.md in a dark editor: the front matter with name ask-dunelm-docs and its description, the introduction, the base URL, the line saying the skill works only when apiProtection is none, and step 1, Ask"></div>
 
@@ -461,12 +469,12 @@ That means more of this is our own code, but it's all in one place we can test a
 
 Now, I said step 4 is hybrid.
 
-Let's look at what that actually means.
+Let's look at how that actually works.
 
 **Not spoken:**
 - Optional, if time: "I never want to return an answer we can't account for. The price is that an audit outage becomes an answering outage."
 - Trace: `components/anim/CoreMap.vue` (`ZHOPSQ`, 8 hops, about 2.3 s each). The audit hop is not drawn in the zoom.
-- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the knowledge base through Backstage"; the non-answer check on "When a question is refused".
+- Also not drawn: the non-answer check (1 more model call after grounding, on by default, `NON_ANSWER_CHECK`), and on a follow-up the session read, the rewrite and the session save. The rewrite is explained on "Querying the Knowledge Base through Backstage"; the non-answer check on "When a question is refused".
 - Removing the RetrieveAndGenerate path took out about 700 lines and a second store of conversation data (D-203). D-180, D-235.
 - Lambda timeout 25 s, 4 s held back for the audit write; a timeout returns 504 (D-246). Exit codes: Content pause 503; Spend stop or cap 429; refusal 200 with `refused: true`; grounding or audit unavailable 502.
 
@@ -505,33 +513,33 @@ But the string itself carries very little meaning.
 
 So if we search by meaning alone, where do you think that page ends up?
 
-[click] The list by meaning appears, and the PAY-418 page might rank 9th.
+[click] Here's the list by meaning, and the PAY-418 page might only rank 9th.
 
 These ranks are illustrative.
 
-[click] The list by keywords appears, and there it ranks 1st.
+[click] And here's the list by keywords, where it ranks 1st.
 
 That's because rare words count for more.
 
 These 2 lists are only inputs: we don't pick one of them.
 
-[click] The pages slide into a third column, the combined ranking.
+[click] So what we actually use is this third column, the combined ranking.
 
 In one query, S3 Vectors ranks by meaning and by keywords, then merges the 2 rankings into 1.
 
 Each page gets points for its place in each list, more for a higher place, and the points add up, so a page near the top of either list rises.
 
-[click] PAY-418 is highlighted: it lands 2nd in the combined ranking.
+[click] And look where PAY-418 lands: 2nd in the combined ranking.
 
 We don't set any weights, which keeps it simple.
 
 But it does mean we can't tune the balance.
 
-[click] The top 12 are marked, with the label "What Ask the Docs uses".
+[click] And the top 12 of that ranking are what Ask the Docs uses.
 
 That's hybrid search: by meaning plus by keywords, merged into this one combined ranking.
 
-The top 12 go on to the prompt, and 12 is a configured number, not a tuned one.
+They go on to the prompt, and 12 is a configured number, not a tuned one.
 
 I did measure the switch to hybrid, on 25 test questions over invented pages.
 
@@ -564,20 +572,20 @@ clicks: 2
 
 <div class="sec a">7 · Answering</div>
 
-# Building the prompt
+# Finding the chunks for the prompt
 
 <div class="w-walk"><PromptBuild part="search" :step="$clicks" /></div>
 
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-So let's follow a question into the model.
+So let's follow a question all the way into the prompt.
 
 This time it's one from the sample pages, not the PAY-418 example.
 
 What is the rollback time expectation for a deployment?
 
-[click] First comes the search, where the question becomes 1,024 numbers and we get back the closest chunks.
+[click] First comes the same search as before: the question becomes 1,024 numbers, and we get back the closest chunks.
 
 [click] And these are the chunks that came back.
 
@@ -636,14 +644,16 @@ layout: default
 
 <div class="sec a">7 · Answering</div>
 
-# Building the user message
+# Building the user prompt
 
 <div class="w-walk"><PromptBuild part="user" :step="$clicks" /></div>
 
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-They go in a separate message.
+They go in a separate part, the user prompt.
+
+So the prompt has 2 halves: the system prompt with the rules, and the user prompt with the chunks and the question.
 
 The parts in angle brackets are filled in by the code.
 
@@ -653,17 +663,63 @@ The chunks aren't screened, because they're our own docs, and filtering them cou
 
 But that choice has a consequence, and I'll come back to it.
 
-So now both messages are ready.
+So now both halves are ready.
 
-Which model do they go to?
+How do they actually get to the model?
 
 **Not spoken:**
+- "User prompt" is the message in the `user` role of the Converse API; "user" is the role in the prompt, not the person asking.
 - `passagesPrompt`, `userContent`, `historyMessages` in `converse-generation.ts`. Follow-ups: earlier turns go in before this message, oldest first; only the new question is guard content.
 - "I'll come back to it" is answered on "The guardrails we enabled" (an instruction hidden in a page isn't screened); injection safeguards are a discussion point in the "Any questions?" notes.
 
 **Reference (not spoken):**
 - src/implementations/bedrock/converse-generation.ts (passagesPrompt, userContent, historyMessages).
 - Component: components/anim/PromptBuild.vue (part "user").
+-->
+
+---
+layout: default
+---
+
+<div class="sec a">7 · Answering</div>
+
+# Sending both prompts to the model
+
+<div class="w-walk"><PromptBuild part="call" :step="$clicks" /></div>
+
+<style>.w-walk { width: 900px; margin: 0 auto; }</style>
+
+<!--
+Here they are together.
+
+This is the 1 call we make to Bedrock, through the Converse API.
+
+*(point to: the system line)*
+
+The system prompt goes in its own field, system.
+
+*(point to: the user line)*
+
+The user prompt goes in messages, with the role user.
+
+If it's a follow-up, the earlier turns of the conversation go in just before it, oldest first.
+
+Then there are 2 settings, temperature and the maximum tokens, which I'll come to in a moment.
+
+And the last line attaches our guardrail, so Bedrock screens the question and the answer inside this same call.
+
+So that's 1 call: the rules, the chunks, the question, the settings and the guardrail, all together.
+
+Which model does it go to?
+
+**Not spoken:**
+- The code is simplified: `modelId` is `this.config.modelArn` (context `modelArn`), `inferenceConfig` comes from `this.inferenceConfig()` (`generationTemperature` 0.2, `generationMaxTokens` 800, `contracts/query-settings.ts`), and `guardrailConfig` is sent only when a guardrail is configured, with `trace: 'enabled'`.
+- Earlier turns: `historyMessages(history)`, up to the latest 6 turns (`conversationWindowTurns`, D-273), as plain user and assistant messages; only the new question is guard content.
+- A follow-up also makes 1 earlier Converse call that rewrites the question for the search (temperature 0, no guardrail); this slide shows the answer call only.
+
+**Reference (not spoken):**
+- src/implementations/bedrock/converse-generation.ts: the answer ConverseCommand (`system`, `messages`, `inferenceConfig`, `guardrailConfig`), `historyMessages`, `userContent`.
+- Component: components/anim/PromptBuild.vue (part "call").
 -->
 
 ---
@@ -680,7 +736,7 @@ clicks: 1
 <style>.w-walk { width: 900px; margin: 0 auto; }</style>
 
 <!--
-They go to the model through the Bedrock Converse API.
+Here's that call as a picture: the 2 prompts go in, and an answer comes out.
 
 It runs at temperature 0.2, which keeps the wording steady and close to the chunks.
 
@@ -688,7 +744,7 @@ And it can write up to 800 output tokens.
 
 That's the most text the model may write in 1 answer.
 
-A token is roughly three-quarters of a word, so that's about 600 words.
+Remember, a token is roughly three-quarters of a word, so that's about 600 words.
 
 So it caps how long an answer can get, and what it can cost.
 
@@ -826,6 +882,8 @@ layout: default
 <!--
 So here are those checks, in the order the code runs.
 
+*(the flow plays on its own, 1 step every 6 seconds, about 45 seconds; talk over it in order)*
+
 The boxes with the AWS icon are Guardrails, and the other 2 checks are our own code.
 
 First, Guardrails screens the question, and if it blocks, the model never answers.
@@ -846,7 +904,7 @@ It checks that every cited number points to a chunk we retrieved.
 
 A bad number, or no citation at all, means a refusal.
 
-Bedrock does have its own citation features, but when we tried them they used about 66 % more tokens per question, with no clear gain, so we kept our own check.
+Bedrock does have its own citation features, but when we tried them they used about 66% more tokens per question, with no clear gain, so we kept our own check.
 
 The citation check shows the citation is real, but it doesn't show that the chunk supports the claim.
 

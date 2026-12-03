@@ -7,17 +7,20 @@
 // in src/implementations/bedrock/converse-generation.ts; temperature 0.2 and 800 tokens:
 // contracts/query-settings.ts.
 // Scenes: 0 the question · 1 the search · 2 the returned chunks · 3 the system prompt · 4 the user message ·
-// 5 the model call, an answer out · 6 the model choice. The deck splits them over 4 slides with `part`:
-// search (scenes 0-2, clicks 2), system (3), user (4), model (5-6, clicks 1). The slide passes its own click count.
+// 5 the model call, an answer out · 6 the model choice · 7 the whole Converse request (both prompts together).
+// The deck splits them over 5 slides with `part`: search (scenes 0-2, clicks 2), system (3), user (4),
+// call (7), model (5-6, clicks 1). The slide passes its own click count.
+// Scene 7 is the ConverseCommand in converse-generation.ts (answer call), simplified: inferenceConfig() and the
+// guardrail condition are shown with their values (contracts/query-settings.ts).
 import { computed } from 'vue'
 import AnimStage from './AnimStage.vue'
 import ANode from './ANode.vue'
 import AEdge from './AEdge.vue'
 import AToken from './AToken.vue'
 
-type Part = 'search' | 'system' | 'user' | 'model'
+type Part = 'search' | 'system' | 'user' | 'call' | 'model'
 const props = withDefaults(defineProps<{ step?: number, part?: Part }>(), { step: 0, part: 'search' })
-const FIRST: Record<Part, number> = { search: 0, system: 3, user: 4, model: 5 }
+const FIRST: Record<Part, number> = { search: 0, system: 3, user: 4, call: 7, model: 5 }
 const s = computed(() => FIRST[props.part] + props.step)
 // 1 scene at a time: the scene for this click is full strength, every other one is gone.
 const on = (k: number) => (s.value === k ? 1 : 0)
@@ -34,9 +37,10 @@ const captions = [
   'The question becomes 1,024 numbers; S3 Vectors finds the closest chunks',
   'Up to 12 chunks come back, numbered [1] to [12]',
   'The system prompt: fixed rules, and no placeholders',
-  'The code puts the chunks and the question in a separate message',
+  'The user prompt: the chunks and the question, sent with the system prompt',
   'The model writes an answer that cites the chunks it used',
   '',
+  '1 Converse call sends the system prompt and the user prompt together',
 ]
 </script>
 
@@ -60,7 +64,7 @@ const captions = [
           <text x="240" y="242" text-anchor="middle" style="font-size: 15px; fill: var(--muted)">1,024 numbers</text>
         </ANode>
         <AEdge d="M337,210 L417,210" kind="q" :at="1" :flow="1" />
-        <ANode :x="520" :y="210" :w="196" :h="96" label="Amazon S3 Vectors" sub="match by meaning" kind="p" :at="1" :hi="1" :size="17" />
+        <ANode :x="520" :y="210" :w="196" :h="96" label="Amazon S3 Vectors" sub="meaning + keywords" kind="p" :at="1" :hi="1" :size="17" />
         <AEdge d="M620,210 L700,210" kind="p" :at="1" :flow="1" />
         <ANode :x="780" :y="210" :w="150" :h="70" label="12 nearest" sub="chunks" kind="p" :at="1" :size="18" />
         <AToken d="M240,88 L240,150" :at="1" :until="2" label="question" kind="q" :ms="900" :size="15" vanish />
@@ -89,7 +93,7 @@ const captions = [
       <!-- 5 into the model, an answer out -->
       <g class="anim-fade" :opacity="on(5)">
         <ANode :x="120" :y="110" :w="200" :h="70" label="System prompt" sub="the fixed rules" kind="x" :at="5" :size="17" />
-        <ANode :x="120" :y="230" :w="200" :h="86" label="User message" sub="chunks + question" kind="q" :at="5" :size="17" />
+        <ANode :x="120" :y="230" :w="200" :h="86" label="User prompt" sub="chunks + question" kind="q" :at="5" :size="17" />
         <AEdge d="M222,110 L300,160" kind="x" :at="5" :flow="5" />
         <AEdge d="M222,230 L300,190" kind="q" :at="5" :flow="5" />
         <ANode :x="410" :y="175" :w="210" :h="96" label="" kind="q" :at="5" :hi="5">
@@ -133,13 +137,13 @@ const captions = [
           <div class="row"><span class="ln">67</span><span class="ind st">'in the list. If the passages do not answer the question, say so and cite nothing.'<span class="op">;</span></span></div>
         </div>
       </div>
-      <p class="pb-note">The code says <b>passages</b> for the numbered chunks. This text has no placeholder.</p>
+      <p class="pb-note">The code says <b>passages</b> for the numbered chunks.</p>
     </div>
 
     <div class="pb-scene" :class="{ on: s === 4 }">
       <div class="pb-editor">
         <div class="pb-bar"><span class="dot r" /><span class="dot a" /><span class="dot g" />
-          <span class="pb-file">the user message: passagesPrompt() and userContent(), same file</span></div>
+          <span class="pb-file">the user prompt: passagesPrompt() and userContent(), same file</span></div>
         <div class="pb-msg">
 <pre class="pb-code pb-block"><span class="pb-tag">content block 1: text</span>
 Passages:
@@ -158,6 +162,29 @@ only this block.</span></pre>
         </div>
       </div>
       <p class="pb-note"><span class="ins">‹ ›</span> inserted by the code. Every other character is sent as shown.</p>
+    </div>
+
+    <div class="pb-scene" :class="{ on: s === 7 }">
+      <div class="pb-editor">
+        <div class="pb-bar"><span class="dot r" /><span class="dot a" /><span class="dot g" />
+          <span class="pb-file">src/implementations/bedrock/converse-generation.ts, simplified</span></div>
+        <div class="pb-call">
+<pre class="pb-code pb-block"><span class="kw">new</span> ConverseCommand({
+  modelId: <span class="ins">‹model from configuration›</span>,
+  <span class="pb-hl sys">system: [{ text: SYSTEM_PROMPT }],</span>
+  messages: [
+    <span class="pb-small">...earlier turns, if any,</span>
+    <span class="pb-hl usr">{ role: 'user', content: userContent(…) },</span>
+  ],
+  inferenceConfig: { temperature: 0.2, maxTokens: 800 },
+  guardrailConfig: { <span class="ins">‹our guardrail›</span> },
+})</pre>
+          <div class="pb-side">
+            <div class="pb-chip sys">The system prompt<br><span>the fixed rules</span></div>
+            <div class="pb-chip usr">The user prompt<br><span>the chunks and the question</span></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -188,5 +215,15 @@ mark { background: var(--tint-amber); color: var(--amber); font-weight: 700; bor
 .pb-tag { display: inline-block; font-family: inherit; font-size: 14px; font-weight: 700; color: var(--blue); margin-bottom: 4px; }
 .pb-small { font-size: 14px; color: var(--muted); }
 .ins { color: var(--amber); background: var(--tint-amber); border: 1.5px dashed var(--amber); border-radius: 4px; padding: 0 4px; font-weight: 700; }
+.pb-call { display: flex; align-items: center; }
+.pb-call .pb-block { font-size: 17px; line-height: 1.6; }
+.pb-hl { border-radius: 4px; padding: 1px 4px; font-weight: 700; }
+.pb-hl.sys { background: transparent; outline: 2px solid var(--slate); }
+.pb-hl.usr { background: var(--tint-blue); outline: 2px solid var(--blue); }
+.pb-side { flex: 0 0 250px; display: flex; flex-direction: column; gap: 18px; padding: 14px; }
+.pb-chip { border-radius: 10px; padding: 10px 12px; font-size: 17px; font-weight: 750; text-align: center; background: var(--card); }
+.pb-chip span { font-size: 15px; font-weight: 600; color: var(--muted); }
+.pb-chip.sys { border: 2.5px solid var(--slate); }
+.pb-chip.usr { border: 2.5px solid var(--blue); }
 .pb-note { margin: 12px 0 0; font-size: 18px; text-align: center; color: var(--text); }
 </style>

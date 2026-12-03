@@ -63,7 +63,7 @@ And all of it is defined in AWS CDK.
 
 So the first thing I needed to solve was getting the documentation into AWS.
 
-So let's start there.
+Let's start there.
 
 **Not spoken:**
 - Schedules: 03:00 and 12:00 UTC (`infra/constructs/sync-timing.ts`, `SYNC_SCHEDULE_HOURS_UTC`). Both schedules stay disabled until `syncSchedulesEnabled` is true.

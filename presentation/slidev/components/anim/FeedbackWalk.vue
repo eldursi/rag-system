@@ -31,7 +31,7 @@ const halo = 'paint-order: stroke; stroke: var(--page); stroke-width: 5px'
 type R = { id: string, x: number, y: number, icon: string, name: string[], sub: string, hi: Hi, up?: boolean }
 const res: R[] = [
   { id: 'apigw', x: 270, y: R1, icon: 'AmazonAPIGateway', name: ['Amazon', 'API Gateway'], sub: 'POST /feedback', hi: [0, 1], up: true },
-  { id: 'query', x: 455, y: R1, icon: 'AWSLambda', name: ['AWS Lambda'], sub: 'query Lambda', hi: [1, 2], up: true },
+  { id: 'query', x: 455, y: R1, icon: 'AWSLambda', name: ['AWS Lambda'], sub: 'Query Lambda', hi: [1, 2], up: true },
   { id: 'table', x: 640, y: R1, icon: 'AmazonDynamoDB', name: ['Amazon DynamoDB'], sub: 'FeedbackTable', hi: [2, 3], up: true },
   { id: 'stream', x: 850, y: R1, icon: 'AmazonDynamoDBStream', name: ['Amazon DynamoDB', 'Streams'], sub: 'FeedbackTable stream', hi: [3, 4], up: true },
   { id: 'pipe', x: 850, y: R2, icon: 'AmazonEventBridge', name: ['Amazon EventBridge', 'Pipes'], sub: 'feedback pipe', hi: [4, 5] },
@@ -64,8 +64,8 @@ const tokenPath = (h: Hop) => {
 }
 const captions = [
   'In Backstage, "Send report" sends the verdict, a category and a comment',
-  'API Gateway passes POST /feedback to the query Lambda',
-  'The query Lambda stores 1 item per answer; a thumbs-up is stored too',
+  'API Gateway passes POST /feedback to the Query Lambda',
+  'The Query Lambda stores 1 item per answer; a thumbs-up is stored too',
   'Every change to FeedbackTable goes onto its DynamoDB stream',
   'The EventBridge Pipe keeps only changes whose new verdict is down',
   'Each thumbs-down becomes 1 message to the OpsAlerts topic',

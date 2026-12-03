@@ -33,7 +33,7 @@ Every service has its own docs, and they're spread across GitLab and Confluence.
 
 The names here are made up.
 
-Backstage, in the middle, shows the GitLab docs.
+Backstage, at the bottom, shows the GitLab docs.
 
 So where do you start?
 

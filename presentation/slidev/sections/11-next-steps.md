@@ -81,17 +81,18 @@ Same checks, wherever you ask from.
 
 ---
 layout: default
-clicks: 5
 ---
 
 <div class="sec">10 · Next steps</div>
 
 # What's next: more sources to answer from
 
-<div style="width: 900px; margin: 22px auto 0"><NextKnowledgeIn :step="$clicks" /></div>
+<div style="width: 900px; margin: 22px auto 0"><NextKnowledgeIn /></div>
 
 <!--
 Now moving on to what it knows.
+
+*(the diagram builds on its own, 1 source about every 9 seconds; talk over it)*
 
 Everything it answers from goes through 1 pipeline.
 
@@ -99,11 +100,11 @@ Our importers copy documents into the corpus bucket.
 
 Then Bedrock Knowledge Bases indexes them into S3 Vectors.
 
-[click] Today that's 2 sources.
+Today that's 2 sources.
 
 GitLab Markdown and Confluence pages.
 
-[click] The first option is Lucid diagrams.
+The first option is Lucid diagrams.
 
 So answers could come from Lucidchart too.
 
@@ -111,7 +112,7 @@ That would be 1 more importer.
 
 I haven't looked yet at how we'd export them.
 
-[click] Then SharePoint.
+Then SharePoint.
 
 Now, Bedrock does have a SharePoint connector.
 
@@ -119,7 +120,7 @@ But it can no longer be added to a knowledge base like ours.
 
 So it would be our own importer, the same as GitLab.
 
-[click] Then page attachments, from Confluence and GitLab.
+Then page attachments, from Confluence and GitLab.
 
 Bedrock already reads the text in PDF, Word and Excel files.
 
@@ -127,7 +128,7 @@ So the work is on our side.
 
 Our importers only take text files today.
 
-[click] And images and diagrams.
+And images and diagrams.
 
 Bedrock can give each picture to a vision model, and index the text the model writes about it.
 
@@ -161,21 +162,22 @@ How do we know it actually helped?
 
 ---
 layout: default
-clicks: 4
 ---
 
 <div class="sec">10 · Next steps</div>
 
-# What's next: proving each change helps
+# Evaluation
 
-<div style="width: 900px; margin: 22px auto 0"><NextProveChange :step="$clicks" /></div>
+<div style="width: 900px; margin: 22px auto 0"><NextProveChange /></div>
 
 <!--
-That's the last part.
+That's the last part, evaluation.
 
 Proving that a change helps.
 
-Remember the evaluation set from a moment ago?
+*(the loop builds on its own, 1 step about every 7 seconds; talk over it)*
+
+Remember the evaluation set I mentioned earlier?
 
 Those were 28 questions on sample pages I wrote.
 
@@ -183,13 +185,13 @@ Say we change a prompt, a model or a search setting.
 
 How do we know the answers got better, and not worse?
 
-[click] We start from a test set made from our own pages.
+We start from a test set made from our own pages.
 
 Questions where we already know the right answer.
 
 A script can already draft them.
 
-[click] We run the set through the API.
+We run the set through the API.
 
 And AgentCore Evaluations scores each answer against the known answer.
 
@@ -197,9 +199,9 @@ The scoring code is already there.
 
 The option is to run it on every change.
 
-[click] Then we compare the scores, before and after the change.
+Then we compare the scores, before and after the change.
 
-[click] And we keep a change only if the answers get better.
+And we keep a change only if the answers get better.
 
 Then the next change goes round the same loop.
 
@@ -229,11 +231,7 @@ And that brings me to the end.
 layout: default
 ---
 
-<div class="qend">Any questions?</div>
-
-<style>
-.qend { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 88px; font-weight: 800; letter-spacing: -0.02em; }
-</style>
+<QuestionsEnd />
 
 <!--
 Thank you.
@@ -243,10 +241,11 @@ Any questions?
 *(pause)*
 
 **Not spoken:**
-- This slide shows only "Any questions?". Leave it up until the end.
+- This slide shows only "Any questions?": 3 chat bubbles with typing dots pop up, then merge into 1 big "Any questions?" bubble (about 4 s, plays on its own). Leave it up until the end.
 - If the room is quiet, 3 points where I want a challenge (from the removed slide "Back to the payment question", owner 2026-12-03): How should we judge whether an answer is correct and complete? Is choosing whole projects and spaces enough, or do we need control per page? Which injection safeguards and tests do we need before company pages are indexed? (anyone who can edit an indexed page could plant an instruction).
 - No clicks.
 
 **Reference (not spoken):**
 - Owner, 2026-12-03: the last slide shows only "Any questions?" in the middle.
+- Owner, 2026-12-03: make it more exciting; chose the chat-bubble option. Component: components/anim/QuestionsEnd.vue (useAutoStep).
 -->

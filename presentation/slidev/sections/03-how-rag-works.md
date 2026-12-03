@@ -98,9 +98,9 @@ I'll come back to why in a minute.
 
 The blue point is the question, and its nearest chunks light up.
 
-Top K on the screen just means the closest few.
-
 [click] What happens at this point is the augmented step.
+
+Top K on the screen just means the closest few chunks.
 
 Those chunks go into the prompt as text, along with the question and our instructions.
 

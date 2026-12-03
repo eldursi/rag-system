@@ -17,7 +17,7 @@ layout: default
 <!--
 So here's the whole system, with every phase lit.
 
-Along the bottom, the docs are imported and indexed.
+Through the middle, the docs are imported and indexed.
 
 Along the top, questions come in, and Amazon Bedrock generates the answers from what was indexed.
 

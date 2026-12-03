@@ -48,6 +48,8 @@ layout: default
 <!--
 So first, what do we import?
 
+*(the diagram plays on its own, about 7 seconds; talk over it)*
+
 Not every project or space is meant for everyone, right?
 
 So the deployment configuration names the projects and spaces to import.
@@ -60,7 +62,7 @@ Only the configured ones pass through it, into ImportSource and on to the corpus
 
 The importer reads only that list, and that's enforced in the code.
 
-And that edited page in the PAY space is the one we'll follow in a moment.
+And keep an eye on the PAY space, because the edited page we'll follow in a moment comes from there.
 
 Everything else stays outside and is never imported.
 
@@ -216,6 +218,8 @@ layout: default
 
 <!--
 But what happens if an import fails?
+
+*(the diagram plays on its own, about 15 seconds, then holds; talk through the final picture)*
 
 There are 2 ways it can end.
 
