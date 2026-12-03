@@ -386,6 +386,8 @@ Optional settings for after this guide, each set only when the person with AWS a
 
 - `apiProtection=secret-header`: the API refuses requests without the shared secret header.
   Steps under "After this guide".
+- `conversationWindowTurns=N` (1 to 20, default 6): how many of the latest turns a follow-up session keeps
+  and sends to the model. A larger window costs more per follow-up question (D-273).
 - `evalSchedule=<EventBridge schedule expression>`, for example `rate(1 day)`: a scheduled
   evaluation run through `/query`. Each run asks every evaluation case, so it can spend the
   whole Daily question cap. Unset means no schedule. In `secret-header` mode its requests get 403.
