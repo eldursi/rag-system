@@ -13,6 +13,8 @@ export interface CitationView {
   index: number;
   label: string;
   href: string | null;
+  /** "updated 20 Nov 2026" in the user's locale, or absent when the source has no date. */
+  updated?: string;
 }
 
 /**
@@ -59,12 +61,17 @@ export interface ErrorView {
   index?: IndexView;
 }
 
+function formatDate(epochSeconds: number): string {
+  return new Date(epochSeconds * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
 /** The source card for citation number `index` (1-based). */
 export function toCitationView(citation: RagCitation, index: number): CitationView {
   return {
     index,
     label: citation.title?.trim() || citation.sourceUri || `Source ${index}`,
     href: isHttpUrl(citation.sourceUri) ? citation.sourceUri : null,
+    ...(citation.modifiedAt === undefined ? {} : { updated: `updated ${formatDate(citation.modifiedAt)}` }),
   };
 }
 

@@ -7,6 +7,8 @@
 export interface RagCitation {
   title?: string;
   sourceUri?: string;
+  /** When the source last changed, in epoch seconds. Absent when the source has no date. */
+  modifiedAt?: number;
 }
 
 /**

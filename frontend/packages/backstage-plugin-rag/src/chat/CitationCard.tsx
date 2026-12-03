@@ -28,6 +28,7 @@ export function CitationCard({ citation }: CitationCardProps): React.JSX.Element
         ) : (
           <span className="rag-chat__citation-title">{citation.label}</span>
         )}
+        {citation.updated && <span className="rag-chat__citation-date">{citation.updated}</span>}
       </div>
     </li>
   );

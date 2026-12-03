@@ -3027,3 +3027,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Result.** On the dev KB, 7 cases with 1 ingestion job each. A metadata-only change applies `deprecated=true` without re-embedding. A body with no, or a stale, metadata file and an orphan metadata file never fail a job. The KB never serves content that its own metadata file marks deprecated. A vector with no `deprecated` key passes the filter `$ne: true`. Identical bytes rewritten cost 0 re-embeddings (2 runs, a 98-byte body).
 - **Quota.** Per-file ingestion size is 50 (`L-3EF72321`); the unit is [VERIFY].
 - **Decision.** No fallback to the staged batch. Details: [ADR-0026](adr/0026-ingestion-state-one-file-per-scope.md).
+
+<a id="d-282"></a>
+### D-282 🟢 Every document carries a last-updated date, and the chat shows it *(2026-12-03, owner decision; tickets ingestion-redesign 10 and 21)*
+
+- **Decision.** The chat shows "updated <date>" beside each source that has a `modified_at`. GitLab documents get `modified_at` from the date of the last commit that changed the file. The importer reads each distinct commit once per run. Confluence keeps the page version time.
+- **Why.** The GitLab file read returns `last_commit_id` but no date (GitLab files API). Most GitLab files had no date, because only a front-matter date was used.
+- **Lead default.** The commit date replaces a front-matter date. The owner can reverse it.

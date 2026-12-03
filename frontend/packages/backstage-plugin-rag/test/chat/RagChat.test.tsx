@@ -558,6 +558,24 @@ describe('RagChat: input handling a keyboard or screen-reader user depends on', 
     expect(document.activeElement).toBe(input);
   });
 
+  it('shows the updated date beside a source that has one, and nothing for one without', async () => {
+    const seconds = Date.UTC(2026, 10, 20, 12) / 1000;
+    const { client } = makeClient(() =>
+      jsonResponse(200, {
+        ...groundedAnswer,
+        answer: 'Blue [1] red [2].',
+        citations: [
+          { title: 'Sky FAQ', sourceUri: 'https://docs.example.com/sky', modifiedAt: seconds },
+          { title: 'Sea FAQ', sourceUri: 'https://docs.example.com/sea' },
+        ],
+      })
+    );
+    render(<RagChat client={client} />);
+    await askQuestion('why is the sky blue?');
+    await screen.findByRole('link', { name: 'Sky FAQ' });
+    expect(screen.getAllByText(/^updated /)).toHaveLength(1);
+  });
+
   it('tabs through an answer in reading order: markers, sources, copy, thumbs-up, thumbs-down', async () => {
     const { client } = makeClient(() =>
       jsonResponse(200, {

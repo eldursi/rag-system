@@ -247,6 +247,22 @@ describe('RagClient.query response normalisation', () => {
     expect(result.answer.citations).toEqual([{ sourceUri: 'https://x' }]);
   });
 
+  it('keeps a numeric modifiedAt on a citation and drops a non-number', async () => {
+    const result = await queryWith({
+      answer: 'hi',
+      citations: [
+        { sourceUri: 'https://a', modifiedAt: 1763600000 },
+        { sourceUri: 'https://b', modifiedAt: '1763600000' },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answer.citations).toEqual([
+      { sourceUri: 'https://a', modifiedAt: 1763600000 },
+      { sourceUri: 'https://b' },
+    ]);
+  });
+
   it('still rejects a body with no answer string', async () => {
     const result = await queryWith({ citations: [] });
     expect(result.ok).toBe(false);

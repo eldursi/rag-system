@@ -312,6 +312,12 @@
   text-decoration: none;
 }
 
+.rag-chat__citation-date {
+  display: block;
+  font-size: 0.8125em;
+  opacity: 0.7;
+}
+
 a.rag-chat__citation-title:hover {
   color: var(--rag-chat-accent);
   text-decoration: underline;

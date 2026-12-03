@@ -218,6 +218,9 @@ function toRagCitations(value: unknown): RagCitation[] {
     const citation: RagCitation = {};
     if (typeof entry.title === 'string') citation.title = entry.title;
     if (typeof entry.sourceUri === 'string') citation.sourceUri = entry.sourceUri;
+    if (typeof entry.modifiedAt === 'number' && Number.isFinite(entry.modifiedAt)) {
+      citation.modifiedAt = entry.modifiedAt;
+    }
     citations.push(citation);
   }
   return citations;
