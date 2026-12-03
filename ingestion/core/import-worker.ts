@@ -9,20 +9,11 @@ import {
 } from './engine-run.js';
 import { stableJson, utcIso } from './formats.js';
 import type { LockHolderPort } from './source-lock-port.js';
+import { CHECKPOINT_EVERY, CLAIM_MARGIN_MS, TIME_MARGIN_MS, type LambdaCall } from './scope-worker.js';
 import { DRAINING_ATTR, EXPIRES_ATTR, LockLost, OWNER_ATTR } from './source-record.js';
 
-// The worker stops at a checkpoint once less than this is left of the Lambda call. The 2 constants below
-// have 1 home here (R11): tests/import-step-time.test.ts reads them from this file.
-export const TIME_MARGIN_MS = 120_000;
-// Documents per checkpoint: small, so 1 step fits inside the time margin at the source rate.
-export const CHECKPOINT_EVERY = 25;
-export const CLAIM_MARGIN_MS = 60_000;
-
-/** The part of the Lambda context that the call reads. */
-export interface LambdaCall {
-  readonly awsRequestId: string;
-  getRemainingTimeInMillis(): number;
-}
+// The 3 constants and `LambdaCall` have 1 home in `scope-worker.ts`; re-exported here until ticket 17.
+export { CHECKPOINT_EVERY, CLAIM_MARGIN_MS, TIME_MARGIN_MS, type LambdaCall } from './scope-worker.js';
 
 /** The event of 1 ImportSource child. */
 export interface ImportEvent {

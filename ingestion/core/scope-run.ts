@@ -71,6 +71,15 @@ export interface ScopeRunDeps {
   /** `snapshotCapturedAt` of the source's last complete sync, `null` before the first. Read only on a failed listing. */
   readonly lastGoodSync: () => Promise<string | null>;
   readonly log: Logger;
+  /** The source client's request counters, read once when the `RAG_INGEST_SCOPE_DONE` line is written (RQ-102). */
+  readonly stats?: () => CallStats;
+}
+
+/** The request counters of the call's retry policy, for the log line only. */
+export interface CallStats {
+  readonly calls: number;
+  readonly http429: number;
+  readonly rateRemaining: string | null;
 }
 
 /** What `openScope` and `takeLease` need: the cleanup reuses them with `invocation` `cleanup:<import owner>` (DR-12). */
@@ -409,7 +418,7 @@ async function writeBatch(
 
 /** Log the 1 `RAG_INGEST_SCOPE_DONE` line of the call (LD-1: with `stateBytes`) and return the result. */
 function done(deps: RunScopeDeps, scope: string, result: ScopeRunResult, stateBytes: number): ScopeRunResult {
-  deps.log.info(`${IMPORT_BATCH_LOG_EVENT} ${JSON.stringify({ source: deps.source, projectOrSpace: scope, ...result, stateBytes })}`);
+  deps.log.info(`${IMPORT_BATCH_LOG_EVENT} ${JSON.stringify({ source: deps.source, projectOrSpace: scope, ...result, ...deps.stats?.(), stateBytes })}`);
   return result;
 }
 

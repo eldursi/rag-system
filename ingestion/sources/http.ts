@@ -28,7 +28,8 @@ export const isReadError = (e: unknown): boolean => !(e instanceof WaitRequired)
 /** Refuse anything but a plain https URL with a host and no credentials, query or fragment. */
 export function validatedHttpsBase(baseUrl: string, setting: string): URL {
   const bad = (): never => {
-    throw new InvalidSettingError(`${setting} must be a plain https URL, got ${JSON.stringify(baseUrl)}`);
+    // The user and password of a mistaken URL must not reach a log (RQ-10): show the URL without them.
+    throw new InvalidSettingError(`${setting} must be a plain https URL, got ${JSON.stringify(baseUrl.replace(/\/\/[^/@]*@/, '//'))}`);
   };
   let url: URL;
   try {

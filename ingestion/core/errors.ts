@@ -64,3 +64,11 @@ export class CorpusWriteRefused extends Error {
     this.name = 'CorpusWriteRefused';
   }
 }
+
+/** A request the import refuses before it reads or writes anything: a wrong event or a scope that is not configured. */
+export class ImportRequestInvalid extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImportRequestInvalid';
+  }
+}

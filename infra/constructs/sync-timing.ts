@@ -67,12 +67,12 @@ export const FRESHNESS_ALARM_WINDOW_HOURS = FRESHNESS_ALARM_EVALUATION_PERIODS *
 
 /**
  * The importer `Duration` alarm (D-266), the only early warning before a timeout (D5). A busy call stops at a
- * checkpoint once `TIME_MARGIN_MS` (120 s, ingestion/core/import-worker.ts) is left, so every busy call runs
+ * checkpoint once `TIME_MARGIN_MS` (120 s, ingestion/core/scope-worker.ts) is left, so every busy call runs
  * to about 900 - 120 = 780 s. The alarm must sit above that point (or every busy call trips it) and below the
  * timeout: 840 s, 60 s before the timeout. tests/architecture/sync-alarms imports the TypeScript constant.
  */
 export const IMPORT_DURATION_ALARM = Duration.seconds(SYNC_TIMING.importerLambdaTimeout.toSeconds() - 60);
-/** `TIME_MARGIN_MS` and `CHECKPOINT_EVERY` of ingestion/core/import-worker.ts; tests/import-step-time.test.ts imports both. */
+/** `TIME_MARGIN_MS` and `CHECKPOINT_EVERY` of ingestion/core/scope-worker.ts; tests/import-step-time.test.ts imports both. */
 export const IMPORT_TIME_MARGIN = Duration.seconds(120);
 export const IMPORT_STEP_DOCUMENTS = 25;
 /**

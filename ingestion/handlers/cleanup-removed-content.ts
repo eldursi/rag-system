@@ -11,7 +11,7 @@ import { cleanupByPrefix } from '../core/cleanup-by-prefix.js';
 import { required, type Env } from '../core/config.js';
 import { consoleLogger } from '../core/scope-run.js';
 import { DRAINING_ATTR, EXPIRES_ATTR, LockLost, OWNER_ATTR } from '../core/source-record.js';
-import type { LambdaCall } from '../core/import-worker.js';
+import type { LambdaCall } from '../core/scope-worker.js';
 import { utcIso } from '../core/formats.js';
 import { ALLOWED_PROJECTS_FILE, ALLOWED_SPACES_FILE } from './config.js';
 import { DEFAULT_REGION } from './run-import.js';

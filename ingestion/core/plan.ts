@@ -94,7 +94,11 @@ export function plan(state: ScopeState, outcome: ListOutcome, run: Run): Plan {
   const drop = (key: string): boolean => removed.has(key) || unreported(key); // rule 4
   const refs = listed.filter((r) => {
     const held = state.heldBack[r.key];
-    return !(kind === 'inventory' && held !== undefined && held.reason !== 'unread-3-runs' && sameVersion(held.v, r.v));
+    if (kind !== 'inventory' || held === undefined) return true;
+    // Rule 9: an `unread-3-runs` key is read once per import, so a call that lists again inside the same import
+    // skips it. A listed version that differs from the record's real one is a new version: read it at once.
+    if (held.reason === 'unread-3-runs') return held.run !== run.id || !(held.v.startsWith('commit:') || held.v === r.v);
+    return !sameVersion(held.v, r.v);
   });
   return {
     state: {

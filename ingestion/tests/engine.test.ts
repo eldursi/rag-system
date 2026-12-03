@@ -136,7 +136,8 @@ describe('TestSharedHandler', () => {
       regions.push(region);
       throw new Error('stop after the clients');
     };
-    await expect(runImport({}, { awsRequestId: 'x', getRemainingTimeInMillis: () => 0 }, env, async () => {
+    const full = { SOURCE_NAME: 'gitlab', S3_BUCKET: 'b', SYSTEM_STATE_TABLE_NAME: 't', REQUESTS_PER_MINUTE: '60', ...env };
+    await expect(runImport({}, { awsRequestId: 'x', getRemainingTimeInMillis: () => 0 }, full, async () => {
       throw new Error('not reached');
     }, { createClients })).rejects.toThrow('stop after the clients');
     return regions[0]!;

@@ -19,6 +19,7 @@ import {
   type BatchResult, type Changes, type Document, type ExcludedDocument, type ImportCheckpoint, type ImportResult, type SourceShape,
   type UnreadableProjectOrSpace,
 } from './engine-state.js';
+import { ImportRequestInvalid } from './errors.js';
 import { contentSha, stableJson } from './formats.js';
 import { markDeprecated } from './metadata.js';
 import { WaitRequired } from './retry.js';
@@ -32,13 +33,8 @@ export { EXCLUDED_DOCUMENT_LOG_EVENT, IMPORT_BATCH_LOG_EVENT, LISTING_FAILED_LOG
  */
 export const CHECKPOINT_EVERY_DOCUMENTS = 200;
 
-/** A request the import refuses before it writes: a project or space that is not configured, a wrong event. */
-export class ImportRequestInvalid extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ImportRequestInvalid';
-  }
-}
+// `ImportRequestInvalid` lives in `errors.ts` (spec 2.11); re-exported here until ticket 17.
+export { ImportRequestInvalid };
 
 /** The saved listing of a paused call: JSON the adapter reads back to resume (spec 3.1 `continuation`). */
 export type Listing = Record<string, unknown>;

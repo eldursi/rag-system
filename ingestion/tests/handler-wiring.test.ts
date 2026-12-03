@@ -1,17 +1,17 @@
 // The importer handlers: the config is read, the secret is read, and the handler builds the real adapter over
 // the HTTP client (ingestion/handlers/http-sources.ts) with the allowlist, the base URL and the credentials.
+// The builders return the allowlist and 1 scope adapter per scope (ticket 12).
 import { GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfluenceAdapter } from '../core/confluence-adapter.js';
-import { GitLabAdapter } from '../core/gitlab-adapter.js';
+import { ConfluenceScopeAdapter } from '../core/confluence-scope-adapter.js';
+import { GitLabScopeAdapter } from '../core/gitlab-scope-adapter.js';
 import { RetryPolicy } from '../core/retry.js';
 import { buildConfluence } from '../handlers/confluence-import.js';
 import { buildGitLab } from '../handlers/gitlab-import.js';
 import { workerRetry } from '../handlers/run-import.js';
-import { FakeS3 } from './support/fake-s3.js';
 
 let dir: string;
 beforeEach(() => {
@@ -33,20 +33,21 @@ const retry = new RetryPolicy({ callsPerMinute: 60, sleepBudget: () => 100 });
 describe('HandlerWiringTest', () => {
   it('the gitlab handler reads its config and token and then builds the adapter', async () => {
     const env = { S3_BUCKET: 'b', GITLAB_TOKEN_SECRET_ARN: 'arn:x', LAMBDA_TASK_ROOT: dir };
-    const wiring = await buildGitLab({ env, s3: new FakeS3(), secrets: secretsOf('glpat'), retry });
-    expect(wiring.adapter).toBeInstanceOf(GitLabAdapter);
-    expect(wiring.adapter.projectsOrSpaces).toEqual(['team/a']);
+    const wiring = await buildGitLab({ env, secrets: secretsOf('glpat'), retry });
+    expect(wiring.allowlist).toEqual(['team/a']);
+    expect(wiring.adapterFor('team/a')).toBeInstanceOf(GitLabScopeAdapter);
+    expect(wiring.adapterFor('team/a')).not.toBe(wiring.adapterFor('team/a')); // 1 adapter per call
   });
 
   it('the confluence handler reads its config and credentials and then builds the adapter', async () => {
     const env = { S3_BUCKET: 'b', CONFLUENCE_BASE_URL: 'https://x.atlassian.net', CONFLUENCE_SECRET_ARN: 'arn:x', LAMBDA_TASK_ROOT: dir };
-    const wiring = await buildConfluence({ env, s3: new FakeS3(), secrets: secretsOf('{"email":"e","token":"t"}'), retry });
-    expect(wiring.adapter).toBeInstanceOf(ConfluenceAdapter);
-    expect(wiring.adapter.projectsOrSpaces).toEqual(['ENG']);
+    const wiring = await buildConfluence({ env, secrets: secretsOf('{"email":"e","token":"t"}'), retry });
+    expect(wiring.allowlist).toEqual(['ENG']);
+    expect(wiring.adapterFor('ENG')).toBeInstanceOf(ConfluenceScopeAdapter);
   });
 
   it('a handler fails fast on a missing variable before it reads the secret', async () => {
-    await expect(buildGitLab({ env: { LAMBDA_TASK_ROOT: dir }, s3: new FakeS3(), secrets: secretsOf(''), retry })).rejects.toThrow('missing required env var: S3_BUCKET');
+    await expect(buildGitLab({ env: { LAMBDA_TASK_ROOT: dir }, secrets: secretsOf(''), retry })).rejects.toThrow('missing required env var: S3_BUCKET');
   });
 
   it('the worker retry policy needs REQUESTS_PER_MINUTE', () => {

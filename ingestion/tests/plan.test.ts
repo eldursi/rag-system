@@ -289,6 +289,29 @@ describe('rule 9: the held-back retry (RD-14, RQ-35)', () => {
   });
 });
 
+describe('rule 9 and a call that lists again inside the same import (ticket 12, RD-14)', () => {
+  const tried = state({ heldBack: { 'kept.md': held(COMMIT, 'unread-3-runs', RUN_B.id) } });
+
+  it('an inventory ref of an unread-3-runs key already tried by this import is not read again', () => {
+    expect(refKeys(plan(tried, inventory([ref('kept.md', 'blob-k'), ref('new.md', 'blob-n')]), RUN_B))).toEqual(['new.md']);
+    expect(plan(tried, inventory([ref('kept.md', 'blob-k')]), RUN_B).retries).toEqual([]);
+  });
+
+  it('a listed version that differs from the record\'s real one is a new version: read at once; a commit: record cannot tell, so it waits', () => {
+    const real = state({ heldBack: { 'kept.md': held('blob-k', 'unread-3-runs', RUN_B.id) } });
+    expect(refKeys(plan(real, inventory([ref('kept.md', 'blob-k')]), RUN_B))).toEqual([]);
+    expect(refKeys(plan(real, inventory([ref('kept.md', 'blob-k2')]), RUN_B))).toEqual(['kept.md']);
+  });
+
+  it('the next import reads it once (the record names an older run)', () => {
+    expect(refKeys(plan(tried, inventory([ref('kept.md', 'blob-k')]), RUN_C))).toEqual(['kept.md']);
+  });
+
+  it('a path that a compare names is always read, even inside the same import (DR-13)', () => {
+    expect(refKeys(plan(tried, delta([ref('kept.md')]), RUN_B))).toEqual(['kept.md']);
+  });
+});
+
 describe('rules 10 and 11: the cursor and partial (RQ-24)', () => {
   it('the cursor moves only when no ref is left unread', () => {
     const s = countFailure(state(), 'x.md', 'blob-x', RUN_A).state;
