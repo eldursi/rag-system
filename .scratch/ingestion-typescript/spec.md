@@ -8,12 +8,19 @@ Tickets: `issues/02` to `issues/08`, in build order (01, the ADR, is done: ADR-0
 - Work happens on branch `ingestion-typescript`, in the worktree
   `/Users/hibaeldursi/Code/rag-system-ingestion-ts`. Do not build in the main checkout: another
   session has uncommitted comment edits there.
-- Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274) and ticket 02
-  (`ingestion/core`, commit `78324d57`; its test map is in the commit message). D5 is recorded in
-  D-274.
-- Next: tickets 03 and 04, in parallel.
-- Tickets 03 and 04 can run in parallel (separate worktrees from the branch); then 05 to 08
-  in order. The lead commits; builders run no git.
+- Committed on the branch: the spec, the tickets, ticket 01 (ADR-0025, D-274), ticket 02
+  (`ingestion/core`, commit `78324d57`), the 5 SDK clients (D3), ticket 04 part B (source HTTP
+  clients, `ingestion/sources`, `ingestion/core/retry.ts`) and ticket 03 (control path). Each commit
+  message holds its ticket's test map. D5 is recorded in D-274.
+- Builders run on cheaper models (owner, 2026-12-03): Sonnet high for rule-heavy parts, Sonnet medium
+  for mechanical ports, Haiku for scripts. The lead reviews, re-runs the checks and commits; builders run
+  no git.
+- Ticket 04 is split: part A (engine run, claim, worker, cleanup, S3 and Secrets Manager adapters,
+  3 handlers, run oracle, checkpoint live suite) is in progress; part C (the 2 sample generators)
+  follows part A. Then 05 to 08 in order.
+- For ticket 05: put `TransientAwsError` in `CONTROL_RETRY` in place of `ClientError` (ticket 03).
+- Live suites: dev table `RagIngestionStack-FreshnessTableC5DCCC22-1U9J1OHUYN96I`, dev bucket
+  `ragingestionstack-corpusbucket36de2aaa-b7oa3bgr3jpb` (`RAG_LIVE_TABLE`, `RAG_LIVE_BUCKET`).
 
 Scope: the production Python in `ingestion/` (6 Lambdas). Out of scope: `eval/` scoring and judges,
 the diagram builders, the slide scripts. The 2 sample generators in `scripts/` move with ingestion,

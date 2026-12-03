@@ -12,7 +12,7 @@
     "lint": "eslint .",
     "lint:mermaid": "node scripts/lint-mermaid.mjs",
     "test": "vitest run",
-    "test:coverage:ingestion": "vitest run ingestion --coverage.enabled --coverage.provider=v8 --coverage.include='ingestion/core/**' --coverage.reporter=text",
+    "test:coverage:ingestion": "vitest run ingestion --coverage.enabled --coverage.provider=v8 --coverage.include='ingestion/core/**' --coverage.include='ingestion/sources/**' --coverage.include='ingestion/aws/**' --coverage.include='ingestion/handlers/**' --coverage.reporter=text",
     "synth": "cdk synth --quiet",
     "quick-check": "node scripts/quick-check.mjs",
     "eval:live": "node eval/run_live_eval.mjs",
