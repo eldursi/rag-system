@@ -17,7 +17,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Topic | Rule today | Entry |
 |---|---|---|
 | Region | All stacks deploy to eu-west-1. Model calls use `eu.` inference profiles; the query role can call foundation models in 6 EU Regions, and the deploy check refuses any other model destination. | [D-45](#d-45), [D-164](#d-164), [D-204](#d-204) |
-| Models | Model ARNs are CDK context, never code. CDK creates the tagged application inference profile copy. | [D-45](#d-45), [D-107](#d-107) |
+| Models | Model ARNs are CDK context, never code. CDK creates the tagged application inference profile copy. Haiku 4.5 answers and judges; no model comparison now. | [D-45](#d-45), [D-107](#d-107), [D-288](#d-288) |
 | Answer path | 1 path: Converse generation with hybrid search on S3 Vectors, the only retriever. No semantic mode, no `RetrieveAndGenerate` rollback, no `degraded` field. | [D-180](#d-180), [D-203](#d-203), [D-235](#d-235) |
 | Follow-up questions | `ConversationTable` keeps the last 6 turns (setting `conversationWindowTurns`, 1 to 20, D-273) and expires sessions logically after 24 h (D-268). The Router saves a turn after the Answer policy; a refused turn is stored empty. A session is bound to `x-rag-user` only in mode `secret-header`. | [D-273](#d-273), [D-180](#d-180), [D-122](#d-122), [D-203](#d-203), [D-246](#d-246) |
 | Question path | Every Question takes the same steps: it is generated, grounded and capped. No `Tier`, no `lane` field in the API. | [D-53](#d-53), [D-189](#d-189), [D-219](#d-219) |
@@ -3081,3 +3081,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **2 silent cases are accepted.** A failed sync sends no email when the NotifyFailure publish itself fails after its retries, or when a very large cleanup reaches the 25,000-event history limit. No failed-execution alarm is added (ADR-0022). The source freshness alarm still fires later.
 - **Redrive stays denied.** AWS redrive resets the machine timeout and re-enters a Fail state, so it adds little here, and allowing it safely would need 4 lock changes. The next scheduled run, or a run started by hand, continues from the per-scope state files (ADR-0026). The ImportSource Distributed Map role no longer gets `states:RedriveExecution`.
 - **No extra task timeouts.** The SNS and SQS steps keep no `TimeoutSeconds` of their own.
+
+<a id="d-288"></a>
+### D-288 🟢 Haiku 4.5 stays the answer and judge model; no model measurement now *(2026-12-04, owner decision)*
+
+- **Decision.** The owner: "we're sticking with Haiku right now". The `eu.` Haiku 4.5 profile stays the answer model and the answerability judge model. No run compares other models.
+- **Replaces.** Ticket 14 (choose the models by measurement, plan row R4) closes as `wontfix`.
+- **Reopens when.** The golden-set results show that Haiku misses a pass mark, or the owner asks for a comparison.
