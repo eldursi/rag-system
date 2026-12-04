@@ -22,8 +22,10 @@ double, not a production adapter.
   `NonAnswerCheck`, `Feedback`, and `ConversationStore`. Each hides DynamoDB,
   Bedrock or CloudWatch (no SNS since D-270). Their seams are hypothetical; we keep the interface and the fake and do not treat them
   as substitution points.
-- Ingestion is Python. GitLab and Confluence are 2 source adapters on 1 engine (`ingestion/common/engine.py`,
-  `ingestion/<source>_import/adapter.py`). The engine's S3 store is `ingestion/common/aws_adapters.py`.
+- Ingestion is TypeScript ([ADR-0025](0025-ingestion-runs-on-nodejs.md)). GitLab and Confluence are 2 scope adapters
+  (`GitLabScopeAdapter` in `ingestion/core/gitlab-scope-adapter.ts`, `ConfluenceScopeAdapter` in
+  `ingestion/core/confluence-scope-adapter.ts`) on 1 engine, `runScope` (`ingestion/core/scope-run.ts`). The engine's S3
+  adapters are `CorpusStore` (`ingestion/aws/corpus-store.ts`) and `StateStore` (`ingestion/aws/state-store.ts`).
 
 Amendment (D-274, 2026-12-03): ingestion moves to TypeScript on Node.js ([ADR-0025](0025-ingestion-runs-on-nodejs.md)).
 The 2 source adapters and 1 engine stay; the files move to `ingestion/core`, `ingestion/sources` and `ingestion/aws`.

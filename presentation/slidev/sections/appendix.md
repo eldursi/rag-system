@@ -144,11 +144,11 @@ So the budget can't prevent the spend between a model call and the billing data.
 **If useful:**
 - There are also email alerts on a daily budget and on cost anomalies.
 - Measured development spend over 1 month was 1.17 USD, on a sample corpus with a few questions a day. That is not a production figure. Production cost modelling is outstanding.
-- The cost-allocation tag project=rag-system scopes both budgets. The cost cap is org-wide, with no per-team cost logic (ADR-0005).
+- The cost-allocation tag project=rag-system scopes both budgets. The cost cap is org-wide, with no per-team cost logic.
 - For the demo, dailyCap goes to 300 and back to 40 afterwards.
 
 **Reference (not spoken):**
-- Register: OPS-04.
+- Register: OPS-04. Decision for the org-wide cap: ADR-0005.
 - Sources: DEFAULT_DAILY_CAP in contracts/query-settings.ts; DEFAULT_MONTHLY_BUDGET_USD in infra/config.ts:41-43; deployment/production.json; infra/constructs/cost-control-construct.ts; infra/lambdas/budget-watcher/index.ts; src/implementations/dynamo/dynamo-cost-guard.ts; ADR-0005; ADR-0007; .claude/reports/dev-answers-2026-11-30/cost-explorer-nov.json.
 -->
 
@@ -221,14 +221,14 @@ Denied topics are the 1 policy I trialled. We defined 3 (legal advice, financial
 The rest were chosen, not measured. Word filters aren't configured, and Automated Reasoning checks need formal rules, which a free-text corpus doesn't have.
 
 **If useful:**
-- Masked types: addresses, passwords, AWS access keys, AWS secret keys, card numbers and UK National Insurance numbers. Names, emails and phone numbers are deliberately not masked: contact details are a legitimate answer from a runbook (D-118, D-125).
+- Masked types: addresses, passwords, AWS access keys, AWS secret keys, card numbers and UK National Insurance numbers. Names, emails and phone numbers are deliberately not masked: contact details are a legitimate answer from a runbook.
 - Live masking: the 1 live test was refused by the grounding check at 0.47, so masking is configured, not demonstrated.
 - The guard content is the question only, not the retrieved passages. The rewrite and the non-answer check have no guardrail (SEC-03).
-- 0.7 is a provisional threshold, not calibrated (ADR-0008). A change cuts a new guardrail version and needs a deploy.
+- 0.7 is a provisional threshold, not calibrated. A change cuts a new guardrail version and needs a deploy.
 - An earlier custom LLM judge was dropped too: it caught no fault the AWS judges missed.
 
 **Reference (not spoken):**
-- Sources: infra/constructs/query-guardrails.ts:15-28, 105-120 (INPUT_CONTENT_FILTERS, PROMPT_ATTACK_STRENGTH, OUTPUT_PII_ENTITIES); GUARDRAIL_BLOCK_TEXT and REFUSAL_TEXT in src/modules/answering/answer-policy.ts:10-14; ADR-0008; D-155.
+- Sources: infra/constructs/query-guardrails.ts:15-28, 105-120 (INPUT_CONTENT_FILTERS, PROMPT_ATTACK_STRENGTH, OUTPUT_PII_ENTITIES); GUARDRAIL_BLOCK_TEXT and REFUSAL_TEXT in src/modules/answering/answer-policy.ts:10-14; ADR-0008 (the 0.7 threshold); D-118, D-125 (what is not masked); D-155 (denied topics and custom judge).
 -->
 
 ---
@@ -260,12 +260,12 @@ layout: default
 These are the options we tried or weighed and set aside, with the decision record for each. They rest on different kinds of evidence. Denied topics were measured in a small trial. The Confluence converter failed in use. RetrieveAndGenerate and the Managed Knowledge Base fell to platform constraints. The others are judgements.
 
 **If useful:**
-- Managed KB was ruled out on ownership of the index, not cost or quality (D-149). Treat it as closed unless that requirement changes.
+- Managed KB was ruled out on ownership of the index, not cost or quality. Treat it as closed unless that requirement changes.
 - Fixed-size chunks: rejected in favour of AWS guidance, not benchmarked.
 - The converter failure is a functional observation: macros rendered to nothing. Confluence now renders the HTML export view.
 
 **Reference (not spoken):**
-- Sources: docs/decision-log.md, each entry named in the table.
+- Sources: docs/decision-log.md, each entry named in the table. Managed KB: D-149.
 -->
 
 ---
@@ -557,10 +557,10 @@ These responses are in the code and its tests. None has been exercised by a deli
 
 **If useful:**
 - Bedrock calls aren't retried. The throttle alarm counts all Bedrock runtime throttles in the account and Region, with an uncalibrated threshold; whether it counts our Converse throttles is unverified (OPS-03). 1 bounded retry inside the deadline is a proposed option, after a load test.
-- Deadline: 25 s Lambda timeout, with 4 s kept for the audit write (D-246).
+- Deadline: 25 s Lambda timeout, with 4 s kept for the audit write.
 
 **Reference (not spoken):**
-- Sources: src/implementations/aws-client-config.ts:7-14; src/implementations/bedrock/guardrails-grounding.ts:114-140; src/modules/answering/answer-policy.ts:78-88; src/modules/serving/handler.ts; src/implementations/dynamo/dynamo-cost-guard.ts; src/modules/conversation.ts:39-50; D-246.
+- Sources: src/implementations/aws-client-config.ts:7-14; src/implementations/bedrock/guardrails-grounding.ts:114-140; src/modules/answering/answer-policy.ts:78-88; src/modules/serving/handler.ts; src/implementations/dynamo/dynamo-cost-guard.ts; src/modules/conversation.ts:39-50; D-246 (25 s timeout, 4 s for the audit write).
 -->
 
 ---
@@ -575,12 +575,10 @@ layout: default
 <thead><tr><th style="width:24%">Resource</th><th style="width:38%">Holds</th><th>Lifecycle</th></tr></thead>
 <tbody>
 <tr><td>S3 corpus bucket</td><td>Documents, metadata files, import state</td><td>Versioned; old versions expire after 30 days</td></tr>
-<tr><td>S3 Vectors index</td><td>Vectors with passage text and metadata</td><td>Persistent, eu-west-1</td></tr>
-<tr><td>FreshnessTable</td><td>Source locks, freshness, Content pause</td><td>Per source</td></tr>
-<tr><td>ExactIndexTable</td><td>Exact identifiers, related links</td><td>1 row per document and identifier</td></tr>
-<tr><td>CostTable</td><td>Daily counts, spend stop, email cap</td><td>Per UTC day; spend stop until reset</td></tr>
+<tr><td>S3 Vectors index</td><td>Vectors with chunk text and metadata</td><td>Persistent, eu-west-1</td></tr>
+<tr><td>SystemStateTable</td><td>Source locks, last complete sync, Content pause, Spend stop, daily question counts</td><td>Locks expire; counts expire after 2 days; the rest stay</td></tr>
 <tr><td>ConversationTable</td><td>Last 6 turns of a conversation</td><td>Expires 24 h after the last turn</td></tr>
-<tr><td>FeedbackTable</td><td>Verdicts; its stream starts the notifier</td><td>TTL 30 days</td></tr>
+<tr><td>FeedbackTable</td><td>Thumbs up and down, with comments; its stream feeds the email Pipe</td><td>TTL 30 days</td></tr>
 <tr><td>Secrets Manager</td><td>Source tokens</td><td>Written by an operator</td></tr>
 </tbody></table>
 
@@ -589,7 +587,7 @@ layout: default
 <!--
 The logical responsibilities don't each have 1 physical table. The corpus bucket holds documents and import state; the Knowledge Base reads it and writes the S3 Vectors index; the Query Lambda reads the index. DynamoDB holds several separate records: locks and freshness, exact identifiers, cost control, conversations and feedback.
 
-What happens when each is unavailable matters in an incident. An audit-log failure blocks the reply. Losing the index stops retrieval. If ExactIndexTable is down, the lookup degrades and the answer continues. If CostTable is down, the cost guard blocks answering. A failure queue lets a feedback email be retried, but it needs an operator.
+What happens when each is unavailable matters in an incident. An audit-log failure blocks the reply. Losing the index stops retrieval. If SystemStateTable is down, the cost guard fails closed: every question gets a 502, and the import cannot take its source lock, so that sync fails. If ConversationTable is down, the answer still returns, but a follow-up starts a new session. If FeedbackTable is down, the feedback call gets a 502, and answers are not affected. If the email Pipe fails, the report stays in FeedbackTable and a failure queue keeps the message, but an operator must act.
 
 **If useful:**
 - The CloudWatch audit log keeps request evidence for 1 month. The feedback failure queue keeps messages for 14 days.
@@ -597,7 +595,8 @@ What happens when each is unavailable matters in an incident. An audit-log failu
 - The company still has to agree retention for the index, corpus versions and operational records.
 
 **Reference (not spoken):**
-- Sources: infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/feedback-notify-construct.ts:78; docs/system/data-flow-inventory.md; src/compose.ts.
+- SystemStateTable keeps the CDK id FreshnessTable. The 3 tables follow ADR-0024 (D-268); ExactIndexTable and CostTable no longer exist.
+- Sources: docs/system/failure-modes.md Q5.3, Q7.17, D2.3, O8; infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/feedback-notify-construct.ts:78; docs/system/data-flow-inventory.md; src/compose.ts.
 -->
 
 ---
@@ -677,12 +676,12 @@ There are 31 alarms. Most sit on import and indexing, because that's where silen
 Operators also have 2 switches: the Content pause returns 503 to every question, for example while a wrong page is corrected; the spend stop returns 429 until someone resets it.
 
 **If useful:**
-- These thresholds are triggers for a person to look. They aren't service-level objectives (D-26).
+- These thresholds are triggers for a person to look. They aren't service-level objectives.
 - Gaps: a run skipped because the lock is held sends no email (SYNC-01); a metadata file over 1 KB that reaches Bedrock is skipped with no alarm; no alarm watches failed executions, only timed-out and aborted ones.
 
 **Reference (not spoken):**
 - Counts by area adapted from the earlier alarm table; the RUNBOOK lists all 31, 1 row per alarm [VERIFY the per-area split after the D-266 renames].
-- Sources: docs/RUNBOOK.md:430-452; infra/constructs/observability-construct.ts; deployment/production.json; infra/deployment-config.ts:260-261; D-265 (failed-execution limitation); D-266.
+- Sources: docs/RUNBOOK.md:430-452; infra/constructs/observability-construct.ts; deployment/production.json; infra/deployment-config.ts:260-261; D-265 (failed-execution limitation); D-266; D-26 (thresholds are triggers, not service-level objectives).
 -->
 
 ---

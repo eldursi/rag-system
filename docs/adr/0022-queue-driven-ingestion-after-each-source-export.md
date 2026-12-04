@@ -43,9 +43,10 @@ CDK construct ids are `ImportSource` and `IndexSource` (D-266), so the AWS conso
    - No step stops a job or an execution. There is no recovery timer, no 1-hour uncertain-start interval, and no
      reconciliation polling.
    - **Accepted risk (owner):** Bedrock can show an earlier job after a takeover. That job can overlap later import writes.
-4. **Consistency.** Conditional claims, in-flight write records, checkpoint repair and the 960 s drain remain.
+4. **Consistency.** Conditional writes, in-flight records in the per-scope state files and the 960 s drain remain
+   ([ADR-0026](0026-ingestion-state-one-file-per-scope.md)). Each state file holds an owner mark. Every state write is conditional.
    Workers check owner, expiry and draining before each write. An ownership read cannot fence a later S3 write, so these
-   checks do not depend on Bedrock visibility.
+   checks do not depend on Bedrock visibility. There is no checkpoint claim and no repair step.
 5. **Indexing.** IndexSource accepts the request, starts the Bedrock job natively, records the job id on the ownership
    record (`RecordIndexJob`, owner condition; any error but throttling emails and keeps ownership), polls every 60 s and
    finalises.
@@ -60,14 +61,16 @@ CDK construct ids are `ImportSource` and `IndexSource` (D-266), so the AWS conso
 7. **Freshness metric.** It is published inside `FinaliseResult` after the atomic commit, best effort. A failure logs
    `RAG_SYNC_METRIC_FAILED` and returns `metricPublished: false` with success. It cannot start a job, reverse freshness or
    restore ownership.
-8. **Failures.** An unsafe import (a child that may still write, an unrepaired claim, a failed Map Run or a cleanup error)
-   marks draining, drains 960 s, releases, sends 1 email and ends in `ImportFailed`. Any other failure releases at once.
+8. **Failures.** An unsafe import marks draining, drains 960 s, releases, sends 1 email and ends in `ImportFailed`.
+   Unsafe means 4 cases: `ImportSafe?` finds a child that answered `unsafe`; `ImportResult?` finds that cleanup
+   ended with deferred scopes (`CleanupDeferred`); a Map Run failed; or a cleanup error occurred. Any other failure releases at once.
    If the mark fails, it does not drain or release: it emails and keeps ownership until the expiry plus the drain.
    There is no "Interrupted" success. Index failures end in `Failed` with error `IndexFailed` and the email subject
    "RAG sync: index failed". D-74 remains: an unreadable project or space gives a partial result only when all other work
    finishes.
    A listed document that cannot be read (`DocumentReadFailed`) still sends the index request with `importComplete: false`. The job runs, and the last complete sync does not move.
-9. **Limits.** Redrive stays denied for both machines and the Map children. AWS limits a Standard execution history to
+9. **Limits.** Redrive stays denied for both machines and the Map children. The ImportSource Distributed Map role has no
+   `states:RedriveExecution` ([D-287](../decision-log.md#d-287)). AWS limits a Standard execution history to
    25,000 events ([quotas](https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html)); there is no
    application counter.
    - IndexSource: at most 13,038 events, 52 % of the quota (the 86,400 s timeout ends it first). An estimate: the 1,440 polls x 9 events
@@ -83,6 +86,10 @@ CDK construct ids are `ImportSource` and `IndexSource` (D-266), so the AWS conso
      Each retried attempt adds 3 events (live dev, 2026-12-03: `confluence-confluence-3table-1796250901` ran `StartIngestionJob` twice and has 38 events, against 35 without a retry). Source: D-265.
    - **Limitation:** a very large cleanup workload can reach the 25,000-event limit. The parent fails, sends no index
      request and does not release. Saved progress survives, and the next schedule resumes it after the ownership expiry.
+10. **Accepted risk: a failed sync with no email (owner, 2026-12-04, [D-287](../decision-log.md#d-287)).** In 2 rare cases
+    a failed sync sends no email: the `NotifyFailure` SNS publish fails after its retries, or a very large cleanup reaches the
+    25,000-event limit. The source freshness alarm still fires after about 22 hours. No failed-execution alarm exists.
+    The SNS and SQS steps keep no `TimeoutSeconds` of their own.
 
 ## Amendment 2026-12-02 ([D-265](../decision-log.md#d-265))
 
@@ -112,6 +119,13 @@ Kept: Bedrock ingestion-job names, Confluence `export_view`, the stack names and
 ## Amendment 2026-12-03 ([D-275](../decision-log.md#d-275), [D-278](../decision-log.md#d-278))
 
 [ADR-0026](0026-ingestion-state-one-file-per-scope.md): no `unrepaired` check, and cleanup runs only after a clean Map.
+Before this amendment, rule 4 named "checkpoint repair" and rule 8 named "an unrepaired claim" as an unsafe import.
+Both are gone: state is 1 file per project or space, with an owner mark and conditional writes.
+
+## Amendment 2026-12-04 ([D-287](../decision-log.md#d-287))
+
+Owner decisions: a failed sync can send no email in 2 rare cases (rule 10); redrive stays denied and the Map role loses
+`states:RedriveExecution` (rule 9); the SNS and SQS steps keep no `TimeoutSeconds` of their own.
 
 ## What we adopted from AWS, and what we changed
 

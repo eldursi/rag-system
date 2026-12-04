@@ -20,7 +20,8 @@ The code stays in `ingestion/`, in 4 folders:
 - `ingestion/handlers/`: 1 entry file per Lambda, the only readers of `process.env`.
 
 The behaviour does not change: change-only import, the write gate, removal markers, held-back
-documents, the source lock and the checkpoint claim keep their rules.
+documents and the source lock keep their rules. The checkpoint claim does not carry over: ADR-0026 replaces it with
+1 state file per project or space.
 
 Until the switch (tickets 07 and 08 of the spec), the Python in `ingestion/` is still what runs.
 

@@ -742,7 +742,8 @@ done
 
 **Redrive is denied on both machines.** A redrive resets the machine timeout, which
 breaks the fixed lock expiry. The managed policy `SyncNoRedrive` holds the deny;
-the deployer attaches it to the Owner's roles (`DEPLOYER.md`). Start a new run instead.
+the deployer attaches it to the Owner's roles (`DEPLOYER.md`). The ImportSource Distributed Map role does not get
+`states:RedriveExecution` either ([D-287](decision-log.md#d-287)). Start a new run instead.
 
 **Recovery is automatic.** A run that ended without its release (a timeout, an abort, a failed release, a failed
 `MarkDraining`) leaves its record. The next schedule inspects it once. You do not delete it:
@@ -784,6 +785,7 @@ aws dynamodb get-item --table-name "$SYSTEM_STATE_TABLE" \
 **Limit: a very large cleanup.** The cleanup of removed projects or spaces has no call cap. A very large cleanup can
 reach the Step Functions 25,000-event history limit. The run then fails, sends no index request and does not release.
 Saved progress survives, and the next schedule resumes it after the lock expiry and the drain.
+This run sends no email. The owner accepted that risk on 2026-12-04 ([D-287](decision-log.md#d-287)): see "Accepted risk: a failed sync with no email" below.
 
 The next 2 commands do **different** things:
 
@@ -802,6 +804,15 @@ A failed sync run sends 1 email; no alarm repeats it (ADR-0022). The email holds
 An import ends in `ImportFailed` (subject "RAG sync: import failed", state `NotifyFailure`). An index run ends in
 `IndexFailed` (subject "RAG sync: index failed", state `Notify`). The `error` field names the cause. The other source
 is never affected. Unless a row says otherwise, the next scheduled run retries by itself.
+
+**Accepted risk: a failed sync with no email.** The owner accepted this on 2026-12-04 ([D-287](decision-log.md#d-287)).
+In 2 rare cases a failed sync sends no email:
+
+- The `NotifyFailure` SNS publish itself fails after its retries.
+- A very large cleanup reaches the 25,000-event history limit (see "Limit: a very large cleanup").
+
+The source freshness alarm still fires after about 22 hours (`FRESHNESS_ALARM_WINDOW_HOURS`). No failed-execution alarm
+exists. The SNS and SQS steps have no `TimeoutSeconds` of their own.
 
 **"RAG sync: import failed"**
 
@@ -882,6 +893,18 @@ aws stepfunctions start-execution --state-machine-arn "$SM" \
   so a replay always ends with `LockLost`. To retry a failed index run, start ImportSource for that source again
   ("Re-ingest / refresh the corpus"). It rewrites only changed content and sends a fresh request.
 - After a DLQ replay, delete the message from `IndexSourceDlq`.
+
+To start ImportSource by hand, use a unique run name. The input is the source name:
+
+```bash
+SM=$(aws stepfunctions list-state-machines \
+  --query "stateMachines[?contains(name,'ImportSourceMachine')].stateMachineArn" --output text)
+aws stepfunctions start-execution --state-machine-arn "$SM" \
+  --name "manual-gitlab-$(date -u +%Y%m%dT%H%M%SZ)" --input '{"source":"gitlab"}'
+```
+
+- The run continues from the saved state files.
+- It answers `Skipped` while another run, or a timed-out or stopped run, still holds the source lock. The lock ends at its expiry plus 960 s.
 
 ## Re-ingest / refresh the corpus
 

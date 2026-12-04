@@ -1,5 +1,7 @@
 # Scalability and stack review: consolidated suggestions (2026-11-25)
 
+> **Note (2026-12-04):** This review was written before the TypeScript ingestion ([ADR-0025](../adr/0025-ingestion-runs-on-nodejs.md)) and the per-scope state files ([ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md)). Its file paths and checkpoint terms refer to the deleted Python design.
+
 - **Type:** open suggestions only. This page changes no code. Rows that are built or settled are removed; the decision log holds their outcome.
 - **Last checked:** 2026-11-26. Status values:
     - CONFIRMED: the code or config shows it.
