@@ -837,7 +837,7 @@ layout: default
 <style>.sli td { font-size: 19px; padding: 5px 8px; } .sli th { font-size: 14px; }</style>
 
 <!--
-An indicator is what we measure; an objective is the level we commit to. No service-level objectives are set, by decision D-26. These measurements could inform targets later.
+An indicator is what we measure; an objective is the level we commit to. No service-level objectives are set yet. These measurements could inform targets later.
 
 The right column is today's alarms. They trigger an investigation; they don't define acceptable service. An alarm at a p95 of 20 seconds doesn't mean 20 seconds is acceptable. The success alarm is a count, not a rate. And a refusal rate can't tell a correct refusal from a wrong one, so refusals need a reviewed sample.
 
