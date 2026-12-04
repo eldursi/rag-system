@@ -471,8 +471,12 @@ writes by key only (`GetItem`, `PutItem`). What happens to a follow-up:
 1. The Router opens the `Conversation` before generation.
 2. `ConverseGeneration` rewrites the follow-up into a standalone question, for retrieval only. The rewrite runs on
    `NON_ANSWER_CHECK_MODEL_ARN`, else on `MODEL_ARN`. The guardrail and the answer get the original question.
-3. The Router records the turn after the Answer policy. An answered turn stores the answer text. A refusal, a blocked
-   turn or a gate error stores an empty answer, which never goes to the model again.
+3. The Router records the turn after the Answer policy. An answered turn stores the answer text and its cited passages
+   (capped, `src/modules/conversation/turn-caps.ts`, D-290). A refusal, a blocked turn or a gate error stores an empty
+   answer and no passages; an empty answer never goes to the model again.
+   On the next follow-up, `ConverseGeneration` adds up to 5 of the stored passages to the prompt after this turn's
+   passages (newest turn first, no repeats) and removes `[n]` markers from earlier answers. The model can cite them, and
+   the Answer policy grounds exactly what is cited, so it is unchanged. `retrievedSources` lists this turn's passages only.
 4. A store fault lets the answer continue: a new session, or an answer with `sessionSaveFailed` on the audit record.
 
 **The model is configuration.** `MODEL_ARN` is the ARN of the stack's tagged application inference profile. The stack

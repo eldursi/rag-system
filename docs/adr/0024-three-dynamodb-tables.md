@@ -35,6 +35,11 @@ Reads return no history when `ttl` is expired, missing or invalid.
 The Conversation module starts a new session; its next save uses the new session ID.
 Physical TTL deletion can occur later. Requests admitted before expiry can finish normally.
 
+Amendment (D-290): an answered turn also stores the passages it cited (key, title, source URI, edit date and text,
+no score). Caps: 5 passages per turn, the last 3 answered turns, 60,000 bytes for all sources and 300,000 bytes for
+the whole item, in `src/modules/conversation/turn-caps.ts`. The 24 h expiry counts from the latest turn, so an
+active conversation can keep a cited passage longer.
+
 Feedback keeps its table, stream, notifications and 30-day TTL.
 The writer receives only `PutItem` and stores no source IP.
 Query audit IP handling remains unchanged.

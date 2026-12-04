@@ -71,6 +71,7 @@ Rules: see the root AGENTS.md.
 - Conversations: the API entry carries `x-rag-session-id` to `handleQuery`. In mode `secret-header` the session is bound to `x-rag-user`
   (`modules/serving/session-binding.ts`, D-122): the answer returns a signed token, and a token signed for someone else starts a new session.
   `Conversation` (`modules/conversation/`) keeps the sessions in `ConversationTable` and stores a turn only after the Answer policy: a refused turn
-  is stored with an empty answer. `ConverseGeneration` rewrites a follow-up into a standalone question for retrieval only.
+  is stored with an empty answer and no sources. An answered turn stores its cited passages (`sources`); every cap is in `modules/conversation/turn-caps.ts` and
+  `capTurns` runs in `Conversation.record` and in the store's conflict retry (D-290). A follow-up prompt adds up to 5 of them after this turn's passages; the audit `retrievedSources` lists this turn's only. `ConverseGeneration` rewrites a follow-up into a standalone question for retrieval only.
   A session fault never errors: a read fault starts a new session; a save fault sets `sessionSaveFailed`. Overlapping follow-ups: `save` is conditional on `lastTurn`; on a conflict it re-reads, appends the turn under the next number and retries once (D-234). The audit record keeps
   `sessionHash` (SHA-256 of the id, never the raw id), `sessionRestarted`, `sessionOwnerMismatch` and `hybridFallback`.

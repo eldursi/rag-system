@@ -409,3 +409,60 @@ describe('Answer path - a session bound to its owner', () => {
     expect(audit.events[0]?.sessionHash).toBe('abe633f3a47a2758174eabe9160daf36c4b1a33e8642ebf96e8f91c3fcbd5f9c');
   });
 });
+
+// A follow-up can cite a passage that an earlier answered turn cited: the Router stores the cited
+// passages after the gate, and the next turn's generation receives them in `history`.
+describe('Two-turn conversation: cited passages carry over', () => {
+  const A = { text: 'Logs are kept 90 days.', title: 'Logging', sourceUri: 's3://docs/a.md', key: 'a.md', score: 0.9 };
+  const draftCiting = (passage: typeof A): Draft => ({
+    text: `${passage.text}`,
+    evidence: { passages: [passage], citations: [{ startIndex: 0, endIndex: passage.text.length, passageRef: 0 }] },
+    retrievedSources: [{ key: passage.key, cited: true }],
+  });
+
+  function setup(grounded: boolean[] = [true, true]) {
+    const histories: (readonly Turn[])[] = [];
+    const evidence: string[] = [];
+    let call = 0;
+    const generation: AnswerGeneration = {
+      async generate(_q, history) {
+        histories.push(history);
+        // Turn 1 cites A. Turn 2 retrieved only B but cites A, found in the history sources.
+        return ok(call++ === 0 ? draftCiting(A) : draftCiting(history[0]!.sources![0] as typeof A));
+      },
+    };
+    const grounding = {
+      async check(_q: string, _a: string, source: string) {
+        evidence.push(source);
+        return ok({ grounded: grounded[evidence.length - 1] ?? false, steps: [] });
+      },
+    };
+    const store = new FakeConversationStore();
+    const router = new Router(deps({ generation, answerPolicy: new AnswerPolicy(grounding), conversation: new Conversation(store, 6, () => 'sess-x') }));
+    return { router, histories, evidence, store };
+  }
+  const turn = (router: Router, text: string, sessionId?: string) => handleQuery(router, new FakeAuditLog(), { text }, sessionId ? { sessionId } : {});
+
+  it('turn 2 is answered, its citation resolves to passage A, and grounding received A', async () => {
+    const { router, histories, evidence, store } = setup();
+    await turn(router, 'how long are logs kept?');
+    const second = await turn(router, 'and what else?', 'sess-x');
+    expect(second.status).toBe(200);
+    expect('refused' in second.body && second.body.refused).toBe(false);
+    expect('citations' in second.body && second.body.citations?.map((c) => c.sourceUri)).toEqual(['s3://docs/a.md']);
+    expect(histories[1]![0]!.sources).toEqual([{ key: 'a.md', title: 'Logging', sourceUri: 's3://docs/a.md', text: 'Logs are kept 90 days.' }]);
+    expect(evidence[1]).toContain('Logs are kept 90 days.');
+    expect(store.saved[1]!.turns.at(-1)!.sources).toHaveLength(1);
+  });
+
+  it('an unsupported follow-up after a successful turn 1 is refused and stores no sources', async () => {
+    const { router, store } = setup([true, false]);
+    await turn(router, 'how long are logs kept?');
+    const second = await turn(router, 'and what else?', 'sess-x');
+    expect('refused' in second.body && second.body.refused).toBe(true);
+    const turns = store.saved[1]!.turns;
+    expect(turns[0]!.sources).toHaveLength(1);
+    expect(turns.at(-1)).toMatchObject({ turnNumber: 2, answer: '' });
+    expect(turns.at(-1)).not.toHaveProperty('sources');
+  });
+});

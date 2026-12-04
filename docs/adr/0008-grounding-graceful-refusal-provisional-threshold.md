@@ -58,6 +58,12 @@ carries `index: { updatedAt, stale, partial }`:
 ADR-0002 is retired. Its release rule (1 release, the MVP) is [D-213](../decision-log.md#d-213). Its eval harness
 rules are in `eval/AGENTS.md`. The stale-index rule is [D-75](../decision-log.md#d-75).
 
+## Amendment 2026-12-04: grounding source of a follow-up (D-290)
+
+The grounding source of a follow-up holds the passages the answer cites, including passages that earlier answered
+turns of the same conversation cited and that the prompt carried again. The gate is unchanged: it grounds and
+resolves exactly the cited passages. The 50,000-character limit and its accepted risk (D-289) stay.
+
 ## History
 
 - First version: a moderate-high threshold, a graceful refusal, calibration later.

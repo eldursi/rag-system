@@ -16,6 +16,8 @@
 // Follow-ups: the Router passes the earlier answered turns of the Conversation as `history`. With
 // history, 1 extra Converse call rewrites the question into a standalone one for retrieval; the
 // guardrail and the answer prompt get the original question, after the earlier turns as messages.
+// The passages the earlier answered turns cited join the prompt after this turn's passages (at most
+// MAX_HISTORY_PASSAGES, newest turn first, no repeat), so a follow-up can cite and be grounded on them.
 // A failed rewrite lets the answer continue without it, never an error. All calls run inside the one
 // cost-guard unit the Router took for this question.
 import { RerankCommand, type RerankResult } from '@aws-sdk/client-bedrock-agent-runtime';
@@ -26,6 +28,7 @@ import type { Citation, Draft, Passage, Question, RetrievalInfo, Step } from '..
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { AnswerGeneration } from '../../modules/interfaces/answer-generation.js';
 import type { Turn } from '../../modules/interfaces/conversation-store.js';
+import { MAX_HISTORY_PASSAGES } from '../../modules/conversation/turn-caps.js';
 import { toRetrievalError } from '../retrieval-error-map.js';
 import type { Retriever } from '../s3vectors/hybrid-retrieval.js';
 import type { AwsSendClient } from '../aws-send-client.js';
@@ -169,26 +172,33 @@ export class ConverseGeneration implements AnswerGeneration {
     const retrieval: RetrievalInfo = retrieved.value.vectorOnly ? { vectorOnly: true as const } : {};
     const withRetrieval = (draft: Result<Draft, RetrievalError>): Result<Draft, RetrievalError> =>
       draft.ok ? ok({ ...draft.value, retrieval }) : draft;
-    // Nothing retrieved: nothing to cite, so no model call.
-    if (passages.length === 0) return withRetrieval(ok(emptyDraft([{ step: 0, type: 'no-evidence' }], [])));
 
     try {
       // Prompt order: Retrieve order, or the reranker's order. Each entry keeps its Retrieve index.
-      const order = this.reranker ? await this.rerank(searchText, passages, this.config.passagesToModel ?? passages.length) : passages.map((_, i) => i);
-      if (order.length === 0) return err({ kind: 'retrieval/backend-unavailable', message: 'Rerank returned no results' });
+      const ranked = !this.reranker || passages.length === 0
+        ? passages.map((_, i) => i)
+        : await this.rerank(searchText, passages, this.config.passagesToModel ?? passages.length);
+      if (ranked.length === 0 && passages.length > 0) return err({ kind: 'retrieval/backend-unavailable', message: 'Rerank returned no results' });
+      // Repeats are judged against the passages the prompt really holds (after Rerank).
+      const earlier = earlierPassages(history, ranked.map((i) => passages[i]!));
+      // Nothing retrieved and nothing cited earlier: nothing to cite, so no model call.
+      if (passages.length === 0 && earlier.length === 0) return withRetrieval(ok(emptyDraft([{ step: 0, type: 'no-evidence' }], [])));
+      // The earlier passages sit after this turn's in `all`; `order` is the prompt order over `all`.
+      const all = [...passages, ...earlier];
+      const order = [...ranked, ...earlier.map((_, j) => passages.length + j)];
       const guardrail = this.config.inputOutputGuardrail;
       const out = (await this.model.send(
         new ConverseCommand({
           modelId: this.config.modelArn,
           system: [{ text: SYSTEM_PROMPT }],
-          messages: [...historyMessages(history), { role: 'user', content: userContent(question, order.map((i) => passages[i]!), guardrail !== undefined) }],
+          messages: [...historyMessages(history), { role: 'user', content: userContent(question, order.map((i) => all[i]!), guardrail !== undefined) }],
           ...this.inferenceConfig(),
           ...(guardrail
             ? { guardrailConfig: { guardrailIdentifier: guardrail.guardrailId, guardrailVersion: guardrail.guardrailVersion, trace: 'enabled' as const } }
             : {}),
         }),
       )) as ConverseCommandOutput;
-      return withRetrieval(this.toDraft(out, passages, order));
+      return withRetrieval(this.toDraft(out, all, order, passages.length));
     } catch (e) {
       return err(toRetrievalError(e));
     }
@@ -220,7 +230,8 @@ export class ConverseGeneration implements AnswerGeneration {
     return (out.results ?? []).map((r) => r.index).filter((i): i is number => i !== undefined && i >= 0 && i < passages.length);
   }
 
-  private toDraft(out: ConverseCommandOutput, passages: readonly Passage[], order: readonly number[]): Result<Draft, RetrievalError> {
+  // `passages` holds this turn's passages first (`retrievedCount` of them), then the earlier ones.
+  private toDraft(out: ConverseCommandOutput, passages: readonly Passage[], order: readonly number[], retrievedCount: number): Result<Draft, RetrievalError> {
     const raw = replyText(out);
     // An input block becomes the empty Draft with `guardrailBlocked`.
     // The trace's input assessment
@@ -238,9 +249,9 @@ export class ConverseGeneration implements AnswerGeneration {
     }
     const parsed = parseCitationMarkers(raw, order.length);
     if (parsed.kind === 'unknown-marker') {
-      return ok(emptyDraft([...guard, { step: guard.length, type: 'converse-unknown-marker', detail: parsed.markers.join(',') }], listRetrieved(passages, order, new Set())));
+      return ok(emptyDraft([...guard, { step: guard.length, type: 'converse-unknown-marker', detail: parsed.markers.join(',') }], listRetrieved(passages, thisTurn(order, retrievedCount), new Set())));
     }
-    if (parsed.kind === 'no-marker') return ok(emptyDraft([...guard, { step: guard.length, type: 'no-evidence' }], listRetrieved(passages, order, new Set())));
+    if (parsed.kind === 'no-marker') return ok(emptyDraft([...guard, { step: guard.length, type: 'no-evidence' }], listRetrieved(passages, thisTurn(order, retrievedCount), new Set())));
 
     // Evidence = the cited passages, in order of first citation; retrieved sources = the passages sent to the model.
     const cited: number[] = []; // Retrieve indexes
@@ -252,9 +263,38 @@ export class ConverseGeneration implements AnswerGeneration {
     return ok({
       text: parsed.text,
       evidence: { passages: cited.map((i) => passages[i]!), citations },
-      retrievedSources: listRetrieved(passages, order, new Set(cited)),
+      retrievedSources: listRetrieved(passages, thisTurn(order, retrievedCount), new Set(cited)),
     });
   }
+}
+
+// The prompt order without the earlier passages: the audit record lists what this turn retrieved.
+function thisTurn(order: readonly number[], retrievedCount: number): number[] {
+  return order.filter((i) => i < retrievedCount);
+}
+
+// The earlier turns' cited passages, newest turn first, at most MAX_HISTORY_PASSAGES. A repeat of a
+// passage of this turn or of a newer turn (same key, header and text) is skipped; another chunk of the
+// same page stays.
+function earlierPassages(history: readonly Turn[], current: readonly Passage[]): Passage[] {
+  const identity = (p: Passage) => `${p.key ?? ''}\u0000${passageHeader(p)}\u0000${p.text}`;
+  const seen = new Set(current.map(identity));
+  const out: Passage[] = [];
+  for (const t of [...history].reverse()) {
+    for (const p of t.sources ?? []) {
+      if (out.length >= MAX_HISTORY_PASSAGES) return out;
+      if (seen.has(identity(p))) continue;
+      seen.add(identity(p));
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+// An earlier answer without its [n] markers: the numbers belong to the prompt it was written for.
+function withoutMarkers(answer: string): string {
+  return answer.replace(MARKER, (all: string, code: string | undefined, space: string, _n: string, at: number) =>
+    code !== undefined || (space === '' && GLUED.test(answer[at - 1] ?? '')) ? all : '');
 }
 
 function replyText(out: ConverseCommandOutput): string {
@@ -263,7 +303,7 @@ function replyText(out: ConverseCommandOutput): string {
 
 // The rewrite's 1 user message: the earlier turns, then the follow-up.
 function transcript(history: readonly Turn[], question: string): string {
-  const turns = history.map((t) => `User: ${t.question}\nAssistant: ${t.answer}`).join('\n\n');
+  const turns = history.map((t) => `User: ${t.question}\nAssistant: ${withoutMarkers(t.answer)}`).join('\n\n');
   return `Conversation:\n\n${turns}\n\nLast question: ${question}`;
 }
 
@@ -272,7 +312,7 @@ function transcript(history: readonly Turn[], question: string): string {
 function historyMessages(history: readonly Turn[]): Message[] {
   return history.flatMap((t): Message[] => [
     { role: 'user', content: [{ text: t.question }] },
-    { role: 'assistant', content: [{ text: t.answer }] },
+    { role: 'assistant', content: [{ text: withoutMarkers(t.answer) }] },
   ]);
 }
 

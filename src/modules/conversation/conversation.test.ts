@@ -112,3 +112,37 @@ describe('Conversation.record', () => {
     expect(await c.record(await c.open(), 'q', answered('a'))).toEqual({ saveFailed: true });
   });
 });
+
+describe('Conversation.record: cited passages', () => {
+  const cited = [{ key: 'a.md', text: 'Alpha text', title: 'Alpha', sourceUri: 's3://c/a.md', modifiedAt: 1_700_000_000, score: 0.8 }];
+
+  it('stores the cited passages of an answered turn, without the score', async () => {
+    const { conversation: c, store } = conversation();
+    await c.record(await c.open(), 'q', answered('a'), cited);
+    const { score: _score, ...expected } = cited[0]!;
+    expect(store.saved[0]!.turns.at(-1)!.sources).toEqual([expected]);
+  });
+
+  it('a refused turn and a gate error store no sources', async () => {
+    for (const result of [refused, err({ kind: 'grounding/backend-unavailable' as const, message: 'down' })]) {
+      const { conversation: c, store } = conversation();
+      await c.record(await c.open(), 'q', result, cited);
+      expect(store.saved[0]!.turns.at(-1)).not.toHaveProperty('sources');
+    }
+  });
+
+  it('a new or expired session carries no sources in history', async () => {
+    const opened = await conversation().conversation.open('expired-1');
+    expect(opened.history).toEqual([]);
+  });
+
+  it('stores sources for the last 3 answered turns only, after repeated records', async () => {
+    const { conversation: c, store } = conversation();
+    let opened = await c.open();
+    for (let i = 1; i <= 5; i++) {
+      await c.record(opened, `q${i}`, answered(`a${i}`), [{ ...cited[0]!, key: `p${i}` }]);
+      opened = await c.open(opened.id);
+    }
+    expect(store.saved.at(-1)!.turns.map((t) => t.sources?.length ?? 0)).toEqual([0, 0, 1, 1, 1]);
+  });
+});

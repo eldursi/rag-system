@@ -433,3 +433,125 @@ describe('ConverseGeneration: follow-ups', () => {
     });
   }
 });
+
+// A follow-up sees the passages the earlier answered turns cited, numbered after this turn's passages.
+describe('ConverseGeneration: earlier cited passages', () => {
+  const zed = { key: 'z.md', title: 'Zed page', sourceUri: 's3://corpus/z.md', modifiedAt: Date.UTC(2026, 0, 5) / 1000, text: 'Zed text' };
+  const turnWith = (n: number, sources: Passage[], answer = `Answer ${n}. [1]`): Turn => ({ question: `q${n}`, answer, createdAt: '2026-12-04T10:00:00Z', sources });
+  const isRewrite = (c: ConverseCommand) => /standalone/.test(c.input.system?.[0]?.text ?? '');
+
+  function run(opts: { answer: string; retrieved?: Passage[]; rerankOrder?: number[]; history: Turn[] }) {
+    const calls: ConverseCommand[] = [];
+    const model = {
+      async send(command: unknown): Promise<unknown> {
+        if (command instanceof RerankCommand) return { results: (opts.rerankOrder ?? []).map((index) => ({ index, relevanceScore: 1 })) };
+        calls.push(command as ConverseCommand);
+        const text = isRewrite(command as ConverseCommand) ? 'standalone question' : opts.answer;
+        return { output: { message: { role: 'assistant', content: [{ text }] } } };
+      },
+    };
+    const retriever: Retriever = async () => ({ ok: true, value: { passages: opts.retrieved ?? RETRIEVED } });
+    const generation = new ConverseGeneration(model, { ...CONFIG, retriever }, opts.rerankOrder ? { client: model, modelArn: RERANKER } : undefined);
+    const answerCall = () => calls.find((c) => !isRewrite(c))!;
+    const promptOf = () => answerCall().input.messages!.at(-1)!.content![0]!.text!;
+    return { generation: () => generation.generate({ text: 'and then?' }, opts.history), promptOf, answerCall, rewriteCall: () => calls.find(isRewrite) };
+  }
+
+  it('numbers the earlier passages after this turn and maps a citation of one to its Evidence passage', async () => {
+    const t = run({ answer: 'Zed fact. [4]', history: [turnWith(1, [zed])] });
+    const out = await t.generation();
+    expect(t.promptOf()).toContain('[4] Zed page (last updated: 5 January 2026)\nZed text');
+    if (!out.ok) throw new Error('expected a Draft');
+    expect(out.value.evidence.passages).toEqual([expect.objectContaining({ key: 'z.md', sourceUri: 's3://corpus/z.md' })]);
+    // retrievedSources lists this turn's passages only
+    expect(out.value.retrievedSources.map((s) => [s.key, s.cited])).toEqual([['a.md', false], ['b.md', false], ['c.md', false]]);
+  });
+
+  it('with a reranker the earlier passages follow the reranked list', async () => {
+    const t = run({ answer: 'Zed fact. [4]', rerankOrder: [2, 0, 1], history: [turnWith(1, [zed])] });
+    const out = await t.generation();
+    expect(t.promptOf()).toMatch(/\[1\]\nGamma text[\s\S]*\[2\]\nAlpha text[\s\S]*\[3\]\nBeta text[\s\S]*\[4\] Zed page/);
+    expect(out.ok && out.value.evidence.passages.map((p) => p.key)).toEqual(['z.md']);
+    expect(out.ok && out.value.retrievedSources.map((s) => s.key)).toEqual(['c.md', 'a.md', 'b.md']);
+  });
+
+  it('a citation beyond this turn plus earlier passages is an unknown marker', async () => {
+    const out = await run({ answer: 'x [5]', history: [turnWith(1, [zed])] }).generation();
+    expect(out.ok && out.value.text).toBe('');
+    expect(out.ok && out.value.evidence.steps).toEqual([{ step: 0, type: 'converse-unknown-marker', detail: '5' }]);
+  });
+
+  it('empty retrieval still calls the model when earlier passages exist: it answers only if it cites one', async () => {
+    const cites = run({ answer: 'Zed fact. [1]', retrieved: [], history: [turnWith(1, [zed])] });
+    const answered = await cites.generation();
+    expect(answered.ok && answered.value.evidence.passages.map((p) => p.key)).toEqual(['z.md']);
+    expect(answered.ok && answered.value.retrievedSources).toEqual([]);
+    const silent = await run({ answer: 'I do not know.', retrieved: [], history: [turnWith(1, [zed])] }).generation();
+    expect(silent.ok && silent.value.text).toBe('');
+    expect(silent.ok && silent.value.evidence.steps).toEqual([{ step: 0, type: 'no-evidence' }]);
+  });
+
+  it('empty retrieval and no earlier passages: no answer call', async () => {
+    const t = run({ answer: 'x [1]', retrieved: [], history: [turnWith(1, [])] });
+    const out = await t.generation();
+    expect(out.ok && out.value.evidence.steps).toEqual([{ step: 0, type: 'no-evidence' }]);
+    expect(t.promptOf).toThrow();
+  });
+
+  it('skips an earlier passage that equals one of this turn (key, header, text) and keeps another chunk of the same page', async () => {
+    const same = { ...RETRIEVED[0]!, key: 'a.md' };
+    const t = run({ answer: 'x [4]', history: [turnWith(1, [{ key: 'a.md', text: 'Alpha text' }, { key: 'a.md', text: 'Alpha second chunk' }])] });
+    await t.generation();
+    const prompt = t.promptOf();
+    expect(same.key).toBe('a.md');
+    expect(prompt).toContain('[4]\nAlpha second chunk');
+    expect(prompt).not.toContain('[5]');
+  });
+
+  it('keeps 2 chunks of one page and drops an exact repeat across earlier turns', async () => {
+    const t = run({
+      answer: 'x [4]',
+      history: [turnWith(1, [{ key: 'p.md', text: 'chunk 1' }, { key: 'p.md', text: 'chunk 2' }]), turnWith(2, [{ key: 'p.md', text: 'chunk 2' }])],
+    });
+    await t.generation();
+    const prompt = t.promptOf();
+    // newest turn first: chunk 2, then (from turn 1) chunk 1; the repeat of chunk 2 is dropped
+    expect(prompt).toMatch(/\[4\]\nchunk 2\n\n\[5\]\nchunk 1/);
+    expect(prompt).not.toContain('[6]');
+  });
+
+  it('adds at most 5 earlier passages, newest turn first', async () => {
+    const many = (n: number, count: number) => Array.from({ length: count }, (_, i) => ({ key: `t${n}-${i}.md`, text: `T${n} passage ${i}` }));
+    const t = run({ answer: 'x [4]', history: [turnWith(1, many(1, 5)), turnWith(2, many(2, 5))] });
+    await t.generation();
+    const prompt = t.promptOf();
+    expect(prompt).toContain('[8]\nT2 passage 4');
+    expect(prompt).not.toContain('[9]');
+    expect(prompt).not.toContain('T1 passage');
+  });
+
+  it('strips [n] markers from earlier answers in the answer messages and the rewrite transcript', async () => {
+    const t = run({ answer: 'x [4]', history: [turnWith(1, [zed], 'Alpha is a service [1]. Team A owns it. [2][3]')] });
+    await t.generation();
+    const assistant = t.answerCall().input.messages!.find((m) => m.role === 'assistant')!.content![0]!.text!;
+    expect(assistant).toBe('Alpha is a service. Team A owns it.');
+    expect(t.rewriteCall()!.input.messages![0]!.content![0]!.text).not.toMatch(/\[\d\]/);
+    expect(t.rewriteCall()!.input.messages![0]!.content![0]!.text).toContain('Team A owns it.');
+  });
+
+  it('with a reranker, an earlier passage equal to a candidate Rerank dropped is still in the prompt', async () => {
+    // retrieval returns a, b, c; Rerank keeps only b; the earlier passage equals a, which was not kept
+    const t = run({ answer: 'x [2]', rerankOrder: [1], history: [turnWith(1, [{ key: 'a.md', text: 'Alpha text' }])] });
+    const out = await t.generation();
+    expect(t.promptOf()).toMatch(/\[1\]\nBeta text\n\n\[2\]\nAlpha text/);
+    expect(out.ok && out.value.evidence.passages.map((p) => p.key)).toEqual(['a.md']);
+  });
+
+  it('keeps a bracketed number glued to an identifier in earlier answers, in both prompts', async () => {
+    const t = run({ answer: 'x [4]', history: [turnWith(1, [zed], 'Read rows[0] and f()[999]. [1]')] });
+    await t.generation();
+    const assistant = t.answerCall().input.messages!.find((m) => m.role === 'assistant')!.content![0]!.text!;
+    expect(assistant).toBe('Read rows[0] and f()[999].');
+    expect(t.rewriteCall()!.input.messages![0]!.content![0]!.text).toContain('Assistant: Read rows[0] and f()[999].\n');
+  });
+});

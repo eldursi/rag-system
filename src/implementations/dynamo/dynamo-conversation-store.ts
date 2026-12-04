@@ -1,11 +1,14 @@
 // DynamoConversationStore: the production ConversationStore implementation. 1 item per session, read
 // and written by key only (the query Lambda has no Query or Scan): pk `sessionId` (S), no sort key.
-// Attributes: `turns` (the latest turns, oldest first, empty-answer turns included), `lastTurn` and
+// Attributes: `turns` (the latest turns, oldest first, empty-answer turns included; an answered turn
+// may hold the passages it cited, capped), `lastTurn` and
 // the TTL `ttl`, set 24 hours after every write, so a session expires 24 hours after its last turn.
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, type ConversationStoreError } from '../../core/errors/errors.js';
+import type { Passage } from '../../core/entities/entities.js';
 import type { ConversationStore, RecordedTurn } from '../../modules/interfaces/conversation-store.js';
+import { capTurns } from '../../modules/conversation/turn-caps.js';
 import type { AwsSendClient } from '../aws-send-client.js';
 import { epochSeconds } from './time.js';
 
@@ -58,7 +61,7 @@ export class DynamoConversationStore implements ConversationStore {
       const stored = await this.recent(sessionId);
       if (!stored.ok) return stored;
       const lastStored = stored.value.at(-1)?.turnNumber ?? 0;
-      const window = [...stored.value, { ...added, turnNumber: lastStored + 1 }].slice(-this.config.windowTurns);
+      const window = capTurns([...stored.value, { ...added, turnNumber: lastStored + 1 }].slice(-this.config.windowTurns), sessionId);
       if (await this.put(sessionId, window, lastStored)) return ok(undefined);
       return err({ kind: 'conversation/backend-unavailable', message: 'conversation changed by another request twice' });
     } catch (e) {
@@ -87,7 +90,27 @@ export class DynamoConversationStore implements ConversationStore {
 }
 
 function toTurn(value: unknown): RecordedTurn | undefined {
-  const { turnNumber, question, answer, createdAt } = (value ?? {}) as Record<string, unknown>;
+  const { turnNumber, question, answer, createdAt, sources } = (value ?? {}) as Record<string, unknown>;
   if (!Number.isInteger(turnNumber) || typeof question !== 'string' || typeof answer !== 'string' || typeof createdAt !== 'string') return undefined;
-  return { turnNumber: turnNumber as number, question, answer, createdAt };
+  const cited = toSources(sources);
+  return { turnNumber: turnNumber as number, question, answer, createdAt, ...(cited ? { sources: cited } : {}) };
+}
+
+// Malformed sources read as none: a soft fault, never an error.
+function toSources(value: unknown): Passage[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: Passage[] = [];
+  for (const item of value) {
+    const { key, title, sourceUri, modifiedAt, text } = (item ?? {}) as Record<string, unknown>;
+    const optional = [key, title, sourceUri].every((v) => v === undefined || typeof v === 'string') && (modifiedAt === undefined || typeof modifiedAt === 'number');
+    if (typeof text !== 'string' || !optional) return undefined;
+    out.push({
+      ...(key !== undefined ? { key: key as string } : {}),
+      ...(title !== undefined ? { title: title as string } : {}),
+      ...(sourceUri !== undefined ? { sourceUri: sourceUri as string } : {}),
+      ...(modifiedAt !== undefined ? { modifiedAt: modifiedAt as number } : {}),
+      text,
+    });
+  }
+  return out;
 }

@@ -88,7 +88,7 @@ export class Router {
     // After the gate: a refused or failed turn is stored with an empty answer. A turn whose
     // deadline passed is not stored: the caller already got the timeout, never this answer.
     const saveFailed = conversation && opened && !signal?.aborted
-      ? (await conversation.record(opened, question.text, result)).saveFailed
+      ? (await conversation.record(opened, question.text, result, draft.evidence.passages)).saveFailed
       : false;
     return {
       index,

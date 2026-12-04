@@ -4,9 +4,10 @@
 // with an empty answer, which is never sent to the model again. A session fault never errors: a
 // failed read starts a new session with a step; a failed save comes back as `saveFailed`.
 import { randomUUID } from 'node:crypto';
-import type { Answer, Session, Step } from '../../core/entities/entities.js';
+import type { Answer, Passage, Session, Step } from '../../core/entities/entities.js';
 import type { Result } from '../../core/result/result.js';
 import type { ConversationStore, RecordedTurn, Turn } from '../interfaces/conversation-store.js';
+import { capTurns, toSources } from './turn-caps.js';
 
 // A session id this module continues: 2 to 100 characters of `[0-9a-zA-Z._:-]` (the Bedrock session
 // id rule, kept for the ids it mints and accepts). Any other id starts a new session.
@@ -43,12 +44,20 @@ export class Conversation {
     return { id: this.newId(), restarted: sessionId !== undefined, history: [], steps, turns: [] };
   }
 
-  // Saves the turn after the Answer policy: the answer text when answered, '' otherwise. The store
-  // keeps 1 window per session, the last `windowTurns` turns, written whole.
-  async record(opened: OpenConversation, question: string, result: Result<Answer, unknown>): Promise<{ readonly saveFailed: boolean }> {
-    const answer = result.ok && !result.value.refused ? result.value.text : '';
-    const turn: RecordedTurn = { turnNumber: (opened.turns.at(-1)?.turnNumber ?? 0) + 1, question, answer, createdAt: new Date().toISOString() };
-    const saved = await this.store.save(opened.id, [...opened.turns, turn].slice(-this.windowTurns));
+  // Saves the turn after the Answer policy: the answer text and its cited passages when answered, ''
+  // and none otherwise. The store keeps 1 window per session, the last `windowTurns` turns, written
+  // whole, with the caps of `capTurns`.
+  async record(
+    opened: OpenConversation,
+    question: string,
+    result: Result<Answer, unknown>,
+    cited: readonly Passage[] = [],
+  ): Promise<{ readonly saveFailed: boolean }> {
+    const answered = result.ok && !result.value.refused;
+    const answer = answered ? result.value.text : '';
+    const sources = answered && cited.length > 0 ? { sources: toSources(cited) } : {};
+    const turn: RecordedTurn = { turnNumber: (opened.turns.at(-1)?.turnNumber ?? 0) + 1, question, answer, createdAt: new Date().toISOString(), ...sources };
+    const saved = await this.store.save(opened.id, capTurns([...opened.turns, turn].slice(-this.windowTurns), opened.id));
     return { saveFailed: !saved.ok };
   }
 }

@@ -3,6 +3,7 @@
 // an answer whose turn was not saved.
 import type { Result } from '../../core/result/result.js';
 import type { ConversationStoreError } from '../../core/errors/errors.js';
+import type { Passage } from '../../core/entities/entities.js';
 
 // One question and its final answer text, including citation markers;
 // '' when the turn was refused or blocked.
@@ -10,6 +11,9 @@ export interface Turn {
   readonly question: string;
   readonly answer: string;
   readonly createdAt: string; // ISO 8601
+  // The passages the answer cited, capped (modules/conversation/turn-caps.ts). Absent for a refused
+  // turn, an older turn and a turn written before this field.
+  readonly sources?: readonly Passage[];
 }
 
 // A stored turn and its 1-based number in the session, so the next turn takes the next number.

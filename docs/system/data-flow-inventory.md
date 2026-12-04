@@ -62,9 +62,9 @@ Each row is 1 kind of data. The numbered notes under the table hold the detail.
 |---|---|---|---|---|
 | Question text (`queryText`) | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Only the Owner's AWS role (owner rule, D-236). This repo defines no such role. |
 | Answers | Returned to the User. The audit record holds no answer text (note 1). The answer text is also kept in `ConversationTable` (next row). | Not stored apart from `ConversationTable`; the audit fields follow the 1-month rule | Query Lambda | The User |
-| Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 6 turns (setting `conversationWindowTurns`, 1 to 20, D-273). Each turn holds the question text and the final answer text with its `[n]` citation markers (D-246, D-264; note 15) | `ttl` 24 hours after the last turn (`DynamoConversationStore`). A read ignores an expired, missing or invalid `ttl`, so the next turn starts a new session (D-268). TTL deletion is asynchronous. No point-in-time recovery | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
+| Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 6 turns (setting `conversationWindowTurns`, 1 to 20, D-273). Each turn holds the question text and the final answer text with its `[n]` citation markers (D-246, D-264; note 15). An answered turn also holds the raw text of the passages it cited, capped (D-290; note 16) | `ttl` 24 hours after the latest write (`DynamoConversationStore`); an active conversation that keeps citing a passage keeps it longer, with no absolute limit (D-290). A read ignores an expired, missing or invalid `ttl`, so the next turn starts a new session (D-268). TTL deletion is asynchronous. No point-in-time recovery | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
 | Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`PutItem` only) | Owner through the console, or when collecting new Evaluation set cases. Only the Owner's AWS role reads it (D-238). An EventBridge Pipe reads the table stream and sends 1 email to `OpsAlerts` for each thumbs-down (D-270; note 3). |
-| Citation snippets | Returned in the response only; the text lives in the corpus bucket and the vector index (note 4) | Not stored outside the corpus | Query Lambda | The User |
+| Citation snippets | Returned in the response; the text lives in the corpus bucket and the vector index (note 4). The cited passage text is also copied into `ConversationTable` (previous row, note 16) | Corpus copy: not stored outside the corpus. Conversation copy: as the conversation row, 24 h after the latest write, then deleted later by TTL. A page withdrawn from the corpus stays in an active conversation until that expiry (accepted, D-290) | Query Lambda | The User |
 | Source copies in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`; SSE-S3, public access blocked, SSL enforced (note 5) | Versioned; old versions 30 days (note 6) | GitLab and Confluence importer Lambdas and their cleanup Lambdas (`GitLabImport`, `ConfluenceImport`, both `SourceImportConstruct`) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
 | Vectors and chunk text | S3 Vectors bucket and index plus the Knowledge Base `rag-s3v-kb` (`S3VectorsKbConstruct`, eu-west-1) | None; follows the source objects through the ingestion job. Removal policy follows the stack. | Knowledge Base ingestion job (`KbRole`) | Query Lambda through `QueryVectors` |
 | Metadata files | Metadata objects beside each document under `gitlab/` and `confluence/` in `CorpusBucket` (`ingestion/core/metadata.ts`) | Same as the source copies; deleted with their document | Importer Lambdas | Knowledge Base role |
@@ -163,10 +163,15 @@ Notes on the table:
 15. **Conversation turns.** Turn text is personal data: a User can type personal data into a question. The
     stored question is the original text, not the rewritten one. The table uses the default DynamoDB
     encryption. A failed save serves the answer and sets `sessionSaveFailed` on the audit record.
+16. **Cited passages in the conversation.** An answered turn stores the raw text of its cited passages (at most 5 per
+    turn, for the last 3 answered turns, 60,000 bytes in all; whole item at most 300,000 bytes). The next
+    follow-up sends them to the model and to the grounding check. Each write sets `ttl` again, so a conversation that
+    keeps citing a passage keeps it. No absolute limit and no removal when the source page is withdrawn: accepted for
+    an internal tool (D-290).
 
 Other notes:
 
-- `ConversationTable` keeps question and answer text for 24 hours after the last turn. After that the item is unreadable; DynamoDB TTL deletes it later.
+- `ConversationTable` keeps question, answer and cited passage text for 24 hours after the latest turn. After that the item is unreadable; DynamoDB TTL deletes it later.
 - The audit log keeps the raw source IP and the Question text. The Question text is the most sensitive
   field (`src/modules/interfaces/audit-log.ts`). A User can type personal data into a question, and the API is public
   (ADR-0019). So treat the audit log group as personal data.

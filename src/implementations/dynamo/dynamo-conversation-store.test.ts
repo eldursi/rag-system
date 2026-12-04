@@ -106,4 +106,69 @@ const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'),
     expect(await store.recent('s-1')).toEqual(expected);
     expect(await store.save('s-1', [turn(1, 'q')])).toEqual(expected);
   });
+
+  describe('cited passages (sources)', () => {
+    const src = { key: 'a.md', title: 'Alpha', sourceUri: 's3://c/a.md', modifiedAt: 1_700_000_000, text: 'Alpha text' };
+    const live = (turns: unknown[]) => ({ sessionId: 's-1', turns, lastTurn: 2, ttl: 9_999_999_999 });
+    const store = (doc: ReturnType<typeof client>) => new DynamoConversationStore(doc, { tableName: 'conversations', windowTurns: 20, nowEpochSeconds: () => 1_000_000 });
+
+    it('round trip: the item holds sources and a read returns them', async () => {
+      const withSources = { ...turn(1, 'one'), sources: [src] };
+      const doc = client();
+      await store(doc).save('s-1', [withSources]);
+      expect(((doc.commands[0] as PutCommand).input.Item as { turns: unknown[] }).turns).toEqual([withSources]);
+      const read = await store(client(live([withSources]))).recent('s-1');
+      expect(read).toEqual({ ok: true, value: [withSources] });
+    });
+
+    it('an item written before sources existed reads with no sources', async () => {
+      const read = await store(client(live([turn(1, 'one')]))).recent('s-1');
+      expect(read.ok && read.value[0]).not.toHaveProperty('sources');
+    });
+
+    it.each([['not an array', 'oops'], ['an element without text', [{ key: 'a.md' }]], ['a wrong field type', [{ ...src, modifiedAt: 'x' }]]])(
+      'malformed sources (%s) read as none, the turn stays',
+      async (_name, sources) => {
+        const read = await store(client(live([{ ...turn(1, 'one'), sources }]))).recent('s-1');
+        expect(read).toEqual({ ok: true, value: [turn(1, 'one')] });
+      },
+    );
+
+    // The retry item for `added` after `stored` (both capped by nobody: the store must cap).
+    async function retried(stored: RecordedTurn[], added: RecordedTurn) {
+      const doc = conflicting({ sessionId: 's-1', turns: stored, lastTurn: stored.length, ttl: 9_999_999_999 }, 1);
+      await store(doc).save('s-1', [...stored.slice(0, -1), added]);
+      return (doc.commands[2] as PutCommand).input.Item as { turns: { turnNumber: number; sources?: unknown[] }[] };
+    }
+
+    it('retry: keeps at most 5 passages of the new turn', async () => {
+      const eight = Array.from({ length: 8 }, (_, i) => ({ ...src, key: `k${i}` }));
+      const item = await retried([turn(1, 'one')], { ...turn(1, 'from B'), sources: eight });
+      expect(item.turns.at(-1)!.sources).toHaveLength(5);
+    });
+
+    it('retry: exactly the last 3 answered turns keep sources', async () => {
+      const stored = [1, 2, 3, 4, 5].map((n) => ({ ...turn(n, `q${n}`), sources: [src] }));
+      const item = await retried(stored, { ...turn(5, 'from B'), sources: [src] });
+      expect(item.turns.map((t) => [t.turnNumber, t.sources?.length ?? 0])).toEqual([[1, 0], [2, 0], [3, 0], [4, 1], [5, 1], [6, 1]].map(([n, k]) => [n, k]));
+    });
+
+    it('retry: the 60,000-byte source budget drops the oldest sources first', async () => {
+      const big = (k: string) => ({ ...src, key: k, text: 'é'.repeat(12_000) }); // 24,000 bytes each
+      const stored = [1, 2, 3].map((n) => ({ ...turn(n, `q${n}`), sources: [big(`k${n}`)] }));
+      const item = await retried(stored, { ...turn(3, 'from B'), sources: [big('k4')] });
+      // 4 answered turns: the last 3 are kept by count (72,000 bytes), the oldest of those goes for the budget
+      expect(item.turns.map((t) => [t.turnNumber, t.sources?.length ?? 0])).toEqual([[1, 0], [2, 0], [3, 1], [4, 1]]);
+    });
+
+    it('retry: the whole written item stays under 300,000 bytes', async () => {
+      const long = '€'.repeat(10_000);
+      const stored = Array.from({ length: 19 }, (_, i) => ({ ...turn(i + 1, long, long), sources: [{ ...src, text: 'é'.repeat(5_000) }] }));
+      const doc = conflicting({ sessionId: 's-1', turns: stored, lastTurn: 19, ttl: 9_999_999_999 }, 1);
+      await store(doc).save('s-1', [...stored.slice(0, 18), { ...turn(19, 'from B', 'x'), sources: [src] }]);
+      const item = (doc.commands[2] as PutCommand).input.Item!;
+      expect(Buffer.byteLength(JSON.stringify(item))).toBeLessThanOrEqual(300_000);
+      expect((item.turns as { turnNumber: number }[]).at(-1)!.turnNumber).toBe(20);
+    });
+  });
 });
