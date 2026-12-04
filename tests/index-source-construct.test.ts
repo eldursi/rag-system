@@ -48,6 +48,15 @@ const input = (r: { calls: TaskCall[] }, state: string) => r.calls.find((c) => c
 const finalisePayload = (r: { calls: TaskCall[] }) => (input(r, 'FinaliseResult') as { Payload: Record<string, unknown> }).Payload;
 const failWith = (state: string, error: string): Answer => (c) => { if (c.state === state) throw new TaskFailure(error); return undefined; };
 
+describe('IndexSource control Lambdas (ticket 19)', () => {
+  // Dev, 2026-12-04: the Node.js bundles used 103 to 111 MB of 128 MB (over the 80 % limit of ticket 19).
+  it('runs the 3 control Lambdas at 256 MB', () => {
+    const fns = template.findResources('AWS::Lambda::Function', { Properties: { Runtime: 'nodejs24.x' } });
+    expect(Object.keys(fns)).toHaveLength(3);
+    for (const fn of Object.values(fns)) expect(fn.Properties.MemorySize).toBe(256);
+  });
+});
+
 describe('IndexSource (D-265)', () => {
   // 9 approved states + RecordIndexJob (owner order, 2026-12-02). `Done` stays: Finished? is a Choice, which
   // cannot end an execution, and FinaliseResult cannot end it either, or failure outcomes would send no email.

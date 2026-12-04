@@ -45,6 +45,9 @@ export interface IndexSourceProps {
   readonly opsTopic: ITopic;
 }
 
+// The 3 control Lambdas. Dev, 2026-12-04 (ticket 19): the Node.js bundles used 103 to 111 MB of 128 MB.
+const CONTROL_MEMORY_MB = 256;
+
 export class IndexSource extends Construct {
   readonly stateMachine: StateMachine;
   readonly queue: Queue;
@@ -67,6 +70,7 @@ export class IndexSource extends Construct {
 
     const acceptFn = ingestionFunction(this, 'AcceptFn', {
       entryFile: 'accept-index-request.ts',
+      memorySize: CONTROL_MEMORY_MB,
       timeout: SYNC_TIMING.shortTaskTimeout,
       environment: {
         DATA_SOURCES: dataSources, SYSTEM_STATE_TABLE_NAME: controlTable.tableName, KNOWLEDGE_BASE_ID: kbId,
@@ -78,6 +82,7 @@ export class IndexSource extends Construct {
     this.acceptFn = acceptFn;
     const finaliseFn = ingestionFunction(this, 'FinaliseFn', {
       entryFile: 'finalise-index.ts',
+      memorySize: CONTROL_MEMORY_MB,
       timeout: SYNC_TIMING.shortTaskTimeout,
       environment: {
         DATA_SOURCES: dataSources, SYSTEM_STATE_TABLE_NAME: controlTable.tableName, KNOWLEDGE_BASE_ID: kbId,
@@ -212,6 +217,7 @@ export class IndexSource extends Construct {
     });
     const consumer = ingestionFunction(this, 'Consumer', {
       entryFile: 'index-consumer.ts',
+      memorySize: CONTROL_MEMORY_MB,
       timeout: SYNC_TIMING.consumerTimeout,
       environment: { STATE_MACHINE_ARN: this.stateMachine.stateMachineArn },
       logGroup: opsLogGroup(this, 'ConsumerLogs'),

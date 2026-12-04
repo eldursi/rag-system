@@ -92,6 +92,10 @@ function gitlab(rest: string, q: Record<string, string>, origin: string, sc: Non
   if (tail === '/repository/tree') {
     return json(Object.keys(files).sort().map((path) => ({ type: 'blob', path, id: blobId(path) })));
   }
+  // The commit of HEAD: a fixed `committed_date` per sha, the documents' `modified_at` (D-282).
+  if (tail === `/repository/commits/${sha}`) {
+    return json({ id: sha, committed_date: sha === SHA ? '2026-12-01T09:00:00.000+00:00' : '2026-12-02T09:00:00.000+00:00' });
+  }
   if (tail === '/repository/compare') {
     if (!sc.compare) return notFound(); // no scenario: the importer walks the tree
     return json(sc.compare.timeout ? { compare_timeout: true, diffs: [] } : { compare_timeout: false, diffs: sc.compare.diffs ?? [] });
