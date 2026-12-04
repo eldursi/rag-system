@@ -708,7 +708,7 @@ So that's a normal run.
 - Map concurrency: default 1, cap 40 per source. The importer saves its progress in the scope's state file after each batch of up to 25 documents, so a large space never needs 1 long Lambda call. The state file is 1 JSON file per project or space in the corpus bucket.
 - Confluence pages are stored as rendered HTML (our own Markdown converter lost macros). GitLab: `.md` files only.
 - The index request has 5 keys (`contracts/sync-protocol.contract.json`).
-- If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
+- If 1 space can't be listed, the import still counts as complete, with `partial` set. If a document can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move. After 3 runs in a row the document is held back, and the import counts as complete again.
 
 **Reference (not spoken):**
 - Checked against `cdk synth` (both sources configured, 2026-12-03). ImportSource has 15 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, ImportSafe?, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The Map child (Distributed, STANDARD) has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. The diagram leaves out SelectSource (a Pass state that picks the source settings), ImportResult? (Choice), RequestSent (Succeed), ImportComplete? (the loop test in the child) and WaitForRetryAfter (Wait).
@@ -732,7 +732,7 @@ And what decides it is whether an importer call could still be running.
 
 If a space or the cleanup failed, an importer call could still be running.
 
-So the run first marks the lock in DynamoDB, and from then on the importer writes nothing more.
+So the run first marks the lock in DynamoDB. From then on the importer saves no more progress, and the wait gives a batch that is still running time to finish.
 
 Then it waits 16 minutes.
 
@@ -810,7 +810,7 @@ The pages are in the bucket, but nothing can search them yet.
 
 **Reference (not spoken):**
 - Synth (both sources configured, 2026-12-03): 2 `AWS::Scheduler::Schedule` (1 per source), 1 ImportSource and 1 IndexSource state machine (1 execution per source), 1 queue `IndexSourceRequests` with a Lambda consumer, 1 DynamoDB table, 2 `AWS::Bedrock::DataSource` on 1 Knowledge Base. IndexSource states: AcceptIndexRequest, StartIngestionJob, RecordIndexJob, WaitJob, GetJob, Finished?, FinaliseResult, Notify, Failed, Done.
-- Takeover rules: the holder run has ended; for an indexing holder, no ingestion job is still active; for an import holder, expiry plus 960 s has passed; the conditional put succeeds.
+- Takeover rules: the holder run has ended; for an indexing holder, no ingestion job is still active; for an import holder, its drain end (`drainUntil`) has passed if it was already draining, otherwise its expiry plus 960 s; the conditional put succeeds.
 - Sources: ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); infra/constructs/index-source-construct.ts (queue, DLQ, consumer batch size 1, AcceptIndexRequest); infra/constructs/sync-timing.ts (IMPORT_LOCK, INDEX_LOCK, drainWait, queueHandoff, maxReceiveCount 5); ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ADR-0022; D-265.
 
 ## 17. Phase 2: indexing documents for search

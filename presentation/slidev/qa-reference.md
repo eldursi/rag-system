@@ -136,7 +136,7 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
 ## Platform engineers
 
 1. **What happens if a sync fails half-way?**
-   A project that cannot list its documents, or a document that cannot be read, makes that source's import incomplete:
+   A document that cannot be read makes that source's import incomplete:
    the index request is still sent, so the changes are indexed, but the last complete sync does not move. If every
    project cannot list, no request is sent and the lock is released. An unsafe write fails the import: the workflow
    waits for running importer calls, releases the lock and emails. The other source is unaffected, because it runs in

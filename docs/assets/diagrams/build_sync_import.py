@@ -50,7 +50,7 @@ for y, src, name, unit, rpm in LANES:
     p.arrow([(845, y + 85), (858, y + 85)], "control")
     # After the Map.
     p.chip(860, y + 58, 190, 55, ["CleanupRemovedContent", "cleanup Lambda, 15 min;", "repeats on more"])
-    p.chip(860, y + 128, 190, 55, ["ImportResult?", "picks 1 of the 3 endings", "in the right panel"])
+    p.chip(860, y + 128, 190, 55, ["ImportResult?", "checks the cleanup and", "import results"])
     p.chip(860, y + 198, 190, 55, ["SendIndexRequest", "SQS, 3 retries; the lock", "stays for IndexSource"],
            fill="#EEF7EC", stroke=GREEN)
     p.arrow([(955, y + 113), (955, y + 126)], "control")

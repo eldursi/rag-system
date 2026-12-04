@@ -12,7 +12,7 @@
 // Task states show the icon of the service they call (AStateNode): MarkDraining and Release call DynamoDB,
 // NotifyFailure calls SNS. DrainBeforeRelease is a Wait state: no icon.
 // It plays on its own when the slide is shown (useAutoStep); print and export show step 3.
-// Steps: 0 the 2 ways in · 1 an importer may still run: refuse its writes, wait 16 minutes · 2 delete the lock,
+// Steps: 0 the 2 ways in · 1 an importer may still run: mark the lock, wait 16 minutes · 2 delete the lock,
 // email, ImportFailed · 3 no importer running: delete the lock at once, then the email.
 import AnimStage from './AnimStage.vue'
 import ANode from './ANode.vue'
@@ -31,7 +31,7 @@ const res: R[] = [
 const halo = 'paint-order: stroke; stroke: var(--page); stroke-width: 5px'
 const captions = [
   'A failed import ends in 1 of 2 ways',
-  'An importer may still run: stop its writes, then wait 16 minutes',
+  'An importer may still run: mark the lock, then wait 16 minutes',
   'Then delete the lock, send 1 email and end as ImportFailed',
   'No importer running: delete the lock at once. Both ways send 1 email',
 ]
@@ -52,7 +52,7 @@ const captions = [
     <!-- way 1: an importer call may still be running -->
     <ANode :x="125" :y="130" :w="210" :h="60" label="Importer may still run" sub="a space or cleanup failed" kind="r" dashed :size="15" :hi="1" />
     <AEdge d="M230,130 L243,130" kind="r" dashed :hi="1" />
-    <AStateNode :x="320" :y="130" :w="150" :h="48" label="MarkDraining" sub="stop its writes" icon="AmazonDynamoDB" kind="r" :hi="1" />
+    <AStateNode :x="320" :y="130" :w="150" :h="48" label="MarkDraining" sub="mark the lock" icon="AmazonDynamoDB" kind="r" :hi="1" />
     <AEdge d="M395,130 L418,130" kind="r" dashed :hi="1" />
     <ANode :x="520" :y="130" :w="200" :h="48" label="DrainBeforeRelease" sub="wait 16 minutes" kind="r" :size="15" :hi="1" />
     <AEdge d="M320,106 L320,98 L740,98" kind="r" dashed :hi="1" :flow="1" label="mark lock" :lx="620" :ly="92" :size="14" />

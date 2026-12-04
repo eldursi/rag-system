@@ -481,7 +481,7 @@ A source failure, such as an expired token or corrupt state, fails that source's
 
 A failed indexing job is the path whose outcome we don't know. The bucket already holds the new import, and the design assumes the previous vectors keep serving. We haven't run a real failed Bedrock job, so I say "unknown".
 
-An uncertain start keeps the lock. The next scheduled import checks 4 conditions before it takes over: the holder's run has ended; for an index holder, no ingestion job is active; for an import holder, its expiry plus the 960-second drain has passed; and the conditional write that takes the lock succeeds.
+An uncertain start keeps the lock. The next scheduled import checks 4 conditions before it takes over: the holder's run has ended; for an index holder, no ingestion job is active; for an import holder, its drain has ended: the drain end it already set, or else its expiry plus 960 seconds; and the conditional write that takes the lock succeeds.
 
 **If useful:**
 - If the Knowledge Base already runs the other source's job, StartIngestionJob is retried 3 times, 300 seconds apart. Only 1 ingestion job can be active per Knowledge Base.
@@ -490,7 +490,7 @@ An uncertain start keeps the lock. The next scheduled import checks 4 conditions
 
 **Reference (not spoken):**
 - Register: SYNC-04 (index state after a FAILED or STOPPED job unknown).
-- Sources: D-265 (docs/decision-log.md); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts:11, 20, 106-109 (960 s drain, INDEX_CAPACITY_RETRY 3 x 300 s); ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); ingestion/core/scope-run.ts (runScope); docs/RUNBOOK.md.
+- Sources: D-265 (docs/decision-log.md); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts (SYNC_TIMING.drainWait 960 s, INDEX_CAPACITY_RETRY 3 x 300 s); ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); ingestion/core/scope-run.ts (runScope); docs/RUNBOOK.md.
 -->
 
 ---
