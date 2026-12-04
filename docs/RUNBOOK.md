@@ -228,7 +228,8 @@ stateDiagram-v2
   the code that copies documents from the source into S3.)
 - **A listed file could not be read.** The run indexes what it could read and leaves the last complete sync alone.
   It sends no email: the indexing job runs and releases the source lock with no freshness change (`infra/constructs/index-source-construct.ts`).
-  1 such file holds back the whole source, run after run, until it reads again.
+  This repeats for at most 2 runs. In the 3rd failed run, the importer holds the file back. The import then counts
+  as complete, with `partial: true` (see "A document is held back" below).
   The source freshness alarm fires after about 22 hours. After `indexWarnAfterHours` (default 48), the index
   reports `stale: true`.
 - **The run failed.** A failed import, a failed or partly failed job, a rejected start, or a kept lock moves nothing
@@ -240,9 +241,10 @@ stateDiagram-v2
 - **A document is held back** (not UTF-8 text, a metadata file over the size cap, or a document that failed to read in 3 runs). The run completes,
   and the last complete sync advances with `partial: true`. Retrieval drops that document (see the table above).
   `partial` stays true until the document is fixed at the source. `HeldBackDocuments-<source>` shows which source.
-  There is no size cap on a body. A held-back document is read again on every import, so a fix at the source is picked up
-  by the next run. A read that fails in 3 runs is held back with the reason `unread-3-runs`; a retry that fails again
-  writes no new `RAG_INGEST_HELD_BACK` line.
+  There is no size cap on a body. Each import reads a document held back with the reason `unread-3-runs` again, so a fix
+  at the source is picked up by the next run. A retry that fails again writes no new `RAG_INGEST_HELD_BACK` line.
+  The other held-back documents (not UTF-8 text, a malformed metadata file, a metadata file over the size cap) stay skipped until their
+  version at the source changes.
 - **What a call reports.** `RAG_INGEST_SCOPE_DONE` is 1 line per call. Fields: `source`, `projectOrSpace`, the result (`status`, plus `partial`, `retryAfterSeconds` or `error`), `calls`, `http429`, `rateRemaining`, `stateBytes`, `written`, `removed`, `unread` and `heldBack`. It holds paths, ids and counts, never document text.
 - **A call found the keys of a dead call.** The log line `RAG_INGEST_RECOVERED` names the scope and the keys of the
   batch that was writing when an earlier call died. The new call fetches those keys again and writes them again. It
@@ -906,14 +908,13 @@ KB=<kb id>; DS=$(aws bedrock-agent list-data-sources --knowledge-base-id $KB \
 aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $DS
 # poll: aws bedrock-agent get-ingestion-job --knowledge-base-id $KB --data-source-id $DS --ingestion-job-id <id> --query 'ingestionJob.statistics'
 ```
-- The command `pnpm run gen:seed-metadata` generates the metadata files of the development
-  seed corpus. It runs each page of `sample-corpus/` through the real GitLab importer, so there is no
-  second copy of the metadata format. Run it before you deploy if you change `sample-corpus/`. Each page
-  must declare a `date:` in front matter, or its metadata file has no `modified_at`. In the job statistics,
-  `numberOfMetadataDocumentsScanned` should equal the number of documents. A value of `0` means that
-  the metadata files are missing, and then freshness and citations get worse.
-  `pnpm run gen:seed-metadata --check` exits 1 when a committed metadata file is stale. The test
-  `ingestion/tests/seed-metadata.test.ts` makes the same check, and `pnpm run check` runs it.
+- The metadata files of the development seed corpus are plain committed files: each
+  `sample-corpus/**/*.metadata.json` sits next to its page. No script generates them. If you change a page in
+  `sample-corpus/`, edit its metadata file by hand. Set `modified_at` to the Unix time in seconds of the page `date:` (00:00 UTC).
+  The test `ingestion/tests/metadata-size-budget.test.ts` checks that every committed metadata file fits the
+  size limits, and `pnpm run check` runs it. In the job statistics, `numberOfMetadataDocumentsScanned` should equal
+  the number of documents. A value of `0` means that the metadata files are missing, and then freshness and
+  citations get worse.
 
 ## Rollback
 
