@@ -34,6 +34,8 @@ const VALID: Partial<Record<QuerySettingKey, [string, unknown]>> = {
   nonAnswerCheck: ['off', false],
   numberOfResults: ['20', 20],
   suppressDeprecated: ['false', false],
+  rerankCandidates: ['50', 50],
+  passagesToModel: ['5', 5],
   generationTemperature: ['0', 0],
   generationMaxTokens: ['4096', 4096],
   rerankerModelArn: ['arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0', 'arn:aws:bedrock:eu-central-1::foundation-model/cohere.rerank-v3-5:0'],
@@ -50,6 +52,8 @@ const BAD: Partial<Record<QuerySettingKey, string[]>> = {
   nonAnswerCheck: ['yes', 'true'],
   numberOfResults: ['0', '3.7'],
   suppressDeprecated: ['yes'],
+  rerankCandidates: ['0', '1.5', 'abc', '101'],
+  passagesToModel: ['0', '1.5', 'abc'],
   generationTemperature: ['-0.1', '1.1', 'abc'],
   generationMaxTokens: ['63', '4097', '5000', '1.5'],
   apiProtection: ['iam'],
@@ -119,6 +123,21 @@ describe('query settings: 1 row per setting', () => {
     // An unset optional switch writes nothing; cold start applies its default.
     expect(env).not.toHaveProperty('NON_ANSWER_CHECK');
     expect(readQuerySettings(env)).toMatchObject({ nonAnswerCheck: true, suppressDeprecated: true, apiProtection: 'none', allowedOrigins: [] });
+  });
+
+  it('defaults to 100 candidates and 20 passages to the model, written to the env and read back', () => {
+    const env = envOf(parseQueryContext(contextOf({})));
+    expect(env).toMatchObject({ RERANK_CANDIDATES: '100', PASSAGES_TO_MODEL: '20' });
+    expect(readQuerySettings(env)).toMatchObject({ rerankCandidates: 100, passagesToModel: 20 });
+    const { RERANK_CANDIDATES: _a, PASSAGES_TO_MODEL: _b, ...bare } = env;
+    expect(readQuerySettings(bare)).toMatchObject({ rerankCandidates: 100, passagesToModel: 20 });
+  });
+
+  it('refuses passagesToModel above rerankCandidates at synth and at cold start, with the same message', () => {
+    const atSynth = thrown(() => parseQueryContext(contextOf({ rerankCandidates: '10', passagesToModel: '20' })));
+    expect(atSynth).toContain('passagesToModel');
+    const env = { ...envOf(parseQueryContext(contextOf({}))), RERANK_CANDIDATES: '10', PASSAGES_TO_MODEL: '20' };
+    expect(thrown(() => readQuerySettings(env))).toBe(atSynth);
   });
 
   it('names a missing required variable at cold start', () => {

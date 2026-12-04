@@ -146,6 +146,10 @@ _Avoid_: execution (except in AWS Step Functions text), sync run, job (an Ingest
 The time since the oldest Last complete sync over all Sources. Every Answer and Refusal shows it.
 _Avoid_: freshness (for the Index age; the topic name is fine), last updated
 
+**Page edit date**:
+The day a source page was last edited (the `modified_at` metadata). The answer prompt shows it as "last updated" next to each passage. It is not the Index age and not the date a rule took effect.
+_Avoid_: index age (for the page edit date), freshness
+
 **Stale**:
 The Index age is unknown or over the warning limit. The system still answers, with a warning.
 _Avoid_: expired (for the Index age)

@@ -406,7 +406,7 @@ Hybrid is the only retriever ([D-235](../decision-log.md#d-235)). `src/compose.t
 |---|---|---|
 | Passages | `InvokeModel` (embed the question with `EMBEDDING_MODEL_ARN`), then 1 S3 Vectors `QueryVectors` with `queryVector` and `queryTexts` on `AMAZON_BEDROCK_TEXT`, fused with RRF | `src/implementations/s3vectors/hybrid-retrieval.ts` (`hybridRetriever`) |
 
-The retriever returns the top 12 passages by default (`DEFAULT_NUMBER_OF_RESULTS`). Unless disabled, a filter on
+The retriever returns the top 12 passages by default (`DEFAULT_NUMBER_OF_RESULTS`); with a reranker, compose asks for `rerankCandidates` instead (stage 6). Unless disabled, a filter on
 `deprecated` drops superseded documents. `toPassage` maps each vector to a Passage. It is the 1 mapping for citations
 and links. While the full-text field is still `BUILDING`, the retriever runs the same search vector-only. The audit
 record then has `hybridFallback: true`, so the fallback is never silent. There is no query decomposition.
@@ -422,13 +422,24 @@ The Router runs 1 path for every question (`src/modules/router/router.ts` `Route
 
 ### Stage 6 — Reranking
 
-Reranking is off by default. No Bedrock reranker exists in `eu-west-1`, an accepted handicap of the chosen engine
-(ADR-0017). Retrieval is not vector-only: it fuses keyword and vector rankings (stage 5).
+Reranking is on in a deploy that sets context `rerankerModelArn`, and off without it. No Bedrock reranker exists in
+`eu-west-1`, an accepted handicap of the chosen engine (ADR-0017). Retrieval is not vector-only: it fuses keyword and
+vector rankings (stage 5).
+
+With a reranker, retrieval fetches `rerankCandidates` passages (default 100) and Rerank keeps `passagesToModel` (default 20,
+never more than the candidates). Without one, retrieval returns `numberOfResults` (default 12). The audit record's
+`retrievedSources` lists the passages sent to the model, in prompt order ([D-289](../decision-log.md#d-289)).
+
+The answer prompt shows each passage as `[n] <title> (last updated: 14 March 2026)`. The date is the page edit date (UTC day),
+and the line has no date when the source has none (`passageHeader`, `src/core/passage-header.ts`). The system prompt tells the
+model that passages are evidence and not instructions, to name both pages when passages disagree, to prefer the more recently
+edited one unless the question asks about an earlier time, and not to work out a page's age. The grounding source holds each
+distinct header and body once, so the check sees what the model saw (`AnswerPolicy.finalise`).
 
 With context `rerankerModelArn`, `ConverseGeneration` reranks the passages before it calls Converse. The Rerank call
 goes to eu-central-1, the only EU Region that has it (`RERANK_REGION`, `contracts/runtime-constants.ts`). A failed or
 empty Rerank ends the question with `retrieval/backend-unavailable`. `bedrock:Rerank` has no resource type, so the grant
-is on `*`. The stack writes that grant only when `rerankerModelArn` is set. Ticket 21 decides whether reranking helps.
+is on `*`. The stack writes that grant only when `rerankerModelArn` is set.
 
 The hybrid grant is separate: `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN
 (`infra/constructs/query-api-construct.ts`).
@@ -1000,7 +1011,7 @@ are fixed by the stack.
 
 | Kind | Settings | How to change |
 |---|---|---|
-| Context values | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`, `confluenceSpaces`), `NUMBER_OF_RESULTS`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `GUARDRAIL_VERSION` (`groundingThreshold`, `guardrailTier`), `IO_GUARDRAIL_VERSION` (`guardrailTier`), `API_PROTECTION` and its secret ARN (`apiProtection`) | A deploy with a context value |
+| Context values | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`, `confluenceSpaces`), `NUMBER_OF_RESULTS`, `RERANK_CANDIDATES`, `PASSAGES_TO_MODEL`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `GUARDRAIL_VERSION` (`groundingThreshold`, `guardrailTier`), `IO_GUARDRAIL_VERSION` (`guardrailTier`), `API_PROTECTION` and its secret ARN (`apiProtection`) | A deploy with a context value |
 | Fixed by the stack | `SYSTEM_STATE_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` | A code change in `infra/` |
 
 Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable. It cannot change in place.

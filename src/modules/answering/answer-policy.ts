@@ -2,6 +2,7 @@
 // rule 5). Every answer path is checked here, the same way.
 import { ok, type Result } from '../../core/result/result.js';
 import type { Answer, Evidence, ResponseCitation } from '../../core/entities/entities.js';
+import { passageHeader } from '../../core/passage-header.js';
 import type { GroundingError } from '../../core/errors/errors.js';
 import type { Grounding } from '../interfaces/grounding.js';
 import type { NonAnswerCheck } from '../interfaces/non-answer-check.js';
@@ -61,9 +62,9 @@ export class AnswerPolicy {
       return ok({ text, citations: [], refused: true, ...(evidence.steps ? { steps: evidence.steps } : {}) });
     }
 
-    // A repeated passage would bill grounding text units again. The check reads text only, so
-    // identical text counts once.
-    const evidenceText = [...new Set(evidence.passages.map((p) => p.text))].join('\n');
+    // A repeated passage would bill grounding text units again, so each distinct header + body
+    // counts once. The header (title and edit date) is what the model saw, so the check sees it too.
+    const evidenceText = [...new Set(evidence.passages.map((p) => [passageHeader(p), p.text].filter(Boolean).join('\n')))].join('\n\n');
     // Contextual grounding needs all 3 inputs: source, question, answer.
     const checked = await this.grounding.check(question, answerText, evidenceText);
     if (!checked.ok) return checked;

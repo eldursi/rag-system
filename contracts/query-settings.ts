@@ -142,6 +142,11 @@ export const DEFAULT_DAILY_CAP = 40;
 // How many of the latest turns a follow-up session keeps and sends to the model when context
 // `conversationWindowTurns` is unset. Each extra turn adds its question and answer to 2 model calls.
 export const DEFAULT_CONVERSATION_WINDOW_TURNS = 6;
+// With a reranker: how many passages retrieval fetches for Rerank, and how many Rerank keeps for the
+// model. At most 100: the retriever reads 1 S3 Vectors result page (up to 100 results). 20 follows the
+// Anthropic contextual retrieval setup.
+export const DEFAULT_RERANK_CANDIDATES = 100;
+export const DEFAULT_PASSAGES_TO_MODEL = 20;
 
 type Presence = 'required' | 'required-at-cold-start' | 'optional';
 interface Row<T> {
@@ -198,6 +203,9 @@ export const QUERY_SETTINGS = {
   // 0 retrieves nothing, so every question would refuse. Absent = the retriever's default.
   numberOfResults: row(int(1), { env: 'NUMBER_OF_RESULTS', context: 'numberOfResults', presence: 'optional', readBy: 'hybridRetriever' }),
   suppressDeprecated: row(bool, { env: 'SUPPRESS_DEPRECATED', context: 'suppressDeprecated', presence: 'optional', coldStartDefault: true, readBy: 'hybridRetriever' }),
+  // Both apply only with a reranker. Without one, numberOfResults is the whole retrieval.
+  rerankCandidates: row(int(1, 100), { env: 'RERANK_CANDIDATES', context: 'rerankCandidates', presence: 'optional', default: DEFAULT_RERANK_CANDIDATES, coldStartDefault: DEFAULT_RERANK_CANDIDATES, readBy: 'compose (the retriever size with a reranker)' }),
+  passagesToModel: row(int(1), { env: 'PASSAGES_TO_MODEL', context: 'passagesToModel', presence: 'optional', default: DEFAULT_PASSAGES_TO_MODEL, coldStartDefault: DEFAULT_PASSAGES_TO_MODEL, readBy: 'ConverseGeneration (the Rerank result size)' }),
   // Temperature may be 0 (deterministic). Absent at cold start = the Bedrock defaults.
   generationTemperature: row(zeroToOne, { env: 'GENERATION_TEMPERATURE', context: 'generationTemperature', presence: 'optional', default: 0.2, readBy: 'ConverseGeneration' }),
   generationMaxTokens: row(int(64, 4096), { env: 'GENERATION_MAX_TOKENS', context: 'generationMaxTokens', presence: 'optional', default: 800, readBy: 'ConverseGeneration' }),
@@ -248,6 +256,13 @@ export function parseQuerySetting<K extends QuerySettingKey>(key: K, raw: unknow
   return (QUERY_SETTINGS[key].codec as Codec<ValueOf<K>>).parse(raw, name);
 }
 
+// The reranker keeps at most the candidates it is given.
+function checkRerankSizes(candidates: unknown, kept: unknown): void {
+  if (typeof candidates === 'number' && typeof kept === 'number' && kept > candidates) {
+    throw new Error(`passagesToModel (${kept}) must not be more than rerankCandidates (${candidates})`);
+  }
+}
+
 // Synth: every operator setting from the CDK context (`node.tryGetContext`).
 export function parseQueryContext(get: (contextKey: string) => unknown): QueryContext {
   const settings: Record<string, unknown> = {};
@@ -256,6 +271,7 @@ export function parseQueryContext(get: (contextKey: string) => unknown): QueryCo
     const raw = get(r.context);
     settings[key] = isUnset(raw) ? r.default : r.codec.parse(raw, label(r));
   }
+  checkRerankSizes(settings.rerankCandidates, settings.passagesToModel);
   return settings as QueryContext;
 }
 
@@ -318,5 +334,6 @@ export function readQuerySettings(env: Readonly<Record<string, string | undefine
       settings[key] = r.codec.parse(raw, label(r));
     }
   }
+  checkRerankSizes(settings.rerankCandidates, settings.passagesToModel);
   return settings as QuerySettings;
 }

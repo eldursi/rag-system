@@ -39,7 +39,7 @@ describe('AnswerPolicy', () => {
       { snippet: 'first', sourceUri: 'https://page/a', title: 'A', modifiedAt: 1 },
       { snippet: 'first', sourceUri: 'https://page/b', title: 'B' },
     ]);
-    expect(grounded).toBe('first\nsecond');
+    expect(grounded).toBe('A (last updated: 1 January 1970)\nfirst\n\nOther (last updated: 1 January 1970)\nsecond\n\nB\nfirst');
   });
   // Verifies grounded answers return RESOLVED citations (snippet provenance), because successful
   // answers must stay cited with something the caller can verify (C1 at the boundary).
@@ -86,7 +86,33 @@ describe('AnswerPolicy', () => {
     };
     const res = await new AnswerPolicy(spy).finalise('q', 'an answer', repeated);
     expect(res.ok).toBe(true);
-    expect(seen).toBe('p0\np1');
+    expect(seen).toBe('p0\n\np1');
+  });
+
+  // Dedupe is on header + body: the same body under another header is a different source entry.
+  it('counts the same body once under the same header and twice under different headers', async () => {
+    let seen = '';
+    const spy: Grounding = { async check(_q, _a, text) { seen = text; return ok({ grounded: true, steps: [] }); } };
+    const input: Evidence = {
+      passages: [
+        { text: 'body', title: 'A', modifiedAt: 0 },
+        { text: 'body', title: 'A', modifiedAt: 0, sourceUri: 's3://other' },
+        { text: 'body', title: 'B', modifiedAt: 0 },
+      ],
+      citations: [0, 1, 2].map((passageRef) => ({ startIndex: passageRef, endIndex: passageRef + 1, passageRef })),
+    };
+    await new AnswerPolicy(spy).finalise('q', 'abc', input);
+    expect(seen).toBe('A (last updated: 1 January 1970)\nbody\n\nB (last updated: 1 January 1970)\nbody');
+  });
+
+  it('keeps 20 dated passages of about 2,000 characters under the 50,000-character grounding limit', async () => {
+    let seen = '';
+    const spy: Grounding = { async check(_q, _a, text) { seen = text; return ok({ grounded: true, steps: [] }); } };
+    const passages = Array.from({ length: 20 }, (_, i) => ({ text: `${i}`.padEnd(2000, 'x'), title: `Page title number ${i}`, modifiedAt: 1773446400 }));
+    const input: Evidence = { passages, citations: passages.map((_, passageRef) => ({ startIndex: passageRef, endIndex: passageRef + 1, passageRef })) };
+    await new AnswerPolicy(spy).finalise('q', 'a'.repeat(20), input);
+    expect(seen.length).toBeLessThan(50_000);
+    expect(seen.length).toBeGreaterThan(40_000);
   });
 
   // A citation whose passageRef does not resolve is DROPPED (never shipped); duplicate refs to

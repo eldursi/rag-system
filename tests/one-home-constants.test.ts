@@ -55,6 +55,13 @@ describe('1 home per constant', () => {
     expect(compose.match(/settings\.numberOfResults/g)).toHaveLength(1);
   });
 
+  // With a reranker, retrieval fetches the candidates and Rerank keeps passagesToModel; without one, numberOfResults.
+  it('compose.ts sizes retrieval by the reranker setting and passes passagesToModel to the generation', () => {
+    const compose = source('src/compose.ts');
+    expect(compose).toMatch(/rerankerModelArn\s*\?\s*settings\.rerankCandidates\s*:\s*settings\.numberOfResults/);
+    expect(compose.match(/settings\.passagesToModel/g)).toHaveLength(1);
+  });
+
   it('the Budget watcher gets no SPEND_STOP_KEY env var: it imports the key', () => {
     const t = synthRetrieval({ gitlabProjects: 'team/repo-a', opsAlertEmail: 'ops@example.test' });
     const watcher = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([id]) => id.includes('BudgetWatcher'));

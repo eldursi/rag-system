@@ -81,10 +81,12 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       modelArn,
       generationTemperature: settings.generationTemperature,
       generationMaxTokens: settings.generationMaxTokens,
+      passagesToModel: settings.passagesToModel,
       retriever: hybridRetriever(bedrockRuntime, deadlineAwareClient(makeS3VectorsClient()), {
         indexArn: settings.vectorIndexArn,
         embeddingModelArn: settings.embeddingModelArn,
-        numberOfResults: settings.numberOfResults,
+        // With a reranker, fetch the candidates; Rerank then keeps passagesToModel of them.
+        numberOfResults: rerankerModelArn ? settings.rerankCandidates : settings.numberOfResults,
         suppressDeprecated: settings.suppressDeprecated,
       }),
       // The standalone-question rewrite of a follow-up runs on the non-answer check model when one

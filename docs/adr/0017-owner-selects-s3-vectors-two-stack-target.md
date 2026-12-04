@@ -18,8 +18,12 @@ for hybrid (full-text plus semantic) retrieval, then 1 Bedrock `Converse` call w
   Lambda calls `QueryVectors` directly. D-235 removed the separate semantic retrieval option.
 - **No rollback path.** The `RetrieveAndGenerate` rollback was deleted ([D-203](../decision-log.md#d-203)). To undo
   a change, deploy an earlier commit.
-- **Rerank:** off by default. The Converse path can call Bedrock Rerank in eu-central-1 when context
-  `rerankerModelArn` is set (D-100). No reranker model exists in eu-west-1.
+- **Rerank (amended 2026-12-04, [D-289](../decision-log.md#d-289)):** the reranker is on in a deploy that sets context
+  `rerankerModelArn` (Amazon Rerank 1.0 in eu-central-1, D-100). Retrieval then fetches `rerankCandidates` passages
+  (default 100), Rerank keeps `passagesToModel` (default 20), and Converse gets those 20, most relevant first. This is the
+  Anthropic contextual retrieval setup, adopted without our own measurement (owner decision). Without
+  `rerankerModelArn`, retrieval returns `numberOfResults` passages (default 12) and no Rerank step runs.
+  No reranker model exists in eu-west-1.
 
 **No self-managed fallback.** Bedrock Knowledge Bases chunk, embed and index the corpus. We do not build or keep a
 second, self-managed pipeline (chunking, embeddings, vector store) as a contingency. That work is a second product.
@@ -44,7 +48,7 @@ Managed Knowledge Base costs only about 3 to 8 USD a month more. Owning the buck
 
 ## Accepted risks
 
-1. **No reranker in the default path.** Results come in hybrid-score order. Rerank is an opt-in experiment.
+1. **The reranker is in eu-central-1.** The Rerank call leaves eu-west-1 (EU only). A deploy without `rerankerModelArn` gets results in hybrid-score order.
 2. **No agentic multi-hop retrieval.** Every path is single pass. Why, and the condition to reopen:
    [D-142](../decision-log.md#d-142).
 3. **Metadata cap: 1 KB and 35 keys per vector.** The importer excludes a document at 921 bytes or 30 keys
