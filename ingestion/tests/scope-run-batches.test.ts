@@ -204,6 +204,18 @@ describe('write order inside 1 document (RQ-54, spec 2.7) and the gate (RQ-18)',
     expect(stored(s3)).toMatchObject({ docs: {}, cursor: TARGET, inFlight: [] });
   });
 
+  it('keys that differ only in case are 2 documents: removing A.md leaves a.md (old sync.test "case sensitive keys")', async () => {
+    const s3 = new FakeS3();
+    const upper = await storeDoc(s3, 'A.md', 'blob-u', '# upper', meta('U'));
+    const lower = await storeDoc(s3, 'a.md', 'blob-l', '# lower', meta('L'));
+    seed(s3, base({ docs: { 'A.md': upper, 'a.md': lower } }));
+    await go(call(s3, new FakeAdapter(() => delta([], ['A.md']), () => { throw new Error('no read'); })));
+    expect(text(s3, bodyKey('A.md'))).toBeUndefined();
+    expect(text(s3, metaKey('A.md'))).toBeUndefined();
+    expect(text(s3, bodyKey('a.md'))).toBe('# lower');
+    expect(Object.keys(stored(s3).docs)).toEqual(['a.md']);
+  });
+
   it('a document whose stored object is already gone is still removed: the delete is adopted', async () => {
     const s3 = new FakeS3();
     const record = await storeDoc(s3, 'gone.md', 'blob-g', '# gone', meta('G'));
@@ -578,7 +590,20 @@ describe('the RAG_INGEST_SCOPE_DONE line with stateBytes (LD-1)', () => {
     seed(s3, base());
     const c = call(s3, new FakeAdapter(() => delta([], [], CURSOR), () => { throw new Error('no read'); }));
     expect(await go(c)).toEqual({ status: 'complete', partial: false });
-    expect(doneLine(c)).toEqual({ source: 'gitlab', projectOrSpace: SCOPE, status: 'complete', partial: false, stateBytes: s3.objects.get(STATE_KEY)!.body.length });
+    expect(doneLine(c)).toEqual({ source: 'gitlab', projectOrSpace: SCOPE, status: 'complete', partial: false, written: 0, removed: 0, unread: 0, heldBack: 0, stateBytes: s3.objects.get(STATE_KEY)!.body.length });
+  });
+
+  it('the line counts the written, removed, unread and held-back documents of the call (spec 2.11)', async () => {
+    const s3 = new FakeS3();
+    const record = await storeDoc(s3, 'gone.md', 'blob-g', '# gone', meta('G'));
+    seed(s3, base({ docs: { 'gone.md': record } }));
+    const c = call(s3, new FakeAdapter(() => delta([ref('a.md'), ref('u.md'), ref('p.md')], ['gone.md']), (r) => {
+      if (r.key === 'u.md') return unread('commit:c1');
+      if (r.key === 'p.md') return { kind: 'permanent', v: 'blob-p', reason: 'not-utf8' };
+      return ok('# A', meta('A'), 'blob-a');
+    }));
+    await go(c);
+    expect(doneLine(c)).toMatchObject({ written: 1, removed: 1, unread: 1, heldBack: 1 });
   });
 });
 

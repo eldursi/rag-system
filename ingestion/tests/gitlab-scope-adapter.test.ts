@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { ListingUnavailable } from '../core/errors.js';
 import { contentSha } from '../core/formats.js';
 import { buildMetadata } from '../core/gitlab-content.js';
-import { COMPARE_MAX_PATHS } from '../core/gitlab-adapter.js';
+import { COMPARE_MAX_PATHS, GITLAB_DIFF_FILES_LIMIT } from '../core/gitlab-adapter.js';
 import { GitLabScopeAdapter } from '../core/gitlab-scope-adapter.js';
 import { checkBudget } from '../core/metadata.js';
 import { RetryPolicy, WaitRequired } from '../core/retry.js';
@@ -152,6 +152,14 @@ describe('the tree walk: a complete inventory (spec 2.4, RQ-15)', () => {
     const { out } = await walked(stateAt('1'.repeat(40)), { compare: { diffs: paths } });
     expect(out.kind).toBe('inventory');
     expect(out.refs.map((r) => r.key)).toEqual(['a.md', 'b.md', 'c.md']);
+  });
+
+  it('the cap stays below the GitLab diff file limit, and a compare at that limit is never trusted (old change-only-sync)', async () => {
+    // Over the GitLab limit a cut compare list could hide a deletion, so the tree is walked.
+    expect(COMPARE_MAX_PATHS).toBeLessThan(GITLAB_DIFF_FILES_LIMIT);
+    const paths = Array.from({ length: GITLAB_DIFF_FILES_LIMIT }, (_, i) => diff(`p${i}.txt`));
+    const { out } = await walked(stateAt('1'.repeat(40)), { compare: { diffs: paths } });
+    expect(out.kind).toBe('inventory');
   });
 
   it('a key in refetch walks the tree even when the head equals the cursor (stored bytes are unknown)', async () => {

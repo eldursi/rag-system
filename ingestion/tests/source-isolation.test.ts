@@ -1,0 +1,46 @@
+// Ticket 16: the isolation rules of the old `engine.test.ts` (TestSourceIsolation, TestTestIsolation), kept for the new
+// layout. RQ-108: a source needs an adapter only, and no source imports another source. Files of a source are named
+// `gitlab-*` or `confluence-*` in `core/` and `sources/`; the handlers `gitlab-import.ts` and `confluence-import.ts`
+// are wiring files, and `handlers/http-sources.ts` is the one place that names both clients.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const INGESTION = new URL('..', import.meta.url).pathname;
+const sourceOf = (file: string): 'gitlab' | 'confluence' | null =>
+  file.startsWith('gitlab-') ? 'gitlab' : file.startsWith('confluence-') ? 'confluence' : null;
+const tsFiles = (dir: string): string[] => readdirSync(join(INGESTION, dir)).filter((f) => f.endsWith('.ts'));
+const importedModules = (dir: string, file: string): string[] =>
+  [...readFileSync(join(INGESTION, dir, file), 'utf8').matchAll(/(?:from|import)\s+'(\.[^']+)'/g)].map((m) => m[1]!);
+const namesASource = (module: string): boolean => /\/(gitlab|confluence)-/.test(module);
+
+describe('source isolation (RQ-108)', () => {
+  it('no GitLab file imports a Confluence file, and no Confluence file a GitLab file', () => {
+    const offenders = ['core', 'sources', 'handlers'].flatMap((dir) => tsFiles(dir)
+      .filter((f) => sourceOf(f) !== null)
+      .flatMap((f) => importedModules(dir, f)
+        .filter((m) => ['gitlab', 'confluence'].some((s) => s !== sourceOf(f) && new RegExp(`/${s}-`).test(m)))
+        .map((m) => `${dir}/${f} imports ${m}`)));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the files that belong to no source (core, sources, aws) import no source file', () => {
+    const offenders = ['core', 'sources', 'aws'].flatMap((dir) => tsFiles(dir)
+      .filter((f) => sourceOf(f) === null)
+      .flatMap((f) => importedModules(dir, f).filter(namesASource).map((m) => `${dir}/${f} imports ${m}`)));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the scan sees the files it guards', () => {
+    expect(tsFiles('core').filter((f) => sourceOf(f) === 'gitlab').length).toBeGreaterThan(0);
+    expect(tsFiles('sources').filter((f) => sourceOf(f) === 'confluence').length).toBeGreaterThan(0);
+  });
+});
+
+describe('test isolation', () => {
+  it('no test module imports another test module', () => {
+    const offenders = tsFiles('tests').filter((f) => f.endsWith('.test.ts'))
+      .flatMap((f) => importedModules('tests', f).filter((m) => m.endsWith('.test.js')).map((m) => `${f} imports ${m}`));
+    expect(offenders).toEqual([]);
+  });
+});

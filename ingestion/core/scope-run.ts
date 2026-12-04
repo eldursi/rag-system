@@ -94,7 +94,13 @@ export interface ScopeFile {
   bytes: number;
   /** This call holds the lease: it wrote it. */
   leased: boolean;
+  /** What this call did, for the `written`, `removed`, `unread` and `heldBack` of the log line (spec 2.11). */
+  readonly counts: DocCounts;
 }
+
+/** The documents of 1 call by outcome. A held-back count is the number of `RAG_INGEST_HELD_BACK` lines. */
+export interface DocCounts { written: number; removed: number; unread: number; heldBack: number }
+const noCounts = (): DocCounts => ({ written: 0, removed: 0, unread: 0, heldBack: 0 });
 
 /** The call's answer to ImportSource (`contracts/sync-protocol.contract.json`). */
 export type ScopeRunResult =
@@ -146,12 +152,12 @@ const foreignLive = (lease: Lease | null, deps: LeaseDeps): boolean =>
  */
 export async function openScope(deps: LeaseDeps, scope: string): Promise<ScopeFile> {
   const stored = await deps.states.read(deps.source, scope);
-  if (stored.body === null) return { scope, state: emptyState(deps.source, scope), etag: null, bytes: 0, leased: false };
+  if (stored.body === null) return { scope, state: emptyState(deps.source, scope), etag: null, bytes: 0, leased: false, counts: noCounts() };
   const state = parseState(deps.source, scope, stored.body);
   if (foreignLive(state.lease, deps)) {
     throw new ScopeOwned(deps.source, scope, `leased by ${state.lease!.invocation} until ${state.lease!.expiresAt}`);
   }
-  return { scope, state, etag: stored.etag, bytes: byteLength(stored.body), leased: false };
+  return { scope, state, etag: stored.etag, bytes: byteLength(stored.body), leased: false, counts: noCounts() };
 }
 
 /** The 1 state write: the owner check, then a write conditional on the previous ETag. */
@@ -357,7 +363,9 @@ async function apply(deps: RunScopeDeps, scope: string, key: string, ops: readon
   return written;
 }
 
-function heldBackLine(deps: RunScopeDeps, scope: string, key: string, reason: string): void {
+function heldBackLine(deps: RunScopeDeps, file: ScopeFile, key: string, reason: string): void {
+  file.counts.heldBack += 1;
+  const scope = file.scope;
   deps.log.error(`${EXCLUDED_DOCUMENT_LOG_EVENT} ${JSON.stringify({ source: deps.source, projectOrSpace: scope, path: key, reason })}`);
 }
 
@@ -369,6 +377,7 @@ function heldBackLine(deps: RunScopeDeps, scope: string, key: string, reason: st
 async function removeBatch(deps: RunScopeDeps, file: ScopeFile, keys: readonly string[]): Promise<void> {
   const before = file.state;
   await saveState(deps, file, { ...before, inFlight: keys });
+  file.counts.removed += keys.length;
   for (const key of keys) {
     await apply(deps, file.scope, key, operationsFor({ kind: 'remove', key }), before.docs[key], before.refetch.includes(key));
   }
@@ -393,7 +402,8 @@ async function writeBatch(
     if (result.kind === 'unread') {
       const settled = countFailure(next, ref.key, result.v, run);
       next = settled.state;
-      if (settled.heldBack) heldBackLine(deps, file.scope, ref.key, 'unread-3-runs');
+      file.counts.unread += 1;
+      if (settled.heldBack) heldBackLine(deps, file, ref.key, 'unread-3-runs');
       continue;
     }
     const change = classify(ref.key, result, next);
@@ -408,7 +418,8 @@ async function writeBatch(
     const written = await apply(deps, file.scope, key, ops, state.docs[key], state.refetch.includes(key));
     const settled = recordChange(next, change, run, written);
     next = leftovers ? { ...settled.state, refetch: settled.state.refetch.filter((k) => k !== key) } : settled.state;
-    if (settled.heldBack && change.kind !== 'write') heldBackLine(deps, file.scope, key, change.reason);
+    if (change.kind === 'write' && ops.length > 0) file.counts.written += 1;
+    if (settled.heldBack && change.kind !== 'write') heldBackLine(deps, file, key, change.reason);
   }
   const listing = state.listing as FetchingStage;
   next = { ...next, inFlight: [], listing: { ...listing, pending: listing.pending.slice(results.length) } };
@@ -417,8 +428,8 @@ async function writeBatch(
 }
 
 /** Log the 1 `RAG_INGEST_SCOPE_DONE` line of the call (LD-1: with `stateBytes`) and return the result. */
-function done(deps: RunScopeDeps, scope: string, result: ScopeRunResult, stateBytes: number): ScopeRunResult {
-  deps.log.info(`${IMPORT_BATCH_LOG_EVENT} ${JSON.stringify({ source: deps.source, projectOrSpace: scope, ...result, ...deps.stats?.(), stateBytes })}`);
+function done(deps: RunScopeDeps, scope: string, result: ScopeRunResult, stateBytes: number, counts: DocCounts = noCounts()): ScopeRunResult {
+  deps.log.info(`${IMPORT_BATCH_LOG_EVENT} ${JSON.stringify({ source: deps.source, projectOrSpace: scope, ...result, ...counts, ...deps.stats?.(), stateBytes })}`);
   return result;
 }
 
@@ -433,7 +444,7 @@ export async function runScope(deps: RunScopeDeps, request: ScopeRequest): Promi
   if ('result' in started) return done(deps, request.scope, started.result, started.stateBytes);
   const { work, file, run } = started;
   const stop = async (result: ScopeRunResult, state: ScopeState): Promise<ScopeRunResult> =>
-    done(deps, file.scope, result, await releaseLease(deps, file, state));
+    done(deps, file.scope, result, await releaseLease(deps, file, state), file.counts);
 
   for (let i = 0; i < work.removals.length; i += BATCH_SIZE) {
     if (i > 0 && deps.shouldStop()) return stop({ status: 'more' }, file.state);

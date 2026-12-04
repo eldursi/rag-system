@@ -297,9 +297,9 @@ describe('RAG_INGEST_SCOPE_DONE (RQ-102, LD-1)', () => {
     expect(payload(info)[0]).toMatchObject({ calls: 3, http429: 0, rateRemaining: null });
   });
 
-  it('without a counter source the line still has the status and stateBytes', async () => {
+  it('without a counter source the line still has the status, the 4 counts and stateBytes', async () => {
     const { info, deps } = setUp();
     await scopeCall(EVENT, new Call('r'), deps);
-    expect(Object.keys(payload(info)[0]!).sort()).toEqual(['partial', 'projectOrSpace', 'source', 'stateBytes', 'status']);
+    expect(Object.keys(payload(info)[0]!).sort()).toEqual(['heldBack', 'partial', 'projectOrSpace', 'removed', 'source', 'stateBytes', 'status', 'unread', 'written']);
   });
 });
