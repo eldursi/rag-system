@@ -404,6 +404,11 @@ async function writeBatch(
       next = settled.state;
       file.counts.unread += 1;
       if (settled.heldBack) heldBackLine(deps, file, ref.key, 'unread-3-runs');
+      // FR-ING-12: held back now, a stored old version stops being cited (rule 7, a metadata-only write).
+      if (settled.heldBack && next.docs[ref.key]) {
+        const change: DocChange = { kind: 'withdraw', key: ref.key, v: result.v, reason: 'unread-3-runs' };
+        changes.push({ change, ops: operationsFor(change), leftovers: false });
+      }
       continue;
     }
     const change = classify(ref.key, result, next);

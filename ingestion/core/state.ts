@@ -24,16 +24,23 @@ export interface GitlabTreeListing {
 }
 export interface ConfluencePagesListing {
   readonly stage: 'listing'; readonly kind: ListingKind; readonly target: ConfluenceCursor
-  readonly phase: 'pages' | 'label'; readonly next: string | null; readonly found: readonly FoundPage[]
+  readonly phase: 'pages'; readonly next: string | null; readonly found: readonly FoundPage[]
 }
+/** The label phase: `labelIds` are the ids of the `deprecated` labels found so far (every prefix counts, D3). */
+export interface ConfluenceLabelListing {
+  readonly stage: 'listing'; readonly kind: ListingKind; readonly target: ConfluenceCursor
+  readonly phase: 'label'; readonly next: string | null; readonly found: readonly FoundPage[]; readonly labelIds: readonly string[]
+}
+/** The labelPages phase: `labelIds` are the labels still to list, the first one now; `labelled` the page ids so far. */
 export interface ConfluenceLabelPagesListing {
   readonly stage: 'listing'; readonly kind: ListingKind; readonly target: ConfluenceCursor
-  readonly phase: 'labelPages'; readonly labelId: string; readonly next: string | null
+  readonly phase: 'labelPages'; readonly labelIds: readonly string[]; readonly next: string | null
   readonly found: readonly FoundPage[]; readonly labelled: readonly string[]
 }
-export type ListingStage = GitlabTreeListing | ConfluencePagesListing | ConfluenceLabelPagesListing;
+export type ListingStage = GitlabTreeListing | ConfluencePagesListing | ConfluenceLabelListing | ConfluenceLabelPagesListing;
 export interface GitlabRef { readonly key: string; readonly path: string; readonly v: string | null }
-export interface ConfluenceRef { readonly key: string; readonly pageId: string; readonly v: string | null }
+/** `title` is the listed title: the fallback when a page read has none (D7, as Python). */
+export interface ConfluenceRef { readonly key: string; readonly pageId: string; readonly title: string; readonly v: string | null }
 export interface FetchingStage {
   readonly stage: 'fetching'; readonly kind: ListingKind; readonly target: Cursor
   readonly pending: readonly (GitlabRef | ConfluenceRef)[]
@@ -235,10 +242,11 @@ const foundPage = (v: unknown, at: string): void => tuple(v, at, [
 
 const LISTING_BASE = ['stage', 'kind', 'target', 'phase', 'next', 'found'] as const;
 
-/** A paused listing, in the phase of its source. Only a labelPages listing holds `labelId` and `labelled`. */
+/** A paused listing, in the phase of its source. A label listing holds `labelIds`; a labelPages listing also `labelled`. */
 function listingStage(source: SourceName, v: Obj, at: string): void {
   const phase = v.phase;
-  const fields = phase === 'labelPages' ? [...LISTING_BASE, 'labelId', 'labelled'] : LISTING_BASE;
+  const fields = phase === 'labelPages' ? [...LISTING_BASE, 'labelIds', 'labelled']
+    : phase === 'label' ? [...LISTING_BASE, 'labelIds'] : LISTING_BASE;
   const o = exact(v, at, fields);
   listingKind(o.kind, `${at}.kind`);
   cursor(source, o.target, `${at}.target`);
@@ -250,8 +258,10 @@ function listingStage(source: SourceName, v: Obj, at: string): void {
   }
   if (!['pages', 'label', 'labelPages'].includes(phase as string)) bad(`${at}.phase`, 'must be pages, label or labelPages');
   list(o.found, `${at}.found`, foundPage);
+  if (phase === 'label') list(o.labelIds, `${at}.labelIds`, text);
   if (phase === 'labelPages') {
-    text(o.labelId, `${at}.labelId`);
+    list(o.labelIds, `${at}.labelIds`, text);
+    if ((o.labelIds as unknown[]).length === 0) bad(`${at}.labelIds`, 'must name the label to list');
     list(o.labelled, `${at}.labelled`, text);
   }
 }
@@ -261,12 +271,14 @@ function fetchingStage(source: SourceName, v: unknown, at: string): void {
   const o = exact(v, at, ['stage', 'kind', 'target', 'pending']);
   listingKind(o.kind, `${at}.kind`);
   cursor(source, o.target, `${at}.target`);
-  const readInfo = source === 'gitlab' ? 'path' : 'pageId';
   list(o.pending, `${at}.pending`, (ref, where) => {
-    const r = exact(ref, where, ['key', readInfo, 'v']);
+    const r = exact(ref, where, source === 'gitlab' ? ['key', 'path', 'v'] : ['key', 'pageId', 'title', 'v']);
     relative(r.key, `${where}.key`);
     if (source === 'gitlab') relative(r.path, `${where}.path`);
-    else text(r.pageId, `${where}.pageId`);
+    else {
+      text(r.pageId, `${where}.pageId`);
+      if (typeof r.title !== 'string') bad(`${where}.title`, 'must be a string');
+    }
     if (r.v !== null) version(r.v, `${where}.v`);
   });
 }

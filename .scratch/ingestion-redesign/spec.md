@@ -157,10 +157,10 @@ Fields:
 Saved listing:
 - `{stage: "listing", kind, target, phase, next, found, ...}`: the listing paused. `kind` is `inventory` or `delta`. `target` is the cursor to reach.
   GitLab tree walk: `next` is the page token, `found` is `[path, blob id]` entries. Confluence has 3 phases, each with its own cursor:
-  `phase: "pages"` (`next` is the page-list URL; `found` holds `[page id, version, title, ...]` entries), `phase: "label"` (find the id of the `deprecated` label; `next` is the label-list cursor),
-  `phase: "labelPages"` (`labelId` is the id found in phase `label`; `next` is the cursor of the pages-with-label list; `labelled` holds the page ids so far). `labelId` is stored, so a call that resumes after the label was found, before the first labelled-page request, has what `labelPagesPage(labelId, ...)` needs. A space with no `deprecated` label has no `labelPages` phase.
+  `phase: "pages"` (`next` is the page-list URL; `found` holds `[page id, version, title, ...]` entries), `phase: "label"` (find the ids of every label named `deprecated`, any prefix; `next` is the label-list cursor; `labelIds` holds the ids found so far),
+  `phase: "labelPages"` (`labelIds` are the labels still to list, the first one now; `next` is the cursor of its pages-with-label list; `labelled` holds the page ids so far, the union over the labels). `labelIds` is stored, so a call that resumes after the labels were found, before the first labelled-page request, has what `labelPagesPage(labelId, ...)` needs. A space with no `deprecated` label has no `labelPages` phase. (Ticket 22, D3: every `deprecated` label counts, as Python did.)
 - `{stage: "fetching", kind, target, pending}`: the listing is complete and planned. `pending` holds the refs still to fetch
-  (key, version identity if known, and what the source needs to read it). Removals are already done.
+  (key, version identity if known, and what the source needs to read it: GitLab `path`; Confluence `pageId` and the listed `title`, the fallback when a page read has no title, ticket 22 D7). Removals are already done.
 
 Example (GitLab):
 
@@ -231,9 +231,9 @@ Per project (the new `gitlab-scope-adapter.ts` keeps the logic of `gitlab-adapte
   - rename: the old path is a removal if it was in scope. The new path is a ref if in scope.
   - new or modified in-scope path: a ref.
   Non-`.md` paths fetch nothing (RQ-5). A compare ref has no blob id before the read. It is always read (DR-13).
-- Tree walk instead of compare when: no cursor, the branch changed, the compare failed or answered 404, `compare_timeout` is set, or it lists more than 500 paths (RQ-15).
+- Tree walk instead of compare when: no cursor, the branch changed, the compare failed or answered 404, `compare_timeout` is set, it lists more than 500 paths (RQ-15), a key is in `refetch`, or a key is in `failures` (only a tree shows a file that reverted to its stored blob; ticket 22, item 13).
   The walk is a **complete inventory**. It lists the tree at the fixed HEAD commit, in pages of 100. Each entry has a path and a blob id (the version identity).
-  Refs are the entries whose blob id differs from `docs[key].v`, or that have no entry, or that sit in `refetch`.
+  Refs are the entries whose blob id differs from `docs[key].v`, or that have no entry, or that sit in `refetch`, or whose `heldBack` record names another blob (a file that reverted to its stored blob is read again, so its `deprecated` flag clears; ticket 22, G2).
   Removals are the stored keys that are missing from the finished tree.
 - A deterministic hold (`not-utf8`, `metadata-*`) whose `v` equals the listed blob id is not read again (RQ-35). A tree entry whose blob id differs is read.
 - An `unread-3-runs` record is read once per import (RD-14): the planner adds a ref built from the head (branch, path, commit) with no blob id.
@@ -246,7 +246,7 @@ Per project (the new `gitlab-scope-adapter.ts` keeps the logic of `gitlab-adapte
 Per space (the new `confluence-scope-adapter.ts`). A Confluence listing is always a **complete inventory**.
 - Resolve the space id once (kept in `cursor.spaceId`).
 - Phase `pages`: list every current page without bodies (`limit=250`, follow the `Link` header). Pause between pages when the time is up.
-- Phase `label`: find the id of the `deprecated` label in the space. Phase `labelPages`: list the pages with that label, page by page.
+- Phase `label`: find the ids of every label named `deprecated` in the space (any prefix, D3). Phase `labelPages`: list the pages with each label, page by page; a page with any of them is flagged.
   Each phase has its own cursor in the saved listing (2.2). The source port has 1 method per phase, each with a cursor, so the time check and a long `Retry-After` can stop between any 2 requests (RQ-31).
   With no `deprecated` label in the space, the last 2 phases cost 1 call.
 - A failure of any request after retries ends the call with `ListingUnavailable`. Never a partial set.
@@ -264,9 +264,10 @@ Inputs: stored state, a finished listing (kind `inventory` or `delta`, entries w
 2. A removed key leaves `docs`, `heldBack`, `failures` and `refetch`. A key is never both a removal and a ref in 1 plan (RQ-26).
 3. A ref is skipped when it is a tree or space entry, a deterministic `heldBack` record exists, and the record's `v` equals the listed version identity. A compare ref is never skipped (DR-13). An unknown or `commit:` value never equals a listed identity.
 4. A `heldBack` or `failures` record is dropped when an **inventory** does not report the key (RQ-36). After a **delta** it is dropped only on an explicit removal or a successful read (DR-14). Records stay when the scope is unreadable.
+   A `failures` record is also dropped when an inventory reports its key but not as a ref: the source shows the stored version, so the failed change is gone (a revert). Without this, a stale record would end every later import with `DocumentReadFailed` (ticket 22, item 13).
 5. Write gate: the body is written when it has no entry, `docs[key].body.sha` differs, or the key is in `refetch`. The metadata file is gated the same way, separately (RQ-18).
 6. Held back, with no write: body not UTF-8; metadata file malformed; metadata file over 921 bytes or 30 keys (RQ-33). There is no size cap on the body (RD-8).
-7. Withdrawal: a stored document whose new version is held back keeps its object. Its stored metadata file gets `deprecated: true` (a metadata-only write). When a readable version comes, the flag turns off (RQ-32).
+7. Withdrawal: a stored document whose new version is held back keeps its object. Its stored metadata file gets `deprecated: true` (a metadata-only write). When a readable version comes, the flag turns off (RQ-32). This includes a hold after 3 failed reads (`unread-3-runs`, FR-ING-12, ticket 22).
 8. Unread document: the read failed after retries. If `failures[key].run` differs from the current run, add 1 to `count`. Otherwise leave it. At `count >= 3` the document moves to `heldBack` with reason `unread-3-runs` and its `failures` record goes. A success deletes the `failures` record. A failed listing changes no count (RD-5). The record's `v` is the real identity (DR-13).
 9. Held-back retry (RD-14): every `unread-3-runs` record whose `run` differs from the current run becomes a ref once per import. A success moves the document to `docs` and releases it. A failure keeps the record, sets its `run` to the current run, writes no alarm line and does not make the import incomplete.
     Combined cases: a key that a compare names and that is also due for retry is 1 ref, read once (the compare ref wins, so it is read with `v: null`). If that read fails, the record stays `unread-3-runs`, its `run` is updated and no alarm line is written. A key that a delta names as removed is a removal even when it is due for retry: no ref, and the `heldBack`, `failures` and `docs` records go (rule 2).
@@ -388,7 +389,7 @@ Requirements the design changes or drops. All other RQ ids keep their rule and t
 | RQ-22 | Fail closed on a bad state file stays. No foreign-key check (relative keys). No version number. |
 | RQ-23 | Drops. No format version. |
 | RQ-24 | Stays. Held-back documents do not block the cursor. |
-| RQ-28 | An unread document keeps its stored object. The import is incomplete in runs 1 and 2. In run 3 it is held back and the import is complete and `partial`. |
+| RQ-28 | An unread document keeps its stored object. The import is incomplete in runs 1 and 2. In run 3 it is held back and the import is complete and `partial`. Its stored old version then gets `deprecated: true` (rule 7), so it stops being cited (FR-ING-12; ticket 22, as Python withdrew any held-back version). |
 | RQ-33 | Held back: not UTF-8, metadata malformed, metadata over budget, unread 3 runs. No body cap. |
 | RQ-34 | Answered: the cap is dropped. Ticket 01 reads the KB per-file limit. |
 | RQ-35 | Amended by RD-14. A deterministic hold (not UTF-8, metadata) is not read again until the version identity changes. An `unread-3-runs` hold is read once on every scheduled import. A compare ref is always read. |

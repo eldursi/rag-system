@@ -104,7 +104,7 @@ Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-001
     - How: a running owner always causes a skip, and nothing stops an execution or a job. An unsafe import marks the lock draining and waits 960 s before it releases. An unsafe import is a child call that may still write, a removed project or space that cleanup had to skip (`CleanupDeferred`), a failed Map Run or a cleanup error. Any other failure releases at once. Redrive is denied on both machines. A failed GitLab import does not stop the Confluence sync. Design and recovery rules: [architecture](architecture.md), ADR-0022, D-265.
     - Evidence: `ingestion/tests/source-lock.test.ts`, `ingestion/tests/scheduled-ownership.test.ts`, `ingestion/tests/source-isolation.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`. The dev mock acceptance of D-265 passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). Accepted risk (owner, D-265): Bedrock can show an earlier job after a takeover, and it can overlap later import writes.
 - **NFR-FRESH-04** (`Implemented`) A Last complete sync must come only from a run that read its source completely.
-    - Target: the index request carries `importComplete`. When it is false, `FinaliseResult` releases the lock and keeps the old Last complete sync. The freshness alarm fires when the source gets too old.
+    - Target: the index request carries `importComplete`. When it is false, `FinaliseResult` releases the lock and keeps the old Last complete sync. The freshness alarm fires when the source gets too old. A document held back after 3 failed reads does not make the import incomplete: that run records a Last complete sync, marked partial, and the held-back alarm fires (RD-5, D-276).
     - How: `infra/constructs/index-source-construct.ts` (`FinaliseResult`).
     - Evidence: `tests/architecture/source-record.architecture.test.ts`.
 - **NFR-FRESH-05** (`Implemented`) A stale or partial index must still answer and say so. Only the Content pause blocks answers.
@@ -305,7 +305,7 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: `src/compose.test.ts`, `tests/architecture/env-contract.architecture.test.ts`.
 - **NFR-REL-14** (`Implemented`) Ingestion Lambdas must have a time limit, and a call must stop before the Lambda timeout.
     - Target: the GitLab and Confluence importers run at most 15 min with 512 MB (`IMPORT_MEMORY_MB`). The importer Task timeout is 960 s. ImportSource has a 12 h backstop and IndexSource a 24 h backstop.
-    - How: an importer call stops 120 s before its timeout (`TIME_MARGIN_MS` in `ingestion/core/scope-worker.ts`) and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). The cleanup Lambda stops before its timeout and deletes up to 1,000 keys a request (`ingestion/core/cleanup-by-prefix.ts`).
+    - How: an importer call stops 120 s before its timeout (`TIME_MARGIN_MS` in `ingestion/core/scope-worker.ts`) and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). The cleanup Lambda stops 60 s before its timeout (`CLEANUP_TIME_MARGIN_MS` in `ingestion/handlers/cleanup-removed-content.ts`) and deletes up to 1,000 keys a request (`ingestion/core/cleanup-by-prefix.ts`).
     - Evidence: `infra/constructs/source-import-construct.ts`, `infra/constructs/import-lambda.ts`, `sync-timing.ts`.
 
 ---

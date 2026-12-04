@@ -15,6 +15,9 @@
 // In a worker call (`sleepBudget` set), a `Retry-After` longer than the call can still sleep throws
 // `WaitRequired`: the call saves its progress and Step Functions waits (spec 3.4).
 
+import { pyStrip } from './formats.js';
+import { httpDateMillis } from './http-date.js';
+
 export const ATTEMPTS = 4;
 export const BASE_WAIT_SECONDS = 1;
 export const MAX_WAIT_SECONDS = 20;
@@ -43,22 +46,33 @@ export class WaitRequired extends Error {
   }
 }
 
-/** `Retry-After` as seconds: a whole number of seconds, or an HTTP date relative to `now`. Null when it does not parse. */
+/**
+ * `Retry-After` as seconds: a whole number of seconds, or a date with a zone relative to `now`, read as Python read it
+ * (`http-date.ts`: IMF-fixdate, RFC 850 and other RFC 2822 forms; ticket 22, item 12). Null when it does not parse.
+ */
 export function retryAfterSeconds(value: string, now: Date): number | null {
-  const text = value.trim();
-  if (/^\d+$/.test(text)) return Number(text);
-  if (!/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(text)) return null;
-  const when = Date.parse(text);
-  return Number.isNaN(when) ? null : Math.max(0, (when - now.getTime()) / 1000);
+  const text = pyStrip(value);
+  if (/^[0-9]+$/.test(text)) return Number(text);
+  const when = httpDateMillis(text);
+  return when === null ? null : Math.max(0, (when - now.getTime()) / 1000);
 }
 
-const causeCode = (e: unknown): unknown => ((e as { cause?: { code?: unknown } }).cause ?? {}).code;
+const causeOf = (e: unknown): { code?: unknown; name?: unknown } => (e as { cause?: { code?: unknown; name?: unknown } }).cause ?? {};
 
-/** The 1 transient rule (R7): 429, 5xx, a timeout, or a reset or broken connection. */
+/**
+ * A reply that is not valid HTTP (D4, as Python's `http.client.HTTPException`): undici's `HTTPParserError`, whose
+ * `code` is undefined in Node.js 24 and an `HPE_*` code in other undici versions.
+ */
+const isBrokenResponse = (cause: { code?: unknown; name?: unknown }): boolean =>
+  cause.name === 'HTTPParserError' || String(cause.code).startsWith('HPE_');
+
+/** The 1 transient rule (R7): 429, 5xx, a timeout, a reset or broken connection, or a broken response. */
 export function isTransient(e: unknown): boolean {
   if (e instanceof HttpError) return e.status === 429 || e.status >= 500;
   if (e instanceof Error && e.name === 'TimeoutError') return true; // AbortSignal.timeout
-  return e instanceof TypeError && TRANSIENT_CAUSE_CODES.has(String(causeCode(e)));
+  if (!(e instanceof TypeError)) return false;
+  const cause = causeOf(e);
+  return TRANSIENT_CAUSE_CODES.has(String(cause.code)) || isBrokenResponse(cause);
 }
 
 function retryAfterOf(e: unknown): number | null {

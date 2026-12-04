@@ -126,8 +126,12 @@ export const SOURCE_IMPORT_DEFAULTS: Readonly<Record<SyncSource, SourceImportSet
   gitlab: { requestsPerMinute: 200, concurrency: 1 },
   confluence: { requestsPerMinute: 300, concurrency: 1 },
 };
-/** Source requests per document in a healthy step: `readFile` (gitlab-client.ts), `readPage` (confluence-client.ts). */
-export const IMPORT_REQUESTS_PER_DOCUMENT: Readonly<Record<SyncSource, number>> = { gitlab: 1, confluence: 1 };
+/**
+ * Source requests per document in a healthy step, at worst. GitLab: `readFile` plus `commitDate` (the commit read
+ * for `modified_at`, D-282; ticket 22, D2). The commit cache is per Lambda call (`GitLabScopeAdapter`), so files of
+ * 1 commit share 1 read only inside 1 call. Confluence: `readPage` (confluence-client.ts).
+ */
+export const IMPORT_REQUESTS_PER_DOCUMENT: Readonly<Record<SyncSource, number>> = { gitlab: 2, confluence: 1 };
 /** Worst-case seconds of 1 step: each call is paced at requestsPerMinute / concurrency (`workerRetry` in ingestion/handlers/run-import.ts). */
 export function importStepSeconds(source: SyncSource, settings: SourceImportSettings): number {
   return (IMPORT_STEP_DOCUMENTS * IMPORT_REQUESTS_PER_DOCUMENT[source] * 60 * settings.concurrency) / settings.requestsPerMinute;

@@ -18,9 +18,9 @@ export type DeleteCondition = { ifMatch: string };
 
 // The refusal class lives in core, so the scope run can recognise it without importing the SDK.
 
-/** The corpus keys are `.md`, `.html` and `.json` (a metadata file) only. */
+/** The corpus keys are `.md` (any case, as the GitLab filter), `.html` and `.json` (a metadata file) only. */
 function contentTypeFor(key: string): string {
-  if (key.endsWith('.md')) return 'text/markdown; charset=utf-8';
+  if (key.toLowerCase().endsWith('.md')) return 'text/markdown; charset=utf-8';
   if (key.endsWith('.html')) return 'text/html; charset=utf-8';
   if (key.endsWith('.json')) return 'application/json';
   throw new Error(`no content type for ${key}: the corpus holds only .md, .html and .json objects`);

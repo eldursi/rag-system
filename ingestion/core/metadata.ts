@@ -1,7 +1,8 @@
 // The metadata file, shared by every source so no source module imports another: its typed attributes,
 // its text (`serializeMetadata`), its budget (`checkBudget`), the trimming of a list attribute until
 // it fits (`fit`) and the `deprecated` mark the engine sets (`markDeprecated`).
-import { stableJson } from './formats.js';
+import { pyStrip, stableJson } from './formats.js';
+import { isoEpochSeconds } from './iso-date.js';
 
 // A Bedrock KB on S3 Vectors caps custom metadata at 1 KB and 35 keys per vector (D-25). Over it, the
 // whole ingestion job fails, and a metadata file over 1 KB is skipped with no alarm (D-163). The
@@ -48,29 +49,14 @@ export function typedAttributes(attributes: Attributes): Record<string, TypedAtt
   return typed;
 }
 
-// An ISO date, optionally with a time, a fraction and an offset. A time without an offset is UTC.
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
-
 /**
- * A date or date-time string as epoch seconds (UTC), or null when it does not parse. Accepts a bare
- * `YYYY-MM-DD` (midnight UTC). The same input always gives the same number, so it never changes the
- * metadata SHA by itself.
+ * A date or date-time string as epoch seconds (UTC), or null when it does not parse: Python's `parse_epoch`
+ * (`common/metadata.py:46`). The text is stripped as Python strips it, every `Z` becomes `+00:00`, and the rest
+ * is read as `datetime.fromisoformat` reads it (`iso-date.ts`). A value without an offset is UTC. The same input
+ * always gives the same number, so it never changes the metadata SHA by itself.
  */
 export function parseEpoch(raw: string): number | null {
-  const m = ISO_DATE.exec(raw.trim());
-  if (!m) return null;
-  const [, y, mo, d, h = '0', mi = '0', s = '0', zone = 'Z'] = m;
-  const millis = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s));
-  const check = new Date(millis);
-  // Date.UTC rolls over (February 30 becomes March 1): refuse a date that does not exist.
-  if (check.getUTCMonth() !== Number(mo) - 1 || check.getUTCDate() !== Number(d)
-    || Number(h) > 23 || Number(mi) > 59 || Number(s) > 59) return null;
-  let offsetMinutes = 0;
-  if (zone !== 'Z') {
-    const digits = zone.slice(1).replace(':', '');
-    offsetMinutes = (zone.startsWith('-') ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2)));
-  }
-  return Math.floor(millis / 1000) - offsetMinutes * 60;
+  return isoEpochSeconds(pyStrip(raw).replaceAll('Z', '+00:00'));
 }
 
 /**

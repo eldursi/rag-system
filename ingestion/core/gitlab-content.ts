@@ -1,6 +1,7 @@
 // GitLab content: Markdown normalization, front matter, identifiers, object keys and the metadata file.
 // Everything here is deterministic: identical input gives identical text, so the SHA write gate (I1)
 // sees only real content changes.
+import { pySplitLines, pyStrip, pyStripEnd } from './formats.js';
 import { fit, parseEpoch } from './metadata.js';
 
 // Object-key prefix in the corpus bucket; the KB's S3 data source reads only this prefix.
@@ -39,7 +40,7 @@ const unifyLineEnds = (text: string): string => text.replace(/\r\n?/g, '\n');
  * change and cause a re-embed (I1).
  */
 export function normalize(text: string): string {
-  const body = unifyLineEnds(text).split('\n').map((line) => line.trimEnd()).join('\n').replace(/\n+$/, '');
+  const body = unifyLineEnds(text).split('\n').map(pyStripEnd).join('\n').replace(/\n+$/, '');
   return body ? `${body}\n` : '';
 }
 
@@ -51,14 +52,14 @@ export function normalize(text: string): string {
 export function parseFrontMatter(markdown: string): { meta: ReadonlyMap<string, string>; body: string } {
   const text = unifyLineEnds(markdown.startsWith('﻿') ? markdown.slice(1) : markdown);
   const lines = text.split('\n');
-  if (lines[0]!.trim() !== '---') return { meta: new Map(), body: text };
-  const close = lines.findIndex((line, i) => i > 0 && line.trim() === '---');
+  if (pyStrip(lines[0]!) !== '---') return { meta: new Map(), body: text };
+  const close = lines.findIndex((line, i) => i > 0 && pyStrip(line) === '---');
   if (close === -1) return { meta: new Map(), body: text };
   const meta = new Map<string, string>();
   for (const line of lines.slice(1, close)) {
     const colon = line.indexOf(':');
-    if (!line.trim() || colon === -1) continue;
-    meta.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    if (!pyStrip(line) || colon === -1) continue;
+    meta.set(pyStrip(line.slice(0, colon)), pyStrip(line.slice(colon + 1)));
   }
   return { meta, body: lines.slice(close + 1).join('\n') };
 }
@@ -72,10 +73,10 @@ export function parseIdentifiers(value: string): readonly Identifier[] {
   const out: Identifier[] = [];
   const seen = new Set<string>();
   for (const raw of value.split(',')) {
-    const token = raw.trim();
+    const token = pyStrip(raw);
     const colon = token.indexOf(':');
     if (!token || colon === -1) continue;
-    const identifier = { kind: token.slice(0, colon).trim(), value: token.slice(colon + 1).trim() };
+    const identifier = { kind: pyStrip(token.slice(0, colon)), value: pyStrip(token.slice(colon + 1)) };
     if (!IDENTIFIER_KINDS.has(identifier.kind) || !identifier.value || seen.has(identifierKey(identifier))) continue;
     seen.add(identifierKey(identifier));
     out.push(identifier);
@@ -104,8 +105,8 @@ export const inScope = (path: string): boolean => path.toLowerCase().endsWith('.
 export function titleFor(meta: ReadonlyMap<string, string>, body: string, path: string): string {
   const title = meta.get('title');
   if (title) return title;
-  for (const line of body.split(/\r\n|\r|\n/)) {
-    if (line.startsWith('# ')) return line.slice(2).trim();
+  for (const line of pySplitLines(body)) {
+    if (line.startsWith('# ')) return pyStrip(line.slice(2));
   }
   return path.split('/').pop()!;
 }
@@ -116,7 +117,7 @@ const DEPRECATED_TRUE = new Set(['true', 'yes', '1', 'deprecated']);
 const DATE_KEYS = ['modified_at', 'last_modified', 'updated_at', 'updated', 'date'];
 
 const lowerKeys = (meta: ReadonlyMap<string, string>): ReadonlyMap<string, string> =>
-  new Map([...meta].map(([k, v]) => [k.toLowerCase(), v.trim()]));
+  new Map([...meta].map(([k, v]) => [k.toLowerCase(), pyStrip(v)]));
 
 /**
  * True when the document declares deprecation (`deprecated: true` or `status: deprecated`). Written on

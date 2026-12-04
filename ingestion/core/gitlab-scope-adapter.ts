@@ -7,8 +7,9 @@
 // - the head moved on the same branch: a compare is a **delta** (changed paths, `v: null`, always read);
 // - otherwise a tree walk, a **complete inventory** of blob ids at the fixed head: no cursor, a changed branch,
 //   a compare that failed, answered 404 or has `compare_timeout`, a compare of more than `COMPARE_MAX_PATHS`
-//   paths (RQ-15), or a key in `refetch` (its stored bytes are unknown; a delta cannot say whether the file
-//   is still there, a tree can).
+//   paths (RQ-15), a key in `refetch` (its stored bytes are unknown; a delta cannot say whether the file
+//   is still there, a tree can), or a key in `failures` (a file that reverted to its stored blob is named by no
+//   compare; only a tree shows it at its stored version, which clears the record, item 13).
 // A listing is never partial: a failed request throws `ListingUnavailable`. The walk pauses between pages
 // (`shouldStop`) and on a long `Retry-After` (`wait`); every call makes at least 1 request, so it moves forward.
 //
@@ -53,7 +54,8 @@ export class GitLabScopeAdapter implements ScopeAdapter {
       const head = (this.head = await this.source.head(this.project));
       const target: GitlabCursor = { branch: head.branch, sha: head.sha };
       const cursor = state.cursor as GitlabCursor | null;
-      if (cursor !== null && cursor.branch === target.branch && state.refetch.length === 0) {
+      // A refetch or failure record needs an inventory: only a tree can show the file at its stored version (item 13).
+      if (cursor !== null && cursor.branch === target.branch && state.refetch.length === 0 && Object.keys(state.failures).length === 0) {
         if (cursor.sha === target.sha) return { done: { kind: 'delta', target: cursor, refs: [], removals: [] } };
         const diffs = await this.source.compare(this.project, cursor.sha, target.sha);
         if (diffs !== null && diffs.length <= COMPARE_MAX_PATHS) return { done: this.delta(target, diffs) };
@@ -99,14 +101,21 @@ export class GitLabScopeAdapter implements ScopeAdapter {
     return { done: this.inventory(state, target, files) };
   }
 
-  /** Refs: new, changed or refetch entries. Removals: stored keys the finished tree does not hold. */
+  /**
+   * Refs: new, changed or refetch entries, and held-back entries whose blob differs from the held-back one (a file
+   * reverted to its stored blob must be read again, so its `deprecated` flag clears; Python `adapter.py` `_walk`).
+   * Removals: stored keys the finished tree does not hold.
+   */
   private inventory(state: ScopeState, target: GitlabCursor, files: readonly FoundFile[]): Listing {
     const refetch = new Set(state.refetch);
     const listed = new Set<string>();
     const refs: Ref[] = [];
     for (const [path, blobId] of files) {
       listed.add(path);
-      if (state.docs[path]?.v !== blobId || refetch.has(path)) refs.push({ key: path, path, v: blobId });
+      const held = state.heldBack[path];
+      if (state.docs[path]?.v !== blobId || refetch.has(path) || (held !== undefined && held.v !== blobId)) {
+        refs.push({ key: path, path, v: blobId });
+      }
     }
     return { kind: 'inventory', target, refs, removals: Object.keys(state.docs).filter((key) => !listed.has(key)) };
   }

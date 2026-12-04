@@ -209,7 +209,7 @@ describe('the temp folder of the bundled files does not outlive the synth (M2, D
 // next project whenever 1 of the 5 child executions ends. No batching and no custom scheduling in the definition.
 describe('ImportSource with 960 projects at concurrency 5 (Distributed Map)', () => {
   const { template } = synth({
-    gitlabProjects: projects.join(','), confluenceSpaces: spaces.join(','), sourceImport: JSON.stringify({ gitlab: { concurrency: 5 } }),
+    gitlabProjects: projects.join(','), confluenceSpaces: spaces.join(','), sourceImport: JSON.stringify({ gitlab: { concurrency: 5, requestsPerMinute: 250 } }), // D2: 2 requests per document
   });
   const def = Object.entries(definitions(Template.fromJSON(template))).find(([id]) => id.startsWith('ImportSource'))![1];
 

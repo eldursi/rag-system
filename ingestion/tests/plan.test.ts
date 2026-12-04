@@ -172,8 +172,15 @@ describe('rule 4: inventory drops records, a delta keeps them (RQ-36, DR-14)', (
     // k.md is reported unchanged (a docs entry that is not a removal); h.md and f.md are not reported.
     const p = plan(state(records), inventory([]), RUN_B);
     expect(Object.keys(p.state.heldBack)).toEqual(['k.md']);
-    expect(Object.keys(p.state.failures)).toEqual(['k.md']);
+    expect(Object.keys(p.state.failures)).toEqual([]); // k.md: listed at its stored version (item 13)
     expect(p.removals).toEqual([]);
+  });
+
+  it('item 13: an inventory that lists a key at its stored version (not a ref) clears its failure record; a ref keeps it', () => {
+    const p = plan(state(records), inventory([]), RUN_B);
+    expect(p.state.failures['k.md']).toBeUndefined();
+    const again = plan(state(records), inventory([ref('k.md', 'blob-k3')]), RUN_B);
+    expect(again.state.failures['k.md']).toEqual(records.failures['k.md']);
   });
 
   it('records stay while the listing has not finished (a paused listing; a failed one never reaches plan)', () => {

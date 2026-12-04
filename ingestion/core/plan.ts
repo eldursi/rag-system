@@ -35,8 +35,11 @@ type HoldReason = Exclude<HeldBackReason, 'unread-3-runs'>;
 export type Change =
   | { readonly kind: 'write'; readonly key: string; readonly v: string; readonly deprecated: boolean;
       readonly body: ObjectWrite | null; readonly meta: ObjectWrite | null }
-  /** Rule 7: a held-back new version of a stored document. The stored pair stays; its metadata file gets `deprecated: true`. */
-  | { readonly kind: 'withdraw'; readonly key: string; readonly v: string; readonly reason: HoldReason }
+  /**
+   * Rule 7: a held-back new version of a stored document. The stored pair stays; its metadata file gets `deprecated: true`.
+   * Also a stored document held back after 3 failed reads (FR-ING-12; Python withdrew the stored version of any held-back one).
+   */
+  | { readonly kind: 'withdraw'; readonly key: string; readonly v: string; readonly reason: HeldBackReason }
   /** Rule 6: a held-back document with nothing stored. Nothing is written. */
   | { readonly kind: 'hold'; readonly key: string; readonly v: string; readonly reason: HoldReason }
   | { readonly kind: 'remove'; readonly key: string };
@@ -92,6 +95,9 @@ export function plan(state: ScopeState, outcome: ListOutcome, run: Run): Plan {
   const removals = [...new Set([...named, ...state.refetch.filter(unreported)])].filter((key) => !listedKeys.has(key));
   const removed = new Set(removals);
   const drop = (key: string): boolean => removed.has(key) || unreported(key); // rule 4
+  // Item 13: an inventory that reports a failed key but not as a ref lists it at its stored version, so the
+  // failed change is gone (a revert) and the record clears. Else a stale record blocks every later import.
+  const dropFailure = (key: string): boolean => drop(key) || (kind === 'inventory' && !listedKeys.has(key));
   const refs = listed.filter((r) => {
     const held = state.heldBack[r.key];
     if (kind !== 'inventory' || held === undefined) return true;
@@ -105,7 +111,7 @@ export function plan(state: ScopeState, outcome: ListOutcome, run: Run): Plan {
       ...state,
       docs: without(state.docs, (key) => removed.has(key)),
       heldBack: without(state.heldBack, drop),
-      failures: without(state.failures, drop),
+      failures: without(state.failures, dropFailure),
       refetch: state.refetch.filter((key) => !removed.has(key)),
     },
     removals,

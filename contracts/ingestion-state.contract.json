@@ -51,7 +51,7 @@
       "kind": "inventory",
       "target": {"spaceId": "12345"},
       "phase": "labelPages",
-      "labelId": "55",
+      "labelIds": ["55", "56"],
       "next": null,
       "found": [["98001", 4, "Onboarding"], ["98002", 1, "Runbook"]],
       "labelled": ["98002"]

@@ -17,7 +17,8 @@ The 4 folders follow the layering rule. Only `aws/` and `handlers/` touch the AW
   - `metadata.ts` - the metadata file: typed attributes, budget (`checkBudget`, 921 bytes and 30 keys), `fit`, `serializeMetadata`.
   - `cleanup-by-prefix.ts` - removes the scopes that left the allowlist, by prefix, under an owner mark.
   - `errors.ts` - every error class, each with an explicit `name` (it reaches Step Functions and the ops email).
-  - `retry.ts` (D-61), `formats.ts` (`stableJson`, `contentSha`, `utcIso`), `config.ts`, `index-request.ts` (the 5-key request),
+  - `retry.ts` (D-61), `formats.ts` (`stableJson`, `contentSha`, `utcIso`, and Python's whitespace rules `pyStrip`, `pySplitLines`),
+    `iso-date.ts` and `http-date.ts` (Python's date readers, for `modified_at` and `Retry-After`), `config.ts`, `index-request.ts` (the 5-key request),
     `source-record.ts` and `source-lock-port.ts` (the source lock, D-265).
 - `sources/` - the HTTP clients on the built-in `fetch`: `gitlab-client.ts`, `confluence-client.ts`, `http.ts`.
 - `aws/` - the AWS side: `corpus-store.ts` (conditional corpus writes), `state-store.ts` (the state file with its ETag),
@@ -45,6 +46,7 @@ started by the index request on SQS (ADR-0022).
    a record goes only on an explicit removal. A removal happens even when the rest of the scope is incomplete.
 4. **Reading and holding back.** A body has no size cap. A body that is not UTF-8, or a metadata file that is malformed or over the budget,
    is held back. A document that fails to read in 3 runs is held back as `unread-3-runs` and is read again on every import.
+   A held-back new version, for any reason, marks the stored old version `deprecated: true` (FR-ING-12).
    `read` never invents a version identity: it uses the blob id, `commit:<head sha>` or the Confluence token.
 5. **Layering and no text in logs.** `core/` imports no AWS SDK and no source folder. No source imports another source.
    No log line and no error message carries document text: paths, ids and counts only.

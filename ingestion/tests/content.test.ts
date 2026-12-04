@@ -138,3 +138,41 @@ describe('FreshnessMetadata', () => {
     expect(buildMetadata(sourceDoc('no date here'))).not.toContain('modified_at');
   });
 });
+
+// Ticket 22, item 11: Python strip(), rstrip() and splitlines() use Python's whitespace and line-break sets
+// (gitlab_import/content.py:28 and :66, gitlab_client.py:48-54). JS trim() differs: it also trims U+FEFF and keeps
+// U+001C to U+001F and U+0085. Expected values: Python 3.14 on each input.
+describe('Python whitespace (item 11)', () => {
+  it('normalize strips trailing Python whitespace per line, and keeps U+FEFF', () => {
+    expect(normalize('line one\u0085\nline two\u3000\n\n')).toBe('line one\nline two\n');
+    expect(normalize('a\ufeff\n')).toBe('a\ufeff\n');
+    expect(normalize('x\u001c\n\u001f\n')).toBe('x\n');
+    expect(normalize('keep\u200b\n')).toBe('keep\u200b\n');
+  });
+
+  it('front matter fences and values are stripped as Python strips them', () => {
+    expect(Object.fromEntries(parseFrontMatter('---\ndeprecated: true\u0085\n---\nbody').meta)).toEqual({ deprecated: 'true' });
+    expect(parseFrontMatter('---\u001c\ntitle: T\n---\nbody')).toMatchObject({ body: 'body' });
+    expect(Object.fromEntries(parseFrontMatter('---\u001c\ntitle: T\n---\nbody').meta)).toEqual({ title: 'T' });
+    expect(Object.fromEntries(parseFrontMatter('---\nstatus:\u3000deprecated\n---\n').meta)).toEqual({ status: 'deprecated' });
+    expect(Object.fromEntries(parseFrontMatter('---\ndeprecated: true\ufeff\n---\n').meta)).toEqual({ deprecated: 'true\ufeff' });
+  });
+
+  it('deprecated: true followed by U+0085 is deprecated; followed by U+FEFF it is not', () => {
+    const flag = (content: string): boolean => JSON.parse(buildMetadata(sourceDoc(content))).metadataAttributes.deprecated.value.booleanValue;
+    expect(flag('---\ndeprecated: true\u0085\n---\nbody')).toBe(true);
+    expect(flag('---\nstatus:\u3000deprecated\n---\n')).toBe(true);
+    expect(flag('---\ndeprecated: true\ufeff\n---\n')).toBe(false);
+  });
+
+  it('identifiers are stripped as Python strips them', () => {
+    expect(parseIdentifiers('route:/a\u0085, service-repo:\u2003x')).toEqual([{ kind: 'route', value: '/a' }, { kind: 'service-repo', value: 'x' }]);
+    expect(parseIdentifiers('\u001croute:/b')).toEqual([{ kind: 'route', value: '/b' }]);
+  });
+
+  it('the heading title splits lines as Python splitlines and strips as Python strip', () => {
+    expect(titleFor(new Map(), '# Heading\u2028more', 'd/f.md')).toBe('Heading');
+    expect(titleFor(new Map(), 'intro\u0085# Second\n', 'd/f.md')).toBe('Second');
+    expect(titleFor(new Map(), '#\u00a0No\n# Yes \u0085\n', 'd/f.md')).toBe('Yes');
+  });
+});

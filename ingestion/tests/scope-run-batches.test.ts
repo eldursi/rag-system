@@ -216,6 +216,25 @@ describe('write order inside 1 document (RQ-54, spec 2.7) and the gate (RQ-18)',
     expect(Object.keys(stored(s3).docs)).toEqual(['a.md']);
   });
 
+  it('.md, .MD and .Md keys are 3 documents with the Markdown content type; 1 removal leaves the others (Python test_sync.py:32-43, G1)', async () => {
+    const s3 = new FakeS3();
+    seed(s3, base());
+    const keys = ['guide.md', 'guide.MD', 'mixed.Md'];
+    const first = await go(call(s3, new FakeAdapter(() => delta(keys.map((k) => ref(k))), (r) => ok(`# ${r.key}`, meta(r.key), `blob-${r.key}`))));
+    expect(first).toEqual({ status: 'complete', partial: false });
+    for (const key of keys) {
+      expect(text(s3, bodyKey(key))).toBe(`# ${key}`);
+      expect(text(s3, metaKey(key))).toBe(meta(key));
+    }
+    expect(s3.puts.filter((p) => !p.Key.startsWith('ingestion-state/') && !p.Key.endsWith('.json')).map((p) => p.ContentType))
+      .toEqual(Array(3).fill('text/markdown; charset=utf-8'));
+    await go(call(s3, new FakeAdapter(() => ({ done: { kind: 'inventory', target: TARGET, refs: [], removals: ['guide.MD'] } }),
+      () => { throw new Error('no read'); }), { invocation: 'call-2' }), 'import#2026-12-03T06:00:00Z-bbbb');
+    expect(text(s3, bodyKey('guide.MD'))).toBeUndefined();
+    expect(text(s3, bodyKey('guide.md'))).toBe('# guide.md');
+    expect(text(s3, bodyKey('mixed.Md'))).toBe('# mixed.Md');
+  });
+
   it('a document whose stored object is already gone is still removed: the delete is adopted', async () => {
     const s3 = new FakeS3();
     const record = await storeDoc(s3, 'gone.md', 'blob-g', '# gone', meta('G'));
@@ -635,7 +654,7 @@ describe('a third source needs an adapter only (RQ-108)', () => {
     const source = 'notes' as SourceName;
     const target = { spaceId: 'n-1' };
     const adapter = new FakeAdapter(
-      () => ({ done: { kind: 'inventory', target, refs: [{ key: '7.html', pageId: '7', v: '1:0:abcd' }], removals: [] } }),
+      () => ({ done: { kind: 'inventory', target, refs: [{ key: '7.html', pageId: '7', title: 'T', v: '1:0:abcd' }], removals: [] } }),
       () => ok('<p>7</p>', meta('Seven'), '1:0:abcd'),
     );
     const c = call(s3, adapter, { source });

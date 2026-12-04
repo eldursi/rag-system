@@ -65,9 +65,9 @@ describe('state file: contract and round trip', () => {
       expect(parseState(source, scope, serializeState(empty))).toEqual(empty);
     });
 
-  it('a saved Confluence listing in phase labelPages round-trips with its labelId and labelled', () => {
+  it('a saved Confluence listing in phase labelPages round-trips with its labelIds and labelled', () => {
     const state = parseConfluence(contract.confluenceExample);
-    expect(state.listing).toMatchObject({ stage: 'listing', phase: 'labelPages', labelId: '55', labelled: ['98002'] });
+    expect(state.listing).toMatchObject({ stage: 'listing', phase: 'labelPages', labelIds: ['55', '56'], labelled: ['98002'] });
   });
 
   it.each([
@@ -85,16 +85,16 @@ describe('state file: contract and round trip', () => {
     expect(serializeState(parseGitlab(text))).toBe(text);
   });
 
-  it.each(['pages', 'label'])('Confluence: a saved listing in phase %s round-trips', (phase) => {
+  it.each([['pages', {}], ['label', { labelIds: ['55'] }]])('Confluence: a saved listing in phase %s round-trips', (phase, extra) => {
     const s = confluence();
-    s.listing = { stage: 'listing', kind: 'inventory', target: { spaceId: '12345' }, phase, next: 'https://x/next', found: [['1', 2, 'T']] };
+    s.listing = { stage: 'listing', kind: 'inventory', target: { spaceId: '12345' }, phase, next: 'https://x/next', found: [['1', 2, 'T']], ...extra };
     const text = stableJson(s);
     expect(serializeState(parseConfluence(text))).toBe(text);
   });
 
   it('Confluence: a fetching stage round-trips', () => {
     const s = confluence();
-    s.listing = { stage: 'fetching', kind: 'inventory', target: { spaceId: '12345' }, pending: [{ key: '98001.html', pageId: '98001', v: '4:0:1a2b3c4d' }] };
+    s.listing = { stage: 'fetching', kind: 'inventory', target: { spaceId: '12345' }, pending: [{ key: '98001.html', pageId: '98001', title: 'Onboarding', v: '4:0:1a2b3c4d' }] };
     const text = stableJson(s);
     expect(serializeState(parseConfluence(text))).toBe(text);
   });
@@ -240,11 +240,28 @@ describe('state file: the parser is strict', () => {
     corruptConfluence((s) => { labelPages(s).target = { branch: 'main', sha: 'abc' }; });
   });
 
-  it('a saved labelPages listing without labelId is StateCorruptError (the state saved after the label was found)', () => {
-    corruptConfluence((s) => { delete labelPages(s).labelId; });
-    corruptConfluence((s) => { labelPages(s).labelId = ''; });
-    corruptConfluence((s) => { labelPages(s).labelId = null; });
-    corruptConfluence((s) => { labelPages(s).labelId = 55; });
+  it('a saved labelPages listing without label ids is StateCorruptError (the state saved after the labels were found, D3)', () => {
+    corruptConfluence((s) => { delete labelPages(s).labelIds; });
+    corruptConfluence((s) => { labelPages(s).labelIds = []; });
+    corruptConfluence((s) => { labelPages(s).labelIds = ['']; });
+    corruptConfluence((s) => { labelPages(s).labelIds = null; });
+    corruptConfluence((s) => { labelPages(s).labelIds = '55'; });
+    corruptConfluence((s) => { labelPages(s).labelIds = [55]; });
+    corruptConfluence((s) => { labelPages(s).labelId = '55'; });
+  });
+
+  it('a saved label phase holds the label ids found so far, possibly none (D3)', () => {
+    const label = (extra: Json) => (s: Json) => {
+      s.listing = { stage: 'listing', kind: 'inventory', target: { spaceId: '1' }, phase: 'label', next: null, found: [], ...extra };
+    };
+    for (const labelIds of [[], ['55']]) {
+      const s = confluence();
+      label({ labelIds })(s);
+      expect(parseConfluence(s).listing).toMatchObject({ phase: 'label', labelIds });
+    }
+    corruptConfluence(label({}));
+    corruptConfluence(label({ labelIds: [''] }));
+    corruptConfluence(label({ labelIds: [], labelled: [] }));
   });
 
   it('a labelPages listing without labelled, or with a bad one, is StateCorruptError', () => {
@@ -285,7 +302,18 @@ describe('state file: the parser is strict', () => {
     corruptGitlab(listing({ found: [['a.md', 'b1', 'c']] }));
     corruptGitlab(listing({ found: [[1, 'b1']] }));
     corruptGitlab(listing({ found: 'x' }));
-    corruptGitlab(listing({ labelId: '55' }));
+    corruptGitlab(listing({ labelIds: ['55'] }));
+  });
+
+  it('a pending Confluence ref holds the listed title, so a read without a title falls back to it (D7)', () => {
+    const fetching = (ref: Json) => (st: Json) => {
+      st.listing = { stage: 'fetching', kind: 'inventory', target: { spaceId: '1' }, pending: [ref] };
+    };
+    const s = confluence();
+    fetching({ key: '1.html', pageId: '1', title: '', v: '1:0:abcd' })(s);
+    expect(parseConfluence(s).listing).toMatchObject({ pending: [{ title: '' }] });
+    corruptConfluence(fetching({ key: '1.html', pageId: '1', v: '1:0:abcd' }));
+    corruptConfluence(fetching({ key: '1.html', pageId: '1', title: 7, v: '1:0:abcd' }));
   });
 
   it('a pending ref of the other source form is StateCorruptError', () => {
@@ -294,7 +322,7 @@ describe('state file: the parser is strict', () => {
       s.listing = { stage: 'fetching', kind: 'inventory', target: { spaceId: '1' }, pending: [{ key: '1.html', path: '1.html', v: 'x' }] };
     });
     corruptConfluence((s) => {
-      s.listing = { stage: 'fetching', kind: 'inventory', target: { spaceId: '1' }, pending: [{ key: '1.html', pageId: '', v: 'x' }] };
+      s.listing = { stage: 'fetching', kind: 'inventory', target: { spaceId: '1' }, pending: [{ key: '1.html', pageId: '', title: 'T', v: 'x' }] };
     });
   });
 

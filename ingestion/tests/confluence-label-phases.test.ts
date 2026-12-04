@@ -23,36 +23,32 @@ const longWait = (): RetryPolicy => new RetryPolicy({ sleep: new SleepRecorder()
 describe('findDeprecatedLabel', () => {
   it('makes exactly 1 request and returns the deprecated label id', async () => {
     const fake = api(() => jsonResponse({ results: [{ id: '8', name: 'howto' }, { id: '7', name: 'Deprecated' }] }));
-    expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelId: '7', next: null });
+    expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelIds: ['7'], next: null });
     expect(fake.urls).toEqual([`${API}/spaces/99/content/labels?limit=250`]);
   });
 
-  it('2 labels named deprecated (prefixes my and global): the global one counts, in either order (ticket 11)', async () => {
+  it('every label named deprecated counts, whatever its prefix (Python confluence_client.py:130-141, D3)', async () => {
     const my = { id: '5', name: 'deprecated', prefix: 'my' };
     const global = { id: '7', name: 'deprecated', prefix: 'global' };
-    for (const results of [[my, global], [global, my]]) {
-      const fake = api(() => jsonResponse({ results }));
-      expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelId: '7', next: null });
-    }
-    const only = api(() => jsonResponse({ results: [my] }));
-    expect(await sourceFor(only).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelId: '5', next: null });
+    const fake = api(() => jsonResponse({ results: [my, { id: '8', name: 'howto' }, global] }));
+    expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelIds: ['5', '7'], next: null });
   });
 
-  it('surfaces the Link cursor when the label is not on the page, and resumes from it', async () => {
+  it('surfaces the Link cursor also when the page has the label, so every label page is read (Python reads them all)', async () => {
     const next = '/wiki/api/v2/spaces/99/content/labels?cursor=c2&limit=250';
     const fake = api((url) => (url.searchParams.has('cursor')
-      ? jsonResponse({ results: [{ id: '7', name: 'deprecated' }] })
-      : jsonResponse({ results: [{ id: '8', name: 'howto' }] }, link(next))));
+      ? jsonResponse({ results: [{ id: '9', name: 'deprecated', prefix: 'team' }] })
+      : jsonResponse({ results: [{ id: '7', name: 'deprecated' }] }, link(next))));
     const source = sourceFor(fake);
     const first = await source.findDeprecatedLabel('ENG', '99', null);
-    expect(first).toEqual({ labelId: null, next: `${BASE}${next}` });
-    expect(await source.findDeprecatedLabel('ENG', '99', first.next)).toEqual({ labelId: '7', next: null });
+    expect(first).toEqual({ labelIds: ['7'], next: `${BASE}${next}` });
+    expect(await source.findDeprecatedLabel('ENG', '99', first.next)).toEqual({ labelIds: ['9'], next: null });
     expect(fake.urls).toHaveLength(2);
   });
 
   it('returns no label and no cursor on the last page without the label', async () => {
     const fake = api(() => jsonResponse({ results: [] }));
-    expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelId: null, next: null });
+    expect(await sourceFor(fake).findDeprecatedLabel('ENG', '99', null)).toEqual({ labelIds: [], next: null });
   });
 
   it('throws WaitRequired with the seconds for a long Retry-After', async () => {
@@ -99,6 +95,14 @@ describe('deprecatedIds stays', () => {
       ? jsonResponse({ results: [{ id: '7', name: 'deprecated' }] })
       : jsonResponse({ results: [{ id: '41' }] })));
     expect([...(await sourceFor(fake).deprecatedIds('ENG', '99'))]).toEqual(['41']);
+  });
+
+  it('is the union of the pages of every label named deprecated (Python confluence_client.py:130-141, D3)', async () => {
+    const fake = api((url) => {
+      if (url.pathname.endsWith('/content/labels')) return jsonResponse({ results: [{ id: '5', name: 'deprecated', prefix: 'my' }, { id: '7', name: 'deprecated' }] });
+      return jsonResponse({ results: url.pathname.includes('/labels/5/') ? [{ id: '41' }, { id: '42' }] : [{ id: '42' }, { id: '43' }] });
+    });
+    expect([...(await sourceFor(fake).deprecatedIds('ENG', '99'))].sort()).toEqual(['41', '42', '43']);
   });
 });
 

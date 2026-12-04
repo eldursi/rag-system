@@ -2,7 +2,7 @@
 // rate limit. The transient errors are the shapes the real `fetch` raises (support/fake-http.ts).
 import { describe, expect, it } from 'vitest';
 import { HttpError, RetryPolicy, WaitRequired, isTransient, retryAfterSeconds } from '../core/retry.js';
-import { SleepRecorder, fetchFailed, httpError, terminated, timeoutError } from './support/fake-http.js';
+import { SleepRecorder, fetchFailed, httpError, parserError, terminated, timeoutError } from './support/fake-http.js';
 
 function failing(...errors: unknown[]): () => Promise<string> {
   const queue = [...errors];
@@ -55,6 +55,51 @@ describe('TestRetryPolicy', () => {
   it('four attempts at most', async () => {
     const policy = new RetryPolicy({ sleep: new SleepRecorder().sleep, jitter: () => 0 });
     await expect(policy.call(failing(...Array.from({ length: 4 }, () => httpError('u', 503))))).rejects.toBeInstanceOf(HttpError);
+  });
+
+  // Ticket 22, item 12: Python parsed Retry-After with email.utils.parsedate_to_datetime (common/retry.py:37), which
+  // takes RFC 850 and other RFC 2822 forms; a date with no zone (asctime, -0000) is refused. Expected: Python 3.14.
+  it('Retry-After takes the same forms as Python, with the same seconds', () => {
+    const now = new Date('2026-12-04T12:00:00Z');
+    const python: [string, number | null][] = [
+      ["120", 120],
+      [" 120 ", 120],
+      ["Fri, 04 Dec 2026 12:15:00 GMT", 900],
+      ["Friday, 04-Dec-26 12:15:00 GMT", 900],
+      ["Fri Dec  4 12:15:00 2026", null],
+      ["Fri, 04 Dec 2026 13:15:00 +0100", 900],
+      ["04 Dec 2026 12:15 GMT", 900],
+      ["Fri, 04 Dec 2026 12:15:00 -0000", null],
+      ["Fri, 04 Dec 2026 07:15:00 EST", 900],
+      ["Fri, 4 Dec 26 12:15:00 UT", 900],
+      ["Fri, 04 Dec 2026 12:15:00", null],
+      ["Fri, 04 Dec 2026 11:00:00 GMT", 0],
+      ["December 4 2026 12:15:00 GMT", 900],
+      ["Fri, 04 Dec 2026 12.15.00 GMT", 900],
+      ["Fri, 04 Dec 2026 12:15:00 XYZ", null],
+      ["Fri, 04 Dec 2026 12:15:00 +9999", null],
+      ["Fri, 31 Feb 2026 12:15:00 GMT", null],
+      ["Fri, 04 Dec 2026 24:00:00 GMT", null],
+      ["invalid", null],
+      ["", null],
+      ["1.5", null],
+      ["-5", null],
+      ["Fri,04 Dec 2026 12:15:00 GMT", 900],
+      ["Thursday, 04-Dec-69 12:15:00 GMT", 0],
+      ["Fri, 04 Dec 2026 12:15:00+0000", 900],
+      ["Fri, 04 Dec 2026 12:15:00 gmt", 900],
+    ];
+    for (const [input, seconds] of python) expect([input, retryAfterSeconds(input, now)]).toEqual([input, seconds]);
+  });
+
+  // Python test_retry.py:45-51 (BadStatusLine, IncompleteRead are transient), RQ-63 "broken response" (D4).
+  it('a reply that is not valid HTTP (an undici parser error) is transient, as a broken response', async () => {
+    expect(isTransient(parserError())).toBe(true);
+    expect(isTransient(parserError('HPE_INVALID_CONSTANT'))).toBe(true);
+    expect(isTransient(fetchFailed('HPE_INVALID_HEADER_TOKEN'))).toBe(true);
+    const sleep = new SleepRecorder();
+    expect(await new RetryPolicy({ sleep: sleep.sleep, jitter: () => 1 }).call(failing(parserError(), terminated()))).toBe('ok');
+    expect(sleep.waits).toHaveLength(2);
   });
 
   // Added (R7): the 1 transient rule, case by case.

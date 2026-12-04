@@ -139,12 +139,10 @@ export class ConfluenceHttpSource implements PagedConfluenceSource {
     try {
       const first = `${this.base}/wiki/api/v2/spaces/${quote(spaceId)}/content/labels?${urlencode({ limit: PAGE_LIMIT })}`;
       const { body, headers } = await this.getJson(cursor ?? first);
-      // 2 labels can carry the name (prefixes `global` and `my`): the global one counts, so the answer does not depend on the order.
-      const named = requireResults(body, `labels of space ${space}`).map((l) => asObject(l, 'label'))
-        .filter((l) => String(l.name ?? '').toLowerCase() === 'deprecated');
-      const found = named.find((l) => (l.prefix ?? 'global') === 'global') ?? named[0];
-      if (found) return { labelId: requiredText(found, 'id', 'label'), next: null };
-      return { labelId: null, next: this.next(headers.get('Link')) };
+      // Every label named `deprecated` counts, whatever its prefix (`global`, `my`, `team`), as Python did (D3).
+      const labelIds = requireResults(body, `labels of space ${space}`).map((l) => asObject(l, 'label'))
+        .filter((l) => String(l.name ?? '').toLowerCase() === 'deprecated').map((l) => requiredText(l, 'id', 'label'));
+      return { labelIds, next: this.next(headers.get('Link')) };
     } catch (e) {
       return this.unavailable(e, `list labels of Confluence space ${space}`);
     }
@@ -162,24 +160,31 @@ export class ConfluenceHttpSource implements PagedConfluenceSource {
     }
   }
 
-  /** The ids of the space's pages labelled `deprecated` (D-101), or throw `ListingUnavailable`. Built on the 2 phases. */
+  /**
+   * The ids of the space's pages labelled `deprecated` (D-101): the union of the pages of every label with that name
+   * (D3), or throw `ListingUnavailable`. Built on the 2 phases.
+   */
   async deprecatedIds(space: string, spaceId: string): Promise<ReadonlySet<string>> {
     const pages = new Set<string>();
+    const labelIds: string[] = [];
     let cursor: string | null = null;
-    let labelId: string | null = null;
-    for (let round = 0; round < GUARD_ROUNDS && labelId === null; round++) {
-      ({ labelId, next: cursor } = await this.findDeprecatedLabel(space, spaceId, cursor));
-      if (labelId === null && cursor === null) return pages;
-    }
-    if (labelId === null) throw new ListingUnavailable(`labels of space ${space} exceeded the pagination guard; refusing a partial listing`);
-    cursor = null;
-    for (let round = 0; round < GUARD_ROUNDS; round++) {
-      const page: LabelPagesPage = await this.labelPagesPage(labelId, spaceId, cursor);
-      for (const id of page.pageIds) pages.add(id);
+    for (let round = 0; ; round++) {
+      if (round === GUARD_ROUNDS) throw new ListingUnavailable(`labels of space ${space} exceeded the pagination guard; refusing a partial listing`);
+      const page: DeprecatedLabelPage = await this.findDeprecatedLabel(space, spaceId, cursor);
+      labelIds.push(...page.labelIds);
       cursor = page.next;
-      if (cursor === null) return pages;
+      if (cursor === null) break;
     }
-    throw new ListingUnavailable(`deprecated pages of space ${space} exceeded the pagination guard; refusing a partial listing`);
+    for (const labelId of labelIds) {
+      for (let round = 0; ; round++) {
+        if (round === GUARD_ROUNDS) throw new ListingUnavailable(`deprecated pages of space ${space} exceeded the pagination guard; refusing a partial listing`);
+        const page: LabelPagesPage = await this.labelPagesPage(labelId, spaceId, cursor);
+        for (const id of page.pageIds) pages.add(id);
+        cursor = page.next;
+        if (cursor === null) break;
+      }
+    }
+    return pages;
   }
 
   async readPage(page: PageSummary): Promise<ConfluencePage | null> {

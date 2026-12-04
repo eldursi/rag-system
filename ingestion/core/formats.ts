@@ -42,3 +42,24 @@ export function utcIso(moment: Date): string {
 export function singlePutEtag(bytes: Uint8Array): string {
   return `"${createHash('md5').update(bytes).digest('hex')}"`;
 }
+
+// Python text rules (ticket 22, item 11). The old importer used Python `str.strip()`, `rstrip()` and `splitlines()`.
+// JS `trim()` differs: it also trims U+FEFF, and keeps U+001C to U+001F and U+0085. These match Python 3.
+const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const PY_LEADING = new RegExp(`^[${PY_SPACE}]+`);
+const PY_TRAILING = new RegExp(`[${PY_SPACE}]+$`);
+const PY_RUNS = new RegExp(`[${PY_SPACE}]+`);
+/** Python `str.strip()` with no argument. */
+export const pyStrip = (text: string): string => text.replace(PY_LEADING, '').replace(PY_TRAILING, '');
+/** Python `str.lstrip()` with no argument. */
+export const pyStripStart = (text: string): string => text.replace(PY_LEADING, '');
+/** Python `str.rstrip()` with no argument. */
+export const pyStripEnd = (text: string): string => text.replace(PY_TRAILING, '');
+/** Python `str.split()` with no argument: split on whitespace runs, no empty items. */
+export const pySplit = (text: string): string[] => pyStrip(text).split(PY_RUNS).filter((part) => part !== '');
+/** Python `str.splitlines()`: the line breaks of Python, no final empty line. */
+export function pySplitLines(text: string): string[] {
+  const lines = text.split(/\r\n|[\n\v\f\r\x1c-\x1e\x85\u2028\u2029]/);
+  if (lines.at(-1) === '') lines.pop();
+  return lines;
+}

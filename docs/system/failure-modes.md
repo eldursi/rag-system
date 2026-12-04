@@ -515,7 +515,8 @@ last complete sync. The stale warning shows after 48 h. `GitLabImportDurationAla
 
 Probe: no dev fixture of real size. After the first real run, read `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` in
 the importer log. Gap (Low): nobody has measured the rate settings (`sourceImport.<source>`: `requestsPerMinute`,
-`concurrency`). Synth refuses a pair where `requestsPerMinute` is below 25 x `concurrency` (D-267).
+`concurrency`). Synth refuses a pair where `requestsPerMinute` is below 25 x `concurrency` x the requests per document
+(2 for GitLab, 1 for Confluence; D-267, ticket 22).
 
 **D3.6. A Confluence page moves between spaces.** The old key is no longer listed and gets a removal marker. The
 importer fetches the new key if the new space is allowlisted. Otherwise the page leaves the index

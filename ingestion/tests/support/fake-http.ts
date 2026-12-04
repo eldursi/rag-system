@@ -26,6 +26,15 @@ export function fetchFailed(code: string | undefined): TypeError {
   return new TypeError('fetch failed', { cause });
 }
 
+/**
+ * undici: a reply that is not valid HTTP/1.1 (a bad status line or header). Read from Node.js 24.22: the cause is an
+ * `HTTPParserError` whose `code` is undefined; other undici versions set an `HPE_*` code.
+ */
+export function parserError(code?: string): TypeError {
+  const cause = Object.assign(new Error('Response does not match the HTTP/1.1 protocol (Invalid header token)'), { name: 'HTTPParserError', code });
+  return new TypeError('fetch failed', { cause });
+}
+
 /** undici: the body was cut while it was read (`res.text()`). */
 export function terminated(): TypeError {
   return new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });

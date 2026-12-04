@@ -438,6 +438,33 @@ describe('the real scope run with the GitLab adapter (fakes only)', () => {
     expect(api.fileReads.length).toBe(reads);
   });
 
+  it('a tree walk reads a held-back file that reverted to its stored blob, so deprecated clears (Python test_withdrawn_content.py:140-145, G2)', async () => {
+    const bucket = new Bucket('gitlab');
+    const { api, adapter } = make({ [PROJECT]: { 'bad.md': '# old text' } });
+    api.options.compare = 404; // every changed head walks the tree, as the Python test's compare=False
+    const flag = (): boolean => JSON.parse(bucket.text(`gitlab/${PROJECT}/bad.md.metadata.json`)!).metadataAttributes.deprecated.value.booleanValue;
+    await bucket.run(adapter(), PROJECT, 1);
+    expect(flag()).toBe(false);
+    api.projects[PROJECT]!['bad.md'] = { blobId: 'blob-bad', raw: new Uint8Array([0xff]) };
+    expect(await bucket.run(adapter(), PROJECT, 2)).toEqual({ status: 'complete', partial: true });
+    expect(flag()).toBe(true);
+    api.projects[PROJECT]!['bad.md'] = '# old text';
+    expect(await bucket.run(adapter(), PROJECT, 3)).toEqual({ status: 'complete', partial: false });
+    expect(flag()).toBe(false);
+    expect(bucket.state(PROJECT).heldBack).toEqual({});
+  });
+
+  it('a not-UTF-8 hold whose listed blob is unchanged is not read again on a tree walk (DR-6)', async () => {
+    const bucket = new Bucket('gitlab');
+    const { api, adapter } = make({ [PROJECT]: { 'l.md': { blobId: 'blob-l', raw: new Uint8Array([0x61, 0xff]) }, 'ok.md': '# Ok\nx' } });
+    api.options.compare = 404;
+    await bucket.run(adapter(), PROJECT, 1);
+    api.projects[PROJECT]!['ok.md'] = '# Ok\nchanged'; // a new head, so run 2 walks the tree
+    const reads = api.fileReads.length;
+    expect(await bucket.run(adapter(), PROJECT, 2)).toEqual({ status: 'complete', partial: true });
+    expect(api.fileReads.slice(reads)).toEqual(['ok.md']);
+  });
+
   describe('failing reads over runs (identity, hold back, release)', () => {
     /** Run 1 writes a.md and b.md; then b.md changes in a new commit whose read fails for good. */
     async function failingCompare() {
@@ -450,14 +477,16 @@ describe('the real scope run with the GitLab adapter (fakes only)', () => {
       return { ...made, bucket, head2: made.api.headSha(PROJECT) };
     }
 
-    it('a compare-named file that fails 3 runs in a row is held back with v = commit:<head sha>; a new commit releases it', async () => {
+    // Item 13: from run 3 the failure record makes the listing a tree walk, so the later reads carry the blob id.
+    it('a compare-named file fails under commit:<head sha>, then on tree walks under its blob id; held back in run 4; a new commit releases it', async () => {
       const { api, adapter, bucket, head2 } = await failingCompare();
       expect(await bucket.run(adapter(), PROJECT, 2)).toEqual({ status: 'failed', error: 'DocumentReadFailed' });
       expect(bucket.state(PROJECT).failures['b.md']).toEqual({ v: `commit:${head2}`, count: 1, run: owner(2) });
       expect(await bucket.run(adapter(), PROJECT, 3)).toEqual({ status: 'failed', error: 'DocumentReadFailed' });
+      expect(bucket.state(PROJECT).failures['b.md']).toEqual({ v: blob('# B\nchanged'), count: 2, run: owner(3) });
       expect(await bucket.run(adapter(), PROJECT, 4)).toEqual({ status: 'complete', partial: true });
       const held = bucket.state(PROJECT);
-      expect(held.heldBack['b.md']).toMatchObject({ v: `commit:${head2}`, reason: 'unread-3-runs', run: owner(4) });
+      expect(held.heldBack['b.md']).toMatchObject({ v: blob('# B\nchanged'), reason: 'unread-3-runs', run: owner(4) });
       expect(held.cursor).toEqual({ branch: 'main', sha: head2 });
       expect(bucket.errors.filter((l) => l.startsWith('RAG_INGEST_HELD_BACK'))).toHaveLength(1);
 
@@ -474,6 +503,28 @@ describe('the real scope run with the GitLab adapter (fakes only)', () => {
       expect(bucket.text(`gitlab/${PROJECT}/b.md`)).toContain('fixed');
     });
 
+    it('FR-ING-12: an unread newer version keeps the old one live in runs 2 and 3; held back in run 4, the old one is deprecated; a readable version clears it (Python test_withdrawn_content.py:83-92, 117-123)', async () => {
+      const { api, adapter, bucket } = await failingCompare();
+      const flag = (): boolean => JSON.parse(bucket.text(`gitlab/${PROJECT}/b.md.metadata.json`)!).metadataAttributes.deprecated.value.booleanValue;
+      for (const run of [2, 3]) {
+        await bucket.run(adapter(), PROJECT, run);
+        expect(flag()).toBe(false); // unread: kept, as Python
+      }
+      const puts = bucket.s3.puts.length;
+      expect(await bucket.run(adapter(), PROJECT, 4)).toEqual({ status: 'complete', partial: true });
+      expect(bucket.text(`gitlab/${PROJECT}/b.md`)).toContain('# B\nx'); // the object stays
+      expect(flag()).toBe(true); // but retrieval filters it out
+      expect(bucket.corpusPuts(puts)).toEqual([`gitlab/${PROJECT}/b.md.metadata.json`]);
+      expect(bucket.errors.filter((l) => l.startsWith('RAG_INGEST_HELD_BACK'))).toHaveLength(1);
+      expect(JSON.parse(bucket.text(`gitlab/${PROJECT}/a.md.metadata.json`)!).metadataAttributes.deprecated.value.booleanValue).toBe(false);
+
+      api.failures.delete('b.md');
+      api.projects[PROJECT]!['b.md'] = '# B\nfixed';
+      api.options.compare = { diffs: [diff('b.md')] };
+      expect(await bucket.run(adapter(), PROJECT, 5)).toEqual({ status: 'complete', partial: false });
+      expect(flag()).toBe(false);
+    });
+
     it('a compare ref is read although a held-back record exists, also when the record is not due (same import, DR-13)', async () => {
       const { api, adapter, bucket } = await failingCompare();
       for (const run of [2, 3, 4]) await bucket.run(adapter(), PROJECT, run);
@@ -488,14 +539,14 @@ describe('the real scope run with the GitLab adapter (fakes only)', () => {
     });
 
     it('a delta that does not name the held-back document keeps its record, and a failed retry changes only its run', async () => {
-      const { api, adapter, bucket, head2 } = await failingCompare();
+      const { api, adapter, bucket } = await failingCompare();
       for (const run of [2, 3, 4]) await bucket.run(adapter(), PROJECT, run);
       api.projects[PROJECT]!['c.md'] = '# C\nnew';
       api.options.compare = { diffs: [diff('c.md')] };
       const errors = bucket.errors.length;
       expect(await bucket.run(adapter(), PROJECT, 5)).toEqual({ status: 'complete', partial: true });
       const kept = bucket.state(PROJECT);
-      expect(kept.heldBack['b.md']).toMatchObject({ v: `commit:${head2}`, reason: 'unread-3-runs', run: owner(5) });
+      expect(kept.heldBack['b.md']).toMatchObject({ v: blob('# B\nchanged'), reason: 'unread-3-runs', run: owner(5) });
       expect(kept.docs['c.md']).toBeDefined();
       expect(bucket.errors.length).toBe(errors); // a failed retry writes no alarm line
     });
@@ -513,18 +564,46 @@ describe('the real scope run with the GitLab adapter (fakes only)', () => {
       expect(bucket.corpusKeys()).toEqual([`gitlab/${PROJECT}/a.md`, `gitlab/${PROJECT}/a.md.metadata.json`]);
     });
 
-    it('a delta that does not name a document with a failure count keeps its failure record', async () => {
+    it('a failure record forces a tree walk (no compare); a key the tree does not list drops it (item 13)', async () => {
       const bucket = new Bucket('gitlab');
       const { api, adapter } = make({ [PROJECT]: { 'a.md': '# A\nx', 'c.md': '# C\nx' } });
       await bucket.run(adapter(), PROJECT, 1);
-      const cursor = bucket.state(PROJECT).cursor;
       api.projects[PROJECT]!['c.md'] = '# C\nchanged';
       api.options.compare = { diffs: [diff('c.md')] };
       bucket.seed({ ...bucket.state(PROJECT), failures: { 'b.md': { v: 'commit:x', count: 1, run: owner(1) } } });
-      expect(await bucket.run(adapter(), PROJECT, 2)).toEqual({ status: 'failed', error: 'DocumentReadFailed' });
+      const calls = api.urls.length;
+      expect(await bucket.run(adapter(), PROJECT, 2)).toEqual({ status: 'complete', partial: false });
+      expect(api.kinds().slice(calls)).not.toContain('compare');
       const after = bucket.state(PROJECT);
-      expect(after.failures['b.md']).toEqual({ v: 'commit:x', count: 1, run: owner(1) });
-      expect(after.cursor).toEqual(cursor);
+      expect(after.failures).toEqual({});
+      expect(after.cursor).toEqual({ branch: 'main', sha: api.headSha(PROJECT) });
+    });
+
+    it('item 13: a file that fails once and then reverts to its stored blob does not block later imports (Codex sequence; Python had no lasting failure record)', async () => {
+      const bucket = new Bucket('gitlab');
+      const { api, adapter } = make({ [PROJECT]: { 'a.md': '# A\nx', 'c.md': '# C\nx' } });
+      const commit = (n: number) => { api.options.sha = String(n).repeat(40); };
+      commit(1);
+      await bucket.run(adapter(), PROJECT, 1); // blob A stored
+      commit(2);
+      api.projects[PROJECT]!['a.md'] = '# A\nchanged'; // blob B
+      api.options.compare = { diffs: [diff('a.md')] };
+      api.failures.set('a.md', null);
+      expect(await bucket.run(adapter(), PROJECT, 2)).toEqual({ status: 'failed', error: 'DocumentReadFailed' });
+      expect(bucket.state(PROJECT).failures['a.md']).toMatchObject({ count: 1 });
+      commit(3);
+      api.projects[PROJECT]!['a.md'] = '# A\nx'; // reverted to blob A: the compare from the cursor names nothing
+      api.options.compare = { diffs: [] };
+      api.failures.delete('a.md');
+      expect(await bucket.run(adapter(), PROJECT, 3)).toEqual({ status: 'complete', partial: false });
+      expect(bucket.state(PROJECT).failures).toEqual({});
+      commit(4);
+      api.projects[PROJECT]!['c.md'] = '# C\nchanged'; // an unrelated change later
+      api.options.compare = { diffs: [diff('c.md')] };
+      for (const run of [4, 5, 6]) {
+        expect(await bucket.run(adapter(), PROJECT, run)).toEqual({ status: 'complete', partial: false });
+      }
+      expect(bucket.text(`gitlab/${PROJECT}/a.md`)).toContain('# A\nx');
     });
 
     it('a tree-listed file whose read fails 3 runs in a row is held back with its blob id as v', async () => {

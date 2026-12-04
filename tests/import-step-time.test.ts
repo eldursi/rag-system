@@ -22,8 +22,9 @@ describe('import step time', () => {
     expect(IMPORT_STEP_HEADROOM_SECONDS).toBe(60);
   });
 
-  it('each importer makes 1 source request per document', () => {
-    expect(IMPORT_REQUESTS_PER_DOCUMENT).toEqual({ gitlab: 1, confluence: 1 });
+  // Ticket 22, D2: a GitLab document is a file read plus a commit read for its date (D-282), so 2 at worst.
+  it('a GitLab document costs 2 source requests (file and commit), a Confluence page 1', () => {
+    expect(IMPORT_REQUESTS_PER_DOCUMENT).toEqual({ gitlab: 2, confluence: 1 });
   });
 
   it('the defaults pass', () => {
@@ -34,25 +35,25 @@ describe('import step time', () => {
   });
 
   it('a step is documents x requests x 60 x concurrency / requestsPerMinute seconds', () => {
-    expect(importStepSeconds('gitlab', { requestsPerMinute: 200, concurrency: 8 })).toBe(60);
+    expect(importStepSeconds('gitlab', { requestsPerMinute: 200, concurrency: 4 })).toBe(60);
     expect(importStepSeconds('confluence', { requestsPerMinute: 300, concurrency: 12 })).toBe(60);
   });
 
   it('a concurrency that is too high for the default rate is refused, naming the setting', () => {
-    expect(() => sourceImportSettings({ gitlab: { concurrency: 10 } }, 'gitlab')).toThrow(/sourceImport\.gitlab\.concurrency/);
+    expect(() => sourceImportSettings({ gitlab: { concurrency: 5 } }, 'gitlab')).toThrow(/sourceImport\.gitlab\.concurrency/);
     expect(() => sourceImportSettings({ confluence: { concurrency: 40 } }, 'confluence')).toThrow(/sourceImport\.confluence\.concurrency/);
     expect(MAX_IMPORT_CONCURRENCY).toBe(40);
   });
 
   it('the boundary: 60 s passes and the next concurrency is refused', () => {
-    expect(sourceImportSettings({ gitlab: { concurrency: 8 } }, 'gitlab').concurrency).toBe(8);
-    expect(() => sourceImportSettings({ gitlab: { concurrency: 9 } }, 'gitlab')).toThrow(/67\.5 s/);
+    expect(sourceImportSettings({ gitlab: { concurrency: 4 } }, 'gitlab').concurrency).toBe(4);
+    expect(() => sourceImportSettings({ gitlab: { concurrency: 5 } }, 'gitlab')).toThrow(/75 s.*use concurrency 4 or less/);
     expect(sourceImportSettings({ confluence: { concurrency: 12 } }, 'confluence').concurrency).toBe(12);
     expect(() => sourceImportSettings({ confluence: { concurrency: 13 } }, 'confluence')).toThrow(/sourceImport\.confluence\.concurrency/);
   });
 
   it('a requestsPerMinute that is too low for the concurrency is refused, and a higher rate allows more concurrency', () => {
     expect(() => sourceImportSettings({ gitlab: { requestsPerMinute: 20 } }, 'gitlab')).toThrow(/sourceImport\.gitlab\.concurrency/);
-    expect(sourceImportSettings({ gitlab: { requestsPerMinute: 1000, concurrency: 40 } }, 'gitlab').concurrency).toBe(40);
+    expect(sourceImportSettings({ gitlab: { requestsPerMinute: 2000, concurrency: 40 } }, 'gitlab').concurrency).toBe(40);
   });
 });

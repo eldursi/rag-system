@@ -14,7 +14,7 @@ import { emptyState, type ConfluenceCursor, type ConfluenceLabelPagesListing, ty
 import { ConfluenceHttpSource } from '../sources/confluence-client.js';
 import { Bucket, owner } from './support/adapter-run.js';
 import { ConfluenceApi, type FakePage, type FakeSpace } from './support/confluence-api.js';
-import { SleepRecorder, errorResponse, noWaitRetry } from './support/fake-http.js';
+import { SleepRecorder, errorResponse, jsonResponse, noWaitRetry } from './support/fake-http.js';
 
 const SPACE = 'ENG';
 const BASE = 'https://acme.atlassian.net';
@@ -76,19 +76,19 @@ describe('which pages are refs (spec 2.5)', () => {
 
   it('a version bump leads to 1 read, with the new token as v', async () => {
     const out = await refsFor(base, { ...base, '101': page('Alpha', 2) });
-    expect(out.refs).toEqual([{ key: '101.html', pageId: '101', v: pageToken(2, false, 'Alpha') }]);
+    expect(out.refs).toEqual([{ key: '101.html', pageId: '101', title: 'Alpha', v: pageToken(2, false, 'Alpha') }]);
   });
 
   it('a title change leads to 1 read', async () => {
     const out = await refsFor(base, { ...base, '102': page('Beta renamed') });
-    expect(out.refs).toEqual([{ key: '102.html', pageId: '102', v: pageToken(1, false, 'Beta renamed') }]);
+    expect(out.refs).toEqual([{ key: '102.html', pageId: '102', title: 'Beta renamed', v: pageToken(1, false, 'Beta renamed') }]);
   });
 
   it('a label flip leads to 1 read, in both directions', async () => {
     const on = await refsFor(base, { ...base, '101': page('Alpha', 1, { labels: ['deprecated'] }) });
-    expect(on.refs).toEqual([{ key: '101.html', pageId: '101', v: pageToken(1, true, 'Alpha') }]);
+    expect(on.refs).toEqual([{ key: '101.html', pageId: '101', title: 'Alpha', v: pageToken(1, true, 'Alpha') }]);
     const off = await refsFor({ ...base, '101': page('Alpha', 1, { labels: ['deprecated'] }) }, base);
-    expect(off.refs).toEqual([{ key: '101.html', pageId: '101', v: pageToken(1, false, 'Alpha') }]);
+    expect(off.refs).toEqual([{ key: '101.html', pageId: '101', title: 'Alpha', v: pageToken(1, false, 'Alpha') }]);
   });
 
   it('a parent change alone leads to no read (RD-15)', async () => {
@@ -136,16 +136,30 @@ describe('which pages are refs (spec 2.5)', () => {
   });
 });
 
-describe('labels: 2 labels named deprecated (decision of ticket 03)', () => {
-  it('only the global one counts: it is chosen whatever the order, and a my: label flags nothing', async () => {
-    const pages = { '101': page('Alpha', 1, { labels: ['my:deprecated'] }), '102': page('Beta', 1, { labels: ['deprecated'] }) };
+describe('labels: every label named deprecated counts (Python confluence_client.py:130-141, D3)', () => {
+  it('a my: label and the global label both flag their pages: the union of their pages', async () => {
+    const pages = { '101': page('Alpha', 1, { labels: ['my:deprecated'] }), '102': page('Beta', 1, { labels: ['deprecated'] }), '103': page('Gamma') };
     const { api, adapter } = make(eng(pages));
     const out = listingOf(await adapter().list(stateWith(), SPACE, null, never));
     expect(out.refs).toEqual([
-      { key: '101.html', pageId: '101', v: pageToken(1, false, 'Alpha') },
-      { key: '102.html', pageId: '102', v: pageToken(1, true, 'Beta') },
+      { key: '101.html', pageId: '101', title: 'Alpha', v: pageToken(1, true, 'Alpha') },
+      { key: '102.html', pageId: '102', title: 'Beta', v: pageToken(1, true, 'Beta') },
+      { key: '103.html', pageId: '103', title: 'Gamma', v: pageToken(1, false, 'Gamma') },
     ]);
-    expect(api.kinds()).toEqual(['pages', 'labels', 'labelPages']);
+    expect(api.kinds()).toEqual(['pages', 'labels', 'labelPages', 'labelPages']);
+  });
+
+  it('a pause after the pages of the first label saves the label ids still to list, and the next call lists only those', async () => {
+    const pages = { '101': page('Alpha', 1, { labels: ['my:deprecated'] }), '102': page('Beta', 1, { labels: ['deprecated'] }) };
+    const { api, adapter } = make(eng(pages));
+    const state = stateWith();
+    const first = await adapter().list(state, SPACE, null, stopAt(2));
+    expect(first).toMatchObject({ paused: { phase: 'labelPages', labelIds: ['label-my-deprecated', 'label-global-deprecated'], next: null, labelled: [] } });
+    const second = await adapter().list(state, SPACE, (first as { paused: ListingStage }).paused, stopAt(1));
+    expect(second).toMatchObject({ paused: { phase: 'labelPages', labelIds: ['label-global-deprecated'], next: null, labelled: ['101'] } });
+    const done = listingOf(await adapter().list(state, SPACE, (second as { paused: ListingStage }).paused, never));
+    expect(done.refs.map((r) => r.v)).toEqual([pageToken(1, true, 'Alpha'), pageToken(1, true, 'Beta')]);
+    expect(api.kinds()).toEqual(['pages', 'labels', 'labelPages', 'labelPages']);
   });
 });
 
@@ -162,15 +176,15 @@ describe('the label phases continue between requests (RQ-31, spec 2.2)', () => {
     const state = stateWith();
     // call 1: pages page 1, then the check before page 2 (false), then the check before the label request (true)
     const first = stageOf(await adapter().list(state, SPACE, null, stopAt(2)));
-    expect(first).toEqual({ stage: 'listing', kind: 'inventory', target, phase: 'label', next: null, found: [['101', 1, 'Alpha'], ['102', 1, 'Beta']] });
+    expect(first).toEqual({ stage: 'listing', kind: 'inventory', target, phase: 'label', next: null, found: [['101', 1, 'Alpha'], ['102', 1, 'Beta']], labelIds: [] });
     expect(api.kinds()).toEqual(['pages', 'pages']);
     // call 2: the label request (never skipped), then stop before the first labelPages request: the label id is saved
     const second = stageOf(await adapter().list(state, SPACE, first, stopAt(1)));
-    expect(second).toMatchObject({ phase: 'labelPages', labelId: 'label-global-deprecated', next: null, labelled: [] });
+    expect(second).toMatchObject({ phase: 'labelPages', labelIds: ['label-global-deprecated'], next: null, labelled: [] });
     expect(api.kinds()).toEqual(['pages', 'pages', 'labels']);
     // call 3: the next call has the id and makes no second label request: 1 labelPages request, then stop inside labelPages
     const third = stageOf(await adapter().list(state, SPACE, second, stopAt(1)));
-    expect(third).toMatchObject({ phase: 'labelPages', labelId: 'label-global-deprecated', labelled: ['101'] });
+    expect(third).toMatchObject({ phase: 'labelPages', labelIds: ['label-global-deprecated'], labelled: ['101'] });
     expect((third as ConfluenceLabelPagesListing).next).toContain('cursor=1');
     expect(api.kinds()).toEqual(['pages', 'pages', 'labels', 'labelPages']);
     // call 4: the last labelPages request, from the saved cursor
@@ -207,7 +221,7 @@ describe('the label phases continue between requests (RQ-31, spec 2.2)', () => {
       ? new Response('x', { status: 429, headers: { 'retry-after': '120' } }) : undefined);
     const { adapter } = fresh(intercept, waiting());
     const out = await adapter().list(stateWith(), SPACE, null, never);
-    expect(out).toMatchObject({ wait: 120, saved: { phase: 'labelPages', labelId: 'label-global-deprecated', labelled: ['101'] } });
+    expect(out).toMatchObject({ wait: 120, saved: { phase: 'labelPages', labelIds: ['label-global-deprecated'], labelled: ['101'] } });
     expect(((out as { saved: { next: string } }).saved).next).toContain('cursor=1');
   });
 
@@ -220,7 +234,7 @@ describe('the label phases continue between requests (RQ-31, spec 2.2)', () => {
       wait: 90, saved: { stage: 'listing', kind: 'inventory', target, phase: 'pages', next: null, found: [] },
     });
     const atLabels = make(eng(pages), { intercept: asked(/\/content\/labels$/), retry: waiting() });
-    expect(await atLabels.adapter().list(stateWith(), SPACE, null, never)).toMatchObject({ wait: 90, saved: { phase: 'label', next: null } });
+    expect(await atLabels.adapter().list(stateWith(), SPACE, null, never)).toMatchObject({ wait: 90, saved: { phase: 'label', next: null, labelIds: [] } });
   });
 
   it('a space whose label list has a second page is followed to the label', async () => {
@@ -265,7 +279,7 @@ describe('read (spec 2.3, DR-13)', () => {
   it('returns the document with the token of the listing as v; export_view only (RQ-51)', async () => {
     const { api, adapter } = make(eng({ '101': page('Alpha', 4, { html: '<p>body</p>' }) }));
     const token = pageToken(4, false, 'Alpha');
-    const result = await adapter().read({ key: '101.html', pageId: '101', v: token }, target);
+    const result = await adapter().read({ key: '101.html', pageId: '101', title: 'Alpha', v: token }, target);
     expect(result).toMatchObject({ kind: 'read', v: token });
     if (result.kind !== 'read') throw new Error('not read');
     expect(result.doc.body).toContain('<p>body</p>');
@@ -281,23 +295,38 @@ describe('read (spec 2.3, DR-13)', () => {
     const { api, adapter } = make(eng({ '101': page('Alpha') }));
     api.readFailures.set('101', 503);
     const token = pageToken(1, false, 'Alpha');
-    expect(await adapter().read({ key: '101.html', pageId: '101', v: token }, target)).toMatchObject({ kind: 'unread', v: token });
+    expect(await adapter().read({ key: '101.html', pageId: '101', title: 'Alpha', v: token }, target)).toMatchObject({ kind: 'unread', v: token });
   });
 
   it('a long Retry-After on a page read is a WaitRequired for the scope run', async () => {
     const intercept: Intercept = () => new Response('x', { status: 429, headers: { 'retry-after': '77' } });
     const { adapter } = make(eng({ '101': page('Alpha') }), { intercept, retry: waiting() });
-    await expect(adapter().read({ key: '101.html', pageId: '101', v: '1:0:aaaaaaaa' }, target)).rejects.toMatchObject({ name: 'WaitRequired', seconds: 77 });
+    await expect(adapter().read({ key: '101.html', pageId: '101', title: 'Alpha', v: '1:0:aaaaaaaa' }, target)).rejects.toMatchObject({ name: 'WaitRequired', seconds: 77 });
   });
 
   it('a ref without a token is a bug of the caller, and a retry is never a retryRef (the listing names the page)', () => {
     const { adapter } = make(eng({}));
     expect(() => adapter().retryRef('101.html')).toThrow(/listing/);
-    return expect(adapter().read({ key: '101.html', pageId: '101', v: null }, target)).rejects.toThrow(RangeError);
+    return expect(adapter().read({ key: '101.html', pageId: '101', title: 'Alpha', v: null }, target)).rejects.toThrow(RangeError);
   });
 });
 
 describe('the real scope run with the Confluence adapter (fakes only)', () => {
+  it('a page read that has no title takes the title of the listing, also after a pause between listing and read (Python confluence_client.py:173, D7)', async () => {
+    const noTitle: Intercept = (url) => (url.pathname.endsWith('/pages/101') ? jsonResponse({
+      id: '101', parentId: '', version: { number: 1, createdAt: '2026-01-02T03:04:05.000Z' },
+      body: { export_view: { value: '<p>x</p>' } }, labels: { results: [] }, _links: { base: 'https://acme.atlassian.net/wiki', webui: '/x' },
+    }) : undefined);
+    const bucket = new Bucket('confluence');
+    const { adapter } = make(eng({ '101': page('Alpha') }), { intercept: noTitle });
+    // the 3rd time check is the one before the first read: stop there, so the refs are saved in the state file
+    expect(await bucket.run(adapter(), SPACE, 1, { shouldStop: stopAt(3) })).toEqual({ status: 'more' });
+    expect(bucket.state(SPACE).listing).toMatchObject({ stage: 'fetching' });
+    expect(await bucket.run(adapter(), SPACE, 1)).toEqual({ status: 'complete', partial: false });
+    const attributes = JSON.parse(bucket.text('confluence/ENG/101.html.metadata.json')!).metadataAttributes;
+    expect(attributes.title.value.stringValue).toBe('Alpha');
+  });
+
   const twoSpaces = (): Record<string, FakeSpace> => ({
     ENG: { id: '99', pages: { '101': page('Alpha'), '102': page('Beta') } },
     OPS: { id: '77', pages: { '201': page('Runbook') } },

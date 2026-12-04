@@ -294,9 +294,9 @@ Replace each `<…>` by the rule below the block.
   tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
 - `sourceImport`: leave it out unless an Owner gives other numbers. Per source (`gitlab`, `confluence`):
   `requestsPerMinute` (default 200 and 300) and `concurrency` (default 1, at most 40). **`requestsPerMinute` must be at least
-  25 x `concurrency` (D-267).** At the default rates, GitLab `concurrency` is at most 8 (200 a minute) and Confluence at most
-  12 (300 a minute). **Every default is provisional
-  and unmeasured:** no real-size run exists yet (spec 6). Example: `"sourceImport": {"gitlab": {"concurrency": 5}}`. Synth refuses a value
+  50 x `concurrency` for GitLab (2 requests per file: the file and its commit) and 25 x `concurrency` for Confluence (D-267).**
+  At the default rates, GitLab `concurrency` is at most 4 (200 a minute) and Confluence at most 12 (300 a minute). **Every default is provisional
+  and unmeasured:** no real-size run exists yet (spec 6). Example: `"sourceImport": {"gitlab": {"concurrency": 3}}`. Synth refuses a value
   outside its limits, with an error that names the setting (for example `context sourceImport.gitlab.concurrency`). A higher `concurrency` raises the account minimum in section 2, check 8. See `deployment/README.md`.
 - Keep the other values as shown. Leave every other optional key out. Never set
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.

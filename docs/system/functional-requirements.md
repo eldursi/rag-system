@@ -59,8 +59,8 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: restricted content is made employee-readable upstream or excluded (ADR-0010). The allowlists (`loadAllowlist`, `ingestion/aws/allowlist.ts`) enforce the technical part.
     - Evidence: `docs/adr/0010-index-only-employee-readable-corpus.md`; the configuration is the record; no separate approval exists (D-269). No company source is configured yet.
 - **FR-ING-12** (`Implemented`) The system must stop citing withdrawn content: a page labelled deprecated without an edit, a confirmed deletion, and an old version whose newer version could not be read.
-    - How: the scope run and `ConfluenceScopeAdapter` mark the document; retrieval drops `deprecated` documents (FR-RET-07).
-    - Evidence: `ingestion/tests/plan.test.ts` (rule 7), `ingestion/tests/confluence-scope-adapter.test.ts`; [live 11-26](../archive/live-proof-2026-11-26.md); [RUNBOOK](../RUNBOOK.md) "Withdrawn content".
+    - How: the scope run and `ConfluenceScopeAdapter` mark the document; retrieval drops `deprecated` documents (FR-RET-07). A stored document whose new version is held back, also after 3 failed reads, gets `deprecated: true` (spec rule 7, ticket 22).
+    - Evidence: `ingestion/tests/plan.test.ts` (rule 7), `ingestion/tests/gitlab-scope-adapter.test.ts` (FR-ING-12), `ingestion/tests/confluence-scope-adapter.test.ts`; [live 11-26](../archive/live-proof-2026-11-26.md); [RUNBOOK](../RUNBOOK.md) "Withdrawn content".
 - **FR-ING-13** (`Implemented`) The system must exclude a document it cannot use, raise an alarm, and continue the rest of the sync.
     - How: a document that is not UTF-8, has a malformed metadata file, or has a metadata file over the cap (the importer holds it back at 921 bytes and 30 keys, D-25), or that fails to read in 3 runs, logs `RAG_INGEST_HELD_BACK` (`ingestion/core/plan.ts`, `checkBudget`). A body has no size cap.
     - Evidence: `ingestion/tests/plan.test.ts`, `tests/architecture/sync-alarms.architecture.test.ts`.
