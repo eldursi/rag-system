@@ -16,15 +16,17 @@ Terms used here (the full list is in `requirements.md`):
 - **Lease**: the owner mark inside a state file: which Lambda call writes the scope now, and until when.
 - **In-flight keys**: the object keys the current batch is about to write or delete.
 
-## Handoff (2026-12-03)
+## Handoff (2026-12-04)
 
 - Work happens on branch `ingestion-typescript`, in the worktree `/Users/hibaeldursi/Code/rag-system-ingestion-ts`.
   Do not build in the main checkout.
-- State now (2026-12-04): tickets 01 to 18 and 21 are done and committed on `ingestion-typescript` (no push). The Python ingestion
-  and the old port are gone (ticket 17). Finished ticket records (maps, counts) sit in `records/`. Next: 19 (dev switch; the owner
-  authorised the dev deploy without asking, RagIngestionStack only, `sourceMock=true`), then 20. 19 waits on a fresh `aws login`
-  (the session expired on 2026-12-04). Dev schedules were DISABLED before the switch (wiki, 2026-12-03); `sourceMock=true` forbids
-  `syncSchedulesEnabled=true` (`infra/ingestion-stack.ts:203`). The public gitlab.com run needs its own deploy without `sourceMock`.
+- State now (2026-12-04, 10:45Z): tickets 01 to 19, 21 and 22 are done and committed on `ingestion-typescript` (head
+  `4b11ccb5`, no push). Finished ticket records sit in `records/`. Dev runs the TypeScript ingestion with the source mock
+  (D-285); its schedules are DISABLED, as before the switch. Ticket 19 also fixed the ops alarm emails (the OpsAlerts topic
+  policy now lets CloudWatch publish). Accepted gaps (D-285): the acceptance retry under DynamoDB throttling is proven by unit
+  tests only; Init Duration is 2 to 3.3x Python, judged on total cold time; a cleanup overlapping a writing importer was not run live.
+- Next: ticket 20 is `ready-for-human` (the deployer, in the company account). Before it, the owner must approve a push or a
+  merge of `ingestion-typescript` to `main`; the main checkout has another session's uncommitted edits, so the lead did not merge.
   Open, outside the tickets: the SVG pictures `sync-import.svg`, `sync-architecture.svg` and the Slidev deck still name the checkpoint claim.
 - How to work (owner, 2026-12-03, revised for efficiency):
   - Builders: Opus high for the core rule tickets (08, 13); Sonnet high for adapters (10, 11, 12); Sonnet medium for
