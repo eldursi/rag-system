@@ -232,7 +232,7 @@ describe('ImportSource with 960 projects at concurrency 5 (Distributed Map)', ()
     const r = simulate(def, (call: TaskCall) => {
       if (call.state === 'AcquireImport') return { Payload: { acquired: true } };
       if (call.state === 'ImportBatch') return { Payload: { status: 'complete', partial: false } };
-      if (call.state === 'CleanupRemovedContent') return { Payload: { status: 'done', unrepaired: 0 } };
+      if (call.state === 'CleanupRemovedContent') return { Payload: { status: 'done', deferred: 0 } };
       return {};
     }, { input: { source: 'gitlab' }, maxSteps: 100_000 });
     const items = r.calls.filter((c) => c.state === 'ImportBatch').map((c) => (c.input as { Payload: { projectOrSpace: string } }).Payload.projectOrSpace);

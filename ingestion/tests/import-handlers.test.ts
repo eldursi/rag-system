@@ -23,7 +23,7 @@ import { SleepRecorder } from './support/fake-http.js';
 
 const OWNER = 'import#2026-12-03T03:00:00Z-aaaa';
 const SENTINEL = 'SENTINEL-7f3a-document-text';
-const GITLAB_TOKEN = 'glpat-SECRET-token-0123456789';
+const GITLAB_TOKEN = 'glpat-SECRET-tok';
 const CONFLUENCE_EMAIL = 'robot-SECRET@example.test';
 const CONFLUENCE_TOKEN = 'atl-SECRET-token-9876543210';
 const context = (remaining = 900_000, awsRequestId = 'invocation-1') => ({ awsRequestId, getRemainingTimeInMillis: () => remaining });

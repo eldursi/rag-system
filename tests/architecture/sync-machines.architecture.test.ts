@@ -54,7 +54,7 @@ function handler(override: (call: TaskCall) => unknown = () => undefined) {
     if (answer !== undefined) return answer;
     if (call.state === 'AcquireImport') return { Payload: { acquired: true } };
     if (call.state === 'ImportBatch') return { Payload: COMPLETE };
-    if (call.state === 'CleanupRemovedContent') return { Payload: { status: 'done', unrepaired: 0 } };
+    if (call.state === 'CleanupRemovedContent') return { Payload: { status: 'done', deferred: 0 } };
     return {};
   };
 }
@@ -79,10 +79,10 @@ const cleanupAnswers = (...answers: Record<string, unknown>[]) => {
 const both = (...fs: ((c: TaskCall) => unknown)[]) => (c: TaskCall) => fs.reduce<unknown>((a, f) => a ?? f(c), undefined);
 
 describe('ImportSource: 1 execution per source (D-265)', () => {
-  it('has the 14 approved top-level states and the 5-state child, whatever the number of sources', () => {
+  it('has the 15 approved top-level states and the 5-state child, whatever the number of sources', () => {
     expect(Object.keys(DEF.States).sort()).toEqual([
       'AcquireImport', 'Acquired?', 'CleanupRemovedContent', 'DrainBeforeRelease', 'ImportFailed', 'ImportProjectsOrSpaces',
-      'ImportResult?', 'MarkDraining', 'NotifyFailure', 'Release', 'RequestSent', 'SelectSource', 'SendIndexRequest', 'Skipped',
+      'ImportResult?', 'ImportSafe?', 'MarkDraining', 'NotifyFailure', 'Release', 'RequestSent', 'SelectSource', 'SendIndexRequest', 'Skipped',
     ]);
     expect(Object.keys(CHILD.States)).toHaveLength(5);
     expect(DEF.StartAt).toBe('SelectSource');
@@ -181,11 +181,12 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     expect((DEF as AslDefinition & { TimeoutSeconds: number }).TimeoutSeconds).toBe(SYNC_TIMING.importTimeout.toSeconds());
   });
 
-  for (const error of ['LockLost', 'CheckpointOwned', 'Sandbox.Timedout', 'States.Timeout', 'Lambda.ServiceException']) {
+  for (const error of ['LockLost', 'ScopeOwned', 'CorpusWriteRefused', 'StateCorruptError', 'Sandbox.Timedout', 'States.Timeout', 'Lambda.ServiceException']) {
     it(`an item whose call ends in ${error}: other items run; mark draining, drain ${SYNC_TIMING.drainWait.toSeconds()} s, release, 1 email naming it`, () => {
       const r = run('gitlab', failItem('group/b', error));
       expect(calls(r, 'ImportBatch')).toHaveLength(3);
-      expect(states(r).slice(-4)).toEqual(['CleanupRemovedContent', 'MarkDraining', 'Release', 'NotifyFailure']);
+      expect(states(r).slice(-3)).toEqual(['MarkDraining', 'Release', 'NotifyFailure']);
+      expect(states(r)).not.toContain('CleanupRemovedContent'); // cleanup runs only after a clean Map (DR-12)
       expect(r.visited.slice(-5)).toEqual(['MarkDraining', 'DrainBeforeRelease', 'Release', 'NotifyFailure', 'ImportFailed']);
       expect(email(r)!.error).toBe(error);
       expect(request(r)).toBeUndefined();
@@ -228,7 +229,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
   });
 
   it('cleanup continues on `more` with no round cap, then the request goes', () => {
-    const r = run('gitlab', cleanupAnswers({ status: 'more', unrepaired: 0 }, { status: 'more', unrepaired: 0 }, { status: 'more', unrepaired: 0 }, { status: 'done', unrepaired: 0 }));
+    const r = run('gitlab', cleanupAnswers({ status: 'more', deferred: 0 }, { status: 'more', deferred: 0 }, { status: 'more', deferred: 0 }, { status: 'done', deferred: 0 }));
     expect(calls(r, 'CleanupRemovedContent')).toHaveLength(4);
     expect(request(r)).toMatchObject({ importComplete: true });
   });
@@ -241,7 +242,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     expect(() => simulate(DEF, (c) => {
       seen.push(c);
       if (c.state === 'CleanupRemovedContent' && seen.filter((x) => x.state === c.state).length > 200) throw terminated;
-      return handler(cleanupAnswers({ status: 'more', unrepaired: 0 }))(c);
+      return handler(cleanupAnswers({ status: 'more', deferred: 0 }))(c);
     }, { input: { source: 'gitlab' } })).toThrow(terminated);
     const names = seen.map((c) => c.state);
     expect(names.filter((n) => n === 'CleanupRemovedContent')).toHaveLength(201);
@@ -256,15 +257,44 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     expect(request(r)).toBeUndefined();
   });
 
-  it('a configured item still claimed after cleanup (a possibly torn pair): drain, release, no request', () => {
-    const r = run('gitlab', cleanupAnswers({ status: 'done', unrepaired: 1 }));
+  it('cleanup done with deferred scopes: no index request, mark draining, drain, release, CleanupDeferred in the email', () => {
+    const r = run('gitlab', cleanupAnswers({ status: 'done', deferred: 1 }));
     expect(request(r)).toBeUndefined();
-    expect(r.visited).toContain('DrainBeforeRelease');
-    expect(email(r)!.error).toBe('UnrepairedClaims');
+    expect(calls(r, 'SendIndexRequest')).toHaveLength(0);
+    expect(r.visited.slice(-5)).toEqual(['MarkDraining', 'DrainBeforeRelease', 'Release', 'NotifyFailure', 'ImportFailed']);
+    expect(email(r)!.error).toBe('CleanupDeferred');
+    expect(r.end.state).toBe('ImportFailed');
+  });
+
+  it('cleanup done with 0 deferred reaches SendIndexRequest', () => {
+    const r = run('gitlab', cleanupAnswers({ status: 'done', deferred: 0 }));
+    expect(r.visited).toContain('SendIndexRequest');
+    expect(r.end.state).toBe('RequestSent');
+  });
+
+  it('cleanup answers more twice, then done: it loops, then proceeds', () => {
+    const r = run('gitlab', cleanupAnswers({ status: 'more', deferred: 0 }, { status: 'more', deferred: 0 }, { status: 'done', deferred: 0 }));
+    expect(calls(r, 'CleanupRemovedContent')).toHaveLength(3);
+    expect(r.end.state).toBe('RequestSent');
+  });
+
+  it('a Map with complete, failed DocumentReadFailed and unsafe children: the failure path, cleanup never entered', () => {
+    const r = run('gitlab', both(answerFor('group/b', { status: 'failed', error: 'DocumentReadFailed' }), failItem('group/c', 'ScopeOwned')));
+    expect(calls(r, 'ImportBatch')).toHaveLength(3);
+    expect(states(r)).not.toContain('CleanupRemovedContent');
+    expect(r.visited.slice(-5)).toEqual(['MarkDraining', 'DrainBeforeRelease', 'Release', 'NotifyFailure', 'ImportFailed']);
+    expect(email(r)!.error).toBe('ScopeOwned');
+  });
+
+  it('no machine Retry repeats an importer call after a scope or lock error; no UnrepairedClaims', () => {
+    const retried = (CHILD.States.ImportBatch!.Retry ?? []).flatMap((x) => x.ErrorEquals);
+    expect(retried).toEqual(['Lambda.TooManyRequestsException']);
+    expect(JSON.stringify(DEF)).not.toContain('UnrepairedClaims');
+    expect(JSON.stringify(DEF)).not.toContain('unrepaired');
   });
 
   it('a malformed cleanup result: release without drain, 1 email, no request', () => {
-    for (const bad of [{ status: 'done', unrepaired: 'x' }, { status: 'odd', unrepaired: 0 }, { status: 'done' }]) {
+    for (const bad of [{ status: 'done', deferred: 'x' }, { status: 'done', deferred: -1 }, { status: 'done', deferred: 1.5 }, { status: 'odd', deferred: 0 }, { status: 'done' }, { deferred: 0 }]) {
       const r = run('gitlab', cleanupAnswers(bad));
       expect(request(r)).toBeUndefined();
       expect(r.visited.slice(-4)).toEqual(['ImportResult?', 'Release', 'NotifyFailure', 'ImportFailed']);
@@ -299,7 +329,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     });
 
     it('an unreadable project beside unfinished cleanup sends nothing yet', () => {
-      const r = run('gitlab', both(answerFor('group/a', listing), cleanupAnswers({ status: 'more', unrepaired: 0 }, { status: 'done', unrepaired: 0 })));
+      const r = run('gitlab', both(answerFor('group/a', listing), cleanupAnswers({ status: 'more', deferred: 0 }, { status: 'done', deferred: 0 })));
       expect(calls(r, 'CleanupRemovedContent')).toHaveLength(2);
       expect(request(r)).toMatchObject({ importComplete: true, partial: true });
     });

@@ -1,4 +1,4 @@
-// ImportSource (ADR-0022 as amended by D-265): 1 JSONata definition with 14 top-level states; 1 EventBridge
+// ImportSource (ADR-0022 as amended by D-265): 1 JSONata definition with 15 top-level states; 1 EventBridge
 // Scheduler schedule per source starts 1 execution with input `{"source": "<name>"}`. No execution waits for
 // another source. An eligible import sends 1 indexing request to IndexSource's SQS queue.
 // Tests: tests/architecture/sync-machines.architecture.test.ts (paths, in the ASL simulator),
@@ -9,8 +9,11 @@
 //   before any call.
 // - AcquireImport is the scheduled ownership check: the acceptance Lambda acquires ownership for this
 //   execution (expiry fixed at the execution start + 12 h + 30 min) or answers false, and the run skips.
-// - Release happens at once only where no importer call can still run. After an unsafe item, unrepaired
-//   claims or a failed Map Run, MarkDraining refuses every later owner check and the path waits `drainWait`.
+// - Cleanup runs only after a clean Map: ImportSafe? sends any `unsafe` child to the failure path first (DR-12).
+//   A cleanup that ends `done` with deferred scopes (`deferred > 0`) also fails, as CleanupDeferred, so no
+//   indexing request goes while a removed scope is still in the corpus.
+// - Release happens at once only where no importer call can still run. After an unsafe item, deferred
+//   cleanup or a failed Map Run, MarkDraining refuses every later owner check and the path waits `drainWait`.
 //   If MarkDraining fails, the path keeps ownership and emails; the next schedule recovers after expiry + drain.
 // - A successful request keeps ownership for IndexSource's acceptance (the queue handoff allowance).
 // - A request whose send result is unknown is followed by a release. A request that did arrive is then
@@ -65,9 +68,9 @@ const LOCK_KEY = { pk: { S: "{% 'lock#' & $states.input.source %}" } };
 const RESULTS = '$states.input.results';
 const CLEANUP = '$states.input.cleanup';
 const isCount = (v: string) => `($type(${v}) = 'number' and ${v} >= 0 and ${v} = $floor(${v}))`;
-/** Every child answered (complete or failed, ADR-0022 child contract) and cleanup finished with a count. */
-const VALID = `$type(${RESULTS}) = 'array' and $count(${RESULTS}) > 0 and ${CLEANUP}.status = 'done' and ${isCount(`${CLEANUP}.unrepaired`)}`
-  + ` and $count(${RESULTS}[status = 'unsafe']) = 0 and ${CLEANUP}.unrepaired = 0`
+/** Every child answered (complete or failed, ADR-0022 child contract) and cleanup finished with nothing deferred. */
+const VALID = `$type(${RESULTS}) = 'array' and $count(${RESULTS}) > 0 and ${CLEANUP}.status = 'done' and ${isCount(`${CLEANUP}.deferred`)}`
+  + ` and $count(${RESULTS}[status = 'unsafe']) = 0 and ${CLEANUP}.deferred = 0`
   + ` and $count(${RESULTS}[status != 'complete' and status != 'failed']) = 0`;
 const LISTING = "(status = 'failed' and error = 'ListingUnavailable')";
 /** D-74: unreadable projects or spaces are excluded, so the import stays complete but becomes partial. */
@@ -166,8 +169,9 @@ export class ImportSource extends Construct {
       assign: { error: `{% ${VALID} and ${ALL_UNREADABLE} ? 'ListingUnavailable' : 'InvalidImportResult' %}` },
     })
       .when(Condition.jsonata(`{% ${CLEANUP}.status = 'more' %}`), cleanup)
-      .when(Condition.jsonata(`{% $count(${RESULTS}[status = 'unsafe']) > 0 or (${isCount(`${CLEANUP}.unrepaired`)} and ${CLEANUP}.unrepaired > 0) %}`), markDraining, {
-        assign: { error: `{% ($e := ${RESULTS}[status = 'unsafe'].error; $count($e) > 0 ? $e[0] : 'UnrepairedClaims') %}` },
+      // Done, but a removed scope is deferred: it is still in the corpus, so no indexing request.
+      .when(Condition.jsonata(`{% ${CLEANUP}.status = 'done' and ${isCount(`${CLEANUP}.deferred`)} and ${CLEANUP}.deferred > 0 %}`), markDraining, {
+        assign: { error: 'CleanupDeferred' },
       })
       .when(Condition.jsonata(`{% ${VALID} and $not(${ALL_UNREADABLE}) %}`), sendRequest)
       .otherwise(release);
@@ -188,7 +192,14 @@ export class ImportSource extends Construct {
       outputs: '{% $merge([$states.input, {"results": $states.result}]) %}',
     }).itemProcessor(buildImportProcessor(this));
     importItems.addCatch(markDraining, { outputs: keepInput, assign: assignError });
-    importItems.next(cleanup);
+    // Cleanup runs only after a clean Map: any `unsafe` child (a write that may still run, or a scope or lock error)
+    // goes to the failure path and cleanup does not run (DR-12). Any other result shape is validated after cleanup.
+    const mapClean = Choice.jsonata(this, 'ImportSafe?')
+      .when(Condition.jsonata(`{% $type(${RESULTS}) = 'array' and $count(${RESULTS}[status = 'unsafe']) > 0 %}`), markDraining, {
+        assign: { error: `{% ${RESULTS}[status = 'unsafe'][0].error %}` },
+      })
+      .otherwise(cleanup);
+    importItems.next(mapClean);
 
     // The scheduled ownership check (plan section 3): acquire, or skip this schedule without an email.
     const acquire = LambdaInvoke.jsonata(this, 'AcquireImport', {

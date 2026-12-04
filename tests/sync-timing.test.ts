@@ -107,7 +107,7 @@ describe('sync timing (D-265)', () => {
       source: 'gitlab', functionArn: `arn:aws:lambda:eu-west-1:123456789012:function:${'importer'.repeat(8)}`,
       cleanupArn: `arn:aws:lambda:eu-west-1:123456789012:function:${'cleanup'.repeat(8)}`, projectsOrSpaces: list, concurrency: 40,
       acquired: true, results: list.map((projectOrSpace) => ({ projectOrSpace, status: 'unsafe', error: 'Lambda.TooManyRequestsException' })),
-      cleanup: { status: 'done', unrepaired: 0 },
+      cleanup: { status: 'done', deferred: 0 },
     };
     const estimate = 4096 + 2 * Buffer.byteLength(JSON.stringify(list)) + list.length * 120;
     expect(estimate).toBeGreaterThanOrEqual(Buffer.byteLength(JSON.stringify(state)));

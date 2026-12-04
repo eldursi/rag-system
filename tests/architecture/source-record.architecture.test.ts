@@ -89,7 +89,7 @@ describe('architecture: the writers of the source record (D-70, D-265)', () => {
       'AcquireImport.Catch[0]', 'DrainBeforeRelease.Next', 'ImportResult?.Default', 'SendIndexRequest.Catch[0]',
     ]);
     expect(into(importSource, 'MarkDraining').sort()).toEqual([
-      'CleanupRemovedContent.Catch[0]', 'ImportProjectsOrSpaces.Catch[0]', 'ImportResult?.Choices[1]',
+      'CleanupRemovedContent.Catch[0]', 'ImportProjectsOrSpaces.Catch[0]', 'ImportResult?.Choices[1]', 'ImportSafe?.Choices[0]',
     ]);
     expect(into(importSource, 'DrainBeforeRelease')).toEqual(['MarkDraining.Next']); // a failed mark keeps ownership
     expect(importSource.MarkDraining!.Catch!.map((c) => c.Next)).toEqual(['NotifyFailure']);

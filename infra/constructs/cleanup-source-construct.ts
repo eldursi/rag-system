@@ -34,18 +34,20 @@ export class CleanupSource extends Construct {
         SYSTEM_STATE_TABLE_NAME: props.controlTable.tableName,
       },
     });
-    const scopePrefix = `ingestion-state/${props.source}/scopes/`;
+    // Cleanup lists both prefixes; it reads, leases (PutObject, If-None-Match / If-Match) and deletes state files
+    // on its source's state prefix, and only deletes on its corpus prefix. DeleteObjects needs s3:DeleteObject.
+    const statePrefix = `ingestion-state/${props.source}/`;
+    const prefixes = [statePrefix, `${props.source}/`];
     this.fn.addToRolePolicy(new PolicyStatement({
       actions: ['s3:ListBucket'], resources: [props.corpusBucket.bucketArn],
-      conditions: { StringLike: { 's3:prefix': [`${scopePrefix}*`] } },
+      conditions: { StringLike: { 's3:prefix': prefixes.map((p) => `${p}*`) } },
     }));
     this.fn.addToRolePolicy(new PolicyStatement({
       actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
-      resources: [props.corpusBucket.arnForObjects(`${scopePrefix}*`)],
+      resources: [props.corpusBucket.arnForObjects(`${statePrefix}*`)],
     }));
     this.fn.addToRolePolicy(new PolicyStatement({
-      actions: ['s3:DeleteObject'], resources: [props.corpusBucket.arnForObjects(`${props.source}/*`),
-        props.corpusBucket.arnForObjects(`ingestion-state/${props.source}/listings/*`)],
+      actions: ['s3:DeleteObject'], resources: [props.corpusBucket.arnForObjects(`${props.source}/*`)],
     }));
     this.fn.addToRolePolicy(new PolicyStatement({
       actions: ['dynamodb:GetItem'], resources: [props.controlTable.tableArn],

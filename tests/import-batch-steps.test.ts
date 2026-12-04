@@ -40,7 +40,7 @@ describe('ImportBatch child', () => {
     expect(result.output).toEqual({ projectOrSpace: 'group/project', status: 'failed', error: 'DocumentReadFailed' });
   });
 
-  for (const error of ['States.Timeout', 'Sandbox.Timedout', 'CheckpointOwned', 'LockLost']) {
+  for (const error of ['States.Timeout', 'Sandbox.Timedout', 'ScopeOwned', 'CorpusWriteRefused', 'LockLost', 'StateCorruptError']) {
     it(`returns unsafe writes after ${error}, without repeating the document-writing invocation`, () => {
       const result = run(() => { throw new TaskFailure(error); });
       expect(result.calls).toHaveLength(1);

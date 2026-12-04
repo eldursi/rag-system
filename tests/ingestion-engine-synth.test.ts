@@ -62,6 +62,13 @@ describe('shared ingestion engine: one deployment per source', () => {
         expect(policy).not.toContain(`lock#${e.source === 'gitlab' ? 'confluence' : 'gitlab'}`);
       });
 
+      it('can list the bucket (a missing key answers 404, not 403) and read, write and delete objects only on its prefixes', () => {
+        const doc = policyOf(e.fn)!.Properties.PolicyDocument as { Statement: { Action: string | string[]; Resource: unknown; Condition?: unknown }[] };
+        const actions = doc.Statement.flatMap((st) => [st.Action].flat());
+        expect(actions.some((a) => a === 's3:List*' || a === 's3:ListBucket')).toBe(true);
+        for (const needed of ['s3:GetObject*', 's3:PutObject', 's3:DeleteObject*']) expect(actions, needed).toContain(needed);
+      });
+
       it('keeps its own errors alarm', () => {
         const alarm = Object.entries(resources).find(
           ([id, r]) => r.Type === 'AWS::CloudWatch::Alarm' && id.startsWith(e.alarm),
@@ -71,6 +78,15 @@ describe('shared ingestion engine: one deployment per source', () => {
       });
     });
   }
+
+  // Spec 2.8: the importer compares the S3 ETag with the MD5 of the body. That holds only for SSE-S3 (AES256) and
+  // single-part uploads; SSE-KMS or a multipart upload gives an ETag that is not an MD5. Versioning keeps the state objects.
+  it('the corpus bucket is SSE-S3 and versioned (ETag = MD5, spec 2.8)', () => {
+    const buckets = Object.values(resources).filter((r) => r.Type === 'AWS::S3::Bucket'
+      && JSON.stringify(r.Properties).includes('AES256') && (r.Properties.VersioningConfiguration as { Status?: string } | undefined)?.Status === 'Enabled');
+    expect(buckets).toHaveLength(1);
+    expect(JSON.stringify(buckets[0]!.Properties.BucketEncryption)).not.toContain('aws:kms');
+  });
 
   it('no importer writes a DynamoDB item: the exact index is retired (D-268)', () => {
     for (const { fn } of IMPORTERS) {
