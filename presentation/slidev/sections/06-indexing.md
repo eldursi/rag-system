@@ -88,17 +88,17 @@ The step where Bedrock splits the documents into chunks.
 
 **Not spoken:**
 - Checked against `cdk synth` (2026-12-03): 10 states, `infra/constructs/index-source-construct.ts`. Start retries 3 times, 300 s apart, if the Knowledge Base is busy. IndexSource times out after 24 hours.
-- Clean means COMPLETE, 0 failed documents, and a complete import (`ingestion/finalise_index/handler.py`).
+- Clean means COMPLETE, 0 failed documents, and a complete import (`finalise` in `ingestion/handlers/finalise-index.ts`).
 - No email for a clean job after an incomplete import, or when a newer import is already recorded: the run ends Done, and the last complete sync stays as it was (`SUCCESSFUL` in `index-source-construct.ts`: indexed, superseded, or released with importIncomplete).
 - Removed pages: the data sources use `dataDeletionPolicy: DELETE`, so their vectors should leave at the next complete job. Not shown live (DATA-02). Do not claim it.
 - AWS allows 1 active ingestion job per Knowledge Base (only if asked): the default quota for a customer-managed KB is 1 concurrent ingestion job (AWS ML blog on Managed KB quotas), and dev check L8 got `ConflictException` while a manual job ran (`live-acceptance.md`).
 
 **Reference (not spoken):**
 - Checked against `pnpm exec cdk synth -c gitlabProjects=… -c confluenceSpaces=…` on 2026-12-03 (`IndexSourceMachine`): 10 states, StartAt AcceptIndexRequest, TimeoutSeconds 86400. AcceptIndexRequest (Lambda) → StartIngestionJob (`bedrockagent:startIngestionJob`, retry Conflict, ServiceQuotaExceeded, Throttling 3 × 300 s; catch → FinaliseResult) → RecordIndexJob (`dynamodb:updateItem`; catch → Notify) → WaitJob (60 s) → GetJob (`bedrockagent:getIngestionJob`) → Finished? (Choice: finalised and indexed, superseded or importIncomplete → Done; finalised otherwise → Notify; job COMPLETE, FAILED or STOPPED → FinaliseResult; default → WaitJob). FinaliseResult (Lambda) → Finished?. Notify (`sns:publish` to OpsAlerts) → Failed. Accept and FinaliseResult Lambda errors → Notify.
-- The SQS consumer is a Lambda with an SQS event source (`index_consumer.handler`); the queue has visibility 180 s, retention 14 days, maxReceiveCount 5.
+- The SQS consumer is a Lambda with an SQS event source (`handler` in ingestion/handlers/index-consumer.ts); the queue has visibility 180 s, retention 14 days, maxReceiveCount 5.
 - The email goes to the address subscribed to the OpsAlerts topic (context `opsAlertEmail`).
 - DOC-01 drift: a comment in s3-vectors-kb-construct.ts says DELETE removes removed documents on the next sync; ADR-0021 says it applies when a data source is deleted.
-- Sources: components/anim/IndexWalk.vue; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts; ingestion/finalise_index/handler.py; ingestion/common/lock.py; contracts/runtime-constants.ts (EMBEDDING_DIMENSIONS = 1024); ADR-0022; D-265; DATA-02. Reference diagram: docs/assets/diagrams/sync-index.svg.
+- Sources: components/anim/IndexWalk.vue; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts; ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); contracts/runtime-constants.ts (EMBEDDING_DIMENSIONS = 1024); ADR-0022; D-265; DATA-02. Reference diagram: docs/assets/diagrams/sync-index.svg.
 -->
 
 ---
@@ -448,5 +448,5 @@ Every changed page is now chunks, numbers and metadata in S3 Vectors, ready to b
 **Reference (not spoken):**
 - Synthesized index (2026-12-03): NonFilterableMetadataKeys AMAZON_BEDROCK_TEXT, AMAZON_BEDROCK_METADATA, url, title, commit.
 - AWS docs checked 2026-12-02: Amazon S3 user guide, "Using S3 Vectors with Amazon Bedrock Knowledge Bases" (up to 1 KB of custom metadata and 35 metadata keys per vector); "Limitations and restrictions" (filterable metadata 2 KB per vector).
-- Sources: contracts/document-metadata.contract.json; infra/constructs/s3-vectors-kb-construct.ts (NON_FILTERABLE_METADATA_KEYS); src/implementations/s3vectors/hybrid-retrieval.ts (deprecated filter); ingestion/gitlab_import/content.py (build_metadata); ingestion/confluence_import/content.py (build_page_metadata); ingestion/common/metadata.py; D-25; D-44; D-163.
+- Sources: contracts/document-metadata.contract.json; infra/constructs/s3-vectors-kb-construct.ts (NON_FILTERABLE_METADATA_KEYS); src/implementations/s3vectors/hybrid-retrieval.ts (deprecated filter); ingestion/core/gitlab-content.ts (buildMetadata); ingestion/core/confluence-content.ts (buildPageMetadata); ingestion/core/metadata.ts (checkBudget, fit); D-25; D-44; D-163.
 -->

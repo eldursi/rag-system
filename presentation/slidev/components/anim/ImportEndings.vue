@@ -2,7 +2,7 @@
 // The failure endings of 1 ImportSource execution, AWS diagram style. Checked against the synthesized
 // ImportSource definition (cdk synth with both sources configured; infra/constructs/import-source-construct.ts):
 //   ImportProjectsOrSpaces catch -> MarkDraining; CleanupRemovedContent catch -> MarkDraining;
-//   ImportResult? (a child returned unsafe, or unrepaired claims) -> MarkDraining;
+//   ImportResult? (a child returned unsafe, or a deferred cleanup, CleanupDeferred) -> MarkDraining;
 //   MarkDraining (dynamodb:updateItem, SET draining: every later owner check is refused, so a late importer
 //   call cannot write) -> DrainBeforeRelease (Wait drainWait = 960 s = 16 min, longer than the 15-minute
 //   importer Lambda timeout) -> Release (dynamodb:deleteItem) -> NotifyFailure (sns:publish to OpsAlerts,

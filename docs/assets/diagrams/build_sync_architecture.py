@@ -145,7 +145,7 @@ for y, src, unit in ((250, "gitlab", "project"), (575, "confluence", "space")):
     text(456, y + 165, "ImportBatch loop", size=11, color=MUTED)
     icon("AWSLambda", 606, y + 116, 40)
     text(626, y + 172, [name, "importer", "Lambda"], size=11, weight="first-bold", anchor="middle", gap=13)
-    text(425, y + 202, ["each ImportBatch call resumes", "from the checkpoint; repeats on", "more or retry; ends complete,", "failed or unsafe"], size=11, color=MUTED, gap=13)
+    text(425, y + 202, ["each ImportBatch call resumes", "from the state file; repeats on", "more or retry; ends complete,", "failed or unsafe"], size=11, color=MUTED, gap=13)
     chip(672, y + 58, 190, 40, ["CleanupRemovedContent", "Lambda; repeats on more"])
     chip(672, y + 113, 190, 40, ["ImportResult?", "choose the ending"])
     chip(672, y + 168, 190, 40, ["SendIndexRequest", "to SQS; lock stays held"])
@@ -170,7 +170,7 @@ icon("AWSSecretsManager", 916, 355, 30)
 text(954, 366, ["AWS Secrets Manager", "GitlabToken,", "ConfluenceToken"], size=11, weight="first-bold", gap=14)
 text(912, 426, "read by the importers", size=11, color=MUTED)
 box(910, 470, 200, 92, fill="#FFFFFF", stroke="#7AA116", r=6, width=1.4)
-text(920, 488, ["ingestion-state/<source>/", "scopes/: 1 checkpoint per", "project or space", "listings/: saved listing", "not indexed"], size=11, weight="first-bold", gap=15)
+text(920, 488, ["ingestion-state/<source>/", "<scope>.json: 1 state file", "per project or space;", "not indexed"], size=11, weight="first-bold", gap=15)
 text(912, 790, ["Only gitlab/ and confluence/", "are indexed"], size=11, color=MUTED, gap=14)
 
 # Phase 2: 1 shared queue; 1 IndexSource run per index request.
@@ -224,7 +224,7 @@ service("AmazonSimpleNotificationService", 1180, 1002, ["Amazon SNS", "ops alert
 arrow([(150, 350), (160, 350), (160, 240), (626, 240), (626, 364)], "data")
 arrow([(150, 700), (160, 700), (160, 562), (626, 562), (626, 689)], "data")
 for y, prefix_y in ((250, 313), (575, 721)):
-    arrow([(626, y + 248), (626, y + 262), (885, y + 262), (885, prefix_y), (908, prefix_y)], "data", "documents, metadata, checkpoints", at=(780, y + 262))
+    arrow([(626, y + 248), (626, y + 262), (885, y + 262), (885, prefix_y), (908, prefix_y)], "data", "documents, metadata, state file", at=(780, y + 262))
 arrow([(885, 500), (908, 500)], "data")
 arrow([(885, 721), (885, 545), (908, 545)], "data")
 arrow([(1110, 313), (1125, 313), (1125, 243), (1575, 243), (1575, 400), (1598, 400)], "data")

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Walkthrough: only configured projects and spaces enter (allowlist: ingestion/common/allowlist.py,
+// Walkthrough: only configured projects and spaces enter (allowlist: ingestion/aws/allowlist.ts,
 // allowed-projects.json, allowed-spaces.json). Steps: 0 the Sources · 1 the configuration gate ·
 // 2 configured projects and spaces pass into the import · 3 the rest stays outside; the corpus is shared.
 // It plays on its own when the slide is shown (useAutoStep); print and export show step 3.

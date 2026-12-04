@@ -571,7 +571,7 @@ Let's take those one at a time.
 - AWS also says "ingestion" for the Bedrock job. In this talk that belongs to indexing; import is our own code.
 
 **Reference (not spoken):**
-- Sources: components/anim/CoreMap.vue (TRACE.import); infra/constructs/import-source-construct.ts (SelectSource, AcquireImport, ImportProjectsOrSpaces, CleanupRemovedContent, SendIndexRequest); infra/constructs/import-batch-steps.ts (ImportBatch); infra/constructs/sync-timing.ts (SYNC_SCHEDULE_HOURS_UTC = [3, 12]); ingestion/common/engine.py.
+- Sources: components/anim/CoreMap.vue (TRACE.import); infra/constructs/import-source-construct.ts (SelectSource, AcquireImport, ImportProjectsOrSpaces, CleanupRemovedContent, SendIndexRequest); infra/constructs/import-batch-steps.ts (ImportBatch); infra/constructs/sync-timing.ts (SYNC_SCHEDULE_HOURS_UTC = [3, 12]); ingestion/core/scope-run.ts (runScope).
 
 ## 12. Configuring the spaces and projects to import
 
@@ -621,7 +621,7 @@ The second question is how we notice that something's changed.
 **Reference (not spoken):**
 - Register: SEC-04 (High, open): check the open-to-all pages in each configured project or space before the first company sync.
 - Withdrawing a sensitive page depends on vector removal after deletion, which is designed, not demonstrated (DATA-02).
-- Sources: ADR-0010; ingestion/common/allowlist.py; allowed-projects.json and allowed-spaces.json (bundled, infra/AGENTS.md); infra/deployment-config.ts; D-269; DEPLOYER.md section 2.
+- Sources: ADR-0010; ingestion/aws/allowlist.ts (loadAllowlist); allowed-projects.json and allowed-spaces.json (bundled, infra/AGENTS.md); infra/deployment-config.ts; D-269; DEPLOYER.md section 2.
 
 ## 13. How we import documents from Confluence and GitLab
 
@@ -668,7 +668,7 @@ So let's follow one of those scheduled runs and see what it actually does.
 - Evidence type: constraint (connector coverage) and project decision (schedule).
 - Likely question: "Why not on every change?" Public endpoint, Confluence app, no deletion events, little gain at 2 runs a day.
 - Synth check (2026-12-03): 2 `AWS::Scheduler::Schedule` resources, `cron(0 3,12 * * ? *)` in UTC, inputs `{"source":"gitlab"}` and `{"source":"confluence"}`.
-- Sources: D-211; infra/constructs/sync-timing.ts (SYNC_SCHEDULE_HOURS_UTC = [3, 12]); D-149 and docs/system/alternatives-and-cost.md (Confluence connector closed to new customer-managed Knowledge Bases since 2026-09-30); ingestion/gitlab_import/adapter.py; ingestion/confluence_import/adapter.py.
+- Sources: D-211; infra/constructs/sync-timing.ts (SYNC_SCHEDULE_HOURS_UTC = [3, 12]); D-149 and docs/system/alternatives-and-cost.md (Confluence connector closed to new customer-managed Knowledge Bases since 2026-09-30); ingestion/core/gitlab-scope-adapter.ts (GitLabScopeAdapter); ingestion/core/confluence-scope-adapter.ts (ConfluenceScopeAdapter).
 
 ## 14. How an edited page reaches the corpus bucket
 
@@ -705,7 +705,7 @@ So that's a normal run.
 - A skipped run (lock held) is not a failure and sends no email.
 - The metadata file holds the page URL, the title, when the page changed and whether it is deprecated. A page that has gone from Confluence gets a removal marker instead: our copy and its metadata file are deleted.
 - If Confluence asks the importer to slow down, the child run waits as long as it is asked to (WaitForRetryAfter).
-- Map concurrency: default 1, cap 40 per source. The importer saves a checkpoint after each batch, so a large space never needs 1 long Lambda call.
+- Map concurrency: default 1, cap 40 per source. The importer saves its progress in the scope's state file after each batch of up to 25 documents, so a large space never needs 1 long Lambda call. The state file is 1 JSON file per project or space in the corpus bucket.
 - Confluence pages are stored as rendered HTML (our own Markdown converter lost macros). GitLab: `.md` files only.
 - The index request has 5 keys (`contracts/sync-protocol.contract.json`).
 - If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
@@ -716,7 +716,7 @@ So that's a normal run.
 - Owner 2026-12-03: 6 clicks were too many and the slide said too much; now 3 clicks, 1 spoken line per click.
 - Space names on the diagram are illustrative.
 - Rendered HTML replaced our own Markdown converter (D-126, replacing D-62). It rests on an observed failure, not a measured format comparison.
-- Sources: infra/constructs/import-source-construct.ts; infra/constructs/import-batch-steps.ts; infra/constructs/sync-timing.ts (importTimeout 12 h, importerLambdaTimeout 15 min, MAX_IMPORT_CONCURRENCY = 40, default concurrency 1, requestsPerMinute 200 and 300); ingestion/common/lock.py (acquire_import); contracts/sync-protocol.contract.json (indexRequest, 5 keys); ingestion/common/engine.py; ingestion/common/cleanup_removed_content.py; contracts/document-metadata.contract.json; D-126; D-257; D-260; D-265; ADR-0022.
+- Sources: infra/constructs/import-source-construct.ts; infra/constructs/import-batch-steps.ts; infra/constructs/sync-timing.ts (importTimeout 12 h, importerLambdaTimeout 15 min, MAX_IMPORT_CONCURRENCY = 40, default concurrency 1, requestsPerMinute 200 and 300); ingestion/aws/source-lock.ts (acquireImport); contracts/sync-protocol.contract.json (indexRequest, 5 keys); ingestion/core/scope-run.ts (runScope); ingestion/handlers/cleanup-removed-content.ts (handle); ingestion/core/cleanup-by-prefix.ts (cleanupByPrefix); contracts/document-metadata.contract.json; D-126; D-257; D-260; D-265; ADR-0022.
 
 ## 15. When an import fails
 
@@ -752,11 +752,11 @@ And notice that all of this happens per source.
 - First candidate to skip if running late: say only "If an import fails, it makes sure nothing is still writing, deletes the lock and sends an email."
 - The animation plays on its own when the slide opens (about 15 seconds, no clicks); print and export show the final state.
 - 16 minutes is `drainWait` (960 s) against the 15-minute importer Lambda timeout (`sync-timing.ts`). Redrive is denied (`SyncNoRedrive`) because it would reset the timeout.
-- "Mark the lock": MarkDraining sets `draining` on the lock record; the importer checks the lock before each write and stops when it sees `draining` (`ingestion/common/import_worker.py`, `assert_owner`).
+- "Mark the lock": MarkDraining sets `draining` on the lock record; the importer checks the lock before each write and stops when it sees `draining` (`ingestion/core/source-lock-port.ts`, `assertOwner`).
 - The email goes to the address subscribed to the OpsAlerts SNS topic (context `opsAlertEmail`; display name `rag-ops-alerts`), subject "RAG sync: import failed".
 
 **Reference (not spoken):**
-- Checked against `cdk synth` (2026-12-03): Map catch, CleanupRemovedContent catch and the ImportResult? unsafe or unrepaired branch go to MarkDraining (dynamodb:updateItem) → DrainBeforeRelease (Wait 960 s) → Release (dynamodb:deleteItem) → NotifyFailure (sns:publish, subject "RAG sync: import failed") → ImportFailed. AcquireImport catch, SendIndexRequest catch (after 3 retries) and the ImportResult? default go to Release. MarkDraining and Release catches go to NotifyFailure.
+- Checked against `cdk synth` (2026-12-03): Map catch, CleanupRemovedContent catch and the ImportResult? branches for an unsafe child and for a deferred cleanup (error name CleanupDeferred: a removed scope is still in the corpus) go to MarkDraining (dynamodb:updateItem) → DrainBeforeRelease (Wait 960 s) → Release (dynamodb:deleteItem) → NotifyFailure (sns:publish, subject "RAG sync: import failed") → ImportFailed. AcquireImport catch, SendIndexRequest catch (after 3 retries) and the ImportResult? default go to Release. MarkDraining and Release catches go to NotifyFailure.
 - Sources: infra/constructs/import-source-construct.ts; infra/constructs/sync-timing.ts (drainWait 960 s); infra/ingestion-stack.ts (denyRedrive); D-265; D-74.
 
 ## 16. Each source syncs independently
@@ -806,12 +806,12 @@ The pages are in the bucket, but nothing can search them yet.
 **Not spoken:**
 - Status, confirmed 2026-12-03: `.scratch/resumable-per-scope-export/live-acceptance.md` says dev runs commit `ca8b0d8` (deployed 2026-12-02) on the source mock, schedules disabled. The dev account agrees: both stacks `UPDATE_COMPLETE` (2026-12-02 and 2026-12-03), the ImportSource and IndexSource state machines exist, the source mock Lambda exists, and both ImportSource schedules are `DISABLED`. The decision-log heading for this work in `docs/decision-log.md` still says "not deployed"; that entry is out of date, not the sentence.
 - The Confluence failure on the slide is illustrative.
-- Lock recovery: if a run dies holding a lock, the next schedule takes it over only once the holder has ended and nothing can still write (`ingestion/common/lock.py`).
+- Lock recovery: if a run dies holding a lock, the next schedule takes it over only once the holder has ended and nothing can still write (`acquireImport` and `takeOver` in `ingestion/aws/source-lock.ts`).
 
 **Reference (not spoken):**
 - Synth (both sources configured, 2026-12-03): 2 `AWS::Scheduler::Schedule` (1 per source), 1 ImportSource and 1 IndexSource state machine (1 execution per source), 1 queue `IndexSourceRequests` with a Lambda consumer, 1 DynamoDB table, 2 `AWS::Bedrock::DataSource` on 1 Knowledge Base. IndexSource states: AcceptIndexRequest, StartIngestionJob, RecordIndexJob, WaitJob, GetJob, Finished?, FinaliseResult, Notify, Failed, Done.
 - Takeover rules: the holder run has ended; for an indexing holder, no ingestion job is still active; for an import holder, expiry plus 960 s has passed; the conditional put succeeds.
-- Sources: ingestion/common/lock.py (acquire_import, _safe_to_recover, take_over, commit, release); infra/constructs/index-source-construct.ts (queue, DLQ, consumer batch size 1, AcceptIndexRequest); infra/constructs/sync-timing.ts (IMPORT_LOCK, INDEX_LOCK, drainWait, queueHandoff, maxReceiveCount 5); ingestion/finalise_index/handler.py; ADR-0022; D-265.
+- Sources: ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); infra/constructs/index-source-construct.ts (queue, DLQ, consumer batch size 1, AcceptIndexRequest); infra/constructs/sync-timing.ts (IMPORT_LOCK, INDEX_LOCK, drainWait, queueHandoff, maxReceiveCount 5); ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ADR-0022; D-265.
 
 ## 17. Phase 2: indexing documents for search
 
@@ -885,17 +885,17 @@ The step where Bedrock splits the documents into chunks.
 
 **Not spoken:**
 - Checked against `cdk synth` (2026-12-03): 10 states, `infra/constructs/index-source-construct.ts`. Start retries 3 times, 300 s apart, if the Knowledge Base is busy. IndexSource times out after 24 hours.
-- Clean means COMPLETE, 0 failed documents, and a complete import (`ingestion/finalise_index/handler.py`).
+- Clean means COMPLETE, 0 failed documents, and a complete import (`finalise` in `ingestion/handlers/finalise-index.ts`).
 - No email for a clean job after an incomplete import, or when a newer import is already recorded: the run ends Done, and the last complete sync stays as it was (`SUCCESSFUL` in `index-source-construct.ts`: indexed, superseded, or released with importIncomplete).
 - Removed pages: the data sources use `dataDeletionPolicy: DELETE`, so their vectors should leave at the next complete job. Not shown live (DATA-02). Do not claim it.
 - AWS allows 1 active ingestion job per Knowledge Base (only if asked): the default quota for a customer-managed KB is 1 concurrent ingestion job (AWS ML blog on Managed KB quotas), and dev check L8 got `ConflictException` while a manual job ran (`live-acceptance.md`).
 
 **Reference (not spoken):**
 - Checked against `pnpm exec cdk synth -c gitlabProjects=… -c confluenceSpaces=…` on 2026-12-03 (`IndexSourceMachine`): 10 states, StartAt AcceptIndexRequest, TimeoutSeconds 86400. AcceptIndexRequest (Lambda) → StartIngestionJob (`bedrockagent:startIngestionJob`, retry Conflict, ServiceQuotaExceeded, Throttling 3 × 300 s; catch → FinaliseResult) → RecordIndexJob (`dynamodb:updateItem`; catch → Notify) → WaitJob (60 s) → GetJob (`bedrockagent:getIngestionJob`) → Finished? (Choice: finalised and indexed, superseded or importIncomplete → Done; finalised otherwise → Notify; job COMPLETE, FAILED or STOPPED → FinaliseResult; default → WaitJob). FinaliseResult (Lambda) → Finished?. Notify (`sns:publish` to OpsAlerts) → Failed. Accept and FinaliseResult Lambda errors → Notify.
-- The SQS consumer is a Lambda with an SQS event source (`index_consumer.handler`); the queue has visibility 180 s, retention 14 days, maxReceiveCount 5.
+- The SQS consumer is a Lambda with an SQS event source (`handler` in ingestion/handlers/index-consumer.ts); the queue has visibility 180 s, retention 14 days, maxReceiveCount 5.
 - The email goes to the address subscribed to the OpsAlerts topic (context `opsAlertEmail`).
 - DOC-01 drift: a comment in s3-vectors-kb-construct.ts says DELETE removes removed documents on the next sync; ADR-0021 says it applies when a data source is deleted.
-- Sources: components/anim/IndexWalk.vue; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts; ingestion/finalise_index/handler.py; ingestion/common/lock.py; contracts/runtime-constants.ts (EMBEDDING_DIMENSIONS = 1024); ADR-0022; D-265; DATA-02. Reference diagram: docs/assets/diagrams/sync-index.svg.
+- Sources: components/anim/IndexWalk.vue; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts; ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); contracts/runtime-constants.ts (EMBEDDING_DIMENSIONS = 1024); ADR-0022; D-265; DATA-02. Reference diagram: docs/assets/diagrams/sync-index.svg.
 
 ## 19. Chunking
 
@@ -1127,7 +1127,7 @@ Every changed page is now chunks, numbers and metadata in S3 Vectors, ready to b
 **Reference (not spoken):**
 - Synthesized index (2026-12-03): NonFilterableMetadataKeys AMAZON_BEDROCK_TEXT, AMAZON_BEDROCK_METADATA, url, title, commit.
 - AWS docs checked 2026-12-02: Amazon S3 user guide, "Using S3 Vectors with Amazon Bedrock Knowledge Bases" (up to 1 KB of custom metadata and 35 metadata keys per vector); "Limitations and restrictions" (filterable metadata 2 KB per vector).
-- Sources: contracts/document-metadata.contract.json; infra/constructs/s3-vectors-kb-construct.ts (NON_FILTERABLE_METADATA_KEYS); src/implementations/s3vectors/hybrid-retrieval.ts (deprecated filter); ingestion/gitlab_import/content.py (build_metadata); ingestion/confluence_import/content.py (build_page_metadata); ingestion/common/metadata.py; D-25; D-44; D-163.
+- Sources: contracts/document-metadata.contract.json; infra/constructs/s3-vectors-kb-construct.ts (NON_FILTERABLE_METADATA_KEYS); src/implementations/s3vectors/hybrid-retrieval.ts (deprecated filter); ingestion/core/gitlab-content.ts (buildMetadata); ingestion/core/confluence-content.ts (buildPageMetadata); ingestion/core/metadata.ts (checkBudget, fit); D-25; D-44; D-163.
 
 ## 23. Phase 3: answering a question
 

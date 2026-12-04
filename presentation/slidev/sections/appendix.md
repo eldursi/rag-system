@@ -490,7 +490,7 @@ An uncertain start keeps the lock. The next scheduled import checks 4 conditions
 
 **Reference (not spoken):**
 - Register: SYNC-04 (index state after a FAILED or STOPPED job unknown).
-- Sources: D-265 (docs/decision-log.md); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts:11, 20, 106-109 (960 s drain, INDEX_CAPACITY_RETRY 3 x 300 s); ingestion/finalise_index/handler.py; ingestion/common/lock.py; ingestion/common/engine.py; docs/RUNBOOK.md.
+- Sources: D-265 (docs/decision-log.md); infra/constructs/import-source-construct.ts; infra/constructs/index-source-construct.ts; infra/constructs/sync-timing.ts:11, 20, 106-109 (960 s drain, INDEX_CAPACITY_RETRY 3 x 300 s); ingestion/handlers/finalise-index.ts (finalise, handleFinalise); ingestion/aws/source-lock.ts (acquireImport, takeOver, commit, release); ingestion/core/scope-run.ts (runScope); docs/RUNBOOK.md.
 -->
 
 ---
@@ -597,7 +597,6 @@ What happens when each is unavailable matters in an incident. An audit-log failu
 - The company still has to agree retention for the index, corpus versions and operational records.
 
 **Reference (not spoken):**
-- ExactIndexTable: each document has its own row per identifier, deleted with the document (ingestion/common/engine.py:14, 31).
 - Sources: infra/ingestion-stack.ts; infra/retrieval-stack.ts; infra/constructs/feedback-notify-construct.ts:78; docs/system/data-flow-inventory.md; src/compose.ts.
 -->
 

@@ -44,7 +44,7 @@ for y, src, name, unit, rpm in LANES:
            weight="first-bold", gap=14)
     p.icon("AWSLambda", 730, y + 123, 44)
     p.text(752, y + 182, [name, "importer", "Lambda, 15 min"], size=11, weight="first-bold", anchor="middle", gap=13)
-    p.text(477, y + 222, ["each ImportBatch call resumes from the checkpoint;",
+    p.text(477, y + 222, ["each ImportBatch call resumes from the state file;",
                           f"{rpm} calls/min per source, split across the", "concurrent calls"], size=11, color=MUTED, gap=13)
     p.arrow([(452, y + 94), (465, y + 94)], "control")
     p.arrow([(845, y + 85), (858, y + 85)], "control")
@@ -66,7 +66,7 @@ for y, src, name, unit, rpm in LANES:
 p.pill(800, 553, 236, "No cross-source barrier")
 
 # Shared storage.
-p.panel(1300, 158, 270, 744, "Storage", "Corpus, checkpoints, tokens")
+p.panel(1300, 158, 270, 744, "Storage", "Corpus, state files, tokens")
 p.icon("AmazonSimpleStorageServiceBucketWithObjects", 1310, 238, 36)
 p.text(1352, 253, ["Amazon S3 corpus", "bucket, versioned"], size=13, weight="first-bold", gap=15)
 for y, prefix in ((300, "gitlab/"), (352, "confluence/")):
@@ -74,7 +74,7 @@ for y, prefix in ((300, "gitlab/"), (352, "confluence/")):
     p.text(1320, y + 18, prefix, size=13, weight="bold")
     p.text(1320, y + 34, "documents + metadata files, indexed", size=11, color=MUTED)
 p.box(1310, 404, 250, 92, stroke="#7AA116", r=6, width=1.4)
-p.text(1320, 422, ["ingestion-state/<source>/", "scopes/: 1 checkpoint per", "project or space", "listings/: saved listing",
+p.text(1320, 422, ["ingestion-state/<source>/", "<scope>.json: 1 state file per", "project or space (cursor, versions,", "saved listing, owner mark);",
                    "not indexed"], size=11, weight="first-bold", gap=15)
 p.box(1310, 520, 250, 66, stroke="#DD344C", r=6, width=1.4)
 p.icon("AWSSecretsManager", 1316, 530, 30)
@@ -90,7 +90,7 @@ p.chip(1602, 240, 256, 112, ["RequestSent (Succeed)", "safe import, complete or 
 p.chip(1602, 366, 256, 80, ["Skipped (Succeed)", "a running import or an active", "indexing job holds the lock;",
                             "no email"])
 p.chip(1602, 460, 256, 236, ["ImportFailed (Fail), 1 email", "drain 960 s, then release:", "- a child returned unsafe",
-                             "- unrepaired claims", "- Map Run failed or cleanup error", "release at once:",
+                             "- cleanup deferred (CleanupDeferred)", "- Map Run failed or cleanup error", "release at once:",
                              "- AcquireImport error", "- invalid result", "- every project or space unreadable",
                              "- send failed after 3 retries", "MarkDraining failed: no release;",
                              "the lock stays to expiry + 960 s"], fill="#FDECEA", stroke=RED)
@@ -99,10 +99,10 @@ p.text(1602, 730, ["1 unreadable project or space keeps", "its documents: partia
 # Data flow.
 p.arrow([(156, 360), (165, 360), (165, 244), (752, 244), (752, 371)], "data", "changes only, rate limited", at=(600, 244))
 p.arrow([(156, 700), (165, 700), (165, 580), (752, 580), (752, 711)], "data")
-p.arrow([(752, 523), (752, 540), (1285, 540), (1285, 321), (1308, 321)], "data", "documents, metadata files, checkpoints",
+p.arrow([(752, 523), (752, 540), (1285, 540), (1285, 321), (1308, 321)], "data", "documents, metadata files, state file",
         at=(1060, 540))
 p.arrow([(1285, 450), (1308, 450)], "data")
-p.arrow([(752, 863), (752, 880), (1292, 880), (1292, 373), (1308, 373)], "data", "documents, metadata files, checkpoints",
+p.arrow([(752, 863), (752, 880), (1292, 880), (1292, 373), (1308, 373)], "data", "documents, metadata files, state file",
         at=(1060, 880))
 p.arrow([(1292, 466), (1308, 466)], "data")
 
