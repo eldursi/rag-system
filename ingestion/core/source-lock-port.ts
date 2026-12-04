@@ -27,15 +27,15 @@ export const isImportOwner = (owner: unknown): owner is string =>
 
 /**
  * Throws `LockLost` unless `owner` holds the record of `source`, its expiry is whole-second UTC and later than
- * `now`, and it is not draining (spec 9.2).
+ * the clock read after the lock read (as the 2 old copies did; Codex review of ticket 23), and it is not draining (spec 9.2).
  */
-export async function assertOwner(lock: LockHolderPort, source: string, owner: string, now: Date): Promise<void> {
+export async function assertOwner(lock: LockHolderPort, source: string, owner: string, clock: () => Date): Promise<void> {
   const held = await lock.holder(source);
   if (held[OWNER_ATTR] !== owner) throw new LockLost(`${owner} does not hold the ${source} lock; writing nothing more`);
   const expiry = held[EXPIRES_ATTR];
   if (typeof expiry !== 'string' || !WHOLE_SECONDS.test(expiry) || Number.isNaN(Date.parse(expiry)) || utcIso(new Date(expiry)) !== expiry) {
     throw new LockLost(`${source} lock has an invalid expiry; writing nothing more`);
   }
-  if (expiry <= utcIso(now)) throw new LockLost(`${owner} has expired; writing nothing more`);
+  if (expiry <= utcIso(clock())) throw new LockLost(`${owner} has expired; writing nothing more`);
   if (held[DRAINING_ATTR]) throw new LockLost(`${owner}'s ${source} import is draining; writing nothing more`);
 }

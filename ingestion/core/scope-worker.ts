@@ -75,7 +75,7 @@ export async function scopeCall(event: ImportEvent, context: LambdaCall, deps: S
     states: deps.states,
     corpus: deps.corpus,
     adapter: deps.adapterFor(scope),
-    assertOwner: () => assertOwner(lock, source, owner, clock()),
+    assertOwner: () => assertOwner(lock, source, owner, clock),
     clock,
     remainingMs: () => context.getRemainingTimeInMillis(),
     shouldStop: () => context.getRemainingTimeInMillis() <= TIME_MARGIN_MS,

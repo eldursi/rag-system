@@ -48,7 +48,7 @@ export async function handle(
   const bucket = required('S3_BUCKET', env);
   const lock = new DynamoSourceLock(deps.dynamo, required('SYSTEM_STATE_TABLE_NAME', env), NO_ACQUIRE_TIMES);
 
-  const ownerCheck = (): Promise<void> => assertOwner(lock, source, owner, clock());
+  const ownerCheck = (): Promise<void> => assertOwner(lock, source, owner, clock);
 
   await ownerCheck();
   return (deps.cleanup ?? cleanupByPrefix)({
