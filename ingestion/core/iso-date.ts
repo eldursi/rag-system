@@ -160,7 +160,7 @@ function checked(y: number, mo: number, d: number, h = 0, mi = 0, s = 0): void {
 }
 
 /** `datetime_fromisoformat`: epoch microseconds of the instant, a naive value read as UTC. */
-function datetimeMicros(text: string): number {
+function datetimeMicros(text: string): bigint {
   const b = new Bytes(text);
   const at = separatorAt(b);
   let [y, mo, d] = parseDate(b, at);
@@ -184,34 +184,53 @@ function datetimeMicros(text: string): number {
     }
   }
   checked(y, mo, d, h, mi, s);
-  return (utcDay(y, mo, d) / 1000 + h * 3600 + mi * 60 + s) * 1_000_000 + us - (offsetUs ?? 0);
+  return BigInt(utcDay(y, mo, d) / 1000 + h * 3600 + mi * 60 + s) * 1_000_000n + BigInt(us - (offsetUs ?? 0));
 }
 
 /** `date_fromisoformat`: epoch microseconds of midnight UTC of the date. */
-function dateMicros(text: string): number {
+function dateMicros(text: string): bigint {
   const b = new Bytes(text);
   if (![7, 8, 10].includes(b.length)) fail();
   const [y, mo, d] = parseDate(b, b.length);
   checked(y, mo, d);
-  return utcDay(y, mo, d) * 1000;
+  return BigInt(utcDay(y, mo, d)) * 1000n;
+}
+
+/**
+ * Python's `int(timedelta.total_seconds())`: the exact quotient `micros / 10**6` rounded once to the nearest float, then
+ * truncated toward 0. The rounding reaches the next whole second away from 0 only when the distance to it is under
+ * half the float spacing just below it. A tie needs a spacing of 2^-6 s or more (2^47 s from 1970), far outside the
+ * years 1 to 9999, so none can occur.
+ */
+function pythonSeconds(micros: bigint): number {
+  const whole = micros / 1_000_000n; // truncates toward 0
+  const rest = micros % 1_000_000n;
+  if (rest === 0n) return Number(whole);
+  const next = (whole < 0n ? -whole : whole) + 1n; // the next whole second away from 0, by magnitude
+  // The binary exponent of the floats just below `next`: floor(log2(next - 1)), and -1 below 1.
+  const binade = next === 1n ? -1 : (next - 1n).toString(2).length - 1;
+  const gap = 1_000_000n - (rest < 0n ? -rest : rest); // the distance to `next`, in microseconds
+  // gap / 10^6 < 2^(binade - 53)  <=>  gap * 2^(53 - binade) < 10^6
+  const roundsUp = gap * 2n ** BigInt(53 - binade) < 1_000_000n;
+  const magnitude = roundsUp ? next : next - 1n;
+  return Number(micros < 0n ? -magnitude : magnitude);
 }
 
 /**
  * Python's `parse_epoch` after its strip and `Z` replacement: `int(datetime.fromisoformat(text).timestamp())`, a naive
- * value read as UTC; on a `ValueError`, midnight UTC of `date.fromisoformat(text)`; `null` when both raise. Exact while
- * the instant lies within 2^53 microseconds of 1970 (years 1685 to 2255); further out, a fractional second may round
- * differently from Python's float.
+ * value read as UTC; on a `ValueError`, midnight UTC of `date.fromisoformat(text)`; `null` when both raise. The arithmetic is
+ * exact in BigInt microseconds, so the years 1 to 9999 give Python's number, also where the microseconds pass 2^53.
  */
 export function isoEpochSeconds(text: string): number | null {
   for (const read of [datetimeMicros, dateMicros]) {
-    let micros: number;
+    let micros: bigint;
     try {
       micros = read(text);
     } catch (error) {
       if (error instanceof Invalid) continue;
       throw error;
     }
-    const seconds = Math.trunc(micros / 1_000_000); // Python's int() truncates toward 0
+    const seconds = pythonSeconds(micros);
     return seconds === 0 ? 0 : seconds; // never -0
   }
   return null;

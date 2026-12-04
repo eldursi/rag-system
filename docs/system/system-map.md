@@ -26,7 +26,7 @@ has not run. `deployment/production.json` still holds placeholder values.
 
 ## Where it runs
 
-Updated 2026-12-03. This is the only dev status block. Other pages link here and do not repeat it.
+Updated 2026-12-04. This is the only dev status block. Other pages link here and do not repeat it.
 
 - Dev account: both stacks were deployed on 2026-12-02 from commit `ca8b0d8`, in the cutover order
   ([dynamodb-cutover.md](../archive/dynamodb-cutover.md), archived): `RagRetrievalStack` first, then `RagIngestionStack`. On
@@ -45,10 +45,13 @@ Updated 2026-12-03. This is the only dev status block. Other pages link here and
 - Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email Pipe
   `FeedbackNotify`. On 2026-12-03, 6 thumbs-down reports gave 6 emails and an empty DLQ ([D-270](../decision-log.md#d-270)).
 - Dev sync: the ImportSource and IndexSource design of [D-265](../decision-log.md#d-265) runs on the source mock.
-  Its live acceptance checks L1 to L12 passed on 2026-12-02 and 2026-12-03; L5 (history events) passed
-  (`.scratch/resumable-per-scope-export/live-acceptance.md`). No sync has run against a real GitLab or Confluence.
-- Not yet proven in dev: a delivered test alarm (the email subscription is confirmed), and tagged spend in Cost
-  Explorer (the `project` cost tag is active).
+  Since 2026-12-04 the 6 ingestion Lambdas are the TypeScript ingestion on Node.js 24, with 1 state file per project or
+  space ([ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md)). The switch and every ticket 19 scenario passed
+  on dev, except a live DynamoDB throttle in acceptance, which could not be forced ([D-285](../decision-log.md#d-285)).
+  1 run read a real public gitlab.com project (`pages/plain-html`, no token); no sync has read a real Confluence.
+- Alarm email: proven in dev on 2026-12-04, after the fix of [D-285](../decision-log.md#d-285) (the ops topic policy now
+  lets CloudWatch alarms publish). Not yet proven in dev: tagged spend in Cost Explorer (the `project` cost tag is
+  active).
 - Dev daily cap: 40 questions, the code default (`DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`). A plain redeploy
   keeps 40. Production cap: 125 (`deployment/production.json`).
 

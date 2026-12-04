@@ -1,7 +1,8 @@
 # ADR-0026 - Ingestion state: 1 file per project or space
 
-- **Status:** accepted 2026-12-03 (owner decisions of 2026-12-03 and lead decisions); not built yet. Spec and tickets:
-  `.scratch/ingestion-redesign/`.
+- **Status:** accepted 2026-12-03 (owner decisions of 2026-12-03 and lead decisions); built, and running on dev since
+  2026-12-04 with the source mock ([D-285](../decision-log.md#d-285), ticket 19). Not yet in the company account (ticket 20).
+  Spec and tickets: `.scratch/ingestion-redesign/`.
 - **Decisions:** [D-275](../decision-log.md#d-275) to [D-281](../decision-log.md#d-281).
 - **Supersedes:** the checkpoint claim, the repair of a torn claim and the rule that a possible torn pair blocks indexing
   (parts of [D-263](../decision-log.md#d-263) and [D-265](../decision-log.md#d-265)), and the state version number of

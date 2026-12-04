@@ -21,6 +21,12 @@ describe('TestPageText', () => {
     expect(text).toContain('<body>\n<h1>Runbook</h1><p>Restart the pod.</p>\n</body>');
   });
 
+  it('a body that starts with U+0085 before the title heading gets no second one (Python lstrip, D-284)', () => {
+    // JavaScript trimStart keeps U+0085; Python str.lstrip removes it, so the old code added a second heading.
+    const text = pageText(confluencePage(1, { title: 'Runbook', body: '\u0085<h1>Runbook</h1><p>Restart the pod.</p>' }));
+    expect(text.split('<h1>').length - 1).toBe(1);
+  });
+
   it('the key is the space and page id as html', () => {
     expect(pageKey(confluencePage(7, { space: 'OPS' }))).toBe('confluence/OPS/7.html');
   });

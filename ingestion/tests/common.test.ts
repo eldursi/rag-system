@@ -112,6 +112,13 @@ describe('TestMetadataBytes', () => {
       ["2026-06-01\u00e910:15", 1780308900], // any 1 character separates date and time, a 2-byte one too
       ["2026-06-01\ud83d\ude0010:15", 1780308900],
       ["20260601T1015305", null],
+      // Far from 1970 the microseconds pass 2^53; Python divides exactly and rounds once to a float (Codex review).
+      ["1600-01-01T00:00:00.000001", -11676095999],
+      ["1600-01-01T00:00:00.999999", -11676095999],
+      ["0001-01-01T00:00:00.000001", -62135596800],
+      ["0001-01-01T00:00:00.999999", -62135596799],
+      ["9999-12-31T23:59:59.999999", 253402300800],
+      ["1500-06-01T12:00:00.5", -14818679999],
     ];
     for (const [input, epoch] of python) expect([input, parseEpoch(input)]).toEqual([input, epoch]);
   });

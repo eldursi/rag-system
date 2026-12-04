@@ -7,7 +7,7 @@
 // systemStateTable, freshnessSources, the shared opsTopic, vectorIndexArn and embeddingModelArn. The data
 // source ids stay inside this stack (IndexSource uses them).
 import { App, ArnFormat, Duration, Stack, RemovalPolicy, type StackProps } from 'aws-cdk-lib';
-import { Effect, ManagedPolicy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { Effect, ManagedPolicy, PolicyStatement, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { StateMachine } from 'aws-cdk-lib/aws-stepfunctions';
 import { Table, AttributeType, BillingMode } from 'aws-cdk-lib/aws-dynamodb';
 import { Bucket, BlockPublicAccess, BucketEncryption } from 'aws-cdk-lib/aws-s3';
@@ -55,7 +55,21 @@ export class IngestionStack extends Stack {
     // One ops-alerts topic for the whole system, created here (the lower stack in the one-direction
     // dependency) and shared to RetrievalStack. A deployment-configured Owner email becomes
     // an SNS subscription; delivery still requires AWS's email confirmation.
-    this.opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });
+    const opsTopic = new Topic(this, 'OpsAlerts', { displayName: 'rag-ops-alerts' });
+    // The topic has its own policy (the cost controls add the budgets and costalerts statements), which replaces
+    // the SNS default policy. CloudWatch alarms then publish only when this statement names them (ticket 19:
+    // on dev every alarm action failed with "CloudWatch Alarms is not authorized to perform: SNS:Publish").
+    opsTopic.addToResourcePolicy(new PolicyStatement({
+      effect: Effect.ALLOW,
+      principals: [new ServicePrincipal('cloudwatch.amazonaws.com')],
+      actions: ['sns:Publish'],
+      resources: [opsTopic.topicArn],
+      conditions: {
+        StringEquals: { 'aws:SourceAccount': this.account },
+        ArnLike: { 'aws:SourceArn': this.formatArn({ service: 'cloudwatch', resource: 'alarm', resourceName: '*', arnFormat: ArnFormat.COLON_RESOURCE_NAME }) },
+      },
+    }));
+    this.opsTopic = opsTopic;
     const opsAlertEmail = this.node.tryGetContext('opsAlertEmail');
     if (opsAlertEmail !== undefined) {
       if (typeof opsAlertEmail !== 'string' || opsAlertEmail.trim() === '') {
