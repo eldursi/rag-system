@@ -20,14 +20,14 @@ Terms used here (the full list is in `requirements.md`):
 
 - Work happens on branch `ingestion-typescript`, in the worktree `/Users/hibaeldursi/Code/rag-system-ingestion-ts`.
   Do not build in the main checkout.
-- State now (2026-12-04, 10:45Z): tickets 01 to 19, 21 and 22 are done and committed on `ingestion-typescript` (head
-  `4b11ccb5`, no push). Finished ticket records sit in `records/`. Dev runs the TypeScript ingestion with the source mock
+- State now (2026-12-04): tickets 01 to 19 and 21 to 23 are done, committed on `ingestion-typescript` and pushed to `main`. Finished ticket records sit in `records/`. Dev runs the TypeScript ingestion with the source mock
   (D-285); its schedules are DISABLED, as before the switch. Ticket 19 also fixed the ops alarm emails (the OpsAlerts topic
   policy now lets CloudWatch publish). Accepted gaps (D-285): the acceptance retry under DynamoDB throttling is proven by unit
   tests only; Init Duration is 2 to 3.3x Python, judged on total cold time; a cleanup overlapping a writing importer was not run live.
-- Next: ticket 20 is `ready-for-human` (the deployer, in the company account). Before it, the owner must approve a push or a
-  merge of `ingestion-typescript` to `main`; the main checkout has another session's uncommitted edits, so the lead did not merge.
-  Open, outside the tickets: the SVG pictures `sync-import.svg`, `sync-architecture.svg` and the Slidev deck still name the checkpoint claim.
+- Ticket 23 is done (`c29879bb`, `af88be91`, [D-286](../../docs/decision-log.md#d-286)): fixes from the ponytail review.
+  Tickets 19 and 23 are pushed: `origin/main` = `af88be91`. The ticket 23 fixes are not yet deployed to dev.
+- Remaining: only ticket 20, `ready-for-human` (the deployer switches the company account via `DEPLOYER.md`), and the open
+  owner questions. Open owner question: a cap on a long `Retry-After` (D-286, item 4; RQ-64). Lead recommendation: no cap.
 - How to work (owner, 2026-12-03, revised for efficiency):
   - Builders: Opus high for the core rule tickets (08, 13); Sonnet high for adapters (10, 11, 12); Sonnet medium for
     mechanical ones (14, 16, 17, 18); Haiku for scripts. Builders run no git command. Brief them short: point at the ticket.
