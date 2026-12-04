@@ -1,4 +1,4 @@
-// Architecture test (ADR-0022 as amended by D-265): the ImportSource machine and its wiring into
+// Architecture test: the ImportSource machine and its wiring into
 // RagIngestionStack, run in the ASL simulator. 1 execution per source; this is the 1 home for its paths.
 // The project-or-space child: import-batch-steps.test.ts. IndexSource: index-source-construct.test.ts.
 // The schedules: architecture/sync-cadence.
@@ -215,7 +215,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
       expect(states(r)).not.toContain('Release');
       expect(r.visited).not.toContain('DrainBeforeRelease');
       expect(r.visited.slice(-2)).toEqual(['NotifyFailure', 'ImportFailed']);
-      // The email keeps the original error and says that MarkDraining failed, so the lock stays held (D-265).
+      // The email keeps the original error and says that MarkDraining failed, so the lock stays held.
       expect(email(r)!.error).toBe(`LockLost (MarkDraining failed with ${error}: the source lock stays held until its expiry plus ${SYNC_TIMING.drainWait.toSeconds()} s)`);
       expect(request(r)).toBeUndefined();
     });
@@ -302,8 +302,8 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     }
   });
 
-  // D-74, approved as a narrow exception (owner, 2026-12-02): partial freshness only when every other item completed.
-  describe('D-74 and incomplete imports', () => {
+  // Approved as a narrow exception (owner, 2026-12-02): partial freshness only when every other item completed.
+  describe('unreadable items and incomplete imports', () => {
     const listing = { status: 'failed', error: 'ListingUnavailable' };
     const unread = { status: 'failed', error: 'DocumentReadFailed' };
 
@@ -377,7 +377,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
     const all = flatten(DEF);
     const lambdaTasks = all.filter(([, s]) => s.Type === 'Task' && String(s.Resource).includes(':lambda:'));
 
-    it('the importer and cleanup Tasks: 960 s; only a refused call is retried (D-136); the ownership check: 30 s', () => {
+    it('the importer and cleanup Tasks: 960 s; only a refused call is retried; the ownership check: 30 s', () => {
       expect(lambdaTasks.map(([n]) => n).sort()).toEqual(['AcquireImport', 'CleanupRemovedContent', 'ImportBatch']);
       for (const name of ['ImportBatch', 'CleanupRemovedContent']) {
         const s = all.find(([n]) => n === name)![1];
@@ -396,7 +396,7 @@ describe('ImportSource: 1 execution per source (D-265)', () => {
       expect(JSON.stringify(map.ItemSelector)).not.toMatch(/\$(?!states)[a-z]/); // a Distributed Map reads no outer variable
     });
 
-    it('no round, deadline, renewal, busy or search state or field remains (D-265)', () => {
+    it('no round, deadline, renewal, busy or search state or field remains', () => {
       expect(JSON.stringify(DEF)).not.toMatch(/maxRounds|deadline|cleanupRound|busy|RenewLock|ListIngestionJobs|SOURCE_LOCK/i);
     });
 
@@ -456,7 +456,7 @@ describe('ImportSource and IndexSource wired into RagIngestionStack', () => {
     expect(JSON.stringify(trust.Properties.AssumeRolePolicyDocument)).toContain('aws:SourceAccount');
   });
 
-  // The scheduled ownership check (D-265): DescribeExecution on the holder, 1 Bedrock inspection, 1 conditional write.
+  // The scheduled ownership check: DescribeExecution on the holder, 1 Bedrock inspection, 1 conditional write.
   it('the acceptance Lambda checks ownership: fixed expiries, the holder executions of both machines, the source jobs', () => {
     const [, accept] = functionNamed('IndexSourceAcceptFn');
     expect(accept.Properties.Environment.Variables).toMatchObject({
@@ -474,7 +474,7 @@ describe('ImportSource and IndexSource wired into RagIngestionStack', () => {
       .toEqual(['dynamodb:GetItem', 'dynamodb:PutItem']);
   });
 
-  it('no Lambda reads a source lock length any more: expiries are fixed from an execution start (D-265)', () => {
+  it('no Lambda reads a source lock length any more: expiries are fixed from an execution start', () => {
     const vars = Object.values(wired.findResources('AWS::Lambda::Function')).map((fn) => fn.Properties?.Environment?.Variables ?? {});
     expect(vars.filter((v) => 'SOURCE_LOCK_SECONDS' in v)).toEqual([]);
   });

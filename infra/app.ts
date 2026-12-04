@@ -1,6 +1,6 @@
 // CDK app entry point. Synthesizes RagIngestionStack and RagRetrievalStack, plus RagDocsStack with
 // `--context docsStack=true`. The `Rag*` prefix is load-bearing: the shared dev account also holds
-// another project's stacks, one named `IngestionStack` (D-21, tests/stack-namespace.test.ts).
+// another project's stacks, one named `IngestionStack` (tests/stack-namespace.test.ts).
 // Every stack is pinned to eu-west-1 (rule 1). Synth must not call AWS; deploy-time checks live in scripts/.
 import { App, Tags } from 'aws-cdk-lib';
 import { buildIngestionStack } from './ingestion-stack.js';
@@ -16,7 +16,7 @@ function requireBuild(flag: string, path: string, how: string): void {
 }
 
 // Exported so tests can build the app with the context `cdk --context` would pass.
-// `outdir` is for tests: they pass a folder they remove (D-232). The CLI passes none.
+// `outdir` is for tests: they pass a folder they remove. The CLI passes none.
 export function buildApp(context?: Record<string, unknown>, outdir?: string): App {
   const app = new App({ context, ...(outdir ? { outdir } : {}) });
   // Production keeps data on stack replacement (RETAIN) and turns on termination protection; dev
@@ -37,5 +37,5 @@ export function buildApp(context?: Record<string, unknown>, outdir?: string): Ap
 }
 
 // cdk.json runs this file; the CDK CLI synthesises on exit. A test that imports `buildApp` builds no app here
-// (an import must not leave a `cdk.out` folder in `os.tmpdir()`, D-232).
+// (an import must not leave a `cdk.out` folder in `os.tmpdir()`).
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) buildApp();

@@ -1,5 +1,5 @@
 // CloudWatchAuditLog tests: exercise the PutLogEvents path + lazy stream creation against a MOCK
-// client so the audit write + request-refused mapping are proven with ZERO live AWS calls (ADR-0013).
+// client so the audit write + request-refused mapping are proven with ZERO live AWS calls.
 import { describe, it, expect } from 'vitest';
 import { CloudWatchAuditLog } from './cloudwatch-audit-log.js';
 import type { AwsSendClient as LogsClient } from '../aws-send-client.js';
@@ -73,7 +73,7 @@ describe('CloudWatchAuditLog (mock client, no AWS calls)', () => {
     expect(client.calls).toEqual(['PutLogEventsCommand', 'CreateLogStreamCommand', 'PutLogEventsCommand']);
   });
 
-  // Refuse the request when PutLogEvents accepts the request but REJECTS our single event (ADR-0019).
+  // Refuse the request when PutLogEvents accepts the request but REJECTS our single event.
   it('refuses the request when the log event is rejected', async () => {
     const client = mockClient({ put: () => ({ rejectedLogEventsInfo: { tooOldLogEventEndIndex: 0 } }) });
     const res = await new CloudWatchAuditLog(client, CFG).recordQuery(EVENT);
@@ -81,7 +81,7 @@ describe('CloudWatchAuditLog (mock client, no AWS calls)', () => {
     if (!res.ok) expect(res.error.kind).toBe('audit/backend-unavailable');
   });
 
-  // Invariant #4 / ADR-0019 request-refused support: a failure becomes a typed AuditLogError, no throw.
+  // Invariant #4, request-refused support: a failure becomes a typed AuditLogError, no throw.
   it('maps a failure to audit/backend-unavailable without throwing', async () => {
     const client: LogsClient = { async send() { throw Object.assign(new Error('denied'), { name: 'AccessDeniedException' }); } };
     const res = await new CloudWatchAuditLog(client, CFG).recordQuery(EVENT);

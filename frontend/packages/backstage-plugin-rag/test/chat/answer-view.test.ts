@@ -216,7 +216,7 @@ describe('toErrorView', () => {
     expect(toErrorView(err('not_allowed'))).toMatchObject({ tone: 'blocked', title: 'Access refused' });
   });
 
-  // D-218: the owner-approved text, for both a bodiless 401/403 and the API's shared-secret 403.
+  // The owner-approved text, for both a bodiless 401/403 and the API's shared-secret 403.
   it('a refused request says what to do, without naming a proxy', () => {
     for (const kind of ['not_allowed', 'request/forbidden'] as const) {
       expect(toErrorView(err(kind))).toMatchObject({

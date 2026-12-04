@@ -44,10 +44,10 @@ describe('deployed-shape limits', () => {
     for (const v of reserved) expect(v).toBeGreaterThan(0);
   });
 
-  // KB-3 (D-139, ADR-0019 amendment 2026-11-25) and D-141: the stage admits less than the 20 reserved
+  // KB-3 (2026-11-25) and the stage admits less than the 20 reserved
   // Lambda slots can hold. Rate = 20 slots / about 6 s per answer = 3 rps. Burst = half the slots,
   // because AWS applies the burst on a best-effort basis: in dev, 40 parallel requests passed a
-  // burst of 20 and the Lambda throttled (D-139 live check).
+  // burst of 20 and the Lambda throttled (live check).
   it('throttles the API stage at 3 rps with burst 10, below the 20 Lambda slots', () => {
     templates().retrieval.hasResourceProperties('AWS::ApiGateway::Stage', {
       StageName: 'prod',
@@ -57,8 +57,8 @@ describe('deployed-shape limits', () => {
     });
   });
 
-  // D-141: a stage-throttle 429 carries a contract body, so the chat client shows a "busy" message
-  // and not "Request failed with status 429" (unknown_error). D-143: its kind is `request/rate-limited`,
+  // A stage-throttle 429 carries a contract body, so the chat client shows a "busy" message
+  // and not "Request failed with status 429" (unknown_error). its kind is `request/rate-limited`,
   // so the title is "Ask the docs is busy", not "Something went wrong".
   it('answers a stage-throttle 429 with a contract error body and Retry-After 5', () => {
     templates().retrieval.hasResourceProperties('AWS::ApiGateway::GatewayResponse', {
@@ -83,7 +83,7 @@ describe('a grounding threshold of zero is refused, not merely discouraged', () 
   it('still accepts the real range, including the provisional default and 1', () => {
     expect(contextValue('groundingThreshold', 0.7)).toBe(0.7);
     expect(contextValue('groundingThreshold', 1)).toBe(1);
-    // Unset gives the provisional default (ADR-0008).
+    // Unset gives the provisional default.
     expect(contextValue('groundingThreshold', undefined)).toBe(0.7);
   });
 
@@ -114,8 +114,8 @@ describe('the retrieval breadth knob refuses values that would disable retrieval
   });
 });
 
-// D-57: generation settings are CDK context written to the query Lambda; bad values fail at synth.
-describe('generation settings context (D-57)', () => {
+// Generation settings are CDK context written to the query Lambda; bad values fail at synth.
+describe('generation settings context', () => {
   const env = (context: Record<string, string>): Record<string, unknown> =>
     queryLambdaEnv(synthRetrieval({ ...SOURCES, ...context }));
 
@@ -170,7 +170,7 @@ describe('the ingestion stack fetches from the host it was told to', () => {
   });
 });
 
-// S3 blocks public access and encrypts by default, but the corpus (ADR-0010) must not rely silently
+// S3 blocks public access and encrypts by default, but the corpus must not rely silently
 // on an account default: 1 assertion per declared protection on the stack that ships.
 describe('the production corpus bucket keeps the protections it declares', () => {
   const corpusBucket = (): Record<string, unknown> => {

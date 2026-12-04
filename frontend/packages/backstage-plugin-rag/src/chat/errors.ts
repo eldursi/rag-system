@@ -62,7 +62,7 @@ export function ragErrorMessage(error: RagError): string {
       );
     case RAG_ERROR_KIND.cancelled:
       return 'Request cancelled.';
-    // Purpose-written (D-218): a 401 or 403 with no backend sentence (in practice from Backstage),
+    // Purpose-written: a 401 or 403 with no backend sentence (in practice from Backstage),
     // and the API's own shared-secret refusal, whose body says only "forbidden".
     case RAG_ERROR_KIND.notAllowed:
     case 'request/forbidden':

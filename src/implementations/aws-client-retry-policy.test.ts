@@ -1,4 +1,4 @@
-// Every production client factory takes its retry budget from aws-client-config.ts (ADR-0007).
+// Every production client factory takes its retry budget from aws-client-config.ts.
 import { describe, expect, it } from 'vitest';
 import { makeBedrockRerankClient, makeBedrockRuntimeClient } from './bedrock/client.js';
 import { makeDynamoDocumentClient, makeDynamoReadClient } from './dynamo/client.js';

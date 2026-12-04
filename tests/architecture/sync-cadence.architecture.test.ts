@@ -1,4 +1,4 @@
-// Architecture test (D-39, D-40, D-137): the sync cadence survives 1 missed run. The schedule, a healthy run,
+// Architecture test: the sync cadence survives 1 missed run. The schedule, a healthy run,
 // the ownership expiries and the stale-index threshold live in different files; this test relates them, reading
 // the deployed values from the synthesized stacks.
 import { describe, it, expect } from 'vitest';
@@ -27,7 +27,7 @@ function worstAgeAfterOneMissHours(hours: readonly number[]): number {
   return Math.max(...g.map((gap, i) => gap + g[(i + 1) % g.length]!));
 }
 
-// The deployed stale-index threshold (D-75), read off the synthesized query Lambda.
+// The deployed stale-index threshold, read off the synthesized query Lambda.
 const deployedIndexWarnHours = (): number => Number(queryLambdaEnv(synthRetrieval()).INDEX_WARN_AFTER_HOURS);
 
 const configured = (): Template => synthIngestion({ gitlabProjects: 'group/repo', confluenceSpaces: 'ENG' });
@@ -47,7 +47,7 @@ describe('architecture: the sync cadence survives one missed run', () => {
       .toBeLessThan(threshold);
   });
 
-  // D-265: expiries are fixed from an execution start. The import expiry covers the ImportSource timeout
+  // Expiries are fixed from an execution start. The import expiry covers the ImportSource timeout
   // plus the queue handoff (and so 1 importer call after a timeout); the index expiry is the IndexSource timeout.
   // Recovery after expiry still needs a terminal holder and a drain (ingestion/aws/source-lock.ts).
   it('the ownership expiries cover their machine timeouts', () => {
@@ -100,7 +100,7 @@ describe('architecture: the sync cadence survives one missed run', () => {
 
 // The freshness alarm is the only thing that tells an Owner the index is going stale, and it
 // has to sit in a window bounded on BOTH sides. Too early and it pages on a slow but correct run,
-// which trains people to ignore it. Too late and users already see a stale index (D-75).
+// which trains people to ignore it. Too late and users already see a stale index.
 describe('architecture: the freshness alarm warns before users see a stale index', () => {
   it('does not page on the longest silence a healthy system can produce', () => {
     expect(FRESHNESS_ALARM_WINDOW_HOURS,
@@ -119,7 +119,7 @@ describe('architecture: the freshness alarm warns before users see a stale index
 
   it('derives from the cadence and a healthy run, not from a machine timeout', () => {
     // The 24 h backstop timeouts would push the window past 48 h, so it uses HEALTHY_RUN_HOURS.
-    // With unequal gaps a healthy system is silent for the longest gap plus 1 healthy run (D-137).
+    // With unequal gaps a healthy system is silent for the longest gap plus 1 healthy run.
     expect(MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS).toBe(
       Math.max(...gapsHours(SYNC_SCHEDULE_HOURS_UTC)) + HEALTHY_RUN_HOURS,
     );

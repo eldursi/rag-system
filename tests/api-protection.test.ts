@@ -1,5 +1,5 @@
-// Context apiProtection: `none` leaves the API public (ADR-0019: no resource policy, authorization
-// NONE); `secret-header` (ADR-0020) adds the shared secret and wires the query Lambda to read it.
+// Context apiProtection: `none` leaves the API public (no resource policy, authorization
+// NONE); `secret-header` adds the shared secret and wires the query Lambda to read it.
 // An unknown value fails synth with the allowed list.
 import { describe, it, expect } from 'vitest';
 import { queryLambda as queryFn, synthRetrieval as synth } from './support/synth.js';
@@ -27,7 +27,7 @@ describe('apiProtection context on the retrieval stack', () => {
   });
 });
 
-describe('apiProtection secret-header (ADR-0020)', () => {
+describe('apiProtection secret-header', () => {
   const t = synth({ apiProtection: 'secret-header' });
   const secrets = t.findResources('AWS::SecretsManager::Secret');
   const [secretId] = Object.keys(secrets);

@@ -244,7 +244,7 @@ describe('objectKey', () => {
 
 // The implementation defaults are never reached in production: `numberOfResults` and `suppressDeprecated`
 // are required fields of the reviewed config. `suppressDeprecated: false` turns off the deprecation
-// filter (ADR-0010) in production, so a change here must be deliberate.
+// filter in production, so a change here must be deliberate.
 describe('the reviewed production config', () => {
   const production = JSON.parse(
     readFileSync(new URL('../../../deployment/production.json', import.meta.url), 'utf8'),

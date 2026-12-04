@@ -1,4 +1,4 @@
-// Test double (ADR-0012): returns a chosen index state (current, stale, never synced, partial) or
+// Test double: returns a chosen index state (current, stale, never synced, partial) or
 // the Content pause, so tests can check that only the pause blocks.
 import { err, ok, type Result } from '../../core/result/result.js';
 import type { FreshnessError } from '../../core/errors/errors.js';

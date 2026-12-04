@@ -19,7 +19,7 @@ body:json {
     "traceId": "{{traceId}}",
     "verdict": "down",
     "category": "outdated",
-    "comment": "Bruno check: thumbs-down email (D-270)"
+    "comment": "Bruno check: thumbs-down email"
   }
 }
 
@@ -31,7 +31,7 @@ assert {
 docs {
   Needs the traceId captured by "Query - grounded question" (run that first in the same session).
   Proves POST /feedback accepts a thumbs-down with a category and a comment.
-  Each thumbs-down also sends 1 email to the alarm inbox (OpsAlerts) within about 1 minute (D-270).
+  Each thumbs-down also sends 1 email to the alarm inbox (OpsAlerts) within about 1 minute.
   There is no daily cap, and a second run on the same traceId sends another email.
   Check the inbox by hand: release check FB-3 in docs/release-checks.md.
 }

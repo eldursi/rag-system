@@ -269,7 +269,7 @@ describe('RagClient.query response normalisation', () => {
   });
 });
 
-// The API has no IP allowlist and no authentication of its own (ADR-0019), so API Gateway
+// The API has no IP allowlist and no authentication of its own, so API Gateway
 // sends no bodiless 401 or 403. Such a response comes from a proxy in front of the API, in practice
 // the Backstage proxy. The reader gets proxy guidance.
 describe('a bodiless 401 or 403 from a proxy tells the reader what to do about it', () => {

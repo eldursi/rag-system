@@ -92,7 +92,7 @@ describe('RagChatWidget: Backstage refusals', () => {
 
     const alert = within(panel).getByRole('alert');
     expect(within(alert).getByText('Access refused')).toBeTruthy();
-    // D-218: the owner-approved text.
+    // The owner-approved text.
     expect(alert.textContent).toContain('Ask the docs refused this request. If you use Backstage, sign in again.');
   });
 });

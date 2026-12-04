@@ -73,9 +73,9 @@ export const INDEXED_PREFIXES = [CORPUS_PREFIX, CONFLUENCE_PREFIX] as const;
 // EU only for model calls: prompts carry retrieved document text. A geography-prefixed
 // inference profile (`global.`, `us.`, `apac.` ...) routes outside the EU; only `eu.` stays inside it.
 // Un-prefixed ids (in-region profiles, foundation models) are left to the region checks.
-// The 6 EU Regions the `eu.` inference profile routes to (D-164). The query
+// The 6 EU Regions the `eu.` inference profile routes to. The query
 // role grants foundation-model invocation only in these Regions, not in `*`, and the deploy-time
-// model Region check (infra/model-region-check.ts) refuses any other model destination (D-204).
+// model Region check (infra/model-region-check.ts) refuses any other model destination.
 export const EU_INFERENCE_REGIONS = [
   'eu-north-1',
   'eu-west-3',
@@ -138,7 +138,7 @@ export function parseOnOff(value: unknown, name: string): boolean | undefined {
   throw new Error(`${name} context must be on or off (got ${JSON.stringify(value)})`);
 }
 
-// Context `queryApiMigration`: `regional-first` is deploy 1 of 2 for an API that is still EDGE (D-169).
+// Context `queryApiMigration`: `regional-first` is deploy 1 of 2 for an API that is still EDGE.
 // API Gateway refuses the endpoint type and the enhanced security policy in 1 update. Unset = end state.
 export function parseQueryApiMigration(value: unknown): 'regional-first' | undefined {
   if (value === undefined || value === '') return undefined;

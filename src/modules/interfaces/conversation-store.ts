@@ -22,6 +22,6 @@ export interface ConversationStore {
   recent(sessionId: string): Promise<Result<readonly RecordedTurn[], ConversationStoreError>>;
   // Replaces the session's window with `turns` (oldest first, at most the window setting). The last turn is
   // the new one. If another request saved a turn since the caller read, the store re-reads and appends
-  // the new turn after the stored ones under the next number (D-234).
+  // the new turn after the stored ones under the next number.
   save(sessionId: string, turns: readonly RecordedTurn[]): Promise<Result<void, ConversationStoreError>>;
 }

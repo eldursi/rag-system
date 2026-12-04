@@ -41,7 +41,7 @@ describe('wiring file', () => {
     expect(app.auditLog).toBeDefined();
   });
 
-  // D-206: a deployment with no source (the dev default) serves the sample corpus. The index age is
+  // A deployment with no source (the dev default) serves the sample corpus. The index age is
   // then unknown, and every response says so (`updatedAt: null`, `stale: true`).
   it.each([
     ['empty', ''],
@@ -86,7 +86,7 @@ describe('the cold-start settings read', () => {
   });
 
   it('lists no removed variable', () => {
-    // GENERATION_PATH and QUERY_DECOMPOSITION went with the RetrieveAndGenerate rollback (D-203).
+    // GENERATION_PATH and QUERY_DECOMPOSITION went with the RetrieveAndGenerate rollback.
     for (const removed of ['GENERATION_PATH', 'QUERY_DECOMPOSITION', 'MAX_AGENT_ITERATION']) {
       expect(QUERY_ENV_NAMES).not.toContain(removed);
     }
@@ -138,7 +138,7 @@ describe('non-answer check model selection', () => {
   });
 });
 
-// API protection (ADR-0020): API_PROTECTION selects the edge mode. Unset is `none` (no proxy
+// API protection: API_PROTECTION selects the edge mode. Unset is `none` (no proxy
 // secret); `secret-header` needs the secret's ARN; anything else fails at cold start.
 describe('API protection mode', () => {
   it('has no shared secret by default', () => {
@@ -158,7 +158,7 @@ describe('API protection mode', () => {
   });
 });
 
-// 1 generation implementation since D-203: Converse, with or without a reranker. A leftover
+// 1 generation implementation since Converse, with or without a reranker. A leftover
 // GENERATION_PATH in the environment is ignored, like any variable the contract does not list.
 describe('the generation implementation', () => {
   const generationOf = (env: NodeJS.ProcessEnv): unknown =>
@@ -171,7 +171,7 @@ describe('the generation implementation', () => {
   });
 });
 
-// The retriever is the S3 Vectors hybrid retriever (D-235): it needs the index ARN and the KB's embedding
+// The retriever is the S3 Vectors hybrid retriever: it needs the index ARN and the KB's embedding
 // model. The input-output guardrail is applied on this path too (C3).
 describe('retrieval wiring', () => {
   const configOf = (env: NodeJS.ProcessEnv): ConverseGenerationConfig =>

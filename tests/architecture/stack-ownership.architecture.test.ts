@@ -1,4 +1,4 @@
-// Architecture test (ADR-0016/0017): evidence resources live in RagIngestionStack, serving resources in
+// Architecture test: evidence resources live in RagIngestionStack, serving resources in
 // RagRetrievalStack, and neither drifts into the other. The sync machines' paths are pinned in
 // architecture/sync-machines (ImportSource), index-source-construct.test.ts (IndexSource) and architecture/source-record.
 import { describe, it, expect } from 'vitest';
@@ -9,13 +9,13 @@ import { importerProperties, synthIngestion, synthRetrieval, synthStacks } from 
 // Both sources configured: the 2 sync machines exist.
 const configuredTemplate = (): Template => synthIngestion({ gitlabProjects: 'team/repo-a', confluenceSpaces: 'ENG' });
 
-// ARCHITECTURE TEST (ADR-0016/0017, author-owned): the two-stack split. IngestionStack owns the corpus,
+// ARCHITECTURE TEST (author-owned): the two-stack split. IngestionStack owns the corpus,
 // the system state table, and the S3 Vectors Knowledge Base; RetrievalStack owns /query serving.
 // Resources must never drift across the boundary.
-describe('architecture: stack ownership (ADR-0016/0017)', () => {
+describe('architecture: stack ownership', () => {
   const { ingestionTemplate: template, retrievalTemplate } = synthStacks();
 
-  // Cannot change in place (D-22): float32/1024/cosine for Titan V2. The KB's own AMAZON_BEDROCK_TEXT and
+  // Cannot change in place: float32/1024/cosine for Titan V2. The KB's own AMAZON_BEDROCK_TEXT and
   // AMAZON_BEDROCK_METADATA must be non-filterable, or large chunks are rejected at ingestion.
   it('IngestionStack owns the S3 Vectors index with the pinned parameters', () => {
     template.resourceCountIs('AWS::S3Vectors::VectorBucket', 1);
@@ -29,14 +29,14 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
     });
   });
 
-  // D-255: nothing in RagRetrievalStack reads the KB id since D-254, so IngestionStack exports none.
+  // Nothing in RagRetrievalStack reads the KB id, so IngestionStack exports none.
   it('IngestionStack exports no Knowledge Base id', () => {
     const outputs = Object.keys(template.toJSON().Outputs ?? {});
     expect(outputs.filter((key) => key.includes('KnowledgeBaseId'))).toEqual([]);
   });
 
   // Verifies the KB is the classic VECTOR type on S3_VECTORS storage wired by ARNs - the
-  // ADR-0017 engine, provisioned natively (no custom-resource Lambda in this path).
+  // The engine is provisioned natively (no custom-resource Lambda in this path).
   it('IngestionStack owns the S3 Vectors knowledge base', () => {
     template.hasResourceProperties('AWS::Bedrock::KnowledgeBase', {
       KnowledgeBaseConfiguration: Match.objectLike({ Type: 'VECTOR' }),
@@ -51,7 +51,7 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
   });
 
   // 1 data source per prefix (an S3 data source takes at most 1 inclusion prefix), each with the
-  // chunking that cannot change in place (ADR-0021). The `-sem` name suffix lets a replacement avoid a name clash (D-22).
+  // chunking that cannot change in place. The `-sem` name suffix lets a replacement avoid a name clash.
   it('IngestionStack has one single-prefix data source per indexed prefix', () => {
     template.resourceCountIs('AWS::Bedrock::DataSource', 2);
     for (const prefix of ['gitlab/', 'confluence/']) {
@@ -78,20 +78,20 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
   });
 
   // Verifies the evidence spine is present: corpus bucket, the system state table (source records, locks,
-  // the Content pause, the Spend stop and counters; ADR-0024), importer Lambda. The table remains evidence-owned
+  // the Content pause, the Spend stop and counters), importer Lambda. The table remains evidence-owned
   // so the sync workflow can write verified last complete syncs without reversing the stack dependency.
   it('IngestionStack owns the evidence spine', () => {
     template.resourceCountIs('AWS::DynamoDB::Table', 1);
     template.hasResourceProperties('AWS::DynamoDB::Table', {
       KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
     });
-    // The importers have no dead-letter queue (D-135): the machines invoke them synchronously.
+    // The importers have no dead-letter queue: the machines invoke them synchronously.
     template.resourceCountIs('AWS::SQS::Queue', 0);
     template.hasResourceProperties('AWS::Lambda::Function', importerProperties('confluence'));
   });
 
   // Verifies the serving stack runs the s3-vectors engine: /query REST API present, a query
-  // Lambda, and the Converse call granted. The managed-KB engine was removed (D-127).
+  // Lambda, and the Converse call granted. The managed-KB engine was removed.
   it('RetrievalStack serves /query on the s3-vectors engine', () => {
     retrievalTemplate.resourceCountIs('AWS::ApiGateway::RestApi', 1);
     retrievalTemplate.hasResourceProperties('AWS::Lambda::Function', {
@@ -144,23 +144,23 @@ describe('architecture: stack ownership (ADR-0016/0017)', () => {
   });
 
   // With no importer configured there is no state machine; with importers, 2 Standard machines own
-  // the sync (ADR-0022): ImportSource (imports, 1 execution per source) and IndexSource (ingestion job, commit).
+  // the sync: ImportSource (imports, 1 execution per source) and IndexSource (ingestion job, commit).
   it('ImportSource and IndexSource are the only sync owners when importers are configured', () => {
     template.resourceCountIs('AWS::StepFunctions::StateMachine', 0); // unconfigured default
 
     const t = configuredTemplate();
     t.resourceCountIs('AWS::StepFunctions::StateMachine', 2);
     for (const machine of Object.values(t.findResources('AWS::StepFunctions::StateMachine'))) {
-      expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min (ADR-0016)
+      expect(machine.Properties.StateMachineType ?? 'STANDARD').toBe('STANDARD'); // Express caps at 5 min
     }
-    // The construct ids are ImportSource and IndexSource, the names the docs use (D-266).
+    // The construct ids are ImportSource and IndexSource, the names the docs use.
     expect(Object.keys(definitions(t)).map((id) => /^(ImportSource|IndexSource)/.exec(id)?.[1]).sort()).toEqual(['ImportSource', 'IndexSource']);
   });
 
   // The control table also holds the Content pause. Each importer's engine writes only its
-  // own source record (`lock#<source>`, `source#<source>`, D-70): a blanket grant would let an
+  // own source record (`lock#<source>`, `source#<source>`): a blanket grant would let an
   // importer bug clear an Owner's pause or write the other source's last complete sync.
-  // Ticket 01, D-265: the importers write no source record. ImportSource only marks draining and releases the
+  // Ticket 01, the importers write no source record. ImportSource only marks draining and releases the
   // ownership items; the acceptance Lambda writes only them; only FinaliseResult (FinaliseFn) writes a last complete sync.
   it('importers write no source record; ImportSource and the acceptance Lambda write only the ownership items; only FinaliseFn writes the last complete sync', () => {
     const policies = Object.entries(configuredTemplate().findResources('AWS::IAM::Policy'));

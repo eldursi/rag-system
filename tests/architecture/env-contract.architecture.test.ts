@@ -1,4 +1,4 @@
-// Architecture test: the query Lambda env is written from contracts/query-settings.ts and read only through it (D-104).
+// Architecture test: the query Lambda env is written from contracts/query-settings.ts and read only through it.
 // infra writes the variables and src/compose.ts reads them, with no compiler link between the two.
 // This synthesizes the real stack and boots the real wiring file with its env. A dropped
 // optional variable changes behaviour silently, so the guards below name each one.
@@ -21,7 +21,7 @@ describe('architecture: the query Lambda env contract satisfies the wiring file'
     expect(() => createProductionApp(env)).not.toThrow();
   });
 
-  // ADR-0020 (D-95): secret-header mode adds API_PROTECTION and API_PROTECTION_SECRET_ARN. Both
+  // Secret-header mode adds API_PROTECTION and API_PROTECTION_SECRET_ARN. Both
   // halves must agree on the names, or the Lambda fails at cold start (or, worse, serves openly).
   it('composes the production app in secret-header mode, with the shared secret wired', () => {
     const env = asDeployedEnv(queryLambdaEnv({ apiProtection: 'secret-header' }));
@@ -35,7 +35,7 @@ describe('architecture: the query Lambda env contract satisfies the wiring file'
     expect(queryLambdaEnv().MODEL_ARN, 'compose requires MODEL_ARN at cold start').toBeDefined();
   });
 
-  // D-127: one engine, so no engine switch. The managed-KB engine and RETRIEVAL_BACKEND were removed.
+  // One engine, so no engine switch. The managed-KB engine and RETRIEVAL_BACKEND were removed.
   it('deploys no RETRIEVAL_BACKEND engine switch', () => {
     expect(queryLambdaEnv().RETRIEVAL_BACKEND).toBeUndefined();
   });
@@ -54,14 +54,14 @@ describe('architecture: the query Lambda env contract satisfies the wiring file'
     // Absent => the freshness check has nothing to check and admits every query.
     expect(vars.FRESHNESS_REQUIRED_SOURCES, 'freshness check needs its source list').toBeDefined();
     // Absent => requiredPositiveInt throws; present but wrong => the stale-index warning moves
-    // silently. D-75 replaced the 28-hour refusal (MAX_FRESHNESS_SECONDS) with this threshold.
+    // silently. This threshold replaced the 28-hour refusal (MAX_FRESHNESS_SECONDS).
     expect(vars.INDEX_WARN_AFTER_HOURS, 'context indexWarnAfterHours, default 48').toBe('48');
-    expect(vars.MAX_FRESHNESS_SECONDS, 'the 28-hour refusal is gone (D-75)').toBeUndefined();
+    expect(vars.MAX_FRESHNESS_SECONDS, 'the 28-hour refusal is gone').toBeUndefined();
     // Absent => entry.ts computes an empty allowlist and every browser request is rejected.
     expect(vars.TRUSTED_ORIGINS, 'browser access').toBe('https://backstage.example.test');
   });
 
-  // D-75: the stale-index threshold is configuration. The context reaches the Lambda, and a value
+  // The stale-index threshold is configuration. The context reaches the Lambda, and a value
   // that is not a positive whole number of hours fails synth rather than cold start.
   it('deploys the indexWarnAfterHours context as INDEX_WARN_AFTER_HOURS', () => {
     expect(queryLambdaEnv({ indexWarnAfterHours: '72' }).INDEX_WARN_AFTER_HOURS).toBe('72');
@@ -69,16 +69,16 @@ describe('architecture: the query Lambda env contract satisfies the wiring file'
   });
 });
 
-// 1 answer path since D-203: Converse. The RetrieveAndGenerate rollback, GENERATION_PATH and context
+// 1 answer path since Converse. The RetrieveAndGenerate rollback, GENERATION_PATH and context
 // `generationPath` were removed. The reranker ARN and the Rerank grant exist only when set.
-describe('architecture: the one answer path (D-180, D-203)', () => {
+describe('architecture: the one answer path', () => {
   const queryPolicyActions = (overrides: Record<string, unknown> = {}): string[] => {
     const json = JSON.stringify(synthRetrieval({ ...PRODUCTION_CONTEXT, ...overrides }).findResources('AWS::IAM::Policy'));
     return [...json.matchAll(/"(bedrock:[A-Za-z]+)"/g)].map((m) => m[1]!);
   };
   const RERANKER = 'arn:aws:bedrock:eu-central-1::foundation-model/test-reranker';
 
-  // D-180 (owner, 2026-11-26): the answer path is Converse with hybrid S3 Vectors retrieval.
+  // The answer path is Converse with hybrid S3 Vectors retrieval.
   it('defaults to Converse + hybrid retrieval: no reranker variable and no Rerank grant', () => {
     const vars = queryLambdaEnv();
     expect(vars.VECTOR_INDEX_ARN).toBeDefined();
@@ -86,13 +86,13 @@ describe('architecture: the one answer path (D-180, D-203)', () => {
     expect(queryPolicyActions()).not.toContain('bedrock:Rerank');
   });
 
-  // D-203: no path switch. A leftover context `generationPath` is not read: it changes nothing.
+  // No path switch. A leftover context `generationPath` is not read: it changes nothing.
   it('deploys no GENERATION_PATH and grants no bedrock:RetrieveAndGenerate', () => {
     expect(queryLambdaEnv().GENERATION_PATH).toBeUndefined();
     expect(queryLambdaEnv({ generationPath: 'retrieve-and-generate' })).toEqual(queryLambdaEnv());
     expect(queryPolicyActions()).not.toContain('bedrock:RetrieveAndGenerate');
     expect(queryPolicyActions()).toEqual(expect.arrayContaining(['bedrock:InvokeModel', 'bedrock:ApplyGuardrail']));
-    expect(queryPolicyActions(), 'D-235: no KB Retrieve').not.toContain('bedrock:Retrieve');
+    expect(queryPolicyActions(), 'no KB Retrieve').not.toContain('bedrock:Retrieve');
   });
 
   it('turns the Rerank step on with its reranker, grants, and composes', () => {
@@ -103,7 +103,7 @@ describe('architecture: the one answer path (D-180, D-203)', () => {
     expect(() => createProductionApp(asDeployedEnv(vars))).not.toThrow();
   });
 
-  // D-106: Rerank also needs bedrock:InvokeModel on the reranker model, which lives in eu-central-1
+  // Rerank also needs bedrock:InvokeModel on the reranker model, which lives in eu-central-1
   // (https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-prereq.html). An eu-west-1-only
   // foundation-model grant would make every Rerank call fail with AccessDenied.
   it('grants bedrock:InvokeModel on the eu-central-1 reranker model', () => {
@@ -114,9 +114,9 @@ describe('architecture: the one answer path (D-180, D-203)', () => {
   });
 });
 
-// D-265: ownership expiries are fixed from an execution start, and only the acceptance Lambda writes them.
+// Ownership expiries are fixed from an execution start, and only the acceptance Lambda writes them.
 // A hard-coded fallback on the construct would still compile, so this checks the synthesized values.
-describe('architecture: the deployed ownership expiries are IMPORT_LOCK and INDEX_LOCK (D-265)', () => {
+describe('architecture: the deployed ownership expiries are IMPORT_LOCK and INDEX_LOCK', () => {
   it('the acceptance Lambda alone carries the expiries; no importer carries a lock length', () => {
     const template = synthIngestion(PRODUCTION_CONTEXT);
     const vars = Object.values(template.findResources('AWS::Lambda::Function'))
@@ -133,7 +133,7 @@ describe('architecture: the deployed ownership expiries are IMPORT_LOCK and INDE
 });
 
 // Two directions: every contract key is deployable, and compose reads nothing unlisted.
-describe('architecture: the query Lambda env contract file (D-104)', () => {
+describe('architecture: the query Lambda env contract file', () => {
   const CONTRACT_KEYS = [...QUERY_ENV_NAMES].sort();
   // Written by CDK's paramsAndSecrets option, not by this project; listed in the contract's `PLATFORM_ENV`.
   const EXTENSION_KEYS: string[] = PLATFORM_ENV.filter((v) => v.writer === 'paramsAndSecrets').map((v) => v.name);

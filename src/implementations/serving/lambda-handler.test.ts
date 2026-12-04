@@ -1,5 +1,5 @@
 // lambda-handler tests: prove the API Gateway event ↔ QueryRequest/QueryResponse mapping on the
-// FAKE router graph (zero AWS). There is no IP allowlist (ADR-0019).
+// FAKE router graph (zero AWS). There is no IP allowlist.
 import { describe, it, expect, vi } from 'vitest';
 import { makeApiGatewayHandler, makeFeedbackHandler, type ApiGatewayProxyEvent } from './lambda-handler.js';
 import { createFakeRouter } from '../../compose.js';
@@ -48,7 +48,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  // D-208: the API has no idempotency key. A request with only `text` is served, and its audit
+  // The API has no idempotency key. A request with only `text` is served, and its audit
   // record has no such field; a caller that still sends the old header or field is served too.
   it('serves a request with only text and writes an audit record without an idempotency key', async () => {
     const audit = new FakeAuditLog();
@@ -144,7 +144,7 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  // M9 (ADR-0019): a request rejected at the edge is still audit-logged, with outcome 'rejected'
+  // M9: a request rejected at the edge is still audit-logged, with outcome 'rejected'
   // and the source IP, so probing is still visible.
   it('audit-logs a malformed request as rejected', async () => {
     const audit = new FakeAuditLog();
@@ -236,10 +236,10 @@ describe('makeApiGatewayHandler (fakes, no AWS calls)', () => {
   });
 });
 
-// secret-header mode (ADR-0020): the API accepts a request only when x-rag-shared-secret equals
+// secret-header mode: the API accepts a request only when x-rag-shared-secret equals
 // the deployed secret. A missing or wrong header is a 403 BEFORE the cost guard, so an anonymous
 // caller cannot spend the org-wide cap, and it is audited best effort like other edge rejects.
-describe('secret-header API protection (ADR-0020)', () => {
+describe('secret-header API protection', () => {
   const SECRET = 's3cret-value-from-secrets-manager';
   const sharedSecret = async () => SECRET;
   const question = JSON.stringify({ text: 'how do services depend on each other?' });
@@ -252,7 +252,7 @@ describe('secret-header API protection (ADR-0020)', () => {
     ['without the header', {}],
     ['with a wrong header', { 'x-rag-shared-secret': 'guess' }],
     ['with an empty header', { 'x-rag-shared-secret': '' }],
-    // The header was renamed in 1 step, with no compatibility read (D-221): the old name is refused.
+    // The header was renamed in 1 step, with no compatibility read: the old name is refused.
     ['with the right secret under the old header name', { 'x-rag-proxy-secret': SECRET }],
   ])('rejects a query %s with 403 request/forbidden, audited, before the cost guard', async (_name, headers) => {
     const spent = vi.spyOn(FakeCostGuard.prototype, 'authorizeAnswer');
@@ -356,7 +356,7 @@ describe('the session is bound to x-rag-user in mode secret-header', () => {
     expect(audit.events[2]).toMatchObject({ sessionOwnerMismatch: true, sessionRestarted: true });
   });
 
-  it('in mode none the raw Bedrock id goes back and comes in unbound (ADR-0019 accepted risk)', async () => {
+  it('in mode none the raw Bedrock id goes back and comes in unbound (accepted risk)', async () => {
     const { router, run } = sessionRouter();
     const handler = makeApiGatewayHandler(router, new FakeAuditLog());
 

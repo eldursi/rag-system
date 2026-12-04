@@ -1,4 +1,4 @@
-// A test MCP gateway in front of POST /query (D-207): AWS runs the MCP server, we write configuration only.
+// A test MCP gateway in front of POST /query: AWS runs the MCP server, we write configuration only.
 // Dev only and opt-in (context `mcpGateway=true`); the company gateway replaces it.
 import { CfnOutput } from 'aws-cdk-lib';
 import type { RestApi } from 'aws-cdk-lib/aws-apigateway';
@@ -18,7 +18,7 @@ export class McpGatewayConstruct extends Construct {
     super(scope, id);
     const gateway = new Gateway(this, 'Gateway', {
       gatewayName: 'rag-ask-the-docs-test',
-      authorizerConfiguration: GatewayAuthorizer.withNoAuth(), // no sign-in for now (ADR-0019)
+      authorizerConfiguration: GatewayAuthorizer.withNoAuth(), // no sign-in for now
     });
     const target = gateway.addApiGatewayTarget('QueryTarget', {
       restApi: props.api,

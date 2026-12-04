@@ -1,4 +1,4 @@
-// Finding 1 of the 2026-12-02 code review (D-267): the importer checks its deadline only after each step of
+// Finding 1 of the 2026-12-02 code review: the importer checks its deadline only after each step of
 // CHECKPOINT_EVERY documents, and each call is paced at requestsPerMinute / concurrency. A step that outlasts the
 // headroom between the stop point and the Duration alarm makes healthy calls trip the alarm or time out.
 // Synth must refuse such a setting. The 2 worker constants live in ingestion/core/scope-worker.ts, which the

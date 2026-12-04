@@ -1,4 +1,4 @@
-"""D-155 (ticket 73): the AgentCore built-in judges replace our own LLM judge. Fake client, zero AWS.
+"""The AgentCore built-in judges replace our own LLM judge. Fake client, zero AWS.
 
 `Evaluate` takes 1 evaluator per call and the evaluator id, never an ARN
 (https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_Evaluate.html, read 2026-11-25).

@@ -3,7 +3,7 @@
 // and a copy cannot drift (tests/one-home-constants.test.ts). Pure: no AWS SDK, no CDK.
 
 // The Rerank Region: the one exception to eu-west-1. Bedrock Rerank exists in the EU only in
-// eu-central-1 (https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html; D-56, D-111).
+// eu-central-1 (https://docs.aws.amazon.com/bedrock/latest/userguide/rerank-supported.html).
 // The Rerank client calls it; infra/deployment-config.ts refuses a reranker ARN in another Region.
 export const RERANK_REGION = 'eu-central-1';
 
@@ -13,9 +13,9 @@ export const SPEND_STOP_KEY = 'spend-stop';
 // The Content pause item: scripts/content-pause.ts writes it, DynamoFreshnessCheck reads it.
 export const CONTENT_PAUSE_KEY = 'content-pause';
 
-// The vector index. CANNOT CHANGE IN PLACE (D-22): the dimension is fixed at index creation.
+// The vector index. CANNOT CHANGE IN PLACE: the dimension is fixed at index creation.
 // The embedding dimension: Titan Text Embeddings V2's default output, used by the index and the
 // hybrid retrieval's query embedding.
 export const EMBEDDING_DIMENSIONS = 1024;
-// The KB's chunk-text metadata key, made full-text searchable for hybrid search (D-180).
+// The KB's chunk-text metadata key, made full-text searchable for hybrid search.
 export const TEXT_KEY = 'AMAZON_BEDROCK_TEXT';

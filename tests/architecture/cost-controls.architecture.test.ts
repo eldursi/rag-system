@@ -1,4 +1,4 @@
-// Architecture test (AGENTS.md rule 6, ADR-0007, ADR-0018): the cost backstop. The Budgets topic accepts only
+// Architecture test (AGENTS.md rule 6): the cost backstop. The Budgets topic accepts only
 // this account's budgets; the Budget watcher validates a message before engaging and fails safe;
 // engaging alerts the ops topic; the daily cap, the budgets and anomaly detection keep their values.
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -209,7 +209,7 @@ describe('architecture: cost controls - engaging the Spend stop is not silent (#
     expect(actions && actions.length > 0, 'the engage alarm notifies nobody').toBe(true);
   });
 
-  // GUARD 3d (D-97). A message the Budget watcher cannot parse returns success, so the errors alarm stays
+  // GUARD 3d. A message the Budget watcher cannot parse returns success, so the errors alarm stays
   // OK and the Spend stop silently never trips. It logs BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT, and a
   // metric filter plus an alarm to OpsAlerts must watch for it.
   it('an unrecognised Budgets message raises an ops alarm wired to SNS', () => {
@@ -230,17 +230,17 @@ describe('architecture: cost controls - the day-one daily cap (#14)', () => {
   // GUARD 4. 2000 was calibrated for flat MANAGED pricing; the path is now token-metered on a more
   // expensive model. Both the code default and the checked-in production contract must carry the
   // conservative number, or a deploy silently restores the old ceiling.
-  // D-177 (ADR-0007 amendment 2026-11-26): the owner set the default, which only dev deploys use
+  // The owner set the default, which only dev deploys use
   // (production must set dailyCap in deployment/production.json), to the dev value of 40.
-  it('DEFAULT_DAILY_CAP is the dev value, 40 (D-177)', () => {
+  it('DEFAULT_DAILY_CAP is the dev value, 40', () => {
     expect(DEFAULT_DAILY_CAP).toBe(40);
   });
 
-  // D-147: the owner set the production cap from the expected users (25 × 5 = 125, 2026-11-25), so
+  // The owner set the production cap from the expected users (25 × 5 = 125, 2026-11-25), so
   // production no longer equals the code default. The guard now pins what keeps that safe: the monthly
   // budget, whose 100 % ACTUAL trips the Spend stop, must cover a month at the cap, or the Spend stop
   // stops answers before the cap is reached. The rule is DEPLOYER.md's: dailyCap × 30 × 0.07, rounded up.
-  it('the checked-in production cap is covered by its monthly budget (D-147)', () => {
+  it('the checked-in production cap is covered by its monthly budget', () => {
     const config = JSON.parse(readFileSync(new URL('../../deployment/production.json', import.meta.url), 'utf8'));
     const { dailyCap, monthlyBudgetUsd } = config.context;
     expect(Number.isInteger(dailyCap) && dailyCap > 0).toBe(true);
@@ -248,15 +248,15 @@ describe('architecture: cost controls - the day-one daily cap (#14)', () => {
     expect(monthlyBudgetUsd ?? DEFAULT_MONTHLY_BUDGET_USD).toBeGreaterThanOrEqual(Math.ceil(dailyCap * 30 * 0.07));
   });
 
-  // D-178: the same rule for the defaults a dev deploy uses (cap 40, D-177).
-  it('the default monthly budget covers a month at the default cap (D-178)', () => {
+  // The same rule for the defaults a dev deploy uses (cap 40).
+  it('the default monthly budget covers a month at the default cap', () => {
     expect(DEFAULT_MONTHLY_BUDGET_USD).toBe(84);
     // Whole-number form of × 0.07: 40 * 30 * 0.07 is 84.00000000000001 in floating point.
     expect(DEFAULT_MONTHLY_BUDGET_USD).toBeGreaterThanOrEqual(Math.ceil((DEFAULT_DAILY_CAP * 30 * 7) / 100));
   });
 });
 
-// D-84: the monthly tag-scoped budget owns the automatic stop; the daily budget only
+// The monthly tag-scoped budget owns the automatic stop; the daily budget only
 // alerts; Cost Anomaly Detection watches the project tag (management account) or AWS services.
 type Resource = { Properties?: Record<string, unknown> };
 type BudgetNotification = {
@@ -288,8 +288,8 @@ function watcherTopicId(): string {
 const isWatcherTopic = (address: unknown): boolean => JSON.stringify(address) === JSON.stringify({ Ref: watcherTopicId() });
 const isOpsTopic = (address: unknown): boolean => JSON.stringify(address).includes('OpsAlerts');
 
-describe('architecture: cost controls - the monthly budget owns the automatic stop (D-84)', () => {
-  it('a monthly budget scoped to the project cost-allocation tag exists, default 84 USD (D-178)', () => {
+describe('architecture: cost controls - the monthly budget owns the automatic stop', () => {
+  it('a monthly budget scoped to the project cost-allocation tag exists, default 84 USD', () => {
     const monthly = budget('MONTHLY');
     expect(monthly.Budget.CostFilters?.TagKeyValue).toEqual(['user:project$rag-system']);
     expect(monthly.Budget.BudgetLimit.Amount).toBe(84);
@@ -332,7 +332,7 @@ describe('architecture: cost controls - the monthly budget owns the automatic st
   });
 });
 
-describe('architecture: cost controls - Cost Anomaly Detection (D-84)', () => {
+describe('architecture: cost controls - Cost Anomaly Detection', () => {
   function synth(context: Record<string, string>): { retrieval: Template; ingestion: Template } {
     const { retrievalTemplate, ingestionTemplate } = synthStacks(context);
     return { retrieval: retrievalTemplate, ingestion: ingestionTemplate };
@@ -386,7 +386,7 @@ describe('architecture: cost controls - Cost Anomaly Detection (D-84)', () => {
     expect((ops[0][1] as Resource).Properties?.KmsMasterKeyId).toBeUndefined();
   });
 
-  it('anomalyMonitorArn subscribes OpsAlerts to an existing monitor and creates none (D-84 amendment)', () => {
+  it('anomalyMonitorArn subscribes OpsAlerts to an existing monitor and creates none', () => {
     const arn = 'arn:aws:ce::123456789012:anomalymonitor/existing';
     const { retrieval } = synth({ anomalyMonitorArn: arn });
     retrieval.resourceCountIs('AWS::CE::AnomalyMonitor', 0);

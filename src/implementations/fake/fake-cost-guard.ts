@@ -1,4 +1,4 @@
-// Test double (ADR-0012): the org-wide cap and Spend stop in memory. Each call counts, then the
+// Test double: the org-wide cap and Spend stop in memory. Each call counts, then the
 // cap or the Spend stop blocks, as in production.
 import { ok, type Result } from '../../core/result/result.js';
 import type { CostGuardError } from '../../core/errors/errors.js';

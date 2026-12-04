@@ -1,4 +1,4 @@
-// AuditLog: the per-request audit record ADR-0019 requires. The sink (CloudWatch) stays
+// AuditLog: the per-request audit record every request needs. The sink (CloudWatch) stays
 // outside core and modules.
 import type { RetrievedSource, Step } from '../../core/entities/entities.js';
 import type { AppError, AuditLogError } from '../../core/errors/errors.js';

@@ -1,5 +1,5 @@
-// Pins the production deployment contract: models are configuration (D-45, D-56), no IP allowlist
-// (D-48), generation settings (D-57), API protection (D-63) and the index-age warning (D-75).
+// Pins the production deployment contract: models are configuration, no IP allowlist
+//, generation settings, API protection and the index-age warning.
 import { describe, expect, it } from 'vitest';
 import { assertDeployableProductionConfig, assertExpectedAccount, contextArguments, parseDeploymentConfig, PRODUCTION_STACKS } from '../infra/deployment-config.js';
 
@@ -39,8 +39,8 @@ describe('production deployment configuration', () => {
     expect(() => assertDeployableProductionConfig(config)).not.toThrow();
   });
 
-  // D-63: apiProtection is optional reviewed context; unset means none, an unknown value is refused.
-  it('validates apiProtection and emits it only when present (D-63)', () => {
+  // apiProtection is optional reviewed context; unset means none, an unknown value is refused.
+  it('validates apiProtection and emits it only when present', () => {
     const withMode = (m: unknown) => ({ ...valid, context: { ...valid.context, apiProtection: m } });
     expect(contextArguments(parseDeploymentConfig(withMode('none')))).toContain('apiProtection=none');
     expect(contextArguments(parseDeploymentConfig(withMode('secret-header')))).toContain('apiProtection=secret-header');
@@ -49,8 +49,8 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withMode(''))).toThrow(/apiProtection/);
   });
 
-  // D-57: generation settings are optional reviewed context; when present they are validated and emitted.
-  it('validates and emits generationTemperature and generationMaxTokens when present (D-57)', () => {
+  // Generation settings are optional reviewed context; when present they are validated and emitted.
+  it('validates and emits generationTemperature and generationMaxTokens when present', () => {
     const withGen = (t: unknown, m: unknown) => ({ ...valid, context: { ...valid.context, generationTemperature: t, generationMaxOutput: m } });
     const args = contextArguments(parseDeploymentConfig(withGen(0, 800)));
     expect(args).toContain('generationTemperature=0');
@@ -59,7 +59,7 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withGen(0.2, 10))).toThrow(/generationMaxTokens/);
   });
 
-  // D-75: the stale-index threshold is optional reviewed context; unset -> the stack default (48).
+  // The stale-index threshold is optional reviewed context; unset -> the stack default (48).
   it('validates and emits sourceImport as JSON when present (spec 3.4)', () => {
     const withExport = (v: unknown) => ({ ...valid, context: { ...valid.context, sourceImport: v } });
     expect(contextArguments(parseDeploymentConfig(withExport({ gitlab: { concurrency: 3 } })))).toContain('sourceImport={"gitlab":{"concurrency":3}}');
@@ -68,23 +68,23 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withExport({ gitlab: { concurrency: 41 } }))).toThrow(/application cap/);
   });
 
-  it('validates and emits indexWarnAfterHours when present (D-75)', () => {
+  it('validates and emits indexWarnAfterHours when present', () => {
     const withWarn = (h: unknown) => ({ ...valid, context: { ...valid.context, indexWarnAfterHours: h } });
     expect(contextArguments(parseDeploymentConfig(withWarn(72)))).toContain('indexWarnAfterHours=72');
     expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('indexWarnAfterHours');
     expect(() => parseDeploymentConfig(withWarn(0))).toThrow(/indexWarnAfterHours/);
   });
 
-  // D-273: the conversation window is optional reviewed context; unset -> the stack default (6).
-  it('validates and emits conversationWindowTurns when present (D-273)', () => {
+  // The conversation window is optional reviewed context; unset -> the stack default (6).
+  it('validates and emits conversationWindowTurns when present', () => {
     const withWindow = (n: unknown) => ({ ...valid, context: { ...valid.context, conversationWindowTurns: n } });
     expect(contextArguments(parseDeploymentConfig(withWindow(10)))).toContain('conversationWindowTurns=10');
     expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('conversationWindowTurns');
     for (const bad of [0, 21]) expect(() => parseDeploymentConfig(withWindow(bad))).toThrow(/conversationWindowTurns/);
   });
 
-  // D-84: budget amounts and the account type are optional reviewed context; unset -> stack defaults.
-  it('validates and emits the budget amounts and organizationManagementAccount when present (D-84)', () => {
+  // Budget amounts and the account type are optional reviewed context; unset -> stack defaults.
+  it('validates and emits the budget amounts and organizationManagementAccount when present', () => {
     const withCost = (extra: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...extra } });
     const args = contextArguments(parseDeploymentConfig(withCost({ dailyBudgetUsd: 20, monthlyBudgetUsd: 50, organizationManagementAccount: true })));
     expect(args).toContain('dailyBudgetUsd=20');
@@ -97,7 +97,7 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withCost({ organizationManagementAccount: 'yes' }))).toThrow(/organizationManagementAccount/);
   });
 
-  it('validates and emits anomalyMonitorArn when present (D-84 amendment)', () => {
+  it('validates and emits anomalyMonitorArn when present', () => {
     const withArn = (v: unknown) => ({ ...valid, context: { ...valid.context, anomalyMonitorArn: v } });
     const arn = 'arn:aws:ce::123456789012:anomalymonitor/11111111-2222-3333-4444-555555555555';
     expect(contextArguments(parseDeploymentConfig(withArn(arn)))).toContain(`anomalyMonitorArn=${arn}`);
@@ -106,8 +106,8 @@ describe('production deployment configuration', () => {
     expect(() => parseDeploymentConfig(withArn(5))).toThrow(/anomalyMonitorArn/);
   });
 
-  // These settings are reviewed production keys (D-104): optional, validated, emitted only when present.
-  it('validates and emits rerankerModelArn, guardrailTier and embeddingModelArn (D-104)', () => {
+  // These settings are reviewed production keys: optional, validated, emitted only when present.
+  it('validates and emits rerankerModelArn, guardrailTier and embeddingModelArn', () => {
     const withKeys = (keys: Record<string, unknown>) => ({ ...valid, context: { ...valid.context, ...keys } });
     const reranker = 'arn:aws:bedrock:eu-central-1::foundation-model/amazon.rerank-v1:0';
     const embedding = 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0';
@@ -121,19 +121,19 @@ describe('production deployment configuration', () => {
     for (const key of ['rerankerModelArn', 'guardrailTier', 'embeddingModelArn']) expect(plain).not.toContain(key);
     expect(() => parseDeploymentConfig(withKeys({ guardrailTier: 'premium' }))).toThrow(/guardrailTier/);
     expect(() => parseDeploymentConfig(withKeys({ rerankerModelArn: 'arn:aws:bedrock:us-west-2::foundation-model/amazon.rerank-v1:0' }))).toThrow(/rerankerModelArn/);
-    // D-111: the only Rerank client calls eu-central-1 (RERANK_REGION), so any other EU region is a
+    // The only Rerank client calls eu-central-1 (RERANK_REGION), so any other EU region is a
     // reviewed config that fails every reranked request at runtime.
     expect(() => parseDeploymentConfig(withKeys({ rerankerModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.rerank-v1:0' }))).toThrow(/eu-central-1/);
     expect(() => parseDeploymentConfig(withKeys({ embeddingModelArn: 'arn:aws:bedrock:eu-central-1::foundation-model/x' }))).toThrow(/embeddingModelArn/);
   });
 
-  it('rejects the removed generationPromptTemplate key (D-129)', () => {
+  it('rejects the removed generationPromptTemplate key', () => {
     expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, generationPromptTemplate: 'off' } })).toThrow(/generationPromptTemplate/);
   });
 
-  // D-203: the RetrieveAndGenerate rollback is gone, with its 2 settings. A reviewed file that still
+  // The RetrieveAndGenerate rollback is gone, with its 2 settings. A reviewed file that still
   // sets one fails review, so nobody believes a rollback exists.
-  it.each([['generationPath', 'retrieve-and-generate'], ['queryDecomposition', false]])('rejects the removed %s key (D-203)', (key, value) => {
+  it.each([['generationPath', 'retrieve-and-generate'], ['queryDecomposition', false]])('rejects the removed %s key', (key, value) => {
     expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, [key]: value } })).toThrow(new RegExp(`unknown: ${key}`));
   });
 
@@ -145,7 +145,7 @@ describe('production deployment configuration', () => {
 
   describe('browser origins are validated, not merely shaped', () => {
     it('rejects a wildcard origin, the exact thing P1 removed from browser CORS', () => {
-      // ADR-0019/P1 replaced wildcard CORS with an explicit allowedOrigins list. A wildcard
+      // P1 replaced wildcard CORS with an explicit allowedOrigins list. A wildcard
       // reaching a reviewed production config would put it straight back.
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['*'] } })).toThrow();
       expect(() => parseDeploymentConfig({ ...valid, context: { ...valid.context, allowedOrigins: ['https://*.example.com'] } })).toThrow();
@@ -182,7 +182,7 @@ describe('production deployment configuration', () => {
       expect(contextArguments(parseDeploymentConfig(valid)).join(' ')).not.toContain('nonAnswerCheckModelArn');
     });
 
-    // D-56: the tagged application inference profile carries the `project` cost tag, so model spend
+    // The tagged application inference profile carries the `project` cost tag, so model spend
     // shows up under the project's budget filter. Its id is random, so the model Region check proves it at deploy
     // by resolving its destinations (infra/model-region-check.ts), not by the ARN text.
     it('accepts an application inference profile for either model', () => {

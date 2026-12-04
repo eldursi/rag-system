@@ -1,4 +1,4 @@
-// D-268 / ADR-0024: shared storage keeps separate responsibilities and action-specific permissions.
+// Shared storage keeps separate responsibilities and action-specific permissions.
 import { describe, expect, it } from 'vitest';
 import { policyStatements, queryLambdaEnv, synthStacks } from './support/synth.js';
 

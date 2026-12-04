@@ -53,11 +53,11 @@ export interface ImportSourceProps {
     readonly settings: SourceImportSettings;
   }[];
   readonly topic: ITopic;
-  /** IndexSource's request queue (ADR-0022). */
+  /** IndexSource's request queue. */
   readonly requestQueue: IQueue;
   /** Holds the `lock#<source>` ownership records. */
   readonly controlTable: ITable;
-  /** IndexSource's acceptance Lambda: its `acquireImport` action is the scheduled ownership check (D-265). */
+  /** IndexSource's acceptance Lambda: its `acquireImport` action is the scheduled ownership check. */
   readonly acceptFn: IFunction;
   /** Off while dev uses the source mock or the credentials are not real (context `syncSchedulesEnabled`). */
   readonly schedulesEnabled: boolean;
@@ -73,7 +73,7 @@ const VALID = `$type(${RESULTS}) = 'array' and $count(${RESULTS}) > 0 and ${CLEA
   + ` and ${CLEANUP}.deferred = 0`
   + ` and $count(${RESULTS}[status != 'complete' and status != 'failed']) = 0`;
 const LISTING = "(status = 'failed' and error = 'ListingUnavailable')";
-/** D-74: unreadable projects or spaces are excluded, so the import stays complete but becomes partial. */
+/** Unreadable projects or spaces are excluded, so the import stays complete but becomes partial. */
 const IMPORT_COMPLETE = `$count(${RESULTS}[status = 'complete' or ${LISTING}]) = $count(${RESULTS})`;
 const PARTIAL = `$count(${RESULTS}[(status = 'complete' and partial = true) or ${LISTING}]) > 0`;
 /** Every item unreadable is a source outage, not a partial import. */

@@ -1,4 +1,4 @@
-// The feedback email as synthesized (D-270): the FeedbackTable stream feeds 1 EventBridge Pipe that
+// The feedback email as synthesized: the FeedbackTable stream feeds 1 EventBridge Pipe that
 // publishes 1 email per thumbs-down to the ops topic. No Lambda, no daily cap, nothing new on the query Lambda.
 import { describe, expect, it } from 'vitest';
 import { policyStatements, queryLambda, synthStacks } from './support/synth.js';

@@ -50,7 +50,7 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     expect(calls[0]!.input).toEqual({ token: createHash('sha256').update('index#exec-1-source').digest('hex') });
   });
 
-  it('evaluates States.JsonToString and States.StringToJson (the completion record, ADR-0022)', () => {
+  it('evaluates States.JsonToString and States.StringToJson (the completion record)', () => {
     const def: AslDefinition = {
       StartAt: 'Call',
       States: {
@@ -67,7 +67,7 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     expect(run.output).toEqual({ parsed: { a: [1] } });
   });
 
-  it('reads [*] in a ResultSelector, applies OutputPath, and evaluates States.ArrayContains (ADR-0022)', () => {
+  it('reads [*] in a ResultSelector, applies OutputPath, and evaluates States.ArrayContains', () => {
     const def: AslDefinition = {
       StartAt: 'Map',
       States: {
@@ -82,7 +82,7 @@ describe('asl-simulator: Task, Parameters, ResultSelector, ResultPath', () => {
     expect(simulate(def, () => ({}), { input: { items: [{ o: 'ok' }] } }).output).toBe(false);
   });
 
-  it('compares 2 paths with StringEqualsPath (ADR-0022, FindOwnJob)', () => {
+  it('compares 2 paths with StringEqualsPath (FindOwnJob)', () => {
     const def: AslDefinition = {
       StartAt: 'Same?',
       States: {
@@ -312,7 +312,7 @@ describe('asl-simulator: JSONata states (QueryLanguage per state)', () => {
   });
 });
 
-describe('JSONata workflow fields used by D-265', () => {
+describe('JSONata workflow fields used by the sync', () => {
   it('inherits query language and evaluates Choice assignments, Map output and terminal output', () => {
     const def = { QueryLanguage: 'JSONata', StartAt: 'Select', States: {
       Select: { Type: 'Choice', Choices: [{ Condition: '{% $states.input.source = "gitlab" %}',

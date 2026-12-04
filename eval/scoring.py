@@ -1,4 +1,4 @@
-"""Offline scorer for /query evaluation runs (D-83) - pure, no AWS, fully unit-testable.
+"""Offline scorer for /query evaluation runs - pure, no AWS, fully unit-testable.
 
 It scores the observations file the live runner (`run_live_eval.mjs`) writes: one entry per evaluation
 case with the /query response (refused flag, answer, citations, traceId) and the audit record read
@@ -6,7 +6,7 @@ by traceId. Evaluation runs only through /query, so it measures what users get.
 
   - Citation recall: an answerable case passes when the answer cites its expected source.
   - Refusal correctness: a `shouldRefuse` case passes when /query refused it.
-  - AgentCore judges (optional, `builtin_judges.py`, D-155): per answered case, a Faithfulness score of
+  - AgentCore judges (optional, `builtin_judges.py`): per answered case, a Faithfulness score of
     0.75 or lower fails the case. Correctness and relevance are reported per category as means and gate
     only where `pass_marks.json` carries a `judge` pass mark (owner input). The Refusal label is information only.
 

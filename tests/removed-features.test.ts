@@ -7,14 +7,14 @@ import { repoPath, walkFiles } from './support/repo.js';
 const SELF = repoPath('tests/removed-features.test.ts');
 const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegExp }[] = [
   {
-    // The Jira live tier (D-47). The `jira-key` identifier kind is not part of it and stays.
+    // The Jira live tier. The `jira-key` identifier kind is not part of it and stays.
     feature: 'Jira live tier',
     roots: ['src', 'infra', 'tests', 'contracts', 'eval', 'scripts', 'frontend/packages'],
     files: /\.(ts|tsx|mjs|js|py|json|html|md)$/,
     pattern: /LiveDataPort|JiraLiveData|NoopLiveData|FakeLiveData|liveDegraded|['"`]live\/|JIRA_/,
   },
   {
-    // Attachment capture and Bedrock Data Automation extraction (D-71). Confluence macros that
+    // Attachment capture and Bedrock Data Automation extraction. Confluence macros that
     // render as an `[attachment: name]` placeholder are not part of it.
     feature: 'attachment extraction',
     roots: ['src', 'infra', 'tests', 'ingestion', 'contracts', 'eval', 'scripts', 'deployment'],
@@ -27,7 +27,7 @@ const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegEx
     ].join('|')),
   },
   {
-    // The IP allowlist (ADR-0019): a context key nobody reads would let an Owner believe the API is gated.
+    // The IP allowlist: a context key nobody reads would let an Owner believe the API is gated.
     feature: 'IP allowlist',
     roots: ['infra', 'src', 'scripts', 'deployment'],
     files: /\.(ts|mjs|js|json|sh|html)$/,
@@ -35,14 +35,14 @@ const REMOVED: { feature: string; roots: string[]; files: RegExp; pattern: RegEx
   },
   {
     // The RetrieveAndGenerate rollback answer path, its switch, its prompt file and its query
-    // decomposition (D-203). Converse is the 1 answer path. Tests may name the removed keys to prove them gone.
+    // decomposition. Converse is the 1 answer path. Tests may name the removed keys to prove them gone.
     feature: 'RetrieveAndGenerate rollback',
     roots: ['src', 'infra', 'contracts', 'scripts', 'deployment'],
     files: /^(?!.*\.test\.ts$).*\.(ts|mjs|js|json|sh|txt)$/,
     pattern: /RetrieveAndGenerate|S3VectorsRetrieval|s3-vectors-retrieval|GENERATION_PATH|generationPath|GenerationPath|QUERY_DECOMPOSITION|queryDecomposition|generation-prompt/,
   },
   {
-    // The Lambda feedback notifier and its daily cap (D-270). An EventBridge Pipe sends the thumbs-down email.
+    // The Lambda feedback notifier and its daily cap. An EventBridge Pipe sends the thumbs-down email.
     feature: 'feedback notifier Lambda and daily cap',
     roots: ['src', 'infra', 'contracts', 'scripts'],
     files: /\.(ts|mjs|js|json|sh)$/,

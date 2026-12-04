@@ -1,4 +1,4 @@
-// InvocationLoggingConstruct (D-153; Generative AI Lens GENOPS02-BP02): turns on Amazon Bedrock model
+// InvocationLoggingConstruct (Generative AI Lens GENOPS02-BP02): turns on Amazon Bedrock model
 // invocation logging to 1 CloudWatch log group. Owner decision 2026-11-25: "I still need logging".
 //
 // The setting is 1 per account and Region: it also logs other workloads' Bedrock calls there, and it
@@ -8,7 +8,7 @@
 // masks them. AWS: "you must assume that these prompt and completion logs contain sensitive
 // information ... encrypt log data with a KMS key, apply a data protection policy to the log group"
 // (https://aws.amazon.com/blogs/security/implementing-least-privilege-access-for-amazon-bedrock/, read
-// 2026-11-25). So: a KMS key with rotation, 30-day retention (D-26), and masking on read for anyone
+// 2026-11-25). So: a KMS key with rotation, 30-day retention, and masking on read for anyone
 // without logs:Unmask. Masking starts at ingestion; it is not retroactive.
 //
 // CloudFormation has no resource type for this setting (the regional availability API rejects
@@ -46,7 +46,7 @@ export class InvocationLoggingConstruct extends Construct {
     }, stack);
 
     const key = new Key(this, 'Key', {
-      description: 'Encrypts the Bedrock model invocation logs (D-153)',
+      description: 'Encrypts the Bedrock model invocation logs',
       enableKeyRotation: true,
       removalPolicy: props.removalPolicy,
       pendingWindow: Duration.days(7),
@@ -65,7 +65,7 @@ export class InvocationLoggingConstruct extends Construct {
       encryptionKey: key,
       dataProtectionPolicy: new DataProtectionPolicy({
         name: 'rag-bedrock-invocations-masking',
-        description: 'Masks personal data in Bedrock invocation logs for readers without logs:Unmask (D-153)',
+        description: 'Masks personal data in Bedrock invocation logs for readers without logs:Unmask',
         identifiers: MASKED,
       }),
       removalPolicy: props.removalPolicy,
@@ -81,7 +81,7 @@ export class InvocationLoggingConstruct extends Construct {
           ArnLike: { 'aws:SourceArn': `arn:${stack.partition}:bedrock:${stack.region}:${stack.account}:*` },
         },
       }),
-      description: 'Bedrock writes model invocation logs to /rag/bedrock-invocations (D-153)',
+      description: 'Bedrock writes model invocation logs to /rag/bedrock-invocations',
     });
     logGroup.grant(role, 'logs:CreateLogStream', 'logs:PutLogEvents');
 

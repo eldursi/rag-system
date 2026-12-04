@@ -4,13 +4,13 @@
 // AGENTS.md rule 1: a misconfigured env cannot send traffic to another region.
 export const AWS_REGION = 'eu-west-1';
 
-// ADR-0007: one cost-guarded execution makes one SDK attempt on writes and model calls. A caller
+// One cost-guarded execution makes one SDK attempt on writes and model calls. A caller
 // retry becomes a new, separately counted admission; hidden SDK retries must not create unseen
 // model attempts or retry an uncertain counter write.
 export const MAX_ATTEMPTS_PER_APPLICATION_EXECUTION = 1;
 
 // DynamoDB reads that spend no model tokens (the Spend stop GetItem, the freshness BatchGetItem)
-// are safe to retry (ADR-0007 amendment, D-138).
+// are safe to retry.
 export const MAX_ATTEMPTS_FOR_DYNAMO_READS = 3;
 
 // The audit write: a duplicate log event is acceptable, a lost one is not. 3 is the SDK's

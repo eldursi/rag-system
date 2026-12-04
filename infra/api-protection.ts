@@ -1,7 +1,7 @@
 // API protection modes for the /query REST API. A mode is named in API_PROTECTION_MODES
 // (contracts/query-settings.ts, which parses context `apiProtection` for synth, cold start and the
-// production config) and gets its resources here; the type check makes both lists agree. Two modes exist (ADR-0020, D-95):
-//   - `none` (default): the public API of ADR-0019;
+// production config) and gets its resources here; the type check makes both lists agree. Two modes exist:
+//   - `none` (default): the public API, by owner decision;
 //   - `secret-header`: the query Lambda accepts a request only when `x-rag-shared-secret` equals a
 //     Secrets Manager secret this mode creates; the Owner sets the value in AWS and in the
 //     Backstage backend plugin (`rag.sharedSecret`). It is the control for anonymous cap exhaustion.
@@ -21,13 +21,13 @@ export interface ApiProtection {
 }
 
 const MODES = {
-  none: () => ({ restApi: {} }), // no policy, no authorizer: public by owner decision (ADR-0019)
+  none: () => ({ restApi: {} }), // no policy, no authorizer: public by owner decision
   'secret-header': (scope: Construct) => ({
     restApi: {},
     // Logical id `ProxySecret`. CDK fills it with a random value; the Owner may keep that value
     // or replace it with put-secret-value, then sets the same value as `rag.sharedSecret` in Backstage.
     sharedSecret: new Secret(scope, 'ProxySecret', {
-      description: 'RAG API shared secret: the x-rag-shared-secret header value (apiProtection secret-header, ADR-0020)',
+      description: 'RAG API shared secret: the x-rag-shared-secret header value (apiProtection secret-header)',
     }),
   }),
 } as const satisfies Record<ApiProtectionMode, (scope: Construct) => ApiProtection>;

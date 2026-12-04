@@ -70,7 +70,7 @@ export class Router {
     if (freshness.value.decision === 'blocked') {
       return { index, result: err({ kind: 'content/paused', reason: freshness.value.reason }) };
     }
-    // The cost guard runs before any model call (ADR-0007). Every run takes a new
+    // The cost guard runs before any model call. Every run takes a new
     // allowance.
     const auth = await this.deps.costGuard.authorizeAnswer();
     if (!auth.ok) return { index, result: auth };
@@ -85,7 +85,7 @@ export class Router {
     if (!generated.ok) return { index, result: generated };
     const draft = withSessionSteps(generated.value, opened?.steps ?? []);
     const result = await this.deps.answerPolicy.finalise(question.text, draft.text, draft.evidence);
-    // After the gate (D-49): a refused or failed turn is stored with an empty answer. A turn whose
+    // After the gate: a refused or failed turn is stored with an empty answer. A turn whose
     // deadline passed is not stored: the caller already got the timeout, never this answer.
     const saveFailed = conversation && opened && !signal?.aborted
       ? (await conversation.record(opened, question.text, result)).saveFailed

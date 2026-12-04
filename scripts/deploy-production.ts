@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // deploy-production.ts: the only production deploy path (DEPLOYER.md).
-// `validate` checks the config shape; `review` checks the live account, the `project` cost tag (D-146)
-// and model Region check (D-56),
-// runs `cdk diff` and writes a review artifact that binds the synthesized templates (M8(c), D-168); `deploy` runs only in GitLab CI and only for the
+// `validate` checks the config shape; `review` checks the live account, the `project` cost tag
+// and model Region check,
+// runs `cdk diff` and writes a review artifact that binds the synthesized templates (M8(c)); `deploy` runs only in GitLab CI and only for the
 // revision, config hash, account, stacks and template hash that artifact names. A laptop deploys dev only.
 import { execFileSync } from 'node:child_process';
 import { GetIndexCommand, S3VectorsClient } from '@aws-sdk/client-s3vectors';
@@ -73,7 +73,7 @@ export function assertReviewed(artifact: ReviewArtifact, configSha256: string, c
   }
 }
 
-// M8(c) (D-168): the review binds the synthesized CloudFormation templates. The hash covers the top-level
+// M8(c): the review binds the synthesized CloudFormation templates. The hash covers the top-level
 // `*.template.json` files of the CDK output folder, in sorted name order, each as name + SHA-256 of its
 // bytes. It leaves out asset folders, `manifest.json` and `tree.json`: a template names every asset by
 // content hash, so a changed asset changes its template, and the manifest holds paths and versions
@@ -105,7 +105,7 @@ function synthesizedTemplatesSha256(config: DeploymentConfig): string {
   return templatesSha256(CDK_OUT);
 }
 
-// The cost-tag rule of `deploy-dev.sh --checks`, check 8 (D-145, D-146). Without an Active
+// The cost-tag rule of `deploy-dev.sh --checks`, check 8. Without an Active
 // `project` cost-allocation tag both budgets match no spend, so the monthly stop cannot fire. AWS lists
 // the tag only after tagged resources exist, so a first deploy only warns. `status` is undefined when
 // the read failed (for example a role that may not read Billing data): that proves nothing, so it warns.
@@ -152,8 +152,8 @@ function assertCostTag(config: DeploymentConfig): void {
   console.log(`${verdict.level.toUpperCase()} ${verdict.message}`);
 }
 
-// D-180: hybrid search runs only on an ENHANCED index; on a CLASSIC index every full-text query is
-// rejected. CloudFormation has no index-mode property and AWS CLI 2.36 hides the field (D-106), so the
+// Hybrid search runs only on an ENHANCED index; on a CLASSIC index every full-text query is
+// rejected. CloudFormation has no index-mode property and AWS CLI 2.36 hides the field, so the
 // mode is read with the SDK. `mode` is undefined when no index could be read. On a first deploy the
 // stack creates the index in a new vector bucket, which defaults to ENHANCED, so that only warns.
 export function indexModeVerdict(mode: string | undefined, stackExists: boolean): CostTagVerdict {
@@ -187,14 +187,14 @@ async function assertIndexMode(config: DeploymentConfig): Promise<void> {
   console.log(`${verdict.level.toUpperCase()} ${verdict.message}`);
 }
 
-// D-56: resolve every model ARN and refuse any destination region outside the allowed set,
+// Resolve every model ARN and refuse any destination region outside the allowed set,
 // before CDK runs. Prints each model's destination regions for the reviewer.
 function assertModelRegion(config: DeploymentConfig): void {
   const c = config.context;
   const models = [
     { name: 'modelArn', arn: c.modelArn },
     ...(c.nonAnswerCheckModelArn ? [{ name: 'nonAnswerCheckModelArn', arn: c.nonAnswerCheckModelArn }] : []),
-    // The guardrails may route through the EU guardrail profile (Standard tier, D-99).
+    // The guardrails may route through the EU guardrail profile (Standard tier).
     { name: 'guardrailProfile', arn: guardrailProfileArn(config.region, config.expectedAccountId) },
   ];
   console.log(modelRegionReport(checkModelRegion(models, awsCliInferenceProfileResolver(config.region))));
@@ -207,7 +207,7 @@ function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
 }
 
 // Every refusal before the review branch throws synchronously (the tests rely on it); only the review
-// branch returns a promise, because the index-mode read (D-180) is an SDK call.
+// branch returns a promise, because the index-mode read is an SDK call.
 export function main(args: string[]): void | Promise<void> {
   const command = args[0] as Command | undefined;
   if (!command || !['validate', 'review', 'deploy'].includes(command)) usage();

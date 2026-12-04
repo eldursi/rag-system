@@ -1,4 +1,4 @@
-// The scheduled evaluation run (D-83): EventBridge → runner Lambda → /query, opt-in per deploy with
+// The scheduled evaluation run: EventBridge → runner Lambda → /query, opt-in per deploy with
 // `--context evalSchedule=<rate or cron expression>`. Off by default, because every run spends
 // daily-cap units and production must not pay for it unasked.
 import { describe, it, expect } from 'vitest';

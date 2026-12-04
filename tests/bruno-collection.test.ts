@@ -25,7 +25,7 @@ describe('bruno collection', () => {
     expect(requestFiles.length).toBeGreaterThan(0);
   });
 
-  it('has a thumbs-down request with a valid category, the event that sends the feedback email (D-270)', () => {
+  it('has a thumbs-down request with a valid category, the event that sends the feedback email', () => {
     const down = texts.find(({ text }) => urlOf(text) === '{{baseUrl}}feedback' && /"verdict": "down"/.test(text));
     expect(down, 'a feedback request with verdict down').toBeDefined();
     const body = JSON.parse((block(down!.text, 'body:json') ?? '').replace(/\{\{\w+\}\}/g, 'x'));
@@ -57,7 +57,7 @@ describe('bruno collection', () => {
     }
   });
 
-  it('sends the shared secret header from an environment variable that is empty by default (D-95)', () => {
+  it('sends the shared secret header from an environment variable that is empty by default', () => {
     const collection = readFileSync(join(DIR, 'collection.bru'), 'utf8');
     expect(collection).toContain('x-rag-shared-secret: {{sharedSecret}}');
     const env = readFileSync(join(DIR, 'environments', 'dev.bru'), 'utf8');

@@ -25,7 +25,7 @@ const REFUSAL_RATE_ALARM_PERCENT = 50;
 // first weeks of real traffic.
 const BEDROCK_THROTTLE_ALARM_THRESHOLD = 5;
 // These error kinds stop every question, and at a small daily cap the 5xx alarm (5 per 5 min) rarely
-// fires, so 1 audit record in 5 minutes pages ops (D-94).
+// fires, so 1 audit record in 5 minutes pages ops.
 const STOP_EVERY_QUESTION_ALARM_THRESHOLD = 1;
 
 // 1 priced model: its application inference profile id (the ModelId dimension of Bedrock's token

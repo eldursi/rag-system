@@ -1,4 +1,4 @@
-// Bedrock model invocation logging is opt-in by context `invocationLogging=on` (D-153): 1 setting per
+// Bedrock model invocation logging is opt-in by context `invocationLogging=on`: 1 setting per
 // account and Region. The logs hold prompts and answers before masking, so the log group is
 // KMS-encrypted, kept 30 days and masks personal data on read.
 import { describe, it, expect } from 'vitest';
@@ -9,7 +9,7 @@ const LOG_GROUP = '/rag/bedrock-invocations';
 
 const retrieval = (context: Record<string, unknown> = {}): Template => synthRetrieval(context);
 
-describe('Bedrock model invocation logging (D-153)', () => {
+describe('Bedrock model invocation logging', () => {
   it('is off unless the context turns it on', () => {
     const t = retrieval({});
     t.resourcePropertiesCountIs('AWS::Logs::LogGroup', { LogGroupName: LOG_GROUP }, 0);

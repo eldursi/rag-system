@@ -1,10 +1,10 @@
-// D-171: the weekly "unanswered questions" report is a saved Logs Insights query on the
+// The weekly "unanswered questions" report is a saved Logs Insights query on the
 // audit log group. The template pins the log group, the filter and the output fields. The query
-// shows the question text, so it has no dashboard widget, export or schedule (D-167, 1-month retention).
+// shows the question text, so it has no dashboard widget, export or schedule (1-month retention).
 import { describe, it, expect } from 'vitest';
 import { synthRetrieval } from './support/synth.js';
 
-describe('unanswered-questions saved query (D-171)', () => {
+describe('unanswered-questions saved query', () => {
   const t = synthRetrieval();
   const defs = Object.values(t.findResources('AWS::Logs::QueryDefinition'));
 

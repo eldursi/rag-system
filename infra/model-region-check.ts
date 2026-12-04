@@ -1,4 +1,4 @@
-// Deploy-time model Region check (D-56). Extends assertEuModelArn (D-45, infra/config.ts), which
+// Deploy-time model Region check. Extends assertEuModelArn (infra/config.ts), which
 // only reads the geography prefix of a system-defined profile id. That rule cannot see where a
 // profile actually routes, and a tagged application inference profile has a random id with no
 // prefix at all. So the deploy tooling resolves every model ARN and refuses any destination region
@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { ENV, EU_INFERENCE_REGIONS } from './config.js';
 
-// The EU cross-Region guardrail profile. The Standard tier needs one (D-99). The guardrail
+// The EU cross-Region guardrail profile. The Standard tier needs one. The guardrail
 // construct and the deploy check both build its ARN from this constant, so they cannot drift.
 export const EU_GUARDRAIL_PROFILE_ID = 'eu.guardrail.v1:0';
 

@@ -13,7 +13,7 @@ const TTL_SECONDS = 24 * 60 * 60;
 
 export interface DynamoConversationStoreConfig {
   readonly tableName: string;
-  // The turns the retry keeps: setting conversationWindowTurns (D-273).
+  // The turns the retry keeps: setting conversationWindowTurns.
   readonly windowTurns: number;
   readonly nowEpochSeconds?: () => number;
 }
@@ -34,7 +34,7 @@ export class DynamoConversationStore implements ConversationStore {
       const out = (await this.client.send(
         new GetCommand({ TableName: this.config.tableName, Key: { sessionId }, ConsistentRead: true }),
       )) as { Item?: Record<string, unknown> };
-      // Physical TTL deletion is asynchronous. Expired records never continue a session (D-268).
+      // Physical TTL deletion is asynchronous. Expired records never continue a session.
       const ttl = out.Item?.ttl;
       if (!out.Item || typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= this.nowSec()) return ok([]);
       const raw = out.Item.turns;
@@ -49,7 +49,7 @@ export class DynamoConversationStore implements ConversationStore {
   // The last turn of `turns` is the new one; the earlier turns are what the caller read. The write
   // needs `lastTurn` to still be the new turn's number minus 1 (or the item to be absent for turn 1).
   // If another request saved first, read again, put the new turn after the stored turns under the next
-  // number, and write once more. A second conflict is an error: the answer still returns (D-234).
+  // number, and write once more. A second conflict is an error: the answer still returns.
   async save(sessionId: string, turns: readonly RecordedTurn[]): Promise<Result<void, ConversationStoreError>> {
     try {
       const added = turns.at(-1);

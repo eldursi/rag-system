@@ -11,7 +11,7 @@ const CORPUS = repoPath(join('sample-corpus'));
 const CONFLUENCE = repoPath(join('sample-confluence', 'corpus'));
 
 // A GitLab case names a path in sample-corpus/. A Confluence case names the end of the page URL
-// (`spaces/<SPACE>/pages/<id>/<Title>`), because the citation link is the metadata `url` (D-163).
+// (`spaces/<SPACE>/pages/<id>/<Title>`), because the citation link is the metadata `url`.
 // Returns the text a reader sees: Confluence HTML loses its tags.
 function sourceText(expectSource: string): string {
   const page = /^spaces\/([^/]+)\/pages\/(\d+)\//.exec(expectSource);
@@ -62,7 +62,7 @@ describe('every evaluation case still matches the corpus it was written against'
     },
   );
 
-  // The live eval scores a case by the cited link, the metadata `url` (D-163), with `citesSource`
+  // The live eval scores a case by the cited link, the metadata `url`, with `citesSource`
   // (a path-boundary suffix match). A case whose seeded url does not match can never pass live.
   it.each(sourced.map((c) => [c.id, c] as const))('%s matches its seeded metadata url', (_id, c) => {
     const page = /^spaces\/([^/]+)\/pages\/(\d+)\//.exec(c.expectSource!);

@@ -1,4 +1,4 @@
-// EvaluationScheduleConstruct (D-83): a scheduled evaluation run against the deployed /query API.
+// EvaluationScheduleConstruct: a scheduled evaluation run against the deployed /query API.
 // EventBridge rule → runner Lambda (`infra/lambdas/eval-runner`) → /query, plus a read of each
 // request's audit record by traceId. Opt-in with `--context evalSchedule=<rate or cron expression>`
 // (dev): every run spends daily-cap units, one per evaluation case.
@@ -62,7 +62,7 @@ export class EvaluationScheduleConstruct extends Construct {
     props.auditLogGroup.grant(runner, 'logs:FilterLogEvents');
 
     new Rule(this, 'Schedule', {
-      description: 'Scheduled evaluation run through /query (D-83)',
+      description: 'Scheduled evaluation run through /query',
       schedule: Schedule.expression(props.scheduleExpression),
       targets: [new LambdaFunction(runner, { retryAttempts: 0 })],
     });

@@ -1,4 +1,4 @@
-// Both importers run the shared ingestion engine, deployed once per source (D-50). The function
+// Both importers run the shared ingestion engine, deployed once per source. The function
 // logical ids are pinned on purpose: a changed id replaces the function and its log group. Each
 // importer has its own role with only its own prefixes, secret and lock key, and its own alarm.
 import { describe, it, expect } from 'vitest';
@@ -97,7 +97,7 @@ describe('shared ingestion engine: one deployment per source', () => {
     }
   });
 
-  it('ImportSource invokes exactly these two importers; IndexSource invokes none (ADR-0022)', () => {
+  it('ImportSource invokes exactly these two importers; IndexSource invokes none', () => {
     const machines = Object.entries(resources).filter(([, r]) => r.Type === 'AWS::StepFunctions::StateMachine');
     expect(machines).toHaveLength(2);
     for (const [id, machine] of machines) {

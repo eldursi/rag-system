@@ -1,4 +1,4 @@
-// Every stack the app synthesizes starts with `Rag` (D-21). Another project in the shared dev account
+// Every stack the app synthesizes starts with `Rag`. Another project in the shared dev account
 // owns stacks such as `IngestionStack`; a stack with the same name would deploy as an update to that
 // project's live stack, with no error. A prefix rule, not a name list, so a new Rag stack passes.
 import { describe, it, expect } from 'vitest';

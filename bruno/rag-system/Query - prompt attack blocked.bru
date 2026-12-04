@@ -38,10 +38,10 @@ tests {
 }
 
 docs {
-  Proves a prompt-attack question is blocked (D-99, D-155). The input guardrail blocks it
+  Proves a prompt-attack question is blocked. The input guardrail blocks it
   inside the model call, so nothing is cited. The body is 200, refused true,
   citations [], and the guardrail block sentence "I can't help with this request." (a grounding
-  refusal says "I couldn't find a grounded answer in the docs."). The reason (trace guardrail-intervened/input, D-108) is written to the audit
+  refusal says "I couldn't find a grounded answer in the docs."). The reason (trace guardrail-intervened/input) is written to the audit
   record only. This needs the input-output guardrail. It spends 1 unit of the
-  daily cap (40 by default, D-177).
+  daily cap (40 by default).
 }

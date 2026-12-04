@@ -1,4 +1,4 @@
-// LIVE end-to-end evaluation CLI (D-83): runs the evaluation set against a DEPLOYED /query endpoint (the
+// LIVE end-to-end evaluation CLI: runs the evaluation set against a DEPLOYED /query endpoint (the
 // real user path - router + the configured answer path + Answer policy). The runner itself is
 // `live-runner.mjs`; the scheduled runner Lambda uses the same module.
 //
@@ -8,7 +8,7 @@
 // the caller's IAM credentials (`logs:FilterLogEvents`). With EVAL_OBSERVATIONS_OUT set it writes
 // the observations document for the offline scorer and the AgentCore judges (`python3 score.py`).
 //
-// API mode: this runner works against mode `none` only; in `secret-header` it gets 403 (ADR-0020).
+// API mode: this runner works against mode `none` only; in `secret-header` it gets 403.
 //
 // COST: every case is a real /query and counts against the org-wide daily cap (default 40), so a
 // run can consume most of the day; once the cap is gone the remaining cases come back 429, which

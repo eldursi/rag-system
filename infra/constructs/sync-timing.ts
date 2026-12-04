@@ -1,4 +1,4 @@
-// ADR-0022 / D-265: execution limits, ownership handoff and bounded service retries of ImportSource and
+// Execution limits, ownership handoff and bounded service retries of ImportSource and
 // IndexSource. No state and no Lambda extends an ownership expiry: both are fixed from an execution start.
 // Tests: tests/sync-timing.test.ts, tests/architecture/sync-cadence.architecture.test.ts.
 import { Duration } from 'aws-cdk-lib';
@@ -28,7 +28,7 @@ export const SYNC_TIMING = {
   /** 6 x the consumer timeout (AWS: Lambda with SQS). */
   queueVisibility: Duration.seconds(180),
   maxReceiveCount: 5,
-  /** StartIngestionJob and GetIngestionJob (D-136). */
+  /** StartIngestionJob and GetIngestionJob. */
   getJobTimeout: Duration.seconds(30),
 } as const;
 /** Import ownership: execution start + the import timeout + the queue handoff (plan section 1). */
@@ -39,8 +39,8 @@ export const INDEX_LOCK = SYNC_TIMING.indexTimeout;
 /** A steady-state run is under 1 h. The freshness alarm window derives from this (section 6.3). */
 export const HEALTHY_RUN_HOURS = 4;
 
-// When each ImportSource schedule runs, UTC (D-39, design 69 D9). 2 runs a day: 1 missed run never ages the index past
-// 24 h. A run that finds its source owned skips that source (D-265). 12:00, not 15:00, since D-137.
+// When each ImportSource schedule runs, UTC (design 69 D9). 2 runs a day: 1 missed run never ages the index past
+// 24 h. A run that finds its source owned skips that source. 12:00, not 15:00.
 export const SYNC_SCHEDULE_HOURS_UTC = [3, 12] as const;
 /** The EventBridge Scheduler expression of `SYNC_SCHEDULE_HOURS_UTC`. */
 export const SYNC_SCHEDULE_EXPRESSION = `cron(0 ${SYNC_SCHEDULE_HOURS_UTC.join(',')} * * ? *)`;
@@ -52,7 +52,7 @@ function longestScheduleGapHours(hours: readonly number[]): number {
 
 /**
  * The longest silence a healthy system can produce: the longest schedule gap plus 1 healthy run
- * (section 6.3). With [3, 12] the gaps are 9 h and 15 h, so 15 + 4 = 19 h (D-137).
+ * (section 6.3). With [3, 12] the gaps are 9 h and 15 h, so 15 + 4 = 19 h.
  */
 export const MAX_HEALTHY_LAST_COMPLETE_SYNC_SILENCE_HOURS = longestScheduleGapHours(SYNC_SCHEDULE_HOURS_UTC) + HEALTHY_RUN_HOURS;
 // 2-hour periods: CloudWatch caps an alarm's evaluation range at 1 day when the period is under 1 h,
@@ -76,7 +76,7 @@ export const IMPORT_DURATION_ALARM = Duration.seconds(SYNC_TIMING.importerLambda
 export const IMPORT_TIME_MARGIN = Duration.seconds(120);
 export const IMPORT_STEP_DOCUMENTS = 25;
 /**
- * D-267: the worker checks its deadline only after a whole step, so a busy call ends between the stop point and the
+ * The worker checks its deadline only after a whole step, so a busy call ends between the stop point and the
  * stop point + 1 step. The alarm stays quiet, and the call never times out, only while 1 step fits in the room between
  * the stop point and the alarm threshold: 840 - 780 = 60 s (which also keeps it inside `IMPORT_TIME_MARGIN`).
  */

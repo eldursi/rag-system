@@ -2,7 +2,7 @@
 //
 // The root `eslint.config.mjs` ignores `frontend/**`, so this config is the only linter here.
 //
-// Deliberately minimal, following ADR-0014's test - a dependency must remove more than it adds.
+// Deliberately minimal, following the rule that a dependency must remove more than it adds.
 // Only two rule sets earn their place, and both are here because they catch bugs a user can FEEL:
 //
 //   - react-hooks       the stale-closure / missing-dependency class, which is the one the

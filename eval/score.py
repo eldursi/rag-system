@@ -1,4 +1,4 @@
-"""Offline gate: score a live run's observations file against the evaluation set and the pass marks (D-83).
+"""Offline gate: score a live run's observations file against the evaluation set and the pass marks.
 
   python3 score.py --observations <run.json> [--set evaluation_set.json] [--pass-marks pass_marks.json]
                    [--judge agentcore] [--region eu-west-1]
@@ -9,7 +9,7 @@ sample files next to this script.
 The observations file is what `run_live_eval.mjs` writes (EVAL_OBSERVATIONS_OUT) or what the
 scheduled runner Lambda logs. Without `--judge` (or EVAL_JUDGE) it needs no AWS, no boto3 and no
 network, which is why CI can run it. With `--judge agentcore` it calls the 4 AgentCore built-in
-judges per answered case (D-155): Faithfulness gates, Correctness and relevance are reported, and
+judges per answered case: Faithfulness gates, Correctness and relevance are reported, and
 the Refusal label is printed for information only.
 
 Exit codes: 0 every category with a pass mark meets it; 1 a category is below its pass mark (a measured

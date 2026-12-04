@@ -26,7 +26,7 @@ import type { IngestionStack } from './ingestion-stack.js';
 
 export interface RetrievalStackProps extends StackProps {
   // Cross-stack inputs from IngestionStack.
-  readonly isProd?: boolean; // production builds refuse the test MCP gateway (D-207)
+  readonly isProd?: boolean; // production builds refuse the test MCP gateway
   readonly systemStateTable: ITable;
   readonly freshnessSources: readonly string[];
   // Hybrid search: the S3 Vectors index and the embedding model the KB uses.
@@ -51,7 +51,7 @@ export class RetrievalStack extends Stack {
     if (modelArn) assertEuModelArn(modelArn, 'modelArn');
     if (nonAnswerCheckModelArn) assertEuModelArn(nonAnswerCheckModelArn, 'nonAnswerCheckModelArn');
     // The stack copies each source profile into an application inference profile tagged
-    // project=rag-system, so the budget sees model spend (D-107). The query Lambda calls the copy.
+    // project=rag-system, so the budget sees model spend. The query Lambda calls the copy.
     const generationProfile = modelArn ? taggedProfile(this, 'GenerationProfile', 'generation', modelArn) : undefined;
     const nonAnswerCheckProfile = nonAnswerCheckModelArn && nonAnswerCheckModelArn !== modelArn
       ? taggedProfile(this, 'NonAnswerCheckProfile', 'non-answer-check', nonAnswerCheckModelArn)
@@ -70,7 +70,7 @@ export class RetrievalStack extends Stack {
     });
 
     // Feedback store (the /feedback endpoint): 1 item per answer (pk = traceId), harvested later into
-    // the evaluation set (D-226). RETAIN in prod so verdicts survive a stack replacement.
+    // the evaluation set. RETAIN in prod so verdicts survive a stack replacement.
     const feedbackTable = new Table(this, 'FeedbackTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
@@ -82,7 +82,7 @@ export class RetrievalStack extends Stack {
       removalPolicy,
     });
 
-    // Audit log of every /query (ADR-0019). Renaming it would replace the log group.
+    // Audit log of every /query. Renaming it would replace the log group.
     const auditLogGroup = new LogGroup(this, 'AuditLogGroup', {
       logGroupName: '/rag/audit-retrieval',
       retention: RetentionDays.ONE_MONTH,
@@ -123,7 +123,7 @@ export class RetrievalStack extends Stack {
       guardrails: queryApi.guardrails,
     });
 
-    // Money backstop: monthly Budgets alarm → Budget watcher → Spend stop item (D-84); the daily
+    // Money backstop: monthly Budgets alarm → Budget watcher → Spend stop item; the daily
     // budget and the anomaly monitor only alert the ops topic.
     new CostControlConstruct(this, 'CostControl', {
       systemStateTable: props.systemStateTable,
@@ -134,7 +134,7 @@ export class RetrievalStack extends Stack {
       anomalyMonitorArn: (this.node.tryGetContext('anomalyMonitorArn') as string | undefined) || undefined,
     });
 
-    // 1 email per thumbs-down; no cap (D-270).
+    // 1 email per thumbs-down; no cap.
     new FeedbackNotifyConstruct(this, 'FeedbackNotify', { feedbackTable, opsTopic: props.opsTopic });
 
     // Bedrock model invocation logging, opt-in: 1 setting per account and Region.
@@ -142,7 +142,7 @@ export class RetrievalStack extends Stack {
       new InvocationLoggingConstruct(this, 'InvocationLogging', { removalPolicy });
     }
 
-    // Test MCP gateway in front of POST /query, opt-in and dev only (D-207).
+    // Test MCP gateway in front of POST /query, opt-in and dev only.
     if (parseBoolean(this.node.tryGetContext('mcpGateway'), false)) {
       if (props.isProd) throw new Error('context mcpGateway=true is for dev only: a production build must not create the test MCP gateway');
       new McpGatewayConstruct(this, 'McpGateway', { api: queryApi.api });
@@ -191,7 +191,7 @@ function modelCosts(
     const price = key ? prices[key] : undefined;
     if (!m.profile || !price) {
       Annotations.of(scope).addWarning(
-        `No unit price for model ${key ?? m.sourceArn} in deployment/unit-prices.json: the dashboard has no model cost widgets (D-153).`,
+        `No unit price for model ${key ?? m.sourceArn} in deployment/unit-prices.json: the dashboard has no model cost widgets.`,
       );
       return undefined;
     }

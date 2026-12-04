@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Owner-only control for the Content pause (D-26, D-42). It is not an HTTP endpoint:
+// Owner-only control for the Content pause. It is not an HTTP endpoint:
 // the destination account's Owner identity performs the mutation, and resume records all three
-// removal checks. Since D-75 the Content pause is the only freshness-based block (the cost cap and the Spend stop also return 429).
+// removal checks. The Content pause is the only freshness-based block (the cost cap and the Spend stop also return 429).
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -68,7 +68,7 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
       //   resumeVerification: "<reference from the LAST removal>", resumedAt: <last month>
       //
       // An Owner or auditor opening that item mid-incident sees an active pause that appears to
-      // have already been verified as removed - the exact inverse of what it means. D-26 pauses
+      // have already been verified as removed - the exact inverse of what it means. The pause
       // answering *until removal is verified*, so stale verification flags are the one thing this
       // record must not carry into a new removal.
       //

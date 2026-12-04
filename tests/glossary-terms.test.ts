@@ -1,4 +1,4 @@
-// No live document uses a retired word (D-212, D-215, D-229). Each word here has no other meaning
+// No live document uses a retired word. Each word here has no other meaning
 // in this repo, so a hit is always the old term; GLOSSARY.md names the word to use instead.
 // Words that are fine in another meaning (user, owner, query, trace, edge, drift, execution) are not
 // checked here: a sentence must be read to judge them.
@@ -44,7 +44,7 @@ const SKIP = ['GLOSSARY.md', 'docs/glossary.md'];
 
 /** `file:word` → why the old word stays there. Keep this short: each entry quotes history. */
 const ALLOWED: Record<string, string> = {
-  'eval/AGENTS.md:golden set': 'names the reviewed draft `golden-set-draft.md`, a record whose name D-227 keeps',
+  'eval/AGENTS.md:golden set': 'names the reviewed draft `golden-set-draft.md`, a record that keeps its name',
 };
 
 describe('live docs use the glossary words', () => {

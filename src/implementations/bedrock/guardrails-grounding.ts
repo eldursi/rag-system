@@ -1,5 +1,5 @@
 // GuardrailsGrounding: the production Grounding implementation over Bedrock Guardrails contextual
-// grounding (ApplyGuardrail). AnswerPolicy calls it once per answer. BLOCK only (ADR-0008): any
+// grounding (ApplyGuardrail). AnswerPolicy calls it once per answer. BLOCK only: any
 // guardrail intervention counts as "not grounded", which AnswerPolicy turns into a graceful refusal.
 // Contextual grounding needs all 3 inputs: grounding_source (evidence), query and guard_content
 // (answer); ApplyGuardrail rejects a call without any of them.
@@ -39,7 +39,7 @@ function clamp(text: string, max: number): Clamped {
   return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
 }
 
-// A contextual-grounding filter as a Step, so every block is logged with its steps (ADR-0008).
+// A contextual-grounding filter as a Step, so every block is logged with its steps.
 function filterToStep(filter: GuardrailContextualGroundingFilter, step: number): Step {
   return {
     step,
@@ -50,14 +50,14 @@ function filterToStep(filter: GuardrailContextualGroundingFilter, step: number):
 
 export class GuardrailsGrounding implements Grounding {
   // Client is injected so the wiring file owns region-pinned wiring (client.ts) and tests
-  // pass a mock - keeping this implementation free of live AWS calls (ADR-0013).
+  // pass a mock - keeping this implementation free of live AWS calls.
   constructor(
     private readonly client: AwsSendClient,
     private readonly config: GuardrailsGroundingConfig,
   ) {}
 
   // Checks the answer against its evidence via ApplyGuardrail. grounded = the guardrail did NOT
-  // intervene; any intervention → grounded:false → AnswerPolicy graceful refusal (ADR-0008).
+  // intervene; any intervention → grounded:false → AnswerPolicy graceful refusal.
   async check(
     question: string,
     answerText: string,
@@ -104,7 +104,7 @@ export class GuardrailsGrounding implements Grounding {
       }
 
       if (resp.action === 'GUARDRAIL_INTERVENED') {
-        // Any intervention → not grounded → AnswerPolicy graceful refusal (ADR-0008 BLOCK-only).
+        // Any intervention → not grounded → AnswerPolicy graceful refusal (BLOCK-only).
         return ok({ grounded: false, ...(steps.length ? { steps } : {}) });
       }
       // REFUSE THE REQUEST: action='NONE' is only trustworthy if a GROUNDING filter ACTUALLY ran. The

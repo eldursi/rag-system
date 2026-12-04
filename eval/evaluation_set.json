@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Starter cases over sample-corpus/ and sample-confluence/. Expand to the real corpus with a named owner (D-213). expectAnswerContains is the expected answer for the AgentCore Correctness judge.",
+  "note": "Starter cases over sample-corpus/ and sample-confluence/. Expand to the real corpus with a named owner. expectAnswerContains is the expected answer for the AgentCore Correctness judge.",
   "cases": [
     { "id": "f1", "category": "factual", "query": "how long are application logs retained?", "expectSource": "security/data-classification.md", "expectAnswerContains": "90 days" },
     { "id": "f2", "category": "factual", "query": "what is the rollback time expectation for a deployment?", "expectSource": "runbooks/deployment-and-rollback.md", "expectAnswerContains": "10 minutes" },

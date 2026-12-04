@@ -1,6 +1,6 @@
 // Conversation (GLOSSARY): the Questions and Answers of 1 chat thread, over the ConversationStore port.
 // The Router opens it before generation and records the turn after the Answer policy, so the store
-// keeps only text the gate let through (D-49): a refusal, a blocked turn or a gate error is stored
+// keeps only text the gate let through: a refusal, a blocked turn or a gate error is stored
 // with an empty answer, which is never sent to the model again. A session fault never errors: a
 // failed read starts a new session with a step; a failed save comes back as `saveFailed`.
 import { randomUUID } from 'node:crypto';
@@ -24,7 +24,7 @@ export interface OpenConversation extends Session {
 export class Conversation {
   constructor(
     private readonly store: ConversationStore,
-    // How many of the latest turns the session keeps: setting conversationWindowTurns (D-273).
+    // How many of the latest turns the session keeps: setting conversationWindowTurns.
     private readonly windowTurns: number,
     private readonly newId: () => string = randomUUID,
   ) {}

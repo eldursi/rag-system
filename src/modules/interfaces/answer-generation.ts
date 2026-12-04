@@ -4,13 +4,13 @@ import type { Draft, Question } from '../../core/entities/entities.js';
 import type { RetrievalError } from '../../core/errors/errors.js';
 import type { Turn } from './conversation-store.js';
 
-// A boundary interface since D-203 (ADR-0012): 1 production implementation, wired in `compose.ts`:
+// A boundary interface since 1 production implementation, wired in `compose.ts`:
 // `ConverseGeneration` (converse-generation.ts): retrieve (hybrid or the KB `Retrieve`), optional
 // Rerank inside the implementation, then Converse. It parses the citation markers; the Answer policy sees
 // only the resulting Draft. `FakeAnswerGeneration` is the test double the Router and module tests
 // run on. Both pass `src/implementations/bedrock/answer-generation-fake-contract.test.ts`.
 //
-// Contract: what "no usable evidence" means (D-37).
+// Contract: what "no usable evidence" means.
 //   - An answer with zero supporting passages -> ok(Draft) with `text: ''`, empty Evidence and a
 //     `no-evidence` step. Refusal-eligible, not an error: the service worked and found
 //     nothing citable. Implementations must drop the text; the Answer policy then refuses on empty text.

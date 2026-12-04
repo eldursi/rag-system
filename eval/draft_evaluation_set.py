@@ -1,10 +1,10 @@
-"""Draft evaluation set candidates for the owner to review (D-172, ticket 79). Offline: not on the answer path.
+"""Draft evaluation set candidates for the owner to review (ticket 79). Offline: not on the answer path.
 
   DRAFT_MODEL_ARN=<eu. inference profile ARN> python3 eval/draft_evaluation_set.py [--corpus sample-corpus]
       [--out .scratch/architecture-review-2026-11/evaluation-set-candidates.md] [--pages N] [--pairs 5]
       [--seed 0] [--region eu-west-1]
 
-1. Read the `*.md` pages and the `*.html` pages (Confluence, stored as rendered HTML, D-126) of a local corpus
+1. Read the `*.md` pages and the `*.html` pages (Confluence, stored as rendered HTML) of a local corpus
    folder, such as a copy of the Corpus bucket. An HTML page gives its text, not its markup. The source path comes
    from the metadata `url` when there is one (`spaces/...` for Confluence, the file path for GitLab), like `expectSource`. Skip the metadata files (`*.metadata.json`), the corpus root
    `README.md` (in `sample-corpus/` it describes the test corpus, not employee knowledge) and deprecated
@@ -145,7 +145,7 @@ def html_text(html: str) -> str:
 
 
 def _source_path(url: str, rel: str) -> str:
-    """The `expectSource` of a page: a citation is its metadata `url` (D-163), so the path is taken from it. A
+    """The `expectSource` of a page: a citation is its metadata `url`, so the path is taken from it. A
     Confluence page: the URL from `spaces/` on. A GitLab page: the file path after `/-/blob/<branch>/`. Else `rel`."""
     if "/spaces/" in url:
         return url[url.index("spaces/"):]
@@ -169,7 +169,7 @@ def load_pages(corpus: pathlib.Path) -> list[Page]:
         rel = _source_path(attrs.get("url", {}).get("value", {}).get("stringValue", ""), rel)
         if front.get("status") == "deprecated" or attrs.get("deprecated", {}).get("value", {}).get("booleanValue"):
             continue
-        # The metadata file (`kind#value`, D-166) is what a synced corpus has; the front matter (`kind:value`) is the fallback.
+        # The metadata file (`kind#value`) is what a synced corpus has; the front matter (`kind:value`) is the fallback.
         raw = attrs.get("identifiers", {}).get("value", {}).get("stringListValue")
         pairs = [i.partition("#") for i in raw] if raw else [
             i.strip().partition(":") for i in front.get("identifiers", "").split(",") if i.strip()]
@@ -342,7 +342,7 @@ def render(candidates: list[Candidate], *, corpus: str, model: str, seed: int, p
 
 
 def main(argv: list[str] | None = None, client: Any = None) -> int:
-    ap = argparse.ArgumentParser(description="Draft evaluation set candidates for owner review (D-172).")
+    ap = argparse.ArgumentParser(description="Draft evaluation set candidates for owner review.")
     ap.add_argument("--corpus", default=DEFAULT_CORPUS, type=pathlib.Path)
     ap.add_argument("--out", default=DEFAULT_OUT, type=pathlib.Path)
     ap.add_argument("--pages", type=int, help="cap the pages sampled (a real corpus)")

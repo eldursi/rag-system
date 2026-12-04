@@ -1,5 +1,5 @@
 // CloudWatchAuditLog: the production AuditLog implementation. Writes each /query audit event to a
-// dedicated CloudWatch Logs group and stream (ADR-0019). PutLogEvents needs no sequence token; the
+// dedicated CloudWatch Logs group and stream. PutLogEvents needs no sequence token; the
 // only lifecycle concern is a missing stream, created on the first ResourceNotFoundException,
 // then the put is retried once.
 import { PutLogEventsCommand, CreateLogStreamCommand } from '@aws-sdk/client-cloudwatch-logs';
@@ -58,7 +58,7 @@ export class CloudWatchAuditLog implements AuditLog {
 
   // PutLogEvents can succeed at the request level while rejecting the event (a timestamp too old
   // or too new, expired retention). We send exactly one event, so any rejection means the audit was
-  // not recorded: refuse the request (ADR-0019).
+  // not recorded: refuse the request.
   private checkRejected(resp: { rejectedLogEventsInfo?: unknown }): Result<void, AuditLogError> {
     const info = resp.rejectedLogEventsInfo as
       | { tooNewLogEventStartIndex?: number; tooOldLogEventEndIndex?: number; expiredLogEventEndIndex?: number }

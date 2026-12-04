@@ -1,6 +1,6 @@
 // Serving handler: transport-agnostic /query logic. The Lambda implementation owns HTTP parsing; this
 // module projects each request's one outcome into the response and the audit record, and applies
-// the audit failure policy (ADR-0019).
+// the audit failure policy.
 import { randomUUID } from 'node:crypto';
 import { err, match, ok, type Result } from '../../core/result/result.js';
 import { assertNever } from '../../core/assert.js';
@@ -18,7 +18,7 @@ export const MAX_QUERY_CHARS = 4000;
 
 // What the transport knows about a /query request besides its body.
 export interface QueryFacts {
-  readonly sourceIp?: string; // for the audit record (ADR-0019)
+  readonly sourceIp?: string; // for the audit record
   // Correlation id echoed back in the response and written into the audit log so a user-visible
   // answer can be tied to server logs. Supplied by the implementation (API Gateway request id); the
   // handler mints one if absent so every response still carries a traceId.
@@ -88,7 +88,7 @@ function statusForError(error: AppError): number {
   switch (error.kind) {
     case 'cost/over-cap':
     case 'cost/spend-stop':
-      return 429; // ADR-0007
+      return 429;
     case 'content/paused':
     case 'freshness/backend-unavailable':
       return 503; // Content pause (or its state cannot be read): retry after the Owner resumes
@@ -184,7 +184,7 @@ export interface RejectedQuery {
   readonly sourceIp?: string;
 }
 
-// The audit failure policy, stated once (ADR-0019): a request that reached the answer path
+// The audit failure policy, stated once: a request that reached the answer path
 // refuses the request (no audit record, no answer); an edge rejection is logged best effort, so audit
 // backend trouble cannot turn a flood of 400s into 5xx responses.
 const AUDIT_FAILURE_POLICY = { routed: 'fail-closed', rejected: 'best-effort' } as const;
@@ -208,7 +208,7 @@ function errorResponse(diagnostics: ResponseDiagnostics, error: AppError, index?
   };
 }
 
-// Projection 1: the HTTP response. A graceful refusal is a 200 with refused=true (ADR-0008).
+// Projection 1: the HTTP response. A graceful refusal is a 200 with refused=true.
 function toResponse(served: RoutedQuery): QueryResponse {
   const { outcome } = served;
   const diagnostics = diagnosticsOf(served);
@@ -279,7 +279,7 @@ async function writeAudit(auditLog: AuditLog, served: ServedQuery): Promise<Resu
   return AUDIT_FAILURE_POLICY[served.kind] === 'best-effort' ? ok(undefined) : written;
 }
 
-// Logs a request the edge rejected. Best effort (ADR-0019): it never fails.
+// Logs a request the edge rejected. Best effort: it never fails.
 export async function auditRejected(auditLog: AuditLog, rejected: Omit<RejectedQuery, 'kind'>): Promise<void> {
   await writeAudit(auditLog, { kind: 'rejected', ...rejected });
 }

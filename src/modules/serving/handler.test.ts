@@ -1,5 +1,5 @@
 // Serving handler tests: prove transport-agnostic /query behavior, including the audit logging
-// and its failure policy (ADR-0019).
+// and its failure policy.
 import { describe, it, expect, vi } from 'vitest';
 import { handleQuery, type ErrorBody, type QueryResponse } from './handler.js';
 import { createFakeRouter } from '../../compose.js';
@@ -64,7 +64,7 @@ describe('handleQuery (on fakes)', () => {
   });
 
   // Response v2: every answered response carries a context-usage percentage, a server-measured
-  // latency, and the echoed correlation id. No `degraded` flag (D-203), no `lane` (D-212).
+  // latency, and the echoed correlation id. No `degraded` flag, no `lane`.
   it('returns the v2 diagnostics on an answered response', async () => {
     const audit = new FakeAuditLog();
     const res = await handleQuery(createFakeRouter(), audit, { text: 'how do our services depend on each other?' }, { traceId: 'trace-xyz' });
@@ -108,7 +108,7 @@ describe('handleQuery (on fakes)', () => {
     expect(typeof res.body.latencyMs).toBe('number');
   });
 
-  // ADR-0007's 2026-09-22 amendment: nothing replays a completed allowance. The second identical
+  // Nothing replays a completed allowance. The second identical
   // request must be a new attempt and hit this cap.
   it('counts an identical retry as a fresh paid attempt', async () => {
     const router = createFakeRouter({ dailyCap: 1 });
@@ -416,7 +416,7 @@ describe('handleQuery does not leak internal detail to the caller', () => {
 // `handleQuery`'s contract is that it RETURNS a QueryResponse. It used to throw a raw Error when
 // the Router rejected for a reason that was not the deadline - and `makeApiGatewayHandler` does
 // not wrap the call, so that propagated out of the Lambda as a bare API Gateway 502: no body, no
-// traceId, and NO AUDIT RECORD. ADR-0019 requires every /query request to be logged, and this was
+// traceId, and NO AUDIT RECORD. Every /query request must be logged, and this was
 // the one path where an Owner most needs the record.
 //
 // Both branches are covered because both awaited the Router unguarded - the deadline branch and
@@ -448,7 +448,7 @@ describe('handleQuery survives an unexpected failure below it', () => {
     // Our bug is still not the caller's business: they get safe copy, not the TypeError.
     expect(body.error).not.toContain('cannot read properties');
 
-    expect(audit.events, 'ADR-0019: every request is logged').toHaveLength(1);
+    expect(audit.events, 'every request is logged').toHaveLength(1);
     expect(audit.events[0]).toMatchObject({
       outcome: 'error',
       status: 502,
@@ -490,8 +490,8 @@ describe('handleQuery survives an unexpected failure below it', () => {
 
 
 // A flagged answer has to be diagnosable. The feedback control sends {traceId, verdict, comment}
-// (D-226 harvesting); an Owner then looks the traceId up in the audit trail, which under
-// ADR-0019 is the ONLY record - there is no per-user audit in the no-SSO MVP.
+// (harvesting); an Owner then looks the traceId up in the audit trail, which
+// is the ONLY record - there is no per-user audit in the no-SSO MVP.
 //
 // It used to say "answered" and nothing about the evidence. That cannot distinguish "retrieval
 // fetched the wrong documents" from "the model misread the right ones", which are different bugs
@@ -605,7 +605,7 @@ describe('the audit record can explain the answer it recorded', () => {
 });
 
 // One Answer path run gives one outcome; the response and the audit record are two
-// projections of it, and the audit failure policy depends only on the request kind (ADR-0019).
+// projections of it, and the audit failure policy depends only on the request kind.
 describe('one outcome, two projections', () => {
   const REQ = { text: 'how long are logs retained?' };
   const FACTS = { sourceIp: '10.0.0.2', traceId: 't48' };
@@ -663,7 +663,7 @@ describe('non-answer check continuing unchecked is audited (L4)', () => {
 
 
 // The Conversation keeps its turns in its own store. The handler seals
-// its session ids (D-122), and a follow-up with a rewrite still takes 1 cost-guard unit.
+// its session ids, and a follow-up with a rewrite still takes 1 cost-guard unit.
 describe('conversations on the Converse path', () => {
   const binding = (owner: string) => ({ owner, secret: 'the-shared-secret' });
   function converseRouter() {
@@ -724,7 +724,7 @@ describe('conversations on the Converse path', () => {
   });
 });
 
-// D-252: the serving module owns the question text checks, so they run without HTTP.
+// The serving module owns the question text checks, so they run without HTTP.
 describe('handleQuery validates the question text itself', () => {
   it('400s a text over MAX_QUERY_CHARS and audits the first 4000 characters as rejected', async () => {
     const audit = new FakeAuditLog();

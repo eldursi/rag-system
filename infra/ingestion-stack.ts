@@ -1,6 +1,6 @@
 // IngestionStack, synthesized as `RagIngestionStack`: owns the Corpus - the Corpus bucket, the 2 source
 // importers, the system state table, the S3 Vectors Knowledge Base and its data sources, and the 2 Step
-// Functions sync machines (ADR-0022): ImportSource runs 1 execution per source (1 schedule each) and sends
+// Functions sync machines: ImportSource runs 1 execution per source (1 schedule each) and sends
 // 1 index request per usable import to SQS; IndexSource runs 1 ingestion job at a time per KB.
 //
 // Cross-stack surface, exactly what buildRetrievalStack() passes:
@@ -36,7 +36,7 @@ export interface IngestionStackProps extends StackProps {
 }
 
 export class IngestionStack extends Stack {
-  // Hybrid search (D-180): the index the query Lambda queries and the KB's embedding model.
+  // Hybrid search: the index the query Lambda queries and the KB's embedding model.
   readonly vectorIndexArn: string;
   readonly embeddingModelArn: string;
   readonly gitlabDataSourceId: string;
@@ -99,7 +99,7 @@ export class IngestionStack extends Stack {
     this.systemStateTable = new Table(this, 'FreshnessTable', {
       partitionKey: { name: 'pk', type: AttributeType.STRING },
       billingMode: BillingMode.PAY_PER_REQUEST,
-      timeToLiveAttribute: 'ttl', // Only daily counters receive TTL values (D-268).
+      timeToLiveAttribute: 'ttl', // Only daily counters receive TTL values.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: removalPolicy === RemovalPolicy.RETAIN },
       removalPolicy,
     });
@@ -192,7 +192,7 @@ export class IngestionStack extends Stack {
       allowlist: allowedSpaces,
     });
 
-    // The sync (ADR-0022), created only with a configured source. ImportSource runs 1 execution per
+    // The sync, created only with a configured source. ImportSource runs 1 execution per
     // source, each started by its own schedule; each usable import sends 1 index request to SQS, and the consumer
     // starts IndexSource for that source. IndexSource runs 1 ingestion job at a time per KB;
     // FinaliseResult commits and publishes the last complete sync metric. With no source there is no sync and no freshness alarm, and

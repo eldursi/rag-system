@@ -1,5 +1,5 @@
 // The 2 Bedrock guardrails of the query path and their published versions: the contextual grounding
-// guardrail (BLOCK-only, ADR-0008) and the input-output guardrail (question filters, answer PII masks).
+// guardrail (BLOCK-only) and the input-output guardrail (question filters, answer PII masks).
 // A guardrail-policy change touches only this file. Not a Construct: the resources are created in the
 // caller's scope with their original ids, so their logical IDs (and the deployed guardrails) stay.
 import { createHash } from 'node:crypto';
@@ -12,7 +12,7 @@ import type { GuardrailTier, QueryContext } from '../../contracts/query-settings
 
 // Content filters the input-output guardrail applies to the question. The answer is not
 // content-filtered: it is generated from the indexed corpus and grounded in the Answer policy.
-// VIOLENCE, INSULTS and MISCONDUCT are MEDIUM (D-125): on HIGH they trip on ordinary ops words
+// VIOLENCE, INSULTS and MISCONDUCT are MEDIUM: on HIGH they trip on ordinary ops words
 // ("kill the process", "attack surface") from employees.
 const INPUT_CONTENT_FILTERS = {
   SEXUAL: 'HIGH', HATE: 'HIGH', VIOLENCE: 'MEDIUM', INSULTS: 'MEDIUM', MISCONDUCT: 'MEDIUM',
@@ -24,18 +24,18 @@ const OUTPUT_PII_ENTITIES = [
   'ADDRESS', 'PASSWORD', 'AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'CREDIT_DEBIT_CARD_NUMBER',
   'UK_NATIONAL_INSURANCE_NUMBER',
 ] as const;
-// NAME is not masked (D-118): team names double as first names and came back as `{NAME}`.
-// EMAIL, PHONE and USERNAME are not masked (D-125): employees ask the docs who to contact.
+// NAME is not masked: team names double as first names and came back as `{NAME}`.
+// EMAIL, PHONE and USERNAME are not masked: employees ask the docs who to contact.
 //
-// The version description names the tier and a short fingerprint of the policy (D-118): the PII
-// list and, since D-125, each content filter as `TYPE=STRENGTH`. `Description` is the only property
+// The version description names the tier and a short fingerprint of the policy: the PII
+// list and each content filter as `TYPE=STRENGTH`. `Description` is the only property
 // that makes CloudFormation replace the version, so a changed policy must change it, or the old
 // version stays live. Order does not matter. Only letters, digits,
 // spaces, commas, dots and hyphens are used; the Bedrock limit is 1-200 characters
 // (https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-guardrailversion.html).
 export function ioGuardrailVersionDescription(tier: GuardrailTier, policy: readonly string[]): string {
   const fingerprint = createHash('sha256').update([...policy].sort().join(',')).digest('hex').slice(0, 8);
-  return `Input filters and output PII masking, tier ${tier}, policy ${fingerprint}, D-125. New version cut per tier, filter or PII list change.`;
+  return `Input filters and output PII masking, tier ${tier}, policy ${fingerprint}. New version cut per tier, filter or PII list change.`;
 }
 
 export interface QueryGuardrails {
@@ -58,7 +58,7 @@ export function createQueryGuardrails(
   settings: Pick<QueryContext, 'groundingThreshold' | 'guardrailTier'>,
 ): QueryGuardrails {
   const stack = Stack.of(scope);
-  // Guardrail: contextual grounding, BLOCK-only (rule 5, ADR-0008). The threshold is a placeholder
+  // Guardrail: contextual grounding, BLOCK-only (rule 5). The threshold is a placeholder
   // until the eval harness calibrates it. Bound once and used by both the guardrail and the version
   // description below, so the enforced number and the named number cannot drift apart.
   const groundingThreshold = settings.groundingThreshold;
@@ -85,7 +85,7 @@ export function createQueryGuardrails(
   });
   // The immutable snapshot the query Lambda calls (GUARDRAIL_VERSION), never DRAFT: DRAFT can be
   // changed in the console with no CloudFormation event, so nobody could say which threshold
-  // answered a query (D-87). A GuardrailVersion has only 2 properties, and only `Description`
+  // answered a query. A GuardrailVersion has only 2 properties, and only `Description`
   // forces a new version: a changed threshold updates the guardrail draft in place, so the
   // description must carry the threshold, or the Lambda keeps calling the old snapshot. AWS:
   // https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html
@@ -93,12 +93,12 @@ export function createQueryGuardrails(
   // deleted version. The literal threshold, not a hash, so the console shows what a version holds.
   const guardrailVersion = new CfnGuardrailVersion(scope, 'GuardrailVersion', {
     guardrailIdentifier: guardrail.attrGuardrailId,
-    description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier} (ADR-0008). New version cut per threshold or tier change.`,
+    description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier}. New version cut per threshold or tier change.`,
   });
 
   // A second, non-grounding guardrail, applied in the generation call to the question (prompt
   // attack, content filters) and the answer (PII masking). It has no grounding filter: grounding
-  // stays the single check in the Answer policy (D-49). Versioned like the grounding guardrail.
+  // stays the single check in the Answer policy. Versioned like the grounding guardrail.
   const ioGuardrail = new CfnGuardrail(scope, 'InputOutputGuardrail', {
     ...crossRegionConfig,
     name: 'rag-input-output-guardrail-s3-vectors',

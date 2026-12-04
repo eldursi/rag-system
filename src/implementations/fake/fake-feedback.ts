@@ -1,4 +1,4 @@
-// Test double (ADR-0012) for Feedback. `fail=true` forces the typed error.
+// Test double for Feedback. `fail=true` forces the typed error.
 import { ok, err, type Result } from '../../core/result/result.js';
 import type { FeedbackError } from '../../core/errors/errors.js';
 import type { FeedbackEvent, Feedback } from '../../modules/interfaces/feedback.js';

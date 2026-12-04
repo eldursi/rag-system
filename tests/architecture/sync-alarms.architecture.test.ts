@@ -1,4 +1,4 @@
-// Architecture test (D-94): the sync alarms are the only ops signal for a stale index, because a stale index
+// Architecture test: the sync alarms are the only ops signal for a stale index, because a stale index
 // answers and is flagged instead of refusing. An incomplete import succeeds, so freshness is alarmed
 // as SUM < 1 with TreatMissingData BREACHING. Assertions read the synthesized template, because
 // `ops-alarm.ts` defaults treatMissingData to NOT_BREACHING.
@@ -46,7 +46,7 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
       expect(a.AlarmActions && a.AlarmActions.length > 0, 'import error alarm has no SNS action').toBe(true);
     }
     // 2 queue-depth alarms are DLQs: the schedule DLQ (assertion 4), which EventBridge Scheduler writes,
-    // and the index request DLQ (ADR-0022). The 3rd SQS alarm is the request queue's age (consumer stopped).
+    // and the index request DLQ. The 3rd SQS alarm is the request queue's age (consumer stopped).
     const queueDepthAlarms = alarms().filter((a) => a.Namespace === 'AWS/SQS' && a.MetricName === 'ApproximateNumberOfMessagesVisible');
     expect(queueDepthAlarms).toHaveLength(2);
     expect(alarms().filter((a) => a.Namespace === 'AWS/SQS' && a.MetricName === 'ApproximateAgeOfOldestMessage')
@@ -56,7 +56,7 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
     );
   });
 
-  // ADR-0022: every failure path emails the source and the error, so no ExecutionsFailed alarm (no 2nd email).
+  // Every failure path emails the source and the error, so no ExecutionsFailed alarm (no 2nd email).
   it('alarms ExecutionsTimedOut and ExecutionsAborted on each machine', () => {
     const stateAlarms = alarms().filter((a) => a.Namespace === 'AWS/States');
     expect(stateAlarms).toHaveLength(4);
@@ -136,13 +136,13 @@ describe('architecture: ingestion sync alarms are the only ops signal for a stal
   });
 
   // 6. A project or space that cannot be listed is kept and marked stale, and the run still
-  // completes (D-74), so no failure metric moves.
+  // completes, so no failure metric moves.
   it('alarms every stale project or space through a metric filter on each importer log group', () => {
     expectLogEventAlarms(LISTING_FAILED_LOG_EVENT);
   });
 
   // 7. D23: no in-Lambda time budget, so the Duration Maximum at 840 s, 60 s before the importer timeout, is the
-  // only early warning (D-266). The D-96 budget-stop filters and alarms are gone with the budget (D5).
+  // only early warning. The budget-stop filters and alarms are gone with the budget (D5).
   it('alarms each importer Duration at 840 s, 60 s before its timeout; no budget-stop alarm remains', () => {
     const duration = alarms().filter((a) => a.Namespace === 'AWS/Lambda' && a.MetricName === 'Duration');
     expect(duration).toHaveLength(2);

@@ -77,7 +77,7 @@ describe('handleFeedback', () => {
     expect(res.status).toBe(502);
   });
 
-  // D-252: the module validates the decoded body itself; no field is cast or dropped at the edge.
+  // The module validates the decoded body itself; no field is cast or dropped at the edge.
   it.each([5, null, { text: 'x' }, ['x']])('400s the non-string comment %j instead of dropping it', async (comment) => {
     const feedback = new FakeFeedback();
     const res = await handleFeedback(feedback, { traceId: 't', verdict: 'down', comment });

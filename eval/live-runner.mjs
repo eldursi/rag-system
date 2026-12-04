@@ -1,4 +1,4 @@
-// The live evaluation runner (D-83): the ONLY evaluation path. It sends each evaluation case to the
+// The live evaluation runner: the ONLY evaluation path. It sends each evaluation case to the
 // deployed /query API (router + the configured answer path + Answer policy - what a user gets), then reads
 // that request's audit record by traceId from CloudWatch Logs with IAM credentials. The
 // retrieved-sources list lives only in the audit record; the public API never returns it.
@@ -46,16 +46,16 @@ export const REQUEST_TIMEOUT_MS = 35_000;
 // status that needs no explanation (a 2xx, or a 4xx the caller checks itself).
 export function diagnose(status, kind) {
   if (status === 0) return 'no response - network, DNS, or the request timed out';
-  // Mode `none` only: in `secret-header` a client without the header gets 403 (ADR-0020).
-  if (status === 403) return 'the API refused the request (access denied; API mode `secret-header` refuses a client without the header, ADR-0020)';
+  // Mode `none` only: in `secret-header` a client without the header gets 403.
+  if (status === 403) return 'the API refused the request (access denied; API mode `secret-header` refuses a client without the header)';
   if (status === 429) {
     if (kind === 'cost/over-cap') return 'the org-wide DAILY CAP is exhausted (cost/over-cap)';
     if (kind === 'cost/spend-stop') return 'the Spend stop is engaged (cost/spend-stop)';
-    // The API Gateway stage throttle answers 429 before the Lambda runs (D-139, D-143).
+    // The API Gateway stage throttle answers 429 before the Lambda runs.
     if (kind === 'request/rate-limited') return 'the API stage throttle limited the request (request/rate-limited) - slow down and retry';
     return 'the org-wide DAILY CAP is exhausted, the Spend stop is engaged, or the API stage throttle limited the request';
   }
-  if (status === 503) return 'answering is PAUSED: a Content pause is set, or its state could not be read (content/paused or freshness/backend-unavailable; a stale index still answers, D-75)';
+  if (status === 503) return 'answering is PAUSED: a Content pause is set, or its state could not be read (content/paused or freshness/backend-unavailable; a stale index still answers)';
   if (status >= 500) return 'a backend failure - check the query Lambda logs and the traceId';
   return '';
 }

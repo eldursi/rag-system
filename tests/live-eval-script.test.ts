@@ -126,7 +126,7 @@ describe('live eval: an outage is not an answer-quality result', () => {
     );
   });
 
-  it('names a 429 from the stage throttle by its body kind, not as the daily cap (D-143)', async () => {
+  it('names a 429 from the stage throttle by its body kind, not as the daily cap', async () => {
     await withStub(
       () => ({ status: 429, body: { kind: 'request/rate-limited' } }),
       async (baseUrl) => {
@@ -202,7 +202,7 @@ describe('live eval: a complete run still scores', () => {
   });
 });
 
-// The runner module itself, with a fake /query and a fake audit log (D-83).
+// The runner module itself, with a fake /query and a fake audit log.
 describe('live eval: the audit record is read by traceId', () => {
   const cases = [
     { id: 'f1', category: 'factual', query: 'how long are logs kept?', expectSource: 'security/data-classification.md' },

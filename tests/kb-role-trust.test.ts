@@ -1,4 +1,4 @@
-// D-144: the Knowledge Base service role trusts bedrock.amazonaws.com only for OUR account (aws:SourceAccount)
+// The Knowledge Base service role trusts bedrock.amazonaws.com only for OUR account (aws:SourceAccount)
 // and only for knowledge bases in this Region and account (aws:SourceArn), the confused-deputy guard AWS
 // recommends: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-permissions.html
 import { describe, it, expect } from 'vitest';

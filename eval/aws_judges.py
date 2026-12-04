@@ -1,4 +1,4 @@
-"""Input for the AgentCore judges (D-153, D-155, ticket 73). Pure functions: no AWS here.
+"""Input for the AgentCore judges (ticket 73). Pure functions: no AWS here.
 
 3 OpenTelemetry spans per case: the agent turn (question and answer), the search as a tool call
 (the passages, so the judge can check the answer against them), and the model call. Scope and

@@ -10,7 +10,7 @@ stages:
   - deploy
 
 # pnpm comes from Corepack (ships with Node 24). `packageManager` in package.json pins the version and
-# its sha512 hash, so Corepack refuses a tarball that does not match (D-168).
+# its sha512 hash, so Corepack refuses a tarball that does not match.
 .pnpm-setup:
   script:
     - export COREPACK_ENABLE_DOWNLOAD_PROMPT=0

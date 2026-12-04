@@ -68,7 +68,7 @@ const thrown = (fn: () => unknown): string => {
 };
 
 describe('query settings: 1 row per setting', () => {
-  it('has a reader for every row: a setting nothing reads is not a setting (D-235)', () => {
+  it('has a reader for every row: a setting nothing reads is not a setting', () => {
     const unread = Object.entries(QUERY_SETTINGS).filter(([, r]) => /^none\b/.test(r.readBy)).map(([k]) => k);
     expect(unread).toEqual([]);
   });

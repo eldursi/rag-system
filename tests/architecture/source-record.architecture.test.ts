@@ -3,7 +3,7 @@
 // over ownership (the acceptance Lambda) and commits or releases it (FinaliseResult); ImportSource only marks
 // it draining and releases it natively, with the conditions of contracts/source-record.contract.json.
 // IndexSource's only own write is RecordIndexJob: `indexJobId` on its own record, on the same condition
-// (owner order 2026-12-02, ADR-0022). A request that was sent keeps ownership for IndexSource.
+// (owner order 2026-12-02). A request that was sent keeps ownership for IndexSource.
 // The commit decision (COMPLETE job, 0 failed documents, complete import) is tested in
 // ingestion/tests/finalise-index.test.ts; here the assertions read the synthesized state graph.
 import { describe, it, expect } from 'vitest';
@@ -50,7 +50,7 @@ function into(all: Record<string, State>, target: string): string[] {
 
 const IMPORT_OWNER = "{% 'import#' & $states.context.Execution.Name %}";
 
-describe('architecture: the writers of the source record (D-70, D-265)', () => {
+describe('architecture: the writers of the source record', () => {
   const ingest = states('IndexSource');
   const importSource = states('ImportSource');
   const dynamo = (all: Record<string, State>) => Object.entries(all).filter(([, s]) => (s.Resource ?? '').includes(':dynamodb:'));

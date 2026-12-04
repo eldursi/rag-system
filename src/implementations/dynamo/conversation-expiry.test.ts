@@ -5,7 +5,7 @@ import { Conversation } from '../../modules/conversation/conversation.js';
 import { recordingClient } from '../test-support/clients.js';
 import { ok } from '../../core/result/result.js';
 
-describe('logical conversation expiry (D-268)', () => {
+describe('logical conversation expiry', () => {
   const turns = [{ turnNumber: 3, question: 'old question', answer: 'old answer', createdAt: '2026-12-02T10:00:00Z' }];
   it.each([999, 1000, undefined, '1001', NaN])('ignores a physically present expired or invalid session (%s)', async ttl => {
     const client = recordingClient(() => ({ Item: { sessionId: 'old-session', turns, lastTurn: 3, ttl } }));

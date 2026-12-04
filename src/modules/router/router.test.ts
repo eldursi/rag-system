@@ -47,7 +47,7 @@ function kindOf(res: QueryResponse): string | undefined {
 }
 
 describe('Answer path (at handleQuery, on fakes)', () => {
-  // An identifier question takes the same path as any other: there is no exact lookup (D-268).
+  // An identifier question takes the same path as any other: there is no exact lookup.
   it('charges the daily cap for an identifier question like any other', async () => {
     const router = new Router(deps({ costGuard: new FakeCostGuard(1) }));
     const first = await ask(router, 'status of PROJ-1234');
@@ -209,7 +209,7 @@ describe('Answer path - conversations', () => {
     expect(checked).toEqual(['and the other one?']);
   });
 
-  // The bug fix (D-49): the store keeps only text the Answer policy let through.
+  // The bug fix: the store keeps only text the Answer policy let through.
   it('a draft that grounding refuses is stored with an empty answer', async () => {
     const { generation } = recordingEngine();
     const { conversation, store } = withConversation();

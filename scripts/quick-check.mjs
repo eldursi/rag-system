@@ -1,8 +1,8 @@
 // Quick check for a DEPLOYED rag-system /query endpoint: a grounded question returns a cited answer,
 // an out-of-corpus question is refused, and a request with empty text is rejected. The
-// dev-only GET / console is not probed (D-51). Node stdlib only.
+// dev-only GET / console is not probed. Node stdlib only.
 // Usage:  RAG_BASE_URL="https://<api-id>.execute-api.eu-west-1.amazonaws.com/prod/" node scripts/quick-check.mjs
-// This script works against API mode `none` only (ADR-0019); in `secret-header` mode it gets 403 (ADR-0020).
+// This script works against API mode `none` only; in `secret-header` mode it gets 403.
 // The API is public in that mode. Exits non-zero when ANY check fails, and runs every check before it
 // exits: the faults after a deploy arrive together, so the summary counts all of them.
 // The base-URL check, the request timeout and the status diagnosis are shared with the live eval
@@ -17,7 +17,7 @@ if (error) {
 const queryUrl = base + 'query';
 
 // GUARDED ATTEMPTS THIS RUN. Each one consumes a unit of the org-wide daily cap, which defaults to
-// 40 (D-177) - so a single quick check run costs 5% of the day's allowance, and debug runs add up.
+// 40 - so a single quick check run costs 5% of the day's allowance, and debug runs add up.
 // When that happens /query starts returning 429 and the quick check fails in a way that looks like
 // a broken deployment. Counting and printing it is the difference between "the deploy is fine,
 // you spent the budget" and an hour of misdirected debugging.
@@ -99,12 +99,12 @@ check('response v2 envelope present (latencyMs/traceId)',
   typeof grounded.body.latencyMs === 'number' && typeof grounded.body.traceId === 'string',
   `latencyMs=${grounded.body.latencyMs} traceId=${grounded.body.traceId}`);
 
-// 2. Out-of-corpus question -> honest refusal (ADR-0008 graceful refusal, not a wrong answer).
+// 2. Out-of-corpus question -> honest refusal (graceful refusal, not a wrong answer).
 const refused = await post(OUT_OF_CORPUS_Q);
 check('out-of-corpus /query is honestly refused', refused.body.refused === true,
   `refused=${refused.body.refused} status=${refused.status}${diagnose(refused) ? ` - ${diagnose(refused)}` : ''}`);
 
-// 3. Empty text -> 400. The query Lambda rejects it at the edge, before the cost guard (ADR-0007).
+// 3. Empty text -> 400. The query Lambda rejects it at the edge, before the cost guard.
 const noKey = await post(' ', false);
 check('empty text -> 400', noKey.status === 400, `status=${noKey.status}${diagnose(noKey) ? ` - ${diagnose(noKey)}` : ''}`);
 
@@ -130,7 +130,7 @@ if (typeof grounded.body.traceId === 'string') {
   skipped += 1;
 }
 
-// Always print what this run COST, pass or fail. The daily cap defaults to 40 (D-177), so debug
+// Always print what this run COST, pass or fail. The daily cap defaults to 40, so debug
 // runs can exhaust it - and the next failure then looks like a broken deployment rather than a
 // spent budget.
 console.log(`\nGuarded attempts consumed by this run: ${guardedAttempts} (org-wide daily cap defaults to 40)`);

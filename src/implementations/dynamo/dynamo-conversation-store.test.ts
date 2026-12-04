@@ -45,7 +45,7 @@ describe('DynamoConversationStore (mock client, no AWS calls)', () => {
       return {};
     });
   };
-  // A live item: its TTL is after every `nowEpochSeconds` used below (D-268 ignores expired items).
+  // A live item: its TTL is after every `nowEpochSeconds` used below (expired items are ignored).
 const storedAfterA = { sessionId: 's-1', turns: [turn(1, 'one'), turn(2, 'two'), turn(3, 'from A')], lastTurn: 3, ttl: 9_999_999_999 };
 
   it('a lost race re-reads and appends the turn after the stored ones, in order, with the next number', async () => {

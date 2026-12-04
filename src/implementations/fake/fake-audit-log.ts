@@ -1,4 +1,4 @@
-// Test double (ADR-0012): keeps audit events in memory. `fail=true` forces the typed audit error.
+// Test double: keeps audit events in memory. `fail=true` forces the typed audit error.
 import { err, ok, type Result } from '../../core/result/result.js';
 import type { AuditLogError } from '../../core/errors/errors.js';
 import type { AuditLog, QueryAuditEvent } from '../../modules/interfaces/audit-log.js';

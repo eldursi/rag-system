@@ -1,10 +1,10 @@
-// CostControlConstruct: the money backstop (ADR-0007 layer 3). The MONTHLY AWS Budget at 100%
+// CostControlConstruct: the money backstop (cost layer 3). The MONTHLY AWS Budget at 100%
 // ACTUAL publishes to an SNS topic; a Budget watcher Lambda engages the Spend stop (a DynamoDB item
 // in the system state table). The daily budget, the monthly 50/80% ACTUAL and 100% FORECASTED notifications
-// and a Cost Anomaly Detection subscription only alert the ops topic (D-84). The real-time question
+// and a Cost Anomaly Detection subscription only alert the ops topic. The real-time question
 // cap and the Spend stop check live in the DynamoCostGuard implementation: Budgets data updates up to 3
 // times a day, so this construct is a backstop, not a real-time limit.
-// One org-wide budget and one Spend stop: no per-team logic (ADR-0005).
+// One org-wide budget and one Spend stop: no per-team logic.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -66,7 +66,7 @@ export class CostControlConstruct extends Construct {
     // aws:SourceAccount to this account with no legitimate cross-account case to accommodate.
     const topic = new Topic(this, 'BudgetAlarmTopic');
 
-    // The log group keeps its old logical id: a new id would replace the group and drop its logs (D-222).
+    // The log group keeps its old logical id: a new id would replace the group and drop its logs.
     const watcherLogs = opsLogGroup(this, 'CircuitBreakerLogs');
     const watcher = new NodejsFunction(this, 'BudgetWatcher', {
       runtime: Runtime.NODEJS_24_X,
@@ -142,7 +142,7 @@ export class CostControlConstruct extends Construct {
         'Spend stop SET - every /query call is now refused until it is manually reset',
     });
     // A delivery the Budget watcher cannot parse returns success: the errors alarm below stays OK and the
-    // Spend stop never trips (D-97). The Budget watcher logs BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT instead.
+    // Spend stop never trips. The Budget watcher logs BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT instead.
     logEventAlarm(this, 'BudgetWatcherUnrecognised', {
       ...watcherEvent,
       event: BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT,

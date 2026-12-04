@@ -1,4 +1,4 @@
-// FeedbackNotifyConstruct (D-270): a thumbs-down on FeedbackTable sends 1 email to the ops topic
+// FeedbackNotifyConstruct: a thumbs-down on FeedbackTable sends 1 email to the ops topic
 // `OpsAlerts`. A native EventBridge Pipe reads the table stream, keeps only NewImage.verdict = down and
 // publishes 1 message per report. No code, no daily cap. The /feedback route and the query Lambda do not change.
 import { Duration, Stack } from 'aws-cdk-lib';
@@ -13,7 +13,7 @@ import { opsAlarm } from './ops-alarm.js';
 
 // The email body: data only (K2). A missing optional field (category, comment) becomes "".
 // The Pipes docs page contradicts itself on escaping a `<$.path>` value inside JSON. Live check
-// 2026-12-03 (D-270): a comment with quotes, a backslash and a newline arrived as valid, escaped JSON.
+// 2026-12-03: a comment with quotes, a backslash and a newline arrived as valid, escaped JSON.
 export const FEEDBACK_EMAIL_TEMPLATE = '{"report": "thumbs-down", "traceId": <$.dynamodb.NewImage.pk.S>, '
   + '"timestamp": <$.dynamodb.NewImage.timestamp.S>, "category": <$.dynamodb.NewImage.category.S>, '
   + '"comment": <$.dynamodb.NewImage.comment.S>}';

@@ -18,7 +18,7 @@ function build(override: Record<string, unknown>): void {
     systemStateTable: table('Fresh'),
     feedbackTable: table('Feedback'),
     conversationTable: table('Conversation'),
-    // The default path is Converse + hybrid (D-180), which needs the index and the KB's embedding model.
+    // The default path is Converse + hybrid, which needs the index and the KB's embedding model.
     vectorIndexArn: 'arn:aws:s3vectors:eu-west-1:111122223333:bucket/b/index/i',
     embeddingModelArn: 'arn:aws:bedrock:eu-west-1::foundation-model/amazon.titan-embed-text-v2:0',
     auditLogGroup: new LogGroup(stack, 'Audit'),

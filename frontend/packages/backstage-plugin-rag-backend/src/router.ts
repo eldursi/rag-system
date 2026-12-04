@@ -58,7 +58,7 @@ const TIMED_OUT: Outcome = {
   body: JSON.stringify({ error: 'Ask the docs did not answer in time. Try again.', kind: 'retrieval/timeout' }),
 };
 
-// Limits on /query (owner decision, D-139). The API's Lambda holds 20 answers at once; without
+// Limits on /query (owner decision). The API's Lambda holds 20 answers at once; without
 // these, 1 user with many tabs could take every slot.
 const MAX_IN_FLIGHT_PER_USER = 1;
 const MAX_IN_FLIGHT_TOTAL = 18; // leaves 2 of the 20 Lambda slots for other callers
@@ -150,7 +150,7 @@ export async function createRouter(options: RagRouterOptions): Promise<express.R
   if (!(timeoutMs >= 1)) {
     throw new Error(`rag.timeoutMs ${timeoutMs} is not supported (allowed: 1 or more milliseconds)`);
   }
-  // For the API's secret-header mode (ADR-0020). A Backstage secret: never logged.
+  // For the API's secret-header mode. A Backstage secret: never logged.
   const sharedSecret = config.getOptionalString('rag.sharedSecret');
   const doFetch = options.fetch ?? fetch;
   const limiter = createQueryLimiter();

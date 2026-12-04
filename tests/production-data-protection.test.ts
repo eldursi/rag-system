@@ -1,6 +1,6 @@
 // Production must not delete its own evidence: every stateful resource (found by type, so a new one
 // is covered) is Retain on delete and on replacement, and both stacks have termination protection.
-// A replacement after a change that cannot be made in place (D-22) is the realistic path to data loss. Dev stays
+// A replacement after a change that cannot be made in place is the realistic path to data loss. Dev stays
 // disposable, which proves the isProd flag drives the setting.
 import { describe, it, expect } from 'vitest';
 import type { Stack } from 'aws-cdk-lib';
@@ -44,7 +44,7 @@ describe('production retains its data; dev stays disposable', () => {
     expect(
       unprotected.map(([id, r]) => `${id} (${r.Type}) Deletion=${r.DeletionPolicy} UpdateReplace=${r.UpdateReplacePolicy}`),
       'A stateful resource without Retain can be destroyed by a stack replacement, not just by ' +
-        'cdk destroy - see D-22, where an immutable index change REPLACES the knowledge base.',
+        'cdk destroy: an immutable index change REPLACES the knowledge base.',
     ).toEqual([]);
   });
 
@@ -64,7 +64,7 @@ describe('production retains its data; dev stays disposable', () => {
 });
 
 // The sync state under ingestion-state/ is the only record of what the corpus holds; a lost or
-// overwritten state leaves documents that are never marked removed (D-105). Versioning keeps the previous
+// overwritten state leaves documents that are never marked removed. Versioning keeps the previous
 // state; old versions expire, so rewrites do not grow cost forever.
 describe('the corpus bucket keeps prior versions of the sync state', () => {
   it('versions the corpus bucket and expires noncurrent versions', () => {
@@ -77,12 +77,12 @@ describe('the corpus bucket keeps prior versions of the sync state', () => {
   });
 });
 
-// D-115: point-in-time recovery (PITR: DynamoDB keeps a continuous backup for 35 days, so a table
+// Point-in-time recovery (PITR: DynamoDB keeps a continuous backup for 35 days, so a table
 // can be restored to any second in that window) is on in production for the 2 tables whose rows
 // cannot be rebuilt: FeedbackTable (user verdicts) and FreshnessTable (the Content pause, sync
-// last complete syncs, locks, the Spend stop and the counters: the system state table, D-268).
-// ConversationTable (24 h follow-up windows) stays without it. These 3 are the only tables (D-268).
-describe('point-in-time recovery on the tables that cannot be rebuilt (D-115)', () => {
+// last complete syncs, locks, the Spend stop and the counters: the system state table).
+// ConversationTable (24 h follow-up windows) stays without it. These 3 are the only tables.
+describe('point-in-time recovery on the tables that cannot be rebuilt', () => {
   const TABLES = ['FeedbackTable', 'FreshnessTable', 'ConversationTable'];
 
   function pitrByTable(isProd: boolean): Record<string, boolean> {

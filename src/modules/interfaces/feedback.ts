@@ -1,5 +1,5 @@
 // Feedback: a user's verdict on an answer, keyed to the answer's traceId. Short-lived raw
-// material for eval harvesting. With no authentication (ADR-0019) it is tied to the answer, not a user.
+// material for eval harvesting. With no authentication it is tied to the answer, not a user.
 import type { Result } from '../../core/result/result.js';
 import type { FeedbackError } from '../../core/errors/errors.js';
 

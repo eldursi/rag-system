@@ -1,7 +1,7 @@
-// Budget watcher Lambda (ADR-0007 layer 3). Subscribed to the AWS Budgets SNS topic; when the
+// Budget watcher Lambda (cost layer 3). Subscribed to the AWS Budgets SNS topic; when the
 // MONTHLY cost budget reaches 100% ACTUAL it engages the Spend stop by writing the Spend stop item
 // in the system state table (pk=SPEND_STOP_KEY, engaged=true). DynamoCostGuard's strongly consistent GetItem
-// on that item then blocks every later answer (D-138).
+// on that item then blocks every later answer.
 //
 // It validates the message before it engages. The topic policy narrows who can deliver; this check
 // decides whether to engage, and it still holds if the topic policy is ever loosened. Engaging is a

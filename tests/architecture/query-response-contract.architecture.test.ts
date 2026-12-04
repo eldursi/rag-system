@@ -1,4 +1,4 @@
-// Architecture test (D-53, D-75, D-143): the backend half of the /query and /feedback wire contract in
+// Architecture test: the backend half of the /query and /feedback wire contract in
 // contracts/query-response.contract.json. src and frontend share no types, so each side asserts its
 // runtime lists against that file; the client half is frontend/packages/backstage-plugin-rag/test/chat/contract.test.ts.
 import { describe, it, expect } from 'vitest';
@@ -20,14 +20,14 @@ const contract = JSON.parse(
 describe('architecture: /query response contract (backend side)', () => {
   // Every producer, because each reaches `body.kind`. The edge kinds were the ones nobody noticed:
   // a request rejected before it reaches the Router is not an AppError, but on the wire it is
-  // indistinguishable from one. D-143: API Gateway itself is a producer too - its `THROTTLED`
+  // indistinguishable from one. API Gateway itself is a producer too - its `THROTTLED`
   // gateway response carries `request/rate-limited` and never reaches the Lambda.
   it('every kind the wire can carry is exactly the contract error-kind set', () => {
     const emitted = [...APP_ERROR_KINDS, ...REQUEST_ERROR_KINDS, ...GATEWAY_ERROR_KINDS];
     expect(emitted.sort()).toEqual([...contract.errorKinds].sort());
   });
 
-  // D-75: every answer and Refusal carries `index: { updatedAt, stale, partial }`.
+  // Every answer and Refusal carries `index: { updatedAt, stale, partial }`.
   it('the index status carries exactly the contract fields', () => {
     expect([...INDEX_STATUS_FIELDS].sort()).toEqual([...contract.indexFields].sort());
   });
@@ -36,7 +36,7 @@ describe('architecture: /query response contract (backend side)', () => {
     expect([...FEEDBACK_CATEGORIES].sort()).toEqual([...contract.feedbackCategories].sort());
   });
 
-  // The client picks the block title by an exact match of the answer text (D-155).
+  // The client picks the block title by an exact match of the answer text.
   it('GUARDRAIL_BLOCK_TEXT is exactly the contract text', () => {
     expect(GUARDRAIL_BLOCK_TEXT).toBe(contract.guardrailBlockText);
   });

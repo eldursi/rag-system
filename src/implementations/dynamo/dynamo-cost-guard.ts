@@ -1,9 +1,9 @@
 // DynamoCostGuard: the production CostGuard implementation. The org-wide daily question cap and the
-// Spend stop (ADR-0007, AGENTS.md rule 6), in 2 calls with no transaction:
+// Spend stop (AGENTS.md rule 6), in 2 calls with no transaction:
 //   1. GetItem the Spend stop item, strongly consistent       -> engaged => blocked (Spend stop)
 //   2. UpdateItem today's counter ADD 1, condition count < cap  -> fails   => blocked (over cap)
 // Concurrent conditional updates on one item serialize, so the cap stays exact. The 1 round trip
-// between the read and the update is an accepted gap (D-138).
+// between the read and the update is an accepted gap.
 import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ok, err, type Result } from '../../core/result/result.js';
 import { errorMessage, errorName, type CostGuardError } from '../../core/errors/errors.js';

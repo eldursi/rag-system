@@ -78,7 +78,7 @@ describe('DynamoCostGuard (mock client, no AWS calls)', () => {
     expect(client.updates).toHaveLength(0);
   });
 
-  // The stored key was renamed in 1 step, with no read of the old key (D-222): an item under
+  // The stored key was renamed in 1 step, with no read of the old key: an item under
   // pk=spend-stop stops answering.
   it('blocks on a Spend stop item stored under pk=spend-stop', async () => {
     const client = mockClient((input) => (input.Key.pk === 'spend-stop' ? { Item: { pk: 'spend-stop', engaged: true } } : {}));

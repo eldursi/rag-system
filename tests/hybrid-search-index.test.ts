@@ -1,4 +1,4 @@
-// Hybrid search (D-180): the S3 Vectors index makes the chunk text full-text searchable, and the
+// Hybrid search: the S3 Vectors index makes the chunk text full-text searchable, and the
 // index ARN and embedding model reach the stack outputs. The index keys that cannot change in place: architecture/stack-ownership.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';

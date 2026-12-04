@@ -1,5 +1,5 @@
 {
-  "_comment": "ADR-0022 / D-265: one internal indexing request per eligible source import. No legacy protocol.",
+  "_comment": "one internal indexing request per eligible source import. No legacy protocol.",
   "owners": {"importPrefix": "import#", "indexPrefix": "index#", "maxLength": 87},
   "worker": {"statuses": ["more", "retry", "complete", "failed"], "failureErrors": ["ListingUnavailable", "DocumentReadFailed"]},
   "indexRequest": {

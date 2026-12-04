@@ -121,7 +121,7 @@ describe('quick check script: a failure says whose fault it is', () => {
     });
   }
 
-  it('names a 429 from the stage throttle by its body kind (D-143)', async () => {
+  it('names a 429 from the stage throttle by its body kind', async () => {
     await withStub({ query: { status: 429, body: { kind: 'request/rate-limited' } } }, async (base) => {
       const { code, out } = await runQuickCheck(base);
       expect(code).toBe(1);

@@ -1,4 +1,4 @@
-// Deploy-time model Region check (D-56, extends D-45's assertEuModelArn). Prompts carry
+// Deploy-time model Region check (extends assertEuModelArn). Prompts carry
 // retrieved document text, so every region a model call can reach must be an allowed European
 // region. Synth stays AWS-free: the deploy tooling resolves profiles through a resolver interface, and
 // these tests drive the check with a fake one.
@@ -26,13 +26,13 @@ function fakeResolver(profiles: Record<string, { type: string; regions: string[]
 }
 
 describe('model Region check at deploy', () => {
-  it('defaults the allowed set to the 6 EU Regions the eu. profiles route to (D-204)', () => {
+  it('defaults the allowed set to the 6 EU Regions the eu. profiles route to', () => {
     expect([...EU_INFERENCE_REGIONS].sort()).toEqual(
       ['eu-central-1', 'eu-north-1', 'eu-south-1', 'eu-south-2', 'eu-west-1', 'eu-west-3'],
     );
   });
 
-  it.each(['eu-west-2', 'eu-central-2'])('refuses %s by default: London and Zurich are not EU (D-204)', (region) => {
+  it.each(['eu-west-2', 'eu-central-2'])('refuses %s by default: London and Zurich are not EU', (region) => {
     const resolver = fakeResolver({ [APP_PROFILE]: { type: 'APPLICATION', regions: ['eu-west-1', region] } });
     expect(() => checkModelRegion([{ name: 'modelArn', arn: APP_PROFILE }], resolver)).toThrow(new RegExp(region));
   });
@@ -86,7 +86,7 @@ describe('model Region check at deploy', () => {
     expect(() => checkModelRegion([{ name: 'guardrailProfile', arn: us }], neverCalled)).toThrow(/guardrailProfile/);
   });
 
-  // The Standard tier (D-99) routes guardrail calls through this profile, so the deploy
+  // The Standard tier routes guardrail calls through this profile, so the deploy
   // check receives its ARN, built from the same constant the guardrail construct uses.
   it('builds the guardrail profile ARN the deploy check receives, and passes it', () => {
     const neverCalled: InferenceProfileResolver = () => { throw new Error('not resolvable'); };

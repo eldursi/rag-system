@@ -1,4 +1,4 @@
-// Architecture test (ADR-0012): every interface in src/modules/interfaces that declares a method has a fake
+// Architecture test: every interface in src/modules/interfaces that declares a method has a fake
 // under src/implementations/fake, derived by reading both folders. Interfaces with fields only are data shapes,
 // not services, and need no fake. tsc checks that each fake satisfies its interface; each implementation's own
 // test checks behaviour. The real implementation and the fake of AnswerGeneration share 1 test:
@@ -32,7 +32,7 @@ function interfacesWithAFake(): Set<string> {
   return new Set(implemented);
 }
 
-describe('ADR-0012: every interface has a fake, as a rule rather than a list', () => {
+describe('Every interface has a fake, as a rule rather than a list', () => {
   it('finds a fake implementing every interface that declares a method', () => {
     const withFake = interfacesWithAFake();
     const missing = serviceInterfaces().filter((p) => !withFake.has(p));
@@ -40,7 +40,7 @@ describe('ADR-0012: every interface has a fake, as a rule rather than a list', (
     expect(
       missing,
       'An interface with no fake cannot be exercised without AWS, which is what keeps src/core and ' +
-        'src/modules testable (ADR-0012/ADR-0013). Add a fake under src/implementations/fake that ' +
+        'src/modules testable. Add a fake under src/implementations/fake that ' +
         'declares `implements <Interface>`.',
     ).toEqual([]);
   });

@@ -1,4 +1,4 @@
-// Architecture test (D-114, D-115): pins the alarm logical ids (without the hash suffix), so a renamed or dropped
+// Architecture test: pins the alarm logical ids (without the hash suffix), so a renamed or dropped
 // alarm fails here. Owners find alarms by name, and a renamed alarm is deleted and recreated. A new
 // alarm: add it to EXPECTED and add a row to the docs/RUNBOOK.md alarm table. Both sources are configured.
 import { describe, it, expect } from 'vitest';
@@ -53,7 +53,7 @@ function alarmIds(): string[] {
   }).sort();
 }
 
-describe('architecture: the alarm set is pinned by name (D-114)', () => {
+describe('architecture: the alarm set is pinned by name', () => {
   const ids = alarmIds();
 
   it('synthesizes exactly the 31 pinned alarms', () => {
@@ -71,7 +71,7 @@ describe('architecture: the alarm set is pinned by name (D-114)', () => {
     }
   });
 
-  // D-115 (AWS best-practices check, OPS05-BP01): every pinned alarm has a row in the runbook
+  // Every pinned alarm has a row in the runbook
   // alarm table, written as its full pinned id. CloudFormation builds the console name as
   // `<stack>-<logical id>-<suffix>`, so the pinned id is what the Owner searches for.
   it('every pinned alarm id has a row in the docs/RUNBOOK.md alarm table', () => {

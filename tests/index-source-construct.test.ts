@@ -1,4 +1,4 @@
-// IndexSource (infra/constructs/index-source-construct.ts, ADR-0022 as amended by D-265) run in the ASL
+// IndexSource (infra/constructs/index-source-construct.ts) run in the ASL
 // simulator: acceptance, the native start and poll, and the routing of every finalisation outcome (plan
 // section 2). The decisions inside the Lambdas are tested in ingestion/tests/finalise-index.test.ts and
 // scheduled-ownership.test.ts. Mocked AWS: live results are in ADR-0022.

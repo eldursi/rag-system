@@ -124,7 +124,7 @@ export function addImportLambda(scope: Construct, props: ImportLambdaProps): Imp
     topic: props.opsTopic,
     metric: fn.metricDuration({ period: Duration.minutes(5), statistic: 'Maximum' }),
     threshold: IMPORT_DURATION_ALARM.toMilliseconds(),
-    alarmDescription: `${props.alarmDescription.replace(' failed', '')} call ran over ${IMPORT_DURATION_ALARM.toSeconds()} s of its ${SYNC_TIMING.importerLambdaTimeout.toSeconds()} s timeout, past the worker stop point - the batch may time out next (D-266)`,
+    alarmDescription: `${props.alarmDescription.replace(' failed', '')} call ran over ${IMPORT_DURATION_ALARM.toSeconds()} s of its ${SYNC_TIMING.importerLambdaTimeout.toSeconds()} s timeout, past the worker stop point - the batch may time out next`,
   });
 
   return { fn };
@@ -152,8 +152,8 @@ export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic
 }
 
 // grantSourceLock: each importer may only READ its OWN ownership record, `lock#<source>` (the owner check before
-// each write; the acceptance Lambda and ImportSource write it), and its own last complete sync, `source#<source>`
-// (D-74). It cannot write the last complete sync: only FinaliseResult commits (D-265). Never a `lock#*` wildcard, never the whole control
+// each write; the acceptance Lambda and ImportSource write it), and its own last complete sync, `source#<source>`.
+// It cannot write the last complete sync: only FinaliseResult commits. Never a `lock#*` wildcard, never the whole control
 // table: it also holds the Owner's removal `pause` item and the other source's record.
 export function grantSourceLock(
   fn: LambdaFunction,

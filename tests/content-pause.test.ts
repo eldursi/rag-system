@@ -1,5 +1,5 @@
 // Tests the Owner CLI `scripts/content-pause.ts`: the pause and resume commands it builds
-// for the freshness item item (D-75).
+// for the freshness item item.
 import { describe, expect, it } from 'vitest';
 import { controlCommand, parseContentPause } from '../scripts/content-pause.js';
 

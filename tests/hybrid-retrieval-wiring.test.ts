@@ -1,4 +1,4 @@
-// Hybrid retrieval wiring (D-180, D-235): the query Lambda gets the index ARN and the Knowledge Base's
+// Hybrid retrieval wiring: the query Lambda gets the index ARN and the Knowledge Base's
 // own embedding model; the query role may read only that index.
 import { describe, it, expect } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
@@ -21,7 +21,7 @@ function synth(overrides: Record<string, unknown> = {}) {
 const s3VectorsStatements = (statements: readonly Statement[]) =>
   statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3vectors:')));
 
-describe('hybrid retrieval wiring (D-180)', () => {
+describe('hybrid retrieval wiring', () => {
   const hybrid = synth();
 
   it('writes VECTOR_INDEX_ARN and EMBEDDING_MODEL_ARN, and composes', () => {
@@ -59,8 +59,8 @@ describe('hybrid retrieval wiring (D-180)', () => {
   });
 });
 
-// D-180 step 4: the Converse path keeps follow-up conversations in its own table, 24 h per turn.
-describe('the conversation table (D-180)', () => {
+// The Converse path keeps follow-up conversations in its own table, 24 h per turn.
+describe('the conversation table', () => {
   it('has pk sessionId only, TTL on ttl, pay per request', () => {
     const { template } = synth();
     const tables = Object.values(template.findResources('AWS::DynamoDB::Table'))

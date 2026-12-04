@@ -21,7 +21,7 @@ body:json {
 }
 
 script:pre-request {
-  // A follow-up in the conversation of "Query - grounded question" (D-120). Sent only when that
+  // A follow-up in the conversation of "Query - grounded question". Sent only when that
   // request captured a sessionId.
   const sessionId = bru.getVar("sessionId");
   if (sessionId) {
@@ -36,8 +36,8 @@ assert {
 
 docs {
   Proves a question with an identifier (an error code) gets a 200, an answer or a refusal. Hybrid search finds
-  the identifier; there is no exact lookup and no related field (D-268).
+  the identifier; there is no exact lookup and no related field.
   When "Query - grounded question" ran first, this request is a follow-up: it sends that answer's sessionId
-  in the x-rag-session-id header (D-120). A session the API cannot continue starts a new one and still
-  answers 200 (D-122), so the assertions do not change.
+  in the x-rag-session-id header. A session the API cannot continue starts a new one and still
+  answers 200, so the assertions do not change.
 }

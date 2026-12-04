@@ -1,4 +1,4 @@
-// `scripts/deploy-dev.sh --checks` (D-67): account checks with 1 fix line per failure. The real
+// `scripts/deploy-dev.sh --checks`: account checks with 1 fix line per failure. The real
 // script runs with a fake `aws` first on PATH that returns canned JSON and logs every call, so
 // nothing reaches AWS. All calls are reads except 1 opt-out model probe.
 import { describe, it, expect } from 'vitest';
@@ -105,7 +105,7 @@ describe('deploy-dev.sh --checks', () => {
     expect(stdout).toContain('pre-deploy checks: all checks passed');
     expect(code).toBe(0);
     expect(stdout).not.toContain('FAIL');
-    // The model Region check (D-56) runs through the existing function on the resolved profile ARN.
+    // The model Region check runs through the existing function on the resolved profile ARN.
     expect(stdout).toContain('model Region check: every destination region is allowed');
     const verbs = calls.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' '));
     for (const v of verbs) expect(v).toMatch(/^(sts get-caller-identity|cloudformation describe-stacks|cloudformation describe-stack-resources|apigateway get-rest-api|bedrock get-[a-z-]+|bedrock-runtime converse|ce list-cost-allocation-tags|ce get-anomaly-monitors|sns list-topics|sns list-subscriptions-by-topic)$/);
@@ -180,7 +180,7 @@ describe('deploy-dev.sh --checks', () => {
     expect(code).toBe(0);
   });
 
-  it('warns about an inactive cost tag on a first deploy (no stack yet) and still passes (D-145)', async () => {
+  it('warns about an inactive cost tag on a first deploy (no stack yet) and still passes', async () => {
     const { code, stdout } = await runChecks(GOOD, { FAKE_COST_TAG: 'Inactive' });
     expect(code).toBe(0);
     expect(stdout).toContain('WARN cost-allocation tag project is not Active');
@@ -188,16 +188,16 @@ describe('deploy-dev.sh --checks', () => {
     expect(fixLines(stdout)).toHaveLength(0);
   });
 
-  it('fails on an inactive cost tag once our stacks exist (D-145)', async () => {
+  it('fails on an inactive cost tag once our stacks exist', async () => {
     const { code, stdout } = await runChecks(GOOD, { FAKE_COST_TAG: 'Inactive', FAKE_OUR_STACKS: 'yes' });
     expect(code).toBe(1);
     expect(stdout).toContain('FAIL cost-allocation tag project is not Active');
     expect(fixLines(stdout).join('\n')).toContain('Billing');
   });
 
-  // Chief review of D-145: a member account of an Organization may not read the tag status. An
+  // Chief review of a member account of an Organization may not read the tag status. An
   // unreadable status is not proof that the tag is inactive, so it warns instead of failing.
-  it('warns, not fails, when the cost tag status cannot be read, even once our stacks exist (D-145)', async () => {
+  it('warns, not fails, when the cost tag status cannot be read, even once our stacks exist', async () => {
     const { code, stdout } = await runChecks(GOOD, { FAKE_COST_TAG: 'Denied', FAKE_OUR_STACKS: 'yes' });
     expect(code).toBe(0);
     expect(stdout).toContain('WARN cost-allocation tag project: status could not be read');
@@ -233,7 +233,7 @@ describe('deploy-dev.sh --checks', () => {
     expect(stdout).toContain('WARN cannot list Cost Anomaly monitors');
   });
 
-  // D-94 (failure mode O1): an unconfirmed email subscription delivers no alarm at all.
+  // An unconfirmed email subscription delivers no alarm at all.
   it('warns when the existing OpsAlerts email subscription is still PendingConfirmation', async () => {
     const { code, stdout, calls } = await runChecks(GOOD, { FAKE_OPS_TOPIC: 'pending' });
     expect(code).toBe(0);
@@ -262,9 +262,9 @@ describe('deploy-dev.sh --checks', () => {
     expect(calls.match(/bedrock get-inference-profile/g)).toHaveLength(4); // 2 per model: profile lookup + model Region check lookup
   });
 
-  // D-107: CDK creates the tagged application inference profile. After a deploy, the pre-deploy checks
+  // CDK creates the tagged application inference profile. After a deploy, the pre-deploy checks
   // checks that RagRetrievalStack holds it; without it model spend is untagged and the budget is blind.
-  describe('the stack application inference profile (D-107)', () => {
+  describe('the stack application inference profile', () => {
     it('passes as a first deploy when RagRetrievalStack does not exist yet', async () => {
       const { code, stdout, calls } = await runChecks(GOOD);
       expect(code).toBe(0);
@@ -294,9 +294,9 @@ describe('deploy-dev.sh --checks', () => {
     });
   });
 
-  // D-169: API Gateway refuses the endpoint type and the enhanced TLS policy in 1 update, so an API that
+  // API Gateway refuses the endpoint type and the enhanced TLS policy in 1 update, so an API that
   // is still EDGE needs 2 deploys. The pre-deploy checks read the live API and names the deploy to run.
-  describe('query API endpoint migration (D-169)', () => {
+  describe('query API endpoint migration', () => {
     const MIGRATE = [...GOOD, '--context', 'queryApiMigration=regional-first'];
 
     it('passes on a first deploy (no stack): the API is created with the end state', async () => {
@@ -310,7 +310,7 @@ describe('deploy-dev.sh --checks', () => {
       const { code, stdout, calls } = await runChecks(GOOD, { FAKE_API_TYPE: 'EDGE' });
       expect(code).toBe(1);
       expect(calls).toContain('apigateway get-rest-api --rest-api-id abc123defg');
-      expect(stdout).toContain('FAIL query API abc123defg is EDGE: API Gateway refuses the endpoint type and the TLS policy in 1 update (D-169)');
+      expect(stdout).toContain('FAIL query API abc123defg is EDGE: API Gateway refuses the endpoint type and the TLS policy in 1 update');
       expect(stdout).toContain('fix: deploy with --context queryApiMigration=regional-first, then deploy again without it');
     });
 
@@ -330,7 +330,7 @@ describe('deploy-dev.sh --checks', () => {
     it('passes on a REGIONAL API without the flag (deploy 2 or later)', async () => {
       const { code, stdout } = await runChecks(GOOD, { FAKE_API_TYPE: 'REGIONAL' });
       expect(code).toBe(0);
-      expect(stdout).toContain('PASS query API abc123defg is REGIONAL (TLS_1_0): this deploy sets the D-169 end state');
+      expect(stdout).toContain('PASS query API abc123defg is REGIONAL (TLS_1_0): this deploy sets the end state');
     });
   });
 

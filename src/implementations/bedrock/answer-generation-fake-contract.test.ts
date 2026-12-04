@@ -1,4 +1,4 @@
-// Contract suite for AnswerGeneration (ADR-0012): the 1 production implementation, ConverseGeneration, and
+// Contract suite for AnswerGeneration: the 1 production implementation, ConverseGeneration, and
 // FakeAnswerGeneration, the test double the Router and AnswerPolicy tests run on. Every test drives
 // every implementation through the same situation and asserts the same Draft, so the fake cannot drift
 // from the real Draft shape. The fake returns canned Drafts only, so the error cases run on Converse

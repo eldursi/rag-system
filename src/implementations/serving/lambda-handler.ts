@@ -2,7 +2,7 @@
 // the content type, the JSON decode and CORS. It hands the decoded body and the header facts to the
 // transport-agnostic modules (handler.ts, feedback-handler.ts), which validate every field.
 //
-// Access (ADR-0019, ADR-0020): in mode `none` the API is public and unauthenticated, with no IP
+// Access: in mode `none` the API is public and unauthenticated, with no IP
 // allowlist. In mode `secret-header` the edge accepts a request only when `x-rag-shared-secret`
 // equals the deployed secret. The Lambda event types are a minimal local interface, so no
 // dependency is needed for a few fields.

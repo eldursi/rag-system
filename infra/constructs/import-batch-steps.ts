@@ -1,4 +1,4 @@
-// The project-or-space child (ADR-0022, D-265): 1 Standard child execution of ImportSource's Distributed Map
+// The project-or-space child: 1 Standard child execution of ImportSource's Distributed Map
 // imports 1 GitLab project or Confluence space. 5 states: ImportBatch, ImportComplete?, WaitForRetryAfter,
 // ReturnImportResult, ReturnUnsafeWrites. No batch count, no busy branch, no wait cap: the worker decides
 // `more`, `retry` (Retry-After), `complete` or `failed` (`contracts/sync-protocol.contract.json` `worker`).

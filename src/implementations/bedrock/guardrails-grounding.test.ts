@@ -1,5 +1,5 @@
 // GuardrailsGrounding tests: exercise the production Grounding implementation against a MOCK client
-// so the ApplyGuardrail mapping + error handling are proven with ZERO live AWS calls (ADR-0013).
+// so the ApplyGuardrail mapping + error handling are proven with ZERO live AWS calls.
 // Live guardrail provisioning + threshold calibration are gate/eval-blocked and not tested here.
 import { describe, it, expect } from 'vitest';
 import { GuardrailsGrounding } from './guardrails-grounding.js';
@@ -45,7 +45,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
   });
 
   // GUARDRAIL_INTERVENED => grounded=false (AnswerPolicy turns this into a graceful refusal),
-  // and the contextual-grounding filters are surfaced as steps for tuning/audit (ADR-0008).
+  // and the contextual-grounding filters are surfaced as steps for tuning/audit.
   it('returns grounded=false with steps when the guardrail intervenes', async () => {
     const client = mockClient(() => ({
       action: 'GUARDRAIL_INTERVENED',
@@ -142,7 +142,7 @@ describe('GuardrailsGrounding (mock client, no AWS calls)', () => {
  * and nothing between there and here shortened them. AWS does NOT document what happens on
  * exceed, and both possibilities are bad: an exception becomes `grounding/backend-unavailable`
  * -> 502 AFTER the caller has already paid for generation; a silent truncation or skip
- * quietly degrades the RELEVANCE score that ADR-0008's refusal gate depends on, invisibly.
+ * quietly degrades the RELEVANCE score that the refusal gate depends on, invisibly.
  *
  * So the implementation clamps to the documented maxima rather than letting a caller's length choice
  * reach a service limit. Clamping here rather than rejecting at the edge keeps long questions

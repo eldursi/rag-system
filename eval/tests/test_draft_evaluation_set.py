@@ -1,4 +1,4 @@
-"""D-172 (ticket 79): the evaluation set drafting assistant. A fake Converse client, zero AWS.
+"""The evaluation set drafting assistant. A fake Converse client, zero AWS.
 
 The model drafts candidates, a second call critiques each one, and the owner approves. The script
 never writes the reviewed draft or `evaluation_set.json`, and it calls only an `eu.` inference profile.
@@ -139,7 +139,7 @@ class LoadPages(unittest.TestCase):
             self.assertNotIn(markup, text)
 
     def test_a_gitlab_page_in_a_corpus_bucket_copy_takes_its_path_from_its_url(self):
-        # The bucket key has the prefix, group and project; the cited link is the blob URL (D-163).
+        # The bucket key has the prefix, group and project; the cited link is the blob URL.
         with tempfile.TemporaryDirectory() as tmp:
             page = pathlib.Path(tmp) / "gitlab" / "acme" / "handbook" / "runbooks" / "deploy.md"
             page.parent.mkdir(parents=True)

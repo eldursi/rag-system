@@ -1,5 +1,5 @@
 // QueryApiConstruct: the /query edge - 2 Bedrock guardrails (built by query-guardrails.ts), the query
-// Lambda (the composed app), and an API Gateway REST API. In the default mode `none` the API has no authentication (ADR-0019): Backstage is the
+// Lambda (the composed app), and an API Gateway REST API. In the default mode `none` the API has no authentication: Backstage is the
 // intended route, not an enforced boundary. Built once, by RagRetrievalStack.
 import { Duration, Stack } from 'aws-cdk-lib';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -25,9 +25,9 @@ const ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', '
 
 // Query Lambda memory. Sized for cold-start CPU (the whole SDK is bundled), not for throughput.
 const QUERY_MEMORY_MB = 512;
-// Reserved concurrency: bounds what it affects, downstream load and runaway cost (ADR-0007).
+// Reserved concurrency: bounds what it affects, downstream load and runaway cost.
 const QUERY_RESERVED_CONCURRENCY = 20;
-// API Gateway stage throttle, sized to the reserved concurrency (D-139, D-141). Rate = 20 slots /
+// API Gateway stage throttle, sized to the reserved concurrency. Rate = 20 slots /
 // about 6 s per answer = 3 req/s. Burst = half the 20 slots. AWS applies throttles best effort: in dev,
 // 40 parallel requests passed a burst of 10, so the Lambda throttled and API Gateway returned 500. The
 // Backstage backend's limit of 18 in flight and its 1 retry of that 500 are what stop a burst.
@@ -48,7 +48,7 @@ const DURATION_ALARM_SHARE_OF_TIMEOUT = 0.8;
 
 export interface QueryApiConstructProps {
   // The operator settings, parsed once from context by RagRetrievalStack (contracts/query-settings.ts).
-  // `modelArn` and `nonAnswerCheckModelArn` are the ARNs the Lambda calls: the stack's tagged copies (D-107).
+  // `modelArn` and `nonAnswerCheckModelArn` are the ARNs the Lambda calls: the stack's tagged copies.
   // Unset modelArn: MODEL_ARN is omitted and the query Lambda fails at cold start, not at Bedrock.
   readonly settings: QueryContext;
   // The source profiles that modelArn and nonAnswerCheckModelArn were copied from. Invoking an
@@ -56,7 +56,7 @@ export interface QueryApiConstructProps {
   readonly modelSourceArns?: readonly string[];
   readonly systemStateTable: ITable;
   readonly freshnessSources?: readonly string[];
-  // /feedback verdict store (harvested into the evaluation set, D-226).
+  // /feedback verdict store (harvested into the evaluation set).
   readonly feedbackTable: ITable;
   // Converse-path follow-up conversations: GetItem the session, PutItem it back.
   readonly conversationTable: ITable;
@@ -95,7 +95,7 @@ export class QueryApiConstruct extends Construct {
     // The query Lambda is the composed app (entry.ts → createProductionApp). The @aws-sdk clients are
     // bundled, not external, so the pinned SDK version ships.
     // The timeout stays below API Gateway's integration timeout, so the application times out first
-    // and returns its own typed error with a traceId and an audit record (D-33). If the integration
+    // and returns its own typed error with a traceId and an audit record. If the integration
     // timed out first, the caller would get an untraceable 504 while the Lambda went on to answer,
     // count the question and write an "answered" audit record.
     // The account's REST integration timeout is 29,000 ms: the default, adjustable only by a quota increase
@@ -104,7 +104,7 @@ export class QueryApiConstruct extends Construct {
     // and POST /query and POST /feedback have timeoutInMillis 29000). So 25 s stays below it.
     const queryTimeout = Duration.seconds(25);
     // API protection (modes in infra/api-protection.ts). Resolved before the Lambda because
-    // `secret-header` (ADR-0020) adds a secret the Lambda reads at cold start.
+    // `secret-header` adds a secret the Lambda reads at cold start.
     const protection = apiProtection(settings.apiProtection, this);
     const sharedSecret = protection.sharedSecret;
     const queryFn = new NodejsFunction(this, 'QueryFn', {
@@ -139,7 +139,7 @@ export class QueryApiConstruct extends Construct {
       }),
     });
 
-    // D-268: shared physical storage, independent access patterns and key-restricted actions.
+    // Shared physical storage, independent access patterns and key-restricted actions.
     for (const [actions, keys] of [
       [['dynamodb:BatchGetItem'], [CONTENT_PAUSE_KEY, ...freshnessSources.map(source => `source#${source}`)]],
       [['dynamodb:GetItem'], [SPEND_STOP_KEY]],
@@ -167,7 +167,7 @@ export class QueryApiConstruct extends Construct {
     // guardrail on Converse), and model invocation (Converse, the query embedding, the judge). The eu.
     // inference profile routes across EU Regions, so the foundation-model grant names the 6 EU Regions
     // (EU_INFERENCE_REGIONS). `bedrock:GetInferenceProfile` was added for the removed
-    // rollback answer path (seen live in dev, D-203); Converse was proven live with it in place (D-180).
+    // rollback answer path (seen live in dev); Converse was proven live with it in place.
     // AWS docs list only bedrock:InvokeModel* for inference on a profile; GetInferenceProfile is a management
     // action (AWS docs: Prerequisites for inference profiles,
     // https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html, read 2026-12-03).
@@ -204,17 +204,17 @@ export class QueryApiConstruct extends Construct {
       new PolicyStatement({ effect: Effect.ALLOW, actions: ['s3vectors:QueryVectors', 's3vectors:GetVectors'], resources: [vectorIndexArn] }),
     );
 
-    // REST API, with no authorizer (ADR-0019). Cost and abuse are bounded by the stage throttle
+    // REST API, with no authorizer. Cost and abuse are bounded by the stage throttle
     // below, the Lambda reserved concurrency and the daily cost cap. In mode `none` confidentiality is
     // not bounded at all - anyone with the URL can read the indexed corpus through answers and
     // citations. In mode `secret-header` the query Lambda refuses a request without the proxy's
-    // header before any paid work (ADR-0020). Neither mode sets a resource policy, so API Gateway itself
+    // header before any paid work. Neither mode sets a resource policy, so API Gateway itself
     // admits every request.
     const api = new RestApi(this, 'QueryApi', {
       ...protection.restApi,
       // CloudWatch keys API metrics on ApiName, so the name stays: a rename changes its metrics.
       restApiName: 'rag-query-api-s3-vectors',
-      // REGIONAL ends the caller's TLS in eu-west-1, inside the EU (D-169). The security policy is set
+      // REGIONAL ends the caller's TLS in eu-west-1, inside the EU. The security policy is set
       // below on the L1 resource.
       endpointTypes: [EndpointType.REGIONAL],
       // Stage throttle sized to the Lambda slots, before the paid Bedrock calls. X-Ray and access logs
@@ -231,8 +231,8 @@ export class QueryApiConstruct extends Construct {
     });
     // `RestApiProps` has no security policy prop in this aws-cdk-lib, so the L1 escape hatch sets it.
     // AWS refuses an update from TLS_1_0 to the legacy TLS_1_2, so the enhanced policy with the same
-    // TLS 1.2 and 1.3 ciphers is used; an enhanced policy requires an endpoint access mode (D-169).
-    // An API that is still EDGE (dev, created before D-169) needs 2 deploys: API Gateway refuses the
+    // TLS 1.2 and 1.3 ciphers is used; an enhanced policy requires an endpoint access mode.
+    // An API that is still EDGE (dev, created before the REGIONAL change) needs 2 deploys: API Gateway refuses the
     // endpoint type and the enhanced policy in 1 update. Context `queryApiMigration=regional-first`
     // (deploy 1) changes only the endpoint type and keeps the legacy policy; deploy 2 (no flag) adds
     // the policy. A new API is created with the end state in 1 deploy.
@@ -284,7 +284,7 @@ export class QueryApiConstruct extends Construct {
       },
     });
     queryResource.addMethod('POST', new LambdaIntegration(queryFn), {
-      authorizationType: AuthorizationType.NONE, // public by owner decision (ADR-0019)
+      authorizationType: AuthorizationType.NONE, // public by owner decision
       requestModels: { 'application/json': queryRequestModel },
       // Documentation only (Lambda proxy integration): AgentCore needs `responses` in the stage export.
       methodResponses: [{ statusCode: '200', responseModels: { 'application/json': Model.EMPTY_MODEL } }],

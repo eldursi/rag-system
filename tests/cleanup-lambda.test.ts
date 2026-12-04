@@ -53,7 +53,7 @@ describe('removed-scope cleanup functions', () => {
       expect(policy).not.toContain('bedrock:');
       expect(policy).not.toContain('dynamodb:PutItem');
       expect(policy).not.toContain('dynamodb:Query');
-      // No exact-index rows remain to delete (D-268): cleanup only reads the source lock.
+      // No exact-index rows remain to delete: cleanup only reads the source lock.
       expect(policy).not.toContain('dynamodb:DeleteItem');
     });
   }

@@ -10,7 +10,7 @@ const GEN = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthrop
 const JUDGE = 'arn:aws:bedrock:eu-west-1:111122223333:inference-profile/eu.anthropic.judge';
 
 describe('model configuration on the retrieval stack', () => {
-  // D-107: each env var holds the ARN of the stack's tagged copy of that model (a deploy-time
+  // Each env var holds the ARN of the stack's tagged copy of that model (a deploy-time
   // reference, not the source ARN); the block at the end of this file pins which copy.
   it('passes a separate non-answer check model to the query Lambda', () => {
     const env = queryLambdaEnv(synth({ modelArn: GEN, nonAnswerCheckModelArn: JUDGE }));
@@ -28,7 +28,7 @@ describe('model configuration on the retrieval stack', () => {
     expect(policies).toContain(JUDGE);
   });
 
-  // D-56: the tagged application inference profile is the generation model. Synth stays AWS-free,
+  // The tagged application inference profile is the generation model. Synth stays AWS-free,
   // so it accepts the opaque ARN; the pre-deploy checks resolves and checks its destinations.
   it('accepts a tagged application inference profile and lets the query role invoke it', () => {
     const app = 'arn:aws:bedrock:eu-west-1:111122223333:application-inference-profile/a1b2c3d4e5f6';
@@ -45,7 +45,7 @@ describe('model configuration on the retrieval stack', () => {
 });
 
 // The embedding model is context `embeddingModelArn`, Titan Text Embeddings V2 by default.
-// Changing it replaces the KB index (D-22).
+// Changing it replaces the KB index.
 describe('embedding model configuration on the ingestion stack', () => {
   const kbEmbeddingModel = (context: Record<string, unknown>): unknown => {
     const kb = Object.values(synthIngestion(context).findResources('AWS::Bedrock::KnowledgeBase'));
@@ -68,7 +68,7 @@ describe('embedding model configuration on the ingestion stack', () => {
   });
 });
 
-// CDK makes the tagged application inference profile (D-107). The deployer names only
+// CDK makes the tagged application inference profile. The deployer names only
 // the source profile (context `modelArn`). The stack copies it into a profile tagged
 // `project=rag-system`, and the query Lambda calls that copy, so the budget sees model spend.
 describe('the tagged application inference profile is part of the stack', () => {

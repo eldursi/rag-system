@@ -1,4 +1,4 @@
-// The query settings: every setting of the query Lambda and its API, 1 row each (D-104).
+// The query settings: every setting of the query Lambda and its API, 1 row each.
 // 3 readers share the rows, so a setting has 1 name, 1 parser, 1 default and 1 range:
 // - `parseQueryContext` (synth, infra/retrieval-stack.ts) reads the CDK context;
 // - `toQueryLambdaEnv` (synth, infra/constructs/query-api-construct.ts) writes the Lambda environment;
@@ -51,7 +51,7 @@ export const zeroToOne: Codec<number> = {
 
 // A number in (0, 1]. Zero is refused: contextual grounding blocks content scoring below the
 // threshold, so 0 blocks nothing while the guardrail still reports BLOCK and enabled. Any floor above
-// 0 is a policy choice for ADR-0008, not for this codec.
+// 0 is a policy choice for the grounding gate, not for this codec.
 export const unit: Codec<number> = {
   parse(raw, name) {
     const n = numberOf(raw);
@@ -127,20 +127,20 @@ export const origins: Codec<readonly string[]> = {
   encode: csv.encode,
 };
 
-// API protection modes (ADR-0020). infra/api-protection.ts maps each mode to its resources.
+// API protection modes. infra/api-protection.ts maps each mode to its resources.
 export const API_PROTECTION_MODES = ['none', 'secret-header'] as const;
 export type ApiProtectionMode = (typeof API_PROTECTION_MODES)[number];
-// Guardrail safeguard tier (D-99). `classic` stays the default until the owner calibrates the
+// Guardrail safeguard tier. `classic` stays the default until the owner calibrates the
 // grounding threshold on Standard; `standard` is opt-in through context.
 export const GUARDRAIL_TIERS = ['classic', 'standard'] as const;
 export type GuardrailTier = (typeof GUARDRAIL_TIERS)[number];
 
 // The org-wide question cap per day when context `dailyCap` is unset; only dev deploys use it
 // (production sets dailyCap in deployment/production.json). The cap is a cliff, not a throttle: there
-// is no per-caller fairness (ADR-0005), so 1 user or 1 loop can spend the whole day for everyone.
+// is no per-caller fairness, so 1 user or 1 loop can spend the whole day for everyone.
 export const DEFAULT_DAILY_CAP = 40;
 // How many of the latest turns a follow-up session keeps and sends to the model when context
-// `conversationWindowTurns` is unset. Each extra turn adds its question and answer to 2 model calls (D-273).
+// `conversationWindowTurns` is unset. Each extra turn adds its question and answer to 2 model calls.
 export const DEFAULT_CONVERSATION_WINDOW_TURNS = 6;
 
 type Presence = 'required' | 'required-at-cold-start' | 'optional';
@@ -163,7 +163,7 @@ export const QUERY_SETTINGS = {
   // Set by the stack from context gitlabProjects and confluenceSpaces.
   freshnessRequiredSources: row(csv, {
     env: 'FRESHNESS_REQUIRED_SOURCES', presence: 'optional', coldStartDefault: [],
-    readBy: 'DynamoFreshnessCheck (empty = no source: the index age reads unknown, D-206)',
+    readBy: 'DynamoFreshnessCheck (empty = no source: the index age reads unknown)',
   }),
   // An index older than this many hours is reported `stale` on every /query response. It never
   // blocks answering; only the Content pause does.
@@ -187,7 +187,7 @@ export const QUERY_SETTINGS = {
   auditLogGroup: row(text, { env: 'AUDIT_LOG_GROUP', presence: 'required', readBy: 'CloudWatchAuditLog' }),
   auditLogStream: row(text, { env: 'AUDIT_LOG_STREAM', presence: 'required', readBy: 'CloudWatchAuditLog' }),
   // The stack writes the ARN of its tagged application inference profile, copied from context
-  // modelArn; an application profile ARN in modelArn passes through as it is (D-107).
+  // modelArn; an application profile ARN in modelArn passes through as it is.
   modelArn: row(text, { env: 'MODEL_ARN', context: 'modelArn', presence: 'required-at-cold-start', readBy: 'ConverseGeneration, BedrockNonAnswerCheck' }),
   // Absent = MODEL_ARN. A different model gets its own tagged copy, as MODEL_ARN does.
   nonAnswerCheckModelArn: row(text, {
@@ -207,11 +207,11 @@ export const QUERY_SETTINGS = {
   embeddingModelArn: row(text, { env: 'EMBEDDING_MODEL_ARN', presence: 'required', readBy: 'hybridRetriever (the embedding model the KB uses, from IngestionStack)' }),
   apiProtection: row(oneOf(API_PROTECTION_MODES), {
     env: 'API_PROTECTION', context: 'apiProtection', presence: 'optional', default: 'none', coldStartDefault: 'none', omitDefault: true,
-    readBy: 'compose and QueryApiConstruct (ADR-0020)',
+    readBy: 'compose and QueryApiConstruct',
   }),
   apiProtectionSecretArn: row(text, { env: 'API_PROTECTION_SECRET_ARN', presence: 'optional', readBy: 'extensionSecret (required in secret-header mode)' }),
   // Synth-only settings of the query API: they shape the guardrails, not the Lambda env.
-  // Contextual-grounding threshold. Provisional until the eval harness calibrates it (ADR-0008).
+  // Contextual-grounding threshold. Provisional until the eval harness calibrates it.
   groundingThreshold: row(unit, { context: 'groundingThreshold', presence: 'optional', default: 0.7, readBy: 'createQueryGuardrails (the grounding guardrail)' }),
   // `standard` routes both guardrails through the EU guardrail profile.
   guardrailTier: row(oneOf(GUARDRAIL_TIERS), { context: 'guardrailTier', presence: 'optional', default: 'classic', readBy: 'createQueryGuardrails (both guardrails)' }),

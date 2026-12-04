@@ -61,7 +61,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // bad value fails here, at cold start, with the same message as at synth.
   const settings = readQuerySettings(env);
 
-  // The ARN of the tagged application inference profile that the stack creates (D-107).
+  // The ARN of the tagged application inference profile that the stack creates.
   const modelArn = settings.modelArn;
 
   const docClient = deadlineAwareClient(makeDynamoDocumentClient());
@@ -69,7 +69,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
   // GetItem and the freshness BatchGetItem.
   const dynamoReadClient = deadlineAwareClient(makeDynamoReadClient());
 
-  // The 1 answer path (D-180, D-203): hybrid retrieve (S3 Vectors QueryVectors, with the query embedded
+  // The 1 answer path: hybrid retrieve (S3 Vectors QueryVectors, with the query embedded
   // by the KB's own model), optional Rerank (RERANKER_MODEL_ARN set), Converse.
   const rerankerModelArn = settings.rerankerModelArn;
   // 1 Bedrock runtime client: Converse, the hybrid embedding, grounding and the non-answer check.
@@ -107,7 +107,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
       { tableName: settings.systemStateTableName, dailyCap: settings.dailyCap },
       dynamoReadClient,
     ),
-    // The sources whose index age each response reports. None (the dev default, D-206) leaves the age
+    // The sources whose index age each response reports. None (the dev default) leaves the age
     // unknown: every response says `updatedAt: null` and `stale: true`.
     freshnessCheck: new DynamoFreshnessCheck(dynamoReadClient, {
       tableName: settings.systemStateTableName,
@@ -137,7 +137,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env): Produ
     logStreamName: settings.auditLogStream,
   });
 
-  // API protection mode (ADR-0020). Unset is `none`; an unknown value failed above, not open.
+  // API protection mode. Unset is `none`; an unknown value failed above, not open.
   let sharedSecret: (() => Promise<string>) | undefined;
   if (settings.apiProtection === 'secret-header') {
     if (!settings.apiProtectionSecretArn) throw new Error('missing required env var: API_PROTECTION_SECRET_ARN');

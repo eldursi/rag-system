@@ -1,4 +1,4 @@
-// The shared parts of ImportSource and IndexSource (ADR-0022, D-265): the indexing request contract,
+// The shared parts of ImportSource and IndexSource: the indexing request contract,
 // the freshness metric, the 1 email both machines send, and the JSONata expressions both use.
 // Both machines are JSONata state machines. Rules: every email holds only the source, the error name
 // and the execution ARN (D26); the `error` variable is assigned on every path into the email.
@@ -9,7 +9,7 @@ import type { Construct } from 'constructs';
 import syncProtocol from '../../contracts/sync-protocol.contract.json' with { type: 'json' };
 import { SEND_RETRY } from './sync-timing.js';
 
-// The freshness heartbeat (D-40): FinaliseResult publishes it after a commit; the freshness alarm watches its silence.
+// The freshness heartbeat: FinaliseResult publishes it after a commit; the freshness alarm watches its silence.
 export const SYNC_METRIC_NAMESPACE = 'RagIngestion/Sync';
 export const LAST_COMPLETE_SYNC_METRIC_NAME = 'LastCompleteSyncUpdated';
 export interface SyncBranch { readonly name: string; readonly dataSourceId: string }

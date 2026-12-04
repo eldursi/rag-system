@@ -9,7 +9,7 @@ export type Authorization =
   // reading the reason string.
   | { readonly decision: 'blocked'; readonly reason: string; readonly cause: 'cap' | 'spend-stop' };
 
-// One method (ADR-0007): an atomic check-and-increment against the org-wide daily question cap.
+// One method: an atomic check-and-increment against the org-wide daily question cap.
 // The cap is a query count, not a cost estimate (AGENTS.md rule 6). Client request keys are
 // correlation data only, never a replay or deduplication mechanism.
 export interface CostGuard {

@@ -1,4 +1,4 @@
-// IndexSource (ADR-0022 as amended by D-265): 1 JSONata definition with 10 states, after the AWS sample
+// IndexSource: 1 JSONata definition with 10 states, after the AWS sample
 // "automatic sync for Bedrock Knowledge Bases". Each eligible import sends 1 indexing request (`indexRequest`
 // in contracts/sync-protocol.contract.json) to 1 standard SQS queue. 1 Lambda consumer (ingestion/handlers/index-consumer.ts)
 // starts 1 execution per request, named `<source>-<import id>`, so a duplicate message starts nothing new.
@@ -239,7 +239,7 @@ export class IndexSource extends Construct {
       alarmDescription: 'An index request reached the sync DLQ - no indexing ran for that import (RUNBOOK: replay)',
     });
 
-    // D-40: the freshness alarm per source watches the heartbeat's SILENCE. BREACHING is load-bearing:
+    // The freshness alarm per source watches the heartbeat's SILENCE. BREACHING is load-bearing:
     // the metric is published only after a commit.
     for (const { name } of sources) {
       opsAlarm(this, `SourceFreshnessAlarm-${name}`, {
@@ -254,14 +254,14 @@ export class IndexSource extends Construct {
         treatMissingData: TreatMissingData.BREACHING,
         alarmDescription:
           `No verified ${name} last complete sync for ${FRESHNESS_ALARM_WINDOW_HOURS}h - /query still answers, and reports ` +
-          'the index stale once it passes indexWarnAfterHours (D-75). Covers a failed, held, incomplete, interrupted or ' +
+          'the index stale once it passes indexWarnAfterHours. Covers a failed, held, incomplete, interrupted or ' +
           'repeatedly skipped sync AND a schedule that never fired.',
       });
     }
   }
 
   /**
-   * The scheduled ownership check reads the holder execution's status (D-265). A separate policy: both
+   * The scheduled ownership check reads the holder execution's status. A separate policy: both
    * machine roles invoke AcceptFn, so a grant in its default policy would make a dependency cycle.
    */
   grantOwnershipInspection(machines: readonly StateMachine[]): void {

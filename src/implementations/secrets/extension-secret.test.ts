@@ -1,4 +1,4 @@
-// Reads the secret-header mode's secret (ADR-0020) through the AWS Parameters and Secrets
+// Reads the secret-header mode's secret through the AWS Parameters and Secrets
 // Lambda Extension, with a fake fetch: zero AWS.
 import { describe, it, expect, vi } from 'vitest';
 import { extensionSecret } from './extension-secret.js';

@@ -1,4 +1,4 @@
-// The deploy tooling runs the model Region check (D-56) and prints each model's destination
+// The deploy tooling runs the model Region check and prints each model's destination
 // Regions. The real entry points run with a fake `aws` first on PATH, so nothing reaches AWS.
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';

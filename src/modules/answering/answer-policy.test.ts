@@ -131,9 +131,9 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  // Verifies ungrounded answers become graceful refusals, because ADR-0008 forbids returning
+  // Verifies ungrounded answers become graceful refusals, because the grounding rule forbids returning
   // confident guesses or block pages.
-  it('refuses gracefully (not a block) when ungrounded (ADR-0008)', async () => {
+  it('refuses gracefully (not a block) when ungrounded', async () => {
     const policy = new AnswerPolicy(new FakeGrounding(false));
     const res = await policy.finalise('the user question','a confident guess', evidence);
     expect(res.ok).toBe(true);
@@ -196,7 +196,7 @@ describe('AnswerPolicy', () => {
     expect(res.ok && res.value.text).toBe(REFUSAL_TEXT);
   });
 
-  // Verifies refusal traces are preserved for audit logging, because ADR-0008 requires every
+  // Verifies refusal traces are preserved for audit logging, because the grounding rule requires every
   // grounding block to be logged with its step for threshold tuning.
   it('carries grounding steps on graceful refusal for audit logging', async () => {
     const steps = [{ step: 1, type: 'grounding-block', detail: 'unsupported answer' }];
@@ -209,7 +209,7 @@ describe('AnswerPolicy', () => {
     }
   });
 
-  // Non-answer check (roadmap R1 / ADR-0008 amendment). Every answer comes from answer
+  // Non-answer check (roadmap R1). Every answer comes from answer
   // generation, so the judge runs on every grounded answer when it is wired.
 
   it('refuses when grounded but the non-answer check says a model answer is a non-answer', async () => {
@@ -236,7 +236,7 @@ describe('AnswerPolicy', () => {
   // asymmetry is the whole point. The judge answers "is this a soft refusal?", so losing it costs
   // a nicety and availability wins. Guardrails answers "is this answer supported by the evidence?",
   // which is the question the system exists to answer; losing it means we cannot tell, and shipping
-  // an answer we cannot vouch for is exactly what ADR-0008 and AGENTS.md rule 5 forbid.
+  // an answer we cannot vouch for is exactly what AGENTS.md rule 5 forbids.
   //
   // This had NO test. Deleting `if (!checked.ok) return checked;` left the whole suite green, so a
   // Guardrails outage would have shipped unverified answers as grounded, silently. The risk is not

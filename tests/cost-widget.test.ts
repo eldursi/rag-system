@@ -1,5 +1,5 @@
 // The dashboard shows model cost per day and per answered question, from Bedrock token metrics on
-// our application inference profile, priced from deployment/unit-prices.json (D-153).
+// our application inference profile, priced from deployment/unit-prices.json.
 import { describe, it, expect } from 'vitest';
 import { Annotations, Match } from 'aws-cdk-lib/assertions';
 import { unitPrices } from '../infra/config.js';
@@ -18,7 +18,7 @@ function build(context: Record<string, unknown>) {
 
 const PRICE = unitPrices().models['eu.anthropic.claude-haiku-4-5-20251001-v1:0']!;
 
-describe('cost widget (D-153)', () => {
+describe('cost widget', () => {
   it('shows model cost per day and per answered question for a priced model', () => {
     const { body } = build({ modelArn: PRICED });
     expect(body).toContain('Model cost per day (USD)');

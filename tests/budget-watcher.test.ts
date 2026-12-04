@@ -1,5 +1,5 @@
 // Unit test for the Budget watcher (infra/lambdas/budget-watcher). Exercises the
-// client-injected core (setSpendStop) with a fake doc client - zero live AWS (ADR-0013).
+// client-injected core (setSpendStop) with a fake doc client - zero live AWS.
 import { describe, it, expect, vi } from 'vitest';
 import { setSpendStop, handleBudgetEvent, type DocClient } from '../infra/lambdas/budget-watcher/index.js';
 import { BUDGET_WATCHER_UNRECOGNISED_LOG_EVENT } from '../infra/config.js';
@@ -28,7 +28,7 @@ describe('Budget watcher setSpendStop', () => {
     const put = doc.puts[0] as { TableName: string; Item: Record<string, unknown> };
     expect(put.TableName).toBe('cost-table');
     // Must match what DynamoCostGuard reads: pk='spend-stop', engaged=true (its strongly consistent
-    // GetItem allows a call only when `engaged` is absent or exactly false, D-138).
+    // GetItem allows a call only when `engaged` is absent or exactly false).
     expect(put.Item).toMatchObject({ pk: 'spend-stop', engaged: true, engagedBy: 'budget-watcher' });
     expect(put.Item.engagedAt).toBe('2026-06-22T03:00:00.000Z');
   });

@@ -1,4 +1,4 @@
-// Migrating an existing EDGE API (D-169): API Gateway refuses the endpoint type and the enhanced
+// Migrating an existing EDGE API: API Gateway refuses the endpoint type and the enhanced
 // security policy in 1 update. `queryApiMigration=regional-first` is the first of 2 deploys (endpoint
 // type only); the next deploy, without the flag, adds the policy and BASIC. The default end state is
 // pinned in architecture/query-api.
@@ -18,7 +18,7 @@ function deploymentIds(template: Template): string[] {
   return Object.keys(template.findResources('AWS::ApiGateway::Deployment'));
 }
 
-describe('query API transport migration (D-169)', () => {
+describe('query API transport migration', () => {
   it('regional-first changes only the endpoint type: REGIONAL, no security policy, no access mode', () => {
     const props = restApiProps(synth({ queryApiMigration: 'regional-first' }));
     expect(props.EndpointConfiguration).toEqual({ Types: ['REGIONAL'] });

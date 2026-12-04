@@ -13,7 +13,7 @@ import { parseQuerySetting, type ApiProtectionMode, type GuardrailTier, type Que
 export const PRODUCTION_STACKS = ['RagIngestionStack', 'RagRetrievalStack'] as const;
 const PLACEHOLDER_ACCOUNT_ID = '000000000000';
 // A system-defined (`eu.`) profile or a tagged application inference profile. Destination regions
-// are not visible in either ARN; the deploy-time model Region check resolves them (D-56).
+// are not visible in either ARN; the deploy-time model Region check resolves them.
 const MODEL_PROFILE_ARN = new RegExp(`^arn:aws:bedrock:${ENV.region}:\\d{12}:(application-)?inference-profile/.+`);
 const RERANKER_MODEL_ARN = /^arn:aws:bedrock:([a-z0-9-]+)::foundation-model\/.+$/;
 const ANOMALY_MONITOR_ARN = /^arn:aws:ce::\d{12}:anomalymonitor\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,7 +51,7 @@ export interface DeploymentConfig {
     readonly anomalyMonitorArn?: string;
     readonly rerankerModelArn?: string;
     readonly guardrailTier?: GuardrailTier;
-    // Cannot change in place (D-22): a new embedding model replaces the Knowledge Base and needs a full re-ingest.
+    // Cannot change in place: a new embedding model replaces the Knowledge Base and needs a full re-ingest.
     readonly embeddingModelArn?: string;
     readonly opsAlertEmail: string;
     // Turns the 2 ImportSource schedules on. Off by default: set it only with real source credentials.
@@ -174,9 +174,9 @@ const CONTEXT_KEYS: readonly ContextKey[] = [
     parse: (value, name) => {
       const arn = string(value, name);
       // The Rerank client is pinned to eu-central-1, the only EU Region with Rerank, so a reranker
-      // ARN anywhere else would pass review and then fail every reranked request (D-111).
+      // ARN anywhere else would pass review and then fail every reranked request.
       if (RERANKER_MODEL_ARN.exec(arn)?.[1] !== RERANK_REGION) {
-        throw new Error(`${name} must be a Bedrock foundation-model ARN in ${RERANK_REGION}, the only EU Region with Rerank (D-56, D-111)`);
+        throw new Error(`${name} must be a Bedrock foundation-model ARN in ${RERANK_REGION}, the only EU Region with Rerank`);
       }
       return arn;
     },
@@ -260,7 +260,7 @@ export function assertDeployableProductionConfig(config: DeploymentConfig): void
   const problems: string[] = [];
   if (config.expectedAccountId === PLACEHOLDER_ACCOUNT_ID) problems.push('expectedAccountId is still the destination-account placeholder');
   if (config.context.modelArn.includes('replace-me')) problems.push('context.modelArn is still a placeholder');
-  // At least 1 text source (D-158). A source is configured (list and real URL), unset (empty list and
+  // At least 1 text source. A source is configured (list and real URL), unset (empty list and
   // placeholder URL) or half-configured. Half-configured is always an error; with no configured
   // source, both are reported.
   const gitlabListed = config.context.gitlabProjects.length > 0;

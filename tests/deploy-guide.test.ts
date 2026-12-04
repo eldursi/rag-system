@@ -76,8 +76,8 @@ describe('current docs carry no real account id or endpoint', () => {
 });
 
 describe('deploy guide: the expected quick check result is the real one', () => {
-  // A deploy with no source, after the guide's ingestion job: the API answers from the sample corpus
-  // (D-206). The stub answers each quick check request the way that API does.
+  // A deploy with no source, after the guide's ingestion job: the API answers from the sample corpus.
+  // The stub answers each quick check request the way that API does.
   it('matches what scripts/quick-check.mjs prints against that API', async () => {
     const server = createServer((req, res) => {
       let raw = '';
@@ -117,7 +117,7 @@ describe('deploy guide: the expected quick check result is the real one', () => 
 
 describe('deploy guide: a no-source dev deploy starts the query Lambda', () => {
   // The guide deploys with only modelArn (deploy-dev.sh adds it). On 2026-11-27 that deploy gave 502 on
-  // every POST, because compose refused an empty FRESHNESS_REQUIRED_SOURCES (D-205, D-206).
+  // every POST, because compose refused an empty FRESHNESS_REQUIRED_SOURCES.
   it('composes the production app from the dev synth with no source', () => {
     const env = asDeployedEnv(queryLambdaEnv(synthRetrieval({ modelArn: PRODUCTION_CONTEXT.modelArn })));
     expect(env.FRESHNESS_REQUIRED_SOURCES ?? '').toBe('');

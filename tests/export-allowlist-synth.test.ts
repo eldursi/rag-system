@@ -1,4 +1,4 @@
-// The importer allowlists ship as JSON files in the Lambda package, written at synth time (D-121):
+// The importer allowlists ship as JSON files in the Lambda package, written at synth time:
 // Lambda env vars are capped at 4 KB in total, and 960 GitLab project paths join to about 47 KB.
 // A company-size list synthesizes, stays out of the environment, and lands in the bundle next to `index.js`
 // (ADR-0025). These tests bundle for real (esbuild), so they set `aws:cdk:bundling-stacks`; the other
@@ -119,7 +119,7 @@ describe('importer allowlists are bundled files, not env vars (D-121)', () => {
     expect(changed.Properties.Code.S3Key).not.toBe(gitlab.Properties.Code.S3Key);
   });
 
-  it('ships no sync protocol contract: the scope worker reads no batch plan (D-260)', () => {
+  it('ships no sync protocol contract: the scope worker reads no batch plan', () => {
     for (const fn of [gitlab, confluence]) expect(bundleFile(fn, 'sync-protocol.contract.json')).toBeUndefined();
   });
 
@@ -204,7 +204,7 @@ describe('the temp folder of the bundled files does not outlive the synth (M2, D
   });
 });
 
-// D-260 amended: 960 projects fit because each project is its own Standard child execution of a Distributed Map
+// 960 projects fit because each project is its own Standard child execution of a Distributed Map
 // (its own history); the parent's history does not grow with the allowlist. Concurrency 5: Step Functions starts the
 // next project whenever 1 of the 5 child executions ends. No batching and no custom scheduling in the definition.
 describe('ImportSource with 960 projects at concurrency 5 (Distributed Map)', () => {

@@ -1,4 +1,4 @@
-// D-51: the optional docs stack (RagDocsStack) is added only by an explicit context flag,
+// The optional docs stack (RagDocsStack) is added only by an explicit context flag,
 // never by the presence of a build folder. A stray `site/` must not change what
 // `cdk synth` produces. No synth contains a CloudFront chat stack (RagWebStack).
 import { describe, it, expect, afterEach } from 'vitest';
@@ -26,7 +26,7 @@ afterEach(() => {
   while (created.length) rmSync(created.pop()!, { recursive: true, force: true });
 });
 
-describe('the optional docs stack needs an explicit context flag (D-51)', () => {
+describe('the optional docs stack needs an explicit context flag', () => {
   it('synth is identical whether or not the build folders exist', () => {
     const without = names();
     fakeBuild(DOCS_SITE_PATH);
@@ -48,8 +48,8 @@ describe('the optional docs stack needs an explicit context flag (D-51)', () => 
   });
 });
 
-// The app builds the 2 target stacks, plus RagDocsStack with `--context docsStack=true` (D-109).
-describe('only the target stacks synthesize (D-109)', () => {
+// The app builds the 2 target stacks, plus RagDocsStack with `--context docsStack=true`.
+describe('only the target stacks synthesize', () => {
   it('a plain synth has only the 2 target stacks', () => {
     expect(names()).toEqual(['RagIngestionStack', 'RagRetrievalStack']);
   });

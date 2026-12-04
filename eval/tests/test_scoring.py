@@ -88,7 +88,7 @@ class TestFaithfulnessGate(unittest.TestCase):
         return score_case(self.CASE, self.OBS, JudgeScore(faithfulness, 1.0, 1.0, refusal, ""))
 
     def test_faithfulness_075_fails_a_case_that_cites_its_source(self):
-        # Fault test A1: every wrong answer scored 0.75 or lower, every correct answer 1.0 (D-155).
+        # Fault test A1: every wrong answer scored 0.75 or lower, every correct answer 1.0.
         self.assertEqual(FAITHFULNESS_FAILS_AT, 0.75)
         result = self._score(0.75)
         self.assertFalse(result.passed)

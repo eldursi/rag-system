@@ -10,7 +10,7 @@
 // The turn then starts a new session (the answer continues without it); the audit record counts it.
 //
 // In mode `none` the API is public and anyone can send any `x-rag-user`, so there is no binding
-// and per-user session privacy is impossible there (an accepted risk, ADR-0019).
+// and per-user session privacy is impossible there (an accepted risk).
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface SessionBinding {

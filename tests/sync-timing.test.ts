@@ -1,4 +1,4 @@
-// The 1 home for the sync machines' timing numbers (infra/constructs/sync-timing.ts, D-265). Each test pins
+// The 1 home for the sync machines' timing numbers (infra/constructs/sync-timing.ts). Each test pins
 // a number or a relation between numbers; architecture/sync-cadence checks the deployed values.
 import { describe, it, expect } from 'vitest';
 import type { RetryProps } from 'aws-cdk-lib/aws-stepfunctions';
@@ -19,7 +19,7 @@ function retryWaitSeconds(r: RetryProps): number {
   return total;
 }
 
-describe('sync timing (D-265)', () => {
+describe('sync timing', () => {
   it('ImportSource times out after 12 h, IndexSource after 24 h; the importer Task timeout is above the Lambda timeout', () => {
     expect(SYNC_TIMING.importTimeout.toSeconds()).toBe(43_200);
     expect(SYNC_TIMING.indexTimeout.toSeconds()).toBe(86_400);
@@ -78,7 +78,7 @@ describe('sync timing (D-265)', () => {
     expect(TRANSIENT_INDEX_READ_ERRORS).not.toContain('States.ALL');
   });
 
-  it('each ImportSource schedule runs at 03:00 and 12:00 UTC (KB-8, D-137)', () => {
+  it('each ImportSource schedule runs at 03:00 and 12:00 UTC (KB-8)', () => {
     expect(SYNC_SCHEDULE_HOURS_UTC).toEqual([3, 12]);
     expect(SYNC_SCHEDULE_EXPRESSION).toBe('cron(0 3,12 * * ? *)');
   });

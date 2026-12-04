@@ -4,7 +4,7 @@
 
 export interface Question {
   readonly text: string;
-  readonly sourceIp?: string; // for the audit record (ADR-0019)
+  readonly sourceIp?: string; // for the audit record
   // The conversation this question continues. In mode `secret-header` the serving module has
   // already checked that the caller owns it; the Conversation decides whether it can continue it.
   readonly sessionId?: string;
@@ -91,7 +91,7 @@ export interface Draft {
 export interface Answer {
   readonly text: string;
   readonly citations: readonly ResponseCitation[];
-  readonly refused: boolean; // graceful refusal (AGENTS.md rule 5, ADR-0008)
+  readonly refused: boolean; // graceful refusal (AGENTS.md rule 5)
   // Why it refused, or a judge outage that let the request continue unchecked on an answer. Audit record only, never the response.
   readonly steps?: readonly Step[];
 }

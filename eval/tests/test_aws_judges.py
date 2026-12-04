@@ -1,4 +1,4 @@
-"""D-153, D-155 (ticket 73): the AgentCore judge input, built from 1 evaluation set case and its live answer.
+"""The AgentCore judge input, built from 1 evaluation set case and its live answer.
 
 AgentCore Evaluations reads OpenTelemetry spans under an `opentelemetry.instrumentation.` scope with
 `gen_ai.operation.name` and `session.id`

@@ -1,9 +1,9 @@
-// S3VectorsKbConstruct: the ADR-0017 production retrieval index - a classic `VECTOR` Bedrock
+// S3VectorsKbConstruct: the production retrieval index - a classic `VECTOR` Bedrock
 // Knowledge Base stored on S3 Vectors, fully native CloudFormation (no custom-resource Lambda; the
-// legacy custom-resource KB was deleted, D-109). One data source per indexed prefix.
-// Cannot change in place (D-22): chunking, the index dimension and metric, and nonFilterableMetadataKeys;
+// legacy custom-resource KB was deleted). One data source per indexed prefix.
+// Cannot change in place: chunking, the index dimension and metric, and nonFilterableMetadataKeys;
 // changing any replaces the data source or index. Metadata budget: a KB on S3 Vectors caps custom
-// metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits (D-25, D-44).
+// metadata at 1 KB and 35 keys per vector, not the raw S3 Vectors limits.
 // Live create lifecycle and chunking option set proven (live dev, 2026-12-03: KB rag-s3v-kb ACTIVE, VECTOR on
 // S3_VECTORS; data sources rag-s3v-kb-s3-gitlab-sem and rag-s3v-kb-s3-confluence-sem AVAILABLE, SEMANTIC 512/1/95).
 import { RemovalPolicy, Stack, Duration } from 'aws-cdk-lib';
@@ -20,17 +20,17 @@ import { opsAlarm } from './ops-alarm.js';
 import { parseEmbeddingModelArn } from '../config.js';
 import { EMBEDDING_DIMENSIONS, TEXT_KEY } from '../../contracts/runtime-constants.js';
 
-// The embedding model is configuration (rule 2, D-104): context
+// The embedding model is configuration (rule 2): context
 // `embeddingModelArn`, a foundation-model ARN in eu-west-1 (parseEmbeddingModelArn). Default: Titan
 // Text Embeddings V2, doc-confirmed for KB embeddings in eu-west-1.
-// CANNOT CHANGE IN PLACE (D-22): changing `embeddingModelArn` changes the KB's embedding configuration, which
+// CANNOT CHANGE IN PLACE: changing `embeddingModelArn` changes the KB's embedding configuration, which
 // replaces the Knowledge Base, and every document must be ingested again. Vectors from two models
 // cannot share an index. The index dimension stays 1024 (Titan V2's default output dimension;
 // float32 is the only S3 Vectors type), so a replacement model must also output 1024 dimensions.
 const DEFAULT_EMBEDDING_MODEL_ID = 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSION = EMBEDDING_DIMENSIONS;
 
-// Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28, D-22):
+// Non-filterable metadata keys. LIVE-CORRECTED at the first dev deploy (2026-07-28):
 // S3 Vectors caps *filterable* metadata at 2048 bytes PER VECTOR, and the Bedrock KB
 // itself writes two large free-text keys into every vector's metadata - `AMAZON_BEDROCK_TEXT`
 // (the chunk body, ~1.3-3 KB) and `AMAZON_BEDROCK_METADATA` (source attribution, ~0.5 KB). If
@@ -39,8 +39,8 @@ const EMBEDDING_DIMENSION = EMBEDDING_DIMENSIONS;
 // the first ingestion. They must be declared non-filterable (you never filter on chunk text
 // anyway). The metadata keys (url/title/commit) stay here too for when the metadata file path flows.
 // Note: nonFilterableMetadataKeys is fixed at index creation - changing it REPLACES the index
-// (D-22; S3 Vectors allows ≤10 non-filterable keys).
-// Hybrid search (D-180): the KB's chunk-text key, made full-text searchable.
+// (S3 Vectors allows ≤10 non-filterable keys).
+// Hybrid search: the KB's chunk-text key, made full-text searchable.
 const TEXT_SEARCH_KEY = TEXT_KEY;
 
 const NON_FILTERABLE_METADATA_KEYS = [
@@ -63,7 +63,7 @@ export interface S3VectorsKbConstructProps {
 
 export class S3VectorsKbConstruct extends Construct {
   readonly knowledgeBaseId: string;
-  // Hybrid search (D-180): the query Lambda calls QueryVectors on this index, and embeds the question
+  // Hybrid search: the query Lambda calls QueryVectors on this index, and embeds the question
   // with the SAME model the KB embeds the corpus with, so the 2 can never drift apart.
   readonly indexArn: string;
   readonly embeddingModelArn: string;
@@ -80,7 +80,7 @@ export class S3VectorsKbConstruct extends Construct {
     // real ingestion needs an empty-first step. AWS docs: "All vector indexes in the vector bucket must be
     // deleted before the vector bucket can be deleted" (DeleteVectorBucket,
     // https://docs.aws.amazon.com/aws-sdk-php/v3/api/api-s3vectors-2025-07-15.html, read 2026-12-03). CloudFormation
-    // deletes the index first, because it depends on the bucket; D-22 records the dev teardown as live-proven.
+    // deletes the index first, because it depends on the bucket. The dev teardown proved this live.
     const vectorBucket = new CfnVectorBucket(this, 'VectorBucket');
     vectorBucket.applyRemovalPolicy(props.removalPolicy);
 
@@ -95,10 +95,10 @@ export class S3VectorsKbConstruct extends Construct {
     });
     index.applyRemovalPolicy(props.removalPolicy);
     index.addDependency(vectorBucket);
-    // Hybrid search (D-180): the chunk text the KB writes becomes full-text (BM25) searchable, so
+    // Hybrid search: the chunk text the KB writes becomes full-text (BM25) searchable, so
     // QueryVectors can fuse keyword and vector rankings. Default analyzer, no `language`: English
     // stemming and stopwords can break identifiers. The key is already non-filterable, so
-    // NonFilterableMetadataKeys (it cannot change in place, D-22) does not change, and existing vectors are
+    // NonFilterableMetadataKeys (it cannot change in place) does not change, and existing vectors are
     // backfilled in place.
     // Why a custom resource and not the native property: the CloudFormation update handler for
     // `MetadataConfiguration.TextSearchConfigurations` fails in eu-west-1 with "The security token
@@ -144,7 +144,7 @@ export class S3VectorsKbConstruct extends Construct {
     // this set. If a future KB feature needs another `s3vectors:` action it will AccessDenied - add it.
     const role = new Role(this, 'KbRole', {
       assumedBy: new ServicePrincipal('bedrock.amazonaws.com', {
-        // Confused-deputy guard (D-144): our account AND knowledge bases in this Region and account.
+        // Confused-deputy guard: our account AND knowledge bases in this Region and account.
         // A wildcard id: the exact KB id would make the role depend on the KB that uses it (circular).
         conditions: {
           StringEquals: { 'aws:SourceAccount': stack.account },
@@ -197,9 +197,9 @@ export class S3VectorsKbConstruct extends Construct {
     kb.applyRemovalPolicy(props.removalPolicy);
     kb.node.addDependency(role);
 
-    // Chunking is a CANNOT CHANGE IN PLACE (D-22): `ChunkingConfiguration` is "Update requires: Replacement",
-    // so a change recreates the data source and re-ingests its prefix. SEMANTIC since D-128
-    // (ADR-0021): Bedrock splits between sentences where the meaning changes most, chunks capped at
+    // Chunking is a CANNOT CHANGE IN PLACE: `ChunkingConfiguration` is "Update requires: Replacement",
+    // so a change recreates the data source and re-ingests its prefix.
+    //: Bedrock splits between sentences where the meaning changes most, chunks capped at
     // 512 tokens, a 3-sentence window (bufferSize 1) to find breakpoints, breakpoint at the 95th
     // percentile. Semantic chunking has no overlap setting. The name carries `-sem`: CloudFormation
     // creates the replacement before it deletes the old data source, and a name already in use

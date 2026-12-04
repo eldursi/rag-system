@@ -1,4 +1,4 @@
-// ADR-0022 / D-265: continuation, Retry-After and safe child failure outcomes.
+// Continuation, Retry-After and safe child failure outcomes.
 import { describe, expect, it } from 'vitest';
 import { Stack } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
@@ -14,7 +14,7 @@ const input = { source: 'gitlab', projectOrSpace: 'group/project', functionArn: 
 const run = (answer: (call: TaskCall) => unknown) => simulate(definition, answer, { input });
 
 describe('ImportBatch child', () => {
-  it('has the 5 approved states (D-265)', () => {
+  it('has the 5 approved states', () => {
     expect(Object.keys(definition.States).sort())
       .toEqual(['ImportBatch', 'ImportComplete?', 'ReturnImportResult', 'ReturnUnsafeWrites', 'WaitForRetryAfter']);
   });

@@ -1,4 +1,4 @@
-// Test double (ADR-0012): a pinned grounding decision. `grounded=false` exercises the refusal path.
+// Test double: a pinned grounding decision. `grounded=false` exercises the refusal path.
 import { ok, type Result } from '../../core/result/result.js';
 import type { Step } from '../../core/entities/entities.js';
 import type { GroundingError } from '../../core/errors/errors.js';

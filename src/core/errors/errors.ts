@@ -13,7 +13,7 @@ export type RetrievalError =
 
 
 export type CostGuardError =
-  | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit (ADR-0007)
+  | { kind: 'cost/over-cap'; reason: string } // org-wide daily query-count cap hit
   | { kind: 'cost/spend-stop'; reason: string } // the Spend stop item is engaged
   | { kind: 'cost/backend-unavailable'; message: string };
 

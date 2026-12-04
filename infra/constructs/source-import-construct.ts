@@ -1,5 +1,5 @@
 // SourceImportConstruct: 1 importer Lambda for 1 text source (the `ingestion/` package, the source's
-// implementation on the shared engine, D-50). It writes employee-readable pages (ADR-0010) to the corpus
+// implementation on the shared engine). It writes employee-readable pages to the corpus
 // bucket with SHA-gated writes and marks removals. The ImportSource machine invokes it with 1 call
 // `{source, projectOrSpace, owner}` per Map item; it has no schedule of its own and starts no KB job.
 // The allowlist ships as a bundled file (D-121); `loadAllowlist` (ingestion/aws/allowlist.ts) refuses a missing or
@@ -23,7 +23,7 @@ interface SourceImport {
   readonly entryFile: string;
   // The allowlist file name the implementation reads (projects or spaces).
   readonly allowlistFile: string;
-  // S3 keys this importer may read and write: its corpus prefix and its own sync state (D-175).
+  // S3 keys this importer may read and write: its corpus prefix and its own sync state.
   // Never the whole bucket and never the other source's state.
   readonly objectKeyPatterns: readonly string[];
 }

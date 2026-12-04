@@ -1,4 +1,4 @@
-// ConverseGeneration: the 1 AnswerGeneration implementation (D-203). Steps:
+// ConverseGeneration: the 1 AnswerGeneration implementation. Steps:
 //   1. retrieve top-k with the hybrid S3 Vectors retriever;
 //   2. optional Rerank (Bedrock Rerank API, eu-central-1: eu-west-1 has none), a step, not an interface;
 //   3. Converse on the configured `modelArn`, with the passages numbered [1]..[k];
@@ -6,7 +6,7 @@
 //      valid marker at all, makes the Draft refusal-eligible (empty text). The Draft's Evidence is
 //      the cited subset only, so the Answer policy receives only resolved Evidence.
 //      We must check citations ourselves: no Bedrock feature does it on this path. The Knowledge Base call that
-//      generates and cites has no hybrid search on S3 Vectors (ADR-0017), and we send the passages to
+//      generates and cites has no hybrid search on S3 Vectors, and we send the passages to
 //      Converse as numbered text, not as document blocks with CitationsConfig, so Converse returns plain
 //      text. See docs/system/architecture.md, "Why our code checks citations".
 // The retrieved-sources list lists EVERY retrieved result with its Retrieve score and `cited`, in Retrieve

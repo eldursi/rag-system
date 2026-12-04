@@ -1,4 +1,4 @@
-// Architecture test (D-107, D-138, ADR-0008): the query role's security-critical grants, synth-level. It reads
+// Architecture test: the query role's security-critical grants, synth-level. It reads
 // the Spend stop (GetItem) and updates the counter (UpdateItem) with no transaction, and the
 // contextual grounding filter must BLOCK.
 import { describe, it, expect } from 'vitest';
@@ -8,8 +8,8 @@ import { synthRetrieval } from '../support/synth.js';
 
 const template = (context: Record<string, unknown> = {}): Template => synthRetrieval(context);
 
-describe('architecture: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
-  // The cost guard is 1 strongly consistent GetItem plus 1 conditional UpdateItem (D-138).
+describe('architecture: /query IAM + Guardrail', () => {
+  // The cost guard is 1 strongly consistent GetItem plus 1 conditional UpdateItem.
   // grantReadWriteData covers both; the transaction action is no longer needed (least privilege).
   it('grants dynamodb:GetItem and dynamodb:UpdateItem, and no dynamodb:TransactWriteItems', () => {
     const json = JSON.stringify(template().toJSON());
@@ -18,7 +18,7 @@ describe('architecture: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
     expect(json).not.toContain('dynamodb:TransactWriteItems');
   });
 
-  // The contextual-grounding filter must be BLOCK (not the NONE default) - ADR-0008 BLOCK-only.
+  // The contextual-grounding filter must be BLOCK (not the NONE default): BLOCK-only.
   it('synthesizes the Guardrail GROUNDING filter with Action BLOCK', () => {
     template().hasResourceProperties('AWS::Bedrock::Guardrail', {
       ContextualGroundingPolicyConfig: {
@@ -27,7 +27,7 @@ describe('architecture: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
     });
   });
 
-  // D-164: the eu. profile routes to 6 EU Regions; the model grant names them, never `*`.
+  // The eu. profile routes to 6 EU Regions; the model grant names them, never `*`.
   it('grants foundation-model ARNs only in the EU_INFERENCE_REGIONS, with no wildcard Region', () => {
     const json = JSON.stringify(template().toJSON());
     expect(json).not.toContain('arn:aws:bedrock:*::foundation-model');
@@ -36,7 +36,7 @@ describe('architecture: /query IAM + Guardrail (ADR-0007, ADR-0008)', () => {
     expect(new Set(regions)).toEqual(new Set(EU_INFERENCE_REGIONS));
   });
 
-  // ADR-0024 (D-268): no exact table, so no Query and no Scan. On the shared system state table each action is
+  // No exact table, so no Query and no Scan. On the shared system state table each action is
   // limited to its key family: reads of the pause, source and Spend stop items; updates of count#* only.
   it('limits every system state table action to its key family, with no Query and no Scan', () => {
     const t = template({ gitlabProjects: 'team/repo', confluenceSpaces: 'ENG' });

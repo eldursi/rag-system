@@ -6,10 +6,10 @@
 #                                                     "missing required env var: MODEL_ARN")
 # The default is intentionally fail-fast, which makes it very easy to drop the flag on a redeploy
 # and take the live API down. This script removes that footgun: it reads the model ARN LIVE from
-# Bedrock (the dev default profile id is the only typed model value, D-116), then diffs+deploys.
+# Bedrock (the dev default profile id is the only typed model value), then diffs+deploys.
 # You do not create an application inference profile by hand. CDK copies modelArn (the eu. system
 # profile) into a profile tagged project=rag-system in RagRetrievalStack, and the query Lambda calls
-# that copy (D-107). The tag lets the budget see model spend.
+# that copy. The tag lets the budget see model spend.
 #
 # Usage:
 #   AWS_PROFILE=<your-sso-profile> ./scripts/deploy-dev.sh [--checks|--deploy [--yes]] [extra cdk context flags...]
@@ -26,7 +26,7 @@
 # Override auto-detection with env vars if you need to:
 #   MODEL_ARN=<arn>         skip the live Bedrock lookup: the eu. system profile ARN. An application
 #                           inference profile ARN also works; the stack then uses it as it is and
-#                           makes no profile of its own (D-107)
+#                           makes no profile of its own
 #   MODEL_PROFILE_ID=<id>   which eu. inference profile to look up (default: the eu. Haiku 4.5 profile)
 #   NON_ANSWER_CHECK_MODEL_ARN=<arn>  optional cheaper model for the non-answer check (default: MODEL_ARN)
 #   REGION=eu-west-1        target region (default eu-west-1; the stack enforces eu-west-1 anyway)
@@ -36,11 +36,11 @@ REGION="${REGION:-eu-west-1}"
 # DEPLOY_STACKS picks the stacks for a dependency-ordered change, for example the 3-table cutover
 # (docs/dynamodb-cutover.md): DEPLOY_STACKS=RagRetrievalStack ... --exclusively.
 STACKS="${DEPLOY_STACKS:-RagIngestionStack RagRetrievalStack}"
-# The dev default generation profile: the 1 typed model id, an accepted exception to rule 2 (D-116).
+# The dev default generation profile: the 1 typed model id, an accepted exception to rule 2.
 DEFAULT_MODEL_PROFILE_ID="eu.anthropic.claude-haiku-4-5-20251001-v1:0"
 cd "$(dirname "$0")/.."
 
-# Model Region check (D-56): resolve every model ARN through GetInferenceProfile and refuse any
+# Model Region check: resolve every model ARN through GetInferenceProfile and refuse any
 # destination region outside the allowed European set (infra/model-region-check.ts). Prints each
 # model's destination regions. Arguments: <name>=<arn> pairs. A function so the pre-deploy checks
 # can call it on its own.
@@ -48,8 +48,8 @@ check_model_region() {
   pnpm exec tsx infra/model-region-check.ts "$@"
 }
 
-# Pre-deploy checks (D-67): read-only checks of every account-level input a deploy needs.
-# One PASS or FAIL line per check, the exact fix under each FAIL, the cost tag is a WARN on a first deploy and a FAIL once our stacks exist (D-145),
+# Pre-deploy checks: read-only checks of every account-level input a deploy needs.
+# One PASS or FAIL line per check, the exact fix under each FAIL, the cost tag is a WARN on a first deploy and a FAIL once our stacks exist,
 # exit 1 on any FAIL. Read API calls (sts, cloudformation describe-stacks and describe-stack-resources, apigateway get-rest-api, bedrock get-*, ce list-* and get-anomaly-monitors, sns list-*), plus
 # 1 bedrock-runtime converse probe per model (about 1 output token; CHECKS_SKIP_MODEL_PROBE=1 skips it).
 # Inputs: expectedAccountId and opsAlertEmail come from `--context key=value` on the command line or
@@ -112,7 +112,7 @@ pre_deploy_checks() {
     pf_fail "CDK bootstrap stack CDKToolkit not found in $REGION" "pnpm exec cdk bootstrap aws://${expected_account:-$account}/$REGION"
   fi
 
-  # 4) Models: profile -> base models -> availability. The model Region check (D-56) runs once on the resolved ARNs.
+  # 4) Models: profile -> base models -> availability. The model Region check runs once on the resolved ARNs.
   local -a specs=() resolved_arns=()
   specs+=("modelArn|${MODEL_ARN:-${MODEL_PROFILE_ID:-$DEFAULT_MODEL_PROFILE_ID}}")
   if [[ -n "${NON_ANSWER_CHECK_MODEL_ARN:-}" ]]; then specs+=("nonAnswerCheckModelArn|$NON_ANSWER_CHECK_MODEL_ARN"); fi
@@ -164,7 +164,7 @@ pre_deploy_checks() {
     fi
   done
 
-  # 4c) The tagged application inference profile (D-107). CDK creates it in RagRetrievalStack as a
+  # 4c) The tagged application inference profile. CDK creates it in RagRetrievalStack as a
   #     copy of modelArn, so nobody makes it by hand. After a deploy, the stack must hold it: without
   #     it model spend is untagged and the budget cannot see it. WARN only; the next deploy creates it.
   if [[ "${MODEL_ARN:-}" == *:application-inference-profile/* ]]; then
@@ -175,10 +175,10 @@ pre_deploy_checks() {
     local stack_profile
     stack_profile="$(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=(JSON.parse(s).StackResources??[]).find(x=>x.ResourceType==="AWS::Bedrock::ApplicationInferenceProfile");if(r)console.log(r.PhysicalResourceId)}catch{}})' <<<"$out")"
     if [[ -n "$stack_profile" ]]; then pf_pass "RagRetrievalStack holds its tagged application inference profile $stack_profile"
-    else pf_warn "RagRetrievalStack has no application inference profile: model spend is untagged" "deploy again with --deploy; CDK creates the profile from modelArn (D-107)"; fi
+    else pf_warn "RagRetrievalStack has no application inference profile: model spend is untagged" "deploy again with --deploy; CDK creates the profile from modelArn"; fi
   fi
 
-  # 4d) The query API endpoint migration (D-169). API Gateway refuses the endpoint type and the
+  # 4d) The query API endpoint migration. API Gateway refuses the endpoint type and the
   #     enhanced TLS policy in 1 update, so an API that is still EDGE needs 2 deploys: first with
   #     --context queryApiMigration=regional-first (endpoint type only), then without it (the policy).
   local migration api_id api api_type api_policy
@@ -190,12 +190,12 @@ pre_deploy_checks() {
   if [[ -z "$api_id" ]]; then
     pf_pass "no query API yet: it is created REGIONAL with TLS 1.2 or 1.3 in 1 deploy"
   elif ! api="$(aws apigateway get-rest-api --rest-api-id "$api_id" --region "$REGION" --output json 2>/dev/null)"; then
-    pf_warn "cannot read query API $api_id (aws apigateway get-rest-api denied)" "needs apigateway:GET; if the API is still EDGE, deploy first with --context queryApiMigration=regional-first (D-169)"
+    pf_warn "cannot read query API $api_id (aws apigateway get-rest-api denied)" "needs apigateway:GET; if the API is still EDGE, deploy first with --context queryApiMigration=regional-first"
   else
     api_type="$(pf_json endpointConfiguration.types <<<"$api" | tr -d '[]"')"
     api_policy="$(pf_json securityPolicy <<<"$api")"
     if [[ "$api_type" == EDGE && "$migration" != regional-first ]]; then
-      pf_fail "query API $api_id is EDGE: API Gateway refuses the endpoint type and the TLS policy in 1 update (D-169)" "deploy with --context queryApiMigration=regional-first, then deploy again without it"
+      pf_fail "query API $api_id is EDGE: API Gateway refuses the endpoint type and the TLS policy in 1 update" "deploy with --context queryApiMigration=regional-first, then deploy again without it"
     elif [[ "$api_type" == EDGE ]]; then
       pf_pass "query API $api_id is EDGE: this deploy changes only the endpoint type; deploy again without queryApiMigration"
     elif [[ -n "$migration" && "$api_policy" == SecurityPolicy_* ]]; then
@@ -203,7 +203,7 @@ pre_deploy_checks() {
     elif [[ -n "$migration" ]]; then
       pf_warn "query API $api_id is already $api_type: queryApiMigration=$migration changes nothing" "deploy without --context queryApiMigration to set the TLS policy"
     else
-      pf_pass "query API $api_id is $api_type ($api_policy): this deploy sets the D-169 end state"
+      pf_pass "query API $api_id is $api_type ($api_policy): this deploy sets the end state"
     fi
   fi
 
@@ -216,7 +216,7 @@ pre_deploy_checks() {
     fi
   fi
 
-  # 6) Model Region check (D-56): reuse check_model_region. The EU guardrail profile (Standard tier)
+  # 6) Model Region check: reuse check_model_region. The EU guardrail profile (Standard tier)
   #    is checked too; its ARN comes from guardrailProfileArn in infra/model-region-check.ts.
   if [[ ${#resolved_arns[@]} -gt 0 ]]; then
     local guardrail_arn
@@ -225,7 +225,7 @@ pre_deploy_checks() {
     if out="$(check_model_region "${resolved_arns[@]}" 2>&1)"; then
       pf_pass "model Region check: every destination region is allowed"
     else
-      pf_fail "model Region check: $(printf '%s' "$out" | tail -n 1)" "use an eu. inference profile whose destination regions are all in infra/model-region-check.ts (D-56)"
+      pf_fail "model Region check: $(printf '%s' "$out" | tail -n 1)" "use an eu. inference profile whose destination regions are all in infra/model-region-check.ts"
     fi
   fi
 
@@ -233,7 +233,7 @@ pre_deploy_checks() {
   if [[ "$email" == *?@?* ]]; then pf_pass "opsAlertEmail is set"
   else pf_fail "opsAlertEmail is not set" "pass --context opsAlertEmail=you@example.com or export OPS_ALERT_EMAIL (without it alarms have nowhere to go)"; fi
 
-  # 7b) Alert delivery (D-94, failure mode O1): AWS delivers nothing to an email subscription until the
+  # 7b) Alert delivery (failure mode O1): AWS delivers nothing to an email subscription until the
   #     recipient confirms it. Only a redeploy can check: on a first deploy the topic does not exist yet.
   local topic subs
   if ! out="$(aws sns list-topics --region "$REGION" --output json 2>/dev/null)"; then
@@ -252,7 +252,7 @@ pre_deploy_checks() {
     fi
   fi
 
-  # 8) Cost-allocation tag (D-145). AWS lists a tag key only after tagged resources exist, so on a first
+  # 8) Cost-allocation tag. AWS lists a tag key only after tagged resources exist, so on a first
   #    deploy (none of our stacks exists) an inactive tag is a WARN: activate it after the deploy. Once a
   #    stack exists the tag is listable, and an inactive tag is a FAIL: both budgets match no spend and the
   #    monthly stop cannot fire. In an Organization only the management account can activate it.
@@ -274,7 +274,7 @@ pre_deploy_checks() {
     pf_warn "cost-allocation tag project is not Active (first deploy: no stack exists yet)" "AWS shows the tag only after tagged resources exist; activate it after the first deploy in Billing, Cost allocation tags (the management account in an Organization). From then on this check fails until it is Active"
   fi
 
-  # 9) Cost Anomaly monitor (D-84 amendment): an account holds 1 AWS-services monitor, so a second
+  # 9) Cost Anomaly monitor: an account holds 1 AWS-services monitor, so a second
   #    one fails the deploy with "Limit exceeded". CE is global. Denied CE access is a WARN: not every role may call it.
   local anomaly_arn org_mgmt existing
   anomaly_arn="$(pf_context anomalyMonitorArn "${ANOMALY_MONITOR_ARN:-}" "$@")"

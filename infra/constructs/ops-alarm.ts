@@ -44,7 +44,7 @@ export function opsAlarm(scope: Construct, id: string, props: OpsAlarmProps): Al
 // machine timeout or a manual stop is not catchable in-machine, so without them a stuck run would page nobody.
 export function executionAlarms(scope: Construct, machine: StateMachine, topic: ITopic, name: string): void {
   const period = { period: Duration.hours(6) };
-  // No failed-execution alarm (ADR-0022): every failure path of the sync machines sends its own email,
+  // No failed-execution alarm: every failure path of the sync machines sends its own email,
   // which names the source and the error, so an alarm would be a 2nd email for the same failure. A
   // timeout or an abort ends the run without that email, so both keep an alarm.
   const alarms = [

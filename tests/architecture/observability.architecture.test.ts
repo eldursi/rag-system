@@ -1,4 +1,4 @@
-// Architecture test file: locks the observability guarantees (D-76) - every Lambda/state-machine
+// Architecture test file: locks the observability guarantees - every Lambda/state-machine
 // log group has bounded retention (never-expire is a cost leak) and the operational failure signals
 // (API 5xx, Query Lambda health, importer errors, sync failures) alarm to the shared ops-alerts SNS
 // topic.
@@ -7,7 +7,7 @@ import { Match } from 'aws-cdk-lib/assertions';
 import { AUDIT_DELIVERY_FAILED } from '../../src/implementations/serving/lambda-handler.js';
 import { synthIngestion, synthStacks } from '../support/synth.js';
 
-describe('architecture: observability - alarms + log retention (D-76)', () => {
+describe('architecture: observability - alarms + log retention', () => {
   const { ingestionTemplate: ingestionT, retrievalTemplate: retrievalT } = synthStacks();
 
   // Verifies the serving-side alarms exist AND that no alarm is silent - each must notify SNS, or
@@ -64,7 +64,7 @@ describe('architecture: observability - alarms + log retention (D-76)', () => {
     }
   });
 
-  // D-76: metrics from the audit record, 1 dashboard, Bedrock throttle + Refusal-rate + audit-delivery alarms, X-Ray, access logs.
+  // Metrics from the audit record, 1 dashboard, Bedrock throttle + Refusal-rate + audit-delivery alarms, X-Ray, access logs.
   describe('dashboard, audit metrics, alarms, tracing, access logs', () => {
     const auditGroupId = (): string => {
       const groups = retrievalT.findResources('AWS::Logs::LogGroup', {
@@ -115,11 +115,11 @@ describe('architecture: observability - alarms + log retention (D-76)', () => {
       });
     });
 
-    // D-94: at a cap of 40 questions a day the 5-per-5-min 5xx alarm rarely fires, so the two
+    // At a cap of 40 questions a day the 5-per-5-min 5xx alarm rarely fires, so the two
     // error kinds that stop every question page on the first occurrence. `CapReached`: the
     // org-wide allowance is spent and every user gets 429 until 00:00 UTC. `PermanentRetrievalErrors`:
     // a Legacy or revoked model or a wrong KB id makes every question a 502.
-    it('alarms on the first cost/over-cap and the first retrieval/permanent audit record (D-94)', () => {
+    it('alarms on the first cost/over-cap and the first retrieval/permanent audit record', () => {
       const filters = filtersOn({ Ref: auditGroupId() });
       for (const [metricName, errorKind] of [['CapReached', 'cost/over-cap'], ['PermanentRetrievalErrors', 'retrieval/permanent']] as const) {
         const filter = filters.find((f) => f.MetricTransformations[0]!.MetricName === metricName);

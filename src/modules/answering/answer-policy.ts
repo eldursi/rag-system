@@ -6,7 +6,7 @@ import type { GroundingError } from '../../core/errors/errors.js';
 import type { Grounding } from '../interfaces/grounding.js';
 import type { NonAnswerCheck } from '../interfaces/non-answer-check.js';
 
-// The graceful-refusal message (ADR-0008): an honest refusal over a confident guess.
+// The graceful-refusal message: an honest refusal over a confident guess.
 export const REFUSAL_TEXT = "I couldn't find an answer to this in the docs.";
 
 // What the user sees when the input-output guardrail blocks the question. Still a refusal
