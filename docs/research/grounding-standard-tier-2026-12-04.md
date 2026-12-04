@@ -30,20 +30,30 @@ Source: [Guardrails tiers](https://docs.aws.amazon.com/bedrock/latest/userguide/
   `aws cloudformation describe-type --type RESOURCE --type-name AWS::Bedrock::Guardrail --region eu-west-1`.
   `ContextualGroundingPolicyConfig` has only `FiltersConfig`; the only tier definitions are `ContentFiltersTierName` and `TopicsTierName`.
   Same result as on 2026-11-18.
-- AWS warns that `UpdateGuardrail` replaces the whole policy and "Omitting it resets the tier to `CLASSIC`". So a stack
-  update that touches the guardrail would put the tier back to Classic unless something sets it again.
+- AWS warns that `UpdateGuardrail` replaces the whole policy and "Omitting it resets the tier to `CLASSIC`". CloudFormation
+  updates the guardrail only when its own properties change, not on every stack update; such an update would put an
+  API-set tier back to Classic. Creating a `GuardrailVersion` does not rewrite the draft. [VERIFY] the handler's exact calls in CloudTrail.
+- No native route: a CDK property override, Cloud Control and the CDK alpha Guardrail construct all use the same schema.
+  AWS announced Standard grounding on 2026-10-20 for the console and API, with no CloudFormation date
+  ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/10/bedrock-guardrails-grounding-standard/)).
 
 ## Options
 1. **Wait for CloudFormation.** No code. Re-run the `describe-type` check before each release. Follow-ups that need a small
-   reasoning step stay refused until then.
-2. **Set the tier with a CDK `AwsCustomResource`** (calls `UpdateGuardrail` with the full policy and `tierConfig`, runs after
-   every guardrail change, before `GuardrailVersion`). Works now, but it is a custom resource around a native one, and the full
-   policy must be repeated in it, or a stack update resets the tier. Needs an ADR (rule: native CloudFormation first).
+   reasoning step keep their Classic scores until then.
+2. **Native guardrail plus an `AwsCustomResource` that sets the tier.** 2 writers of the same draft: a native update can reset the
+   tier. `UpdateGuardrail` returns HTTP 202, so the version must wait for the guardrail to be ready. Untested.
+2b. **Codex recommendation (2026-12-04): a custom provider owns the grounding guardrail's draft** (create, update with
+   `tierConfig` and the EU profile, delete, with an asynchronous readiness check), and native `CfnGuardrailVersion` publishes it.
+   1 owner of the draft, no native resets, no custom version code. It is the most new infrastructure code; it needs an ADR-0008
+   amendment, lifecycle tests, and a dev read-back of the published version's tier. Rule 12 forbids custom-resource KBs only.
 3. **Lower the Classic threshold.** No new resource, but the dev scores (0.02, 0.14, 0.27) are far below any sensible
-   threshold, so it would not fix these cases and would let weaker answers through.
-4. **Keep Classic at 0.7.** Accept that answers with a reasoning step are refused.
+   threshold, so it would not fix these cases and would let weaker answers through. Note: ADR-0008 says nobody has calibrated 0.7 yet.
+4. **Keep Classic at 0.7.** Accept that answers with a reasoning step score low and are often refused.
+
+Runtime: the query role already gets `bedrock:ApplyGuardrail` on the EU guardrail profile and its 4 destination Regions
+(eu-central-1, eu-west-1, eu-west-3, eu-north-1) when `guardrailTier=standard`. No published latency comparison exists [VERIFY].
 
 ## Recommended next step (evidence before a choice)
 A 15-minute dev experiment: create 1 temporary guardrail by API with Standard grounding (EU profile), run `ApplyGuardrail`
 on the 3 refused cases with their real passages, compare scores with Classic, then delete the guardrail (dry-run list first).
-Cost: a few text units. This shows whether Standard actually passes these answers before anyone builds option 2.
+Cost: about 3 calls of 2 to 4 text units each, $0.10 per 1,000 units (both tiers). This shows whether Standard actually passes these answers before anyone builds option 2.
