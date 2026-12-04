@@ -124,7 +124,7 @@ export function addImportLambda(scope: Construct, props: ImportLambdaProps): Imp
     topic: props.opsTopic,
     metric: fn.metricDuration({ period: Duration.minutes(5), statistic: 'Maximum' }),
     threshold: IMPORT_DURATION_ALARM.toMilliseconds(),
-    alarmDescription: `${props.alarmDescription.replace(' failed', '')} call ran over ${IMPORT_DURATION_ALARM.toSeconds()} s of its ${SYNC_TIMING.importerLambdaTimeout.toSeconds()} s timeout, past the worker stop point - the batch may time out next`,
+    alarmDescription: `${props.alarmDescription.replace(' failed', '')} call ran over ${IMPORT_DURATION_ALARM.toSeconds()} s of its ${SYNC_TIMING.importerLambdaTimeout.toSeconds()} s timeout, past the worker stop point - the batch may time out next (D-266)`,
   });
 
   return { fn };

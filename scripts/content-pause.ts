@@ -68,7 +68,7 @@ export function controlCommand(request: ContentPauseRequest, now = new Date().to
       //   resumeVerification: "<reference from the LAST removal>", resumedAt: <last month>
       //
       // An Owner or auditor opening that item mid-incident sees an active pause that appears to
-      // have already been verified as removed - the exact inverse of what it means. The pause
+      // have already been verified as removed - the exact inverse of what it means. The Content pause blocks
       // answering *until removal is verified*, so stale verification flags are the one thing this
       // record must not carry into a new removal.
       //

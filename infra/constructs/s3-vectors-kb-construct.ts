@@ -199,7 +199,7 @@ export class S3VectorsKbConstruct extends Construct {
 
     // Chunking is a CANNOT CHANGE IN PLACE: `ChunkingConfiguration` is "Update requires: Replacement",
     // so a change recreates the data source and re-ingests its prefix.
-    //: Bedrock splits between sentences where the meaning changes most, chunks capped at
+    // SEMANTIC: Bedrock splits between sentences where the meaning changes most, chunks capped at
     // 512 tokens, a 3-sentence window (bufferSize 1) to find breakpoints, breakpoint at the 95th
     // percentile. Semantic chunking has no overlap setting. The name carries `-sem`: CloudFormation
     // creates the replacement before it deletes the old data source, and a name already in use

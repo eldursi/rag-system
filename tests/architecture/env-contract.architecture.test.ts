@@ -69,7 +69,7 @@ describe('architecture: the query Lambda env contract satisfies the wiring file'
   });
 });
 
-// 1 answer path since Converse. The RetrieveAndGenerate rollback, GENERATION_PATH and context
+// 1 answer path: Converse. The RetrieveAndGenerate rollback, GENERATION_PATH and context
 // `generationPath` were removed. The reranker ARN and the Rerank grant exist only when set.
 describe('architecture: the one answer path', () => {
   const queryPolicyActions = (overrides: Record<string, unknown> = {}): string[] => {

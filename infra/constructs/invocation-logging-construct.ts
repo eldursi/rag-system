@@ -46,7 +46,7 @@ export class InvocationLoggingConstruct extends Construct {
     }, stack);
 
     const key = new Key(this, 'Key', {
-      description: 'Encrypts the Bedrock model invocation logs',
+      description: 'Encrypts the Bedrock model invocation logs (D-153)',
       enableKeyRotation: true,
       removalPolicy: props.removalPolicy,
       pendingWindow: Duration.days(7),
@@ -65,7 +65,7 @@ export class InvocationLoggingConstruct extends Construct {
       encryptionKey: key,
       dataProtectionPolicy: new DataProtectionPolicy({
         name: 'rag-bedrock-invocations-masking',
-        description: 'Masks personal data in Bedrock invocation logs for readers without logs:Unmask',
+        description: 'Masks personal data in Bedrock invocation logs for readers without logs:Unmask (D-153)',
         identifiers: MASKED,
       }),
       removalPolicy: props.removalPolicy,
@@ -81,7 +81,7 @@ export class InvocationLoggingConstruct extends Construct {
           ArnLike: { 'aws:SourceArn': `arn:${stack.partition}:bedrock:${stack.region}:${stack.account}:*` },
         },
       }),
-      description: 'Bedrock writes model invocation logs to /rag/bedrock-invocations',
+      description: 'Bedrock writes model invocation logs to /rag/bedrock-invocations (D-153)',
     });
     logGroup.grant(role, 'logs:CreateLogStream', 'logs:PutLogEvents');
 

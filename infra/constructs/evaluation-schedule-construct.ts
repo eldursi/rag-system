@@ -62,7 +62,7 @@ export class EvaluationScheduleConstruct extends Construct {
     props.auditLogGroup.grant(runner, 'logs:FilterLogEvents');
 
     new Rule(this, 'Schedule', {
-      description: 'Scheduled evaluation run through /query',
+      description: 'Scheduled evaluation run through /query (D-83)',
       schedule: Schedule.expression(props.scheduleExpression),
       targets: [new LambdaFunction(runner, { retryAttempts: 0 })],
     });

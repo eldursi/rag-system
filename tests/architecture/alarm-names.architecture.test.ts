@@ -71,7 +71,7 @@ describe('architecture: the alarm set is pinned by name', () => {
     }
   });
 
-  // Every pinned alarm has a row in the runbook
+  // AWS best-practices check, OPS05-BP01: every pinned alarm has a row in the runbook
   // alarm table, written as its full pinned id. CloudFormation builds the console name as
   // `<stack>-<logical id>-<suffix>`, so the pinned id is what the Owner searches for.
   it('every pinned alarm id has a row in the docs/RUNBOOK.md alarm table', () => {

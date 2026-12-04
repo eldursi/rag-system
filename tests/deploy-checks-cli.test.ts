@@ -195,7 +195,7 @@ describe('deploy-dev.sh --checks', () => {
     expect(fixLines(stdout).join('\n')).toContain('Billing');
   });
 
-  // Chief review of a member account of an Organization may not read the tag status. An
+  // A member account of an Organization may not read the tag status. An
   // unreadable status is not proof that the tag is inactive, so it warns instead of failing.
   it('warns, not fails, when the cost tag status cannot be read, even once our stacks exist', async () => {
     const { code, stdout } = await runChecks(GOOD, { FAKE_COST_TAG: 'Denied', FAKE_OUR_STACKS: 'yes' });
@@ -233,7 +233,7 @@ describe('deploy-dev.sh --checks', () => {
     expect(stdout).toContain('WARN cannot list Cost Anomaly monitors');
   });
 
-  // An unconfirmed email subscription delivers no alarm at all.
+  // Failure mode O1: an unconfirmed email subscription delivers no alarm at all.
   it('warns when the existing OpsAlerts email subscription is still PendingConfirmation', async () => {
     const { code, stdout, calls } = await runChecks(GOOD, { FAKE_OPS_TOPIC: 'pending' });
     expect(code).toBe(0);

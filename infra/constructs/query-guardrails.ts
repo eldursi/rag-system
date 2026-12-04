@@ -35,7 +35,7 @@ const OUTPUT_PII_ENTITIES = [
 // (https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-guardrailversion.html).
 export function ioGuardrailVersionDescription(tier: GuardrailTier, policy: readonly string[]): string {
   const fingerprint = createHash('sha256').update([...policy].sort().join(',')).digest('hex').slice(0, 8);
-  return `Input filters and output PII masking, tier ${tier}, policy ${fingerprint}. New version cut per tier, filter or PII list change.`;
+  return `Input filters and output PII masking, tier ${tier}, policy ${fingerprint}, D-125. New version cut per tier, filter or PII list change.`;
 }
 
 export interface QueryGuardrails {
@@ -93,7 +93,7 @@ export function createQueryGuardrails(
   // deleted version. The literal threshold, not a hash, so the console shows what a version holds.
   const guardrailVersion = new CfnGuardrailVersion(scope, 'GuardrailVersion', {
     guardrailIdentifier: guardrail.attrGuardrailId,
-    description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier}. New version cut per threshold or tier change.`,
+    description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier} (ADR-0008). New version cut per threshold or tier change.`,
   });
 
   // A second, non-grounding guardrail, applied in the generation call to the question (prompt

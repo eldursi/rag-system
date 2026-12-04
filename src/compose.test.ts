@@ -158,7 +158,7 @@ describe('API protection mode', () => {
   });
 });
 
-// 1 generation implementation since Converse, with or without a reranker. A leftover
+// 1 generation implementation: Converse, with or without a reranker. A leftover
 // GENERATION_PATH in the environment is ignored, like any variable the contract does not list.
 describe('the generation implementation', () => {
   const generationOf = (env: NodeJS.ProcessEnv): unknown =>
