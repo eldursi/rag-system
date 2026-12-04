@@ -3,12 +3,12 @@
 // are tested in scheduled-ownership.test.ts; this file tests the release, which every writer sends with
 // the contract's `release` condition.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DynamoSourceLock } from '../aws/source-lock.js';
+import { DynamoSourceLock, NO_ACQUIRE_TIMES } from '../aws/source-lock.js';
 import { RELEASE_CONDITION } from '../core/source-record.js';
 import { FakeControlTable, SOURCE_RECORD, conditionalFailure, quietLogs, seedLock } from './support/fake-control.js';
 
 const NOW = new Date('2026-09-23T03:00:00Z');
-const lockOf = (table: FakeControlTable): DynamoSourceLock => new DynamoSourceLock(table, table.name);
+const lockOf = (table: FakeControlTable): DynamoSourceLock => new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES);
 
 beforeEach(() => {
   quietLogs();

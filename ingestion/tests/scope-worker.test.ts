@@ -10,7 +10,7 @@ import { serializeMetadata } from '../core/metadata.js';
 import type { ListOutcome, ReadResult, Ref, ScopeAdapter } from '../core/scope-adapter.js';
 import { BATCH_SIZE, IMPORT_BATCH_LOG_EVENT, LEASE_MARGIN_MS } from '../core/scope-run.js';
 import {
-  CHECKPOINT_EVERY, CLAIM_MARGIN_MS, TIME_MARGIN_MS, scopeCall, type ImportEvent, type ScopeCallDeps,
+  CHECKPOINT_EVERY, TIME_MARGIN_MS, scopeCall, type ImportEvent, type ScopeCallDeps,
 } from '../core/scope-worker.js';
 import type { SourceLockPort as ScopeLockPort } from '../core/source-lock-port.js';
 import { emptyState, parseState, serializeState, stateKey, type ListingStage, type ScopeState } from '../core/state.js';
@@ -67,8 +67,7 @@ describe('the time constants have 1 home (RQ-59, R11)', () => {
     expect(TIME_MARGIN_MS).toBe(120_000);
     expect(CHECKPOINT_EVERY).toBe(25);
     expect(CHECKPOINT_EVERY).toBe(BATCH_SIZE);
-    expect(CLAIM_MARGIN_MS).toBe(60_000);
-    expect(CLAIM_MARGIN_MS).toBe(LEASE_MARGIN_MS);
+    expect(LEASE_MARGIN_MS).toBe(60_000);
   });
 });
 
@@ -101,6 +100,11 @@ describe('the event check (RQ-1, spec 2.3 step 1)', () => {
     await refused({ source: 'gitlab', projectOrSpace: SCOPE });
   });
 
+  // Ticket 23, item 6: the importer and the cleanup share 1 owner check, so both refuse an owner with no run name.
+  it('an import owner with nothing after import# is refused, as the cleanup refuses it', async () => {
+    await refused({ ...EVENT, owner: 'import#' }, { lock: new Lock('import#') });
+  });
+
   it('the message names the scope, never anything else', async () => {
     const { deps } = setUp();
     await expect(scopeCall({ ...EVENT, projectOrSpace: 'other/project' }, fixedContext(900_000), deps)).rejects.toThrow(/other\/project/);
@@ -125,6 +129,13 @@ describe('the source lock is checked before any write (RQ-75, spec 2.3 step 2)',
   it('an expired lock stops the call before any S3 request', async () => {
     await lost({ holder: async () => ({ lockOwner: OWNER, lockExpiresAt: '2026-12-03T02:59:59Z' }), lastSnapshot: async () => '' });
     await lost({ holder: async () => ({ lockOwner: OWNER, lockExpiresAt: '2026-12-03T03:00:00Z' }), lastSnapshot: async () => '' });
+  });
+
+  // Ticket 23, item 6: the expiry must be whole-second UTC, as the cleanup requires. A string compare alone let these through.
+  it('a malformed expiry stops the call before any S3 request, as the cleanup does', async () => {
+    for (const lockExpiresAt of ['not-a-timestamp', '2999-01-01', '2999-01-01T00:00:00.000Z', '2999-02-30T00:00:00Z', 123]) {
+      await lost({ holder: async () => ({ lockOwner: OWNER, lockExpiresAt }), lastSnapshot: async () => '' });
+    }
   });
 
   it('a free lock (no record) stops the call', async () => {

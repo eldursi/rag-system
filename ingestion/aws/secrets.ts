@@ -19,9 +19,15 @@ export async function readGitLabToken(client: SecretsSender, secretArn: string):
 /** The secret is a JSON blob `{"email": "...", "token": "..."}` (Confluence Cloud Basic auth). */
 export async function readConfluenceCredentials(client: SecretsSender, secretArn: string): Promise<{ email: string; token: string }> {
   const { SecretString } = await client.send(new GetSecretValueCommand({ SecretId: secretArn }));
-  const parsed = JSON.parse(SecretString || '{}') as Record<string, unknown>;
+  const missing = "Confluence secret must contain both 'email' and 'token'";
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(SecretString || '{}') as Record<string, unknown>;
+  } catch {
+    throw new Error(missing); // no cause: the JSON.parse message quotes the start of the secret
+  }
   const email = String(parsed.email ?? '');
   const token = String(parsed.token ?? '');
-  if (!email || !token) throw new Error("Confluence secret must contain both 'email' and 'token'");
+  if (!email || !token) throw new Error(missing);
   return { email, token };
 }

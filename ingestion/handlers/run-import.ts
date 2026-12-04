@@ -7,7 +7,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { CorpusStore } from '../aws/corpus-store.js';
-import { DynamoSourceLock } from '../aws/source-lock.js';
+import { DynamoSourceLock, NO_ACQUIRE_TIMES } from '../aws/source-lock.js';
 import type { SendClient } from '../aws/send-client.js';
 import type { S3Sender } from '../aws/s3-conditional.js';
 import type { SecretsSender } from '../aws/secrets.js';
@@ -81,7 +81,7 @@ export async function runImport(
     source: source as SourceName,
     allowlist: wiring.allowlist,
     adapterFor: wiring.adapterFor,
-    lock: new DynamoSourceLock(clients.dynamo, table),
+    lock: new DynamoSourceLock(clients.dynamo, table, NO_ACQUIRE_TIMES),
     states: new StateStore(clients.s3, bucket),
     corpus: new CorpusStore(clients.s3, bucket),
     stats: () => ({ calls: retry.calls, http429: retry.http429, rateRemaining: retry.rateRemaining }),

@@ -42,4 +42,12 @@ describe('TestConfluenceCredentials', () => {
       await expect(readConfluenceCredentials(secrets(value).client, 'arn:x'), String(value)).rejects.toThrow("Confluence secret must contain both 'email' and 'token'");
     }
   });
+
+  // Ticket 23, item 2: JSON.parse puts the start of the text into its message, so a raw token would reach the logs.
+  it('a secret that is not JSON fails with the same message, and the error holds no part of the secret', async () => {
+    const error: unknown = await readConfluenceCredentials(secrets('not-json').client, 'arn:x').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("Confluence secret must contain both 'email' and 'token'");
+    expect((error as Error).cause).toBeUndefined();
+  });
 });

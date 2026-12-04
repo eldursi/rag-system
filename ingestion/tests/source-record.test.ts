@@ -5,7 +5,7 @@
 // commit, superseded (`CancellationReasons[0]`), lock lost, lock taken by a new run.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ThrottlingException } from '@aws-sdk/client-dynamodb';
-import { DynamoSourceLock } from '../aws/source-lock.js';
+import { DynamoSourceLock, NO_ACQUIRE_TIMES } from '../aws/source-lock.js';
 import type { IndexRequest } from '../core/index-request.js';
 import {
   CommitSuperseded, InvalidEvent, LAST_COMPLETE_SYNC_PK_PREFIX, LOCK_PK_PREFIX, LockLost, lastCompleteSyncItem,
@@ -26,7 +26,7 @@ function exported({ heldBack = false, unread = false } = {}): IndexRequest {
 
 async function locked(table: FakeControlTable, owner = 'exec-1'): Promise<DynamoSourceLock> {
   await seedLock(table, 'gitlab', owner, NOW);
-  return new DynamoSourceLock(table, table.name);
+  return new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES);
 }
 
 beforeEach(() => {
@@ -48,7 +48,7 @@ describe('TestContract', () => {
     const table = new FakeControlTable();
     const run = { Name: 'run-1', Id: 'arn:execution:run-1', StartTime: '2026-11-18T03:00:00.000Z' };
     const never = (): never => { throw new Error('no inspection'); };
-    expect(await new DynamoSourceLock(table, table.name, { importSeconds: 45000 }).acquireImport('gitlab', run, never, never, NOW)).toBe(true);
+    expect(await new DynamoSourceLock(table, table.name, { ...NO_ACQUIRE_TIMES, importSeconds: 45000 }).acquireImport('gitlab', run, never, never, NOW)).toBe(true);
     expect([...Object.keys(table.get('lock#gitlab')!), 'drainUntil', 'draining', 'indexJobId'].sort())
       .toEqual([...SOURCE_RECORD.lock.attributes].sort());
     // Added: the item equals the contract's attribute names with these values.
@@ -108,14 +108,14 @@ describe('TestCommitRefusesAnotherOwner', () => {
   it('a lock owned by another run refuses and writes nothing', async () => {
     const table = new FakeControlTable();
     table.items.set('lock#gitlab', { pk: 'lock#gitlab', lockOwner: 'exec-2', lockExpiresAt: 'x', acquiredAt: 'x' });
-    await expect(new DynamoSourceLock(table, table.name).commit('gitlab', 'exec-1', exported(), 'job-1', LATER)).rejects.toThrow(LockLost);
+    await expect(new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES).commit('gitlab', 'exec-1', exported(), 'job-1', LATER)).rejects.toThrow(LockLost);
     expect(table.get('source#gitlab')).toBeUndefined();
     expect(table.get('lock#gitlab')?.lockOwner).toBe('exec-2');
   });
 
   it('a lock that is gone refuses', async () => {
     const table = new FakeControlTable();
-    await expect(new DynamoSourceLock(table, table.name).commit('gitlab', 'exec-1', exported(), 'job-1', LATER)).rejects.toThrow(LockLost);
+    await expect(new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES).commit('gitlab', 'exec-1', exported(), 'job-1', LATER)).rejects.toThrow(LockLost);
     expect(table.items.size).toBe(0);
   });
 
@@ -136,7 +136,7 @@ describe('TestCommitRefusesAnotherOwner', () => {
     await (await locked(table, 'old')).commit('gitlab', 'old', exported(), 'job-old', LATER);
     await locked(table, 'new');
     const before = table.snapshot();
-    await expect(new DynamoSourceLock(table, table.name).commit('gitlab', 'old', exported(), 'job-old', LATER)).rejects.toThrow(LockLost);
+    await expect(new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES).commit('gitlab', 'old', exported(), 'job-old', LATER)).rejects.toThrow(LockLost);
     expect(table.snapshot()).toEqual(before);
     expect(table.get('lock#gitlab')?.lockOwner).toBe('new');
   });
@@ -149,7 +149,7 @@ describe('TestCommitRefusesAnotherOwner', () => {
     const older = { ...exported(), snapshotCapturedAt: '2026-11-18T03:00:00Z' };
     await (await locked(table, 'new')).commit('gitlab', 'new', newer, 'job-new', LATER);
     await locked(table, 'old');
-    await expect(new DynamoSourceLock(table, table.name).commit('gitlab', 'old', older, 'job-old', LATER)).rejects.toThrow(CommitSuperseded);
+    await expect(new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES).commit('gitlab', 'old', older, 'job-old', LATER)).rejects.toThrow(CommitSuperseded);
     expect(table.get('source#gitlab')?.jobId).toBe('job-new');
     expect(table.get('lock#gitlab')?.lockOwner).toBe('old');
   });
@@ -189,7 +189,7 @@ describe('TestLocks', () => {
     const table = new FakeControlTable();
     await seedLock(table, 'gitlab', 'index#run-1');
     const request = { source: 'gitlab', importId: 'run-1', snapshotCapturedAt: '2026-11-19T03:00:04Z', importComplete: true, partial: false };
-    const item = await new DynamoSourceLock(table, table.name).commit('gitlab', 'index#run-1', request, 'job-1');
+    const item = await new DynamoSourceLock(table, table.name, NO_ACQUIRE_TIMES).commit('gitlab', 'index#run-1', request, 'job-1');
     expect(item.partial).toBe(false);
     expect(table.transactions).toBe(1);
     expect(table.get('source#gitlab')?.snapshotCapturedAt).toBe('2026-11-19T03:00:04Z');

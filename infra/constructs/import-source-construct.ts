@@ -70,7 +70,7 @@ const CLEANUP = '$states.input.cleanup';
 const isCount = (v: string) => `($type(${v}) = 'number' and ${v} >= 0 and ${v} = $floor(${v}))`;
 /** Every child answered (complete or failed, ADR-0022 child contract) and cleanup finished with nothing deferred. */
 const VALID = `$type(${RESULTS}) = 'array' and $count(${RESULTS}) > 0 and ${CLEANUP}.status = 'done' and ${isCount(`${CLEANUP}.deferred`)}`
-  + ` and $count(${RESULTS}[status = 'unsafe']) = 0 and ${CLEANUP}.deferred = 0`
+  + ` and ${CLEANUP}.deferred = 0`
   + ` and $count(${RESULTS}[status != 'complete' and status != 'failed']) = 0`;
 const LISTING = "(status = 'failed' and error = 'ListingUnavailable')";
 /** D-74: unreadable projects or spaces are excluded, so the import stays complete but becomes partial. */

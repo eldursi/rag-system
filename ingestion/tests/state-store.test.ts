@@ -2,7 +2,7 @@
 // ETag is a `StateConflict`, which the scope run turns into `ScopeOwned`.
 import { S3ServiceException } from '@aws-sdk/client-s3';
 import { describe, expect, it } from 'vitest';
-import { StateConflict, StateKeyInvalid, StateStore } from '../aws/state-store.js';
+import { StateConflict, StateStore } from '../aws/state-store.js';
 import { conditionalConflict, FakeS3, md5Etag, preconditionFailed } from './support/fake-s3.js';
 
 const fresh = () => { const s3 = new FakeS3(); return { s3, store: new StateStore(s3, 'corpus') }; };
@@ -65,7 +65,7 @@ describe('StateStore read and write', () => {
   });
 });
 
-describe('StateStore key and listScopes', () => {
+describe('StateStore key and listStateFiles', () => {
   it('the key is ingestion-state/<source>/<encodeURIComponent(scope)>.json', async () => {
     const { s3, store } = fresh();
     await store.write('gitlab', 'a/b', 'one', null);
@@ -78,32 +78,24 @@ describe('StateStore key and listScopes', () => {
     ]));
   });
 
-  it('listScopes decodes a%2Fb to a/b and lists only that source', async () => {
+  it('listStateFiles decodes a%2Fb to a/b and lists only that source', async () => {
     const { store } = fresh();
     await store.write('gitlab', 'a/b', 'one', null);
     await store.write('gitlab', 'c', 'two', null);
     await store.write('confluence', 'ENG', 'three', null);
-    expect((await names(store.listScopes('gitlab'))).sort()).toEqual(['a/b', 'c']);
-    expect(await names(store.listScopes('none'))).toEqual([]);
+    expect(await names(store.listStateFiles('gitlab'))).toEqual([{ scope: 'a/b' }, { scope: 'c' }]);
+    expect(await names(store.listStateFiles('none'))).toEqual([]);
   });
 
-  it('listScopes follows every page', async () => {
+  it('listStateFiles follows every page', async () => {
     const { s3, store } = fresh();
     s3.pageSize = 2;
     for (const scope of ['a', 'b', 'c', 'd', 'e']) await store.write('gitlab', scope, scope, null);
-    expect((await names(store.listScopes('gitlab'))).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(await names(store.listStateFiles('gitlab'))).toEqual(['a', 'b', 'c', 'd', 'e'].map((scope) => ({ scope })));
   });
 
   it('a listing with no Contents field, as real S3 answers for an empty prefix, is no scopes', async () => {
-    expect(await names(new StateStore({ send: async () => ({}) } as never, 'corpus').listScopes('gitlab'))).toEqual([]);
-  });
-
-  it('listScopes refuses a key that no scope writes', async () => {
-    for (const key of ['ingestion-state/gitlab/readme.txt', 'ingestion-state/gitlab/.json', 'ingestion-state/gitlab/a/b.json', 'ingestion-state/gitlab/%E0%A4%A.json']) {
-      const { s3, store } = fresh();
-      s3.objects.set(key, { body: new Uint8Array(), etag: '"e"' });
-      await expect(names(store.listScopes('gitlab'))).rejects.toBeInstanceOf(StateKeyInvalid);
-    }
+    expect(await names(new StateStore({ send: async () => ({}) } as never, 'corpus').listStateFiles('gitlab'))).toEqual([]);
   });
 });
 
@@ -134,11 +126,11 @@ describe('StateStore for the cleanup: listStateFiles and deleteIfMatch', () => {
     const { s3, store } = fresh();
     s3.pageSize = 2;
     await store.write('gitlab', 'a/b', 'one', null);
-    for (const key of ['ingestion-state/gitlab/readme.txt', 'ingestion-state/gitlab/a/b.json', 'ingestion-state/gitlab/%E0%A4%A.json']) {
+    for (const key of ['ingestion-state/gitlab/readme.txt', 'ingestion-state/gitlab/.json', 'ingestion-state/gitlab/a/b.json', 'ingestion-state/gitlab/%E0%A4%A.json']) {
       s3.objects.set(key, { body: new Uint8Array(), etag: '"e"' });
     }
     expect(await names(store.listStateFiles('gitlab'))).toEqual([
-      { invalidKey: 'ingestion-state/gitlab/%E0%A4%A.json' }, { scope: 'a/b' },
+      { invalidKey: 'ingestion-state/gitlab/%E0%A4%A.json' }, { invalidKey: 'ingestion-state/gitlab/.json' }, { scope: 'a/b' },
       { invalidKey: 'ingestion-state/gitlab/a/b.json' }, { invalidKey: 'ingestion-state/gitlab/readme.txt' },
     ]);
   });

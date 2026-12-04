@@ -456,10 +456,9 @@ export async function runScope(deps: RunScopeDeps, request: ScopeRequest): Promi
     await removeBatch(deps, file, work.removals.slice(i, i + BATCH_SIZE));
   }
   // The planned state and the fetching stage are written with the first ref batch, or by the last write.
-  const removed = new Set(work.removals);
+  // `plan` already took the removals out of `refetch`.
   let state: ScopeState = {
     ...started.planned,
-    refetch: started.planned.refetch.filter((key) => !removed.has(key)),
     listing: { stage: 'fetching', kind: work.kind, target: work.target, pending: work.pending },
   };
   for (;;) {

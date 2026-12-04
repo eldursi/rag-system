@@ -10,23 +10,19 @@
 //   `name` (`LockLost`, `ScopeOwned`, `CorpusWriteRefused`, `StateCorruptError`): the child's Catch turns any
 //   error into `unsafe` (`infra/constructs/import-batch-steps.ts`). This file maps nothing else.
 import { ImportRequestInvalid } from './errors.js';
-import { utcIso } from './formats.js';
 import {
-  BATCH_SIZE, LEASE_MARGIN_MS, consoleLogger, runScope,
+  BATCH_SIZE, consoleLogger, runScope,
   type CallStats, type CorpusPort, type Logger, type ScopeRunResult, type StateStorePort,
 } from './scope-run.js';
 import type { ScopeAdapter } from './scope-adapter.js';
-import { DRAINING_ATTR, EXPIRES_ATTR, LockLost, OWNER_ATTR } from './source-record.js';
-import type { SourceLockPort } from './source-lock-port.js';
+import { assertOwner, isImportOwner, type SourceLockPort } from './source-lock-port.js';
 import type { SourceName } from './state.js';
 
-// The worker stops once less than this is left of the Lambda call. The 3 constants below have 1 home here
+// The worker stops once less than this is left of the Lambda call. The 2 constants below have 1 home here
 // (R11): `tests/import-step-time.test.ts` and `tests/architecture/sync-alarms.architecture.test.ts` read them.
 export const TIME_MARGIN_MS = 120_000;
 /** Documents per batch: small, so 1 batch fits inside the time margin at the source rate. */
 export const CHECKPOINT_EVERY = BATCH_SIZE;
-/** A lease ends this long after the Lambda's own deadline. */
-export const CLAIM_MARGIN_MS = LEASE_MARGIN_MS;
 
 /** The part of the Lambda context that the call reads. */
 export interface LambdaCall {
@@ -67,27 +63,19 @@ export async function scopeCall(event: ImportEvent, context: LambdaCall, deps: S
   if (event.source !== source) {
     throw new ImportRequestInvalid(`event source ${JSON.stringify(event.source)} is not this Lambda's SOURCE_NAME ${JSON.stringify(source)}`);
   }
-  if (typeof owner !== 'string' || !owner.startsWith('import#')) throw new ImportRequestInvalid('a project or space call needs the import owner');
+  if (!isImportOwner(owner)) throw new ImportRequestInvalid('a project or space call needs the import owner');
   if (typeof scope !== 'string' || !deps.allowlist.includes(scope)) {
     throw new ImportRequestInvalid(`project or space is not configured for import: ${JSON.stringify(scope)}`);
   }
 
   const clock = deps.clock ?? (() => new Date());
-  const assertOwner = async (): Promise<void> => {
-    const held = await lock.holder(source);
-    if (held[OWNER_ATTR] !== owner) throw new LockLost(`${owner} does not hold the ${source} lock; writing nothing more`);
-    const expiresAt = typeof held[EXPIRES_ATTR] === 'string' ? held[EXPIRES_ATTR] : '';
-    if (expiresAt <= utcIso(clock())) throw new LockLost(`${owner} has expired; writing nothing more`);
-    if (held[DRAINING_ATTR]) throw new LockLost(`${owner}'s ${source} import is draining; writing nothing more`); // spec 9.2
-  };
-
   return runScope({
     source,
     invocation: context.awsRequestId,
     states: deps.states,
     corpus: deps.corpus,
     adapter: deps.adapterFor(scope),
-    assertOwner,
+    assertOwner: () => assertOwner(lock, source, owner, clock()),
     clock,
     remainingMs: () => context.getRemainingTimeInMillis(),
     shouldStop: () => context.getRemainingTimeInMillis() <= TIME_MARGIN_MS,

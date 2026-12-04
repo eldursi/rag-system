@@ -98,7 +98,7 @@ export class ConfluenceScopeAdapter implements ScopeAdapter {
     return { stage: { ...base, phase: 'labelPages', labelIds, next: null, found, labelled: [] } };
   }
 
-  /** Refs: new, changed, refetch or held-back-unread pages. Removals: stored keys the space did not report. */
+  /** Refs: new, changed, refetch or held-back-unread pages, and held-back pages listed at another token. Removals: stored keys the space did not report. */
   private inventory(state: ScopeState, found: readonly FoundPage[], labelledIds: readonly string[], target: Cursor): Listing {
     const labelled = new Set(labelledIds);
     const refetch = new Set(state.refetch);
@@ -106,7 +106,11 @@ export class ConfluenceScopeAdapter implements ScopeAdapter {
     for (const [pageId, version, title] of found) {
       const key = keyOf(pageId);
       const v = pageToken(version, labelled.has(pageId), title);
-      if (state.docs[key]?.v !== v || refetch.has(key) || state.heldBack[key]?.reason === 'unread-3-runs') refs.set(key, { key, pageId, title, v });
+      const held = state.heldBack[key];
+      // A held-back page listed at another token than the held-back one is read again, even at its stored token (G2, D-284).
+      if (state.docs[key]?.v !== v || refetch.has(key) || held?.reason === 'unread-3-runs' || (held !== undefined && held.v !== v)) {
+        refs.set(key, { key, pageId, title, v });
+      }
     }
     const listed = new Set(found.map(([pageId]) => keyOf(pageId)));
     return { kind: 'inventory', target, refs: [...refs.values()], removals: Object.keys(state.docs).filter((key) => !listed.has(key)) };

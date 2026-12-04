@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ConfluenceScopeAdapter, pageToken } from '../core/confluence-scope-adapter.js';
 import { ListingUnavailable } from '../core/errors.js';
+import { plan } from '../core/plan.js';
 import { RetryPolicy } from '../core/retry.js';
 import type { Listing } from '../core/scope-adapter.js';
 import { emptyState, type ConfluenceCursor, type ConfluenceLabelPagesListing, type DocRecord, type ListingStage, type ScopeState } from '../core/state.js';
@@ -110,6 +111,27 @@ describe('which pages are refs (spec 2.5)', () => {
     const { adapter } = make(eng({ '101': page('Alpha') }));
     const out = listingOf(await adapter().list(stateWith({ docs, heldBack }), SPACE, null, never));
     expect(out.refs.map((r) => r.key)).toEqual(['101.html']);
+  });
+
+  // Ticket 23, item 3 (the Confluence twin of GitLab G2, D-284). Stored with the label (Y); the label is removed, and the
+  // page is held back over budget at X; the label comes back, so the listing gives Y again. Y equals `docs.v`.
+  describe('a held-back page whose token differs from the held-back one is read again', () => {
+    const stored = pageToken(7, true, 'Alpha');
+    const heldAt = pageToken(7, false, 'Alpha');
+    const plannedReads = async (labels: string[]): Promise<(string | null)[]> => {
+      const heldBack = { '101.html': { v: heldAt, reason: 'metadata-over-budget', at: '2026-12-03T01:00:00Z', run: owner(1) } } as const;
+      const state = stateWith({ docs: { '101.html': record(stored) }, heldBack, refetch: [] });
+      const { adapter } = make(eng({ '101': page('Alpha', 7, { labels }) }));
+      return plan(state, await adapter().list(state, SPACE, null, never), { id: owner(2), at: '2026-12-03T02:00:00Z' }).refs.map((r) => r.v);
+    };
+
+    it('listed at the stored token, not the held-back one: the planner plans a read', async () => {
+      expect(await plannedReads(['deprecated'])).toEqual([stored]);
+    });
+
+    it('listed at the held-back token: the planner plans no read (sameVersion)', async () => {
+      expect(await plannedReads([])).toEqual([]);
+    });
   });
 
   it('a trashed page is not listed, so it is a removal (RQ-6)', async () => {

@@ -40,7 +40,8 @@ const unifyLineEnds = (text: string): string => text.replace(/\r\n?/g, '\n');
  * change and cause a re-embed (I1).
  */
 export function normalize(text: string): string {
-  const body = unifyLineEnds(text).split('\n').map(pyStripEnd).join('\n').replace(/\n+$/, '');
+  // After the per-line strip, only newlines can trail; the outer pyStripEnd drops them in linear time (ticket 23, item 1).
+  const body = pyStripEnd(unifyLineEnds(text).split('\n').map(pyStripEnd).join('\n'));
   return body ? `${body}\n` : '';
 }
 

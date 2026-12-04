@@ -31,12 +31,15 @@ import type { SendClient } from './send-client.js';
 
 export interface LockTimes {
   /** Import ownership from the ImportSource start (12 h + 30 min queue handoff). */
-  readonly importSeconds?: number;
+  readonly importSeconds: number;
   /** Index ownership from the IndexSource start (24 h). */
-  readonly indexSeconds?: number;
+  readonly indexSeconds: number;
   /** The outstanding-importer allowance after an import's expiry (960 s). */
-  readonly drainSeconds?: number;
+  readonly drainSeconds: number;
 }
+
+/** The times of a caller that never calls `acquireImport` or `takeOver`: the importer, the cleanup and the finalisation. */
+export const NO_ACQUIRE_TIMES: LockTimes = { importSeconds: 0, indexSeconds: 0, drainSeconds: 0 };
 
 type Awaitable<T> = T | Promise<T>;
 type Values = Record<string, unknown>;
@@ -71,10 +74,10 @@ export class DynamoSourceLock {
   private readonly indexSeconds: number;
   private readonly drainSeconds: number;
 
-  constructor(private readonly client: SendClient, private readonly tableName: string, times: LockTimes = {}) {
-    this.importSeconds = times.importSeconds ?? 0;
-    this.indexSeconds = times.indexSeconds ?? 0;
-    this.drainSeconds = times.drainSeconds ?? 0;
+  constructor(private readonly client: SendClient, private readonly tableName: string, times: LockTimes) {
+    this.importSeconds = times.importSeconds;
+    this.indexSeconds = times.indexSeconds;
+    this.drainSeconds = times.drainSeconds;
   }
 
   /**

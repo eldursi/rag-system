@@ -47,14 +47,21 @@ export function singlePutEtag(bytes: Uint8Array): string {
 // JS `trim()` differs: it also trims U+FEFF, and keeps U+001C to U+001F and U+0085. These match Python 3.
 const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
 const PY_LEADING = new RegExp(`^[${PY_SPACE}]+`);
-const PY_TRAILING = new RegExp(`[${PY_SPACE}]+$`);
+const PY_SPACE_CHAR = new RegExp(`[${PY_SPACE}]`);
 const PY_RUNS = new RegExp(`[${PY_SPACE}]+`);
 /** Python `str.strip()` with no argument. */
-export const pyStrip = (text: string): string => text.replace(PY_LEADING, '').replace(PY_TRAILING, '');
+export const pyStrip = (text: string): string => pyStripEnd(text.replace(PY_LEADING, ''));
 /** Python `str.lstrip()` with no argument. */
 export const pyStripStart = (text: string): string => text.replace(PY_LEADING, '');
-/** Python `str.rstrip()` with no argument. */
-export const pyStripEnd = (text: string): string => text.replace(PY_TRAILING, '');
+/**
+ * Python `str.rstrip()` with no argument. A loop from the end, not a `[...]+$` regex: that regex tries every start
+ * in a long whitespace run inside the text, so its time grows with the square of the run (ticket 23, item 1).
+ */
+export function pyStripEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && PY_SPACE_CHAR.test(text[end - 1]!)) end -= 1;
+  return text.slice(0, end);
+}
 /** Python `str.split()` with no argument: split on whitespace runs, no empty items. */
 export const pySplit = (text: string): string[] => pyStrip(text).split(PY_RUNS).filter((part) => part !== '');
 /** Python `str.splitlines()`: the line breaks of Python, no final empty line. */

@@ -1,7 +1,7 @@
 // Twin of test_content.py. GitLab content: normalization, front matter, identifiers, keys and the
 // metadata file (I1). Also `titleFor` and `inScope`, from gitlab_client.py.
 import { describe, expect, it } from 'vitest';
-import { contentSha } from '../core/formats.js';
+import { contentSha, pyStrip, pyStripEnd } from '../core/formats.js';
 import { metadataKey } from '../core/state.js';
 import {
   buildMetadata, cleanMarkdown, inScope, normalize, parseFrontMatter, parseIdentifiers, s3KeyFor, titleFor,
@@ -175,4 +175,27 @@ describe('Python whitespace (item 11)', () => {
     expect(titleFor(new Map(), 'intro\u0085# Second\n', 'd/f.md')).toBe('Second');
     expect(titleFor(new Map(), '#\u00a0No\n# Yes \u0085\n', 'd/f.md')).toBe('Yes');
   });
+});
+
+// Ticket 23, item 1: the trailing strip runs in linear time. An end-anchored regex such as `[ws]+$` tries every start in a
+// long run inside a line, so 1 line `'a' + 80,000 spaces + 'b'` took seconds. The leading `a` keeps the leading strip from
+// removing the run first.
+describe('Linear-time trailing strip (ticket 23, item 1)', () => {
+  const inputs = { spaces: `a${' '.repeat(1_000_000)}b`, newlines: `a${'\n'.repeat(1_000_000)}b` };
+  const elapsedMs = (run: () => unknown): number => {
+    const start = performance.now();
+    run();
+    return performance.now() - start;
+  };
+  for (const [name, text] of Object.entries(inputs)) {
+    it(`normalize finishes under 200 ms on 1 million ${name} between 2 letters`, () => {
+      expect(elapsedMs(() => normalize(text))).toBeLessThan(200);
+    });
+    it(`pyStrip finishes under 200 ms on 1 million ${name} between 2 letters`, () => {
+      expect(elapsedMs(() => pyStrip(text))).toBeLessThan(200);
+    });
+    it(`pyStripEnd finishes under 200 ms on 1 million ${name} between 2 letters`, () => {
+      expect(elapsedMs(() => pyStripEnd(text))).toBeLessThan(200);
+    });
+  }
 });

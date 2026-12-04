@@ -12,7 +12,7 @@ import { bedrockAgentClient, cloudWatchClient, dynamoDocumentClient } from '../a
 import { publishFreshness } from '../aws/freshness-metric.js';
 import { ENDED_JOB_STATUSES, bedrockHasActiveJob } from '../aws/inspection.js';
 import type { SendClient } from '../aws/send-client.js';
-import { DynamoSourceLock } from '../aws/source-lock.js';
+import { DynamoSourceLock, NO_ACQUIRE_TIMES } from '../aws/source-lock.js';
 import { retryableAsTransient } from '../aws/transient.js';
 import { parseIndexRequest } from '../core/index-request.js';
 import { CommitSuperseded, INDEX_PREFIX, InspectionFailed, InvalidEvent, parseExecution } from '../core/source-record.js';
@@ -113,7 +113,7 @@ export interface FinaliseClients {
 export async function handleFinalise(event: FinaliseEvent, env: Env, clients: FinaliseClients): Promise<FinaliseResult> {
   const dataSources = JSON.parse(requiredEnv(env, 'DATA_SOURCES')) as Record<string, string>;
   const knowledgeBaseId = requiredEnv(env, 'KNOWLEDGE_BASE_ID');
-  const lock = new DynamoSourceLock(clients.dynamo, requiredEnv(env, 'SYSTEM_STATE_TABLE_NAME'));
+  const lock = new DynamoSourceLock(clients.dynamo, requiredEnv(env, 'SYSTEM_STATE_TABLE_NAME'), NO_ACQUIRE_TIMES);
   const metric = { namespace: requiredEnv(env, 'METRIC_NAMESPACE'), name: requiredEnv(env, 'METRIC_NAME') };
   return retryableAsTransient(() => finalise(event, lock, clients.cloudwatch, (source) => {
     if (!Object.hasOwn(dataSources, source)) throw new InvalidEvent(`source ${JSON.stringify(source)} is not configured`);

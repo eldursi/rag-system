@@ -5,7 +5,7 @@ import contract from '../../contracts/ingestion-state.contract.json' with { type
 import { ListingUnavailable, PermanentDocumentError, StateCorruptError } from '../core/errors.js';
 import { stableJson } from '../core/formats.js';
 import {
-  HELD_BACK_REASONS, STATE_FIELDS, documentKey, emptyState, parseState, relativeKeyOf, scopePrefix, serializeState, stateKey,
+  HELD_BACK_REASONS, STATE_FIELDS, documentKey, emptyState, parseState, scopePrefix, serializeState, stateKey,
   type SourceName,
 } from '../core/state.js';
 
@@ -352,23 +352,13 @@ describe('state file: keys', () => {
     ['gitlab', 'a/b/c', 'x.md', 'gitlab/a/b/c/x.md'],
     ['confluence', 'ENG', '98001.html', 'confluence/ENG/98001.html'],
     ['confluence', '~jdoe', '5.html', 'confluence/~jdoe/5.html'],
-  ])('documentKey and relativeKeyOf agree: %s %s %s', (source, scope, relative, object) => {
+  ])('documentKey: %s %s %s', (source, scope, relative, object) => {
     expect(documentKey(source, scope, relative)).toBe(object);
-    expect(relativeKeyOf(source, scope, object)).toBe(relative);
   });
 
-  it('a project that is a path prefix of another does not own its keys', () => {
-    expect(() => relativeKeyOf('gitlab', 'a/b', 'gitlab/a/bc/x.md')).toThrow(RangeError);
-    expect(relativeKeyOf('gitlab', 'a/b', 'gitlab/a/b/c/x.md')).toBe('c/x.md');
-  });
-
-  it('documentKey refuses a relative key that leaves the scope; relativeKeyOf refuses a key of another scope or source', () => {
+  it('documentKey refuses a relative key that leaves the scope', () => {
     expect(() => documentKey('gitlab', GITLAB_SCOPE, '/x.md')).toThrow(RangeError);
     expect(() => documentKey('gitlab', GITLAB_SCOPE, '../x.md')).toThrow(RangeError);
-    expect(() => relativeKeyOf('gitlab', GITLAB_SCOPE, 'gitlab/other/x.md')).toThrow(RangeError);
-    expect(() => relativeKeyOf('gitlab', GITLAB_SCOPE, 'confluence/meridian/handbook/x.md')).toThrow(RangeError);
-    expect(() => relativeKeyOf('gitlab', GITLAB_SCOPE, scopePrefix('gitlab', GITLAB_SCOPE))).toThrow(RangeError);
-    expect(() => relativeKeyOf('gitlab', GITLAB_SCOPE, 'gitlab/meridian/handbook/../x.md')).toThrow(RangeError);
   });
 
   it('an invalid scope name is a RangeError in every key function', () => {

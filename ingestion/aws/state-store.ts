@@ -2,7 +2,7 @@
 // every indexed prefix (spec 2.2). Every write is `If-Match` on the ETag of the previous write, or
 // `If-None-Match: *` for the first, so 2 writers cannot both win (spec 2.8). The loser gets `StateConflict`.
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
-import type { StateStorePort } from '../core/scope-run.js';
+import type { StateStorePort, StoredState } from '../core/scope-run.js';
 import { stateKey, type SourceName } from '../core/state.js';
 import { isMissingKey, refusalStatus, type S3Sender } from './s3-conditional.js';
 
@@ -13,16 +13,6 @@ export class StateConflict extends Error {
     this.name = 'StateConflict';
   }
 }
-
-/** A key under `ingestion-state/<source>/` that no scope writes. */
-export class StateKeyInvalid extends Error {
-  constructor(key: string) {
-    super(`invalid state key: ${key}`);
-    this.name = 'StateKeyInvalid';
-  }
-}
-
-export type StateRead = { body: string; etag: string } | { body: null };
 
 const STATE_ROOT = 'ingestion-state/';
 
@@ -40,7 +30,7 @@ export class StateStore implements StateStorePort {
   }
 
   /** The state file and its ETag, or `{body: null}` when the scope has none. */
-  async read(source: string, scope: string): Promise<StateRead> {
+  async read(source: string, scope: string): Promise<StoredState> {
     try {
       const out = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: this.key(source, scope) }));
       return { body: await out.Body!.transformToString('utf-8'), etag: out.ETag! };
@@ -88,15 +78,7 @@ export class StateStore implements StateStorePort {
     }
   }
 
-  /** The scope names that have a state file for this source, decoded (`a%2Fb` is `a/b`). */
-  async *listScopes(source: string): AsyncGenerator<string> {
-    for await (const file of this.listStateFiles(source)) {
-      if ('invalidKey' in file) throw new StateKeyInvalid(file.invalidKey);
-      yield file.scope;
-    }
-  }
-
-  /** Like `listScopes`, but a key that no scope writes comes back as `{invalidKey}` instead of an error. */
+  /** The state files of this source: each scope name decoded (`a%2Fb` is `a/b`), or `{invalidKey}` for a key that no scope writes. */
   async *listStateFiles(source: string): AsyncGenerator<{ scope: string } | { invalidKey: string }> {
     const prefix = this.prefix(source);
     let token: string | undefined;
