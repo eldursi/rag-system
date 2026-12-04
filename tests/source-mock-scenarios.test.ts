@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handler } from '../infra/lambdas/source-mock/index.js';
 import { ConfluenceHttpSource } from '../ingestion/sources/confluence-client.js';
 import { GitLabHttpSource } from '../ingestion/sources/gitlab-client.js';
-import { PermanentDocumentError } from '../ingestion/core/engine-state.js';
+import { PermanentDocumentError } from '../ingestion/core/errors.js';
 import { RetryPolicy } from '../ingestion/core/retry.js';
 
 const HOST = 'mock.example';

@@ -43,7 +43,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Evaluation set | The deployer drafts it from the company corpus on the company laptop, the owner approves each case, and it is saved in the company repo copy at `eval/company/evaluation_set.json` (with `pass_marks.json`); the runner and the scorer use it when it exists. The sample set stays here. | [D-214](#d-214), [D-226](#d-226) |
 | Terms | `GLOSSARY.md` fixes each word and nothing else; implementation facts per term are in `docs/04_domain_model.md`. Plain words replace code and operations jargon. | [D-212](#d-212), [D-215](#d-215), [D-216](#d-216), [D-217](#d-217), [D-218](#d-218), [D-224](#d-224), [D-225](#d-225), [D-227](#d-227), [D-230](#d-230) |
 | Ingestion engine | GitLab and Confluence share 1 engine; a source is an adapter plus 1 `SOURCE_IMPORTS` entry. | [D-50](#d-50), [D-187](#d-187) |
-| Ingestion language | The 6 ingestion Lambdas move from Python to TypeScript on Node.js 24, in `ingestion/` (`core`, `sources`, `aws`, `handlers`). The switch recreates the corpus and the sync state; no byte parity with Python. Python runs until the switch. The state design and the dev check are in ADR-0026. | [D-274](#d-274), [ADR-0025](adr/0025-ingestion-runs-on-nodejs.md), [D-281](#d-281) |
+| Ingestion language | The 6 ingestion Lambdas move from Python to TypeScript on Node.js 24, in `ingestion/` (`core`, `sources`, `aws`, `handlers`). The switch recreates the corpus and the sync state; no byte parity with Python. The Python code is removed ([D-283](#d-283)). The state design and the dev check are in ADR-0026. | [D-274](#d-274), [ADR-0025](adr/0025-ingestion-runs-on-nodejs.md), [D-281](#d-281), [D-283](#d-283) |
 | Ingestion failures | A document that fails to read in 3 import runs in a row is held back, and is retried once on every scheduled import. The import counts as complete and the scope is partial. | [D-276](#d-276), [D-61](#d-61) |
 | Document size | No size cap on a document body. The Bedrock per-file quota is 50 (unit [VERIFY]). | [D-277](#d-277) |
 | Removed projects or spaces | Deleted by S3 prefix under a lease. A scope that someone else leases fails the run with `CleanupDeferred`; no index request. | [D-278](#d-278) |
@@ -3034,3 +3034,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Decision.** The chat shows "updated <date>" beside each source that has a `modified_at`. GitLab documents get `modified_at` from the date of the last commit that changed the file. The importer reads each distinct commit once per run. Confluence keeps the page version time.
 - **Why.** The GitLab file read returns `last_commit_id` but no date (GitLab files API). Most GitLab files had no date, because only a front-matter date was used.
 - **Lead default.** The commit date replaces a front-matter date. The owner can reverse it.
+
+<a id="d-283"></a>
+### D-283 🟢 The Python ingestion and the old TypeScript port are removed *(2026-12-04, tickets ingestion-redesign 17 and 18)*
+
+- **Result.** `ingestion/**/*.py`, `ingestion/requirements.txt`, the oracle generators and fixtures, the old engine, checkpoint, claim and worker modules, their tests and the 3 sample scripts are deleted. The `ingestion` CI job and the Python line of the green checkpoint go: the green checkpoint has 3 commands now. `tests/no-python-ingestion.test.ts` fails on any `.py` file under `ingestion/`.
+- **Samples.** The one-time `--check` of both generators passed against the new rendering, so no sample file was regenerated (D-279).
+- **Docs.** RUNBOOK, the system pages, the glossary (State file, Owner mark, Version identity) and `ingestion/AGENTS.md` describe the state file, the owner mark and the "Reset 1 scope" procedure. `DEPLOYER.md` has the switch steps for an account that ran the Python ingestion.

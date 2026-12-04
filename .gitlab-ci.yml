@@ -43,14 +43,6 @@ backend:
       - cdk.out/
     expire_in: 1 day
 
-# Ingestion tests are stdlib-only, like the Lambda runtime.
-ingestion:
-  stage: validate
-  image: python:3.14
-  script:
-    - cd ingestion
-    - python -m unittest discover -s tests -t .
-
 # The evaluation harness's own tests (offline scorer and judge client, with fakes).
 eval-harness:
   stage: validate

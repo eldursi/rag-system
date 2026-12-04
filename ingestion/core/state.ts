@@ -1,5 +1,5 @@
 // The scope state file (spec 2.2): types, empty state, strict parser, serialiser and the key rules.
-// Pure: no I/O. `engine-state.ts` keeps the old checkpoint format until ticket 17.
+// Pure: no I/O.
 import { StateCorruptError } from './errors.js';
 import { stableJson } from './formats.js';
 

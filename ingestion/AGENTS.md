@@ -1,116 +1,103 @@
-# ingestion/ - source import (Python stdlib, plus the boto3 in the Lambda runtime)
+# ingestion/ - source import and the index path (TypeScript on Node.js, ADR-0025)
 
-Rules: see the root AGENTS.md.
+Rules: see the root AGENTS.md. The state design is ADR-0026. A **scope** is 1 GitLab project or 1 Confluence space.
+The **state file** is the 1 JSON object per scope in S3 that holds everything the sync remembers about that scope.
 
-## What lives here
-- `common/engine.py` - the one sync loop for every source (D-50). Read its top docstring first.
-  `engine.import_batch` imports a bounded part of 1 project or space under its checkpoint claim; it stops at the time
-  margin (`more`) or on a long `Retry-After` (`retry`). It also encodes the sync state in 1 format (`encode_checkpoint`, `decode_checkpoint`).
-- `common/handler.py` - `run_import`, the one importer Lambda body: 1 call `{source, projectOrSpace, owner}`.
-- `common/import_worker.py` - the call: owner check, claim (`common/checkpoint_claim.py`), repair, bounded import. It
-  returns `more`, `retry`, `complete` or `failed`. Per-project-or-space checkpoints: `common/checkpoint_store.py`
-  (`ingestion-state/<source>/scopes/<project or space>.json`, conditional writes).
-- `cleanup_removed_content/` and `common/cleanup_removed_content.py` - remove projects and spaces that left the allowlist.
-  It returns `done` or `more` and an `unrepaired` count; there is no round cap.
-- `common/lock.py` - the source lock `lock#<source>` (D-265): `acquire_import`, `take_over`, `commit`, `release`.
-  `common/inspection.py` holds the inspections (DescribeExecution; GetIngestionJob of the recorded `indexJobId`, else ListIngestionJobs of the active jobs). ImportSource releases and marks
-  draining in native states with the conditions in `../contracts/source-record.contract.json`.
-- `accept_index_request/` - the acceptance Lambda, 2 actions: `acquireImport` (ImportSource) and `acceptIndexRequest`
-  (IndexSource). `finalise_index/` - `FinaliseResult`: every final index outcome, and the freshness metric.
-  `index_consumer/` - the SQS consumer. `common/index_request.py` - the 5-key request check.
-- `common/retry.py` - transient-error retries and the request rate limit for every source request (D-61).
-- `common/http.py` - the shared HTTPS client: `validated_https_base`, `get_json`, `TIMEOUT_SECONDS`, `READ_ERRORS`.
-- `common/config.py` - `required` and `csv`, the shared environment readers.
-- `common/allowlist.py` - `load_allowlist`: reads `allowed-projects.json` or `allowed-spaces.json` from the package
-  root and returns the list. It raises on a missing, empty or malformed file (D-121, ADR-0010).
-- `common/aws_adapters.py` - the S3 store.
-- `common/metadata.py` - the metadata file: its budget (`check_budget`, 921 bytes and 30 keys), its bytes
-  (`serialize_metadata`), `fit` (drops list items until the file fits) and `mark_deprecated`. The engine excludes
-  a document whose metadata file is over the budget or malformed, or whose body is over 1 MB, for every source.
-- `<source>_import/adapter.py` - 1 implementation per source: `list_documents` and `fetch` (D-77).
-  A project or space it cannot list ends the call `failed` with `ListingUnavailable`; the engine keeps its documents and
-  marks it unreadable (D-74).
-- `<source>_import/*_client.py` - the urllib REST client. `<source>_import/handler.py` - wiring file only.
-- `<source>_import/content.py` - object keys, the sync state key and the metadata file of that source.
-- `confluence_import/content.py` - stores each page's rendered HTML (`body-format=export_view`) as
-  `confluence/<SPACE>/<page id>.html`; the Bedrock default parser reads it. No converter of our own (D-126).
+## Layout
+The 4 folders follow the layering rule. Only `aws/` and `handlers/` touch the AWS SDK or the environment.
+- `core/` - the sync rules. No AWS SDK, no environment, no HTTP.
+  - `plan.ts` - the pure planner: removals, refs to fetch, held-back skips, due retries, and the write order of 1 document.
+  - `scope-run.ts` - the scope run: owner mark, recovery, batches of 25 documents, corpus writes, the end of a listing.
+  - `scope-worker.ts` - 1 call of 1 ImportSource child: event check, source lock check, then `runScope`.
+  - `state.ts` - the state file: types, strict parser, stable serialiser, key rules.
+  - `scope-adapter.ts` - the port between a source and the scope run: `list` and `read`, 1 result shape.
+  - `gitlab-scope-adapter.ts`, `confluence-scope-adapter.ts` - 1 implementation per source (D-50, D-77).
+  - `gitlab-content.ts`, `confluence-content.ts` - object keys, rendered body and metadata file of that source.
+  - `gitlab-source.ts`, `confluence-source.ts` - the interfaces of the HTTP clients, so fakes replace the network.
+  - `metadata.ts` - the metadata file: typed attributes, budget (`checkBudget`, 921 bytes and 30 keys), `fit`, `serializeMetadata`.
+  - `cleanup-by-prefix.ts` - removes the scopes that left the allowlist, by prefix, under an owner mark.
+  - `errors.ts` - every error class, each with an explicit `name` (it reaches Step Functions and the ops email).
+  - `retry.ts` (D-61), `formats.ts` (`stableJson`, `contentSha`, `utcIso`), `config.ts`, `index-request.ts` (the 5-key request),
+    `source-record.ts` and `source-lock-port.ts` (the source lock, D-265).
+- `sources/` - the HTTP clients on the built-in `fetch`: `gitlab-client.ts`, `confluence-client.ts`, `http.ts`.
+- `aws/` - the AWS side: `corpus-store.ts` (conditional corpus writes), `state-store.ts` (the state file with its ETag),
+  `s3-conditional.ts`, `source-lock.ts` (`lock#<source>`), `inspection.ts`, `allowlist.ts`, `secrets.ts`, `clients.ts`,
+  `freshness-metric.ts`, `transient.ts`, `send-client.ts`.
+- `handlers/` - the Lambda entry points. Each file wires dependencies and nothing else:
+  `gitlab-import.ts`, `confluence-import.ts` (both run `run-import.ts`), `cleanup-removed-content.ts`,
+  `accept-index-request.ts`, `finalise-index.ts`, `index-consumer.ts`, plus `config.ts`, `http-sources.ts`, `required-env.ts`.
+  The infra entry file names are pinned by `../tests/ingestion-engine-synth.test.ts` and `../tests/lambda-handler-targets.test.ts`.
 
-## Entry points
-- Lambda: `gitlab_import.handler.lambda_handler`, `confluence_import.handler.lambda_handler`,
-  `cleanup_removed_content.handler.lambda_handler`, `accept_index_request.handler.lambda_handler`,
-  `finalise_index.handler.lambda_handler`, `index_consumer.handler.lambda_handler` (pinned by `../tests/ingestion-engine-synth.test.ts`).
+## How 1 call works
+1 call is `{source, projectOrSpace, owner}` and returns `more`, `retry`, `complete` or `failed`
+(`../contracts/sync-protocol.contract.json`). Steps: check the event and the source lock, read the state file, decide if
+anything is left (an unchanged GitLab project costs 2 source calls and 0 writes), take the owner mark, list, plan, remove, fetch and
+write in batches, move the cursor, clear the owner mark. The importers start no KB ingestion job: IndexSource does,
+started by the index request on SQS (ADR-0022).
 
-## Replaceable parts
-- `SourceAdapter` (`common/engine.py`): a new source is a new implementation; the engine stays unchanged.
-- `GitLabSource`, `ConfluenceSource` (`ports.py` in each source package): fakes replace the network.
+## Rules for this area
+1. **The state file is the only per-document memory.** Every state write is conditional (`If-Match` on the previous ETag).
+   A refused write ends the call with `ScopeOwned`. The state is written with `stableJson`, so it changes only when its content changes.
+2. **Conditional writes, fixed order.** Every corpus write and delete is conditional; a refusal that cannot be adopted
+   throws `CorpusWriteRefused`. The state file lists a batch as `inFlight` before the first corpus write of it. Inside 1 document:
+   a removal deletes the body first; a new version that is deprecated writes the metadata file first; anything else writes the body first.
+3. **A listing is never partial.** Only a complete inventory drops a record because nobody listed it. After a delta (a GitLab compare),
+   a record goes only on an explicit removal. A removal happens even when the rest of the scope is incomplete.
+4. **Reading and holding back.** A body has no size cap. A body that is not UTF-8, or a metadata file that is malformed or over the budget,
+   is held back. A document that fails to read in 3 runs is held back as `unread-3-runs` and is read again on every import.
+   `read` never invents a version identity: it uses the blob id, `commit:<head sha>` or the Confluence token.
+5. **Layering and no text in logs.** `core/` imports no AWS SDK and no source folder. No source imports another source.
+   No log line and no error message carries document text: paths, ids and counts only.
 
 ## Adding a source
 A third source needs all of these, in 1 change:
-1. An implementation in `<source>_import/adapter.py`.
-2. Its name in `SYNC_SOURCES` and its defaults in `SOURCE_IMPORT_DEFAULTS` (`../infra/constructs/sync-timing.ts`), which
-   `SOURCE_IMPORTS` and `grantSourceLock` use.
+1. An adapter in `core/<source>-scope-adapter.ts`, its content module, its client in `sources/` and its handler in `handlers/`.
+2. Its name in `SYNC_SOURCES` and its defaults in `SOURCE_IMPORT_DEFAULTS` (`../infra/constructs/sync-timing.ts`).
 3. A `SOURCE_IMPORTS` entry (handler, allowlist file, S3 keys) in `../infra/constructs/source-import-construct.ts`.
-4. In `../infra/ingestion-stack.ts`: a `SourceImportConstruct`, a `branches` entry (`SyncBranch[]`, from
-   `sync-steps.ts`) and a data source id.
+4. In `../infra/ingestion-stack.ts`: a `SourceImportConstruct`, a `branches` entry (`SyncBranch[]`, from `sync-steps.ts`) and a data source id.
 5. Its prefix in `INDEXED_PREFIXES` (`../infra/config.ts`).
-   The sources are also hard-coded in 3 places outside `SYNC_SOURCES`: the allowlist file name in
-   `../infra/constructs/cleanup-source-construct.ts`, the `cursor_fields`, source check and allowlist file in
-   `cleanup_removed_content/handler.py`, and the source packages that `../infra/constructs/index-source-construct.ts`
-   leaves out of the index Lambda assets.
+   2 places outside `SYNC_SOURCES` still name the sources: the allowlist file name in
+   `../infra/constructs/cleanup-source-construct.ts`, and the source folders that `../infra/constructs/index-source-construct.ts`
+   leaves out of the index Lambda assets. The cleanup knows no cursor shape (RQ-109).
 6. Extended tests: `../tests/architecture/sync-alarms`, `sync-cadence`, `sync-machines` and `alarm-names`
-   (`*.architecture.test.ts`; +5 alarms per source: `<Source>ImportErrorsAlarm`, `DurationAlarm`, `HeldBackAlarm`, `StaleProjectAlarm` and
-   `IndexSourceSourceFreshnessAlarm<source>`), `../tests/index-source-construct.test.ts`,
-   `../tests/ingestion-engine-synth.test.ts`, `tests/test_engine.py`.
-
-## Rules for this area
-- An incomplete listing must raise. A key missing from `seen_keys` is marked removed.
-- `fetch` returns `None` for unread (kept, import incomplete) and raises `PermanentDocumentError` to exclude the document (D-61).
-- An excluded document that is already stored gets `deprecated: true` in its stored metadata file, so
-  retrieval drops it (D-101). A deletion the source confirmed is marked removed
-  even when the run is incomplete.
-- The Confluence listing also reads each space's labels, then the pages labelled `deprecated` (D-101):
-  a label change does not change the page version.
-- Write only changed bytes (I1). The state object is written only when its bytes change.
-- No source package imports another; `common/` names no source.
-- No third-party package at runtime: the asset ships without a bundling step (`requirements.txt`).
+   (+5 alarms per source: `<Source>ImportErrorsAlarm`, `DurationAlarm`, `HeldBackAlarm`, `StaleProjectAlarm` and
+   `IndexSourceSourceFreshnessAlarm<source>`), `../tests/index-source-construct.test.ts`, `../tests/ingestion-engine-synth.test.ts`,
+   and a source-isolation case in `tests/source-isolation.test.ts`.
 
 ## Tests
-- Run: `cd ingestion && python3 -m unittest discover -s tests -t .`
-- Test doubles live only in `tests/support/` (stores, source fakes, the fake GitLab API, HTTP replies,
-  control tables, run helpers). A test module never imports another test module (`test_engine.py` checks it).
-- Engine and state: `test_engine.py` (adapter contract, package isolation), `test_plan_sync.py` (`plan_checkpoint` and
-  `finish_state`: write gate, removal markers, seen rules, cursor rule), `test_checkpoint_golden.py`
-  (the exact state bytes of a run sequence, `tests/fixtures/checkpoint_golden.json`), `test_sync_state.py` (the 1 state format), `test_sync.py` (GitLab end to end),
-  `test_common.py` (SHA, metadata bytes, timestamps).
-- Behaviour by rule: `test_error_policy.py` and `test_retry.py` (D-61), `test_project_isolation.py` (D-74),
-  `test_change_only_sync.py` (D-77), `test_withdrawn_content.py` (D-101), `test_import_completeness.py` (F3),
-  `test_source_record.py` and `test_source_lock.py` (D-70, F4).
-- Ownership and index path (D-265): `test_scheduled_ownership.py` (`acquireImport`, recovery), `test_accept_index_request.py`,
-  `test_finalise_index.py` (every outcome, the metric), `test_index_consumer.py`. Every `lambda_handler` the workflows call:
-  `test_lambda_entry_points.py` (boto3 replaced by `tests/support/aws.py`).
-- Import path: `test_import_worker.py`, `test_import_export.py`, `test_checkpoint_claim.py`, `test_checkpoint.py` (F2, F4, F5),
-  `test_import_concurrency.py` (concurrency 1/3/5), `test_cleanup_removed_content.py`, `test_cleanup_handler.py`,
-  `test_contract.py`. Behaviour tests run every project or space through `tests/support/runs.py`.
-- Sources: `test_gitlab_client.py`, `test_content.py`, `test_confluence_content.py`; config:
-  `test_allowlist.py` (D-121), `test_gitlab_config.py`, `test_confluence_config.py`.
-- Metadata: `test_metadata_module.py` (`common/metadata.py`), `test_metadata_size_budget.py` (every metadata file fits the budget), `test_metadata_identifiers.py`
-  (the `identifiers` list attribute, kept for Evaluation set drafting, ADR-0024), `test_document_metadata_contract.py`
-  (`../contracts/document-metadata.contract.json`).
-- Samples: `seed-metadata.test.ts` and `confluence-samples.test.ts` (the committed samples equal the importer output;
-  regenerate with `pnpm run gen:seed-metadata` and `pnpm run gen:confluence-samples`).
+- Run: `pnpm exec vitest run ingestion` (also part of `pnpm run check`). Coverage: `pnpm run test:coverage:ingestion` (each of
+  `core`, `sources`, `aws`, `handlers` stays at 90 % lines and branches).
+- Test doubles live in `tests/support/`: `fake-s3.ts` (S3 with ETags, throws the real SDK error classes), `fake-control.ts`
+  (DynamoDB, Step Functions, Bedrock), `fake-http.ts`, `gitlab-api.ts`, `confluence-api.ts`, `adapter-run.ts`, `calls.ts`, `docs.ts`.
+  A test module never imports another test module.
+- The state and the planner: `state.test.ts`, `plan.test.ts` (the rules by number), `state-store.test.ts`, `corpus-store.test.ts`.
+- The scope run: `scope-run.test.ts` (owner mark, ETag chain, recovery), `scope-run-batches.test.ts` (write order, crash cases),
+  `scope-worker.test.ts`, `cleanup-by-prefix.test.ts`, `source-isolation.test.ts`.
+- Sources: `gitlab-scope-adapter.test.ts`, `confluence-scope-adapter.test.ts`, `confluence-label-phases.test.ts`,
+  `gitlab-client.test.ts`, `confluence-client.test.ts`, `content.test.ts`, `confluence-content.test.ts`, `source-http.test.ts`, `retry.test.ts`.
+- Handlers: `import-handlers.test.ts`, `handler-wiring.test.ts`, `engine.test.ts` (the shared handler `runImport`), `cleanup-handler.test.ts`,
+  `lambda-entry-points-import.test.ts`.
+- Control path (D-265): `scheduled-ownership.test.ts`, `source-lock.test.ts`, `source-record.test.ts`, `accept-index-request.test.ts`,
+  `finalise-index.test.ts`, `index-consumer.test.ts`, `control-adapters.test.ts`, `contract.test.ts`.
+- Metadata: `metadata-module.test.ts`, `metadata-size-budget.test.ts` (also checks `../sample-corpus/` and `../sample-confluence/`),
+  `metadata-identifiers.test.ts`, `document-metadata-contract.test.ts`.
+- No Python: `../tests/no-python-ingestion.test.ts` fails on any `.py` file under `ingestion/`.
+- Live suites in `tests/live/`: opt-in, skipped without their variable, written for the dev account only.
+  `s3.live.test.ts`, `scope-run.live.test.ts` and `cleanup.live.test.ts` need `RAG_LIVE_BUCKET` and write only under
+  `live-test/<uuid>/` (a prefix no KB data source indexes); `lock.live.test.ts` needs `RAG_LIVE_TABLE`. Each file header gives its command.
 
 ## Gotchas
 - Labels in comments: I1 = write only on real change; F3 = an incomplete run withholds the last complete sync;
   F4 = lock before the first write.
-- The checkpoints of a source live under `ingestion-state/<source>/`, outside every indexed prefix. A checkpoint in
-  another format version fails the call: delete the object once and the next run rebuilds it.
+- The state files of a source live under `ingestion-state/<source>/`, outside every indexed prefix. The state file has no format
+  version number: a strict parser fails closed on any other shape. To reset 1 scope, follow the "Reset 1 scope" section of `../docs/RUNBOOK.md`.
 - The project and space lists are bundled JSON files, not env vars: Lambda env vars hold 4 KB in total (D-121).
   A list change needs a redeploy.
-- The importers start no KB ingestion job: IndexSource does, started by the index request on SQS (ADR-0022).
-- `index_consumer/handler.py` - the SQS consumer: 1 index request starts 1 IndexSource run named
-  `<source>-<importId>` (ADR-0022). Tests: `tests/test_index_consumer.py`.
-- `accept_index_request/` also moves the source lock to the IndexSource run; `finalise_index/` commits and releases
-  in 1 transaction. IndexSource does the rest in native states.
-- `RAG_INGEST_SCOPE_DONE` gives the real calls, `http429` and `rateRemaining` per project or space of a batch.
+- `RAG_INGEST_SCOPE_DONE` has `source`, `projectOrSpace`, the result fields (`status`, plus `partial`, `retryAfterSeconds` or `error`),
+  `calls`, `http429`, `rateRemaining`, `stateBytes`, `written`, `removed`, `unread` and `heldBack`.
+- Error names reach Step Functions as thrown errors (`LockLost`, `ScopeOwned`, `CorpusWriteRefused`, `StateCorruptError`,
+  `ImportRequestInvalid`); the child turns each into the result `unsafe`.
 - `acquireImport` takes a free record, or the same execution's own live record (a retry). It recovers a held record only
-  when the holder execution ended and the recovery is safe (ADR-0022). The Python reads no `SOURCE_LOCK_SECONDS`.
+  when the holder execution ended and the recovery is safe (ADR-0022).
+- `accept-index-request.ts` also moves the source lock to the IndexSource run; `finalise-index.ts` commits and releases in 1 transaction.
+  IndexSource does the rest in native states.

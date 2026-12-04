@@ -1,7 +1,7 @@
 // Twin of test_confluence_content.py. Confluence content: the stored HTML document around the
 // rendered body, and the page metadata file.
 import { describe, expect, it } from 'vitest';
-import { buildPageMetadata, documentForPage, pageKey, pageText } from '../core/confluence-content.js';
+import { buildPageMetadata, pageKey, pageText } from '../core/confluence-content.js';
 import { confluencePage } from './support/docs.js';
 
 describe('TestPageText', () => {
@@ -23,14 +23,6 @@ describe('TestPageText', () => {
 
   it('the key is the space and page id as html', () => {
     expect(pageKey(confluencePage(7, { space: 'OPS' }))).toBe('confluence/OPS/7.html');
-  });
-
-  it('a document for the engine has the page version, title and parent', () => {
-    const page = confluencePage(7, { space: 'OPS', version: 3, parent: 'p9', title: 'Runbook' });
-    expect(documentForPage(page)).toEqual({
-      key: 'confluence/OPS/7.html', body: pageText(page), metadataJson: buildPageMetadata(page),
-      version: '3', label: 'Runbook', parent: 'p9', projectOrSpace: 'OPS', path: '7',
-    });
   });
 });
 

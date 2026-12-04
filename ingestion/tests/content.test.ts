@@ -2,9 +2,9 @@
 // metadata file (I1). Also `titleFor` and `inScope`, from gitlab_client.py.
 import { describe, expect, it } from 'vitest';
 import { contentSha } from '../core/formats.js';
-import { contentTypeFor, metadataKey } from '../core/engine-state.js';
+import { metadataKey } from '../core/state.js';
 import {
-  buildMetadata, cleanMarkdown, documentFor, inScope, normalize, parseFrontMatter, parseIdentifiers, s3KeyFor, titleFor,
+  buildMetadata, cleanMarkdown, inScope, normalize, parseFrontMatter, parseIdentifiers, s3KeyFor, titleFor,
   type SourceDoc,
 } from '../core/gitlab-content.js';
 
@@ -99,21 +99,6 @@ describe('TestKeysAndMetadata', () => {
   it('metadata file uses the typed attribute form', () => {
     // The typed metadataAttributes form the managed S3 connector requires (not a flat map).
     expect(buildMetadata(sourceDoc('x'))).toContain('"source":{"value":{"stringValue":"gitlab","type":"STRING"}}');
-  });
-
-  it('each written key has its content type', () => {
-    expect(contentTypeFor('gitlab/r/A.MD')).toBe('text/markdown; charset=utf-8');
-    expect(contentTypeFor('confluence/ENG/1.html')).toBe('text/html; charset=utf-8');
-    expect(contentTypeFor('gitlab/r/a.md.metadata.json')).toBe('application/json');
-    expect(() => contentTypeFor('gitlab/r/a.png')).toThrow(/no content type/);
-  });
-
-  it('a document for the engine has the cleaned body and the source path as label', () => {
-    const doc = documentFor({ ...sourceDoc('---\ntitle: T\n---\nbody  \r\n'), blobId: 'blob-1' });
-    expect(doc).toEqual({
-      key: 'gitlab/r/p.md', body: 'body\n', metadataJson: buildMetadata(sourceDoc('---\ntitle: T\n---\nbody  \r\n')),
-      version: 'blob-1', label: 'p.md', parent: '', projectOrSpace: 'r', path: 'p.md',
-    });
   });
 });
 

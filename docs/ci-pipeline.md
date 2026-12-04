@@ -15,7 +15,6 @@ jobs need no AWS credentials, and they run at the same time.
 | Job | Stage | Image | Runs | When |
 |-----|-------|-------|------|------|
 | `backend` | validate | `node:24` | `pnpm install --frozen-lockfile`, then `pnpm run check` (typecheck, lint, mermaid lint, vitest, `cdk synth`) | every branch pipeline |
-| `ingestion` | validate | `python:3.14` | `python -m unittest discover -s tests -t .` in `ingestion/` | every branch pipeline |
 | `eval-harness` | validate | `python:3.14` | the same unittest command in `eval/` | every branch pipeline |
 | `eval-gate` | validate | `python:3.14` | `score.py` must exit 1 on the below-pass-mark fixture; if `EVAL_OBSERVATIONS` is set, `score.py` scores that file and fails below a pass mark | every branch pipeline |
 | `documentation` | validate | `python:3.14` | `pip install -r requirements-docs.txt`, then `zensical build --clean --strict` | every branch pipeline |
@@ -73,8 +72,7 @@ First run `./scripts/toolchain-check.sh`. Then run the commands below. Run them 
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm run check                                        # job: backend
-(cd ingestion && python3 -m unittest discover -s tests -t .)   # job: ingestion
+pnpm run check                                        # job: backend (also runs the ingestion tests)
 (cd eval && python3 -m unittest discover -s tests -t .)        # job: eval-harness
 python3 -m pip install -r requirements-docs.txt
 zensical build --strict                                # job: documentation

@@ -293,6 +293,7 @@ Recovery. A call that finds `inFlight` keys (a crash, a timeout) does this in it
 The next fetch of a `refetch` key skips the write gate. For each of its 2 objects: `HEAD` it; if the ETag equals the MD5 of the new bytes, adopt it and write nothing; otherwise write with `If-Match` on the `HEAD` ETag (or `If-None-Match` when it is absent). Then drop the key from `refetch`.
 A crash after both corpus writes and before the final state write is the same case: the 2 `HEAD` answers equal the new MD5, so the retry adopts both and writes nothing.
 A `refetch` key that the source no longer lists is a removal: `HEAD` both objects, delete the body first, then the metadata file.
+During the removals the state keeps the stored entries of the keys not yet removed and saves no fetching stage, so a stopped call lists again and removes the rest. A `refetch` key whose new read is held back with nothing stored has its leftover objects deleted (`HEAD`, body first) and leaves `refetch`; a withdrawn `refetch` key stays in `refetch` until its next write.
 
 Why a half-written pair is safe to index (to be proven by ticket 01):
 - Body first, then metadata: a crash leaves a new body with the old metadata file (stale title or date, same `deprecated` as before), or a new live document with no metadata file.

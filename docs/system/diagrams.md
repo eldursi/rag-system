@@ -361,7 +361,7 @@ graph TD
 ```
 
 **Part 2 of 11 - what the importers and the Knowledge Base use.** Follow the arrows out of the 2 importer Lambdas:
-they write the corpus and the checkpoints to S3 and read the source lock before each write. The Knowledge Base reads the 2 indexed prefixes and writes the vectors.
+they write the corpus and the state files to S3 and read the source lock before each write. The Knowledge Base reads the 2 indexed prefixes and writes the vectors.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
@@ -373,15 +373,15 @@ graph LR
         VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT"]
         TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration"]
         KB["Bedrock Knowledge Base - VECTOR on S3_VECTORS, one data source per prefix, embedding model from embeddingModelArn"]
-        LGL["Lambda - GitLab importer and cleanup, engine plus GitLab implementation, 15 min"]
-        LCF["Lambda - Confluence importer and cleanup, engine plus Confluence implementation, 15 min"]
+        LGL["Lambda - GitLab importer and cleanup, scope run plus GitLab adapter, 15 min"]
+        LCF["Lambda - Confluence importer and cleanup, scope run plus Confluence adapter, 15 min"]
         GLT["Secrets Manager GitlabToken - read_api token, filled by hand"]
         CFT["Secrets Manager ConfluenceToken - email and token JSON, filled by hand"]
     end
 
     TSC -->|"turns on<br/>full-text search"| VB
-    LGL -->|"changed bodies, metadata files,<br/>1 checkpoint per project"| BUCK
-    LCF -->|"1 checkpoint per space"| BUCK
+    LGL -->|"changed bodies, metadata files,<br/>1 state file per project"| BUCK
+    LCF -->|"1 state file per space"| BUCK
     LGL -.->|"reads the Source lock"| FRESH
     LCF -.-> FRESH
     KB --> VB
@@ -397,8 +397,8 @@ graph LR
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction LR
-        LGL["Lambda - GitLab importer, engine plus GitLab implementation, 15 min"]
-        LCF["Lambda - Confluence importer, engine plus Confluence implementation, 15 min"]
+        LGL["Lambda - GitLab importer, scope run plus GitLab adapter, 15 min"]
+        LCF["Lambda - Confluence importer, scope run plus Confluence adapter, 15 min"]
         SFN["Step Functions ImportSource - 1 execution per source, 12 hour timeout"]
         SFI["Step Functions IndexSource - 1 run per request, 24 hour timeout"]
         DLQ["SQS ScheduleDlq - a schedule that could not start ImportSource"]
@@ -407,7 +407,7 @@ graph LR
         OPS["SNS OpsAlerts"]
     end
 
-    LGL -.->|"errors,<br/>duration,<br/>excluded documents,<br/>unreadable project or space"| OPS
+    LGL -.->|"errors,<br/>duration,<br/>held-back documents,<br/>unreadable project or space"| OPS
     LCF -.-> OPS
     SFN -.->|"failed import email,<br/>timed out, aborted"| OPS
     SFI -.->|"failed index email, timed<br/>out, aborted, stale<br/>freshness, queue age"| OPS
@@ -611,8 +611,8 @@ A consumer Lambda starts 1 **IndexSource** run per request.
 
 Each ImportSource execution splits its source into projects or spaces (a GitLab project or a Confluence space). A
 Distributed Map (a Step Functions state that runs many child executions) runs 1 child execution per project or space.
-Each project or space has its own checkpoint file, so it can stop and resume over several Lambda calls. Every importer
-call runs the one engine (`ingestion/common/engine.py`). The source lock, `lock#n`, names the owner of the source:
+Each project or space has its own state file, so it can stop and resume over several Lambda calls. Every importer
+call runs the one scope run (`ingestion/core/scope-run.ts`). The source lock, `lock#n`, names the owner of the source:
 `import#<run>` or `index#<run>`. `AcquireImport` checks it first. A run that finds the source held skips it and
 sends no email. The expiry is fixed: 45,000 s from the import start. Nothing renews it.
 
@@ -622,8 +622,8 @@ start still fails, the run sends 1 email. It keeps the source lock while the job
 and releases it otherwise. The next scheduled import starts over.
 
 Withdrawn content stops being cited. The Confluence implementation also lists the pages that
-carry the `deprecated` label in each space. When a stored document's newer version is an excluded document,
-the engine sets `deprecated: true` in its stored metadata file. A metadata file is the small
+carry the `deprecated` label in each space. When a stored document's newer version is held back,
+the scope run sets `deprecated: true` in its stored metadata file. A metadata file is the small
 `.metadata.json` file stored next to each document that holds its metadata. The retrieval
 filter then drops that document.
 
@@ -661,7 +661,7 @@ until it gets a final answer. Look at the last block: only an accepted result is
 sequenceDiagram
     participant EA as ImportSource
     participant CH as Child execution of 1 project or space
-    participant EX as Importer Lambda - engine plus implementation
+    participant EX as Importer Lambda - scope run plus adapter
 
     EA->>CH: ImportProjectsOrSpaces - Distributed Map, at most sourceImport.n.concurrency children at once
     loop until the importer returns complete or failed
@@ -680,30 +680,30 @@ sequenceDiagram
     end
 ```
 
-**Part 3 of 7 - 1 importer call works on 1 project or space.** Read it top to bottom: the lock check, the claim on
-the checkpoint, the repair of a stopped call, then the 4 ways the call ends.
+**Part 3 of 7 - 1 importer call works on 1 project or space.** Read it top to bottom: the lock check, the state file, the owner
+mark, the recovery of a dead call, then the ways the call ends.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant EX as Importer Lambda - engine plus implementation
+    participant EX as Importer Lambda - scope run plus adapter
     participant SRC as GitLab or Confluence API
-    participant S3 as S3 corpus, checkpoints and listings
+    participant S3 as S3 corpus and state files
     participant DDB as DynamoDB source lock and source record
 
     EX->>DDB: read lock#n - LockLost if another owner, expired or draining
-    EX->>S3: claim ingestion-state/n/scopes/project-or-space.json - conditional write
-    opt a stopped call left a claim
-        EX->>S3: repair the torn pair - delete body and metadata file
+    EX->>S3: read ingestion-state/n/project-or-space.json with its ETag - a live owner mark of another call is ScopeOwned
+    opt nothing is left to do
+        EX-->>EX: return complete with 0 writes
     end
-    EX->>S3: read ingestion-state/n/listings/project-or-space.json - the saved listing, if any
-    EX->>SRC: list the changes of this project or space only
+    EX->>S3: take the owner mark - conditional write, in-flight keys of a dead call move to refetch
+    EX->>SRC: list the changes of this project or space only, or resume the saved listing
     opt Confluence -
         EX->>SRC: list the space's content labels, then the pages labelled deprecated
     end
-    Note over EX,S3: each changed document is handled as shown in part 4
+    Note over EX,S3: removals and changed documents are handled in batches as shown in part 4
     alt the time margin is reached
-        EX->>S3: save the listing, release the claim
+        EX->>S3: save the listing, clear the owner mark
         EX-->>EX: return more
     else the source asks for a wait
         EX-->>EX: return retry with retryAfterSeconds
@@ -712,51 +712,50 @@ sequenceDiagram
     else a listed document cannot be read
         EX-->>EX: return failed - DocumentReadFailed, the import is incomplete
     else every document is handled
-        EX->>S3: Removal markers for removed documents, final checkpoint, delete the listing
+        EX->>S3: move the cursor, drop the listing, clear the owner mark
         EX-->>EX: return complete - partial or not
     end
 ```
 
-**Part 4 of 7 - the engine handles each changed document.** Each write comes after an owner check, so a call that
+**Part 4 of 7 - the scope run handles each batch of up to 25 documents.** The owner check comes before each batch, so a call that
 lost the source lock writes nothing more. A document that fails a check is held back, not written.
 
 ```mermaid
 %%{init: {"sequence": {"wrap": true, "width": 170, "actorMargin": 25, "messageMargin": 22}}}%%
 sequenceDiagram
-    participant EX as Importer Lambda - engine plus implementation
+    participant EX as Importer Lambda - scope run plus adapter
     participant SRC as GitLab or Confluence API
-    participant S3 as S3 corpus and checkpoints
+    participant S3 as S3 corpus and state files
     participant DDB as DynamoDB source lock
 
-    loop each changed document
-        EX->>DDB: check the owner of lock#n - LockLost stops the call
-        EX->>S3: record the in-flight keys in the claim
-        EX->>SRC: fetch
-        alt not UTF-8, over 1 MiB, or metadata file malformed or over the metadata budget
-            EX->>EX: exclude the document, log RAG_INGEST_HELD_BACK
+    loop each batch of up to 25 documents
+        EX->>SRC: read each document
+        alt not UTF-8, or metadata file malformed or over the metadata budget
+            EX->>EX: hold the document back, log RAG_INGEST_HELD_BACK
             opt an older version is stored -
                 EX->>S3: set deprecated true in its stored metadata file
             end
-        else readable
-            EX->>S3: put body and metadata file only if SHA changed
         end
-        opt every 25 documents
-            EX->>S3: save the project or space checkpoint
-        end
+        EX->>DDB: check the owner of lock#n - LockLost stops the call
+        EX->>S3: write the state file with the batch's keys as in-flight
+        EX->>S3: put body and metadata file with a condition, only if SHA changed
+        EX->>S3: write the state file - new versions, SHA and ETag values, in-flight emptied
     end
 ```
 
 **Part 5 of 7 - ImportSource cleans up, then sends the index request or fails.** After the Map,
-`CleanupRemovedContent` runs, also when a child returned `unsafe`. `ImportResult?` then picks 1 of 3 endings. Look at
+`ImportSafe?` first sends any `unsafe` child to the failure path. Otherwise `CleanupRemovedContent` runs and `ImportResult?` picks 1 of 3 endings. Look at
 which failures wait 960 s (the drain) and which release the source lock at once.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 200, "nodeSpacing": 30, "rankSpacing": 40}}}%%
 flowchart TD
-    MAP["ImportProjectsOrSpaces<br/>every child has ended"] --> CL["CleanupRemovedContent<br/>cleanup Lambda, no round cap"]
+    MAP["ImportProjectsOrSpaces<br/>every child has ended"] --> IS{"ImportSafe?"}
+    IS -->|"a child unsafe"| MD["MarkDraining<br/>draining and drainUntil on lock#n"]
+    IS -->|"no child unsafe"| CL["CleanupRemovedContent<br/>cleanup Lambda, no round cap"]
     CL --> IR{"ImportResult?"}
     IR -->|"cleanup returns more"| CL
-    IR -->|"a child unsafe, or unrepaired > 0"| MD["MarkDraining<br/>draining and drainUntil on lock#n"]
+    IR -->|"cleanup done, a removed scope deferred"| MD
     IR -->|"safe import, complete or incomplete"| SR["SendIndexRequest<br/>1 message to SQS"]
     IR -->|"every project or space unreadable,<br/>or an invalid result"| RL["Release<br/>delete lock#n if owner"]
     SR --> RS(["RequestSent<br/>the lock stays for IndexSource"])
@@ -773,7 +772,7 @@ flowchart TD
   source lock.
 - A listed document that cannot be read makes the import incomplete. That sends no email. The request carries
   `importComplete=false`, so the Last complete sync does not move.
-- `unrepaired` counts configured projects or spaces whose checkpoint still has a claim. A value over 0 drains.
+- `deferred` counts removed projects or spaces that cleanup skipped because another call holds a live owner mark. A value over 0 fails the run as `CleanupDeferred` and drains.
 - 1 unreadable project or space keeps its documents (D-74), and the import completes with `partial=true`. When every
   project or space is unreadable, the import fails with `ListingUnavailable`.
 
@@ -1018,39 +1017,39 @@ One GitLab Markdown file from its project to the moment it can be
 cited. Everything left of `StartIngestionJob` is code in this repository; everything right of it
 is managed by Bedrock and configured by us.
 
-**Part 1 of 3 - the changed file is read and checked.** The importer reads only what changed since the checkpoint.
+**Part 1 of 3 - the changed file is read and checked.** The importer reads only what changed since the stored cursor.
 Look at the 2 exits to "Held back": a file that fails a check is not written, and an older stored version is withdrawn.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    HEAD["Project HEAD SHA differs from the project checkpoint"]
+    HEAD["Project HEAD SHA differs from the stored cursor"]
     CMPR["GitLab compare - changed paths only"]
     SRC["Changed file - repo/docs/guide.md"]
-    READ["fetch - UTF-8 and at most 1 MiB"]
+    READ["read - must be UTF-8, no size cap"]
     QUAR["Held back - not written, logged - a stored older version gets deprecated true"]
     NORM["normalize text, parse front matter"]
     META["metadata file - at most 921 bytes and 30 keys"]
     SHA["body SHA and metadata SHA"]
 
     HEAD --> CMPR --> SRC --> READ
-    READ -->|"not UTF-8 or too large"| QUAR
+    READ -->|"not UTF-8"| QUAR
     READ -->|"readable"| NORM --> META
     META -->|"over the budget or malformed"| QUAR
     META -->|"fits"| SHA
 ```
 
 **Part 2 of 3 - the file is written to S3, and the index request starts the ingestion job.** The SHA gate skips an
-unchanged file. Follow the arrows after the checkpoint: the job starts only after the whole import and its cleanup.
+unchanged file. Follow the arrows after the state file: the job starts only after the whole import and its cleanup.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 160, "nodeSpacing": 25, "rankSpacing": 35, "subGraphTitleMargin": {"top": 4, "bottom": 14}}}}%%
 flowchart TD
-    GATE{"SHA differs from the project checkpoint"}
+    GATE{"SHA differs from the stored SHA in the state file"}
     SKIP["Skip - no rewrite and no re-embed"]
     BODY["S3 object - gitlab/repo/docs/guide.md"]
     SIDE["S3 metadata file - .metadata.json, typed attributes"]
-    STATE["Project checkpoint - ingestion-state/gitlab/scopes/"]
+    STATE["Project state file - ingestion-state/gitlab/"]
     REQ["ImportSource - after the Map and CleanupRemovedContent, SendIndexRequest"]
     Q["SQS index request queue, consumer Lambda"]
     IA["IndexSource run - AcceptIndexRequest"]
@@ -1095,7 +1094,7 @@ This section is the owner of the 2 sync state machines. Every box name is a stat
 are `ImportSource` and `IndexSource`.
 
 - ImportSource: `infra/constructs/import-source-construct.ts`. 1 execution per source, input `{"source":"n"}`, 12 h
-  timeout. It has 14 top-level states. Its child execution (`infra/constructs/import-batch-steps.ts`) has 5 states.
+  timeout. It has 15 top-level states. Its child execution (`infra/constructs/import-batch-steps.ts`) has 5 states.
 - IndexSource: `infra/constructs/index-source-construct.ts`. 1 run per index request, 24 h timeout. It has 10 states.
 
 <div role="region" aria-label="The import phase on AWS: 1 ImportSource execution per source, 1 child per project or space, the S3 corpus and the 3 endings. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
@@ -1115,7 +1114,7 @@ flowchart TD
   MAP --> CL["CleanupRemovedContent<br/>cleanup Lambda"]
   CL --> IR{"ImportResult?"}
   IR -->|cleanup more| CL
-  IR -->|unsafe or unrepaired| MD["MarkDraining"]
+  IR -->|unsafe or deferred cleanup| MD["MarkDraining"]
   IR -->|safe| SR["SendIndexRequest<br/>SQS"]
   IR -->|every project or space unreadable,<br/>or invalid result| RL["Release"]
   SR --> RS(["RequestSent<br/>lock kept for IndexSource"])
@@ -1206,7 +1205,7 @@ that the next scheduled `AcquireImport` makes 1 Bedrock read and then recovers t
 - An uncertain start does not prove that the job stopped. IndexSource keeps the source lock. The next schedule makes
   1 Bedrock read: `GetIngestionJob` of the recorded job, or, with no recorded job, `ListIngestionJobs` of the active jobs.
   With no running job it takes over. A failed read skips.
-- An unsafe import marks draining: a child that may still write, unrepaired claims, a failed Map Run or a cleanup
+- An unsafe import marks draining: a child that may still write, a deferred removed scope, a failed Map Run or a cleanup
   error. `DrainBeforeRelease` waits 960 s (the importer Lambda timeout plus 60 s) before the release. No importer call
   can still write after that. Then ImportSource sends 1 email and ends in `ImportFailed`.
 - Any other import failure releases at once: an `AcquireImport` error, an invalid result, every project or space

@@ -1,9 +1,9 @@
 {
   "_comment": [
-    "The KB metadata file (`<file>.metadata.json`) keys that cross from Python to TypeScript (review #7).",
+    "The KB metadata file (`<file>.metadata.json`) keys that cross from the importers to the query side (review #7).",
     "",
-    "Writers: ingestion/gitlab_import/content.py (build_metadata) and ingestion/confluence_import/content.py",
-    "(build_page_metadata), both through common.metadata.serialize_metadata (typed metadataAttributes).",
+    "Writers: ingestion/core/gitlab-content.ts (buildMetadata) and ingestion/core/confluence-content.ts",
+    "(buildPageMetadata), both through serializeMetadata in ingestion/core/metadata.ts (typed metadataAttributes).",
     "Readers: src/implementations/s3vectors/hybrid-retrieval.ts (toPassage and the deprecated filter) and the vector index keys in",
     "infra/constructs/s3-vectors-kb-construct.ts.",
     "",
@@ -11,10 +11,10 @@
     "`alwaysWritten` keys are on every document; `modified_at` is dropped when the source has no date.",
     "`filterKey` is the retrieval filter key: it must stay filterable. `nonFilterable` keys are in the",
     "index's nonFilterableMetadataKeys, a one-way door (D-22): this file does not set that list, it checks it.",
-    "`identifierKinds` is IDENTIFIER_KINDS in ingestion/gitlab_import/models.py.",
+    "`identifierKinds` is IDENTIFIER_KINDS in ingestion/core/gitlab-content.ts.",
     "",
     "Tests: tests/document-metadata-contract.test.ts (TypeScript readers) and",
-    "ingestion/tests/test_document_metadata_contract.py (both writers)."
+    "ingestion/tests/document-metadata-contract.test.ts (both writers)."
   ],
 
   "keys": {

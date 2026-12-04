@@ -15,15 +15,18 @@
 // `read` returns the 1 result of ticket 06. `v` is the blob id; `commit:<head sha>` for a compare path that fails
 // before its blob id is known (DR-13). The file's `modified_at` is the committed date of its last commit (D-282):
 // 1 commit read per distinct commit and call.
-import { COMPARE_MAX_PATHS } from './gitlab-adapter.js';
-import { PermanentDocumentError } from './engine-state.js';
-import { ListingUnavailable } from './errors.js';
+import { ListingUnavailable, PermanentDocumentError } from './errors.js';
 import { buildMetadata, cleanMarkdown, type SourceDoc } from './gitlab-content.js';
 import type { Diff, GitLabFile, PagedGitLabSource, ProjectHead } from './gitlab-source.js';
 import { parseEpoch } from './metadata.js';
 import { WaitRequired } from './retry.js';
 import type { ListOutcome, Listing, ReadResult, Ref, ScopeAdapter } from './scope-adapter.js';
 import type { Cursor, FoundFile, GitlabCursor, GitlabRef, GitlabTreeListing, ListingStage, ScopeState } from './state.js';
+
+/** A compare of more paths than this walks the tree instead; it stays below `GITLAB_DIFF_FILES_LIMIT`. */
+export const COMPARE_MAX_PATHS = 500;
+/** GitLab cuts a compare at this many changed files, so a compare at the limit may be partial. */
+export const GITLAB_DIFF_FILES_LIMIT = 1000;
 
 /** The GitLab client the adapter needs: the paged source of the old adapter plus the commit date. */
 export interface GitLabScopeSource extends PagedGitLabSource {

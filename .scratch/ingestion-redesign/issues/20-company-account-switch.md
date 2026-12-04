@@ -21,3 +21,6 @@ Ticket 18 puts these steps in `DEPLOYER.md` before this ticket starts. No code c
 Manual, company account.
 
 ## Comments
+- From ticket 17 (2026-12-04): the deployer's CI has 5 validation jobs now (the `ingestion` job is gone).
+- From ticket 18 (2026-12-04): the switch steps for the deployer are in `DEPLOYER.md`, section "Switch an account to the TypeScript ingestion". They use `aws s3 rm --recursive` (a delete marker on the versioned bucket); if the first sync fails with `CorpusWriteRefused` after it, delete every version. Check that this wording matches what ticket 19 found on dev. "Reset 1 scope" in `docs/RUNBOOK.md` is the repair procedure.
+

@@ -131,9 +131,9 @@ export function addImportLambda(scope: Construct, props: ImportLambdaProps): Imp
 }
 
 
-// The engine logs 1 line per event (ingestion/core/engine-run.ts) without failing the run, so neither
+// The engine logs 1 line per event (ingestion/core/scope-run.ts) without failing the run, so neither
 // the Errors alarm nor the freshness alarm moves: these filters count the lines and page ops.
-// RAG_INGEST_HELD_BACK: a document was skipped (not UTF-8, over 1 MB). RAG_INGEST_PROJECT_STALE: a
+// RAG_INGEST_HELD_BACK: a document was skipped (not UTF-8, or metadata over the budget). RAG_INGEST_PROJECT_STALE: a
 // GitLab project or Confluence space could not be listed after retries; its documents are kept.
 export function addLogEventAlarms(scope: Construct, fn: LambdaFunction, opsTopic: ITopic, source: SyncSource): void {
   const common = { topic: opsTopic, logGroup: fn.logGroup, metricNamespace: 'RagIngestion', period: Duration.minutes(5) };

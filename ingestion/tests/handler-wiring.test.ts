@@ -47,7 +47,7 @@ describe('HandlerWiringTest', () => {
   });
 
   it('a handler fails fast on a missing variable before it reads the secret', async () => {
-    await expect(buildGitLab({ env: { LAMBDA_TASK_ROOT: dir }, secrets: secretsOf(''), retry })).rejects.toThrow('missing required env var: S3_BUCKET');
+    await expect(buildGitLab({ env: { LAMBDA_TASK_ROOT: dir }, secrets: secretsOf(''), retry })).rejects.toThrow('missing required env var: GITLAB_TOKEN_SECRET_ARN');
   });
 
   it('the worker retry policy needs REQUESTS_PER_MINUTE', () => {

@@ -65,7 +65,7 @@ Rules: see the root AGENTS.md.
   `parse` reuses the row: `setting('<key>', <JSON type>)`) and a row in `../deployment/README.md`.
 - ImportSource to importer: 1 Map item per project or space, payload `{source, projectOrSpace, owner}`; the importer returns
   `{status: more | retry | complete | failed, ...}` (`../contracts/sync-protocol.contract.json`, `worker`;
-  `../ingestion/core/import-worker.ts`). The `AcquireImport` state calls the acceptance Lambda to own the source;
+  `../ingestion/core/scope-worker.ts`). The `AcquireImport` state calls the acceptance Lambda to own the source;
   the importer only reads the source lock before each write. The parent releases it natively.
 
 ## Tests that pin the rules
@@ -93,7 +93,7 @@ Rules: see the root AGENTS.md.
 - Every sync timeout, retrier, ownership number, the schedule hours and the freshness window live in `SYNC_TIMING` and its
   neighbours in `constructs/sync-timing.ts`. `constructs/sync-steps.ts` holds the shared parts (`notify`, the index
   request contract, the import owner). `constructs/import-batch-steps.ts` is the child (the 5 project-or-space states).
-  `constructs/import-source-construct.ts` (`ImportSource`, 14 states) is the import machine, with 1 EventBridge Scheduler
+  `constructs/import-source-construct.ts` (`ImportSource`, 15 states) is the import machine, with 1 EventBridge Scheduler
   schedule per source (off until context `syncSchedulesEnabled` is `true`). `constructs/cleanup-source-construct.ts`
   (`CleanupSource`) is the cleanup Lambda; the loop is in `import-source-construct.ts`. `constructs/index-source-construct.ts` (`IndexSource`, 10 states) is the index
   machine, with its SQS request queue, DLQ, consumer (`../ingestion/handlers/index-consumer.ts`), 2 Lambdas

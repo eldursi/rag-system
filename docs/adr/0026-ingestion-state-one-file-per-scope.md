@@ -39,6 +39,8 @@ names 1 real version of 1 document.
 6. After a crash, the next call moves the in-flight keys to `refetch`, empties `inFlight` and logs `RAG_INGEST_RECOVERED`. It deletes nothing and it does not block indexing.
    The next read of a refetch key skips the write gate: `HEAD` each object, adopt it when the ETag equals the MD5 of the new bytes, otherwise write conditionally.
 7. Recovery is by refetch from the source. No bytes are staged outside the corpus.
+8. During the removals of a call, the state keeps the stored entries of the keys that are not yet removed and saves no fetching stage. A call that stops there lists again and removes the rest.
+9. A `refetch` key whose new read is held back, with nothing stored, has its leftover objects deleted (`HEAD`, body first) and leaves `refetch`. A withdrawn `refetch` key stays in `refetch` until its next write.
 
 ### Version identity, inventory and delta
 

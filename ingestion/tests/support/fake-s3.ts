@@ -3,12 +3,13 @@
 // client raises for a failed precondition. S3 has no modeled class for that 412: the deserializer builds an
 // `S3ServiceException` whose `name` is the error code and whose `$metadata.httpStatusCode` is the status
 // (read in node_modules/@aws-sdk/client-s3, 3.1183).
+import type { S3Sender } from '../../aws/s3-conditional.js';
 import { createHash } from 'node:crypto';
 import {
   DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, NoSuchKey, NotFound,
   PutObjectCommand, S3ServiceException,
 } from '@aws-sdk/client-s3';
-import type { S3Sender } from '../../aws/s3-object-store.js';
+
 
 /** The error S3 answers when a conditional write or delete loses (`code` and `status` default to 412). */
 export function preconditionFailed(code = 'PreconditionFailed', status = 412): S3ServiceException {

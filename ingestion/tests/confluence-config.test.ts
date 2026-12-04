@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { confluenceConfig } from '../handlers/config.js';
 
 const FULL_ENV = {
-  S3_BUCKET: 'bucket', CONFLUENCE_BASE_URL: 'https://x.atlassian.net', CONFLUENCE_SECRET_ARN: 'arn:aws:secretsmanager:eu-west-1:1:secret:x',
+  CONFLUENCE_BASE_URL: 'https://x.atlassian.net', CONFLUENCE_SECRET_ARN: 'arn:aws:secretsmanager:eu-west-1:1:secret:x',
 };
 
 let dir: string;
@@ -24,12 +24,11 @@ const load = (env: Record<string, string>) => confluenceConfig(env, dir);
 describe('TestConfluenceConfigRequired', () => {
   it('full env loads', () => {
     const cfg = load(FULL_ENV);
-    expect(cfg.s3Bucket).toBe('bucket');
     expect(cfg.confluenceBaseUrl).toBe('https://x.atlassian.net');
     expect(cfg.confluenceSecretArn).toBe(FULL_ENV.CONFLUENCE_SECRET_ARN);
   });
 
-  it.each(['S3_BUCKET', 'CONFLUENCE_BASE_URL', 'CONFLUENCE_SECRET_ARN'] as const)('missing %s fails fast', (name) => {
+  it.each(['CONFLUENCE_BASE_URL', 'CONFLUENCE_SECRET_ARN'] as const)('missing %s fails fast', (name) => {
     const env: Record<string, string> = { ...FULL_ENV };
     delete env[name];
     expect(() => load(env)).toThrow(`missing required env var: ${name}`);

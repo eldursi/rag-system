@@ -1,5 +1,5 @@
 // The TypeScript half of `contracts/document-metadata.contract.json` (review #7). The Python half is
-// `ingestion/tests/test_document_metadata_contract.py`: both importers write these keys.
+// `ingestion/tests/document-metadata-contract.test.ts`: both importers write these keys.
 // This drives the real readers with the contract's key names, so a rename on either side fails a test.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

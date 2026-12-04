@@ -17,7 +17,6 @@ export type PutCondition = { ifNoneMatch: true } | { ifMatch: string };
 export type DeleteCondition = { ifMatch: string };
 
 // The refusal class lives in core, so the scope run can recognise it without importing the SDK.
-export { PreconditionRefused };
 
 /** The corpus keys are `.md`, `.html` and `.json` (a metadata file) only. */
 function contentTypeFor(key: string): string {

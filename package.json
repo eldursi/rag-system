@@ -20,9 +20,7 @@
     "deploy:validate": "tsx scripts/deploy-production.ts validate",
     "deploy:review": "tsx scripts/deploy-production.ts review",
     "deploy:production": "tsx scripts/deploy-production.ts deploy",
-    "content-pause": "tsx scripts/content-pause.ts",
-    "gen:seed-metadata": "tsx scripts/gen-seed-metadata.ts",
-    "gen:confluence-samples": "tsx scripts/gen-confluence-samples.ts"
+    "content-pause": "tsx scripts/content-pause.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

@@ -29,26 +29,26 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
 ## 1. Ingestion and source sync (`FR-ING`)
 
 - **FR-ING-01** (`Partial`) The system must import Markdown documents only from an explicit allowlist of GitLab projects.
-    - How: the bundled `allowed-projects.json` is required, and an empty list is a hard error (`ingestion/gitlab_import/config.py`, `GitLabAdapter`).
-    - Evidence: `ingestion/tests/test_allowlist.py`, `tests/export-allowlist-synth.test.ts`; seed corpus, 11 of 11 documents. The importer has never run against the company GitLab.
+    - How: the bundled `allowed-projects.json` is required, and an empty list is a hard error (`gitlabConfig` in `ingestion/handlers/config.ts`, `loadAllowlist`).
+    - Evidence: `ingestion/tests/allowlist.test.ts`, `tests/export-allowlist-synth.test.ts`; seed corpus, 11 of 11 documents. The importer has never run against the company GitLab.
 - **FR-ING-02** (`Implemented`) The system must write a document to S3 only when its content changed, so an unchanged document is never embedded again (invariant I1).
-    - How: a content SHA gate in `plan_checkpoint` and `import_batch` (`ingestion/common/engine.py`).
-    - Evidence: `ingestion/tests/test_plan_sync.py`; [domain model](../04_domain_model.md) (I1).
+    - How: a content SHA gate in the planner and the scope run (`ingestion/core/plan.ts`, `ingestion/core/scope-run.ts`).
+    - Evidence: `ingestion/tests/plan.test.ts`, `ingestion/tests/scope-run-batches.test.ts`; [domain model](../04_domain_model.md) (I1).
 - **FR-ING-03** (`Implemented`) The system must put a removal marker on a document that left the source, so a removed document is never cited (invariant F1).
-    - How: `import_batch` deletes the S3 object and the metadata file of the document.
-    - Evidence: `ingestion/tests/test_engine.py`, `ingestion/tests/test_change_only_sync.py`; [domain model](../04_domain_model.md) (F1).
+    - How: the scope run deletes the S3 object and the metadata file of the document (`ingestion/core/scope-run.ts`).
+    - Evidence: `ingestion/tests/plan.test.ts`, `ingestion/tests/gitlab-scope-adapter.test.ts`; [domain model](../04_domain_model.md) (F1).
 - **FR-ING-04** (`Implemented`) The system must never treat an unreadable document as a deletion.
     - How: a project or space that cannot be listed is marked unreadable and keeps its documents (D-74). The import ends with `partial: true`. It fails with `ListingUnavailable` and sends 1 email only when every project or space is unreadable.
-    - Evidence: `ingestion/tests/test_project_isolation.py`, `ingestion/tests/test_sync.py`; `ListingUnavailable` in `ingestion/common/engine.py`.
+    - Evidence: `ingestion/tests/scope-run.test.ts`, `ingestion/tests/source-isolation.test.ts`; `ListingUnavailable` in `ingestion/core/errors.ts`.
 - **FR-ING-05** (`Retired`) Exact-lookup rows for the identifiers a document declares in its front matter.
-    - How: retired with the exact index ([D-268](../decision-log.md#d-268), ADR-0024). The metadata file still carries `identifiers` for evaluation drafting (`content.py`, `eval/draft_evaluation_set.py`).
+    - How: retired with the exact index ([D-268](../decision-log.md#d-268), ADR-0024). The metadata file still carries `identifiers` for evaluation drafting (`ingestion/core/gitlab-content.ts`, `eval/draft_evaluation_set.py`).
     - Evidence: none.
 - **FR-ING-06** (`Partial`) The system must import selected Confluence spaces (pages as rendered HTML, into `confluence/`) with the same rules: the SHA gate, removal markers and an error when every space is unreadable.
-    - How: `ConfluenceAdapter` (`ingestion/confluence_import/adapter.py`) with the bundled `allowed-spaces.json`. It is off by default: with context `confluenceSpaces` empty, the importer, data source and alarms exist but no sync branch runs (`infra/ingestion-stack.ts`).
-    - Evidence: `ingestion/tests/test_change_only_sync.py`, `ingestion/tests/test_confluence_content.py`. It has never run against real Confluence pages.
+    - How: `ConfluenceScopeAdapter` (`ingestion/core/confluence-scope-adapter.ts`) with the bundled `allowed-spaces.json`. It is off by default: with context `confluenceSpaces` empty, the importer, data source and alarms exist but no sync branch runs (`infra/ingestion-stack.ts`).
+    - Evidence: `ingestion/tests/confluence-scope-adapter.test.ts`, `ingestion/tests/confluence-content.test.ts`. It has never run against real Confluence pages.
 - **FR-ING-08** (`Implemented`) The system must write a typed metadata file for each indexed document in the shape the Bedrock S3 connector requires (`title`, `modified_at` in epoch seconds, `deprecated`, source provenance).
-    - How: `ingestion/common/metadata.py`.
-    - Evidence: `ingestion/tests/test_common.py`; proven live in dev.
+    - How: `ingestion/core/metadata.ts`.
+    - Evidence: `ingestion/tests/common.test.ts`, `ingestion/tests/metadata-module.test.ts`; proven live in dev.
 - **FR-ING-09** (`Implemented`) The system must start 1 Knowledge Base ingestion job for every index request, so a job that failed later heals on the next run.
     - How: IndexSource calls `StartIngestionJob` per request; the importers start no job. Only 1 ingestion job runs across the Knowledge Base at a time. An index request has exactly 5 keys: `source`, `importId`, `snapshotCapturedAt`, `importComplete`, `partial`.
     - Evidence: `infra/constructs/index-source-construct.ts`, `tests/index-source-construct.test.ts`.
@@ -56,17 +56,17 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: ImportSource runs 1 execution per source, then IndexSource runs 1 execution per index request. Each source has its own schedule, off until `syncSchedulesEnabled` is `true` (`infra/constructs/sync-timing.ts`: `SYNC_SCHEDULE_HOURS_UTC`). Design: [architecture](architecture.md), [diagrams](diagrams.md) section 6, ADR-0022, D-133, D-265.
     - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`, `tests/architecture/stack-ownership.architecture.test.ts`. Dev runs it on the source mock: its live acceptance checks passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). It has not run against a real GitLab or Confluence.
 - **FR-ING-11** (`Partial`) The system must index only employee-readable GitLab projects and Confluence spaces configured for import.
-    - How: restricted content is made employee-readable upstream or excluded (ADR-0010). The allowlists in `ingestion/*/config.py` enforce the technical part.
+    - How: restricted content is made employee-readable upstream or excluded (ADR-0010). The allowlists (`loadAllowlist`, `ingestion/aws/allowlist.ts`) enforce the technical part.
     - Evidence: `docs/adr/0010-index-only-employee-readable-corpus.md`; the configuration is the record; no separate approval exists (D-269). No company source is configured yet.
 - **FR-ING-12** (`Implemented`) The system must stop citing withdrawn content: a page labelled deprecated without an edit, a confirmed deletion, and an old version whose newer version could not be read.
-    - How: the engine and `ConfluenceAdapter.list_documents` mark the document; retrieval drops `deprecated` documents (FR-RET-07).
-    - Evidence: `ingestion/tests/test_withdrawn_content.py`; [live 11-26](../archive/live-proof-2026-11-26.md); [RUNBOOK](../RUNBOOK.md) "Withdrawn content".
+    - How: the scope run and `ConfluenceScopeAdapter` mark the document; retrieval drops `deprecated` documents (FR-RET-07).
+    - Evidence: `ingestion/tests/plan.test.ts` (rule 7), `ingestion/tests/confluence-scope-adapter.test.ts`; [live 11-26](../archive/live-proof-2026-11-26.md); [RUNBOOK](../RUNBOOK.md) "Withdrawn content".
 - **FR-ING-13** (`Implemented`) The system must exclude a document it cannot use, raise an alarm, and continue the rest of the sync.
-    - How: a document that is not UTF-8, is over 1 MB, or has a metadata file over the cap (the importer excludes at 921 bytes and 30 keys, D-25) logs `RAG_INGEST_HELD_BACK` (`check_document`, `check_budget`).
-    - Evidence: `ingestion/tests/test_error_policy.py`, `tests/architecture/sync-alarms.architecture.test.ts`.
+    - How: a document that is not UTF-8, has a malformed metadata file, or has a metadata file over the cap (the importer holds it back at 921 bytes and 30 keys, D-25), or that fails to read in 3 runs, logs `RAG_INGEST_HELD_BACK` (`ingestion/core/plan.ts`, `checkBudget`). A body has no size cap.
+    - Evidence: `ingestion/tests/plan.test.ts`, `tests/architecture/sync-alarms.architecture.test.ts`.
 - **FR-ING-14** (`Implemented`) The system must split a source that is too large for 1 importer call into projects or spaces, and resume each one after a call stops.
-    - How: ImportSource runs 1 Standard child per project or space. The importer returns `more`, `retry`, `complete` or `failed`, and saves 1 checkpoint every 25 documents (`CHECKPOINT_EVERY` in `ingestion/common/import_worker.py`). No round cap and no deadline apply; the 12 h ImportSource timeout is the backstop (D-256 to D-262, D-265, ADR-0022).
-    - Evidence: `ingestion/tests/test_import_worker.py`, `ingestion/tests/test_checkpoint.py`; `infra/constructs/import-batch-steps.ts`.
+    - How: ImportSource runs 1 Standard child per project or space. The importer returns `more`, `retry`, `complete` or `failed`, and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). No round cap and no deadline apply; the 12 h ImportSource timeout is the backstop (D-256 to D-262, D-265, ADR-0022).
+    - Evidence: `ingestion/tests/scope-worker.test.ts`, `ingestion/tests/scope-run-batches.test.ts`; `infra/constructs/import-batch-steps.ts`.
 
 ---
 
@@ -78,7 +78,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
 - **FR-IDX-02** (`Implemented`) The system must store vectors in an S3 Vectors index behind a classic `VECTOR` Knowledge Base, with 1 single-prefix data source per indexed prefix (`gitlab/`, `confluence/`).
     - How: `infra/constructs/s3-vectors-kb-construct.ts`, `INDEXED_PREFIXES` in `infra/config.ts`.
     - Evidence: `tests/architecture/stack-ownership.architecture.test.ts` ("one single-prefix data source per indexed prefix").
-- **FR-IDX-03** (`Implemented`) The system must keep the checkpoints (`ingestion-state/<source>/scopes/...` and `.../listings/...`) outside the indexed prefixes, so the Knowledge Base never crawls them.
+- **FR-IDX-03** (`Implemented`) The system must keep the state files (`ingestion-state/<source>/...`) outside the indexed prefixes, so the Knowledge Base never crawls them.
     - How: `INDEXED_PREFIXES` excludes `ingestion-state/` (`infra/config.ts`).
     - Evidence: `ingestion/README.md`.
 - **FR-IDX-05** (`Implemented`) The system must combine keyword (BM25) and vector retrieval with reciprocal rank fusion (RRF).
@@ -295,12 +295,12 @@ grounded, cited answers, given safely and at a bounded cost.
 - Given a document whose bytes are unchanged since the last run, the sync reports it as `unchanged` and issues **no** S3 `PutObject` for body or metadata file.
 - Given a cosmetic-only change (CRLF, trailing whitespace, front-matter-only edit), the body object is **not** rewritten.
 - Given a genuine content change, exactly one body write and one metadata file write occur, and the sync state records the new content SHA.
-- *Verified by:* `ingestion/tests/test_plan_sync.py`, `ingestion/tests/test_sync.py`.
+- *Verified by:* `ingestion/tests/plan.test.ts`, `ingestion/tests/scope-run.test.ts`.
 
 ### FR-ING-03 — Removal markers
 - Given a document present in the previous sync state and absent from the current listing, its S3 object and its metadata file are deleted.
 - Given a document that exists but failed to fetch this run, it is **preserved**, not marked removed.
-- *Verified by:* `ingestion/tests/test_sync.py`, `ingestion/tests/test_plan_sync.py`, `ingestion/tests/test_change_only_sync.py`.
+- *Verified by:* `ingestion/tests/scope-run.test.ts`, `ingestion/tests/plan.test.ts`, `ingestion/tests/gitlab-scope-adapter.test.ts`.
 
 ### FR-IDX-01 — Pinned chunking & embedding parameters
 - The synthesized KB declares `amazon.titan-embed-text-v2:0`, dimension 1024, float32.
@@ -316,7 +316,7 @@ grounded, cited answers, given safely and at a bounded cost.
 ### FR-RET-07 — Deprecation suppression
 - The hybrid `QueryVectors` (`$ne`) drops `deprecated: true` unless `SUPPRESS_DEPRECATED=false`.
 - Every indexed document carries a `deprecated` attribute, so the `$ne` filter cannot drop live documents for a missing key.
-- *Verified by:* `src/implementations/s3vectors/hybrid-retrieval.test.ts`, `ingestion/common/metadata.py` + `ingestion/tests/test_common.py`.
+- *Verified by:* `src/implementations/s3vectors/hybrid-retrieval.test.ts`, `ingestion/core/metadata.ts` + `ingestion/tests/common.test.ts`.
 
 ### FR-ANS-01 / FR-ANS-02 — One grounding gate, refusal
 - Every answer passes through `AnswerPolicy.finalise(question, answerText, evidence)` before leaving the Router.
@@ -422,7 +422,7 @@ The owner wants these after the MVP (owner, 2026-11-26). Each one starts with a 
 
 - **Attachments.** Index the text attachments of a page (PDF, Word, Excel) and diagram source files
   (draw.io), not only the page text. The Bedrock default parser already reads PDF, Word and Excel
-  text. The engine accepts only UTF-8 text up to 1 MB (`readable_text`, `ingestion/common/engine.py`),
+  text. The importer accepts only UTF-8 text (a body that is not UTF-8 is held back, `ingestion/sources/gitlab-client.ts`),
   so attachments need their own path for binary files. Each attachment needs a metadata file
   that points to its parent page. This reverses D-71 (no attachments are exported).
 - **Images, to be considered later.** The owner excluded images and video for now (owner, 2026-11-27).

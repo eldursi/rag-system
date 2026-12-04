@@ -457,13 +457,12 @@ Run these one at a time. They do not touch AWS.
 ```bash
 pnpm install --frozen-lockfile
 pnpm run check
-cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
 zensical build --strict
 ```
 
-**Worked when:** all 5 commands exit 0. Record the test counts that `pnpm run check` and the two Python
-suites print.
+**Worked when:** all 4 commands exit 0. Record the test counts that `pnpm run check` and the Python
+suite print.
 
 ## Part 2: Prepare the account
 

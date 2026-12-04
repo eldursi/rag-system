@@ -97,14 +97,14 @@ Each version description names the tier, so a tier change cuts new versions.
   1 active ingestion job across the Knowledge Base. A `ConflictException`, `ServiceQuotaExceededException` or
   `ThrottlingException` from `StartIngestionJob` is retried 3 times, 300 s apart (`INDEX_CAPACITY_RETRY`,
   `infra/constructs/sync-timing.ts`). If the start still fails, `FinaliseResult` decides the outcome.
-- `ListIngestionJobs` - the acceptance Lambda and `FinaliseResult` (`ingestion/common/inspection.py`). Each runs 1 complete
+- `ListIngestionJobs` - the acceptance Lambda and `FinaliseResult` (`ingestion/aws/inspection.ts`). Each runs 1 complete
   inspection of the active jobs (filter `STATUS`) before a recovery or a release. There is no job search by description.
   `GetIngestionJob`: the acceptance Lambda reads the recorded job (`indexJobId`) instead, when the record names one.
 
 ### 4. Amazon S3
 | Logical ID | Stack / file | Purpose |
 |---|---|---|
-| `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The Corpus bucket. `gitlab/` and `confluence/` hold the indexed documents. `ingestion-state/` holds checkpoints (`<source>/scopes/`) and saved listings (`<source>/listings/`). `S3_MANAGED` encryption, `BLOCK_ALL`, `enforceSSL`. Versioned; old versions expire after 30 days. Auto-delete is dev only |
+| `CorpusBucket` | `RagIngestionStack` (`infra/ingestion-stack.ts`) | The Corpus bucket. `gitlab/` and `confluence/` hold the indexed documents. `ingestion-state/` holds the state files (`<source>/<project or space>.json`). `S3_MANAGED` encryption, `BLOCK_ALL`, `enforceSSL`. Versioned; old versions expire after 30 days. Auto-delete is dev only |
 | `SeedCorpus` | RagIngestionStack, conditional | `BucketDeployment` of `sample-corpus/` to `gitlab/meridian/handbook` - dev only, and only while no real GitLab projects are configured |
 | `Site/Bucket` | `RagDocsStack` (`infra/constructs/static-site-construct.ts`) | Private origin bucket for the docs site |
 
@@ -131,18 +131,18 @@ All `PAY_PER_REQUEST`. Partition key `pk` (string), except `ConversationTable` (
 |---|---|---|---|
 | `QueryApi/QueryFn` | `NODEJS_24_X`, 25 s, 512 MB, reserved concurrency 20 | `infra/constructs/query-api-construct.ts` → `src/implementations/serving/entry.ts` | The composed app: `/query` + `/feedback`; its application deadline reserves four seconds for auditing. |
 | `CostControl/BudgetWatcher` | `NODEJS_24_X`, 30 s | `infra/constructs/cost-control-construct.ts` → `infra/lambdas/budget-watcher/index.ts` | Validated Budgets notification → writes the Spend stop item |
-| `GitLabImport/Fn` | `PYTHON_3_14`, 15 min (`SYNC_TIMING.importerLambdaTimeout`), 512 MB, reserved concurrency from `sourceImport.gitlab.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (`SourceImportConstruct`, source `gitlab`) → `ingestion/gitlab_import/handler.py` | GitLab importer (the construct id keeps `ImportFn`), invoked by each project child of ImportSource (`ImportBatch`, `ingestion/common/import_worker.py`). Saves the checkpoint every 25 documents and returns `more`, `retry`, `complete` or `failed` |
-| `ConfluenceImport/Fn` | `PYTHON_3_14`, 15 min, 512 MB, reserved concurrency from `sourceImport.confluence.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (source `confluence`) → `ingestion/confluence_import/handler.py` | Confluence page importer, invoked the same way when spaces are configured |
-| `GitLabImport/Cleanup/Fn`, `ConfluenceImport/Cleanup/Fn` | `PYTHON_3_14`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/cleanup_removed_content/handler.py` | `CleanupRemovedContent`: removes the documents of projects and spaces that are no longer configured for import. Returns `done` or `more`, and `unrepaired`: the number of projects or spaces whose checkpoint still has a claim. No round cap |
-| `IndexSource/Consumer` | `PYTHON_3_14`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/index_consumer/handler.py` | Reads 1 index request from SQS (batch 1) and starts the IndexSource run `<source>-<import id>` |
-| `IndexSource/AcceptFn`, `IndexSource/FinaliseFn` | `PYTHON_3_14`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/accept_index_request/handler.py`, `ingestion/finalise_index/handler.py` | `AcceptFn` (acceptance Lambda): `acquireImport` takes the source lock for ImportSource; `acceptIndexRequest` checks the 5-key request and moves the lock to `index#<name>`. `FinaliseFn` (`FinaliseResult`): every final index outcome, and the commit with the lock delete in 1 transaction |
+| `GitLabImport/Fn` | `NODEJS_24_X`, 15 min (`SYNC_TIMING.importerLambdaTimeout`), 512 MB, reserved concurrency from `sourceImport.gitlab.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (`SourceImportConstruct`, source `gitlab`) → `ingestion/handlers/gitlab-import.ts` | GitLab importer (the construct id keeps `ImportFn`), invoked by each project child of ImportSource (`ImportBatch`, `ingestion/core/scope-worker.ts`). Saves the state file after every batch of 25 documents and returns `more`, `retry`, `complete` or `failed` |
+| `ConfluenceImport/Fn` | `NODEJS_24_X`, 15 min, 512 MB, reserved concurrency from `sourceImport.confluence.concurrency` (default 1) | `infra/constructs/source-import-construct.ts` (source `confluence`) → `ingestion/handlers/confluence-import.ts` | Confluence page importer, invoked the same way when spaces are configured |
+| `GitLabImport/Cleanup/Fn`, `ConfluenceImport/Cleanup/Fn` | `NODEJS_24_X`, 15 min, 512 MB | `infra/constructs/cleanup-source-construct.ts` → `ingestion/handlers/cleanup-removed-content.ts` | `CleanupRemovedContent`: removes the documents and the state file of projects and spaces that are no longer configured for import, by prefix. Returns `done` or `more`, and `deferred`: the number of removed scopes skipped because another call holds a live owner mark. No round cap |
+| `IndexSource/Consumer` | `NODEJS_24_X`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/handlers/index-consumer.ts` | Reads 1 index request from SQS (batch 1) and starts the IndexSource run `<source>-<import id>` |
+| `IndexSource/AcceptFn`, `IndexSource/FinaliseFn` | `NODEJS_24_X`, 30 s | `infra/constructs/index-source-construct.ts` → `ingestion/handlers/accept-index-request.ts`, `ingestion/handlers/finalise-index.ts` | `AcceptFn` (acceptance Lambda): `acquireImport` takes the source lock for ImportSource; `acceptIndexRequest` checks the 5-key request and moves the lock to `index#<name>`. `FinaliseFn` (`FinaliseResult`): every final index outcome, and the commit with the lock delete in 1 transaction |
 | `EvaluationSchedule/Runner` | `NODEJS_24_X`, 15 min | `infra/constructs/evaluation-schedule-construct.ts` → `infra/lambdas/eval-runner/index.ts` | Opt-in (context `evalSchedule`): runs the Evaluation set through `/query` and reads the audit records |
 | `SeedCorpus` / `Site/Deploy` handlers | CDK-provided | `aws-s3-deployment` | Asset uploads |
 | `AwsCustomResource` provider | CDK-provided | `infra/constructs/invocation-logging-construct.ts` (`aws-cdk-lib/custom-resources`) | Opt-in (context `invocationLogging=on`): calls `PutModelInvocationLoggingConfiguration` |
 | `AwsCustomResource` provider (`TextSearchConfig`) | CDK-provided | `infra/constructs/s3-vectors-kb-construct.ts` | Always: calls S3 Vectors `UpdateMetadataConfiguration` to turn on full-text search on the index |
 
-The 2 Python importers are 2 `SourceImportConstruct`s with ids `GitLabImport` and `ConfluenceImport`.
-Each builds its Lambda with `addPythonImportLambda` (`infra/constructs/python-import-lambda.ts`). The construct ids
+The 2 importers are 2 `SourceImportConstruct`s with ids `GitLabImport` and `ConfluenceImport`.
+Each builds its Lambda with `addImportLambda` (`infra/constructs/import-lambda.ts`). The construct ids
 and so the logical IDs of the Lambdas, log groups and alarms keep their old `Export` and `Ingest` names.
 
 ### 8. Amazon API Gateway (REST)
@@ -196,9 +196,9 @@ These alarms fire on the first event:
   `cost/over-cap` and `retrieval/permanent`, Sum >= 1 in 5 min.
 - `CostControlBudgetWatcherUnrecognisedAlarm` (`infra/constructs/cost-control-construct.ts`): the Budget watcher got a
   delivery it cannot read as a Budgets message (`RAG_BUDGET_WATCHER_UNRECOGNISED`).
-- Per importer (`addLogEventAlarms` in `infra/constructs/python-import-lambda.ts`, through `logEventAlarm` in
+- Per importer (`addLogEventAlarms` in `infra/constructs/import-lambda.ts`, through `logEventAlarm` in
   `ops-alarm.ts`): excluded document (`RAG_INGEST_HELD_BACK`) and unreadable project or space (`RAG_INGEST_PROJECT_STALE`);
-  and from `addPythonImportLambda` the `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` (`Duration` Maximum at 840 s: above the worker stop point at
+  and from `addImportLambda` the `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` (`Duration` Maximum at 840 s: above the worker stop point at
   780 s, below the 900 s timeout, D-266).
 
 ### 11. Amazon SNS
@@ -239,13 +239,13 @@ The Pipe writes errors at level `ERROR`, without the record, to its own log grou
 `ERROR`-level execution logs ([ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-export.md) and
 [D-256 to D-266](../decision-log.md) hold the design). Created only when at least one importer is configured.
 The CDK construct ids and AWS state machine names are `ImportSource` and `IndexSource` (D-266).
-- `ImportSource/Machine` = **ImportSource** (`infra/constructs/import-source-construct.ts`; 14 states; 12 h timeout, a backstop):
+- `ImportSource/Machine` = **ImportSource** (`infra/constructs/import-source-construct.ts`; 15 states; 12 h timeout, a backstop):
   each source runs as its own execution, with no barrier between sources. `SelectSource` → `AcquireImport` (the
   acceptance Lambda checks ownership) → `Acquired?` (or `Skipped`) → `ImportProjectsOrSpaces` (a Distributed Map, 1 Standard
   child per project or space; the 5-state child is in `infra/constructs/import-batch-steps.ts`) → `CleanupRemovedContent` →
   `ImportResult?` → `SendIndexRequest` (SQS) → `RequestSent`. An unsafe import marks the record draining (`MarkDraining`),
   waits 960 s (`DrainBeforeRelease`), then runs `Release` and `NotifyFailure` and ends in the Fail state `ImportFailed`.
-  Unsafe means a child call that may still write, unrepaired claims, a failed Map Run or a cleanup error.
+  Unsafe means a child call that may still write, a removed project or space that cleanup had to skip, a failed Map Run or a cleanup error.
   Any other failure goes to `Release` at once. If `MarkDraining` fails, the run keeps ownership and sends the email.
 - `IndexSource/Machine` = **IndexSource** (`infra/constructs/index-source-construct.ts`; 10 states; 24 h timeout, a backstop):
   1 run per index request, started by the consumer. `AcceptIndexRequest` → `StartIngestionJob` (deterministic
@@ -307,7 +307,7 @@ The distribution domain is emitted as the `Site/Url` stack output.
 The stacks use roles and inline policies throughout. The code documents the notable scoping decisions in-file.
 The KB service role trust has an `aws:SourceAccount` condition and an `ArnLike aws:SourceArn` condition on `knowledge-base/*` (confused-deputy guard).
 `iam:PassRole` has a condition on `iam:PassedToService = bedrock.amazonaws.com`.
-S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each importer gets only its own checkpoints and listings: `ingestion-state/gitlab/*` or `ingestion-state/confluence/*` (`objectKeyPatterns` in `SOURCE_IMPORTS`, `infra/constructs/source-import-construct.ts`).
+S3 grants are per-prefix (`gitlab/*`, `confluence/*`). Each importer gets only its own state files: `ingestion-state/gitlab/*` or `ingestion-state/confluence/*` (`objectKeyPatterns` in `SOURCE_IMPORTS`, `infra/constructs/source-import-construct.ts`).
 The Pipe role has no SystemStateTable grant. It cannot touch the Spend stop or the question counter.
 The query role may read `content-pause`, `source#<source>` and `spend-stop` and update only `count#*`. The Budget watcher may put only `spend-stop`.
 The query role has `dynamodb:GetItem` and `dynamodb:PutItem` on `ConversationTable` only, and `s3vectors:QueryVectors` and `s3vectors:GetVectors` on the 1 index ARN, never a wildcard, and only when hybrid runs.
@@ -353,7 +353,7 @@ anything for it. Not a runtime dependency.
 
 | Integration | Purpose | Credentials |
 |---|---|---|
-| **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily import of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, removal markers on removal. Stdlib `urllib` client (`ingestion/gitlab_import/gitlab_client.py`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
+| **GitLab** (gitlab.com or self-managed via `gitlabBaseUrl`) | Twice-daily import of employee-readable Markdown into `gitlab/`, SHA-gated idempotent writes, removal markers on removal. Client on the built-in `fetch` (`ingestion/sources/gitlab-client.ts`) | Group or project access token (bot user), scope `read_api` (`read_repository` cannot call `/projects` or `/repository/tree`), in the Secrets Manager secret `GitlabToken`; the Lambda reads `GITLAB_TOKEN_SECRET_ARN` |
 | **Atlassian Confluence Cloud** | Twice-daily import of allowlisted spaces: pages as rendered HTML → `confluence/` (indexed) | Basic auth JSON `{"email","token"}` in the Secrets Manager secret `ConfluenceToken`; the Lambda reads `CONFLUENCE_SECRET_ARN` |
 | **Backstage** | Hosts 2 plugins. `@internal/plugin-rag` (frontend): the "Ask the docs" widget. `@internal/plugin-rag-backend` (backend): needs a Backstage sign-in, then forwards to the RAG API with a hashed `x-rag-user` and, for a follow-up, `x-rag-session-id`. The API does not enforce this route | Host `app-config.yaml`: `rag.apiBaseUrl` (the `QueryApiEndpoint` output, required), `rag.timeoutMs` (optional, 35000), `rag.sharedSecret` (optional, a Backstage secret; sent as `x-rag-shared-secret` for the API's secret-header mode). See the plugin README |
 | **Google Fonts** (build time only) | `scripts/vendor-fonts.mjs` fetches the css2 stylesheet and the woff2 files once and vendors them into `docs/stylesheets/fonts/`. The published site makes **no** runtime request to Google | none |
@@ -412,14 +412,14 @@ version parameter, which is infrastructure, not app config.
 
 **Budget watcher Lambda**: `SYSTEM_STATE_TABLE_NAME`, `BUDGET_TOPIC_ARN`, `EXPECTED_ACCOUNT_ID`.
 
-**GitLab importer Lambda** (`ingestion/gitlab_import/config.py`; the 2 rate settings are read in `ingestion/common/handler.py`)
+**GitLab importer Lambda** (`gitlabConfig` in `ingestion/handlers/config.ts`; the 2 rate settings are read in `ingestion/handlers/run-import.ts`)
 `S3_BUCKET`, `GITLAB_BASE_URL`,
 `GITLAB_TOKEN_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
 `REQUESTS_PER_MINUTE`, `CONCURRENCY` (from context `sourceImport.<source>`; only these 2 keys), `AWS_REGION`. The importer has no path-prefix setting;
 every `.md` path in a configured project is imported.
 The project allowlist is not an env var: it is the bundled file `allowed-projects.json` (Lambda env vars hold 4 KB in total).
 
-**Confluence importer Lambda** (`ingestion/confluence_import/config.py`)
+**Confluence importer Lambda** (`confluenceConfig` in `ingestion/handlers/config.ts`)
 `S3_BUCKET`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_SECRET_ARN`, `SOURCE_NAME`, `SYSTEM_STATE_TABLE_NAME`,
 `REQUESTS_PER_MINUTE`, `CONCURRENCY`, `AWS_REGION`.
 The space allowlist is the bundled file `allowed-spaces.json`.

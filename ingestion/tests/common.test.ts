@@ -3,11 +3,8 @@
 import jsonata from 'jsonata';
 import { describe, expect, it } from 'vitest';
 import { ISO_SECONDS } from '../../infra/constructs/sync-steps.js';
-import {
-  BODY_OVER_CAP, MAX_DOCUMENT_BYTES, NOT_UTF8, PermanentDocumentError, checkDocument, readableText, type Document,
-} from '../core/engine-state.js';
 import { contentSha, stableJson, utcIso } from '../core/formats.js';
-import { METADATA_MALFORMED, parseEpoch, serializeMetadata, typedAttributes } from '../core/metadata.js';
+import { parseEpoch, serializeMetadata, typedAttributes } from '../core/metadata.js';
 
 const GOLDEN =
   '{"metadataAttributes":{"deprecated":{"value":{"booleanValue":false,"type":"BOOLEAN"}},'
@@ -94,43 +91,5 @@ describe('TestUtcIso', () => {
     const stepFunctions = jsonata(`$fromMillis(${millis}, ${ISO_SECONDS})`).evaluate({}) as string;
     expect(stepFunctions).toBe('2026-12-03T10:00:00Z');
     expect(utcIso(new Date(millis))).toBe(stepFunctions);
-  });
-});
-
-// R5: a document that is not UTF-8 or over 1 MB is held back, never written as replacement characters.
-describe('TestReadableText', () => {
-  const reasonOf = (fn: () => unknown): string => {
-    try {
-      fn();
-    } catch (e) {
-      expect(e).toBeInstanceOf(PermanentDocumentError);
-      expect((e as Error).name).toBe('PermanentDocumentError');
-      return (e as PermanentDocumentError).reason;
-    }
-    throw new Error('no PermanentDocumentError');
-  };
-
-  it('decodes UTF-8 text', () => {
-    expect(readableText(new TextEncoder().encode('Grüße – ok'), 'r', 'a.md')).toBe('Grüße – ok');
-  });
-
-  it('holds back bytes that are not UTF-8', () => {
-    expect(reasonOf(() => readableText(new Uint8Array([0x61, 0xff, 0x62]), 'r', 'a.md', 'blob-1'))).toBe(NOT_UTF8);
-  });
-
-  it('holds back a document over 1 MB', () => {
-    expect(reasonOf(() => readableText(new Uint8Array(MAX_DOCUMENT_BYTES + 1), 'r', 'a.md'))).toBe(BODY_OVER_CAP);
-    expect(readableText(new Uint8Array(MAX_DOCUMENT_BYTES).fill(0x61), 'r', 'a.md')).toHaveLength(MAX_DOCUMENT_BYTES);
-  });
-
-  it('checkDocument holds back a large body or a malformed metadata file', () => {
-    const doc: Document = {
-      key: 'gitlab/r/a.md', body: 'x', metadataJson: serializeMetadata({ title: 'T' }),
-      version: 'v1', label: 'a.md', parent: '', projectOrSpace: 'r', path: 'a.md',
-    };
-    expect(() => checkDocument(doc)).not.toThrow();
-    // 'é' is 2 bytes: the body is over 1 MB in bytes, not in characters.
-    expect(reasonOf(() => checkDocument({ ...doc, body: 'é'.repeat(MAX_DOCUMENT_BYTES / 2 + 1) }))).toBe(BODY_OVER_CAP);
-    expect(reasonOf(() => checkDocument({ ...doc, metadataJson: '{' }))).toBe(METADATA_MALFORMED);
   });
 });

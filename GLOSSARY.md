@@ -60,7 +60,7 @@ All the documents that the system indexes and can answer from. Everyone with acc
 _Avoid_: knowledge (for the Corpus), content (for the Corpus), data set, evidence
 
 **Corpus bucket**:
-The S3 bucket that holds the Corpus, a Metadata file per document, and the Sync States. We can rebuild the index from it.
+The S3 bucket that holds the Corpus, a Metadata file per document, and the state files of the Sync State. We can rebuild the index from it.
 _Avoid_: spine, S3 evidence spine, corpus spine, S3 spine, bucket dump
 
 **Metadata file**:
@@ -98,8 +98,20 @@ _Avoid_: indexing run, ingest
 _Avoid_: sync workflow, pipeline
 
 **Sync State**:
-The record of what 1 Source looked like at its last Import, so the next Import asks only for what changed.
+The record of what 1 Source looked like at its last Import, so the next Import asks only for what changed. It is kept as 1 State file per project or space.
 _Avoid_: manifest, catalogue, database
+
+**State file**:
+The 1 JSON file per project or space in the Corpus bucket (`ingestion-state/<source>/<project or space>.json`). It holds the cursor, the Version identity, SHA-256 and ETag of each stored object, the held-back and failure records, a paused listing, the Owner mark and the keys of the batch that is writing now. It holds paths, ids and hashes, never document text. The next importer call resumes from it. In the code a project or space is a "scope".
+_Avoid_: checkpoint, claim, manifest
+
+**Owner mark**:
+The field in a State file (`lease` in the code) that names the importer call that may write that project or space now, and the time after which another call may take over. It is not the Source lock, which covers the whole Source.
+_Avoid_: claim, checkpoint claim
+
+**Version identity**:
+The value that names 1 real version of 1 document, also called the change token: the blob id for GitLab, the page version with the `deprecated` label flag and a short hash of the title for Confluence. A new value means the document changed.
+_Avoid_: etag (the ETag is the S3 object's own value), revision number
 
 **Removal marker**:
 A marker for a document that the Source no longer lists. Old vectors can remain until a successful indexing job.
@@ -107,7 +119,7 @@ For urgent removal, use the Content pause procedure in `docs/RUNBOOK.md`.
 _Avoid_: tombstone, soft delete, deletion flag
 
 **Held-back document**:
-A document that an Import does not send to the index (`excluded` in the code). Causes: its metadata is too large for the Knowledge Base, it is not UTF-8, its body is over 1 MB, or its metadata file is malformed. Alarm and metric names keep "HeldBack".
+A document that an Import does not send to the index (`excluded` in the code). Causes: its metadata is too large for the Knowledge Base, it is not UTF-8, its metadata file is malformed, or it failed to read in 3 runs. A body has no size cap. The importer reads a held-back document again on every import. Alarm and metric names keep "HeldBack".
 _Avoid_: quarantine, quarantined document
 
 **Import completeness**:
@@ -141,10 +153,6 @@ _Avoid_: expired (for the Index age)
 **Partial**:
 A Source has a held-back document, or a project or space it could not read. The system still answers, with a warning.
 _Avoid_: degraded
-
-**Checkpoint**:
-The saved progress of 1 project or space during an Import. The next importer call resumes from it.
-_Avoid_: scope round, scope, batch plan, page, chunk
 
 **Rate limit**:
 The most calls per minute that the Imports of 1 Source make together (`requestsPerMinute`, shared by its concurrent imports).

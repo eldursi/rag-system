@@ -14,7 +14,6 @@
       "Bash(pnpm exec cdk diff*)",
       "Bash(pnpm install --frozen-lockfile)",
       "Bash(python3 -m unittest *)",
-      "Bash(cd ingestion && python3 -m unittest *)",
       "Bash(cd eval && python3 -m unittest *)",
       "Bash(mkdocs build --strict)",
       "Bash(./scripts/doctor.sh)",

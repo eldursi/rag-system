@@ -2,7 +2,7 @@
 // check that the parent id changes no stored byte (RD-15).
 import { describe, expect, it } from 'vitest';
 import { RetryPolicy, WaitRequired } from '../core/retry.js';
-import { buildPageMetadata, documentForPage, pageText } from '../core/confluence-content.js';
+import { buildPageMetadata, pageText } from '../core/confluence-content.js';
 import { ConfluenceHttpSource } from '../sources/confluence-client.js';
 import { SleepRecorder, errorResponse, fakeFetch, jsonResponse, noWaitRetry, type FakeFetch, type Route } from './support/fake-http.js';
 import { confluencePage } from './support/docs.js';
@@ -108,8 +108,6 @@ describe('RD-15: the parent id changes no stored byte', () => {
     const b = confluencePage(7, { parent: 'p2', version: 3, updatedAt: '2026-11-01T00:00:00.000Z' });
     expect(pageText(a)).toBe(pageText(b));
     expect(buildPageMetadata(a)).toBe(buildPageMetadata(b));
-    const [da, db] = [documentForPage(a), documentForPage(b)];
-    expect({ ...da, parent: '' }).toEqual({ ...db, parent: '' });
   });
 });
 

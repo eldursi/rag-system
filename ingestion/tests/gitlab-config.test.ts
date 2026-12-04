@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { gitlabConfig } from '../handlers/config.js';
 
-const ENV = { S3_BUCKET: 'bucket', GITLAB_TOKEN_SECRET_ARN: 'arn:aws:secretsmanager:eu-west-1:1:secret:x' };
+const ENV = { GITLAB_TOKEN_SECRET_ARN: 'arn:aws:secretsmanager:eu-west-1:1:secret:x' };
 
 describe('TestGitlabConfigAllowlist', () => {
   let dir: string;

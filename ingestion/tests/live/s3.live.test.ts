@@ -10,7 +10,8 @@ import {
   DeleteObjectCommand, DeleteObjectsCommand, ListObjectVersionsCommand, PutObjectCommand, S3Client,
 } from '@aws-sdk/client-s3';
 import { afterAll, describe, expect, it } from 'vitest';
-import { CorpusStore, PreconditionRefused } from '../../aws/corpus-store.js';
+import { CorpusStore } from '../../aws/corpus-store.js';
+import { PreconditionRefused } from '../../core/errors.js';
 
 const BUCKET = process.env.RAG_LIVE_BUCKET;
 const PREFIX = `live-test/${randomUUID()}/`;

@@ -110,8 +110,8 @@ src/           core/ (result, entities, errors, assert) · modules/ (router, ans
                implementations/ (bedrock, s3vectors, dynamo, cloudwatch, serving, secrets, fake, test-support) · compose.ts (wiring file, fake and production wiring)
 infra/         app.ts, ingestion-stack.ts, retrieval-stack.ts, web-stack.ts, constructs/, lambdas/
                (budget-watcher, eval-runner), prompts/
-ingestion/     common/ (the engine and shared helpers) · gitlab_import/ · confluence_import/
-               cleanup_removed_content/ · accept_index_request/ · finalise_index/ · index_consumer/ · tests/
+ingestion/     core/ (sync rules, no AWS) · sources/ (HTTP clients) · aws/ (S3, DynamoDB, Step Functions)
+               handlers/ (Lambda entry points) · tests/
 frontend/      own pnpm workspace: the 2 Backstage plugins, the shared chat packages, a local harness
 eval/          Evaluation set, pass marks, live runner, offline scorer, opt-in Eval judge
 contracts/     contracts that 2 or more folders share: JSON files and pure TS modules (settings, header names, shared keys)
@@ -153,57 +153,57 @@ The folders of `src/implementations/`:
 (AGENTS.md rule 11). The implementations share 1 narrow client shape, `src/implementations/aws-send-client.ts`
 (`AwsSendClient.send`). It makes them mockable without a mocking library.
 
-### 3.2 `ingestion/` — acquisition (Python 3.14, stdlib + runtime `boto3`)
+### 3.2 `ingestion/` — acquisition (TypeScript on Node.js 24, [ADR-0025](../adr/0025-ingestion-runs-on-nodejs.md))
 
-`ingestion/` has 7 packages: `common/`, 2 source packages and 4 sync Lambda packages. Read the docstring at the top of
-`ingestion/common/engine.py` first. It is the entry point.
+`ingestion/` has 4 folders: `core/`, `sources/`, `aws/` and `handlers/`. Only `aws/` and `handlers/` touch the AWS SDK
+or the environment. The state design is [ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md). A **scope** is 1 GitLab
+project or 1 Confluence space. The **state file** is the 1 JSON object per scope in S3 that holds everything the sync
+remembers about that scope. Read the comment at the top of `ingestion/core/scope-run.ts` first.
 
-`common/` holds what every source shares:
+`core/` holds the sync rules:
 
-- `engine.py`: `import_batch` imports 1 bounded part of 1 project or space. It holds the `SourceAdapter`
-  and `ObjectStore` Protocols, the SHA gate `content_sha`, the removal of deleted documents and the
-  checkpoint format (`encode_checkpoint`, `decode_checkpoint`).
-- `import_worker.py`: 1 importer call for 1 project or space. It returns `more`, `retry`, `complete` or `failed`
-  (shapes in `contracts/sync-protocol.contract.json`).
-- `checkpoint_store.py` and `checkpoint_claim.py`: 1 checkpoint file per project or space, and the conditional claim on it.
-- `cleanup_removed_content.py`: removes the documents of projects and spaces that are no longer configured for import.
-- `index_request.py`: checks the index request (5 keys). `handler.py` (`run_import`): wires 1 importer call.
-- `lock.py`: the source lock `lock#<source>`, with `acquire_import`, `take_over`, `commit` and `release`. 3 native
-  Step Functions states also write it: `MarkDraining` and `Release` in ImportSource, `RecordIndexJob` in IndexSource.
-- `inspection.py`: `DescribeExecution`, and `GetIngestionJob` of a recorded job or `ListIngestionJobs` of the active jobs.
-- `retry.py`: transient-error retries and the request rate limit. `http.py`: the 1 urllib JSON GET. `config.py`: env readers.
-- `metadata.py`: the metadata file (`typed_attributes`, `serialize_metadata`, `parse_epoch`, `check_budget`, `fit`,
-  `mark_deprecated`). `aws_adapters.py`: `S3ObjectStore`. `allowlist.py`: `load_allowlist`.
+- `plan.ts`: the pure planner. It decides removals, refs to fetch, held-back skips and due retries, and the write order of 1 document.
+- `scope-run.ts` (`runScope`): the scope run. It takes the owner mark, recovers the keys of a dead call, and works in batches of 25
+  documents (`BATCH_SIZE`): read, write the corpus objects, write the state file.
+- `scope-worker.ts`: 1 importer call for 1 project or space. It checks the event and the source lock, then runs `runScope`.
+  It returns `more`, `retry`, `complete` or `failed` (shapes in `contracts/sync-protocol.contract.json`).
+- `state.ts`: the state file (types, strict parser, `stableJson` serialiser, `stateKey`).
+- `scope-adapter.ts`: the port (`ScopeAdapter`) between a source and the scope run: `list` and `read`.
+  `gitlab-scope-adapter.ts` and `confluence-scope-adapter.ts` implement it; `gitlab-content.ts` and `confluence-content.ts` hold
+  the object keys, the rendered body and the metadata file of each source.
+- `cleanup-by-prefix.ts`: removes the documents and the state file of scopes that are no longer configured for import.
+- `metadata.ts`: the metadata file (`serializeMetadata`, `parseEpoch`, `checkBudget`, `fit`). `retry.ts`: transient-error retries
+  and the request rate limit. `formats.ts`: `stableJson`, `contentSha`, `utcIso`. `errors.ts`: every error class with its `name`.
+- `index-request.ts`: checks the index request (5 keys). `source-record.ts` and `source-lock-port.ts`: the source lock `lock#<source>`.
 
-The 4 sync Lambda packages:
+`aws/` holds the AWS side: `corpus-store.ts` (conditional corpus writes), `state-store.ts` (the state file and its ETag),
+`source-lock.ts` (`acquireImport`, `takeOver`, `commit`, `release`; 3 native Step Functions states also write the lock:
+`MarkDraining` and `Release` in ImportSource, `RecordIndexJob` in IndexSource), `inspection.ts` (`DescribeExecution`, and
+`GetIngestionJob` of a recorded job or `ListIngestionJobs` of the active jobs), `allowlist.ts` (`loadAllowlist`), `secrets.ts`,
+`clients.ts`, `freshness-metric.ts` and `transient.ts`.
 
-- `cleanup_removed_content/`: the cleanup step that ImportSource calls after the projects and spaces.
-- `accept_index_request/`: the acceptance Lambda. Action `acquireImport` serves ImportSource. Action
+`sources/` holds the HTTP clients on the built-in `fetch`: `gitlab-client.ts` (`GitLabHttpSource`), `confluence-client.ts`
+(`ConfluenceHttpSource`) and `http.ts`.
+
+`handlers/` holds the 6 Lambda entry points; each file wires dependencies and nothing else:
+
+- `gitlab-import.ts` and `confluence-import.ts`: the 2 importers. Both run `run-import.ts` (`runImport`); `config.ts` reads the environment.
+- `cleanup-removed-content.ts`: the cleanup step that ImportSource calls after the projects and spaces.
+- `accept-index-request.ts`: the acceptance Lambda. Action `acquireImport` serves ImportSource. Action
   `acceptIndexRequest` serves IndexSource and moves the source lock to `index#<name>`.
-- `finalise_index/`: `FinaliseResult`, every final index outcome and the freshness metric.
-- `index_consumer/`: the SQS consumer that starts IndexSource.
+- `finalise-index.ts`: `FinaliseResult`, every final index outcome and the freshness metric.
+- `index-consumer.ts`: the SQS consumer that starts IndexSource.
 
-The 2 source packages:
+**Entry points.** 6 exported `handler` functions. `SOURCE_IMPORTS` (`infra/constructs/source-import-construct.ts`) names the
+entry file of each importer: `gitlab-import.ts` and `confluence-import.ts`. The 4 sync Lambdas have their own files.
 
-- `gitlab_import/`: GitLab Markdown to `gitlab/<repo>/<path>`, plus metadata files. Files:
-  `adapter.py` (`GitLabAdapter`), `gitlab_client.py` (`GitLabHttpSource`, urllib only), `content.py`,
-  `config.py`, `models.py`, `ports.py` (`GitLabSource`), `handler.py` (wiring file).
-- `confluence_import/`: Confluence pages as rendered HTML (`body-format=export_view`) to
-  `confluence/<SPACE>/<page id>.html`. The Bedrock default parser reads them. Files: `adapter.py` (`ConfluenceAdapter`),
-  `confluence_client.py`, `content.py`, `config.py`, `models.py`, `ports.py`, `handler.py`.
-
-**Entry points.** 6 `lambda_handler(event, context)` functions. `SOURCE_IMPORTS`
-(`infra/constructs/source-import-construct.ts`) names the 2 importers: `gitlab_import.handler.lambda_handler` and
-`confluence_import.handler.lambda_handler`. The 4 sync Lambdas have their own handlers.
-
-**Dependencies.** Only the stdlib and the `boto3` of the Lambda runtime. So `Code.fromAsset` zips the source with no
-Docker step (`infra/constructs/python-import-lambda.ts` `addPythonImportLambda`). The handler imports `boto3` lazily,
-so the unit tests stay free of it.
+**Dependencies.** `ingestionFunction` (`infra/constructs/import-lambda.ts`) builds each Lambda with esbuild: the AWS SDK is
+bundled in the asset (`externalModules: []`) and `keepNames: true` keeps the error class names, which reach Step Functions.
 
 **Allowlists are bundled files** ([D-121](../decision-log.md#d-121)). Lambda environment variables hold 4 KB in total.
-960 GitLab project paths are about 47 KB. So `addPythonImportLambda` writes `allowed-projects.json` (GitLab) or
+960 GitLab project paths are about 47 KB. So `addImportLambda` writes `allowed-projects.json` (GitLab) or
 `allowed-spaces.json` (Confluence) into the package root (`bundledFiles`, `allowlistJson`). The lists come from the CDK
-context `gitlabProjects` and `confluenceSpaces`. At cold start `common/allowlist.py` `load_allowlist` reads the file.
+context `gitlabProjects` and `confluenceSpaces`. At cold start `loadAllowlist` (`ingestion/aws/allowlist.ts`) reads the file.
 A missing, empty or malformed file raises. The file is part of the asset hash, so a changed list redeploys the function.
 
 ### 3.3 `infra/` — AWS CDK (TypeScript, `cdk.json` → `pnpm exec tsx infra/app.ts`)
@@ -226,7 +226,7 @@ The files in `infra/constructs/` that build the sync:
 
 - `source-import-construct.ts`: the fixed facts of each source (`SOURCE_IMPORTS`: handler, allowlist file, the S3
   keys it may touch) and `SourceImportConstruct` (1 importer Lambda with its grants and alarms).
-- `python-import-lambda.ts`: builds the importer (`addPythonImportLambda`), its log alarms (`addLogEventAlarms`) and its
+- `import-lambda.ts`: builds the importer (`addImportLambda`, on `ingestionFunction`), its log alarms (`addLogEventAlarms`) and its
   source lock grant (`grantSourceLock`).
 - `import-source-construct.ts` (`ImportSource`), `import-batch-steps.ts` (the child of the Map),
   `cleanup-source-construct.ts` (the cleanup Lambda) and `index-source-construct.ts` (`IndexSource`).
@@ -297,37 +297,39 @@ This section follows 1 document from the source to an answer. Bedrock manages 3 
 storage). The repository owns the others. The query Lambda runs retrieval and generation itself (stages 5 to 7):
 1 embedding, 1 S3 Vectors `QueryVectors`, then `Converse`. The application owns the Answer policy (stage 8).
 
-### Stage 1 — Ingestion (ours, Python)
+### Stage 1 — Ingestion (ours, TypeScript)
 
-Every source runs on 1 shared engine, `ingestion/common/engine.py` `import_batch`
-([D-50](../decision-log.md#d-50)). Its loop is: list changes, fetch, plan, write, save the checkpoint. Each source is a
-`SourceAdapter` with 3 operations: `list_documents`, `fetch(ref)` and `document_prefix(projectOrSpace)`. It also
-declares its fixed facts: `name`, `checkpoint_prefix`, `key_prefix` and `projects_or_spaces`
-(`ingestion/gitlab_import/adapter.py`, `ingestion/confluence_import/adapter.py`). The machines that run the engine
-are in [The ingestion path, end to end](#the-ingestion-path-end-to-end).
+Every source runs on 1 shared scope run, `ingestion/core/scope-run.ts` `runScope`
+([D-50](../decision-log.md#d-50), [ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md)). Its loop is: read the state
+file, list, plan, remove, fetch and write in batches, save the state file. Each source is a `ScopeAdapter` with 2 operations:
+`list` and `read(ref)` (`ingestion/core/scope-adapter.ts`; `gitlab-scope-adapter.ts`, `confluence-scope-adapter.ts`). The machines
+that run it are in [The ingestion path, end to end](#the-ingestion-path-end-to-end).
 
-The engine keeps 5 rules:
+The scope run keeps 5 rules:
 
-- **I1, SHA-gated writes.** The engine normalizes the text (line endings and trailing whitespace,
-  `ingestion/gitlab_import/content.py`), then hashes it with `content_sha`. It never rewrites unchanged bytes, so the
-  Knowledge Base never embeds them again.
-- **Removal of deleted documents.** A document that the source no longer lists loses its object and its metadata
-  file. The data source has `dataDeletionPolicy: 'DELETE'`, so the vectors follow
-  (`infra/constructs/s3-vectors-kb-construct.ts`). The code calls this a "removal marker"; no marker object exists.
+- **I1, SHA-gated writes.** The importer normalizes the text (line endings and trailing whitespace,
+  `ingestion/core/gitlab-content.ts`), then hashes it with `contentSha`. It never rewrites unchanged bytes, so the
+  Knowledge Base never embeds them again. The state file holds the SHA-256 and the ETag of each object.
+- **Removal of deleted documents.** A key that a finished inventory no longer lists loses its object and its metadata
+  file (body first). After a GitLab compare, a key goes only on an explicit removal. The data source has
+  `dataDeletionPolicy: 'DELETE'`, so the vectors follow (`infra/constructs/s3-vectors-kb-construct.ts`). The docs call this a
+  "removal marker"; no marker object exists.
 - **Stop on a listing error.** A project or space that the source cannot list ends its call `failed` with
-  `ListingUnavailable`, before any removal. The engine keeps its documents and marks it unreadable
-  ([D-74](../decision-log.md#d-74)). So a source outage never deletes the corpus. A corrupt checkpoint also stops the
-  call (`decode_checkpoint`).
-- **Change-only listing.** GitLab compares each project's default branch and HEAD SHA with the checkpoint. It fetches
-  only the paths that `repository/compare?straight=true` reports, and walks the tree only when it must. Confluence lists
-  pages without bodies (REST v2) and fetches only changed versions, parents or titles.
-- **Exclusion of documents that cannot fit.** The engine holds back a document with a body over 1 MB, a body that is
-  not UTF-8, or a metadata file that is malformed or over the budget (stage 4). It keeps any stored older version, marks
-  it `deprecated: true`. 1 `RAG_INGEST_HELD_BACK` log line reports it. An excluded document
-  does not make the import incomplete.
+  `ListingUnavailable`, before any removal. The state file keeps its documents and records it as `unreadable`
+  ([D-74](../decision-log.md#d-74)). So a source outage never deletes the corpus. A state file that does not parse also stops the
+  call (`StateCorruptError`).
+- **Change-only listing.** GitLab compares each project's default branch and HEAD SHA with the stored cursor (2 source calls
+  when nothing changed). It fetches only the paths that `repository/compare?straight=true` reports, and walks the tree only
+  when it must. Confluence lists pages without bodies (REST v2) and fetches only pages whose version, title or `deprecated`
+  label changed. The parent id is not a change token.
+- **Holding back documents that cannot be indexed.** The importer holds back a document with a body that is not UTF-8, or a metadata
+  file that is malformed or over the budget (stage 4). A body has no size cap. It keeps any stored older version and marks
+  it `deprecated: true`. 1 `RAG_INGEST_HELD_BACK` log line reports it. A held-back document is read again on every import,
+  and a document that fails to read in 3 runs is held back as `unread-3-runs`. A held-back document does not make the import
+  incomplete; it makes `partial` true.
 
 Next to each document body, the importer writes a **metadata file** at `<object-key>.metadata.json`. It holds the
-Bedrock `metadataAttributes` envelope (`ingestion/common/metadata.py`). 2 keys matter later:
+Bedrock `metadataAttributes` envelope (`ingestion/core/metadata.ts`). 2 keys matter later:
 
 - `deprecated` is on every indexed document, so a `notEquals` filter is safe.
 - `modified_at` (epoch seconds) is the freshness signal.
@@ -338,14 +340,13 @@ stays stable.
 The GitLab importer no longer writes exact-lookup rows; the exact index is retired ([ADR-0024](../adr/0024-three-dynamodb-tables.md)).
 Identifier metadata stays, for evaluation drafting.
 
-**Key layout of the Corpus bucket** (`infra/config.ts` and the importers' `content.py`):
+**Key layout of the Corpus bucket** (`infra/config.ts` and the importers' content modules):
 
 | Prefix | Contents | Indexed? |
 |---|---|---|
 | `gitlab/` | Imported Markdown and metadata files | Yes |
 | `confluence/` | Rendered page HTML (`.html`) and metadata files | Yes |
-| `ingestion-state/<source>/scopes/` | 1 checkpoint per project or space | No |
-| `ingestion-state/<source>/listings/` | The saved listing of a project or space that needs more than 1 call | No |
+| `ingestion-state/<source>/` | 1 state file per project or space: `<URL-encoded scope>.json` | No |
 
 Each importer may touch only its own prefix and its own `ingestion-state/<source>/` folder (`SOURCE_IMPORTS`).
 
@@ -375,7 +376,7 @@ The vector store is Amazon S3 Vectors, declared natively: a `CfnVectorBucket` an
 
 **The metadata budget** ([D-25](../decision-log.md#d-25) as amended). A Bedrock KB on S3 Vectors allows 1 KB of custom
 metadata and 35 keys per vector. A metadata file with too many keys fails that document. A file over 1 KB is skipped
-with no failure count. So the engine checks first: `check_budget` (`ingestion/common/metadata.py`) excludes a document
+with no failure count. So the engine checks first: `checkBudget` (`ingestion/core/metadata.ts`) holds back a document
 whose metadata file is over 921 bytes or 30 keys (`METADATA_MAX_BYTES`, `METADATA_MAX_KEYS`), or is not valid JSON.
 The raw S3 Vectors limit (2048 bytes filterable, 50 keys) does not bind here.
 
@@ -533,8 +534,8 @@ is in [diagrams.md](diagrams.md).
 | Lambda, Node 24 | The Budget watcher: sets the Spend stop | `infra/lambdas/budget-watcher/index.ts` |
 | EventBridge Pipe | `FeedbackNotify`: the `FeedbackTable` stream to `OpsAlerts`, 1 email per thumbs-down, no cap | `infra/constructs/feedback-notify-construct.ts` |
 | Lambda, Node 24, opt-in | `eval-runner`: a scheduled Evaluation run through `/query` | `infra/constructs/evaluation-schedule-construct.ts` |
-| Lambda, Python 3.14 | 1 importer and 1 cleanup Lambda per source, 900 s each | `infra/constructs/source-import-construct.ts`, `cleanup-source-construct.ts` |
-| Lambda, Python 3.14 | The acceptance Lambda, `FinaliseResult` and the queue consumer, 30 s each | `infra/constructs/index-source-construct.ts` |
+| Lambda, Node 24 | 1 importer and 1 cleanup Lambda per source, 900 s each | `infra/constructs/source-import-construct.ts`, `cleanup-source-construct.ts` |
+| Lambda, Node 24 | The acceptance Lambda, `FinaliseResult` and the queue consumer, 30 s each | `infra/constructs/index-source-construct.ts` |
 | Step Functions, Standard | ImportSource and IndexSource (see [The ingestion path, end to end](#the-ingestion-path-end-to-end)) | `infra/constructs/import-source-construct.ts`, `index-source-construct.ts` |
 | SQS, Standard | The index request queue and its DLQ | `infra/constructs/index-source-construct.ts` |
 | EventBridge Scheduler | 1 schedule per source, 03:00 and 12:00 UTC | `infra/constructs/import-source-construct.ts` |
@@ -658,7 +659,7 @@ decisions are [ADR-0022](../adr/0022-queue-driven-ingestion-after-each-source-ex
 
 Words used here:
 
-- **ImportSource** is the Step Functions machine that copies 1 source's changed documents into S3. It has 14 states.
+- **ImportSource** is the Step Functions machine that copies 1 source's changed documents into S3. It has 15 states.
 - **IndexSource** is the machine that indexes 1 source in the Knowledge Base and records its last complete sync. It
   has 10 states.
 - The **source lock** is 1 DynamoDB item per source, `lock#<source>`, in SystemStateTable. Its owner is
@@ -681,7 +682,7 @@ GitLab failure does not stop Confluence.
 #### Step 2: ImportSource takes the source lock and imports each project or space
 
 1. `SelectSource` picks the source's configuration, which is fixed at synth time. An unknown source fails here.
-2. `AcquireImport` calls the acceptance Lambda (action `acquireImport`, `ingestion/common/lock.py` `acquire_import`).
+2. `AcquireImport` calls the acceptance Lambda (action `acquireImport`, `ingestion/aws/source-lock.ts` `acquireImport`).
    It takes the source lock for `import#<execution name>`, with an expiry 45,000 s after the execution start. When
    another run holds the lock, the execution ends at `Skipped`, with no email. Recovery of a lock whose holder ended
    is in step 7.
@@ -690,17 +691,21 @@ GitLab failure does not stop Confluence.
 4. Each child calls the importer Lambda (`ImportBatch`) until it gets a final result. The importer returns:
    - `more`: the call stopped at its time margin, so the child calls again;
    - `retry` with `retryAfterSeconds`: the source asked for a pause, so `WaitForRetryAfter` waits, then calls again;
-   - `complete` with `partial`: the project or space is done; `partial` is true when a document was excluded;
+   - `complete` with `partial`: the project or space is done; `partial` is true when a document is held back;
    - `failed` with `ListingUnavailable` (the listing failed) or `DocumentReadFailed` (a listed document was unread).
 
    Any other result, or an importer error, ends the child as `unsafe`: the call may still be writing
    (`ReturnUnsafeWrites`). A child never fails. Only `Lambda.TooManyRequestsException` is retried (6 times, 30 s
    doubling, at most 300 s), because a refused call never ran.
-5. `CleanupRemovedContent` calls the source's cleanup Lambda. It deletes the documents of projects and spaces that left
-   the allowlist, up to 500 entries per call. It returns `done` or `more`, and `unrepaired`: the number of configured
-   projects or spaces whose checkpoint still holds a claim. The machine calls it again while it returns `more`. It runs
-   after every Map that finishes, also when a child returned `unsafe`.
-6. `ImportResult?` routes on the results. A usable import goes to `SendIndexRequest`, which puts 1 index request on the
+5. `ImportSafe?` checks the results first. Any child that returned `unsafe` goes to the failure path (step 6), and cleanup
+   does not run.
+6. `CleanupRemovedContent` calls the source's cleanup Lambda. It lists `ingestion-state/<source>/`, finds the scopes that left
+   the allowlist, and deletes each scope's documents by prefix and then its state file, under an owner mark
+   (`ingestion/core/cleanup-by-prefix.ts`). It returns `done` or `more`, and `deferred`: the number of removed scopes that it
+   skipped because another call holds a live owner mark on them. The machine calls it again while it returns `more`. A `done` with
+   `deferred` above 0 takes the failure path with the error `CleanupDeferred`: removed content may still sit in the corpus, so no
+   index request goes out, and the next scheduled import cleans the scope.
+7. `ImportResult?` routes on the results. A usable import goes to `SendIndexRequest`, which puts 1 index request on the
    queue. `RequestSent` ends the execution. The source lock stays held, for IndexSource.
 
 The index request sets 2 flags:
@@ -715,32 +720,34 @@ start a job: IndexSource does.
 #### Step 3: how a project or space resumes after a stop
 
 1 importer call has 900 s. A large project or space needs many calls. These rules let each call continue where the
-last one stopped (`ingestion/common/import_worker.py`, `checkpoint_claim.py`, `engine.py` `import_batch`):
+last one stopped (`ingestion/core/scope-worker.ts`, `scope-run.ts` `runScope`):
 
-1. Each project or space has 1 checkpoint file in S3, `ingestion-state/<source>/scopes/<name>.json`. Writes to it are
-   conditional on its ETag.
-2. The call first checks the source lock: the owner, the expiry and the `draining` flag. It checks the lock again
-   before every write. A call that lost the lock writes nothing more (`LockLost`).
-3. The call claims the checkpoint: it writes `claim {invocation, expiresAt, inFlight}`. A live claim of another call
-   refuses the new call (`CheckpointOwned`), and the child ends `unsafe`.
-4. Before each group of writes, the claim records the keys in flight. If an earlier call stopped with keys in flight,
-   the new call repairs them first. It deletes each half-written body and its metadata file. The next
-   listing then fetches those documents again.
-5. The call lists the changes again, or reuses the saved listing in `ingestion-state/<source>/listings/`. It skips every
-   document already saved at its listed version.
-6. It saves the checkpoint every 25 documents (`CHECKPOINT_EVERY`). So a stop loses at most 25 documents of work.
-7. It stops at a checkpoint when less than 120 s of the call is left (`TIME_MARGIN_MS`), and returns `more`.
-8. The project cursor moves only when nothing in the project is pending or unread. The saved listing is deleted when the
-   project finishes.
+1. Each project or space has 1 state file in S3, `ingestion-state/<source>/<URL-encoded scope>.json`. Every write to it is
+   conditional on the ETag of the previous write.
+2. The call first checks the event and the source lock: the owner, the expiry and the `draining` flag. It checks the lock again
+   before every batch. A call that lost the lock writes nothing more (`LockLost`).
+3. The call reads the state file. If nothing is left to do (for GitLab: the head equals the stored cursor), it returns
+   `complete` with 0 writes. A live owner mark of another call refuses the new call (`ScopeOwned`), and the child ends `unsafe`.
+4. Before its first write, the call takes the owner mark in the state file. This write also moves the keys that an earlier dead call
+   left `inFlight` into `refetch`, and logs `RAG_INGEST_RECOVERED`. It deletes nothing. The next read of a `refetch` key skips
+   the write gate: the importer checks each object with `HEAD`, adopts it when its ETag equals the MD5 of the new bytes, and
+   otherwise writes it with a condition.
+5. The call lists the changes, or resumes the listing that a paused call saved in the state file. It plans with the pure rules of
+   `ingestion/core/plan.ts`, removes the gone documents, then fetches and writes the rest in batches of 25 documents
+   (`BATCH_SIZE`). Before each batch the state file names the batch's keys as `inFlight`. After the batch it records the new
+   versions, SHA-256 values and ETags. So a stop loses at most 25 documents of work.
+6. It stops between documents when less than 120 s of the call is left (`TIME_MARGIN_MS`), saves the listing, clears the owner mark
+   and returns `more`.
+7. The cursor moves only when no document of the scope is unread or pending. At the end of every normal call the owner mark is cleared.
 
 A call that times out or crashes does not resume inside the same run. The child ends `unsafe`, so the whole source run
-fails (step 6). The next run's call finds the expired claim, repairs the keys in flight, and continues from the last
-checkpoint.
+fails (step 6). The next run's call finds the expired owner mark, treats the in-flight keys as `refetch`, and continues from the
+last saved state.
 
 #### Step 4: the queue hands the request to IndexSource
 
 The index request goes to 1 shared SQS Standard queue (14 days, visibility 180 s). A consumer Lambda reads it with
-batch 1 (`ingestion/index_consumer/handler.py`). It starts 1 IndexSource run named `<source>-<importId>` (a hash when
+batch 1 (`ingestion/handlers/index-consumer.ts`). It starts 1 IndexSource run named `<source>-<importId>` (a hash when
 the name is over 80 characters). A duplicate message with the same input starts nothing new. The same name with
 another input fails the message. After 5 failed receives the message goes to `IndexSourceDlq`.
 
@@ -748,7 +755,7 @@ another input fails the message. After 5 failed receives the message goes to `In
 
 1. `AcceptIndexRequest` (the acceptance Lambda, action `acceptIndexRequest`) checks the request. It moves the source
    lock from `import#<importId>` to `index#<run name>`, with an expiry 86,400 s after the run start
-   (`lock.py` `take_over`). The move fails (`LockLost`) when another owner holds the lock, or when no lock exists.
+   (`source-lock.ts` `takeOver`). The move fails (`LockLost`) when another owner holds the lock, or when no lock exists.
 2. `StartIngestionJob` starts 1 Knowledge Base ingestion job for the source's data source. Its `ClientToken` is the
    SHA-256 of the run name, so a retry cannot start a second paid job. A refusal that proves no job started
    (`ConflictException`, `ServiceQuotaExceededException`, `ThrottlingException`) is retried 3 times, 300 s apart
@@ -756,7 +763,7 @@ another input fails the message. After 5 failed receives the message goes to `In
 3. `RecordIndexJob` writes the job id (`indexJobId`) to the source lock, only while this run owns it.
 4. `WaitJob` and `GetJob` poll the job every 60 s. A transient read error (timeout, server error, throttling) waits for
    the next poll. There is no poll limit; the 24 h timeout is the bound.
-5. `FinaliseResult` (`ingestion/finalise_index/handler.py`) decides the result when the job ends:
+5. `FinaliseResult` (`ingestion/handlers/finalise-index.ts`) decides the result when the job ends:
    - A clean job after a complete import commits. 1 DynamoDB transaction writes the source item (the last complete
      sync, with the `partial` flag) and deletes the lock. Then it publishes the metric `LastCompleteSyncUpdated`, best
      effort. A failure logs `RAG_SYNC_METRIC_FAILED` and changes nothing else.
@@ -774,7 +781,7 @@ index failed". Its error field names the reason, or the AWS error name.
 ImportSource has 2 failure endings. Which one runs depends on whether an importer call can still be writing:
 
 - **Drain, then release.** An unsafe import can still have a call that writes. These 4 cases drain: a child that ended
-  `unsafe`, `unrepaired` above 0, a failed Map Run, and a cleanup error. `MarkDraining` sets `draining` and
+  `unsafe`, a cleanup that ends `done` with `deferred` above 0 (`CleanupDeferred`), a failed Map Run, and a cleanup error. `MarkDraining` sets `draining` and
   `drainUntil` on the lock, so every later owner check fails. `DrainBeforeRelease` waits 960 s (the importer timeout
   plus 60 s). `Release` deletes the lock. Then the email goes out.
 - **Release at once.** No call can still write. These 4 cases release with no wait: an `AcquireImport` error, a
@@ -803,9 +810,9 @@ IndexSource releases or keeps the lock:
 #### Step 7: the source lock and recovery
 
 1 trigger alone never gave mutual exclusion: 2 runs could both import before either called `StartIngestionJob`. They
-would race on S3 and the checkpoints. So each source has 1 source lock. `AcquireImport` takes it before
+would race on S3 and the state files. So each source has 1 source lock. `AcquireImport` takes it before
 the first write. IndexSource takes it over and deletes it at the end. The source item and the lock live in
-SystemStateTable (`contracts/source-record.contract.json`). `lock.py` writes them, and so do the native states
+SystemStateTable (`contracts/source-record.contract.json`). `ingestion/aws/source-lock.ts` writes them, and so do the native states
 `MarkDraining`, `Release` and `RecordIndexJob`.
 
 The lock has a fixed expiry that nothing renews (`IMPORT_LOCK` and `INDEX_LOCK` in `infra/constructs/sync-timing.ts`):
@@ -813,8 +820,8 @@ The lock has a fixed expiry that nothing renews (`IMPORT_LOCK` and `INDEX_LOCK` 
 - An import lock expires 45,000 s after the execution start: the 12 h timeout plus 30 min for the queue hand-off.
 - An index lock expires 86,400 s after the IndexSource start: the 24 h timeout.
 
-`AcquireImport` recovers a lock only when its holder execution ended and recovery is safe (`lock.py`
-`_safe_to_recover`):
+`AcquireImport` recovers a lock only when its holder execution ended and recovery is safe (`source-lock.ts`
+`safeToRecover`):
 
 - **An index holder.** 1 `GetIngestionJob` read of its recorded job, or, with no recorded job, 1 `ListIngestionJobs`
   read of the data source. An active job, or a failed read, skips the run. Otherwise the new run takes the lock at once.
@@ -844,10 +851,10 @@ Recovery is 1 conditional write that names the exact lock it inspected. A concur
   (`SourceFreshnessAlarm-<source>`). An unreadable project or space is different: it keeps its documents, and the import
   stays complete with `partial=true` ([D-74](../decision-log.md#d-74)).
 - **The rate limit is shared by the concurrent imports of a source.** Each importer call paces at
-  `requestsPerMinute / concurrency` (`ingestion/common/handler.py` `worker_retry`). The defaults are 200 calls a minute
+  `requestsPerMinute / concurrency` (`ingestion/handlers/run-import.ts` `workerRetry`). The defaults are 200 calls a minute
   for GitLab and 300 for Confluence (`SOURCE_IMPORT_DEFAULTS`). More concurrency does not raise the total rate. It only
   overlaps the wait for each source response. Each source request retries 4 times within a 180 s budget per call
-  (`retry.py`).
+  (`ingestion/core/retry.ts`).
 - **Concurrency is a cost cap.** The importer's reserved concurrency equals `sourceImport.<source>.concurrency`
   (default 1, at most 40, `MAX_IMPORT_CONCURRENCY`).
 - **The allowlist size is limited.** The project list and the child results share the 256 KiB Step Functions state
@@ -882,11 +889,11 @@ Lambda), is an owner-accepted deviation from "no new infrastructure" (D-265).
 
 - Each source imports in its own execution, and each import sends 1 index request on SQS (ADR-0022).
 - The source lock has a fixed expiry and scheduled recovery; nothing renews it (D-265).
-- 1 Map child per project or space, with bounded importer calls and checkpoints (D-260).
-- A claimed checkpoint or an unrepaired cleanup blocks the index request (D-261, D-263).
+- 1 Map child per project or space, with bounded importer calls and 1 state file per scope (D-260, ADR-0026).
+- A child that ended `unsafe`, or a cleanup that deferred a removed scope, blocks the index request (D-261, D-263 as changed by ADR-0026).
 - 1 unreadable project or space does not fail the import ([D-74](../decision-log.md#d-74)).
-- A first import that runs out of time resumes from its checkpoints on the next run ([D-133](../decision-log.md#d-133)).
-- 1 engine for every source ([D-50](../decision-log.md#d-50)). Retries, then unread; permanent failures are excluded
+- A first import that runs out of time resumes from its state files on the next run ([D-133](../decision-log.md#d-133)).
+- 1 scope run for every source ([D-50](../decision-log.md#d-50)). Retries, then unread; permanent failures are held back
   ([D-61](../decision-log.md#d-61)).
 
 ### CloudWatch alarms
@@ -898,7 +905,7 @@ are defined in 9 files in `infra/constructs/`:
   throttles and the audit record.
 - `cost-control-construct.ts`: the Spend stop and the Budget watcher.
 - `feedback-notify-construct.ts`: the feedback email Pipe (the DLQ alarm).
-- `python-import-lambda.ts`: 4 per importer (errors, duration, excluded document, unreadable project or space).
+- `import-lambda.ts`: 4 per importer (errors, duration, held-back document, unreadable project or space).
 - `ops-alarm.ts` (`executionAlarms`): timed-out and aborted executions, 2 per sync machine.
 - `import-source-construct.ts`: the schedule DLQ.
 - `index-source-construct.ts`: the request DLQ, the queue age and 1 freshness alarm per source.
@@ -932,7 +939,7 @@ These decisions come from the ADRs in `docs/adr/`, the decision log and AGENTS.m
 3. **2 stacks, one-way dependency (ADR-0016).** Ingestion and retrieval deploy apart. The retrieval stack imports 6
    values only (section 2d). *Why:* source writes and question traffic must deploy apart.
 4. **Honest interfaces (ADR-0012).** A fake never counts as a second implementation. So no interface is swappable for
-   real today. Python owns ingestion end to end; there is no TypeScript ingestion interface. *Why:* an interface with
+   real today. Ingestion is TypeScript (ADR-0025), and its ports (`ScopeAdapter`, the stores) have 1 real implementation each; fakes live in tests only. *Why:* an interface with
    1 implementation is a shallow module.
 5. **Graceful refusal over confident guessing (ADR-0008).** Contextual grounding blocks only, and a refusal is a `200`
    with `refused: true`. The threshold is not calibrated, and the ADR says so.
@@ -952,7 +959,7 @@ These decisions come from the ADRs in `docs/adr/`, the decision log and AGENTS.m
    accepted cost is a confidentiality risk and no per-user audit, revocation or throttling. The audit log and the
    4000-character limit exist as substitutes. See [API protection modes](#api-protection-modes).
 8. **Index only employee-readable content (ADR-0010).** Every importer is closed by default. With no configured
-   projects or spaces, the Lambda refuses at cold start (`ingestion/common/allowlist.py`), and the sync does not exist.
+   projects or spaces, the Lambda refuses at cold start (`ingestion/aws/allowlist.ts`), and the sync does not exist.
    The seed corpus loads only in dev, and only while `gitlabProjects` is empty. Production needs at least 1 configured
    source: `assertDeployableProductionConfig` (`infra/deployment-config.ts`) refuses a config with none. There is no
    document-level ACL and no `userContext` logic, by design.
@@ -1006,9 +1013,9 @@ and data source id. `ImportSource` takes 1 entry per source: `{source, importFn,
 (`infra/config.ts`) drives data-source creation, KB role grants and the seed path. A third source needs more than 1
 array entry. The full checklist is in `ingestion/AGENTS.md`, "Adding a source". `StaticSiteConstruct` serves the docs site.
 
-**Python extension points.** The engine depends only on `Protocol`s, so it runs unchanged against fakes or boto3. A new
-source is 1 `SourceAdapter` (list documents, fetch 1 document) plus a wiring file that calls `common.handler.run_import`.
-No source package imports another (`ingestion/tests/test_engine.py`).
+**Ingestion extension points.** `core/` depends only on interfaces, so the scope run works unchanged against fakes or the AWS SDK. A new
+source is 1 `ScopeAdapter` (`list`, `read`) plus a wiring file in `handlers/` that calls `runImport`.
+No source imports another (`ingestion/tests/source-isolation.test.ts`).
 
 **Router extension points.** None. Every question takes the same steps ([D-212](../decision-log.md#d-212)).
 

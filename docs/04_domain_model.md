@@ -102,15 +102,15 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Answering** | `RagRetrievalStack` (ADR-0016): the query Lambda, the guardrails, the cost guard and the audit log. |
 | **Metadata file** | `<file>.metadata.json`, the AWS term. The Knowledge Base on S3 Vectors caps it at 1 KB and 35 keys (AGENTS.md, "Cannot change in place"). |
 | **Allowlist** | CDK context `gitlabProjects` and `confluenceSpaces`. They ship as `allowed-projects.json` and `allowed-spaces.json` in the importer's deployment package, not as environment variables, so a change needs a redeploy. A missing, empty or malformed file stops the importer at start. |
-| **Sync State** | 1 checkpoint per project or space, with a claim that makes resume after a crash safe. The details are below. | |
-| **Removal marker** | The engine (`ingestion/common/engine.py`) deletes the object and its metadata file for documents that the Source no longer lists. No marker object exists; the name is historic. |
+| **Sync State** | 1 state file per project or space, with an owner mark that makes resume after a crash safe. The details are below. | |
+| **Removal marker** | The scope run (`ingestion/core/scope-run.ts`) deletes the object and its metadata file for documents that the Source no longer lists. No marker object exists; the name is historic. |
 | **Import completeness** | A file that was listed but could not be fetched is kept, with no removal marker, and makes the import incomplete (`importComplete: false` in the index request). |
 | **Last complete sync** | Written only when the Ingestion job ended in success with no document failures, and the import was complete. The details are below. |
 | **Source lock** | 1 DynamoDB item per Source, `lock#<source>`, with the owner `import#<run>` or `index#<run>` (ADR-0022, D-265). The details are below. | |
-| **Held-back document** | The importer excludes a document (`excluded` in the code) whose metadata file is over 921 bytes or 30 keys, or that is not UTF-8, is over 1 MB or has a malformed metadata file (AGENTS.md). Alarm `GitLabImportHeldBackAlarm`. |
+| **Held-back document** | The importer holds back a document (`excluded` in the code) whose metadata file is over 921 bytes or 30 keys or is malformed, that is not UTF-8, or that failed to read in 3 runs (AGENTS.md). A body has no size cap, and the importer reads a held-back document again on every import. Alarm `GitLabImportHeldBackAlarm`. |
 | **Rate limit** | The `requestsPerMinute` setting per source, in `sourceImport.<source>` (`infra/constructs/sync-timing.ts`). |
 | **Skip** | The run ends in the state `Skipped`, writes nothing for that Source and sends no email. A source that another run owns, or an active source indexing job, causes a Skip. |
-| **Checkpoint** (call of the importer) | ImportSource runs 1 Standard child execution per project or space (the Map state `ImportProjectsOrSpaces`). The details are below. | |
+| **Importer call** | ImportSource runs 1 Standard child execution per project or space (the Map state `ImportProjectsOrSpaces`). The details are below. | |
 | **Knowledge Base** | Amazon Bedrock Knowledge Base on S3 Vectors (ADR-0017), declared as native CloudFormation (AGENTS.md rule 12), with semantic chunking (ADR-0021). The details are below. | |
 | **Hybrid search** | 1 S3 Vectors `QueryVectors` call: BM25 keyword search on the field `AMAZON_BEDROCK_TEXT` plus vector search, merged with reciprocal rank fusion. While that field is still building, the search runs on vectors only and the audit record says `hybridFallback`. |
 | **SystemStateTable** | The shared DynamoDB table for operational records (CDK id `FreshnessTable`, env `SYSTEM_STATE_TABLE_NAME`). Keys: `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>` (ADR-0024). |
@@ -138,14 +138,14 @@ The table rows above stay short. Each term below has its full facts in a list.
 
 - `updatedAt` is the oldest Last complete sync, or `null` if a Source never synced.
 - `stale` is true when `updatedAt` is `null` or older than context `indexWarnAfterHours` (default 48) (D-75).
-- `partial` is true when a Source has an excluded document or a project or space it could not read (D-74).
+- `partial` is true when a Source has a held-back document or a project or space it could not read (D-74).
 
 **Sync State**
 
-- Each checkpoint holds a claim: `invocation`, `expiresAt`, `inFlight`.
-- Path: `ingestion-state/<source>/scopes/<project or space>.json` (`ingestion/common/checkpoint_store.py`). A saved listing sits at `ingestion-state/<source>/listings/<project or space>.json`.
+- Each state file holds: the cursor (GitLab: default branch and HEAD SHA; Confluence: space id), per document the version identity and the SHA-256 and ETag of the body and of the metadata file, the held-back and failure records, an `unreadable` record, the paused listing of a call that stopped, the owner mark (`invocation` and `expiresAt`), the `inFlight` keys of the batch that is writing, and the `refetch` keys of a dead call.
+- Path: `ingestion/aws/state-store.ts` writes `ingestion-state/<source>/<URL-encoded project or space>.json`. The file has no format version number: a strict parser (`ingestion/core/state.ts`) refuses any other shape with `StateCorruptError`.
+- The file holds paths, ids and hashes, never document text. Keys inside it are relative to the project or space.
 - Each importer reads and writes only its own source's prefix.
-- Per GitLab project: default branch and HEAD SHA. Per Confluence page: version, space, parent and title. Per document: change token and content fingerprints.
 
 **Last complete sync**
 
@@ -159,13 +159,13 @@ The table rows above stay short. Each term below has its full facts in a list.
 - Expiry is fixed and nothing renews it: import 45,000 s from its start (12 h + 30 min queue handoff), index 86,400 s from the IndexSource start.
 - The next schedule recovers a lock whose holder ended. An index holder qualifies once its recorded job (`indexJobId`, written by `RecordIndexJob`) has ended. With no recorded job, 1 complete Bedrock inspection must find no active job. An import holder qualifies after its expiry plus the 960 s drain.
 - `FinaliseResult` releases the lock conditionally, or commits the Last complete sync and deletes the lock in 1 transaction.
-- Code: `ingestion/common/lock.py`, `DynamoSourceLock`, `lockOwner`, `LockLost`.
+- Code: `ingestion/aws/source-lock.ts`, `DynamoSourceLock`, `lockOwner`, `LockLost`.
 
-**Checkpoint (call of the importer)**
+**Importer call**
 
 - The `ImportBatch` state calls the importer Lambda in calls. Each call returns `more`, `retry`, `complete` or `failed`.
 - No call cap exists. The 12 h parent timeout normally ends a child first, and AWS's 25,000-event history limit is the backstop (D-265).
-- The old batch plan and "scope round" are removed.
+- The old batch plan, "scope round", checkpoint and claim are removed (ADR-0026).
 
 **Knowledge Base**
 

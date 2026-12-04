@@ -70,7 +70,7 @@ The [system map](system/system-map.md) splits the system into 2 parts, Ingestion
 ## Status
 
 The system runs on a core of **interfaces and implementations** (no AWS SDK in the domain), IaC in **AWS CDK (TypeScript)**, and
-ingestion in **Python**. The 2 stacks run in the dev account. Production is not deployed. What runs now and
+ingestion in **TypeScript**. The 2 stacks run in the dev account. Production is not deployed. What runs now and
 what is open is in 1 place: [Where it runs](system/system-map.md#where-it-runs), on the system map.
 
 ## Main architecture decision
@@ -93,6 +93,6 @@ Do not treat these as finished:
 
 ## Conventions
 
-- eu-west-1 only. No OpenSearch. CDK in TypeScript; ingestion in Python.
+- eu-west-1 only. No OpenSearch. CDK in TypeScript; ingestion in TypeScript.
 - `/query` is a REST API in mode `none` (public, ADR-0019) or `secret-header` (ADR-0020). There is no IP allowlist and no per-user sign-in. A new ADR is needed to add either.
 - Diagrams are Mermaid. The Markdown docs are the source of truth for architecture.

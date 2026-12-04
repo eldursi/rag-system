@@ -39,12 +39,14 @@ Rules: see the root AGENTS.md.
   `index-source-construct`; the commit and release graph in `architecture/source-record`; timing numbers in
   `sync-timing` (settings, history and time bounds, D-265); deployed cadence and the schedule in `architecture/sync-cadence`; alarms in `architecture/sync-alarms`.
   Importers: `ingestion-engine-synth`, `export-allowlist-synth`.
+- Ingestion code (`../ingestion/`): its unit tests sit in `../ingestion/tests/`; the live suites there (`tests/live/`) are opt-in and
+  need a dev bucket or table (see `../ingestion/AGENTS.md`). There is no Python and no oracle test: `no-python-ingestion` fails on a `.py` file.
 - Alarms: `architecture/alarm-names` pins the alarm logical ids and a runbook row per id (D-114, D-115);
   `architecture/observability` and `architecture/sync-alarms` check their properties.
 - Deploy tooling: `deployment-config`, `deploy-production`, `deploy-script-cli`, `deploy-checks-cli`,
   `production-deploy-guard`, `block-non-dev-deploy-hook`, `quick-check-script`, `live-eval-script`, `company-eval-set`.
 - Docs tied to code: `doc-drift` (sync hours, CI jobs), `deploy-guide`, `doc-unsafe-commands`, `bruno-collection`.
-- Repo hygiene: `removed-features` (deleted features stay deleted), `no-committed-credentials`, `no-nul-bytes`,
+- Repo hygiene: `removed-features` (deleted features stay deleted), `no-python-ingestion`, `no-committed-credentials`, `no-nul-bytes`,
   `one-home-constants`, `lambda-handler-targets`, `toolchain-pnpm`, `toolchain-version`, `toolchain-check-script`.
 
 ## Gotchas

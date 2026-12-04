@@ -10,8 +10,7 @@
 // engine keeps the project's documents. A failed or truncated compare returns `null` and the adapter walks the
 // tree instead. A single file whose content fetch fails, or whose base64 is broken, reads as `null` (unread,
 // kept). A file that is not UTF-8 throws `PermanentDocumentError` with its blob id; there is no size cap.
-import { NOT_UTF8, PermanentDocumentError } from '../core/engine-state.js';
-import { ListingUnavailable } from '../core/errors.js';
+import { ListingUnavailable, NOT_UTF8, PermanentDocumentError } from '../core/errors.js';
 import type { Diff, GitLabFile, PagedGitLabSource, ProjectHead } from '../core/gitlab-source.js';
 import { inScope, parseFrontMatter, parseIdentifiers, titleFor, type SourceDoc } from '../core/gitlab-content.js';
 import { RetryPolicy } from '../core/retry.js';

@@ -2,9 +2,10 @@
 // logical ids are pinned on purpose: a changed id replaces the function and its log group. Each
 // importer has its own role with only its own prefixes, secret and lock key, and its own alarm.
 import { describe, it, expect } from 'vitest';
-import { STATE_PREFIX as CONFLUENCE_STATE } from '../ingestion/core/confluence-content.js';
-import { STATE_PREFIX as GITLAB_STATE } from '../ingestion/core/gitlab-content.js';
 import { synthIngestion } from './support/synth.js';
+
+const GITLAB_STATE = 'ingestion-state/gitlab/';
+const CONFLUENCE_STATE = 'ingestion-state/confluence/';
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 

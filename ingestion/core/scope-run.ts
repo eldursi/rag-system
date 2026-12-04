@@ -24,7 +24,7 @@ import {
 } from './state.js';
 
 // The log terms (spec 2.11). The first 3 are matched by the importer's metric filters, so each line starts
-// with its literal term. `engine-run.ts` re-exports them until ticket 17.
+// with its literal term.
 export const EXCLUDED_DOCUMENT_LOG_EVENT = 'RAG_INGEST_HELD_BACK';
 export const LISTING_FAILED_LOG_EVENT = 'RAG_INGEST_PROJECT_STALE';
 export const IMPORT_BATCH_LOG_EVENT = 'RAG_INGEST_SCOPE_DONE'; // 1 line per call (the scope worker, ticket 12)

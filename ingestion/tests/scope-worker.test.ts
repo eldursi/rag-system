@@ -7,7 +7,6 @@ import { CorpusStore } from '../aws/corpus-store.js';
 import { StateStore } from '../aws/state-store.js';
 import { ImportRequestInvalid, ListingUnavailable } from '../core/errors.js';
 import { serializeMetadata } from '../core/metadata.js';
-import * as oldWorker from '../core/import-worker.js';
 import type { ListOutcome, ReadResult, Ref, ScopeAdapter } from '../core/scope-adapter.js';
 import { BATCH_SIZE, IMPORT_BATCH_LOG_EVENT, LEASE_MARGIN_MS } from '../core/scope-run.js';
 import {
@@ -70,10 +69,6 @@ describe('the time constants have 1 home (RQ-59, R11)', () => {
     expect(CHECKPOINT_EVERY).toBe(BATCH_SIZE);
     expect(CLAIM_MARGIN_MS).toBe(60_000);
     expect(CLAIM_MARGIN_MS).toBe(LEASE_MARGIN_MS);
-  });
-
-  it('the old worker re-exports the same values until ticket 17', () => {
-    expect([oldWorker.TIME_MARGIN_MS, oldWorker.CHECKPOINT_EVERY, oldWorker.CLAIM_MARGIN_MS]).toEqual([TIME_MARGIN_MS, CHECKPOINT_EVERY, CLAIM_MARGIN_MS]);
   });
 });
 

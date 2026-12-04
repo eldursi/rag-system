@@ -8,7 +8,7 @@ Internal, org-wide question answering over the GitLab Markdown and Confluence pa
 - **Engine:** vector plus keyword search on the S3 Vectors index that a Bedrock Knowledge Base fills, then a Bedrock `Converse` call with an `eu.` Claude profile and a guardrail.
 - **Sync:** a twice-daily sync imports changed Markdown and page text. A large first sync resumes across runs.
 - **Limits:** an org-wide daily question cap, a monthly budget that sets the Spend stop, and OpsAlerts alarms limit cost and failure.
-- **Code:** interfaces and their AWS implementations in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in Python.
+- **Code:** interfaces and their AWS implementations in TypeScript; infrastructure in AWS CDK (TypeScript); ingestion in TypeScript.
 
 > **API access.** The default API mode is `none` (ADR-0019, accepted by the owner): the API has no
 > authentication. What that means, and the `secret-header` option (ADR-0020):
@@ -25,7 +25,7 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 |---|---|
 | `infra/` | AWS CDK app: `RagIngestionStack`, `RagRetrievalStack` (`infra/app.ts`) and their constructs |
 | `src/` | The query Lambda (`POST /query`, `POST /feedback`): core, modules, implementations. The thumbs-down email is an EventBridge Pipe in `infra/` (D-270). Unit tests sit next to the code |
-| `ingestion/` | Python importers (GitLab, Confluence) on 1 shared engine |
+| `ingestion/` | TypeScript importers (GitLab, Confluence) on 1 shared scope run |
 | `eval/` | Answer and refusal regression harness through `/query` |
 | `frontend/` | The 2 Backstage plugins: the chat widget (frontend) and the backend plugin that forwards to the API |
 | `bruno/` | Bruno collection to call the deployed API by hand (`bruno/README.md`) |
@@ -44,13 +44,12 @@ Status lives in the ticket `Status:` lines under `.scratch/` and in [`docs/decis
 ./scripts/toolchain-check.sh                                            # toolchain check, 1 PASS or FAIL per tool
 pnpm install --frozen-lockfile
 pnpm run check    # typecheck -> eslint -> mermaid lint -> vitest (unit + architecture) -> cdk synth
-(cd ingestion && python3 -m unittest discover -s tests -t .)
 (cd eval      && python3 -m unittest discover -s tests -t .)
 zensical build --strict                                         # the only check on documentation links
 (cd frontend  && pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run pack:check)
 ```
 
-- `pnpm run check` does not cover the frontend, the Python suites or the documentation build.
+- `pnpm run check` does not cover the frontend, the Python eval suite or the documentation build.
 - Read the vitest test count, not only the exit code: "no tests" means a broken install (`pnpm install --frozen-lockfile` fixes it).
 - The same commands are the CI jobs ([`docs/ci-pipeline.md`](docs/ci-pipeline.md)). The GitLab pipeline has not run yet; the repository remote is GitHub, which does not run `.gitlab-ci.yml`.
 

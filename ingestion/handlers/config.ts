@@ -8,7 +8,6 @@ export const ALLOWED_PROJECTS_FILE = 'allowed-projects.json';
 export const ALLOWED_SPACES_FILE = 'allowed-spaces.json';
 
 export interface GitLabConfig {
-  readonly s3Bucket: string;
   readonly gitlabBaseUrl: string;
   readonly gitlabTokenSecretArn: string;
   /**
@@ -22,7 +21,6 @@ export function gitlabConfig(env: Env, bundleDir: string): GitLabConfig {
   // A missing, empty or malformed list file throws here (`loadAllowlist`), never a wide crawl.
   const allowedProjects = loadAllowlist(ALLOWED_PROJECTS_FILE, bundleDir);
   return {
-    s3Bucket: required('S3_BUCKET', env),
     gitlabBaseUrl: env.GITLAB_BASE_URL || 'https://gitlab.com',
     gitlabTokenSecretArn: required('GITLAB_TOKEN_SECRET_ARN', env),
     allowedProjects,
@@ -30,7 +28,6 @@ export function gitlabConfig(env: Env, bundleDir: string): GitLabConfig {
 }
 
 export interface ConfluenceConfig {
-  readonly s3Bucket: string;
   /**
    * The site (`https://<site>.atlassian.net`, email + API token) or the API gateway
    * (`https://api.atlassian.com/ex/confluence/<cloudId>`, scoped token).
@@ -43,7 +40,6 @@ export interface ConfluenceConfig {
 
 export function confluenceConfig(env: Env, bundleDir: string): ConfluenceConfig {
   return {
-    s3Bucket: required('S3_BUCKET', env),
     confluenceBaseUrl: required('CONFLUENCE_BASE_URL', env),
     confluenceSecretArn: required('CONFLUENCE_SECRET_ARN', env),
     spaces: loadAllowlist(ALLOWED_SPACES_FILE, bundleDir),

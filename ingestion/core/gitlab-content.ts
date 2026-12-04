@@ -1,14 +1,10 @@
 // GitLab content: Markdown normalization, front matter, identifiers, object keys and the metadata file.
 // Everything here is deterministic: identical input gives identical text, so the SHA write gate (I1)
 // sees only real content changes.
-import type { Document, SourceShape } from './engine-state.js';
 import { fit, parseEpoch } from './metadata.js';
 
 // Object-key prefix in the corpus bucket; the KB's S3 data source reads only this prefix.
 export const S3_PREFIX = 'gitlab';
-// The sync state lives outside every indexed prefix, so the data source never reads it. The importer's
-// IAM grant is scoped to this folder (infra/constructs/source-import-construct.ts).
-export const STATE_PREFIX = 'ingestion-state/gitlab/';
 // A metadata `stringListValue` holds 1 to 10 items (Bedrock MetadataAttributeValue).
 export const MAX_METADATA_IDENTIFIERS = 10;
 // Identifier kinds: `identifierKinds` in contracts/document-metadata.contract.json. Ingestion emits only
@@ -169,27 +165,3 @@ export function buildMetadata(doc: SourceDoc, modifiedAt?: number): string {
     identifiers: (doc.identifiers ?? []).slice(0, MAX_METADATA_IDENTIFIERS).map(identifierKey),
   }, 'identifiers');
 }
-
-/** 1 GitLab file rendered for the engine: the cleaned body and the typed metadata file. */
-export function documentFor(doc: SourceDoc): Document {
-  return {
-    key: s3KeyFor(doc.repo, doc.path),
-    body: cleanMarkdown(doc.content),
-    metadataJson: buildMetadata(doc),
-    version: doc.blobId ?? '',
-    label: doc.path,
-    parent: '',
-    projectOrSpace: doc.repo,
-    path: doc.path,
-  };
-}
-
-/** GitLab's sync state shape. A cursor is the default branch and its HEAD SHA. */
-export const GITLAB_SOURCE: SourceShape = {
-  name: 'gitlab',
-  checkpointPrefix: STATE_PREFIX,
-  keyPrefix: `${S3_PREFIX}/`,
-  cursorFields: ['defaultBranch', 'sha'],
-  optionalCursorFields: [],
-  documentPrefix: (project) => s3KeyFor(project, ''),
-};

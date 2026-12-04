@@ -1,6 +1,6 @@
 # 17 - Remove the Python and the old port leftovers
 
-Status: ready-for-agent
+Status: done
 Blocked by: 14, 16
 Spec: ../spec.md (sections 2.1, 3 RQ-110, RQ-115)
 
@@ -14,11 +14,11 @@ Delete what the redesign replaced. Replaces old ticket `ingestion-typescript/06`
 - Add 1 repo test: no tracked file matches `ingestion/**/*.py` (use `tests/support/repo.ts`).
 
 ## Done when
-- [ ] `git ls-files 'ingestion/*.py'` is empty (the lead runs it).
-- [ ] No import of a deleted file remains (`tsc` passes).
-- [ ] Coverage still at least 90 % in the 4 areas.
-- [ ] The sample files are unchanged, or their regeneration diff is in Comments.
-- [ ] Green checkpoint with test counts (3 backend commands, plus the frontend line is not needed).
+- [x] `git ls-files 'ingestion/*.py'` is empty (the lead runs it).
+- [x] No import of a deleted file remains (`tsc` passes).
+- [x] Coverage still at least 90 % in the 4 areas.
+- [x] The sample files are unchanged, or their regeneration diff is in Comments.
+- [x] Green checkpoint with test counts (3 backend commands, plus the frontend line is not needed).
 
 ## Test seam
 Full checkpoint, the new no-Python test, `doc-drift`.
@@ -35,3 +35,11 @@ Full checkpoint, the new no-Python test, `doc-drift`.
 
 - From ticket 14 (2026-12-03): (1) `ingestion/tests/import-handlers.test.ts` line 26 has the fake token `(a fake GitLab token, fixed by the lead)`; `tests/no-committed-credentials.test.ts` fails on it. Rename the fake value so it does not match the GitLab token pattern. (2) `tests/ingestion-engine-synth.test.ts` imports `STATE_PREFIX` from `ingestion/core/gitlab-content.ts` and `confluence-content.ts`; when you delete those files, use the literal `ingestion-state/<source>/`. (3) `infra/constructs/source-import-construct.ts` comments (`SOURCE_IMPORTS`) still name `STATE_PREFIX` in the old files.
 - From ticket 16 (2026-12-03): the old-to-new test map is in `../records/16-quality-gate.md`. Delete the files that map lists as replaced or dropped; `engine.test.ts` keeps only TestSharedHandler (region default and override, missing variable). `engine.test.ts` TestSourceIsolation and TestTestIsolation are covered by the new `source-isolation.test.ts`; delete them with the file. `gitlab-scope-adapter.test.ts` imports `GITLAB_DIFF_FILES_LIMIT` (and `COMPARE_MAX_PATHS`) from `core/gitlab-adapter.ts`: when you move the constants, update that import. `ScopeFile` has a required `counts` field now; cleanup builds its file through `openScope`, so nothing else needs it. The fake GitLab token in `import-handlers.test.ts` must stay without a real token prefix shape (the credentials test scans tracked files).
+
+- Result (2026-12-04, builder): 142 files deleted, listed in the scratch record before the delete. 9 old modules (`core/checkpoint-claim.ts`, `cleanup-removed-content.ts`, `confluence-adapter.ts`, `engine-run.ts`, `engine-state.ts`, `gitlab-adapter.ts`, `import-worker.ts`, `aws/checkpoint-store.ts`, `aws/s3-object-store.ts`); all `ingestion/**/*.py` and `requirements.txt`; `oracle/` and `fixtures/oracle/`; 25 old test files named by the ticket-16 map (plus `live/checkpoint.live.test.ts`, which tested the deleted store) and the 2 checkpoint-golden fixtures; the 3 old test helpers `support/runs.ts`, `stores.ts`, `sources.ts` and the Python helpers; `scripts/gen-seed-metadata.ts`, `gen-confluence-samples.ts`, `sample-import.ts`, with their 2 `package.json` scripts. `seed-metadata.test.ts` and `confluence-samples.test.ts` went with the generators.
+- Moved before deleting: `COMPARE_MAX_PATHS` and `GITLAB_DIFF_FILES_LIMIT` to `core/gitlab-scope-adapter.ts`; `NOT_UTF8` to `core/errors.ts`; the clients, the adapter and 2 tests now use `PermanentDocumentError` and `ListingUnavailable` from `core/errors.ts`; `sync-alarms.architecture.test.ts` imports the log terms from `scope-run.ts`; `PreconditionRefused` is imported from `core/errors.ts` (the re-export in `corpus-store.ts` is gone); `fake-s3.ts` takes `S3Sender` from `aws/s3-conditional.ts`; `ingestion-engine-synth.test.ts` uses the literal state folders.
+- Removed: `Document`, `SourceShape`, `STATE_PREFIX`, `GITLAB_SOURCE`, `CONFLUENCE_SOURCE`, `documentFor`, `documentForPage` (and their 3 tests), `readableText`, `checkDocument` and the 1 MB constants (and the `TestReadableText` tests of `common.test.ts`), `s3Bucket` of the handler config (and its test lines), the `contentTypeFor` test of `content.test.ts` (covered by `corpus-store.test.ts`), the old-worker re-export test of `scope-worker.test.ts`. `engine.test.ts` keeps only `TestSharedHandler`. Comments in `state.ts`, `errors.ts`, `scope-run.ts`, `import-lambda.ts` and `source-import-construct.ts` no longer name deleted files; the contract JSON comments name the TypeScript files.
+- Kept on purpose: `StateStore.listScopes` (no production caller; kept for tests). `buildMetadata(doc, modifiedAt?)` still falls back to the front-matter date when `modifiedAt` is absent: `content.test.ts` and 4 other keeper tests call it without a date, so making it required is a separate small change. `.python-version` stays (eval and the docs builder).
+- Samples: `pnpm run gen:seed-metadata -- --check` (11 metadata files) and `gen:confluence-samples -- --check` (20 objects) both passed before the generators went: no regeneration, no diff.
+- Counts: `pnpm run check` exit 0, vitest 148 files passed and 4 skipped, 2039 tests passed and 19 skipped. `cd eval && python3 -m unittest discover -s tests -t .`: 77 tests OK. Coverage (`test:coverage:ingestion`): aws 99.07 % lines and 95.35 % branches; core 99.53 and 98.18; handlers 95.91 and 97.14; sources 98.49 and 93.78. `find ingestion -name '*.py'` finds 0 files. New test: `tests/no-python-ingestion.test.ts`.
+- CI and tooling: the `ingestion` job is out of `.gitlab-ci.yml`; the `ingestion` line is out of the green checkpoint in `AGENTS.md` (3 commands); the Python allow entry is out of `.claude/settings.json`.

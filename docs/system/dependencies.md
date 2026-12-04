@@ -9,8 +9,8 @@ Check the lock files before changing a package. Follow the owner approval rule f
 
 | Language | Where | Runtime |
 |---|---|---|
-| TypeScript | The query Lambda (`src/`), the CDK stacks (`infra/`), the scripts (`scripts/`), the 2 Backstage plugins with the chat widget (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts`) |
-| Python | The Python Lambdas that import GitLab and Confluence pages into S3 and run the index steps (`ingestion/`), and the offline evaluation suite (`eval/`) | Python 3.14 (`.python-version`; `Runtime.PYTHON_3_14` in `infra/constructs/python-import-lambda.ts`) |
+| TypeScript | The query Lambda (`src/`), the ingestion Lambdas that import GitLab and Confluence pages into S3 and run the index steps (`ingestion/`, ADR-0025), the CDK stacks (`infra/`), the scripts (`scripts/`), the 2 Backstage plugins with the chat widget (`frontend/`) | Node.js 24 (`engines` in `package.json`; `Runtime.NODEJS_24_X` in `infra/constructs/query-api-construct.ts` and `infra/constructs/import-lambda.ts`) |
+| Python | The offline evaluation suite (`eval/`) and the docs builder (`requirements-docs.txt`). No Lambda runs Python | Python 3.14 (`.python-version`) |
 
 ### Why these 2 languages
 
@@ -21,16 +21,13 @@ Check the lock files before changing a package. Follow the owner approval rule f
 | TypeScript | **Layering is enforced.** A lint rule blocks AWS SDK imports in `src/core` and `src/modules`. An architecture test blocks the modules from importing implementations (AGENTS.md rule 3). Both checks need the code and the rule in 1 language. | `no-restricted-imports` in `eslint.config.mjs`; `tests/architecture/no-aws-in-core.architecture.test.ts` |
 | TypeScript | **CDK is TypeScript first.** Other languages reach CDK through a translation layer (jsii). The CDK tests synthesize the stacks in the same run as the Lambda tests. | `tests/architecture/` |
 | TypeScript | **Backstage plugins are TypeScript.** Backstage is a TypeScript and React platform. | `frontend/packages/backstage-plugin-rag*` |
-| Python | **No packaging step.** The importers use only the standard library (`urllib`) and `boto3`, which the Lambda runtime includes. The source is zipped as it is, with no pip and no Docker. | `Code.fromAsset` in `infra/constructs/python-import-lambda.ts`; `ingestion/requirements.txt` |
-| Python | **Only standard imports.** `ingestion/` imports only standard-library modules, the repo's own packages and `boto3`. `boto3` is imported lazily, so the unit tests run without it. | `ingestion/common/handler.py` |
 
 ### The cost of 2 languages
 
 | Cost | What handles it |
 |---|---|
 | 2 toolchains: Node.js with pnpm, and Python | `./scripts/toolchain-check.sh` checks both and prints the fix for each failure. It reads `.nvmrc`, `packageManager` in `package.json`, `.python-version` and `requirements-docs.txt`. |
-| 2 test runners: vitest for TypeScript, `unittest` for Python | The green checkpoint in `AGENTS.md` runs both, 1 at a time. |
-| 1 contract crosses the language line: the source record | The Python engine writes it and the TypeScript freshness check reads it. `contracts/source-record.contract.json` pins it for both sides. |
+| 2 test runners: vitest for TypeScript, `unittest` for the Python eval suite | The green checkpoint in `AGENTS.md` runs both, 1 at a time. |
 
 ### The rule for a new dependency
 
@@ -61,15 +58,14 @@ flowchart TD
 | `package.json` | `pnpm-lock.yaml` | Backend (`src/`) + CDK infra (`infra/`) |
 | `frontend/package.json` + `frontend/pnpm-workspace.yaml` | `frontend/pnpm-lock.yaml` | Both Backstage plugins (`packages/*`) |
 
-The repo also has **2 Python requirements files**. They are **pip inputs, not pnpm roots**:
+The repo also has **1 Python requirements file**. It is a **pip input, not a pnpm root**:
 
 - No `pnpm install` reads them.
-- Neither has a lock file. Both pin by `==` in the requirements file itself.
+- It has no lock file. It pins by `==` in the requirements file itself.
 
 | Requirements file | Lockfile | Installed by | What it serves |
 |---|---|---|---|
 | `requirements-docs.txt` | none (pip) | `pip install -r` | The Zensical docs site (`zensical`) |
-| `ingestion/requirements.txt` | none (pip) | `pip install -r` | Local parity only for the Python Lambdas (`boto3==1.44.5`); the deployed Lambdas ship no third-party packages and use the runtime's own `boto3` |
 
 ---
 
@@ -81,14 +77,14 @@ The repo also has **2 Python requirements files**. They are **pip inputs, not pn
 | Node (CI) | `node:24` image | `.gitlab-ci.yml` |
 | Node (frontend floor) | `engines.node >= 24` | `frontend/package.json` |
 | Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts` |
-| Python (Lambda runtime) | `Runtime.PYTHON_3_14` | `infra/constructs/python-import-lambda.ts` |
+| Node (ingestion Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/import-lambda.ts` (`ingestionFunction`) |
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
 | Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
 | Linter | ESLint 10 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
 | IaC | AWS CDK v2 - library `aws-cdk-lib` **2.277.0**, CLI `aws-cdk` **2.1148.1**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
 | CDK app runner | `tsx` (no pre-compile step for synth) | `cdk.json` |
 | Docs generator | Zensical, classic theme variant, `docs_dir: docs`, mermaid via `pymdownx.superfences` | `mkdocs.yml`, `requirements-docs.txt` |
-| CI | GitLab CI: 6 `validate` jobs (`backend` runs `pnpm run check` = `tsc → eslint → lint:mermaid → vitest → cdk synth`), then the manual `deployment:review` and `deployment:production` | `.gitlab-ci.yml`, `package.json`, `docs/ci-pipeline.md` |
+| CI | GitLab CI: 5 `validate` jobs (`backend` runs `pnpm run check` = `tsc → eslint → lint:mermaid → vitest → cdk synth`), then the manual `deployment:review` and `deployment:production` | `.gitlab-ci.yml`, `package.json`, `docs/ci-pipeline.md` |
 
 ---
 
@@ -169,14 +165,6 @@ Install with `python3 -m pip install -r requirements-docs.txt`, which is what CI
 job does. Note `mkdocs.yml` sets `theme.font: false` and vendors fonts + mermaid locally so the
 site renders offline.
 
-## Python — ingestion Lambdas (`ingestion/requirements.txt`)
-
-| Package | Pin | Why |
-|---|---|---|
-| `boto3` | `==1.44.5` | **Local development parity only.** The deployed Lambdas ship with *no* third-party packages: stdlib `urllib` for GitLab/Confluence + the Lambda runtime's bundled boto3. `Code.fromAsset` zips the source with no bundling step (`infra/constructs/python-import-lambda.ts`). |
-
-Tests use stdlib `unittest` + in-memory fakes - no extra test dependencies.
-
 ---
 
 ## Vendored (not package-managed) third-party code
@@ -214,13 +202,12 @@ The root has `vitest 5.1.1` and TypeScript 6.0.3. The frontend has `vitest 2.1.9
 
 ### 5. Every Node Lambda bundles its own AWS SDK (Low)
 
-`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, and the eval runner. The pinned `@aws-sdk/*` clients go into each artifact.
+`bundling: { externalModules: [] }` is set on the query Lambda, the Budget watcher, the eval runner and the 6 ingestion Lambdas (`ingestionFunction`). The pinned `@aws-sdk/*` clients go into each artifact.
 The artifacts are larger. An AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. This is deliberate: the pinned SDK version ships.
 
-### 6. `boto3==1.44.5` is a pin that nothing deploys (Low)
+### 6. The ingestion Lambdas no longer use an unpinned SDK (resolved)
 
-The pin is for local parity only. The deployed Python Lambdas use the boto3 of the `PYTHON_3_14` runtime, so local tests and production use different SDK versions by design.
-This is safe while the calls are long-stable S3, DynamoDB and Secrets Manager operations. A newer API can break it. Mitigation: use only long-stable APIs.
+The ingestion Lambdas used to run Python on the runtime's own `boto3`. They are Node.js 24 now and bundle the pinned SDK (item 5), so local tests and production use the same SDK version.
 
 ### 7. Vendored Mermaid has no dependency tracking (Low)
 

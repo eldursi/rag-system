@@ -2,7 +2,7 @@
 // mocks: `GitLabHttpSource` (ingestion/sources/gitlab-client.ts) against a fake GitLab REST API and the
 // error shapes the real `fetch` raises.
 import { describe, expect, it, vi } from 'vitest';
-import { ListingUnavailable, PermanentDocumentError } from '../core/engine-state.js';
+import { ListingUnavailable, PermanentDocumentError } from '../core/errors.js';
 import { RetryPolicy, WaitRequired } from '../core/retry.js';
 import { GitLabHttpSource } from '../sources/gitlab-client.js';
 import type { GitLabFile } from '../core/gitlab-source.js';

@@ -1,6 +1,5 @@
 // The errors of the scope-state design (spec 2.11). Each class sets an explicit `name`: the name reaches
-// Step Functions, alarms and the ops email (`keepNames: true` keeps it in the bundle). The old copies in
-// `engine-state.ts` stay until ticket 17; new code imports from here only.
+// Step Functions, alarms and the ops email (`keepNames: true` keeps it in the bundle).
 
 /** A state file that does not parse, has an unknown shape, or names another scope. The call stops. */
 export class StateCorruptError extends Error {
@@ -17,6 +16,9 @@ export class ListingUnavailable extends Error {
     this.name = 'ListingUnavailable';
   }
 }
+
+/** The hold-back reason of a body that is not valid UTF-8. */
+export const NOT_UTF8 = 'not UTF-8';
 
 /**
  * A document that fails the same way until it changes (not UTF-8). `version` is the real version identity

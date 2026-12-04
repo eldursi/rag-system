@@ -47,7 +47,7 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 ## When a sync cannot update a page
 
 - **A page cannot be read temporarily:** the old copy stays. The import is incomplete and the last complete sync does not advance.
-- **A page is excluded:** a page over 1 MB, invalid UTF-8, or metadata over the cap is excluded.
+- **A page is held back:** a page with invalid UTF-8, metadata over the cap, or a read that failed in 3 runs is held back. The importer reads it again on every import.
   The old copy stays, but its metadata is marked deprecated, so answers leave it out.
   The importer retries the page after its source version changes. The index reports a partial update, and the Owner receives an alarm.
 - **A project or space cannot be listed:** its old content remains. Answers can still use that content.

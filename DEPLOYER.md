@@ -206,7 +206,7 @@ Do each check below. Write down every value: section 3 uses them.
      | `s3vectors:GetIndex` | `arn:aws:s3vectors:eu-west-1:<ACCOUNT_ID>:bucket/*/index/*` | `deployment:review` | Reads the index mode. Without it, a review after the first deploy fails. |
      | `ce:ListCostAllocationTags` | `*` (Region us-east-1) | `deployment:review` | Reads the cost tag status. Without it, the cost-tag check only warns. |
 
-     The image-publishing role is not needed. The 6 validation jobs need no AWS rights.
+     The image-publishing role is not needed. The 5 validation jobs need no AWS rights.
    - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
      GitLab ignores it. Do not edit it.
 
@@ -327,12 +327,45 @@ synthesized templates.
 
 ```mermaid
 flowchart TD
-  A["Steps 1 to 3: push, merge,<br/>6 validation jobs green"] --> B["Step 4: run deployment:review"]
+  A["Steps 1 to 3: push, merge,<br/>5 validation jobs green"] --> B["Step 4: run deployment:review"]
   B --> C["Steps 5 and 6: read the diff,<br/>get a written yes within 1 day"]
   C --> D["Step 7: run deployment:production"]
   D --> E["Steps 9 and 10: Deployer steps<br/>email, tokens, cost tag"]
   D -.->|"fails"| F["Step 8: read the first<br/>CREATE_FAILED event"]
 ```
+
+### Switch an account to the TypeScript ingestion (ADR-0025, ADR-0026)
+
+Do this once, for an account that ran the earlier Python ingestion. A new account skips it: its first sync starts from
+nothing. The new ingestion keeps its memory in a different form (1 state file per project or space), and it cannot read
+the old memory. So the documents are imported again, and the Knowledge Base embeds them again. This costs embeddings.
+Use the dev account first.
+
+1. Pause the sync: set context `syncSchedulesEnabled` to `false` and deploy, or disable the 2 schedules in the console.
+   (Do not use the Content pause: it blocks every answer.) Then wait until no
+   ImportSource or IndexSource run is open and no `lock#` item exists (the commands in "Before you update an account
+   that already has the stacks" below list both).
+2. Deploy the reviewed commit (section 4). In dev: `./scripts/deploy-dev.sh`.
+3. Empty the old content and the old memory in the corpus bucket, and delete the old source records. List first, with the
+   exact command that you will run, then run it:
+
+   ```bash
+   CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
+     --query "StackResources[?ResourceType=='AWS::S3::Bucket' && contains(LogicalResourceId,'CorpusBucket')].PhysicalResourceId" --output text)
+   for P in gitlab confluence ingestion-state; do aws s3 rm "s3://$CORPUS_BUCKET/$P/" --recursive --dryrun; done
+   # Read the list. Then the same commands without --dryrun:
+   for P in gitlab confluence ingestion-state; do aws s3 rm "s3://$CORPUS_BUCKET/$P/" --recursive; done
+   ```
+
+   The bucket keeps old versions. A delete leaves a delete marker, and the new importer can write the same key again after
+   it (a test pins this). If the first sync fails with `CorpusWriteRefused` on a key, delete every version of that key instead.
+   Delete the `lock#<source>` and `source#<source>` items of the system state table with the commands under "Before you
+   update an account that already has the stacks" (the dry-run list must hold only those items).
+4. Start 1 sync by hand for each source (ImportSource, input `{"source":"<name>"}`). Watch it to the end. Then watch the
+   Knowledge Base ingestion jobs: `numberOfDocumentsFailed` must be 0, and the old vectors must go (`numberOfDocumentsDeleted`).
+5. Resume the schedule: set `syncSchedulesEnabled` to `true` and deploy again, or enable the 2 schedules.
+
+If a step fails, stop and report. Do not edit state files by hand: use "Reset 1 scope" in `docs/RUNBOOK.md`.
 
 ### Before you update an account that already has the stacks (D-266)
 
@@ -382,16 +415,16 @@ Otherwise, 4 steps before section 4, step 7:
 1. **Put this repository into the company GitLab.** Push this repository to the GitLab project from
    owner answer 9. If the project does not exist, the owner creates it and gives you access. Make its
    default branch protected. Set the CI/CD settings of section 2, check 7.
-   - Worked when: the pipeline of the pushed branch starts and shows the 6 validation jobs.
+   - Worked when: the pipeline of the pushed branch starts and shows the 5 validation jobs.
 
 2. **Commit the configuration.** Put the filled `deployment/production.json` on a new branch. Open a
    merge request. The Owner reviews it and merges it to the protected branch.
-   - Worked when: the pipeline of your branch shows 6 green jobs.
+   - Worked when: the pipeline of your branch shows 5 green jobs.
    - The 2 deploy jobs do not appear on this branch. That is on purpose.
 
-3. **Open the pipeline of the protected branch.** After the merge, GitLab runs the same 6 jobs on
+3. **Open the pipeline of the protected branch.** After the merge, GitLab runs the same 5 jobs on
    the protected branch.
-   - Worked when: the 6 jobs are green, and the jobs `deployment:review` and `deployment:production`
+   - Worked when: the 5 jobs are green, and the jobs `deployment:review` and `deployment:production`
      show as manual. If they are missing, `DEPLOYMENT_ENABLED` is not set or not protected.
    - A validation job fails: the pipeline has never run in a real GitLab before. Stop and report.
 

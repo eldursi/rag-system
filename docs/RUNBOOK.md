@@ -45,7 +45,7 @@ refusal. A request with empty text gets 400. `POST /feedback` accepts a verdict.
 A Bruno collection holds ready-made manual calls to `/query` and `/feedback`. Find it in `bruno/rag-system/` (see `bruno/README.md`).
 
 **CI verification jobs (`stage: validate` in `.gitlab-ci.yml`).** CI means continuous integration:
-the automatic checks that the pipeline defines for every change. The pipeline is defined but has never run. The jobs are `backend`, `ingestion`, `eval-harness`,
+the automatic checks that the pipeline defines for every change. The pipeline is defined but has never run. The jobs are `backend`, `eval-harness`,
 `eval-gate`, `documentation` and `frontend`. You can run each job by hand with the command in its definition.
 `tests/doc-drift.test.ts` fails if a job is missing from this list.
 
@@ -237,13 +237,21 @@ stateDiagram-v2
   It is marked unreadable and keeps every document. The run completes, and the last complete sync advances with
   `partial: true`. Its old text keeps answering with `stale: false`. Only
   `index.partial` and `StaleProjects-<source>` show the problem.
-- **A document is excluded** (over 1 MB, not UTF-8 text, or a metadata file over the size cap). The run completes,
+- **A document is held back** (not UTF-8 text, a metadata file over the size cap, or a document that failed to read in 3 runs). The run completes,
   and the last complete sync advances with `partial: true`. Retrieval drops that document (see the table above).
   `partial` stays true until the document is fixed at the source. `HeldBackDocuments-<source>` shows which source.
+  There is no size cap on a body. A held-back document is read again on every import, so a fix at the source is picked up
+  by the next run. A read that fails in 3 runs is held back with the reason `unread-3-runs`; a retry that fails again
+  writes no new `RAG_INGEST_HELD_BACK` line.
+- **What a call reports.** `RAG_INGEST_SCOPE_DONE` is 1 line per call. Fields: `source`, `projectOrSpace`, the result (`status`, plus `partial`, `retryAfterSeconds` or `error`), `calls`, `http429`, `rateRemaining`, `stateBytes`, `written`, `removed`, `unread` and `heldBack`. It holds paths, ids and counts, never document text.
+- **A call found the keys of a dead call.** The log line `RAG_INGEST_RECOVERED` names the scope and the keys of the
+  batch that was writing when an earlier call died. The new call fetches those keys again and writes them again. It
+  deletes nothing and does not block indexing. No alarm and no action: use the line to see that a crash happened.
 
 ### Withdrawn content
 
-What the sync removes by itself, and what needs the procedure below. A removal marker marks a document
+What the sync removes by itself, and what needs the procedure below. Cleanup by prefix removes a scope that left the
+configured list: it deletes the documents under the scope's prefix and then its state file, under an owner mark. A removal marker marks a document
 as removed. Its vectors can remain until a successful Knowledge Base ingestion job. A metadata file is a small
 JSON file next to each document that holds its metadata.
 
@@ -251,9 +259,16 @@ JSON file next to each document that holds its metadata.
 |---|---|---|---|
 | **Deleted at the source:** a GitLab file deleted or renamed, or a Confluence page gone from every configured space | Yes: marked removed, even when that run is otherwise incomplete. Its vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | none | None. Use the procedure if it cannot wait. |
 | **Marked deprecated:** front matter `deprecated: true`, or the Confluence `deprecated` label, even when only the label changed | Yes: the sync rewrites the metadata file, and retrieval drops the document. The space listing reads the labelled pages, so a label-only change is fetched. | none | None |
-| **A newer version is excluded:** over 1 MB, not UTF-8 text, or a metadata file over the size cap | Not cited: the old object stays, but its metadata file turns `deprecated: true`. | `GitLabImportHeldBackAlarm` (`HeldBackDocuments-<source>`) | Fix the document at the source. |
+| **A newer version is held back:** not UTF-8 text, a metadata file that is malformed or over the size cap, or a read that failed in 3 runs | Not cited: the old object stays, but its metadata file turns `deprecated: true`. | `GitLabImportHeldBackAlarm` (`HeldBackDocuments-<source>`) | Fix the document at the source. |
 | **A project or space cannot be listed:** private, archived or unreadable to the token | **No:** it is marked unreadable and keeps its text, and answers look normal. | `GitLabImportStaleProjectAlarm` (`StaleProjects-<source>`), `index.partial` | The procedure below |
 | **A removal marker deleted the S3 object** | **Not yet:** the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`. | The job status | Confirm `COMPLETE`. The next scheduled run starts a new job even when the source has not changed. |
+
+Cleanup log lines (the cleanup Lambda log):
+- `<source> cleanup deferred scope <scope>`: the scope is under the live owner mark of another call. Cleanup skips it and the run ends with
+  `CleanupDeferred` (see [Sync failure emails](#sync-failure-emails)). The next scheduled import cleans it.
+- `<source> cleanup ignores state key <key>`: a file under `ingestion-state/<source>/` has a name that no scope writes. Cleanup does not
+  touch it. Delete it by hand.
+- A removed scope whose state file is corrupt stops the cleanup with `StateCorruptError`: reset that scope ("Reset 1 scope").
 
 **Urgent removal of a project, space or file:**
 
@@ -360,7 +375,7 @@ incident, you wrongly decide that a working control has failed.
   it, and the `RAG_INGEST_PROJECT_STALE` log line gives the reason. A reason with HTTP 401, 403 or 404 may be an access
   revocation: ask the content owner the same day. If the project or space is no longer readable by all employees (ADR-0010),
   remove it from `gitlabProjects` or `confluenceSpaces` and deploy. The next import's cleanup deletes its documents,
-  metadata files and checkpoint, and the next ingestion job removes its vectors. Use the urgent page
+  metadata files and state file (cleanup by prefix), and the next ingestion job removes its vectors. Use the urgent page
   removal procedure first when the text must go before that.
 - A removal marker deletes the S3 object, but the vectors stay until a Knowledge Base ingestion job ends `COMPLETE`.
 
@@ -462,14 +477,14 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   | `CostControlBudgetWatcherErrorsAlarm` | The Budget watcher Lambda failed. A budget breach may then not engage the Spend stop. | Read the Budget watcher's log. During a breach, engage the Spend stop by hand. Report the error to the builder. |
   | `CostControlBudgetWatcherUnrecognisedAlarm` | The Budget watcher could not identify a message as a Budgets notification (`RAG_BUDGET_WATCHER_UNRECOGNISED`). The Spend stop did **not** engage. | Read the log line. If it was a real breach, engage the Spend stop by hand. Report the new message shape to the builder. |
   | `FeedbackNotifyDlqAlarm` | A thumbs-down email failed 3 times or was over 1 hour old, so the email is lost. Users are not affected. The report stays in `FeedbackTable`. | Read the message in `FeedbackNotifyDlq` and the Pipe error log (note 5). See "Feedback emails" below. |
-  | `GitLabImportErrorsAlarm` | The GitLab importer Lambda failed: `LockLost`, `StateCorruptError`, `CheckpointOwned`, a start-up error, or a timeout. The import fails (note 6). | Read the importer log and the "import failed" email. Follow the `error` row in [Sync failure emails](#sync-failure-emails). |
+  | `GitLabImportErrorsAlarm` | The GitLab importer Lambda failed: `LockLost`, `StateCorruptError`, `ScopeOwned`, `CorpusWriteRefused`, a start-up error, or a timeout. The import fails (note 6). | Read the importer log and the "import failed" email. Follow the `error` row in [Sync failure emails](#sync-failure-emails). |
   | `ConfluenceImportErrorsAlarm` | The Confluence importer Lambda failed. Causes as for GitLab (note 6). | As for `GitLabImportErrorsAlarm`. |
   | `GitLabImportDurationAlarm` | A GitLab importer call ran 840 s or more of its 900 s timeout: it ran past its stop point (note 7). | Act only if `GitLabImportErrorsAlarm` fires with it (a timeout). Then report the `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` lines to the builder. |
   | `ConfluenceImportDurationAlarm` | A Confluence importer call ran 840 s or more of its 900 s timeout: it ran past its stop point (note 7). | As for `GitLabImportDurationAlarm`. |
   | `GitLabImportStaleProjectAlarm` | A GitLab project could not be listed; it keeps its documents. When every project failed, often a rejected token (HTTP 401), the import failed too (note 8). | Read `RAG_INGEST_PROJECT_STALE` in the importer log: it names the project and the reason. For 401, replace the token: `DEPLOYER.md` section 4, step 9. |
   | `ConfluenceImportStaleProjectAlarm` | A Confluence space could not be listed; it keeps its documents. When every space failed, often a rejected token (HTTP 401), the import failed too (note 8). | As for `GitLabImportStaleProjectAlarm`. |
-  | `GitLabImportHeldBackAlarm` | A GitLab document was excluded: not UTF-8, over 1 MB, or a metadata file over the cap. Retrieval drops it. Metric: `HeldBackDocuments-gitlab`. | Read `RAG_INGEST_HELD_BACK` in the importer log; fix the document at the source. |
-  | `ConfluenceImportHeldBackAlarm` | A Confluence document was excluded, as for GitLab. Metric: `HeldBackDocuments-confluence`. | As for `GitLabImportHeldBackAlarm`. |
+  | `GitLabImportHeldBackAlarm` | A GitLab document was held back: not UTF-8, a metadata file malformed or over the cap, or unread in 3 runs. Retrieval drops it. Metric: `HeldBackDocuments-gitlab`. | Read `RAG_INGEST_HELD_BACK` in the importer log; fix the document at the source. |
+  | `ConfluenceImportHeldBackAlarm` | A Confluence document was held back, as for GitLab. Metric: `HeldBackDocuments-confluence`. | As for `GitLabImportHeldBackAlarm`. |
   | `S3VectorsKbKbIngestionFailureAlarm` | An ingestion job could not index 1 or more documents (`number_of_resources_failed` above 0). The job can still end `COMPLETE`. | Run `aws bedrock-agent get-ingestion-job` and read the failure reasons. Fix the document at the source, then start ImportSource. |
   | `ImportSourceTimedOutExecutionsAlarm` | An ImportSource run hit its 12-hour timeout. No email went out. Its source lock stays until its expiry plus 960 s (note 9). | Read the last child executions in the run history. Do not redrive: redrive is denied (`SyncNoRedrive`). |
   | `ImportSourceAbortedExecutionsAlarm` | Someone stopped an ImportSource run. Its source lock and the old last complete sync stay (note 9). | Confirm the stop was intended. Stop any child execution that still runs ("To stop ingestion", step 4). |
@@ -497,18 +512,18 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
        `verdict = down` by `timestamp`.
     6. `GitLabImportErrorsAlarm`: a Lambda error makes the child execution `unsafe`. ImportSource then marks the lock
        draining, waits 960 s, releases it, emails "RAG sync: import failed" and ends in `ImportFailed`. Each project or
-       space keeps its own checkpoint, and the next schedule resumes. A rejected token (HTTP 401) does **not** fire this
+       space keeps its own state file, and the next schedule resumes. A rejected token (HTTP 401) does **not** fire this
        alarm: the listing fails without a Lambda error (note 8).
     7. `GitLabImportDurationAlarm`: an importer call stops when 120 s of its 900 s are left (`TIME_MARGIN_MS`), so a
        call with more work runs about 780 s. The alarm fires at 840 s, so it fires only when 1 step overran the margin
        (D-266; read from the code, not yet seen live). Real danger: 1 step of 25 documents that takes longer
-       than 120 s, so the call times out. The fix is a code change (`CHECKPOINT_EVERY` or the time margin), not a setting.
+       than 120 s, so the call times out. The fix is a code change (`BATCH_SIZE` or the time margin), not a setting.
     8. `GitLabImportStaleProjectAlarm`: 1 project or space unreadable gives a partial import, and answers carry
        `index.partial: true`. Every project or space unreadable gives the email "RAG sync: import failed" with
        `ListingUnavailable`; the lock is released at once. If the project was withdrawn on purpose, follow "Withdrawn content" above.
     9. `ImportSourceTimedOutExecutionsAlarm`, `ImportSourceAbortedExecutionsAlarm`: the next schedule recovers the lock only
        after the expiry (45,000 s from the run's start) plus the 960 s drain: about 12 h 46 min after that run started.
-       Each project or space resumes from its checkpoint.
+       Each project or space resumes from its state file.
 
 - **Expect `SourceFreshnessAlarm-<source>` to fire on a fresh stack. This is not a fault.**
 
@@ -676,7 +691,7 @@ deliberately rejects the checked-in recipient `replace-me@example.invalid` befor
 ## Concurrent-sync safety - read before any manual ingestion
 
 Each source has 1 source lock: the item `lock#<source>` in SystemStateTable
-(`ingestion/common/lock.py`). It names its owner, `import#<run>` or `index#<run>`. 1 hold lasts from the import to the
+(`ingestion/aws/source-lock.ts`). It names its owner, `import#<run>` or `index#<run>`. 1 hold lasts from the import to the
 end of its indexing job (ADR-0022, D-265):
 
 ```mermaid
@@ -703,8 +718,8 @@ stateDiagram-v2
 - A usable import sends its index request and keeps the record. IndexSource moves the same record to `index#<run>`.
   FinaliseResult removes it after the Knowledge Base job ends; a commit removes it in the same transaction as the
   last complete sync. So no import writes to a source while its job reads it.
-- A takeover never passes through "Free": the new run replaces the old owner with 1 conditional write (`lock.py`
-  `acquire_import`).
+- A takeover never passes through "Free": the new run replaces the old owner with 1 conditional write (`source-lock.ts`
+  `acquireImport`).
 - Expiry is fixed and never renewed: import 45,000 s from its start (12 h plus 30 min for the queue), index 86,400 s from
   the IndexSource start.
 - A run that finds the record held **skips**: it ends in the state `Skipped`, writes nothing and sends no
@@ -776,7 +791,7 @@ The next 2 commands do **different** things:
 | `start-ingestion-job` | No: it re-indexes what is **already in S3** and never runs the importers | No | No | Re-index the existing S3 content, for example after you regenerate metadata files |
 
 A manual `start-ingestion-job` takes no lock, and `AcquireImport` checks Bedrock only for an `index#` holder
-(`lock.py` `_safe_to_recover`). So a scheduled import can write while the manual job reads. Before a manual job,
+(`source-lock.ts`, the safe-recovery check). So a scheduled import can write while the manual job reads. Before a manual job,
 disable the schedules and confirm that no `lock#<source>` item exists.
 
 ## Sync failure emails
@@ -791,16 +806,20 @@ is never affected. Unless a row says otherwise, the next scheduled run retries b
 | `error` | Meaning | Source lock | First action |
 |---|---|---|---|
 | `ListingUnavailable` | No project or space could be listed, most often a rejected token (HTTP 401). `GitLabImportStaleProjectAlarm` fires with it. | Released at once | Read `RAG_INGEST_PROJECT_STALE` in the importer log. For 401, replace the token (`DEPLOYER.md` section 4, step 9), then start ImportSource. |
-| `StateCorruptError` | 1 checkpoint does not parse, has another version, or holds a key outside the source. Every run fails the same way until it is fixed. | Released after the 960 s drain | Find the project or space in the importer log. Delete its checkpoint once (below), then start ImportSource. |
-| `LockLost` | An importer call found another owner, an expired lock, or the `draining` mark. | Released after the drain, if this run still owns it | Nothing when another run owns the source. Otherwise wait for the next schedule. |
-| `CheckpointOwned` | An importer call found a live claim of another call on the same project or space. | Released after the drain | Nothing: the claim expires before the next schedule. |
-| `UnrepairedClaims` | Cleanup found a checkpoint that still holds the claim of a stopped call. | Released after the drain | Nothing: the next call of that project or space repairs it. |
-| `CleanupUnsafe` | Cleanup found a removed project or space whose checkpoint holds a key outside it. | Released after the drain | Report it to the builder with the cleanup Lambda log. The cleanup Lambda has no alarm. |
+| `StateCorruptError` | 1 state file does not parse, has an unknown shape, or names another scope. A child that hits it returns `unsafe`. Every run fails the same way until it is fixed. A removed scope with a corrupt state file also stops the cleanup with this error. | Released after the 960 s drain | Find the project or space in the importer log. Reset that scope ("Reset 1 scope" below), then start ImportSource. |
+| `LockLost` | An importer call or the cleanup found another owner, an expired lock, or the `draining` mark. The child returns `unsafe`. | Released after the drain, if this run still owns it | Nothing when another run owns the source. Otherwise wait for the next schedule. |
+| `ScopeOwned` | An importer call or the cleanup found a live owner mark of another call on the same project or space, or a state write was refused (another writer, or an answer that was lost). The child returns `unsafe`. It replaces the old error `CheckpointOwned`. | Released after the drain | Nothing: the owner mark expires before the next schedule, and the next call reads the state file as it is. |
+| `CorpusWriteRefused` | A conditional write or delete of a document object was refused, and the importer could not adopt the stored bytes (they differ from the new bytes). The child returns `unsafe`. | Released after the drain | Find the key in the importer log. Check for a second writer on the corpus bucket (a manual upload, an older run). The next call reads the object again; reset the scope if it repeats. |
+| `ImportRequestInvalid` | An importer call got a bad event: a source that is not this Lambda's, an owner that does not start with `import#`, or a project or space that is not in the bundled list. The child returns `unsafe`. | Released after the drain | Read the importer log. A list change needs a redeploy (D-121); a call from outside ImportSource is not expected. |
+| `CleanupUnsafe` | Cleanup found a removed project or space whose name overlaps a configured one (one is a `/`-prefix of the other). | Released after the drain | Report it to the builder with the cleanup Lambda log. The cleanup Lambda has no alarm. |
+| `CleanupDeferred` | Cleanup finished, but it skipped at least 1 removed scope because another call holds a live owner mark on it. Removed content may still sit in the corpus, so no index request is sent. | Released after the drain | Nothing: the next scheduled import cleans the scope after the owner mark expires. |
 | `InvalidImportResult` | A child or the cleanup returned a result of an unknown shape. | Released (after the drain when a child returned it) | Report it to the builder with the execution history. |
-| A timeout, such as `Sandbox.Timedout`, or another Lambda error | An importer call, the cleanup or the Map failed. `GitLabImportErrorsAlarm` fires for an importer error. | Released after the drain | Read the importer log; see alarm note 7. The next run resumes from the checkpoints. |
+| A timeout, such as `Sandbox.Timedout`, or another Lambda error | An importer call, the cleanup or the Map failed. `GitLabImportErrorsAlarm` fires for an importer error. | Released after the drain | Read the importer log; see alarm note 7. The next run resumes from the state files. |
 | An error from `AcquireImport` | The ownership check failed before any import (acceptance Lambda `IndexSourceAcceptFn`). | Released at once, if it was taken | Read the acceptance Lambda log. |
 | An SQS error | `SendIndexRequest` failed after 3 tries. If the message did arrive, an "index failed: `LockLost`" email follows. | Released at once | Check the queue and its permissions. |
 | `error` ends with `(MarkDraining failed with <error name>: the source lock stays held until its expiry plus 960 s)`, after the original error | `MarkDraining` failed, so there is no wait and no release. | Kept until expiry plus 960 s, about 12 h 46 min after the run started | Nothing at once: the sync resumes after that time. Do not delete the lock (note below). |
+
+`DocumentReadFailed` is not an email. A child returns it as a result when a listed document stayed unread (below 3 runs). The import is then incomplete: the index request goes out with `importComplete: false`, and the Last complete sync does not move. A document that fails in 3 runs is held back instead (`RAG_INGEST_HELD_BACK`, reason `unread-3-runs`).
 
 **"RAG sync: index failed"**
 
@@ -815,16 +834,23 @@ is never affected. Unless a row says otherwise, the next scheduled run retries b
 | A DynamoDB error from `RecordIndexJob` | The job started, but its id was not written on the lock. | **Kept** | Nothing at once. The next schedule lists the active jobs of that source and recovers the lock when none runs. |
 | A Lambda error from `FinaliseResult` | The final step failed after 3 tries. | **Kept** | Read the FinaliseResult Lambda log (`IndexSourceFinaliseFn`). The next schedule recovers the lock as above. |
 
-**Delete 1 corrupt checkpoint** (`StateCorruptError`). The object name is the URL-encoded project or space
-(`ingestion/common/checkpoint_store.py`). The next run imports that project or space again in full. A document that
-was deleted at the source before then keeps its stored object, because the new checkpoint no longer lists it
-(`engine.py` `decode_checkpoint`). For a clean rebuild, also delete that project's or space's corpus prefix.
+**Reset 1 scope** (`StateCorruptError`, or a repeated `CorpusWriteRefused`). A scope is 1 project or 1 space. Its state file
+is `ingestion-state/<source>/<URL-encoded scope>.json` (`ingestion/aws/state-store.ts`) and its documents sit under
+`gitlab/<project>/` or `confluence/<space>/`. A reset deletes both, so the next run imports the scope from nothing and
+the Knowledge Base embeds its documents again (this costs embeddings).
+
+1. Pause the sync: disable the 2 schedules (context `syncSchedulesEnabled` set to `false` and a deploy, or in the console). Do not use the Content pause: it blocks every answer.
+2. Wait until the source is drained: no ImportSource or IndexSource run is open for it, and no `lock#<source>` item exists.
+3. Delete the scope's objects under its prefix, then its state file (the commands below).
+4. Resume the schedule. Start ImportSource for the source once and watch it to the end.
 
 ```bash
 CORPUS_BUCKET=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
   --query "StackResources[?ResourceType=='AWS::S3::Bucket' && contains(LogicalResourceId,'CorpusBucket')].PhysicalResourceId" --output text)
-aws s3 ls "s3://$CORPUS_BUCKET/ingestion-state/<source>/scopes/"             # find the object first
-aws s3 rm "s3://$CORPUS_BUCKET/ingestion-state/<source>/scopes/<encoded name>.json"
+aws s3 ls "s3://$CORPUS_BUCKET/ingestion-state/<source>/"                      # find the state file first
+aws s3 rm "s3://$CORPUS_BUCKET/<source>/<scope>/" --recursive --dryrun         # list exactly what goes
+aws s3 rm "s3://$CORPUS_BUCKET/<source>/<scope>/" --recursive                  # the same command, without --dryrun
+aws s3 rm "s3://$CORPUS_BUCKET/ingestion-state/<source>/<encoded scope>.json"
 ```
 
 **Do not delete a kept lock while an importer call may still run.** After a failed `MarkDraining`, the record has no
@@ -849,7 +875,7 @@ aws stepfunctions start-execution --state-machine-arn "$SM" \
 
 - A replay works only while the import that sent the request still owns the source lock: the DLQ case. An expired
   import that no run took over still hands over. Any other owner, or a free record, ends the replay with `LockLost`,
-  because the request may be older than the S3 content (`lock.py` `take_over`).
+  because the request may be older than the S3 content (`source-lock.ts` `takeOver`).
 - **Do not replay a failed IndexSource run.** Its acceptance moved the lock to `index#<old run>`, or the run freed it,
   so a replay always ends with `LockLost`. To retry a failed index run, start ImportSource for that source again
   ("Re-ingest / refresh the corpus"). It rewrites only changed content and sends a fresh request.
@@ -912,7 +938,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   | `FeedbackTable` | PITR restores verdicts that still exist within its 35-day window. Raw verdicts carry a 30-day TTL by design, so nothing older exists to restore. |
   | `ConversationTable` | Open conversations restart. Each item expires 24 h after its last turn anyway. |
 
-  For production, stop and report. Do not delete checkpoints or stacks without an approved recovery plan.
+  For production, stop and report. Do not delete state files or stacks without an approved recovery plan.
 
 - **WARNING - replacing SystemStateTable silently DISENGAGES both latched controls.** Each of the
   2 safety latches is a single row in that table. Both treat a missing row as "not engaged":
@@ -935,8 +961,8 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   `GitLabImportHeldBackAlarm` and `ConfluenceImportHeldBackAlarm` fire, and answers carry
   `index.partial: true`. The cause is usually a long **URL or title**. **Fix it at the source.** Shorten the
   title or path, or remove that document from the configured scope. The cap rule (1 KB and 35 keys,
-  the importer excludes it at 921 bytes and 30 keys) is in `AGENTS.md`, "Cannot change in place". The margin is tested in
-  `ingestion/tests/test_metadata_size_budget.py`.
+  the importer holds it back at 921 bytes and 30 keys) is in `AGENTS.md`, "Cannot change in place". The margin is tested in
+  `ingestion/tests/metadata-size-budget.test.ts`.
 - **Dev reset.** Some settings of the Knowledge Base and the index can be set only once. To change them, you must
   destroy and recreate ("Cannot change in place" in `AGENTS.md`). Suppose you change the non-filterable keys of the S3 Vectors index
   (or anything else that forces the Knowledge Base to be replaced). The deploy then fails with
@@ -970,21 +996,20 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
   The system keeps retained data *on purpose*. Deleting it is a deliberate act that needs its own
   proof, so do not rush it. This procedure is a maintenance window **and** a manual cleanup.
-- **A checkpoint that does not parse stops the whole source.** Each importer keeps 1 checkpoint per project or space at
-  `ingestion-state/<source>/scopes/<project or space>.json` in the corpus bucket (`gitlab` or `confluence`). It also keeps
-  1 listing per project or space at `ingestion-state/<source>/listings/<project or space>.json`. A checkpoint in another
-  format (`CHECKPOINT_VERSION` in `ingestion/common/engine.py`), or with a key outside the source's prefix, raises
-  `StateCorruptError`. The import of the whole source then fails, every run, until the checkpoint is deleted: see
-  [Sync failure emails](#sync-failure-emails). To reset a source: delete its `ingestion-state/<source>/` prefix and its
-  corpus prefix (`gitlab/` or `confluence/`), then run 1 full sync, as for a first run.
+- **A state file that does not parse stops the scope, and the failed child fails the import.** Each importer keeps 1 state
+  file per project or space at `ingestion-state/<source>/<URL-encoded scope>.json` in the corpus bucket (`gitlab` or
+  `confluence`). A file in another shape, or one that names another scope, raises `StateCorruptError`. The import of the
+  source then fails, every run, until that scope is reset: see [Sync failure emails](#sync-failure-emails). To reset a whole
+  source: pause the sync, wait until it is drained, delete its `ingestion-state/<source>/` prefix and its corpus prefix
+  (`gitlab/` or `confluence/`), then run 1 full sync, as for a first run.
 
 ## Known limits (not yet seen live)
 
 - **A first GitLab sync of about 960 projects is slow.** ImportSource
   runs 1 child execution per project; each child calls the importer until its project is done. Each project or space
-  saves its own checkpoint. The time depends on `sourceImport.gitlab` (`requestsPerMinute`, `concurrency`); it is not
+  saves its own state file. The time depends on `sourceImport.gitlab` (`requestsPerMinute`, `concurrency`); it is not
   measured. Each importer call paces at `requestsPerMinute / concurrency`, so a higher `concurrency` does not raise the
-  source's request rate. A first import that hits the 12-hour ImportSource timeout resumes from the saved checkpoints,
+  source's request rate. A first import that hits the 12-hour ImportSource timeout resumes from the saved state files,
   after the lock expiry plus 960 s (about 12 h 46 min after it started).
   Confluence runs in its own execution, so it keeps syncing. Failure mode: `docs/system/failure-modes.md` D3.10.
 - **A follow-up can be refused when the question is vague.** In dev on 2026-11-27, "Who should I contact

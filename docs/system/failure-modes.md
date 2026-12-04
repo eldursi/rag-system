@@ -235,7 +235,7 @@ in `ImportFailed`.
 1. **Drain, then release.** An importer call may still run. `MarkDraining` marks the record, `DrainBeforeRelease`
    waits 960 s, and `Release` deletes it. 960 s is the 900 s importer Lambda timeout plus 60 s. 4 cases drain:
    - a child returned `unsafe` (an importer Lambda error or timeout);
-   - cleanup left a claim (`UnrepairedClaims`);
+   - cleanup skipped a removed project or space that another call still holds (`CleanupDeferred`);
    - the Map failed;
    - the cleanup failed.
 2. **Release at once.** No importer call can still run, so `Release` deletes the record with no wait. 4 cases
@@ -259,7 +259,7 @@ stateDiagram-v2
   AcquireImport --> Import: lock taken as import#run
   AcquireImport --> Released: acceptance Lambda error
   Import --> Send: safe result, import complete or incomplete
-  Import --> Draining: unsafe child, unrepaired claim, Map or cleanup error
+  Import --> Draining: unsafe child, deferred cleanup, Map or cleanup error
   Import --> Released: every project or space unreadable, or an invalid result
   Import --> Kept: MarkDraining failed
   Draining --> Released: after 960 s
@@ -315,7 +315,7 @@ stateDiagram-v2
 
 ### When the next import can run
 
-The end of a failed run decides when a later ImportSource can take the source again (`lock.py` `acquire_import`):
+The end of a failed run decides when a later ImportSource can take the source again (`ingestion/aws/source-lock.ts` `acquireImport`):
 
 - **Lock released** (at once or after the drain): the next schedule imports.
 - **Import lock kept** (`MarkDraining` failed, a 12 h timeout, or a manual stop): the next import runs only after the
@@ -341,7 +341,7 @@ source does not move, run after run, until the file reads again. No email goes o
 | Another owner holds the source (D2.1) | `Skipped` | Not started | Stays with its owner | none | Freshness alarm if it repeats |
 | Every project or space unreadable, for example a rejected token (D3.1) | `ImportFailed`, `ListingUnavailable` | Not run | Released at once, no drain | import failed | `GitLabImportStaleProjectAlarm` (or Confluence) |
 | Importer Lambda error or timeout (D2.4, D3.8, D5.2) | `ImportFailed` | Not run | Draining, released after 960 s | import failed | `GitLabImportErrorsAlarm` (or Confluence) |
-| Cleanup error or unrepaired claim (D3.5) | `ImportFailed` | Not run | Draining, released after 960 s | import failed | none |
+| Cleanup error or deferred cleanup (D3.5) | `ImportFailed` | Not run | Draining, released after 960 s | import failed | none |
 | `AcquireImport` error (D2.3) | `ImportFailed` | Not run | Released at once | import failed | none |
 | `SendIndexRequest` failed (D2.6) | `ImportFailed` | Not run | Released at once | import failed | none |
 | `MarkDraining` failed (D2.5) | `ImportFailed` | Not run | Kept until expiry plus 960 s | import failed, names the original error and `MarkDraining` | none |
@@ -373,7 +373,7 @@ Probe: no safe trigger on the shared account. After the next scheduled run, read
 an ingestion job that never ends. The timeout is a backstop. A machine cannot catch its own timeout, so no email goes
 out. The source lock stays until its fixed expiry: 45,000 s from the ImportSource start, or 86,400 s from the
 IndexSource start (`sync-timing.ts` `IMPORT_LOCK`, `INDEX_LOCK`). The source is not refreshed. Later runs skip it until
-recovery is safe (D2.2). A first import that runs out of time resumes from its checkpoints (owner, 2026-11-19).
+recovery is safe (D2.2). A first import that runs out of time resumes from its state files (owner, 2026-11-19).
 `ImportSourceTimedOutExecutionsAlarm` or `IndexSourceTimedOutExecutionsAlarm` fires (`ops-alarm.ts` `executionAlarms`).
 
 Probe: no practical trigger on dev.
@@ -403,12 +403,12 @@ Gap (design, Low): the deny works only on roles that the deployer attached it to
 ### D2. Source lock
 
 The source lock is the item `lock#<source>` in SystemStateTable. Its owner is `import#<run>` or `index#<run>`
-(`ingestion/common/lock.py`; definition: [domain model](../04_domain_model.md)).
+(`ingestion/aws/source-lock.ts`; definition: [domain model](../04_domain_model.md)).
 
 **D2.1. A run finds the source lock held.** `AcquireImport` skips when the holder execution still runs. It also skips
 when an ingestion job of that source is active. ImportSource then ends in `Skipped` and sends no email. Users see
 nothing, because the owner run does the work. The execution shows the `Skipped` end. The freshness alarm fires if the
-skip repeats. Tests: `test_source_record.py` `TestLocks`, `test_scheduled_ownership.py`.
+skip repeats. Tests: `source-record.test.ts`, `scheduled-ownership.test.ts`.
 
 Probe: R5.
 
@@ -419,7 +419,7 @@ Probe: R5.
   lists the active jobs. No running job gives 1 conditional takeover. A failed read skips.
 - For an ended import holder, it takes over only after the expiry plus 960 s, or after `drainUntil`.
 
-Users see nothing once the takeover runs. Tests: `test_scheduled_ownership.py`, `sync-machines.architecture.test.ts`.
+Users see nothing once the takeover runs. Tests: `scheduled-ownership.test.ts`, `sync-machines.architecture.test.ts`.
 
 Probe: R6. Gap (accepted risk, owner, D-265): after a takeover, Bedrock can show an earlier job. That job can overlap
 later import writes.
@@ -431,14 +431,14 @@ email "RAG sync: import failed" reports it.
 
 Probe: no safe trigger on dev.
 
-**D2.4. The run lost the source lock.** A later run took an expired record before this run wrote its checkpoint or
-handed over. The importer checks the owner, the expiry and `draining` before its claim and before each write. On a
-mismatch it raises `LockLost` and writes nothing more (`import_worker.py` `assert_owner`). In IndexSource, the
-acceptance raises `LockLost` (`lock.py` `take_over`). That run writes no last complete sync. The email is "RAG sync:
+**D2.4. The run lost the source lock.** A later run took an expired record before this run wrote its state file or
+handed over. The importer checks the owner, the expiry and `draining` before it takes the owner mark and before each batch. On a
+mismatch it raises `LockLost` and writes nothing more (`ingestion/core/scope-worker.ts`, `assertOwner`). In IndexSource, the
+acceptance raises `LockLost` (`source-lock.ts` `takeOver`). That run writes no last complete sync. The email is "RAG sync:
 import failed", and `GitLabImportErrorsAlarm` fires too. In IndexSource the email is "RAG sync: index failed" with
 `LockLost`. LIVE (before D-265): a commit as another owner raised `LockLost`.
 
-Probe: `test_import_worker.py` and `test_accept_index_request.py` cover it. R5 shows the skip of a held lock.
+Probe: `scope-worker.test.ts` and `accept-index-request.test.ts` cover it. R5 shows the skip of a held lock.
 
 **D2.5. `MarkDraining` fails.** The machine then does not wait and does not release. It sends 1 email and ends in
 `ImportFailed`. The email names the original error and says that `MarkDraining` failed. The source lock stays held
@@ -460,8 +460,8 @@ with `LockLost`. The pair is expected.
 ### D3. List (source inventory)
 
 **D3.1. A bad, expired or revoked token (HTTP 401).** Every listing call gets 401. The client turns the error into
-`ListingUnavailable` (`common/http.py` `READ_ERRORS`; `gitlab_client.py` `GitLabHttpSource.head`,
-`confluence_client.py`). Each child logs `RAG_INGEST_PROJECT_STALE` and returns `failed` with `ListingUnavailable`.
+`ListingUnavailable` (`ingestion/sources/http.ts`; `gitlab-client.ts` `GitLabHttpSource.head`,
+`confluence-client.ts`). Each child logs `RAG_INGEST_PROJECT_STALE` and returns `failed` with `ListingUnavailable`.
 No importer Lambda fails. With every project or space unreadable, `ImportResult?` releases the lock at once, with no
 drain. The run sends 1 email with error `ListingUnavailable` and ends in `ImportFailed` (`import-source-construct.ts`
 `ALL_UNREADABLE`).
@@ -473,44 +473,45 @@ other source still refreshes (D1.4). `GitLabImportStaleProjectAlarm` (or the Con
 Probe: R4. The deploy side is P6.
 
 **D3.2. 1 project or space cannot be listed.** A 404, or a 403 for that project only, makes it unreadable. It keeps
-its documents (D-74). The engine logs `RAG_INGEST_PROJECT_STALE` (`engine.py` `_stale`), and the import completes
+its documents (D-74). The scope run logs `RAG_INGEST_PROJECT_STALE` and records the scope as `unreadable` in its state file (`ingestion/core/scope-run.ts`), and the import completes
 with `partial: true`. Answers carry `index.partial: true` and the UI warning. That project's old content keeps
-answering. `GitLabImportStaleProjectAlarm` (or Confluence) fires on every run (`python-import-lambda.ts`
-`addLogEventAlarms`). Test: `test_project_isolation.py`.
+answering. `GitLabImportStaleProjectAlarm` (or Confluence) fires on every run (`import-lambda.ts`
+`addLogEventAlarms`). Test: `scope-run.test.ts`, `source-isolation.test.ts`.
 
 Probe: deploy with `--context gitlabProjects=meridian/handbook,meridian/does-not-exist`, run R5 once, and read
 `RAG_INGEST_PROJECT_STALE` in the importer log.
 
-**D3.3. A GitLab project is renamed or moved.** Object keys hold the project path (`gitlab_import/content.py`
-`s3_key_for`). GitLab redirects requests on the old path, also API requests, while no other group, user or project
+**D3.3. A GitLab project is renamed or moved.** Object keys hold the project path (`ingestion/core/gitlab-content.ts`
+`s3KeyFor`). GitLab redirects requests on the old path, also API requests, while no other group, user or project
 claims that path (GitLab docs: "Repository path changes", https://docs.gitlab.com/user/project/repository/#repository-path-changes,
-read 2026-12-03). The importer uses `urllib.request.urlopen` (`common/http.py`), whose default opener follows a GET
-redirect. So the importer keeps importing under the old keys `[VERIFY: needs a live rename]`. When another project
+read 2026-12-03). The importer uses the built-in `fetch` (`ingestion/sources/http.ts`), which follows a GET
+redirect by default. So the importer keeps importing under the old keys `[VERIFY: needs a live rename]`. When another project
 claims the old path, the API returns that project or 404, and a 404 makes the project unreadable (D3.2) until the
 allowlist changes. Then the importer fetches the new path in full, and the old keys get removal markers (inferred). Old citations stay until the allowlist is updated. `GitLabImportStaleProjectAlarm` fires on a 404.
 
 Probe: rename a test project, run R5, read the importer log. Gap (test missing, Low): ticket 00f (live proof).
 
 **D3.4. GitLab `compare` fails.** `compare` can fail or time out (`compare_timeout`), or the stored SHA was
-force-pushed away. The adapter then walks the whole tree. It fetches only files whose blob id changed
-(`gitlab_client.py` `GitLabHttpSource.compare`, `gitlab_import/adapter.py` `GitLabAdapter._walk`). Users see nothing,
-but GitLab gets more calls. Only a warning log records it. Test: `test_change_only_sync.py`.
+force-pushed away. The adapter then walks the whole tree, as an inventory. It fetches only files whose blob id changed
+(`gitlab-client.ts` `GitLabHttpSource.compare`, `ingestion/core/gitlab-scope-adapter.ts`). A compare of more than 500 paths
+(`COMPARE_MAX_PATHS`) also walks the tree. Users see nothing, but GitLab gets more calls. Only a warning log records it.
+Test: `gitlab-scope-adapter.test.ts`.
 
 Probe: force-push a test branch, run R5.
 
 **D3.5. A large project or space needs many importer calls.** Each project or space runs as its own child execution.
-An importer call returns `more`, `retry` (with `retryAfterSeconds`), `complete` or `failed`. It saves a checkpoint
-every 25 documents (`import_worker.py` `CHECKPOINT_EVERY`). It stops when 120 s of its 900 s are left
-(`TIME_MARGIN_MS`). A `retry` child waits while the others run. Retries allow 180 s of waits per call
-(`common/retry.py` `RUN_BUDGET_SECONDS`). No call count and no deadline stop the loop. The 12 h ImportSource timeout
+An importer call returns `more`, `retry` (with `retryAfterSeconds`), `complete` or `failed`. It saves the state file
+after every batch of 25 documents (`scope-run.ts` `BATCH_SIZE`). It stops when 120 s of its 900 s are left
+(`scope-worker.ts` `TIME_MARGIN_MS`). A `retry` child waits while the others run. Retries allow 180 s of waits per call
+(`ingestion/core/retry.ts`). No call count and no deadline stop the loop. The 12 h ImportSource timeout
 is the backstop (D-265).
 
-Cleanup of removed projects or spaces returns `done` or `more`, with no cap. A very large cleanup can reach the
+Cleanup of removed projects or spaces deletes by prefix and returns `done` or `more`, with no cap. A very large cleanup can reach the
 25,000-event history limit. The parent then fails, sends no index request and does not release. Saved progress
 survives, and the next import runs after the expiry and the drain. Until the backlog clears, the source keeps its old
 last complete sync. The stale warning shows after 48 h. `GitLabImportDurationAlarm` (or Confluence) fires at 840 s.
-`GitLabImportErrorsAlarm` fires on a timeout, and the "import failed" email goes out. Tests: `test_checkpoint.py`,
-`test_import_worker.py`.
+`GitLabImportErrorsAlarm` fires on a timeout, and the "import failed" email goes out. Tests: `scope-run-batches.test.ts`,
+`scope-worker.test.ts`.
 
 Probe: no dev fixture of real size. After the first real run, read `RAG_INGEST_SCOPE_DONE` and `REPORT Duration` in
 the importer log. Gap (Low): nobody has measured the rate settings (`sourceImport.<source>`: `requestsPerMinute`,
@@ -518,33 +519,33 @@ the importer log. Gap (Low): nobody has measured the rate settings (`sourceImpor
 
 **D3.6. A Confluence page moves between spaces.** The old key is no longer listed and gets a removal marker. The
 importer fetches the new key if the new space is allowlisted. Otherwise the page leaves the index
-(`confluence_import/adapter.py` `ConfluenceAdapter.list_documents`). This is correct behaviour, and the citations
-change URL. Test: `test_change_only_sync.py`
-`test_a_page_moved_between_configured_spaces_ends_up_under_its_new_key_only`.
+(`ingestion/core/confluence-scope-adapter.ts`). This is correct behaviour, and the citations
+change URL. Test: `confluence-scope-adapter.test.ts` (a moved page).
 
 Probe: move a page between 2 allowlisted test spaces, run R5, list `confluence/` in the corpus bucket.
 
 **D3.7. A Confluence label change does not bump the page version.** Each space listing also reads the space's labels:
 1 call, plus 1 when the `deprecated` label is in use. The importer fetches every page whose label was added or removed
-(`ConfluenceHttpSource._deprecated_ids`). A deprecated page still answers until the next run. Tests:
-`test_withdrawn_content.py`, `test_change_only_sync.py`.
+(`ConfluenceHttpSource.deprecatedIds`, in 2 label phases). A deprecated page still answers until the next run. Tests:
+`confluence-scope-adapter.test.ts`, `confluence-label-phases.test.ts`.
 
 Probe: add the `deprecated` label to a test page, run R5, read its metadata file in S3. Gap: [VERIFY] at the first
 live run that `content/labels` lists the global `deprecated` label.
 
-**D3.8. A checkpoint is corrupt.** 1 checkpoint does not parse, has another `CHECKPOINT_VERSION`, or holds a key
-outside the source's prefix (`engine.py` `decode_checkpoint`, `checkpoint_claim.py` `claim_checkpoint`). The importer
-raises `StateCorruptError` before it asks the source anything. The Lambda error makes the child `unsafe`, so the whole
-source run drains and fails. Every later run fails the same way. So the whole source stops refreshing, and the stale
-warning shows after 48 h. `GitLabImportErrorsAlarm` (or Confluence) fires. The email "RAG sync: import failed" names
-`StateCorruptError`.
+**D3.8. A state file is corrupt.** 1 state file does not parse, has an unknown shape, or names another scope
+(`ingestion/core/state.ts` `parseState`, `StateCorruptError`). The file has no format version number: a strict parser
+fails closed. The importer raises `StateCorruptError` before it asks the source anything and before it writes. The child
+returns `unsafe`, so the whole source run drains and fails. Every later run fails the same way. So the whole source stops
+refreshing, and the stale warning shows after 48 h. `GitLabImportErrorsAlarm` (or Confluence) fires. The email "RAG sync:
+import failed" names `StateCorruptError`. The fix is "Reset 1 scope" in the [RUNBOOK](../RUNBOOK.md). A removed scope
+with a corrupt state file also stops the cleanup with the same error.
 
-Probe: upload `{` to `ingestion-state/confluence/scopes/<project or space>.json` in a scratch copy of the bucket,
-never the live one. Gap (Low).
+Probe: upload `{` to `ingestion-state/confluence/<project or space>.json` in a scratch copy of the bucket,
+never the live one. Test: `scope-run.test.ts` ("a bad file is StateCorruptError, and nothing is written").
 
-**D3.9. A Confluence page carries more than 50 labels.** `read_page` asks with `include-labels=true`, which returns
+**D3.9. A Confluence page carries more than 50 labels.** `readPage` asks with `include-labels=true`, which returns
 at most 50 labels. So `deprecated` can be missing from the page read. The space listing reads the labelled pages
-separately and still sees the label (`confluence_client.py` `read_page`, `ConfluenceHttpSource._deprecated_ids`). But
+separately and still sees the label (`confluence-client.ts` `readPage`, `ConfluenceHttpSource.deprecatedIds`). But
 the page's metadata file can miss `deprecated: true`, so the page can stay citable (inferred).
 
 Probe: give a test page 51 labels including `deprecated`, run R5, read its metadata file in S3. Gap (test missing,
@@ -552,62 +553,82 @@ Low): use the space listing's ids for the flag, or page through the labels.
 
 **D3.10. A first GitLab import at company size is long.** About 960 projects run as 1 child execution each,
 `concurrency` at a time (default 1, maximum 40). Each importer call paces at `requestsPerMinute / concurrency`
-(`common/handler.py`). So a higher `concurrency` does not raise the source's request rate. Synth also refuses a
+(`ingestion/handlers/run-import.ts`). So a higher `concurrency` does not raise the source's request rate. Synth also refuses a
 `concurrency` above `requestsPerMinute` / 25 (D-267). Nobody has measured the time. Until the first import ends,
 GitLab has no last complete sync, so every answer is `stale`. `GitLabImportDurationAlarm` and
 `ImportSourceTimedOutExecutionsAlarm` (12 h timeout) report a long import.
 
 Probe: the first real sync with the full list. Read `RAG_INGEST_SCOPE_DONE` in the importer log. Gap (Low): an import
-that passes the 12 h timeout resumes from its checkpoints after the expiry and the drain.
+that passes the 12 h timeout resumes from its state files after the expiry and the drain.
 
 ### D4. Fetch
 
-**D4.1. A file over 1 MB.** The read raises `PermanentDocumentError`. The engine excludes the document and keeps its
-stored object (`engine.py` `readable_text`, `_hold_back`). A new document is never indexed. A changed document keeps
-its old object, but its metadata file says `deprecated: true`, so retrieval drops it.
-Answers carry `index.partial: true`. `GitLabImportHeldBackAlarm` (or Confluence) fires on the log event
-`RAG_INGEST_HELD_BACK`. Tests: `test_error_policy.py`, `test_withdrawn_content.py`.
+**D4.1. A large file.** There is no size cap on a body (RD-8). A 2 MB file is written like any other
+(`plan.test.ts` "a body of 2 MB is written"). The metadata budget (D5.1) is the only size rule, and it bounds the
+metadata file, not the body. A very large body can still make the call slow or the Knowledge Base fail that document
+(`S3VectorsKbKbIngestionFailureAlarm`). Gap (Low): nobody has measured a large body in the Knowledge Base.
 
-Probe: R11 (a 1 MB file).
+Probe: R11 (a large file).
 
-**D4.2. A file that is not UTF-8.** The engine excludes it as in D4.1 (`engine.py` `readable_text`). Users see the
-same as in D4.1, and `GitLabImportHeldBackAlarm` (or Confluence) fires.
+**D4.2. A file that is not UTF-8.** The read raises `PermanentDocumentError` (`gitlab-client.ts`). The scope run holds the
+document back with reason `not-utf8` and keeps its stored object (`ingestion/core/plan.ts`, rule 7). A new document is
+never indexed. A changed document keeps its old object, but its metadata file says `deprecated: true`, so retrieval drops
+it. Answers carry `index.partial: true`. `GitLabImportHeldBackAlarm` (or Confluence) fires on the log event
+`RAG_INGEST_HELD_BACK`. Tests: `plan.test.ts`, `scope-run-batches.test.ts`.
 
 Probe: R11 (a non-UTF-8 file).
 
 **D4.3. 1 file still fails after retries.** A read error persists after the retries, or a response has no valid
-base64 `content` (`gitlab_client.py` `GitLabHttpSource.read_file`). `fetch` returns `None`, and the document is kept.
-The call returns `failed` with error `DocumentReadFailed` (`import_worker.py`). The index request goes out with
+base64 `content` (`gitlab-client.ts` `GitLabHttpSource.readFile`). `read` returns `unread`, and the document is kept. The state file
+counts the failure per document. The call returns `failed` with error `DocumentReadFailed` (`scope-run.ts`). The index request goes out with
 `importComplete: false`. The job runs, and FinaliseResult releases the lock (`released`, `importIncomplete`). The last
 complete sync does not move. After 48 h the whole source shows the stale warning (see
 [1 unread document holds back the whole source](#1-unread-document-holds-back-the-whole-source)). Only
-`IndexSourceSourceFreshnessAlarm<source>` reports it, and no email goes out. Test: `test_error_policy.py`.
+`IndexSourceSourceFreshnessAlarm<source>` reports it, and no email goes out. A document that fails to read in 3 runs is held back with reason `unread-3-runs`: the import is then
+complete with `partial: true`, and every later import reads the document again. Tests: `plan.test.ts`,
+`scope-run-batches.test.ts` ("unread documents and the cursor").
 
 Probe: no safe dev trigger. The unit tests cover it.
 
-**D4.4. An excluded document is logged once.** The engine skips an excluded document while its version is unchanged
-(`engine.py` `_Run.fetch`, `ImportCheckpoint.excluded`). So its log line and the alarm fire once. An unfixed excluded
+**D4.4. A held-back document is logged once.** The state file keeps a held-back record per document with its version
+identity (`heldBack` in `ingestion/core/state.ts`). The scope run reads the document again on every import, and a retry
+that fails again writes no new line (RD-14). So its log line and the alarm fire once. An unfixed held-back
 document is silent after the first run. `GitLabImportHeldBackAlarm` fires once.
 
-Probe: R11, then R5 twice. The second run logs no excluded-document line. Gap (alarm missing, Low): new ticket (count
-the excluded documents per run).
+Probe: R11, then R5 twice. The second run logs no held-back line. Gap (alarm missing, Low): new ticket (count
+the held-back documents per run).
 
 ### D5. Write (S3 objects, metadata files)
 
 **D5.1. A metadata file over the metadata cap.** The cap is 1 KB and 35 keys (D-25). A front-matter title has no
-length bound. So the engine checks the metadata file before it writes. Over 921 bytes or 30 keys, it excludes the
-document with reason `metadata-over-cap` (`metadata.py` `check_budget`). The document is not indexed, and answers carry
-`index.partial: true`. `GitLabImportHeldBackAlarm` (or Confluence) fires. Tests: `test_error_policy.py`,
-`test_metadata_size_budget.py`.
+length bound. So the importer checks the metadata file before it writes. Over 921 bytes or 30 keys, it holds back the
+document with reason `metadata-over-budget` (`ingestion/core/metadata.ts` `checkBudget`). The document is not indexed, and answers carry
+`index.partial: true`. `GitLabImportHeldBackAlarm` (or Confluence) fires. Tests: `plan.test.ts`,
+`metadata-size-budget.test.ts`.
 
 Probe: R11 (a 1,100-character front-matter title).
 
-**D5.2. The importer stops mid-write.** A timeout or a crash stops a step in the middle. The claim records the keys of
-each step in flight before the writes (`checkpoint_claim.py`). The checkpoint is saved every 25 documents. The next
-call of that project or space repairs the pair left in flight. It deletes the body and its metadata file,
-then fetches the document again (`import_worker.py` `repairer`). The timed-out call fails the whole source run:
-drain, then release, 1 email. Users see only a late refresh. `GitLabImportErrorsAlarm` (or Confluence) and
-`GitLabImportDurationAlarm` fire. Tests: `test_sync.py`, `test_checkpoint.py`, `test_import_worker.py`.
+**D5.2. The importer stops mid-write.** A timeout or a crash stops a batch in the middle. The state file names the
+batch's keys as `inFlight` before the first corpus write (`ingestion/core/scope-run.ts`). The next call of that project
+or space takes the owner mark in 1 conditional write, which moves those keys to `refetch`, and logs `RAG_INGEST_RECOVERED`.
+It deletes nothing. It fetches each key again and, for each of its 2 objects, checks the stored object with `HEAD`: an object
+whose ETag equals the MD5 of the new bytes is adopted, anything else is written with a condition. The timed-out call fails the
+whole source run: drain, then release, 1 email. Users see only a late refresh. `GitLabImportErrorsAlarm` (or Confluence) and
+`GitLabImportDurationAlarm` fire. Tests: `scope-run.test.ts` (the recovery tests), `scope-run-batches.test.ts`
+("recovery after a crash").
+
+**The document path: the write order and the torn pair.** A document is 2 objects, the body and its metadata file. A crash can
+leave only 1 of them written (a torn pair). The write order inside 1 document makes every torn pair safe to index
+(ADR-0026, write order in `ingestion/core/plan.ts`):
+
+| Case | Order | What a crash leaves | What retrieval does |
+|---|---|---|---|
+| Ordinary write | body, then metadata file | a new body with the old metadata file (an old title or date, the same `deprecated` as before), or a new live document with no metadata file | The old metadata still holds. A document with no metadata file is indexed with no filter keys until the next call writes it |
+| The new version is deprecated | metadata file, then body | the old body with a metadata file that says `deprecated: true` | Retrieval hides it |
+| Removal | body, then metadata file | a metadata file with no body | Nothing to cite |
+
+No Knowledge Base job runs while an import holds the source lock, so a torn pair can be indexed only after a crash and before the
+next call fixes it. The next call never blocks indexing for it, and an index request is never held back for a possible torn pair.
 
 **D5.3. 2 documents declare 1 identifier.** No longer applies. The exact index and its rows are retired (D-268,
 ADR-0024). Each document keeps its identifiers in its own metadata file.
@@ -618,8 +639,8 @@ ADR-0024). Each document keeps its identifiers in its own metadata file.
 
 **D6.0. The index request does not start IndexSource.** The consumer Lambda cannot start IndexSource, or the same run
 name arrives with another input. SQS retries the message. After 5 receives the message goes to `IndexSourceDlq`. The
-source lock stays with the import until its expiry (`index_consumer/handler.py`). The source is not refreshed.
-`IndexSourceDlqAlarm` fires, or `IndexSourceQueueAgeAlarm` after 1 h. Test: `test_index_consumer.py`.
+source lock stays with the import until its expiry (`ingestion/handlers/index-consumer.ts`). The source is not refreshed.
+`IndexSourceDlqAlarm` fires, or `IndexSourceQueueAgeAlarm` after 1 h. Test: `index-consumer.test.ts`.
 
 **D6.1. Bedrock refuses the start.** A definitive 4xx or a throttle refuses `StartIngestionJob`, for example
 `ConflictException` or `ServiceQuotaExceededException`. The state retries `ConflictException`,
@@ -639,7 +660,7 @@ statistics. FinaliseResult releases the lock (`jobFailed` or `documentsFailed`).
 failed" reports it.
 
 Probe: the D5.1 fixture. After a withdrawal, runbook "Withdrawn content" step 4 confirms `COMPLETE`. The next job
-removes the vectors of a key with a removal marker (`test_withdrawn_content.py`).
+removes the vectors of a key with a removal marker (`plan.test.ts`, rule 2).
 
 **D6.2a. The job outcome is unknown.** The start outcome is uncertain, the job status is unreadable, an active job
 exists, or the inspection fails. The email `error` is `uncertainStart`, `unreadableStatus`, `activeJob` or
@@ -689,7 +710,7 @@ Probe: the D5.1 fixture.
 ### D7. FinaliseResult (last complete sync)
 
 **D7.1. The commit transaction fails.** The cause is a throttle, not a condition failure. The commit writes the last
-complete sync and deletes the source lock in 1 transaction (`lock.py` `commit`, `finalise_index`). Step Functions
+complete sync and deletes the source lock in 1 transaction (`source-lock.ts` `commit`, `finalise-index.ts`). Step Functions
 retries FinaliseResult 3 times (`CONTROL_RETRY`), and the write is idempotent. When the retries run out, the machine
 emails and keeps the lock. Users see a delay only. The email "RAG sync: index failed" goes out only if the retries run
 out.
@@ -1343,9 +1364,9 @@ Probe: `curl` `/feedback` with a made-up `traceId`. Gap (design, Low): the Owner
 (D-226). Ticket 55 (M3).
 
 **S7. A principal calls an importer directly.** Any principal with `lambda:InvokeFunction` on an importer can send a
-`{source, projectOrSpace, owner}` event (`ingestion/common/import_worker.py`). The importer still checks the source
+`{source, projectOrSpace, owner}` event (`ingestion/core/scope-worker.ts`). The importer still checks the source
 lock before it writes. A write needs the current owner name of the source lock and the importer's own `source`. The
-importer refuses a project or space outside its bundled allowlist with a `ValueError` (`import_batch`). IAM bounds the
+importer refuses a project or space outside its bundled allowlist with `ImportRequestInvalid` (the event check). IAM bounds the
 exposure. Nothing detects it.
 
 Probe: none. Gap (Low).
@@ -1458,7 +1479,7 @@ The order is an inference from today's live facts, the daily cap (Q5.1), and the
 | 2 | **Alerts reach nobody.** If the ops email subscription is pending, every alarm on this page is silent. The dev subscription was confirmed on 2026-11-18; a new account starts pending. | Nothing until users report | none | R12 | O1 |
 | 3 | **The GitLab token is wrong, expired or has the wrong scope.** The GitLab import fails and ends in `ImportFailed` with 1 email; Confluence still refreshes. | GitLab answers go stale after 48 h | `GitLabImportStaleProjectAlarm` and the email | R4 | D3.1, P6 |
 | 4 | **The model goes Legacy or loses access.** | 502 `retrieval/permanent`, "Something went wrong", on every question | `ObservabilityPermanentRetrievalErrorsAlarm` on the first one | `./scripts/deploy-dev.sh --checks`, and R13 after 1 failed question | Q7.1, O3 |
-| 5 | **One oversized metadata file.** A long front-matter title excludes the document, so it is not indexed. | `index.partial: true` | `GitLabImportHeldBackAlarm` | R11 | D5.1 |
+| 5 | **One oversized metadata file.** A long front-matter title holds the document back, so it is not indexed. | `index.partial: true` | `GitLabImportHeldBackAlarm` | R11 | D5.1 |
 | 6 | **The URL leaks.** Non-employees read the corpus; mitigated by secret-header mode, when enabled. | Nothing | none | `curl` from outside without `Origin` | S1 |
 | 7 | **Bedrock throttles under shared account quota.** One attempt, no retry. | 502 `retrieval/backend-unavailable`, "Something went wrong" | `ObservabilityBedrockThrottlesAlarm` | R1 with a raised cap | Q7.2 |
 | 8 | **The cost tag is not active.** The monthly budget never trips. | Nothing | Pre-deploy check 8 | `aws ce list-cost-allocation-tags --tag-keys project --region us-east-1` | C1 |
@@ -1583,8 +1604,8 @@ aws stepfunctions start-execution --state-machine-arn "$SYNC_SM" --name "probe-b
 Expected: run B ends at `Skipped`, because run A still runs and owns `lock#gitlab`, and sends no email.
 
 **R6. An expired source lock.** The record needs the name and the ARN of an ImportSource execution that has
-ended, for example an earlier R5 run. A record without `executionArn` makes `AcquireImport` fail (`lock.py`
-`_safe_to_recover` reads it), so the run ends in `ImportFailed`, not in a recovery.
+ended, for example an earlier R5 run. A record without `executionArn` makes `AcquireImport` fail (`source-lock.ts`
+`safeToRecover` reads it), so the run ends in `ImportFailed`, not in a recovery.
 
 ```bash
 OLD_NAME=<name of an ended ImportSource execution>
@@ -1639,8 +1660,8 @@ audit
 which dev did not have on 2026-11-18. Commit each file, then run R5.
 
 ```bash
-head -c 1100000 /dev/urandom | base64 > big.md                       # over 1 MB: excluded (D4.1)
-printf '# Caf\xe9\n\nLatin-1 body.\n' > latin1.md                     # not UTF-8: excluded (D4.2)
+head -c 1100000 /dev/urandom | base64 > big.md                       # a large file: written, no size cap (D4.1)
+printf '# Caf\xe9\n\nLatin-1 body.\n' > latin1.md                     # not UTF-8: held back (D4.2)
 { printf -- '---\ntitle: '; head -c 1100 /dev/zero | tr '\0' t; printf '\n---\n# Long title\n'; } > long-title.md   # metadata file over 1 KB (D5.1)
 ```
 
@@ -1697,13 +1718,13 @@ the Confluence alarm has the same name with `ConfluenceImport`. The first action
 | D3.5 | A large project or space needs many importer calls | `GitLabImportDurationAlarm`; `GitLabImportErrorsAlarm` |
 | D3.6 | A Confluence page moves between spaces | none |
 | D3.7 | A Confluence label change does not bump the page version | none |
-| D3.8 | A checkpoint is corrupt | `GitLabImportErrorsAlarm`; "RAG sync: import failed" email |
+| D3.8 | A state file is corrupt | `GitLabImportErrorsAlarm`; "RAG sync: import failed" email |
 | D3.9 | A Confluence page carries more than 50 labels | none |
 | D3.10 | A first GitLab import at company size is long | `GitLabImportDurationAlarm`; `ImportSourceTimedOutExecutionsAlarm` |
-| D4.1 | A file over 1 MB | `GitLabImportHeldBackAlarm` |
+| D4.1 | A large file (no size cap) | none |
 | D4.2 | A file that is not UTF-8 | `GitLabImportHeldBackAlarm` |
 | D4.3 | 1 file still fails after retries | `IndexSourceSourceFreshnessAlarm<source>` |
-| D4.4 | An excluded document is logged once | `GitLabImportHeldBackAlarm` |
+| D4.4 | A held-back document is logged once | `GitLabImportHeldBackAlarm` |
 | D5.1 | A metadata file over the metadata cap | `GitLabImportHeldBackAlarm` |
 | D5.2 | The importer stops mid-write | `GitLabImportErrorsAlarm`; `GitLabImportDurationAlarm` |
 | D5.3 | 2 documents declare 1 identifier (no longer applies) | none |

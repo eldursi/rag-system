@@ -2,7 +2,7 @@
 
 Internal question-answering over the GitLab Markdown and Confluence pages configured for import, on AWS Bedrock
 (Knowledge Base on S3 Vectors) in eu-west-1. TypeScript CDK `infra/`, TypeScript Lambda `src/`,
-Python `ingestion/`, React `frontend/` (own pnpm workspace).
+TypeScript ingestion `ingestion/` (Node.js, ADR-0025), React `frontend/` (own pnpm workspace).
 
 ## Two roles
 - The **developer** implements tickets on this repo, tests them, and commits.
@@ -70,8 +70,8 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
    (default `DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`).
 7. **Corpus.** Index only employee-readable GitLab projects and Confluence spaces configured for import (`gitlabProjects`,
    `confluenceSpaces`); everyone with Backstage access can read what is indexed (D-269). Ingestion writes only changed
-   content (SHA gate) and puts a removal marker on removed documents. All sources share one engine,
-   `ingestion/common/engine.py`; a new source is an implementation (D-50). No document-level ACL, no Jira source.
+   content (SHA gate) and deletes removed documents. All sources share one scope run,
+   `ingestion/core/scope-run.ts`; a new source is an adapter (D-50). No document-level ACL, no Jira source.
 8. **Access.** The intended route is Backstage via its backend plugin. Context `apiProtection` (`infra/api-protection.ts`)
    has 2 modes:
    - `none` (default, owner-accepted risk, ADR-0019, re-confirmed 2026-11-27): no authentication. Anyone with the
@@ -101,7 +101,7 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
 ## Workflow for a ticket
 1. Write a failing test that encodes the ticket's **Done when**. Done: it fails for the intended reason.
 2. Implement the smallest change inside the ticket. Done: the new test passes.
-3. Run the green checkpoint below. Done: all 4 exit 0, with test counts recorded. A frontend change
+3. Run the green checkpoint below. Done: all 3 exit 0, with test counts recorded. A frontend change
    also runs the frontend line.
 4. Record it: a `docs/decision-log.md` entry, the ticket's `Status:` line, and the ADR
    amendment the plan row names. Done: `zensical build --strict` exits 0.
@@ -113,10 +113,9 @@ Start on a new machine with the toolchain check. It prints one PASS or FAIL line
 ```
 Call scripts as `pnpm run <name>`: pnpm built-ins such as `pnpm deploy` win over same-named scripts.
 
-Green checkpoint, all 4, one at a time (the suite is not parallel-safe):
+Green checkpoint, all 3, one at a time (the suite is not parallel-safe):
 ```bash
 pnpm run check                                        # tsc, eslint, mermaid lint, vitest, cdk synth
-cd ingestion && python3 -m unittest discover -s tests -t . && cd ..
 cd eval && python3 -m unittest discover -s tests -t . && cd ..
 zensical build --strict                               # the only check of documentation links
 ```

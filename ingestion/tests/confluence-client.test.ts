@@ -2,7 +2,7 @@
 // reached through the client alone: `ConfluenceHttpSource` (ingestion/sources/confluence-client.ts) against a
 // fake Confluence Cloud REST v2 behind `fetch`.
 import { describe, expect, it } from 'vitest';
-import { ListingUnavailable } from '../core/engine-state.js';
+import { ListingUnavailable } from '../core/errors.js';
 import { RetryPolicy, WaitRequired } from '../core/retry.js';
 import { ConfluenceHttpSource } from '../sources/confluence-client.js';
 import type { PageSummary } from '../core/confluence-source.js';

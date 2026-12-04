@@ -101,8 +101,8 @@ Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-001
     - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`.
 - **NFR-FRESH-02** (`Implemented`) 2 runs must not write the same source at the same time.
     - Target: 1 [source lock](../04_domain_model.md) per source (`lock#<source>`). ImportSource times out at 12 h and IndexSource at 24 h. The lock expiry is fixed and never renewed: 45,000 s from the import start, 86,400 s from the IndexSource start. IndexSource polls every 60 s.
-    - How: a running owner always causes a skip, and nothing stops an execution or a job. An unsafe import marks the lock draining and waits 960 s before it releases. An unsafe import is a child call that may still write, unrepaired claims, a failed Map Run or a cleanup error. Any other failure releases at once. Redrive is denied on both machines. A failed GitLab import does not stop the Confluence sync. Design and recovery rules: [architecture](architecture.md), ADR-0022, D-265.
-    - Evidence: `ingestion/tests/test_source_lock.py`, `ingestion/tests/test_scheduled_ownership.py`, `ingestion/tests/test_project_isolation.py`, `tests/architecture/sync-machines.architecture.test.ts`. The dev mock acceptance of D-265 passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). Accepted risk (owner, D-265): Bedrock can show an earlier job after a takeover, and it can overlap later import writes.
+    - How: a running owner always causes a skip, and nothing stops an execution or a job. An unsafe import marks the lock draining and waits 960 s before it releases. An unsafe import is a child call that may still write, a removed project or space that cleanup had to skip (`CleanupDeferred`), a failed Map Run or a cleanup error. Any other failure releases at once. Redrive is denied on both machines. A failed GitLab import does not stop the Confluence sync. Design and recovery rules: [architecture](architecture.md), ADR-0022, D-265.
+    - Evidence: `ingestion/tests/source-lock.test.ts`, `ingestion/tests/scheduled-ownership.test.ts`, `ingestion/tests/source-isolation.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`. The dev mock acceptance of D-265 passed on 2026-12-02 and 2026-12-03 ([where it runs](system-map.md#where-it-runs)). Accepted risk (owner, D-265): Bedrock can show an earlier job after a takeover, and it can overlap later import writes.
 - **NFR-FRESH-04** (`Implemented`) A Last complete sync must come only from a run that read its source completely.
     - Target: the index request carries `importComplete`. When it is false, `FinaliseResult` releases the lock and keeps the old Last complete sync. The freshness alarm fires when the source gets too old.
     - How: `infra/constructs/index-source-construct.ts` (`FinaliseResult`).
@@ -117,7 +117,7 @@ Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-001
     - Evidence: [domain model](../04_domain_model.md) (I1 commentary).
 - **NFR-FRESH-06** (`Partial`) Answers must show the freshness of each cited source.
     - Target: `modifiedAt` on every citation in the API. The citation card shows no date; the reader sees the index age instead.
-    - How: `ingestion/common/metadata.py`, `answer-policy.ts`, `src/chat/types.ts` in the plugin.
+    - How: `ingestion/core/metadata.ts`, `answer-policy.ts`, `src/chat/types.ts` in the plugin.
     - Evidence: the `modifiedAt` field in the wire type.
 - **NFR-FRESH-07** (`Not built (owner decision)`) A guarantee of how fast a deleted document stops being cited.
     - Target: none, a documented limit. Re-parsing, re-embedding and delete speed are Knowledge Base behaviour, outside this system's control.
@@ -146,12 +146,12 @@ Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-001
     - Evidence: `handler.test.ts`, `feedback-handler.test.ts`.
 - **NFR-SCALE-05** (`Implemented`) Per-vector metadata must fit the store's limits.
     - Target: the binding limit is the Bedrock KB on S3 Vectors: 1 KB of custom metadata and 35 keys per vector. The raw S3 Vectors limits are looser and do not apply.
-    - How: `check_budget` in `ingestion/common/metadata.py` holds a document back at 921 bytes and 30 keys. KB-native keys are `nonFilterable` (`s3-vectors-kb-construct.ts`). Read D-25 before you add a metadata key.
-    - Evidence: `ingestion/tests/test_metadata_size_budget.py`, `ingestion/tests/test_error_policy.py`; [D-163](../decision-log.md#d-163). Not measured against a real corpus.
+    - How: `checkBudget` in `ingestion/core/metadata.ts` holds a document back at 921 bytes and 30 keys. KB-native keys are `nonFilterable` (`s3-vectors-kb-construct.ts`). Read D-25 before you add a metadata key.
+    - Evidence: `ingestion/tests/metadata-size-budget.test.ts`, `ingestion/tests/plan.test.ts`; [D-163](../decision-log.md#d-163). Not measured against a real corpus.
 - **NFR-SCALE-06** (`Unverified`) The system must sustain a stated corpus size, document count and QPS.
     - Target: none stated. The company corpus is about 960 GitLab projects and 127 Confluence spaces.
-    - How: ImportSource runs 1 child per project or space, `concurrency` at a time (default 1, maximum 40). A first import that passes the 12 h timeout resumes from the checkpoints ([failure-modes](failure-modes.md) D3.10).
-    - Evidence: `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`), `ingestion/common/import_worker.py`. No throughput is measured.
+    - How: ImportSource runs 1 child per project or space, `concurrency` at a time (default 1, maximum 40). A first import that passes the 12 h timeout resumes from the state files ([failure-modes](failure-modes.md) D3.10).
+    - Evidence: `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`), `ingestion/core/scope-worker.ts`. No throughput is measured.
 - **NFR-SCALE-07** (`Implemented`) The vector store must suit a low-QPS profile, not high QPS.
     - Target: an internal knowledge base of about 100 users, on the lowest running cost.
     - How: S3 Vectors.
@@ -197,8 +197,8 @@ Each source runs in its own ImportSource execution, so the sources run at the sa
 flowchart TD
   SG["GitLab schedule<br/>twice a day"] --> EG["ImportSource execution, gitlab<br/>12 h backstop<br/>1 Standard child per project"]
   SC["Confluence schedule<br/>twice a day"] --> EC["ImportSource execution, confluence<br/>12 h backstop<br/>1 Standard child per space"]
-  EG --> GB["First import: 960 projects<br/>200 calls/min per source<br/>concurrency 1 to 40, default 1<br/>checkpoint per project"]
-  EC --> CB["First import: 127 spaces<br/>300 calls/min per source<br/>concurrency 1 to 40, default 1<br/>checkpoint per space"]
+  EG --> GB["First import: 960 projects<br/>200 calls/min per source<br/>concurrency 1 to 40, default 1<br/>state file per project"]
+  EC --> CB["First import: 127 spaces<br/>300 calls/min per source<br/>concurrency 1 to 40, default 1<br/>state file per space"]
   GB --> RG["Index request<br/>SQS, consumer Lambda"]
   CB --> RC["Index request<br/>SQS, consumer Lambda"]
   RG --> IG["IndexSource run, 1 per request<br/>poll every 60 s"]
@@ -209,7 +209,7 @@ flowchart TD
 
 | Number | How it is built | Source |
 |---|---|---|
-| 200 and 300 calls/min | Defaults of `requestsPerMinute` for GitLab and Confluence; context `sourceImport.<source>` overrides them. This is the rate of the whole source: each worker gets `requestsPerMinute / concurrency`, so a higher `concurrency` does not raise the source rate | `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`), `ingestion/common/handler.py` |
+| 200 and 300 calls/min | Defaults of `requestsPerMinute` for GitLab and Confluence; context `sourceImport.<source>` overrides them. This is the rate of the whole source: each worker gets `requestsPerMinute / concurrency`, so a higher `concurrency` does not raise the source rate | `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`), `ingestion/handlers/run-import.ts` |
 | No round cap, no deadline | The context `sourceImport.<source>` holds only `requestsPerMinute` and `concurrency`. The 12 h ImportSource timeout ends a long import (D-265) | Same file |
 | `concurrency` 1 (maximum 40) | Child executions that run at the same time per source | Same file |
 | 60 s poll; 12 h and 24 h backstops | `pollInterval`, `importTimeout`, `indexTimeout` | `infra/constructs/sync-timing.ts` |
@@ -232,8 +232,8 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: ADR-0005, ADR-0007, `AGENTS.md` rule 6.
 - **NFR-COST-06** (`Implemented`) An unchanged document must never be embedded again.
     - Target: invariant I1, write only on a real content change.
-    - How: `plan_checkpoint` in `ingestion/common/engine.py`.
-    - Evidence: `ingestion/tests/test_plan_sync.py`.
+    - How: the planner in `ingestion/core/plan.ts`.
+    - Evidence: `ingestion/tests/plan.test.ts`.
 - **NFR-COST-09** (`Unverified`) The cost per ingested document or per GB indexed must be known.
     - Target: none stated.
     - How: not measured.
@@ -289,8 +289,8 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: `handler.test.ts`, `lambda-handler.test.ts`.
 - **NFR-REL-10** (`Implemented`) Ingestion must be crash-safe and at-least-once: a stopped importer call must leave no half-written document that a later run misses.
     - Target: idempotent puts and deletes.
-    - How: a checkpoint claim records the in-flight keys before each write. A later claim on the same project or space repairs those keys before it continues (`ingestion/common/checkpoint_claim.py`, `import_worker.py`).
-    - Evidence: `ingestion/tests/test_checkpoint.py`, `ingestion/tests/test_import_worker.py`.
+    - How: the state file records the batch's keys as in-flight before the first corpus write. A later call moves them to `refetch`, fetches them again and adopts or rewrites each object with a conditional write; it deletes nothing (`ingestion/core/scope-run.ts`, ADR-0026).
+    - Evidence: `ingestion/tests/scope-run.test.ts`, `ingestion/tests/scope-run-batches.test.ts`.
 - **NFR-REL-11** (`Implemented`) Failed starts of a run must be kept for inspection and retry.
     - Target: the sync schedule DLQ keeps messages 14 days and has an alarm on visible messages. The index request queue has its own DLQ (`IndexSourceDlq`) with an alarm. The importers run synchronously and have no DLQ.
     - How: `ScheduleDlq` in `infra/constructs/import-source-construct.ts`.
@@ -301,12 +301,12 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: `tests/index-source-construct.test.ts`.
 - **NFR-REL-13** (`Implemented`) Misconfiguration must fail at cold start, not as a runtime 502.
     - Target: missing environment variables and non-positive integers throw at compose time. A missing `MODEL_ARN` fails the cold start; no ARN is made up.
-    - How: `src/compose.ts`, `ingestion/*/config.py`.
+    - How: `src/compose.ts`, `ingestion/handlers/config.ts`.
     - Evidence: `src/compose.test.ts`, `tests/architecture/env-contract.architecture.test.ts`.
 - **NFR-REL-14** (`Implemented`) Ingestion Lambdas must have a time limit, and a call must stop before the Lambda timeout.
     - Target: the GitLab and Confluence importers run at most 15 min with 512 MB (`IMPORT_MEMORY_MB`). The importer Task timeout is 960 s. ImportSource has a 12 h backstop and IndexSource a 24 h backstop.
-    - How: an importer call stops 120 s before its timeout (`TIME_MARGIN_MS` in `ingestion/common/import_worker.py`) and saves a checkpoint every 25 documents (`CHECKPOINT_EVERY`). The cleanup Lambda stops 60 s before its timeout and handles 500 documents a call (`ingestion/cleanup_removed_content/handler.py`).
-    - Evidence: `infra/constructs/source-import-construct.ts`, `infra/constructs/python-import-lambda.ts`, `sync-timing.ts`.
+    - How: an importer call stops 120 s before its timeout (`TIME_MARGIN_MS` in `ingestion/core/scope-worker.ts`) and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). The cleanup Lambda stops before its timeout and deletes up to 1,000 keys a request (`ingestion/core/cleanup-by-prefix.ts`).
+    - Evidence: `infra/constructs/source-import-construct.ts`, `infra/constructs/import-lambda.ts`, `sync-timing.ts`.
 
 ---
 
@@ -326,7 +326,7 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: ADR-0019 (a change needs a new ADR).
 - **NFR-SEC-05** (`Partial`) Document-level ACLs or source-permission mirroring.
     - Target: absent on purpose. The corpus holds only employee-readable projects and spaces configured for import.
-    - How: the allowlist in `ingestion/common/allowlist.py` (ADR-0010).
+    - How: the allowlist in `ingestion/aws/allowlist.ts` (ADR-0010).
     - Evidence: the configuration is the record (D-269). The owner review of what the service accounts can read is open ([failure-modes](failure-modes.md) S5).
 - **NFR-SEC-06** (`Not built (owner decision)`) Tenant isolation.
     - Target: not applicable. There is 1 internal org-wide corpus and no tenant concept.
@@ -392,7 +392,7 @@ These are settings, not measured times. At steady state, a project or space with
     - Evidence: `tests/architecture/observability.architecture.test.ts`.
 - **NFR-OBS-03** (`Implemented`) Ingestion health must alarm.
     - Target: each importer's `Errors` and `Duration` alarm; each sync machine's timed-out and aborted run alarms (6 h period); 1 email from each failed ImportSource or IndexSource run; the schedule DLQ alarm and the index request DLQ and queue-age alarms; a KB `number_of_resources_failed > 0` metric-filter alarm.
-    - How: `python-import-lambda.ts`, `ops-alarm.ts`, `import-source-construct.ts`, `s3-vectors-kb-construct.ts`. Alarm names and first actions: [RUNBOOK](../RUNBOOK.md).
+    - How: `import-lambda.ts`, `ops-alarm.ts`, `import-source-construct.ts`, `s3-vectors-kb-construct.ts`. Alarm names and first actions: [RUNBOOK](../RUNBOOK.md).
     - Evidence: `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/observability.architecture.test.ts`.
 - **NFR-OBS-04** (`Implemented`) Alarms must notify on breach and on recovery through 1 shared ops topic.
     - Target: `addAlarmAction` and `addOkAction` on 1 `OpsAlerts` topic for both stacks. Missing data counts as not breaching, except for `SourceFreshnessAlarm-<source>`, where missing data counts as BREACHING because silence is the failure it watches.
@@ -436,23 +436,23 @@ These are settings, not measured times. At steady state, a project or space with
     - How: `tests/architecture/*.architecture.test.ts`. An architecture test changes only with an ADR (`AGENTS.md` rule 9).
     - Evidence: the files.
 - **NFR-MAINT-04** (`Implemented`) 1 green checkpoint must gate every change.
-    - Target: 4 checks, run 1 at a time. (1) `pnpm run check` = `typecheck`, `lint`, `lint:mermaid`, `test`, `synth`. (2) `cd ingestion && python3 -m unittest discover -s tests -t .`. (3) `cd eval && python3 -m unittest discover -s tests -t .`. (4) `zensical build --strict`.
+    - Target: 3 checks, run 1 at a time. (1) `pnpm run check` = `typecheck`, `lint`, `lint:mermaid`, `test` (the ingestion tests included), `synth`. (2) `cd eval && python3 -m unittest discover -s tests -t .`. (3) `zensical build --strict`.
     - How: `package.json`; `AGENTS.md` ("Workflow for a ticket").
-    - Evidence: the 4 commands. No GitLab CI run of the same jobs yet.
+    - Evidence: the 3 commands. No GitLab CI run of the same jobs yet.
 - **NFR-MAINT-05** (`Implemented`) The application layer must run end to end with no AWS (fakes only).
     - Target: `createFakeRouter()` wires the whole query path on fakes.
     - How: `src/compose.ts`.
     - Evidence: `src/compose.test.ts`.
-- **NFR-MAINT-06** (`Implemented`) Python ingestion tests must run with no AWS calls and no third-party test packages.
-    - Target: standard-library `unittest` and in-memory fakes.
+- **NFR-MAINT-06** (`Implemented`) Ingestion tests must run with no AWS calls and no extra test packages.
+    - Target: vitest and in-memory fakes. The live suites in `ingestion/tests/live/` are opt-in and skip without their variable.
     - How: `ingestion/tests/support/`.
-    - Evidence: `ingestion/README.md`, `eval/tests/test_scoring.py`.
+    - Evidence: `ingestion/AGENTS.md`, `ingestion/tests/fake-s3.test.ts`.
 - **NFR-MAINT-07** (`Implemented`) A dependency must be added only when it removes more code than it adds or does platform work. No framework is banned by name.
     - Target: ADR-0014 library strategy.
     - How: `package.json` (CDK, vitest, tsx, AWS SDK only).
     - Evidence: ADR-0014.
 - **NFR-MAINT-08** (`Partial`) Continuous integration must run the green checkpoint on every change.
-    - Target: `.gitlab-ci.yml` runs the checks in 6 `validate` jobs. The pipeline has not run in GitLab, and GitHub does not run it.
+    - Target: `.gitlab-ci.yml` runs the checks in 5 `validate` jobs. The pipeline has not run in GitLab, and GitHub does not run it.
     - How: `README.md` (CI), [CI pipeline](../ci-pipeline.md).
     - Evidence: none yet.
 - **NFR-MAINT-09** (`Implemented`) Decisions must be recorded as ADRs or numbered `D-#` log entries, in step with the prose docs and the glossary.
@@ -462,7 +462,7 @@ These are settings, not measured times. At steady state, a project or space with
 - **NFR-MAINT-10** (`Implemented`) The API response and the source record must each have 1 contract file that both sides test against.
     - Target: `contracts/query-response.contract.json`, `contracts/source-record.contract.json`.
     - How: `contracts/`.
-    - Evidence: `tests/architecture/query-response-contract.architecture.test.ts`, `frontend/packages/backstage-plugin-rag/test/chat/contract.test.ts`, `src/implementations/dynamo/source-record.contract.test.ts`, `ingestion/tests/test_source_record.py`.
+    - Evidence: `tests/architecture/query-response-contract.architecture.test.ts`, `frontend/packages/backstage-plugin-rag/test/chat/contract.test.ts`, `src/implementations/dynamo/source-record.contract.test.ts`, `ingestion/tests/source-record.test.ts`.
 - **NFR-MAINT-11** (`Partial`) The docs must build with no broken links and state the numbers the code uses. Current guides hold no live account id or URL, give no reader a dangerous command, and use plain words.
     - Target: `AGENTS.md` rule 10; owner rule: plain language.
     - How: `mkdocs.yml`.

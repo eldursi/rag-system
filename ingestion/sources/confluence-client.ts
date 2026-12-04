@@ -15,7 +15,7 @@
 //
 // [VERIFY at first live run]: Basic auth with a scoped service-account token on the gateway form; the `Link`
 // header path form on the gateway; `_links.base` on a page read; that `content/labels` returns global labels.
-import { ListingUnavailable } from '../core/engine-state.js';
+import { ListingUnavailable } from '../core/errors.js';
 import type { ConfluencePage } from '../core/confluence-content.js';
 import type { DeprecatedLabelPage, LabelPagesPage, PagedConfluenceSource, PageSummary } from '../core/confluence-source.js';
 import { RetryPolicy } from '../core/retry.js';

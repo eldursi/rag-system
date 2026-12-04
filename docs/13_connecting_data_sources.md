@@ -45,7 +45,7 @@ flowchart TD
   AQ -->|"no"| X["1 child per project or space<br/>Importers write changed files only (SHA gate)<br/>and mark removals in the S3 corpus bucket"]
   X --> CL["CleanupRemovedContent"]
   CL --> IR{"Import result"}
-  IR -->|"unsafe, unrepaired<br/>or every project unreadable"| IF["Release, 1 email, ImportFailed<br/>(after a 960 s drain when unsafe)"]
+  IR -->|"unsafe, deferred cleanup<br/>or every project unreadable"| IF["Release, 1 email, ImportFailed<br/>(after a 960 s drain when unsafe)"]
   IR -->|"otherwise"| SQ["SendIndexRequest"]
   SQ --> Q["SQS queue"]
   Q --> CO["Consumer Lambda"]
@@ -94,18 +94,18 @@ no email: `IndexSourceSourceFreshnessAlarm<source>` fires after about 22 h witho
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "<name>" --input '{"source":"gitlab"}'
 ```
 
-**When an importer call times out.** The importer saves a checkpoint per project or space
-(`ingestion-state/<source>/scopes/<project or space>.json`). The alarm `GitLabImportDurationAlarm` (GitLab) or
+**When an importer call times out.** The importer saves a state file per project or space
+(`ingestion-state/<source>/<project or space>.json`) after every batch of 25 documents. The alarm `GitLabImportDurationAlarm` (GitLab) or
 `ConfluenceImportDurationAlarm` warns at 840 s of the 900 s timeout.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
 flowchart TD
   T1["1 importer call times out"] --> T2["The child returns unsafe writes<br/>(ReturnUnsafeWrites)"]
-  T2 --> CL["CleanupRemovedContent still runs,<br/>then ImportResult sees unsafe"]
+  T2 --> CL["ImportSafe? sees unsafe,<br/>cleanup does not run"]
   CL --> T3["The parent marks draining,<br/>waits 960 s and releases"]
   T3 --> T4["1 email, ImportFailed,<br/>no index request"]
-  T4 --> T5["The next run goes on<br/>from the checkpoints"]
+  T4 --> T5["The next run goes on<br/>from the state files"]
   CL -.-> M["MarkDraining fails: 1 email, no release,<br/>the source stays owned until expiry plus 960 s"]
 
   classDef warn fill:#f0c24b33,stroke:#b07d00,stroke-width:2px

@@ -33,14 +33,14 @@ export const SOURCE_IMPORTS: Readonly<Record<SyncSource, SourceImport>> = {
     label: 'GitLab',
     entryFile: 'gitlab-import.ts',
     allowlistFile: 'allowed-projects.json',
-    // The checkpoint folder is STATE_PREFIX in ingestion/core/gitlab-content.ts.
+    // The state folder; `stateKey` in ingestion/core/state.ts builds the key inside it.
     objectKeyPatterns: [`${CORPUS_PREFIX}*`, 'ingestion-state/gitlab/*'],
   },
   confluence: {
     label: 'Confluence',
     entryFile: 'confluence-import.ts',
     allowlistFile: 'allowed-spaces.json',
-    // The checkpoint folder is STATE_PREFIX in ingestion/core/confluence-content.ts.
+    // The state folder; `stateKey` in ingestion/core/state.ts builds the key inside it.
     objectKeyPatterns: [`${CONFLUENCE_PREFIX}*`, 'ingestion-state/confluence/*'],
   },
 };

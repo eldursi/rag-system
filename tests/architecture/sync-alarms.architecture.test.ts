@@ -4,7 +4,7 @@
 // `ops-alarm.ts` defaults treatMissingData to NOT_BREACHING.
 import { describe, it, expect } from 'vitest';
 import { FRESHNESS_ALARM_WINDOW_HOURS, IMPORT_DURATION_ALARM } from '../../infra/constructs/sync-timing.js';
-import { EXCLUDED_DOCUMENT_LOG_EVENT, IMPORT_BATCH_LOG_EVENT, LISTING_FAILED_LOG_EVENT } from '../../ingestion/core/engine-run.js';
+import { EXCLUDED_DOCUMENT_LOG_EVENT, IMPORT_BATCH_LOG_EVENT, LISTING_FAILED_LOG_EVENT } from '../../ingestion/core/scope-run.js';
 import { TIME_MARGIN_MS } from '../../ingestion/core/scope-worker.js';
 import { definitions, type AslDefinition } from '../support/asl-simulator.js';
 import { synthIngestion } from '../support/synth.js';

@@ -2,7 +2,8 @@
 // The fake S3 throws the SDK's errors, so the store is checked against the shapes the SDK really raises.
 import { S3ServiceException } from '@aws-sdk/client-s3';
 import { describe, expect, it } from 'vitest';
-import { CorpusStore, PreconditionRefused } from '../aws/corpus-store.js';
+import { CorpusStore } from '../aws/corpus-store.js';
+import { PreconditionRefused } from '../core/errors.js';
 import { conditionalConflict, FakeS3, md5Etag, preconditionFailed } from './support/fake-s3.js';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
