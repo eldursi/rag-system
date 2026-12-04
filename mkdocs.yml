@@ -121,6 +121,7 @@ nav:
           - Backstage to API, Entra ID: research/backstage-entra-m2m-auth-2026-11-25.md
           - Backstage host sign-in: research/backstage-host-auth-2026-11-25.md
           - Recency in answers: research/recency-in-rag-2026-12-04.md
+          - Grounding Classic or Standard: research/grounding-standard-tier-2026-12-04.md
       - Archive:
           - Decision log archive: archive/decision-log-archive.md
           - ADR-0015 S3 Vectors bake-off: archive/adr/0015-challenger-classic-kb-s3-vectors-bakeoff-decides.md
