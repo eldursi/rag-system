@@ -27,7 +27,7 @@ Terms used here (the full list is in `requirements.md`):
 - Ticket 23 is done (`c29879bb`, `af88be91`, [D-286](../../docs/decision-log.md#d-286)): fixes from the ponytail review.
   Tickets 19 and 23 are pushed: `origin/main` = `af88be91`. The ticket 23 fixes are not yet deployed to dev.
 - Remaining: only ticket 20, `ready-for-human` (the deployer switches the company account via `DEPLOYER.md`), and the open
-  owner questions. Open owner question: a cap on a long `Retry-After` (D-286, item 4; RQ-64). Lead recommendation: no cap.
+  owner questions. The owner decided the open questions on 2026-12-04 ([D-287](../../docs/decision-log.md#d-287)): no `Retry-After` cap.
 - How to work (owner, 2026-12-03, revised for efficiency):
   - Builders: Opus high for the core rule tickets (08, 13); Sonnet high for adapters (10, 11, 12); Sonnet medium for
     mechanical ones (14, 16, 17, 18); Haiku for scripts. Builders run no git command. Brief them short: point at the ticket.

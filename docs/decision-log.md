@@ -3071,4 +3071,12 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Lean changes (items 5 to 7).** Unused code is deleted (`listScopes`, `StateKeyInvalid`, `StateRead`, `relativeKeyOf`, `CLAIM_MARGIN_MS`, a redundant `unsafe` condition in ImportSource). The importer and the cleanup share 1 owner check, so the importer also refuses the owner `import#` and a malformed lock expiry. The lock times are required; a caller that never acquires passes `NO_ACQUIRE_TIMES`.
 - **Open owner question (item 4, RQ-64).** A `Retry-After: 86400` makes the scope wait. The ImportSource 12-hour timeout ends such a run, and `ImportSourceTimedOutExecutionsAlarm` sends the alert email, so the risk is 1 failed sync, not a stall. A timeout skips the workflow's own failure email, and the source lock stays until its expiry plus 960 s (RUNBOOK). A cap would break RQ-64 ("`Retry-After` is honoured ... never shortened"). The owner decides whether RQ-64 changes; nothing changed here.
   - **Lead recommendation:** no cap; the 12-hour ImportSource timeout ends the run, and the timeout alarm sends an email. No code change.
-  - **Status:** open owner question. A cap needs an owner change to RQ-64 first.
+  - **Status:** closed 2026-12-04: the owner chose no cap ([D-287](#d-287)).
+
+### D-287 🟢 Owner decisions on the sync review: no Retry-After cap, accepted silent cases, redrive stays denied *(2026-12-04, owner decision)*
+
+- **Source.** Open questions from D-286 (item 4) and from a Step Functions review of both sync machines against the AWS Step Functions guidance, checked by Codex. No functional requirement changes.
+- **Retry-After: no cap.** RQ-64 stays: the importer always waits as long as the source asks. A wait that fits the importer call is slept inside it (the call time left minus 120 s); a longer one saves progress, and Step Functions waits. A very long value costs 1 failed sync and 1 timeout alarm email.
+- **2 silent cases are accepted.** A failed sync sends no email when the NotifyFailure publish itself fails after its retries, or when a very large cleanup reaches the 25,000-event history limit. No failed-execution alarm is added (ADR-0022). The source freshness alarm still fires later.
+- **Redrive stays denied.** AWS redrive resets the machine timeout and re-enters a Fail state, so it adds little here, and allowing it safely would need 4 lock changes. The next scheduled run, or a run started by hand, continues from the per-scope state files (ADR-0026). The ImportSource Distributed Map role no longer gets `states:RedriveExecution`.
+- **No extra task timeouts.** The SNS and SQS steps keep no `TimeoutSeconds` of their own.
