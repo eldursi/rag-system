@@ -188,7 +188,7 @@ The lock stays held, because indexing takes it over next.
 So that's a normal run.
 
 **Not spoken:**
-- States checked against `cdk synth` (2026-12-03): `infra/constructs/import-source-construct.ts`, `import-batch-steps.ts`. To keep the slide short, the diagram leaves out SelectSource, ImportResult? (the check that every space answered and nothing was left half written), RequestSent, and the child's ImportComplete? and WaitForRetryAfter.
+- States checked against `cdk synth` (2026-12-03): `infra/constructs/import-source-construct.ts`, `import-batch-steps.ts`. To keep the slide short, the diagram leaves out SelectSource, ImportSafe? (sends a child that returned unsafe to the failure path before cleanup), ImportResult? (checks the result is valid, then sends an index request unless a removed scope is still in the corpus or every project or space was unreadable), RequestSent, and the child's ImportComplete? and WaitForRetryAfter.
 - A skipped run (lock held) is not a failure and sends no email.
 - The metadata file holds the page URL, the title, when the page changed and whether it is deprecated. A page that has gone from Confluence gets a removal marker instead: our copy and its metadata file are deleted.
 - If Confluence asks the importer to slow down, the child run waits as long as it is asked to (WaitForRetryAfter).
@@ -198,7 +198,7 @@ So that's a normal run.
 - If 1 space can't be read, the import is incomplete: the request still goes out, but the last complete sync doesn't move.
 
 **Reference (not spoken):**
-- Checked against `cdk synth` (both sources configured, 2026-12-03). ImportSource has 14 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The Map child (Distributed, STANDARD) has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. The diagram leaves out SelectSource (a Pass state that picks the source settings), ImportResult? (Choice), RequestSent (Succeed), ImportComplete? (the loop test in the child) and WaitForRetryAfter (Wait).
+- Checked against `cdk synth` (both sources configured, 2026-12-03). ImportSource has 15 states: SelectSource, AcquireImport, Acquired?, Skipped, ImportProjectsOrSpaces, ImportSafe?, CleanupRemovedContent, ImportResult?, SendIndexRequest, RequestSent, MarkDraining, DrainBeforeRelease, Release, NotifyFailure, ImportFailed. The Map child (Distributed, STANDARD) has 5: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult, ReturnUnsafeWrites. The diagram leaves out SelectSource (a Pass state that picks the source settings), ImportResult? (Choice), RequestSent (Succeed), ImportComplete? (the loop test in the child) and WaitForRetryAfter (Wait).
 - AcquireImport is a Lambda invoke (the acceptance Lambda does the conditional put on the lock record), not a direct DynamoDB call. The failure states are on the next slide.
 - Owner 2026-12-03: 6 clicks were too many and the slide said too much; now 3 clicks, 1 spoken line per click.
 - Space names on the diagram are illustrative.
@@ -247,11 +247,11 @@ And notice that all of this happens per source.
 - First candidate to skip if running late: say only "If an import fails, it makes sure nothing is still writing, deletes the lock and sends an email."
 - The animation plays on its own when the slide opens (about 15 seconds, no clicks); print and export show the final state.
 - 16 minutes is `drainWait` (960 s) against the 15-minute importer Lambda timeout (`sync-timing.ts`). Redrive is denied (`SyncNoRedrive`) because it would reset the timeout.
-- "Mark the lock": MarkDraining sets `draining` on the lock record; the importer checks the lock before each write and stops when it sees `draining` (`ingestion/core/source-lock-port.ts`, `assertOwner`).
+- "Mark the lock": MarkDraining sets `draining` on the lock record; the importer checks the lock before each state write and stops when it sees `draining` (`assertOwner` in `ingestion/core/source-lock-port.ts`, called from `write` in `ingestion/core/scope-run.ts`). A batch that is already writing its documents can finish those writes before the next check.
 - The email goes to the address subscribed to the OpsAlerts SNS topic (context `opsAlertEmail`; display name `rag-ops-alerts`), subject "RAG sync: import failed".
 
 **Reference (not spoken):**
-- Checked against `cdk synth` (2026-12-03): Map catch, CleanupRemovedContent catch and the ImportResult? branches for an unsafe child and for a deferred cleanup (error name CleanupDeferred: a removed scope is still in the corpus) go to MarkDraining (dynamodb:updateItem) → DrainBeforeRelease (Wait 960 s) → Release (dynamodb:deleteItem) → NotifyFailure (sns:publish, subject "RAG sync: import failed") → ImportFailed. AcquireImport catch, SendIndexRequest catch (after 3 retries) and the ImportResult? default go to Release. MarkDraining and Release catches go to NotifyFailure.
+- Checked against `cdk synth` (2026-12-03): Map catch, CleanupRemovedContent catch and the ImportSafe? branch for an unsafe child and the ImportResult? branch for a deferred cleanup (error name CleanupDeferred: a removed scope is still in the corpus) go to MarkDraining (dynamodb:updateItem) → DrainBeforeRelease (Wait 960 s) → Release (dynamodb:deleteItem) → NotifyFailure (sns:publish, subject "RAG sync: import failed") → ImportFailed. AcquireImport catch, SendIndexRequest catch (after 3 retries) and the ImportResult? default go to Release. MarkDraining and Release catches go to NotifyFailure.
 - Sources: infra/constructs/import-source-construct.ts; infra/constructs/sync-timing.ts (drainWait 960 s); infra/ingestion-stack.ts (denyRedrive); D-265; D-74.
 -->
 

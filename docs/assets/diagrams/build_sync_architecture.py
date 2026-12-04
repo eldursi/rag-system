@@ -149,7 +149,7 @@ for y, src, unit in ((250, "gitlab", "project"), (575, "confluence", "space")):
     chip(672, y + 58, 190, 40, ["CleanupRemovedContent", "Lambda; repeats on more"])
     chip(672, y + 113, 190, 40, ["ImportResult?", "choose the ending"])
     chip(672, y + 168, 190, 40, ["SendIndexRequest", "to SQS; lock stays held"])
-    text(674, y + 220, ["unsafe: drain 960 s, release;", "other failures: release at once;", "then 1 email, ImportFailed"], size=11, color=MUTED, gap=12)
+    text(674, y + 220, ["drain 960 s, then release:", "unsafe child, CleanupDeferred,", "Map Run failed, cleanup error"], size=11, color=MUTED, gap=12)
     arrow([(410, y + 78), (413, y + 78)], "control")
     arrow([(662, y + 78), (670, y + 78)], "control")
     arrow([(767, y + 98), (767, y + 111)], "control")

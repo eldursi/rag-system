@@ -161,7 +161,7 @@ Use it after slide 86, or with the appendix (slide 87, then `g` and the slide nu
 5. **Who records that indexing completed?**
    IndexSource. After a complete job following a complete import, its finalise Lambda writes the marker
    (with the partial status) and releases the lock in one DynamoDB transaction, then publishes a metric.
-   Evidence: `infra/constructs/index-source-construct.ts`; `ingestion/handlers/finalise-index.ts`. Status: decided (verified in code).
+   Evidence: `infra/constructs/index-source-construct.ts`; `finalise` in `ingestion/handlers/finalise-index.ts`. Status: decided (verified in code).
 
 6. **What happens under Bedrock throttling?**
    502, no retry. Whether the throttle alarm counts Converse throttles in our account is unverified.

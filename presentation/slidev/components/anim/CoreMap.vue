@@ -177,12 +177,12 @@ const TRACE: Record<'query' | 'import' | 'index' | 'ops', Hop[]> = {
     { d: `M${lt(C3)},${R3 - 14} L100,${R3 - 14}`, token: 'fetch', kind: 'p', bx: 130, by: R3 - 28 },
     { d: `M100,${R3 - 2} L${lt(C3)},${R3 - 2}`, token: 'changed pages', kind: 'p', bx: 130, by: R3 + 12 },
     { d: `M${rt(C3)},${R3 - 6} L${lt(C4)},${R3 - 6}`, token: 'page + metadata', kind: 'p', bx: (C3 + C4) / 2, by: R3 - 20 },
-    // The importers delete a removed page and its metadata file (ingestion/core/scope-run.ts, removal markers);
+    // The importers delete a removed page and its metadata file (`runScope` in ingestion/core/scope-run.ts, removal markers);
     // CleanupRemovedContent runs the cleanup Lambda (not drawn) for projects or spaces no longer configured.
     { d: `M${rt(C3)},${R3 + 8} L${lt(C4)},${R3 + 8}`, token: 'delete removed', kind: 'p', bx: (C3 + C4) / 2, by: R3 + 24 },
     { d: `M${rt(C3)},${R4 + 6} L${lt(C4)},${R4 + 6}`, token: 'indexRequest', kind: 'x', bx: (C3 + C4) / 2, by: R4 + 20 },
   ],
-  // index-source-construct.ts: queue and consumer (ingestion/handlers/index-consumer.ts), AcceptIndexRequest
+  // index-source-construct.ts: queue and consumer (`handler` in ingestion/handlers/index-consumer.ts), AcceptIndexRequest
   // (take over the lock), StartIngestionJob, RecordIndexJob, GetJob poll, FinaliseResult (commit or release).
   index: [
     { d: `M${rt(C4)},${R4 - 6} L${lt(C5)},${R4 - 6}`, token: 'indexRequest', kind: 'x', bx: (C4 + C5) / 2, by: R4 - 20 },

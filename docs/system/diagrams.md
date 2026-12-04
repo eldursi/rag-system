@@ -368,7 +368,7 @@ they write the corpus and the state files to S3 and read the source lock before 
 graph LR
     subgraph ing["RagIngestionStack - owns the Corpus"]
         direction LR
-        BUCK["S3 corpus bucket - gitlab/, confluence/ indexed, ingestion-state/ scopes/ and listings/ not indexed - versioned, old versions expire after 30 days"]
+        BUCK["S3 corpus bucket - gitlab/, confluence/ indexed, ingestion-state/ 1 state file per project or space, not indexed - versioned, old versions expire after 30 days"]
         FRESH["DynamoDB SystemStateTable - Source lock and source records, Content pause, Spend stop, counters"]
         VB["S3 vector bucket and index - float32, 1024 dims, cosine, full-text search on AMAZON_BEDROCK_TEXT"]
         TSC["AwsCustomResource TextSearchConfig - UpdateMetadataConfiguration"]

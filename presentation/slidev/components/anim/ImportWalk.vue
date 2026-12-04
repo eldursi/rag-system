@@ -4,9 +4,9 @@
 // both sources configured; infra/constructs/import-source-construct.ts, import-batch-steps.ts):
 //   SelectSource -> AcquireImport (Lambda invoke, acceptance Lambda) -> Acquired? -> ImportProjectsOrSpaces
 //   (Distributed Map; child: ImportBatch, ImportComplete?, WaitForRetryAfter, ReturnImportResult,
-//   ReturnUnsafeWrites) -> CleanupRemovedContent -> ImportResult? -> SendIndexRequest (sqs:sendMessage) -> RequestSent.
+//   ReturnUnsafeWrites) -> ImportSafe? -> CleanupRemovedContent -> ImportResult? -> SendIndexRequest (sqs:sendMessage) -> RequestSent.
 //   Acquired? default -> Skipped. The failure states are on the next slide (ImportEndings.vue).
-// To keep the slide short, the diagram leaves out SelectSource, ImportResult?, RequestSent and the child's
+// To keep the slide short, the diagram leaves out SelectSource, ImportSafe?, ImportResult?, RequestSent and the child's
 // ImportComplete? and WaitForRetryAfter; the speaker notes name them.
 // Schedules: 1 EventBridge Scheduler schedule per source, cron(0 3,12 * * ? *) UTC.
 // Steps: 0 the schedule starts ImportSource · 1 AcquireImport takes the Source lock, or Skipped ·

@@ -1,7 +1,7 @@
 """Builds sync-import.svg: the import phase of the sync on AWS (ImportSource, the importers, the corpus).
 
 Labels follow infra/constructs/import-source-construct.ts, import-batch-steps.ts, source-import-construct.ts,
-sync-timing.ts and ingestion/common/import_worker.py. Run: python3 docs/assets/diagrams/build_sync_import.py
+sync-timing.ts and ingestion/core/scope-run.ts (runScope) and ingestion/handlers/run-import.ts (runImport). Run: python3 docs/assets/diagrams/build_sync_import.py
 (PNG: see poster.py).
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ for y, src, name, unit, rpm in LANES:
     p.icon("AWSLambda", 730, y + 123, 44)
     p.text(752, y + 182, [name, "importer", "Lambda, 15 min"], size=11, weight="first-bold", anchor="middle", gap=13)
     p.text(477, y + 222, ["each ImportBatch call resumes from the state file;",
-                          f"{rpm} calls/min per source, split across the", "concurrent calls"], size=11, color=MUTED, gap=13)
+                          f"{rpm} calls/min per source, split across the", "concurrent calls; ImportSafe? sends an", "unsafe child to MarkDraining"], size=11, color=MUTED, gap=13)
     p.arrow([(452, y + 94), (465, y + 94)], "control")
     p.arrow([(845, y + 85), (858, y + 85)], "control")
     # After the Map.
@@ -89,7 +89,7 @@ p.chip(1602, 240, 256, 112, ["RequestSent (Succeed)", "safe import, complete or 
                              "held for IndexSource; no email"], fill="#EEF7EC", stroke=GREEN)
 p.chip(1602, 366, 256, 80, ["Skipped (Succeed)", "a running import or an active", "indexing job holds the lock;",
                             "no email"])
-p.chip(1602, 460, 256, 236, ["ImportFailed (Fail), 1 email", "drain 960 s, then release:", "- a child returned unsafe",
+p.chip(1602, 460, 256, 236, ["ImportFailed (Fail), 1 email", "drain 960 s, then release:", "- ImportSafe?: a child returned unsafe",
                              "- cleanup deferred (CleanupDeferred)", "- Map Run failed or cleanup error", "release at once:",
                              "- AcquireImport error", "- invalid result", "- every project or space unreadable",
                              "- send failed after 3 retries", "MarkDraining failed: no release;",
@@ -110,7 +110,7 @@ p.arrow([(1292, 466), (1308, 466)], "data")
 p.box(440, 915, 810, 80, stroke="#C925D1", width=2)
 p.icon("AmazonDynamoDB", 452, 927)
 p.text(520, 935, ["Amazon DynamoDB SystemStateTable, per source: Source lock lock#<source>",
-                  "AcquireImport takes it: owner import#<run>, expiry start + 45,000 s; the importer checks it before each write",
+                  "AcquireImport takes it: owner import#<run>, expiry start + 45,000 s; the importer checks it before each state write",
                   "MarkDraining sets draining and drainUntil; Release deletes it; after RequestSent it stays for IndexSource"],
        size=13, weight="first-bold", gap=19)
 p.arrow([(420, 902), (420, 955), (438, 955)], "control", ["acquire, drain,", "release"], at=(340, 940))
