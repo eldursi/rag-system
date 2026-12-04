@@ -20,10 +20,12 @@ Terms used here (the full list is in `requirements.md`):
 
 - Work happens on branch `ingestion-typescript`, in the worktree `/Users/hibaeldursi/Code/rag-system-ingestion-ts`.
   Do not build in the main checkout.
-- State now (2026-12-03, end of session): redesign tickets 01 to 07, 15 and 21 are done and committed
-  (last commit 70260f8f). Ticket 01 result: Z+ holds (D-281); no fallback to X. Next: 08, then 13, 09, 10, 11, 12, 14, 16,
-  17, 18, 19, 20. Open points from earlier tickets sit at the end of each remaining ticket (`From ticket NN`). Ticket 10 also
-  writes the GitLab `modified_at` from the last commit (D-282). The old port code is still in the repo until ticket 17.
+- State now (2026-12-04): tickets 01 to 18 and 21 are done and committed on `ingestion-typescript` (no push). The Python ingestion
+  and the old port are gone (ticket 17). Finished ticket records (maps, counts) sit in `records/`. Next: 19 (dev switch; the owner
+  authorised the dev deploy without asking, RagIngestionStack only, `sourceMock=true`), then 20. 19 waits on a fresh `aws login`
+  (the session expired on 2026-12-04). Dev schedules were DISABLED before the switch (wiki, 2026-12-03); `sourceMock=true` forbids
+  `syncSchedulesEnabled=true` (`infra/ingestion-stack.ts:203`). The public gitlab.com run needs its own deploy without `sourceMock`.
+  Open, outside the tickets: the SVG pictures `sync-import.svg`, `sync-architecture.svg` and the Slidev deck still name the checkpoint claim.
 - How to work (owner, 2026-12-03, revised for efficiency):
   - Builders: Opus high for the core rule tickets (08, 13); Sonnet high for adapters (10, 11, 12); Sonnet medium for
     mechanical ones (14, 16, 17, 18); Haiku for scripts. Builders run no git command. Brief them short: point at the ticket.
