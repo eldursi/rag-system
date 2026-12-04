@@ -19,7 +19,7 @@
 // - A request whose send result is unknown is followed by a release. A request that did arrive is then
 //   refused by IndexSource's acceptance (owner condition), so no indexing runs on a released record.
 import { Duration, Stack } from 'aws-cdk-lib';
-import { PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { Policy, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import type { IFunction } from 'aws-cdk-lib/aws-lambda';
 import { CfnSchedule } from 'aws-cdk-lib/aws-scheduler';
@@ -235,6 +235,11 @@ export class ImportSource extends Construct {
       timeout: SYNC_TIMING.importTimeout,
       logs: { destination: opsLogGroup(this, 'Logs'), level: LogLevel.ERROR },
     });
+    // Owner decision D-287: redrive is denied. CDK adds an Allow for states:RedriveExecution to the Distributed Map
+    // policy and has no option to skip it, so drop that 1 statement (the Start, Describe and Stop grants stay).
+    const mapPolicy = this.stateMachine.node.findChild('DistributedMapPolicy') as Policy;
+    const mapStatements = (mapPolicy.document as unknown as { statements: PolicyStatement[] }).statements;
+    mapStatements.splice(0, mapStatements.length, ...mapStatements.filter((s) => !s.actions.includes('states:RedriveExecution')));
     // Each execution calls its own importer and cleanup by ARN, so the grant names every one.
     this.stateMachine.addToRolePolicy(new PolicyStatement({
       actions: ['lambda:InvokeFunction'], resources: sources.flatMap((s) => [s.importFn.functionArn, s.cleanupFn.functionArn]),
