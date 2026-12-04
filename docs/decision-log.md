@@ -3073,6 +3073,7 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
   - **Lead recommendation:** no cap; the 12-hour ImportSource timeout ends the run, and the timeout alarm sends an email. No code change.
   - **Status:** closed 2026-12-04: the owner chose no cap ([D-287](#d-287)).
 
+<a id="d-287"></a>
 ### D-287 🟢 Owner decisions on the sync review: no Retry-After cap, accepted silent cases, redrive stays denied *(2026-12-04, owner decision)*
 
 - **Source.** Open questions from D-286 (item 4) and from a Step Functions review of both sync machines against the AWS Step Functions guidance, checked by Codex. No functional requirement changes.
