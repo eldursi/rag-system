@@ -904,7 +904,7 @@ aws stepfunctions start-execution --state-machine-arn "$SM" \
 ```
 
 - The run continues from the saved state files.
-- It answers `Skipped` while another run, or a timed-out or stopped run, still holds the source lock. The lock ends at its expiry plus 960 s.
+- It answers `Skipped` while another run, or a timed-out or stopped run, still holds the source lock. "Recovery is automatic" above says when a new run can take the lock over.
 
 ## Re-ingest / refresh the corpus
 

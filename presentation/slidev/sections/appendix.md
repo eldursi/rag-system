@@ -242,15 +242,15 @@ layout: default
 <table class="t tight alts">
 <thead><tr><th style="width:28%">Option</th><th>What happened</th><th style="width:24%">Decision</th></tr></thead>
 <tbody>
-<tr><td>Managed Knowledge Base</td><td>Cannot use our own vector bucket</td><td>Closed (D-149)</td></tr>
-<tr><td>Denied topics</td><td>Still blocked 4 of 18 fair questions after tuning</td><td>Removed (D-155)</td></tr>
-<tr><td>Our own LLM judge</td><td>Caught no fault the AWS judges missed</td><td>Dropped (D-155)</td></tr>
+<tr><td>Managed Knowledge Base</td><td>Cannot use our own vector bucket</td><td>Closed</td></tr>
+<tr><td>Denied topics</td><td>Still blocked 4 of 18 fair questions after tuning</td><td>Removed</td></tr>
+<tr><td>Our own LLM judge</td><td>Caught no fault the AWS judges missed</td><td>Dropped</td></tr>
 <tr><td>Fine-tuning</td><td>Poor fit for changing facts; no page to cite</td><td>Retrieval instead</td></tr>
-<tr><td>Fixed-size chunks</td><td>Boundaries ignore topic changes</td><td>Semantic (D-128)</td></tr>
-<tr><td>Sonnet 4.5</td><td>Marked Legacy on Bedrock</td><td>Haiku 4.5 (D-45)</td></tr>
-<tr><td>Our Confluence converter</td><td>Could not render macros</td><td>Rendered HTML (D-126)</td></tr>
-<tr><td>A Confluence change feed</td><td>None reports deletions; webhooks need a Forge app</td><td>Full listing (D-211)</td></tr>
-<tr><td>RetrieveAndGenerate</td><td>No hybrid search on S3 Vectors</td><td>Converse (D-203)</td></tr>
+<tr><td>Fixed-size chunks</td><td>Boundaries ignore topic changes</td><td>Semantic</td></tr>
+<tr><td>Sonnet 4.5</td><td>Marked Legacy on Bedrock</td><td>Haiku 4.5</td></tr>
+<tr><td>Our Confluence converter</td><td>Could not render macros</td><td>Rendered HTML</td></tr>
+<tr><td>A Confluence change feed</td><td>None reports deletions; webhooks need a Forge app</td><td>Full listing</td></tr>
+<tr><td>RetrieveAndGenerate</td><td>No hybrid search on S3 Vectors</td><td>Converse</td></tr>
 </tbody>
 </table>
 
@@ -265,7 +265,7 @@ These are the options we tried or weighed and set aside, with the decision recor
 - The converter failure is a functional observation: macros rendered to nothing. Confluence now renders the HTML export view.
 
 **Reference (not spoken):**
-- Sources: docs/decision-log.md, each entry named in the table. Managed KB: D-149.
+- Sources: docs/decision-log.md. Managed KB: D-149. Denied topics and own judge: D-155. Semantic chunks: D-128. Haiku 4.5: D-45. Rendered HTML: D-126. Full listing: D-211. Converse: D-203.
 -->
 
 ---
@@ -585,7 +585,7 @@ layout: default
 <style>.storage td { font-size: 18px; padding: 3px 8px; }</style>
 
 <!--
-The logical responsibilities don't each have 1 physical table. The corpus bucket holds documents and import state; the Knowledge Base reads it and writes the S3 Vectors index; the Query Lambda reads the index. DynamoDB holds several separate records: locks and freshness, exact identifiers, cost control, conversations and feedback.
+The logical responsibilities don't each have 1 physical table. The corpus bucket holds documents and import state; the Knowledge Base reads it and writes the S3 Vectors index; the Query Lambda reads the index. DynamoDB holds several separate records: locks and freshness, cost control, conversations and feedback.
 
 What happens when each is unavailable matters in an incident. An audit-log failure blocks the reply. Losing the index stops retrieval. If SystemStateTable is down, the cost guard fails closed: every question gets a 502, and the import cannot take its source lock, so that sync fails. If ConversationTable is down, the answer still returns, but a follow-up starts a new session. If FeedbackTable is down, the feedback call gets a 502, and answers are not affected. If the email Pipe fails, the report stays in FeedbackTable and a failure queue keeps the message, but an operator must act.
 
