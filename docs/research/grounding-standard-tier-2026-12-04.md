@@ -63,7 +63,9 @@ Owner approved the experiment on 2026-12-09. A temporary guardrail `rag-tmp-grou
 Standard grounding, threshold 0.7, EU profile `eu.guardrail.v1:0`. Each case went through `ApplyGuardrail` with the live
 Classic guardrail (`jt3fldk42sl3` version 1) and the Standard guardrail, with the same grounding source, query and answer.
 The grounding source used the app's format: the passage header (title and edit date), then the passage text.
-The answers came from the mock pages; the audit holds no answer text, so they are written to match the refused cases, with `[n]` markers.
+The answers came from the mock pages; the audit holds no answer text, so they are written to match the refused cases.
+Correction (Codex review): the test answers kept their `[n]` markers, but production removes them before the check
+(`parseCitationMarkers`, `src/implementations/bedrock/converse-generation.ts`). The test inputs are therefore close to production, not identical.
 The temporary guardrail was deleted after a dry-run list (only that id matched). Each call used 1 text unit.
 
 | Case | Kind | Classic score | Standard score |
@@ -88,3 +90,14 @@ What this shows:
 - Standard scores are close to 0 or 1 here, so threshold 0.7 matters less. It can still block an inference that Classic passes (I).
 - Case C passed on both tiers with this wording. The live refusal (0.27) came from an answer text that the audit does not keep. [VERIFY] what the live answer said.
 - 11 hand-written cases on a 4-page mock corpus. This is evidence for a direction, not a calibration.
+
+## Reviews of the experiment (2026-12-09)
+- Research (`.claude/reports/standard-grounding-research-2026-12-09.md`, local): CloudFormation and CDK still have no grounding tier
+  (`describe-type` re-run 2026-12-09); no roadmap item or date. AWS: 0.7 is "a reasonable starting point" for Standard, but test
+  thresholds on your own data and roll out in phases. Same size limits and price on both tiers. Standard supports about 70
+  languages, Classic 3. With `eu.guardrail.v1:0` the check can run in 4 EU Regions.
+- Codex: the experiment supports more testing, not yet a production switch. Gaps: hand-written answers, markers kept, a mock corpus,
+  case C not reproduced, and no agreed verdict for case I. Next evidence: real generated answers with production inputs and
+  agreed labels. Production preference: wait for CloudFormation; if earlier use is worth it, option 2b for the grounding
+  guardrail only. Today `guardrailTier=standard` also changes the input-output guardrail (`infra/constructs/query-guardrails.ts`),
+  and a 2b build needs the new control-plane package `@aws-sdk/client-bedrock` (owner approval, rule 11).
