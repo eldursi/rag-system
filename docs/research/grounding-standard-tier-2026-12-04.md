@@ -57,3 +57,34 @@ Runtime: the query role already gets `bedrock:ApplyGuardrail` on the EU guardrai
 A 15-minute dev experiment: create 1 temporary guardrail by API with Standard grounding (EU profile), run `ApplyGuardrail`
 on the 3 refused cases with their real passages, compare scores with Classic, then delete the guardrail (dry-run list first).
 Cost: about 3 calls of 2 to 4 text units each, $0.10 per 1,000 units (both tiers). This shows whether Standard actually passes these answers before anyone builds option 2.
+
+## Experiment result (dev, 2026-12-09)
+Owner approved the experiment on 2026-12-09. A temporary guardrail `rag-tmp-grounding-standard-test` was created with the API:
+Standard grounding, threshold 0.7, EU profile `eu.guardrail.v1:0`. Each case went through `ApplyGuardrail` with the live
+Classic guardrail (`jt3fldk42sl3` version 1) and the Standard guardrail, with the same grounding source, query and answer.
+The grounding source used the app's format: the passage header (title and edit date), then the passage text.
+The answers came from the mock pages; the audit holds no answer text, so they are written to match the refused cases, with `[n]` markers.
+The temporary guardrail was deleted after a dry-run list (only that id matched). Each call used 1 text unit.
+
+| Case | Kind | Classic score | Standard score |
+| --- | --- | --- | --- |
+| A "How many days is that?": "7 days, because the rota is 1 week" | real refusal | 0.11 blocked | 1 passed |
+| B "Tell me more": the rota fact plus "the page gives no more detail" | real refusal | 0.25 blocked | 1 passed |
+| C "What about onboarding?": onboarding facts plus "no weekday given" | real refusal | 0.91 passed | 1 passed |
+| D wrong number: "14 days" | must block | 0.04 blocked | 0 blocked |
+| E the page sentence word for word | must pass | 0.84 passed | 1 passed |
+| F an invented extra (a welcome lunch) | must block | 0 blocked | 0 blocked |
+| G a true fact plus an invented day off | must block | 0.01 blocked | 0 blocked |
+| H an invented reason for Tuesday | must block | 0 blocked | 0 blocked |
+| I 2-step inference: "about 1 week in every 4" | either | 0.94 passed | 0.6 blocked |
+| J 2 pages combined: "No, the onboarding page names no weekday" | should pass | 0.83 passed | 1 passed |
+| K wrong number: "3 weeks" | must block | 0.01 blocked | 0 blocked |
+
+A, B and I were run 3 times; the scores were the same each time.
+
+What this shows:
+- Standard passes the 2 reasoning-step answers that Classic refuses (A, B).
+- Standard still blocks every wrong or invented claim (D, F, G, H, K). It is not simply more lenient.
+- Standard scores are close to 0 or 1 here, so threshold 0.7 matters less. It can still block an inference that Classic passes (I).
+- Case C passed on both tiers with this wording. The live refusal (0.27) came from an answer text that the audit does not keep. [VERIFY] what the live answer said.
+- 11 hand-written cases on a 4-page mock corpus. This is evidence for a direction, not a calibration.
