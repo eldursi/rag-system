@@ -38,7 +38,7 @@ Values to set: `DEPLOYER.md`. Alarm names and first actions: [RUNBOOK](../RUNBOO
     - How: the live runner checks each category against `eval/pass_marks.json` and exits 2 on an inconclusive run.
     - Evidence: `eval/live-runner.mjs` (`runLiveEval`, exit codes 0, 1, 2), `eval/run_live_eval.mjs`.
 - **NFR-QUAL-03** (`Partial`) Contextual grounding must block answers below a grounding threshold.
-    - Target: 0.7 (`GROUNDING` filter, action `BLOCK`).
+    - Target: 0.7 default and production; dev runs 0.6 (D-292) (`GROUNDING` filter, action `BLOCK`).
     - How: `infra/constructs/query-guardrails.ts`.
     - Evidence: ADR-0008 marks 0.7 as uncalibrated: a refusal can vary on borderline questions.
 - **NFR-QUAL-04** (`Implemented`) Refusal of out-of-corpus questions must be deterministic across repeated runs.

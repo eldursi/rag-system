@@ -49,7 +49,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    deploy deletes the alert subscription.
 
 3. Write down your settings once, as a zsh array. Use the values that the account had at its last deploy.
-   Pick 1 of the 3 variants.
+   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`: dev runs 0.6 and production 0.7 ([D-292](decision-log.md#d-292)).
 
    **Mock sources.** The mock replaces GitLab and Confluence with 2 small fake sources. It needs no token and no
    `confluenceBaseUrl`. The allowlist must name the mock project and space. The mock cannot combine with
@@ -59,6 +59,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    CTX=(
      --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
        --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+     --context groundingThreshold=0.6
      --context sourceMock=true
      --context gitlabProjects=meridian/handbook
      --context confluenceSpaces=ENG
@@ -75,6 +76,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    CTX=(
      --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
        --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+     --context groundingThreshold=0.6
      --context gitlabProjects=<group/project,group/project>      # leave out if no GitLab source
      --context confluenceSpaces=<KEY,KEY>                        # leave out if no Confluence source
      --context confluenceBaseUrl=https://<site>.atlassian.net    # only with confluenceSpaces
@@ -212,6 +214,7 @@ A deploy with the anomaly monitor only destroys the 2 sync machines.
 CTX=(
   --context anomalyMonitorArn=$(aws ce get-anomaly-monitors \
     --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL'].MonitorArn | [0]" --output text)
+  --context groundingThreshold=0.6
 )
 ./scripts/deploy-dev.sh $CTX
 ./scripts/deploy-dev.sh --deploy $CTX

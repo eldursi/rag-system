@@ -92,6 +92,9 @@ export class ObservabilityConstruct extends Construct {
     // The error kinds that stop every question, read from `errorKind` in the audit record.
     const capReached = fromAudit('CapReached', errorKindIs('cost/over-cap'));
     const permanentRetrievalErrors = fromAudit('PermanentRetrievalErrors', errorKindIs('retrieval/permanent'));
+    // The grounding check itself failed (guardrail missing, no GROUNDING filter ran, ApplyGuardrail error).
+    // The API error alarm needs 5 errors per period, so a quiet system would see this late.
+    const groundingUnavailable = fromAudit('GroundingUnavailable', errorKindIs('grounding/backend-unavailable'));
 
     // The edge logs this marker (`AUDIT_DELIVERY_FAILED` in src/implementations/serving/lambda-handler.ts;
     // a architecture test pins the 2 together) when an audit write fails: a best-effort rejected request,
@@ -180,6 +183,12 @@ export class ObservabilityConstruct extends Construct {
       metric: permanentRetrievalErrors,
       threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
       alarmDescription: 'retrieval/permanent: Bedrock refuses every question (Legacy or revoked model, or a wrong KB id); every user gets 502',
+    });
+    opsAlarm(this, 'GroundingUnavailableAlarm', {
+      topic,
+      metric: groundingUnavailable,
+      threshold: STOP_EVERY_QUESTION_ALARM_THRESHOLD,
+      alarmDescription: 'grounding/backend-unavailable: the grounding check fails (guardrail missing or misprovisioned, or ApplyGuardrail errors); no answer goes out',
     });
   }
 }

@@ -457,7 +457,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   configuration requires `opsAlertEmail`. AWS still requires the recipient to confirm the email
   subscription. `./scripts/deploy-dev.sh --checks` shows a warning while the subscription is
   `PendingConfirmation`.
-- The table lists all 31 alarms, 1 row per alarm. The Alarm column gives the logical id without its
+- The table lists all 32 alarms, 1 row per alarm. The Alarm column gives the logical id without its
   8-character suffix. The console name is `<stack>-<logical id>-<suffix>`, so search the console for
   the id in the table. A `GitLabImport...` alarm is the GitLab importer; a `ConfluenceImport...` alarm is
   the Confluence importer. Most alarms fire on the first event (a count of 1 or
@@ -468,6 +468,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   |---|---|---|
   | `ObservabilityCapReachedAlarm` | The Daily question cap is spent: an audit record has `errorKind = cost/over-cap`. Every user gets 429 until 00:00 UTC. | Check `/rag/audit-retrieval` for the senders (`sourceIp`). Raise `dailyCap` only after a cost review (note 1). |
   | `ObservabilityPermanentRetrievalErrorsAlarm` | Every question fails with 502 `retrieval/permanent`, for example a Legacy or revoked model or a missing vector index. | Read `errorDetail` in the audit record. Fix `modelArn`, or redeploy both stacks so `VECTOR_INDEX_ARN` names the index. |
+  | `ObservabilityGroundingUnavailableAlarm` | The grounding check itself fails: an audit record has `errorKind = grounding/backend-unavailable` (the guardrail is missing, the GROUNDING filter did not run, or `ApplyGuardrail` errors). Every answer path fails with 502 and no answer goes out unchecked. | Read `errorDetail` in the audit record. Check the query Lambda env `GUARDRAIL_ID` and `GUARDRAIL_VERSION`. Run `GetGuardrail` with that version: status `READY`, tier `STANDARD`, a `GROUNDING` filter with action `BLOCK`. The AWS CLI 2.36 omits the tier field: use the SDK or the console. Then read the log group of the `GroundingGuardrail` custom resource (`QueryApiGroundingGuardrailLogs*`) and the last CloudFormation events of `RagRetrievalStack`. |
   | `ObservabilityAuditDeliveryFailedAlarm` | The query Lambda could not write an audit record (`audit-delivery-failed`). An answered question then got the audit error instead of the answer. | Read the log line in the query Lambda's log group. Check that `/rag/audit-retrieval` exists. Many lines in a row: treat it as an outage. |
   | `ObservabilityRefusalRateAlarm` | 50 % or more of the questions in 1 hour were refused (at least 5 questions). | Check the source freshness alarms and the last sync. Read `steps` in the refused audit records (note 2). After a deploy, see "Rollback". |
   | `ObservabilityBedrockThrottlesAlarm` | Bedrock refused 5 or more model calls in 5 minutes for a rate limit. It counts every model in the Region, including the other project's. | Check `QueryApiApi5xxAlarm`. If users are affected, compare the load with the Bedrock quotas in Service Quotas. |

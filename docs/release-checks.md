@@ -201,7 +201,7 @@ The must-pass checks are IAM-1, API-2 to API-4, FB-3 and META-1.
 
 **Run:** Before and after the deploy: `aws cloudwatch describe-alarms --region eu-west-1 --alarm-name-prefix Rag --query 'length(MetricAlarms)'`
 
-**Expected:** The count after is the count before, plus each alarm the reviewed diff adds. Every live alarm name starts with `RagIngestionStack-` or `RagRetrievalStack-`. The full list of 31 alarms assumes both sources and every optional alarm; a deploy with fewer sources has fewer.
+**Expected:** The count after is the count before, plus each alarm the reviewed diff adds. Every live alarm name starts with `RagIngestionStack-` or `RagRetrievalStack-`. The full list of 32 alarms assumes both sources and every optional alarm; a deploy with fewer sources has fewer.
 
 **If it fails:** A count lower than the template defines: stop and report the missing names.
 

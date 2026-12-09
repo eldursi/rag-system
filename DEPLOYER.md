@@ -205,6 +205,9 @@ Do each check below. Write down every value: section 3 uses them.
      | `cloudformation:ListStackResources` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagIngestionStack/*` | `deployment:review` | Finds the vector index. Without it, every review after the first deploy fails with `vector index mode is unreadable`. |
      | `s3vectors:GetIndex` | `arn:aws:s3vectors:eu-west-1:<ACCOUNT_ID>:bucket/*/index/*` | `deployment:review` | Reads the index mode. Without it, a review after the first deploy fails. |
      | `ce:ListCostAllocationTags` | `*` (Region us-east-1) | `deployment:review` | Reads the cost tag status. Without it, the cost-tag check only warns. |
+     | `cloudformation:ListStackResources` | `arn:aws:cloudformation:eu-west-1:<ACCOUNT_ID>:stack/RagRetrievalStack/*` | both | Finds the query Lambda for the grounding guardrail read-back (D-291). In the review job a failure only warns; in the deploy job it fails the job. |
+     | `lambda:GetFunctionConfiguration` | `arn:aws:lambda:eu-west-1:<ACCOUNT_ID>:function:RagRetrievalStack-*` | both | Reads `GUARDRAIL_ID` and `GUARDRAIL_VERSION` of the query Lambda. |
+     | `bedrock:GetGuardrail` | `arn:aws:bedrock:eu-west-1:<ACCOUNT_ID>:guardrail/*` | both | Reads the published grounding guardrail version and checks its tier. |
 
      The image-publishing role is not needed. The 5 validation jobs need no AWS rights.
    - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
@@ -298,6 +301,9 @@ Replace each `<…>` by the rule below the block.
   At the default rates, GitLab `concurrency` is at most 4 (200 a minute) and Confluence at most 12 (300 a minute). **Every default is provisional
   and unmeasured:** no real-size run exists yet (spec 6). Example: `"sourceImport": {"gitlab": {"concurrency": 3}}`. Synth refuses a value
   outside its limits, with an error that names the setting (for example `context sourceImport.gitlab.concurrency`). A higher `concurrency` raises the account minimum in section 2, check 8. See `deployment/README.md`.
+- The grounding guardrail always uses the Standard tier (D-291). `guardrailTier` controls only the input-output
+  guardrail. After the deploy, the job reads the published grounding version and fails if it is not Standard,
+  READY and numbered, or if its filter or threshold differs from `groundingThreshold`.
 - Keep the other values as shown. Leave every other optional key out. Never set
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 

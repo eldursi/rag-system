@@ -14,8 +14,9 @@ characters, source 50,000, answer 5,000.
 The audit record keeps the trace event of each block, so we can tune the threshold. An honest refusal is better
 than a confident guess.
 
-**The threshold is provisional.** 0.7 (the `groundingThreshold` row default, `contracts/query-settings.ts`;
-context `groundingThreshold`, which production must set). Nobody has calibrated it. Calibration needs the owner's
+**The threshold is provisional.** The code default is 0.7 (the `groundingThreshold` row,
+`contracts/query-settings.ts`; context `groundingThreshold`, which production must set). Production keeps 0.7. Dev
+runs 0.6 (D-292). Nobody has calibrated either value. Calibration needs the owner's
 golden set and pass marks (D-213, ticket 88).
 
 **The non-answer check.** Grounding checks faithfulness. It passes a faithful non-answer such as "I couldn't
@@ -81,6 +82,11 @@ installs the latest SDK, because the runtime SDK may drop the new field. The pub
 is unchanged (rule 5). Grounding inputs (question, answer, cited passages) may be processed in eu-central-1,
 eu-west-1, eu-west-3 or eu-north-1 (rule 1 holds: EU only).
 
+**Amendment 2026-12-09 (D-292).** Dev runs threshold 0.6 through `--context groundingThreshold=0.6`. On the
+Standard tier the scores seen are 1 (correct), 0 (wrong facts) and 0.6 (a hedged 2-step inference). AWS blocks
+below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks. Production keeps 0.7
+(`deployment/production.json`) until the company evaluation gives real scores. Calibration is still open.
+
 ## History
 
 - First version: a moderate-high threshold, a graceful refusal, calibration later.
@@ -97,3 +103,4 @@ eu-west-1, eu-west-3 or eu-north-1 (rule 1 holds: EU only).
   `src/implementations/bedrock/converse-generation.ts` (shared test helpers, [D-195](../decision-log.md#d-195)). The rule it
   pins is unchanged.
 - 2026-12-09: the grounding guardrail moved to the Standard tier through an `AwsCustomResource` (D-291).
+- 2026-12-09: dev runs threshold 0.6; production and the code default stay 0.7 (D-292).

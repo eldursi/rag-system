@@ -1,7 +1,7 @@
 # Grounding check: Classic or Standard tier (2026-12-04)
 
 The grounding check is the Bedrock Guardrails contextual grounding filter that `AnswerPolicy.finalise` runs on every answer.
-A tier is the quality level of a guardrail filter. Ours runs on Classic with threshold 0.7 (`infra/constructs/query-guardrails.ts`).
+A tier is the quality level of a guardrail filter. On 2026-12-04, ours ran on Classic with threshold 0.7 (`infra/constructs/query-guardrails.ts`). Since D-291 (2026-12-09), the grounding guardrail runs on Standard.
 
 ## Why this question
 After the follow-up fix (D-290), 3 of the 4 refused follow-ups on dev were grounding blocks on correct-looking answers:
@@ -82,7 +82,7 @@ The temporary guardrail was deleted after a dry-run list (only that id matched).
 | J 2 pages combined: "No, the onboarding page names no weekday" | should pass | 0.83 passed | 1 passed |
 | K wrong number: "3 weeks" | must block | 0.01 blocked | 0 blocked |
 
-A, B and I were run 3 times; the scores were the same each time.
+A, B and I were run 3 times; the scores were the same each time. This held only for answers with `[n]` markers. Production removes the markers; see the section "Rerun on the deployed guardrail" below for the marker-free result.
 
 What this shows:
 - Standard passes the 2 reasoning-step answers that Classic refuses (A, B).
@@ -133,3 +133,34 @@ Overlap with the non-answer judge (`src/implementations/bedrock/bedrock-non-answ
 Risk: follow-ups. The grounding call gets the follow-up as typed (`src/modules/router/router.ts`, `finalise(question.text, ...)`), for example "Tell me more" or
 "What about onboarding?". A relevance check of an answer against "Tell me more" may score low and refuse more
 follow-ups, which is the problem D-290 and the Standard tier try to fix. [VERIFY] on dev before turning it on.
+
+## Rerun on the deployed guardrail (dev, 2026-12-09)
+Guardrail `f5ngqqjn817k` version 3 (name `rag-grounding-guardrail`, Standard, GROUNDING 0.7 BLOCK, profile `eu.guardrail.v1:0`).
+This is the version the dev query Lambda uses after the D-291 deploy.
+
+The test used the same 11 cases and the same source, question and answer texts as the experiment above, in 2 forms:
+- (a) with `[n]` markers.
+- (b) with markers removed (the production form). In form (b), cases I and J keep a space before a comma ("4 teams , so", "Tuesday , but").
+
+Results:
+- A, B, C, E and J scored 1 (passed) in both forms.
+- D, F, G, H and K scored 0 (blocked) in both forms.
+- Case I, form (a): 0.6, blocked.
+- Case I, form (b): 4 runs gave 1, 1, 0.6, 0.6 (2 passed, 2 blocked).
+- Stability runs in form (b): A gave 1, 1, 1. B gave 1, 1, 1.
+- Total: 31 calls, 1 text unit each.
+
+Meaning:
+- Every expected verdict holds on version 3.
+- Case I is not stable on identical input.
+- Codex review: case I does not justify a threshold change. Its scores are 1 and 0.6, so no threshold blocks all its runs and passes the others.
+  First agree whether that inference is a valid answer. Until then, report case I apart from release acceptance.
+  In an eval, keep every repetition. Never retry until a case passes.
+
+Live follow-up test after the deploy: 5 three-turn conversations from D-290, 15 calls, 2026-12-09 23:36-23:37 UTC. Refusals went from 4 to 2.
+- Now answered: "How many days is that?" (answer "1 week, which is 7 days", 1 citation) and "What about onboarding?" (1 citation).
+- Still refused, both by the non-answer judge (audit step `non-answer-check` NO_ANSWER):
+  - "Why that day?" This refusal is correct: the docs give no reason.
+  - "Tell me more". Before D-291, grounding scored 0.14. Now grounding passed and all 4 retrieved passages were cited, but the judge said NO_ANSWER.
+    The judge gets only the typed question and the reply, with no history. Ticket 42 owns the judge.
+    Nobody has yet read the reply to decide if the refusal is wrong.

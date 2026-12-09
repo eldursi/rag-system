@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { contextArguments, assertDeployableProductionConfig, assertExpectedAccount, readDeploymentConfig, type DeploymentConfig } from '../infra/deployment-config.js';
 import { ACCOUNT_ID, COST_TAG_KEY } from '../infra/config.js';
+import { assertGroundingGuardrail, liveGuardrailProblems } from './grounding-guardrail-check.js';
 import { awsCliInferenceProfileResolver, checkModelRegion, guardrailProfileArn, modelRegionReport } from '../infra/model-region-check.js';
 
 type Command = 'validate' | 'review' | 'deploy';
@@ -152,6 +153,19 @@ function assertCostTag(config: DeploymentConfig): void {
   console.log(`${verdict.level.toUpperCase()} ${verdict.message}`);
 }
 
+// Review path: the live grounding guardrail of an existing stack. It only warns, because a stack that
+// predates D-291 still has the old guardrail and the reviewed change is what fixes it; the deploy step
+// (assertGroundingGuardrail) is the one that fails. A first deploy has no guardrail to read yet.
+export async function reportGroundingGuardrail(config: DeploymentConfig): Promise<void> {
+  if (!stackExists('RagRetrievalStack', config.region)) {
+    console.log('WARN grounding guardrail: no RagRetrievalStack yet (first deploy); the deploy step reads it back');
+    return;
+  }
+  const problems = await liveGuardrailProblems(config.region, config.context.groundingThreshold);
+  console.log(problems.length === 0 ? 'PASS grounding guardrail: Standard tier, published version READY'
+    : `WARN grounding guardrail of the live stack: ${problems.join('; ')}`);
+}
+
 // Hybrid search runs only on an ENHANCED index; on a CLASSIC index every full-text query is
 // rejected. CloudFormation has no index-mode property and AWS CLI 2.36 hides the field, so the
 // mode is read with the SDK. `mode` is undefined when no index could be read. On a first deploy the
@@ -207,7 +221,7 @@ function runCdk(command: 'diff' | 'deploy', config: DeploymentConfig): void {
 }
 
 // Every refusal before the review branch throws synchronously (the tests rely on it); only the review
-// branch returns a promise, because the index-mode read is an SDK call.
+// and deploy branches return a promise, because the index-mode and guardrail reads are SDK calls.
 export function main(args: string[]): void | Promise<void> {
   const command = args[0] as Command | undefined;
   if (!command || !['validate', 'review', 'deploy'].includes(command)) usage();
@@ -232,6 +246,7 @@ export function main(args: string[]): void | Promise<void> {
     return (async () => {
       assertCostTag(config);
       await assertIndexMode(config);
+      await reportGroundingGuardrail(config);
       assertModelRegion(config);
       runCdk('diff', config);
       writeReview(resolve(reviewOutput), { version: 1, revision: revision(), configSha256: sha256, accountId: config.expectedAccountId, targetStacks: config.targetStacks, templatesSha256: synthesizedTemplatesSha256(config) });
@@ -242,7 +257,13 @@ export function main(args: string[]): void | Promise<void> {
   const review = readReview(resolve(reviewInput));
   assertReviewed(review, sha256, config);
   assertTemplatesMatch(review, synthesizedTemplatesSha256(config));
+  return deployAndReadBack(config);
+}
+
+// CloudFormation cannot see the grounding tier (D-291): prove after the deploy that Bedrock kept it.
+export async function deployAndReadBack(config: DeploymentConfig): Promise<void> {
   runCdk('deploy', config);
+  await assertGroundingGuardrail(config.region, config.context.groundingThreshold);
 }
 
 // Run only when this file IS the entry point, so a test can import it without running a deploy.

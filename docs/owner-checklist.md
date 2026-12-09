@@ -46,7 +46,7 @@ Fill the **Decided on** and **Decision** columns. When a row is settled, record 
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named Owner for the 31 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
+| 5.1 | Alert address for the company account (a team address or channel, not a person) and a named Owner for the 32 alarms | Dev alerts go to the owner's personal email; the runbook says what to do, not who | | |
 | 5.2 | Who reads the feedback (thumbs-down reports) and the refusal-rate alarm | Without a reader, nobody sees when answers get worse. A new thumbs-down sends 1 email to the alarm inbox | | |
 | 5.3 | Baseline retrieval quality on a small real corpus before opening to all teams | The vector index has no real documents until a real sync completes | | |
 | 5.4 | Put a real GitLab token in the dev `GitlabToken` secret, or accept the daily failure | The dev secret holds a placeholder, so each scheduled sync fails with HTTP 401 and emails the failure and freshness alarms | | |

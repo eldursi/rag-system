@@ -37,6 +37,7 @@
     "vitest": "^5.1.1"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock": "^3.1187.0",
     "@aws-sdk/client-bedrock-agent": "^3.1183.0",
     "@aws-sdk/client-bedrock-agent-runtime": "^3.1170.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1170.0",
