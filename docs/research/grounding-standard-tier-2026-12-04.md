@@ -101,3 +101,35 @@ What this shows:
   agreed labels. Production preference: wait for CloudFormation; if earlier use is worth it, option 2b for the grounding
   guardrail only. Today `guardrailTier=standard` also changes the input-output guardrail (`infra/constructs/query-guardrails.ts`),
   and a 2b build needs the new control-plane package `@aws-sdk/client-bedrock` (owner approval, rule 11).
+
+## The RELEVANCE filter: what it would add (2026-12-09)
+The owner asked what a RELEVANCE filter would give us. The contextual grounding policy has 2 filters, GROUNDING and RELEVANCE.
+Ours configures GROUNDING only.
+
+What AWS says ([contextual grounding check](https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html)):
+- "Relevance - This checks if the model response is relevant to the user query."
+- Example: source "London is the capital of UK. Tokyo is the capital of Japan", question "What is the capital of Japan?".
+  The answer "The capital of UK is London" "will be considered irrelevant, even if it's correct and grounded in the source."
+- "If any one chunk is deemed relevant, the whole response is considered relevant."
+- "A model response will be blocked if the grounding score or the relevance score ... falls below the configured thresholds."
+- AWS gives no tier-specific guidance for RELEVANCE, and no price difference: the price is per text unit of the
+  contextual grounding policy. [VERIFY] whether a second filter bills extra units.
+
+What it would catch here: an answer that is true to the passages but answers a different question. Example: retrieval
+finds the wrong page, and the model summarises that page instead of the question. GROUNDING passes such an answer.
+
+History in this repo: RELEVANCE was never on. The first code (2026-06-22) left it out because the grounding call had no
+question then; the question is passed since `ea9fbde9` (2026-06-23). No decision rejected it. The check refuses the
+request when a GROUNDING filter does not run (`src/implementations/bedrock/guardrails-grounding.ts`); a RELEVANCE filter
+needs no code change there, because any intervention already refuses.
+
+Overlap with the non-answer judge (`src/implementations/bedrock/bedrock-non-answer-check.ts`, ticket 42):
+- The judge asks "does the reply answer the question, or say it could not find it?". It catches "the documents do not
+  say". It costs 1 extra model call per answer.
+- RELEVANCE asks "is the reply about the question?". It runs in the same `ApplyGuardrail` call, so no extra call.
+- Neither replaces the other on the evidence we have. [VERIFY] how RELEVANCE scores a polite "the documents do not say X".
+  If it scores such a reply low, RELEVANCE could replace the judge (ticket 42). Nobody has measured it.
+
+Risk: follow-ups. The grounding call gets the follow-up as typed (`src/modules/router/router.ts`, `finalise(question.text, ...)`), for example "Tell me more" or
+"What about onboarding?". A relevance check of an answer against "Tell me more" may score low and refuse more
+follow-ups, which is the problem D-290 and the Standard tier try to fix. [VERIFY] on dev before turning it on.
