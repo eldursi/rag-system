@@ -8,7 +8,7 @@ Rules: see the root AGENTS.md.
 - `ingestion-stack.ts` - Ingestion: the Corpus bucket, S3 Vectors KB, importers (1 `SourceImportConstruct` per
   configured source, `constructs/source-import-construct.ts`, configs in `SOURCE_IMPORTS`), the 2 sync machines
   (ImportSource, IndexSource, ADR-0022, D-265), the `SyncNoRedrive` managed policy, ops topic.
-- `retrieval-stack.ts` - Answering: `/query`, 2 guardrails (grounding, and the in-call `InputOutputGuardrail`;
+- `retrieval-stack.ts` - Answering: `/query`, 2 guardrails (grounding, always Standard, and the in-call `InputOutputGuardrail`;
   context `guardrailTier`), cost guard, audit log, dashboard, the `ConversationTable` (Converse-path follow-ups:
   pk `sessionId`, TTL 24 h, `GetItem` and `PutItem` only), and the feedback email: the `FeedbackTable` stream feeds
   1 EventBridge Pipe to the ops topic, with its DLQ and `FeedbackNotifyDlqAlarm` (`constructs/feedback-notify-construct.ts`,
@@ -16,9 +16,11 @@ Rules: see the root AGENTS.md.
 - `constructs/mcp-gateway-construct.ts` - the dev-only test MCP gateway (AgentCore Gateway in front of `POST /query`),
   created only with context `mcpGateway=true`; a production build throws (D-207).
 - `constructs/` - one construct per concern. `lambdas/` - the Budget watcher, the opt-in scheduled answer-quality run
-  (`eval-runner`, context `evalSchedule`). Every KB is native CloudFormation (rule 12). The 1 custom
-  resource for Bedrock is `InvocationLoggingConstruct` (context `invocationLogging=on`): CloudFormation has no type for
-  that setting. `S3VectorsKbConstruct` has 1 `AwsCustomResource`, `TextSearchConfig`: it calls the S3 Vectors
+  (`eval-runner`, context `evalSchedule`). Every KB is native CloudFormation (rule 12). The Bedrock custom
+  resources: `InvocationLoggingConstruct` (context `invocationLogging=on`), because CloudFormation has no type for
+  that setting, and `GroundingGuardrail` (`constructs/query-guardrails.ts`, D-291), because CloudFormation cannot set
+  the grounding tier. It sends the full policy, `tierConfig` included, on every update; an update without it resets the
+  tier to Classic. Move it back to `CfnGuardrail` when CloudFormation has the property. `S3VectorsKbConstruct` has 1 `AwsCustomResource`, `TextSearchConfig`: it calls the S3 Vectors
   `UpdateMetadataConfiguration` to make `AMAZON_BEDROCK_TEXT` full-text searchable, because the CloudFormation update
   handler for that property fails. It configures the index, not a KB, so rule 12 holds. Move it back to the
   native property when the handler works.

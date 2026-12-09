@@ -37,12 +37,12 @@ NO_ANSWER (Bedrock `Converse`).
 - A blocked question is a refusal with `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."). The audit trace
   event is `guardrail-intervened/input`.
 
-**The safeguard tier.** Context `guardrailTier`: `classic` (default) or `standard`. On `standard`, both guardrails
-use the EU cross-Region guardrail profile. The grounding filter stays on the Classic tier, because CloudFormation's
-`ContextualGroundingPolicyConfig` has no tier setting.
+**The safeguard tier.** The grounding guardrail always runs on the Standard tier through the EU cross-Region
+guardrail profile `eu.guardrail.v1:0`, with 1 filter, GROUNDING (amendment 2026-12-09, D-291). Context
+`guardrailTier` (`classic` by default, or `standard`) sets the tier of the input-output guardrail only.
 
-**Version fingerprints.** A change to the threshold or the tier cuts a new grounding `GuardrailVersion`. A change
-to the PII list, a filter strength or the tier cuts a new input-output `GuardrailVersion`.
+**Version fingerprints.** A change to the threshold, a message or the profile cuts a new grounding
+`GuardrailVersion`. A change to the PII list, a filter strength or the tier cuts a new input-output `GuardrailVersion`.
 `tests/architecture/guardrail-version.architecture.test.ts` pins both.
 
 ## Amendment 2026-12-02: freshness (moved from ADR-0002)
@@ -64,6 +64,23 @@ The grounding source of a follow-up holds the passages the answer cites, includi
 turns of the same conversation cited and that the prompt carried again. The gate is unchanged: it grounds and
 resolves exactly the cited passages. The 50,000-character limit and its accepted risk (D-289) stay.
 
+## Amendment 2026-12-09: the grounding check runs on the Standard tier (D-291)
+
+**Why.** On Classic, follow-up answers with a small reasoning step were refused ("1 week" said as "7 days": score
+0.11). On dev, Standard passed them and still blocked every wrong or invented claim (11 cases,
+`docs/research/grounding-standard-tier-2026-12-04.md`). AWS: Classic "does not support conversational use cases".
+
+**How.** CloudFormation's `AWS::Bedrock::Guardrail` has no grounding tier property (checked 2026-12-09). So an
+`AwsCustomResource` (`GroundingGuardrail`, `infra/constructs/query-guardrails.ts`) creates, updates and deletes the
+grounding guardrail `rag-grounding-guardrail`. It is the only writer of that guardrail, and it sends the full policy,
+`tierConfig` included, on create and on every update: AWS says an update without it resets the tier to Classic. It
+installs the latest SDK, because the runtime SDK may drop the new field. The published version stays a native
+`AWS::Bedrock::GuardrailVersion`. Move the guardrail back to a native resource when CloudFormation has the property.
+
+**What stays.** Threshold 0.7, provisional. GROUNDING only: RELEVANCE waits for its own test. `AnswerPolicy.finalise`
+is unchanged (rule 5). Grounding inputs (question, answer, cited passages) may be processed in eu-central-1,
+eu-west-1, eu-west-3 or eu-north-1 (rule 1 holds: EU only).
+
 ## History
 
 - First version: a moderate-high threshold, a graceful refusal, calibration later.
@@ -79,3 +96,4 @@ resolves exactly the cited passages. The 50,000-character limit and its accepted
 - 2026-11-27: `guardrail-version.architecture.test.ts` imports `IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE` from
   `src/implementations/bedrock/converse-generation.ts` (shared test helpers, [D-195](../decision-log.md#d-195)). The rule it
   pins is unchanged.
+- 2026-12-09: the grounding guardrail moved to the Standard tier through an `AwsCustomResource` (D-291).

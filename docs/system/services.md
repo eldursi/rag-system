@@ -60,10 +60,11 @@ after data-source creation; a change must also change the `-sem` name suffix.
 A guardrail is a Bedrock filter that checks text. There are 2, both in
 `infra/constructs/query-guardrails.ts`.
 
-- **Grounding guardrail.** `Guardrail` (`CfnGuardrail`, name `rag-grounding-guardrail-s3-vectors`)
+- **Grounding guardrail.** `GroundingGuardrail` (an `AwsCustomResource`, name `rag-grounding-guardrail`)
   with a single `contextualGroundingPolicyConfig` filter
-  `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }`, plus
-  `GuardrailVersion` (`CfnGuardrailVersion`). Used only post-answer via `ApplyGuardrail`
+  `{ type: 'GROUNDING', threshold: 0.7 (overridable), action: 'BLOCK', enabled: true }` on the Standard tier
+  through the EU guardrail profile, plus `GuardrailVersion` (`CfnGuardrailVersion`). CloudFormation cannot set the
+  grounding tier, so the custom resource creates, updates (with the full policy every time) and deletes it (D-291). Used only post-answer via `ApplyGuardrail`
   (`src/implementations/bedrock/guardrails-grounding.ts`): one grounding check per answer. No retrieval call
   attaches it in-call.
 - **Input-output guardrail**.
@@ -74,11 +75,10 @@ A guardrail is a Bedrock filter that checks text. There are 2, both in
   ([D-118](../decision-log.md#d-118), [D-125](../decision-log.md#d-125) give the reasons). It has no grounding filter. `ConverseGeneration` sends it in
   each answer `Converse` call (`IO_GUARDRAIL_ID`, `IO_GUARDRAIL_VERSION`), with only the question as guard content.
 
-Context `guardrailTier` sets the tier: `classic` (default) or `standard`. `standard` adds the EU
-guardrail profile `eu.guardrail.v1:0` (`crossRegionConfig`) to both guardrails, and gives the
-query role `bedrock:ApplyGuardrail` on that profile in each EU destination Region. CloudFormation
-has no tier setting for the contextual-grounding filter, so grounding stays Classic on `standard`.
-Each version description names the tier, so a tier change cuts new versions.
+Context `guardrailTier` sets the tier of the input-output guardrail: `classic` (default) or `standard`. `standard`
+adds the EU guardrail profile `eu.guardrail.v1:0` (`crossRegionConfig`) to it. The grounding guardrail always uses that
+profile, so the query role always has `bedrock:ApplyGuardrail` on it in each EU destination Region. Each version
+description names the tier and a fingerprint of its policy, so a policy change cuts a new version.
 
 ### 3. Amazon Bedrock — Agent Runtime & Runtime APIs
 - `RetrieveAndGenerate` is not used: the rollback path was deleted ([D-203](../decision-log.md#d-203)).

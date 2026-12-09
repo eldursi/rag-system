@@ -14,23 +14,25 @@ const configured = templates({ gitlabProjects: 'team/repo-a' });
 
 describe('architecture: corpus → KB data source → ingestion wiring', () => {
   // AGENTS.md rule 12: the KB and its data sources are native CloudFormation resources.
-  // No stack holds a Lambda-backed custom resource for a KB. The 1 exception for Bedrock is the
-  // invocation-logging setting, which has no CloudFormation type, and only with
-  // `invocationLogging=on`.
+  // No stack holds a Lambda-backed custom resource for a KB. Bedrock custom resources exist only where
+  // CloudFormation has no property: the invocation-logging setting (only with `invocationLogging=on`)
+  // and the grounding guardrail, whose Standard tier CloudFormation cannot set (ADR-0008 amendment, D-291).
   it('provisions the KB and one data source per indexed prefix natively, with no custom resource', () => {
     dev.ingestion.resourceCountIs('AWS::Bedrock::KnowledgeBase', 1);
     dev.ingestion.resourceCountIs('AWS::Bedrock::DataSource', 2); // gitlab/ + confluence/
     for (const t of [dev.ingestion, dev.retrieval]) t.resourceCountIs('AWS::CloudFormation::CustomResource', 0);
   });
 
-  it('calls Bedrock from a custom resource only for invocation logging, and only when it is on', () => {
+  it('calls Bedrock from a custom resource only for the grounding guardrail, and for invocation logging when it is on', () => {
     const bedrockCalls = (t: Template) => Object.values(t.findResources('Custom::AWS'))
       .filter((r) => JSON.stringify(r).includes('Bedrock'));
-    for (const t of [dev.ingestion, dev.retrieval]) expect(bedrockCalls(t)).toHaveLength(0);
-    const logging = synthRetrieval({ invocationLogging: 'on' });
-    const calls = bedrockCalls(logging);
-    expect(calls).toHaveLength(1);
-    expect(JSON.stringify(calls[0])).toContain('PutModelInvocationLoggingConfiguration');
+    expect(bedrockCalls(dev.ingestion)).toHaveLength(0);
+    const devCalls = bedrockCalls(dev.retrieval);
+    expect(devCalls).toHaveLength(1);
+    expect(JSON.stringify(devCalls[0])).toContain('createGuardrail');
+    const logging = bedrockCalls(synthRetrieval({ invocationLogging: 'on' }));
+    expect(logging).toHaveLength(2);
+    expect(logging.filter((r) => JSON.stringify(r).includes('PutModelInvocationLoggingConfiguration'))).toHaveLength(1);
   });
 
   it('seeds the sample corpus in dev only while no GitLab projects are configured', () => {

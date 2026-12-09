@@ -84,3 +84,27 @@ export function asDeployedEnv(vars: Record<string, unknown>): Record<string, str
 /** True when an IAM resource string (with `*` wildcards) covers `arn`. */
 export const grantCovers = (resource: unknown, arn: string): boolean => typeof resource === 'string'
   && new RegExp(`^${resource.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(arn);
+
+// The grounding guardrail's AwsCustomResource calls (ADR-0008 amendment, D-291), parsed back from the
+// template. CDK serialises each call as a JSON string; a CloudFormation token inside it (the account,
+// a Region) becomes a Fn::Join part, rendered here as the placeholder TOKEN so the JSON parses.
+export type SdkCall = {
+  action: string; parameters: Record<string, unknown>; physicalResourceId?: unknown; outputPaths?: unknown; ignoreErrorCodesMatching?: string;
+};
+function renderJoin(value: unknown): string {
+  if (typeof value === 'string') return value;
+  const join = (value as { 'Fn::Join'?: [string, unknown[]] })['Fn::Join'];
+  if (join) return join[1].map(renderJoin).join(join[0]);
+  return 'TOKEN';
+}
+export function groundingGuardrailCalls(template: Template): {
+  logicalId: string; resource: Record<string, unknown>; create: SdkCall; update: SdkCall; delete: SdkCall;
+} {
+  const found = Object.entries(template.findResources('Custom::AWS'))
+    .filter(([, r]) => JSON.stringify(r).includes('createGuardrail'));
+  expect(found, 'exactly one grounding guardrail custom resource').toHaveLength(1);
+  const [logicalId, r] = found[0];
+  const resource = (r as { Properties: Record<string, unknown> }).Properties;
+  const call = (key: string) => JSON.parse(renderJoin(resource[key])) as SdkCall;
+  return { logicalId, resource, create: call('Create'), update: call('Update'), delete: call('Delete') };
+}

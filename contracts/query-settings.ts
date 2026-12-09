@@ -185,7 +185,7 @@ export const QUERY_SETTINGS = {
     readBy: 'src/implementations/serving/entry.ts (browser origin check) and the API CORS route',
   }),
   guardrailId: row(text, { env: 'GUARDRAIL_ID', presence: 'required', readBy: 'GuardrailsGrounding' }),
-  // A new version is cut per groundingThreshold or guardrailTier change.
+  // A new version is cut per grounding policy change: threshold, messages or profile (D-291).
   guardrailVersion: row(text, { env: 'GUARDRAIL_VERSION', presence: 'required', readBy: 'GuardrailsGrounding' }),
   ioGuardrailId: row(text, { env: 'IO_GUARDRAIL_ID', presence: 'required', readBy: 'ConverseGeneration' }),
   ioGuardrailVersion: row(text, { env: 'IO_GUARDRAIL_VERSION', presence: 'required', readBy: 'ConverseGeneration' }),
@@ -221,8 +221,9 @@ export const QUERY_SETTINGS = {
   // Synth-only settings of the query API: they shape the guardrails, not the Lambda env.
   // Contextual-grounding threshold. Provisional until the eval harness calibrates it.
   groundingThreshold: row(unit, { context: 'groundingThreshold', presence: 'optional', default: 0.7, readBy: 'createQueryGuardrails (the grounding guardrail)' }),
-  // `standard` routes both guardrails through the EU guardrail profile.
-  guardrailTier: row(oneOf(GUARDRAIL_TIERS), { context: 'guardrailTier', presence: 'optional', default: 'classic', readBy: 'createQueryGuardrails (both guardrails)' }),
+  // The input-output guardrail's tier; `standard` routes it through the EU guardrail profile. The grounding
+  // guardrail is always Standard (D-291).
+  guardrailTier: row(oneOf(GUARDRAIL_TIERS), { context: 'guardrailTier', presence: 'optional', default: 'classic', readBy: 'createQueryGuardrails (the input-output guardrail)' }),
 } as const;
 
 type Rows = typeof QUERY_SETTINGS;

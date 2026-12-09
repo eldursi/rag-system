@@ -1,13 +1,19 @@
 // The 2 Bedrock guardrails of the query path and their published versions: the contextual grounding
 // guardrail (BLOCK-only) and the input-output guardrail (question filters, answer PII masks).
 // A guardrail-policy change touches only this file. Not a Construct: the resources are created in the
-// caller's scope with their original ids, so their logical IDs (and the deployed guardrails) stay.
+// caller's scope. The input-output guardrail keeps its original id, so its logical ID and the deployed
+// guardrail stay. The grounding guardrail is a new custom resource with a new name (D-291).
 import { createHash } from 'node:crypto';
 import { Stack } from 'aws-cdk-lib';
 import { CfnGuardrail, CfnGuardrailVersion } from 'aws-cdk-lib/aws-bedrock';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import {
+  AwsCustomResource, AwsCustomResourcePolicy, PhysicalResourceId, PhysicalResourceIdReference, type AwsSdkCall,
+} from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
-import { ENV } from '../config.js';
-import { guardrailProfileArn, guardrailProfileDestinations } from '../model-region-check.js';
+import { COST_TAG_KEY, COST_TAG_VALUE, ENV } from '../config.js';
+import { opsLogGroup } from './log-retention.js';
+import { EU_GUARDRAIL_PROFILE_ID, guardrailProfileArn, guardrailProfileDestinations } from '../model-region-check.js';
 import type { GuardrailTier, QueryContext } from '../../contracts/query-settings.js';
 
 // Content filters the input-output guardrail applies to the question. The answer is not
@@ -38,6 +44,14 @@ export function ioGuardrailVersionDescription(tier: GuardrailTier, policy: reado
   return `Input filters and output PII masking, tier ${tier}, policy ${fingerprint}, D-125. New version cut per tier, filter or PII list change.`;
 }
 
+// The grounding version description: the literal threshold (so the console shows what a version holds),
+// the tier, and a fingerprint of the rest of the policy (the 2 messages and the guardrail profile). A
+// change to any of them updates only the draft, so it must change the description to cut a new version.
+export function groundingGuardrailVersionDescription(threshold: number, policy: readonly string[]): string {
+  const fingerprint = createHash('sha256').update([...policy].sort().join('\n')).digest('hex').slice(0, 8);
+  return `Contextual grounding threshold ${threshold}, tier standard, policy ${fingerprint} (ADR-0008, D-291). New version cut per policy change.`;
+}
+
 export interface QueryGuardrails {
   // The query Lambda env values (GUARDRAIL_ID, GUARDRAIL_VERSION, IO_GUARDRAIL_ID, IO_GUARDRAIL_VERSION).
   readonly env: {
@@ -46,8 +60,8 @@ export interface QueryGuardrails {
     readonly ioGuardrailId: string;
     readonly ioGuardrailVersion: string;
   };
-  // Every resource bedrock:ApplyGuardrail needs: both guardrails and, on `standard`, the EU guardrail
-  // profile in each destination Region.
+  // Every resource bedrock:ApplyGuardrail needs: both guardrails and the EU guardrail profile in each
+  // destination Region.
   readonly applyResources: readonly string[];
   // Both guardrails with their published versions: the dashboard's text-unit widget.
   readonly versions: ReadonlyArray<{ readonly arn: string; readonly version: string }>;
@@ -62,38 +76,87 @@ export function createQueryGuardrails(
   // until the eval harness calibrates it. Bound once and used by both the guardrail and the version
   // description below, so the enforced number and the named number cannot drift apart.
   const groundingThreshold = settings.groundingThreshold;
-  // The Standard tier needs a cross-Region guardrail profile: the EU one, whose destinations the
-  // deploy-time model Region check verifies (infra/model-region-check.ts). LIMIT: CloudFormation's
-  // ContextualGroundingPolicyConfig has no TierConfig, so on `standard` the grounding filter stays on
-  // the Classic tier until CloudFormation adds the property.
+  // Context `guardrailTier` sets the input-output guardrail's tier only. The Standard tier needs a
+  // cross-Region guardrail profile: the EU one, whose destinations the deploy-time model Region check
+  // verifies (infra/model-region-check.ts).
   const guardrailTier = settings.guardrailTier;
+  const profileArn = guardrailProfileArn(ENV.region, stack.account);
   const crossRegionConfig = guardrailTier === 'standard'
-    ? { crossRegionConfig: { guardrailProfileArn: guardrailProfileArn(ENV.region, stack.account) } }
+    ? { crossRegionConfig: { guardrailProfileArn: profileArn } }
     : {};
-  const guardrail = new CfnGuardrail(scope, 'Guardrail', {
-    ...crossRegionConfig,
-    // The `-s3-vectors` suffix stays: a rename changes deployed names and the API's CloudWatch metrics.
-    name: 'rag-grounding-guardrail-s3-vectors',
-    blockedInputMessaging: 'This request cannot be processed.',
-    blockedOutputsMessaging: "I couldn't find a grounded answer in the docs.",
+
+  // The grounding guardrail always runs on the Standard tier (ADR-0008 amendment, D-291): it passes
+  // answers with a small reasoning step that Classic refuses, and still blocks wrong facts (dev
+  // experiment, docs/research/grounding-standard-tier-2026-12-04.md). CloudFormation's
+  // AWS::Bedrock::Guardrail cannot set the grounding tier, so an AwsCustomResource owns this guardrail:
+  // it is the only writer, and it sends the full policy, tierConfig included, on create and on every
+  // update (AWS: an update without tierConfig resets the tier to CLASSIC). Move it back to a native
+  // resource when CloudFormation has the property.
+  const blockedInputMessaging = 'This request cannot be processed.';
+  const blockedOutputsMessaging = "I couldn't find a grounded answer in the docs.";
+  const groundingPolicy = {
+    // A new name: names are unique per account, and CloudFormation creates this resource before it
+    // deletes the native guardrail that held the old name.
+    name: 'rag-grounding-guardrail',
+    blockedInputMessaging,
+    blockedOutputsMessaging,
     contextualGroundingPolicyConfig: {
       // BLOCK and enabled are explicit: without an action the filter can default to NONE (detect
-      // only) and ungrounded answers ship. The runtime implementation also refuses the request on a detected
-      // GROUNDING filter, so grounding holds even if this config drifts.
+      // only) and ungrounded answers ship. The runtime implementation also refuses the request when no
+      // GROUNDING filter ran, so grounding holds even if this config drifts. GROUNDING only: RELEVANCE
+      // waits for its own test (owner, 2026-12-09).
       filtersConfig: [{ type: 'GROUNDING', threshold: groundingThreshold, action: 'BLOCK', enabled: true }],
+      tierConfig: { tierName: 'STANDARD' },
     },
+    crossRegionConfig: { guardrailProfileIdentifier: profileArn },
+  };
+  // Create and Update must return the same fields: the attributes are the last call's response.
+  const outputPaths = ['guardrailId', 'guardrailArn'];
+  const physicalResourceId = PhysicalResourceId.fromResponse('guardrailId');
+  const onCreate: AwsSdkCall = {
+    service: 'Bedrock', action: 'createGuardrail', outputPaths, physicalResourceId,
+    // Stack tags do not reach a resource made by an API call; the cost tag must.
+    parameters: { ...groundingPolicy, tags: [{ key: COST_TAG_KEY, value: COST_TAG_VALUE }] },
+  };
+  const onUpdate: AwsSdkCall = {
+    service: 'Bedrock', action: 'updateGuardrail', outputPaths, physicalResourceId,
+    parameters: { guardrailIdentifier: new PhysicalResourceIdReference(), ...groundingPolicy },
+  };
+  const onDelete: AwsSdkCall = {
+    service: 'Bedrock', action: 'deleteGuardrail',
+    parameters: { guardrailIdentifier: new PhysicalResourceIdReference() },
+    ignoreErrorCodesMatching: 'ResourceNotFoundException',
+  };
+  const grounding = new AwsCustomResource(scope, 'GroundingGuardrail', {
+    onCreate, onUpdate, onDelete,
+    policy: AwsCustomResourcePolicy.fromStatements([
+      // AWS "Permissions for using cross-Region inference with Amazon Bedrock Guardrails": the guardrail
+      // and the profile in the source Region. TagResource for the cost tag on create.
+      new PolicyStatement({
+        actions: ['bedrock:CreateGuardrail', 'bedrock:UpdateGuardrail', 'bedrock:DeleteGuardrail', 'bedrock:GetGuardrail', 'bedrock:TagResource'],
+        resources: [stack.formatArn({ service: 'bedrock', resource: 'guardrail', resourceName: '*' }), profileArn],
+      }),
+    ]),
+    // tierConfig for grounding shipped on 2026-10-20: the Lambda runtime's bundled SDK may not know the
+    // field and would drop it silently, leaving the guardrail on Classic. So the latest SDK is installed.
+    installLatestAwsSdk: true,
+    logGroup: opsLogGroup(scope, 'GroundingGuardrailLogs'),
   });
+  const groundingId = grounding.getResponseField('guardrailId');
+  const groundingArn = grounding.getResponseField('guardrailArn');
   // The immutable snapshot the query Lambda calls (GUARDRAIL_VERSION), never DRAFT: DRAFT can be
   // changed in the console with no CloudFormation event, so nobody could say which threshold
   // answered a query. A GuardrailVersion has only 2 properties, and only `Description`
-  // forces a new version: a changed threshold updates the guardrail draft in place, so the
-  // description must carry the threshold, or the Lambda keeps calling the old snapshot. AWS:
-  // https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html
+  // forces a new version: a policy change updates the guardrail draft in place, so the
+  // description carries the threshold and a fingerprint of the rest of the policy, or the Lambda keeps
+  // calling the old snapshot. AWS: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-manage-versions.html
   // CloudFormation creates the new version before it deletes the old one, so /query never calls a
-  // deleted version. The literal threshold, not a hash, so the console shows what a version holds.
+  // deleted version. A version made right after the update holds the new policy (dev check, 2026-12-09).
   const guardrailVersion = new CfnGuardrailVersion(scope, 'GuardrailVersion', {
-    guardrailIdentifier: guardrail.attrGuardrailId,
-    description: `Contextual grounding threshold ${groundingThreshold}, tier ${guardrailTier} (ADR-0008). New version cut per threshold or tier change.`,
+    guardrailIdentifier: groundingId,
+    description: groundingGuardrailVersionDescription(groundingThreshold, [
+      blockedInputMessaging, blockedOutputsMessaging, EU_GUARDRAIL_PROFILE_ID, 'GROUNDING', 'BLOCK',
+    ]),
   });
 
   // A second, non-grounding guardrail, applied in the generation call to the question (prompt
@@ -128,22 +191,20 @@ export function createQueryGuardrails(
       ...Object.entries(INPUT_CONTENT_FILTERS).map(([type, strength]) => `${type}=${strength}`),
     ]),
   });
-  // On `standard`, guardrail calls may run in each documented destination region of the EU
-  // profile, and the role needs ApplyGuardrail on the profile ARN in every one of them.
-  const guardrailProfileResources = guardrailTier === 'standard'
-    ? guardrailProfileDestinations(ENV.region).map((region) => guardrailProfileArn(region, stack.account))
-    : [];
+  // Grounding calls (always) and input-output calls (on `standard`) may run in each documented
+  // destination Region of the EU profile, and the role needs ApplyGuardrail on the profile ARN in every one.
+  const guardrailProfileResources = guardrailProfileDestinations(ENV.region).map((region) => guardrailProfileArn(region, stack.account));
 
   return {
     env: {
-      guardrailId: guardrail.attrGuardrailId,
+      guardrailId: groundingId,
       guardrailVersion: guardrailVersion.attrVersion,
       ioGuardrailId: ioGuardrail.attrGuardrailId,
       ioGuardrailVersion: ioGuardrailVersion.attrVersion,
     },
-    applyResources: [guardrail.attrGuardrailArn, ioGuardrail.attrGuardrailArn, ...guardrailProfileResources],
+    applyResources: [groundingArn, ioGuardrail.attrGuardrailArn, ...guardrailProfileResources],
     versions: [
-      { arn: guardrail.attrGuardrailArn, version: guardrailVersion.attrVersion },
+      { arn: groundingArn, version: guardrailVersion.attrVersion },
       { arn: ioGuardrail.attrGuardrailArn, version: ioGuardrailVersion.attrVersion },
     ],
   };

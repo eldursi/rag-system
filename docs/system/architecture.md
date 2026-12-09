@@ -506,9 +506,10 @@ Answer policy then refuses with `GUARDRAIL_BLOCK_TEXT`. An output intervention (
 `guardrail-intervened/output`. With references, the answer goes on to grounding. With none, the step `no-evidence`
 follows and the Answer policy refuses.
 
-Context `guardrailTier` (`classic` by default, or `standard`) sets the tier of both guardrails. `standard` routes them
-through the EU guardrail profile `eu.guardrail.v1:0`. CloudFormation has no tier setting for the contextual-grounding
-filter, so grounding stays Classic.
+Context `guardrailTier` (`classic` by default, or `standard`) sets the tier of the input-output guardrail. `standard`
+routes it through the EU guardrail profile `eu.guardrail.v1:0`. The grounding guardrail is always Standard through that
+profile: an `AwsCustomResource` (`GroundingGuardrail`) creates it, because CloudFormation has no tier setting for the
+contextual-grounding filter (D-291).
 
 ### Stage 8 — Answer policy (the honesty gate)
 
@@ -522,8 +523,9 @@ every answer passes, and the only grounding check (AGENTS.md rule 5). It runs 4 
 3. **Grounding.** `Grounding.check(question, answerText, evidenceText)` calls Bedrock `ApplyGuardrail` through
    `GuardrailsGrounding`. Contextual grounding needs all 3 inputs: the live API rejects a call without the `query`
    part. Any intervention becomes a graceful refusal. Grounding reads only the first 5,000 characters of the answer, so
-   a longer answer returns `grounded: false`. The guardrail is a `CfnGuardrail` with 1 `GROUNDING` filter at threshold
-   0.7, `action: 'BLOCK'` (`infra/constructs/query-guardrails.ts` `createQueryGuardrails`). `evidenceText` holds each
+   a longer answer returns `grounded: false`. The guardrail is the `AwsCustomResource` `GroundingGuardrail` (name
+   `rag-grounding-guardrail`, Standard tier, EU guardrail profile, [D-291](../decision-log.md#d-291)) with 1 `GROUNDING`
+   filter at threshold 0.7, `action: 'BLOCK'` (`infra/constructs/query-guardrails.ts` `createQueryGuardrails`). `evidenceText` holds each
    distinct passage once, because a repeated passage costs grounding units again.
 4. **Non-answer check.** An optional yes/no model check. It catches a faithful non-answer: a grounded "I couldn't find
    this in the docs" that grounding passes. When the check fails, the answer continues unchecked with the step
@@ -1015,7 +1017,7 @@ are fixed by the stack.
 
 | Kind | Settings | How to change |
 |---|---|---|
-| Context values | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`, `confluenceSpaces`), `NUMBER_OF_RESULTS`, `RERANK_CANDIDATES`, `PASSAGES_TO_MODEL`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `GUARDRAIL_VERSION` (`groundingThreshold`, `guardrailTier`), `IO_GUARDRAIL_VERSION` (`guardrailTier`), `API_PROTECTION` and its secret ARN (`apiProtection`) | A deploy with a context value |
+| Context values | `DAILY_CAP` (`dailyCap`), `INDEX_WARN_AFTER_HOURS` (`indexWarnAfterHours`), `TRUSTED_ORIGINS` (`allowedOrigins`), `FRESHNESS_REQUIRED_SOURCES` (`gitlabProjects`, `confluenceSpaces`), `NUMBER_OF_RESULTS`, `RERANK_CANDIDATES`, `PASSAGES_TO_MODEL`, `SUPPRESS_DEPRECATED`, `MODEL_ARN`, `NON_ANSWER_CHECK_MODEL_ARN`, `NON_ANSWER_CHECK`, `GENERATION_TEMPERATURE`, `GENERATION_MAX_TOKENS`, `RERANKER_MODEL_ARN`, `GUARDRAIL_VERSION` (`groundingThreshold`), `IO_GUARDRAIL_VERSION` (`guardrailTier`), `API_PROTECTION` and its secret ARN (`apiProtection`) | A deploy with a context value |
 | Fixed by the stack | `SYSTEM_STATE_TABLE_NAME`, `FEEDBACK_TABLE_NAME`, `CONVERSATION_TABLE_NAME`, `GUARDRAIL_ID`, `IO_GUARDRAIL_ID`, `AUDIT_LOG_GROUP`, `AUDIT_LOG_STREAM`, `VECTOR_INDEX_ARN`, `EMBEDDING_MODEL_ARN` | A code change in `infra/` |
 
 Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable. It cannot change in place.

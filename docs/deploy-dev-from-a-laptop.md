@@ -394,9 +394,9 @@ Optional settings for after this guide, each set only when the person with AWS a
 - `rerankerModelArn=<foundation-model ARN in eu-central-1>`: it adds
   a Rerank step, which sends the question and the retrieved passages to eu-central-1, the only EU
   Region with Rerank. The deploy-time model Region check does not resolve this ARN yet. A production config refuses any other Region.
-- `guardrailTier=standard`: both guardrails use the EU guardrail profile `eu.guardrail.v1:0`, so
-  a guardrail check can run in another EU Region. The grounding filter stays Classic,
-  because CloudFormation has no tier setting for it. Unset means `classic`.
+- `guardrailTier=standard`: the input-output guardrail uses the Standard tier and the EU guardrail profile
+  `eu.guardrail.v1:0`, so its check can run in another EU Region. Unset means `classic`. The grounding
+  guardrail is always Standard through that profile, whatever this value is (D-291).
 - `embeddingModelArn=<foundation-model ARN in eu-west-1>`: the model that turns text into vectors
   Unset means Titan Text Embeddings V2. **Cannot change in place:** a change later replaces the
   Knowledge Base and every document must be indexed again. The model must output 1024 dimensions.
