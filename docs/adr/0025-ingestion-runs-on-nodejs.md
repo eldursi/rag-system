@@ -7,7 +7,7 @@
 
 ## Context
 
-Ingestion is the part of the system that copies GitLab and Confluence pages into the corpus and asks the Knowledge Base to index them. It runs as 6 Lambdas: the GitLab importer, the Confluence importer, the cleanup of removed projects or spaces, the acceptance Lambda, the finalisation Lambda and the index queue consumer.
+Ingestion is the part of the system that copies GitLab and Confluence pages into the corpus and asks the Knowledge Base to index them. It runs as 6 Lambdas: the GitLab importer, the Confluence importer, the cleanup of removed projects or spaces, the acceptance Lambda, the finalisation Lambda and the index queue consumer. The cleanup Lambda is deployed once per source, so an account with both sources runs 7 functions.
 
 Node.js and TypeScript are Dunelm's main programming language and runtime, and the query Lambda and every other Lambda in the system already use them. Ingestion needs nothing that only another language provides: it calls the GitLab and Confluence REST APIs and a small set of AWS services.
 
