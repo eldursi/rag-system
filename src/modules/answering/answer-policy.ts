@@ -74,12 +74,15 @@ export class AnswerPolicy {
     }
 
     // Grounding confirmed the answer is faithful, but a faithful "I couldn't find this in the docs"
-    // is a non-answer that must refuse rather than ship with a weak citation. Refuse only on an
-    // explicit non-answer verdict; a judge outage lets the request continue unchecked, because grounding already ran.
+    // is a non-answer that counts as refused and ships with no citation (D-294). The User reads the model's
+    // own reply, not REFUSAL_TEXT. Refuse only on an explicit non-answer verdict; a judge outage lets the request continue unchecked, because grounding already ran.
     if (this.nonAnswerCheck) {
       const judged = await this.nonAnswerCheck.assess(question, answerText);
       if (judged.ok && !judged.value.answerable) {
-        return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: judged.value.steps });
+        // The frontend finds a guardrail block by text equality, so a model reply equal to
+        // GUARDRAIL_BLOCK_TEXT must not reach the User as is.
+        const text = answerText.trim() === GUARDRAIL_BLOCK_TEXT ? REFUSAL_TEXT : answerText;
+        return ok({ text, citations: [], refused: true, steps: judged.value.steps });
       }
       // Let the request continue unchecked, but not silently: the audit record keeps the outage.
       if (!judged.ok) {

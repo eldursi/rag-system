@@ -238,10 +238,26 @@ describe('AnswerPolicy', () => {
   // Non-answer check (roadmap R1). Every answer comes from answer
   // generation, so the judge runs on every grounded answer when it is wired.
 
-  it('refuses when grounded but the non-answer check says a model answer is a non-answer', async () => {
+  // D-294: the User reads the model's own reply, the turn still counts as refused, and no citation ships.
+  it('counts a grounded non-answer as refused but shows the model reply with no citations', async () => {
     const steps = [{ step: 0, type: 'non-answer-check', detail: 'NO_ANSWER' }];
     const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(false, steps));
     const res = await policy.finalise('what was Q3 revenue?', 'I could not find that in the docs.', evidence);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.refused).toBe(true);
+      expect(res.value.text).toBe('I could not find that in the docs.');
+      expect(res.value.text).not.toBe(REFUSAL_TEXT);
+      expect(res.value.citations).toHaveLength(0);
+      expect(res.value.steps).toEqual(steps);
+    }
+  });
+
+  // The frontend finds a guardrail block by text equality, so a judged non-answer must never equal it.
+  it('returns REFUSAL_TEXT when a judged non-answer reply equals the guardrail block text', async () => {
+    const steps = [{ step: 0, type: 'non-answer-check', detail: 'NO_ANSWER' }];
+    const policy = new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(false, steps));
+    const res = await policy.finalise('what was Q3 revenue?', `${GUARDRAIL_BLOCK_TEXT} `, evidence);
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.refused).toBe(true);

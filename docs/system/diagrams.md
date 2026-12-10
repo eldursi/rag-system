@@ -886,8 +886,8 @@ Scroll horizontally or open the image to read the diagram.
 [View the steps](../assets/slides/question-path.gif)
 
 
-<div role="region" aria-label="Each check can end the request with a fixed refusal sentence. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each check can end the request with a fixed refusal sentence" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each check can end the request with a refusal. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each check can end the request with a refusal" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.

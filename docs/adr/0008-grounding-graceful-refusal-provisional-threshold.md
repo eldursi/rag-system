@@ -24,6 +24,8 @@ find this in the docs". So after grounding passes, `BedrockNonAnswerCheck` asks 
 NO_ANSWER (Bedrock `Converse`).
 
 - `AnswerPolicy` refuses only on an explicit NO_ANSWER. When unsure, the judge leans to ANSWERED.
+- A NO_ANSWER turn counts as refused (`refused: true`, no citations), but the User reads the model's own reply, not
+  `REFUSAL_TEXT` (D-294). A grounding refusal and an empty answer still return `REFUSAL_TEXT`.
 - The judge fails open: if it is down, the grounded answer ships.
 - Env `NON_ANSWER_CHECK=off` turns it off. Its model is context `nonAnswerCheckModelArn`, else `modelArn`.
 - A minimum retrieval score cannot do this job: in-corpus and out-of-corpus top scores overlap on our corpus.
@@ -90,6 +92,11 @@ until the company evaluation gave real scores. Calibration is still open.
 **Amendment 2026-12-10 (D-293).** The owner chose Standard tier and threshold 0.6 for production, without company
 evaluation scores. `deployment/production.json` sets 0.6. The code default stays 0.7.
 
+**Amendment 2026-12-10 (D-294).** The owner chose to show the model's own reply when the Non-answer check says
+NO_ANSWER. The turn still counts as refused in the response, the audit record and the evaluation. Citations are
+dropped. A reply equal to `GUARDRAIL_BLOCK_TEXT` becomes `REFUSAL_TEXT`, because the frontend finds a guardrail block by text. The judge stays. `REFUSAL_TEXT` stays for grounding refusals and empty answers. The Conversation still
+stores a refused turn with an empty answer and no sources.
+
 ## History
 
 - First version: a moderate-high threshold, a graceful refusal, calibration later.
@@ -108,3 +115,4 @@ evaluation scores. `deployment/production.json` sets 0.6. The code default stays
 - 2026-12-09: the grounding guardrail moved to the Standard tier through an `AwsCustomResource` (D-291).
 - 2026-12-09: dev runs threshold 0.6; production and the code default stay 0.7 (D-292).
 - 2026-12-10: production runs the Standard tier at threshold 0.6; the code default stays 0.7 (D-293).
+- 2026-12-10: a Non-answer check refusal shows the model's own reply, counted as refused (D-294).

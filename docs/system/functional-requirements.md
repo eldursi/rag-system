@@ -122,7 +122,7 @@ A status has no qualifier. A limit or a missing proof goes in the evidence line.
     - How: `src/modules/answering/answer-policy.ts`, called from `src/modules/router/router.ts`.
     - Evidence: `answer-policy.test.ts`, `src/modules/serving/handler.test.ts`.
 - **FR-ANS-02** (`Implemented`) The system must return a refusal, not a guess or a block page, when it cannot ground an answer (invariant R1).
-    - How: a refusal is HTTP 200 with `refused: true` and the text `"I couldn't find an answer to this in the docs."` (`REFUSAL_TEXT`). A guardrail block of the question is also a 200 `refused: true`, with its own text `GUARDRAIL_BLOCK_TEXT`. The chat shows that text under "Outside what I can answer", chosen by an exact match (contract `guardrailBlockText`).
+    - How: a refusal is HTTP 200 with `refused: true` and the text `"I couldn't find an answer to this in the docs."` (`REFUSAL_TEXT`). A reply that the Non-answer check judges a non-answer is also `refused: true`, with the model's own reply as its text and no citations (D-294). A guardrail block of the question is also a 200 `refused: true`, with its own text `GUARDRAIL_BLOCK_TEXT`. The chat shows that text under "Outside what I can answer", chosen by an exact match (contract `guardrailBlockText`).
     - Evidence: `answer-policy.test.ts`, `handler.test.ts`, `scripts/quick-check.mjs`.
 - **FR-ANS-03** (`Implemented`) The system must enforce contextual grounding through a Bedrock Guardrail set to BLOCK only, at a configurable threshold (default 0.7).
     - How: `infra/constructs/query-guardrails.ts` (`GROUNDING` filter, `BLOCK`); `src/implementations/bedrock/guardrails-grounding.ts` calls it with the source, the query and the answer.
@@ -332,6 +332,7 @@ grounded, cited answers, given safely and at a bounded cost.
 
 ### FR-ANS-04 — Deterministic refusal (Non-answer check)
 - After grounding passes, a model-generated answer is classified ANSWERED / NO_ANSWER; only an explicit NO_ANSWER refuses.
+- On NO_ANSWER the response is `refused: true` with no citations, and the text is the model's own reply, not `REFUSAL_TEXT` (D-294).
 - If the check's backend fails, the already-grounded answer ships unchecked.
 - The check runs on every grounded answer when it is wired, because every answer is generated.
 - The out-of-corpus revenue case refuses on repeated runs (measured 3/3; `eval:live` refusal 2/2 across runs).

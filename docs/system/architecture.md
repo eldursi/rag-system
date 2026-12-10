@@ -531,9 +531,10 @@ every answer passes, and the only grounding check (AGENTS.md rule 5). It runs 4 
    this in the docs" that grounding passes. When the check fails, the answer continues unchecked with the step
    `non-answer-check/backend-unavailable` (`src/implementations/bedrock/bedrock-non-answer-check.ts`).
 
-A refusal is a `200` with `refused: true` and 1 of 2 texts. `REFUSAL_TEXT` is
-`"I couldn't find an answer to this in the docs."`. `GUARDRAIL_BLOCK_TEXT` is `"I can't help with this request."`. The
-second text replaces the first when the input guardrail blocks the question.
+A refusal is a `200` with `refused: true` and 1 of 3 texts. `REFUSAL_TEXT` is
+`"I couldn't find an answer to this in the docs."`. It covers grounding refusals and the other refusal paths. `GUARDRAIL_BLOCK_TEXT` is `"I can't help with this request."`. It replaces
+the first text when the input guardrail blocks the question. A reply the Non-answer check judges a
+non-answer is also `refused: true`, but its text is the model's own reply (D-294). If that reply equals `GUARDRAIL_BLOCK_TEXT`, the text is `REFUSAL_TEXT`.
 
 ## 5. Runtime topology — what runs where
 
@@ -609,8 +610,8 @@ Scroll horizontally or open the image to read the diagram.
 
 [View the steps](../assets/slides/question-path.gif)
 
-<div role="region" aria-label="Each check can end the request with a fixed refusal sentence. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each check can end the request with a fixed refusal sentence" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each check can end the request with a refusal. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/question-path-2.png"><img src="../assets/slides/question-path-2.png" alt="Each check can end the request with a refusal" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.

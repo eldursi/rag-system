@@ -26,8 +26,8 @@ Feedback does not change the answer. If submission fails, the chat shows an erro
 
 ## When the chat cannot answer
 
-<div role="region" aria-label="Each check can refuse the question with a fixed sentence; otherwise the answer returns with citations. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
-  <a href="../assets/slides/refusal.png"><img src="../assets/slides/refusal.png" alt="Each check can refuse the question with a fixed sentence; otherwise the answer returns with citations" style="width: 1200px; max-width: none;"></a>
+<div role="region" aria-label="Each check can refuse the question; otherwise the answer returns with citations. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
+  <a href="../assets/slides/refusal.png"><img src="../assets/slides/refusal.png" alt="Each check can refuse the question; otherwise the answer returns with citations" style="width: 1200px; max-width: none;"></a>
 </div>
 
 Scroll horizontally or open the image to read the diagram.

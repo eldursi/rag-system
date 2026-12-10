@@ -28,3 +28,4 @@ Quality (eval) + query behaviour.
   standalone rewrite ("How long is each team on call and what are the details of the on-call schedule?") ANSWERED 6 of 6;
   earlier turns prepended ANSWERED 4 of 6. Giving the judge the rewrite would let this non-answer through: do not do it.
 - Evidence for this ticket: the judge earned its call here. Grounding cannot catch a faithful non-answer.
+- Owner decision the same day: the user reads the model's own reply, counted as refused. See D-294.

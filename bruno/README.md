@@ -80,7 +80,7 @@ request 3 sends no header.
 
 ## What a refusal can mean
 
-A refusal is a 200 with `refused: true`, `citations: []` and 1 of 2 fixed sentences. A grounding refusal says "I couldn't find an answer to this in the docs."
+A refusal is a 200 with `refused: true`, `citations: []` and 1 of 3 texts. A grounding refusal or other refusal path says "I couldn't find an answer to this in the docs." A judged non-answer shows the model's own reply, counted as refused (D-294).
 For a guardrail block (the guardrail cause below) the sentence is "I can't help with this request.". The body never says why. These causes look the same:
 
 - The docs hold no passage that answers the question.

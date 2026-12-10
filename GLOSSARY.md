@@ -218,7 +218,7 @@ The check after Grounding that the reply really answers the Question. A reply su
 _Avoid_: answerability judge, answerability check, judge
 
 **Refusal**:
-The honest reply "I couldn't find an answer to this in the docs", given when the Evidence is not enough.
+The honest reply "I couldn't find an answer to this in the docs", given when the Evidence is not enough. A judged non-answer shows the model's own reply instead, still counted as refused (D-294). A guardrail block shows "I can't help with this request."
 _Avoid_: fallback, error, no-answer
 
 **Agentic loop**:

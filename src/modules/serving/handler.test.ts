@@ -662,6 +662,26 @@ describe('non-answer check continuing unchecked is audited (L4)', () => {
 });
 
 
+// D-294: a judged non-answer shows the model's own reply, with no citation, and still counts as refused
+// in the response and in the audit record.
+describe('a judged non-answer (D-294)', () => {
+  it('returns the model reply with refused=true and no citations, and audits it as refused', async () => {
+    const router = new Router({
+      freshnessCheck: new FakeFreshnessCheck(),
+      generation: new FakeAnswerGeneration(),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(false)),
+    });
+    const audit = new FakeAuditLog();
+    const res = await handleQuery(router, audit, { text: 'tell me more' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ refused: true, citations: [], answer: FakeAnswerGeneration.defaultDraft().text });
+    expect('answer' in res.body && res.body.answer).not.toBe(REFUSAL_TEXT);
+    expect(audit.events[0]).toMatchObject({ outcome: 'refused' });
+  });
+});
+
+
 // The Conversation keeps its turns in its own store. The handler seals
 // its session ids, and a follow-up with a rewrite still takes 1 cost-guard unit.
 describe('conversations on the Converse path', () => {

@@ -359,7 +359,7 @@ incident, you wrongly decide that a working control has failed.
 | An ageing last complete sync (not a control) | 200 | none | The answer, with `index.stale: true` | The answer |
 
 - The pause deliberately does not use the 429 code of the Daily question cap.
-- Titles: `errorTitle` (`frontend/packages/backstage-plugin-rag/src/chat/types.ts`). Texts: `messageForError` (`src/modules/serving/handler.ts`) and `ragErrorMessage` (`frontend/packages/backstage-plugin-rag/src/chat/errors.ts`, for `request/forbidden`). A Refusal reads "I couldn't find an answer to this in the docs." (`REFUSAL_TEXT`).
+- Titles: `errorTitle` (`frontend/packages/backstage-plugin-rag/src/chat/types.ts`). Texts: `messageForError` (`src/modules/serving/handler.ts`) and `ragErrorMessage` (`frontend/packages/backstage-plugin-rag/src/chat/errors.ts`, for `request/forbidden`). A grounding Refusal reads "I couldn't find an answer to this in the docs." (`REFUSAL_TEXT`). A judged non-answer shows the model's own reply, counted as refused (D-294).
 - The full list of errors and titles: [failure modes, error overview](system/failure-modes.md#error-overview).
 
 > **A second removal does NOT inherit the verification of the first one.**

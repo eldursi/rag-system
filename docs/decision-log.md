@@ -3139,3 +3139,12 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Evidence (dev only).** 11 hand-written cases on a 4-page mock corpus all behaved as expected at 0.6. Follow-up refusals went from 4 to 2. The read-back is live. See [D-291](#d-291) and [D-292](#d-292).
 - **Accepted risk.** No company evaluation exists yet. No latency comparison exists. The check may run in 4 EU Regions. The D-291 "Production" bullet asked for evaluation evidence first; the owner decided without it.
 - **Change.** `deployment/production.json` sets `groundingThreshold` to 0.6. The code default in `contracts/query-settings.ts` stays 0.7. The production read-back (D-292) now expects 0.6.
+
+<a id="d-294"></a>
+### D-294 🟢 A non-answer shows the model's own reply, counted as refused *(2026-12-10, owner decision)*
+
+- **Decision.** Owner: a reply such as "I don't have additional information to provide beyond what was in my previous responses" is a fine, honest conversational answer for an internal tool. It means "we couldn't answer this". So the User reads it, and the turn still counts as not answered.
+- **Evidence.** Ticket 42 comment 2026-12-10: on dev, the follow-up "Tell me more" got a faithful non-answer. Grounding passed it and the Non-answer check returned `NO_ANSWER` 6 of 6. The old fixed text hid the model's helpful wording.
+- **Change.** `AnswerPolicy.finalise` (`src/modules/answering/answer-policy.ts`) returns the model's `answerText` with `citations: []` and `refused: true` on an explicit `NO_ANSWER`. The response, the audit record (`outcome: refused`) and the evaluation read the `refused` flag, so they are unchanged. The chat shows a refused answer under "Couldn't find an answer" with the returned text as its body, so the frontend is unchanged. Tests: `answer-policy.test.ts`, `handler.test.ts`. ADR-0008 amended.
+- **Exception.** A model reply equal to `GUARDRAIL_BLOCK_TEXT` becomes `REFUSAL_TEXT`, because the frontend finds a guardrail block by text equality.
+- **Kept.** The judge and its fail-open rule. `REFUSAL_TEXT` for grounding refusals and empty answers. `GUARDRAIL_BLOCK_TEXT` for a guardrail block. A refused turn is stored with an empty answer and no sources, so the next follow-up never sends the non-answer to the model as history.
