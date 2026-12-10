@@ -3,9 +3,9 @@
 > **Company account deploy: `DEPLOYER.md` (repo root).** This page is the reference for each source
 > (GitLab and Confluence), its token and its settings. It is not a deploy procedure.
 
-- **Sources:** GitLab repositories (Markdown files) and Confluence spaces (pages). There is no Jira source.
-- **Settings:** CDK context values (non-secret) plus 1 Secrets Manager secret per source (the token).
-- **To add or remove a project or space:** change the setting and redeploy. No code changes.
+We import 2 kinds of source: GitLab repositories (Markdown files) and Confluence spaces (pages). There is no Jira source.
+Each source needs non-secret settings, which we keep as CDK context values, and 1 Secrets Manager secret that holds its token.
+Because both live in configuration, we add or remove a project or space by changing the setting and redeploying, and no code changes.
 
 > **Index only employee-readable projects and spaces (ADR-0010).** Every source is closed by
 > default: an unset list means that source does not run. Add a project or space only if every employee can
@@ -13,7 +13,8 @@
 
 ## Production needs at least 1 source
 
-`assertDeployableProductionConfig` (`infra/deployment-config.ts`) checks each source:
+A production deploy with nothing to import has nothing to answer from, so the deploy review checks each source and refuses one that is only half configured.
+The table shows each state and its result.
 
 | Source state | List | Base URL | Review result |
 |---|---|---|---|
@@ -23,18 +24,24 @@
 | Half-configured | Empty | A real URL | Refused |
 | No source at all | Both empty | Both placeholders | Refused |
 
-Check with `pnpm run deploy:review --config deployment/production.json`. It lists every unconfigured
-field at once. `deploy:validate` checks only the structure, so it exits 0 here.
+The review lists every unconfigured field at once. The structure check looks only at the shape of the file, so it exits 0 here.
+
+Where it lives: the rule is `assertDeployableProductionConfig` (`infra/deployment-config.ts`). Run the review with
+`pnpm run deploy:review --config deployment/production.json`. The structure check is `deploy:validate`.
 
 ## How the sync flows
 
-- Each source has an importer Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
-- The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
-- 2 Standard Step Functions machines run the sync: ImportSource (1 execution per source) drives the importers, then IndexSource indexes.
-- A SHA check (a comparison of content hashes) skips unchanged documents, so they are never re-embedded. Removed documents get a removal marker.
-  Old vectors can remain until a successful indexing job. For urgent removal, use the
+Each source has its own importer, and a second machine then indexes what the importer wrote. We keep the 2 steps apart so that a failure in one source never blocks the other.
+
+- Each source has an importer Lambda. It writes to the corpus bucket under its own prefix.
+- The content is GitLab Markdown or Confluence rendered HTML. Each file has a metadata file.
+- 2 Standard Step Functions machines run the sync. ImportSource (1 execution per source) drives the importers, then IndexSource indexes.
+- A SHA check compares content hashes and skips unchanged documents, so they are never re-embedded.
+- Removed documents get a removal marker. Their old vectors can remain until a successful indexing job. For urgent removal, use the
   [Content pause procedure](RUNBOOK.md#content-pause-blocks-every-answer).
-- Each run reads changes only: GitLab compares commit SHAs, Confluence compares page versions.
+- Each run reads changes only. GitLab compares commit SHAs and Confluence compares page versions.
+
+The diagram follows 1 source from its schedule to the last complete sync.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
@@ -66,27 +73,42 @@ flowchart TD
   class IF,AL,REL2,KEEP bad
 ```
 
-Sources for the picture: `SYNC_SCHEDULE_HOURS_UTC` and `SYNC_TIMING.pollInterval` (`infra/constructs/sync-timing.ts`);
-`infra/constructs/import-source-construct.ts`; `infra/constructs/index-source-construct.ts`. An incomplete import sends
-no email: `IndexSourceSourceFreshnessAlarm<source>` fires after about 22 h without a new last complete sync
-(`FRESHNESS_ALARM_WINDOW_HOURS`).
+Where it lives:
+
+| Item | Name |
+|---|---|
+| Corpus prefixes | `gitlab/`, `confluence/` |
+| Metadata file suffix | `.metadata.json` |
+| Schedule hours and poll interval | `SYNC_SCHEDULE_HOURS_UTC`, `SYNC_TIMING.pollInterval` in `infra/constructs/sync-timing.ts` |
+| Import machine | `infra/constructs/import-source-construct.ts` |
+| Index machine | `infra/constructs/index-source-construct.ts` |
+| Freshness alarm | `IndexSourceSourceFreshnessAlarm<source>`, window `FRESHNESS_ALARM_WINDOW_HOURS` |
+
+An incomplete import sends no email. The freshness alarm fires after about 22 h without a new last complete sync.
 
 ### Sizing: what 1 run covers
 
-- ImportSource starts 1 child execution per project or space. Step Functions starts the next one
-  when a child ends. The setting `sourceImport.<source>.concurrency` (default 1, at most 40) sets how many run at once.
-- Each child loops an importer call of up to 15 minutes (the Lambda maximum). The importer returns `more`, `retry`,
-  `complete` or `failed`. There is no round cap: the AWS limit of 25,000 events per execution history is the only bound.
-- The rate limits are settings, not measured numbers: `requestsPerMinute` 200 for GitLab and 300 for Confluence.
+A run must finish inside the limits of Lambda and Step Functions, so these limits decide how large a source can be.
+
+- ImportSource starts 1 child execution per project or space. Step Functions starts the next one when a child ends.
+  The concurrency setting decides how many run at once.
+- Each child loops an importer call of up to 15 minutes, which is the Lambda maximum. The importer returns `more`, `retry`,
+  `complete` or `failed`.
+- There is no round cap. The AWS limit of 25,000 events per execution history is the only bound.
+- The rate limits are settings, not measured numbers: 200 requests per minute for GitLab and 300 for Confluence.
   The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY: needs a real GitLab or Confluence sync; the dev importer logs of the 14 days checked hold no such line].
 - Only changed documents are read. After the first sync, an unchanged project or space costs few calls.
-- The list size does not bound the run: each child execution has its own history. Synth refuses a list whose
+- The list size does not bound the run, because each child execution has its own history. Synth refuses a list whose
   state data passes 200,000 bytes (see "Long project and space lists").
-- The schedules are off until the setting `syncSchedulesEnabled` is `true`. Turn it on only after a manual
+- The schedules are off until the sync switch is `true`. Turn it on only after a manual
   sync with real tokens completes.
-- ImportSource times out after 12 hours. Saved progress survives. The source stays owned for 12 h 30 min from the
-  start, plus a 960 s drain. A 03:00 run that times out at 15:00 frees the source at about 15:46. The 12:00 run
-  skips it, and the next import starts at 03:00 the next day. A first import loses about 1 day per timeout.
+
+When a run takes too long, saved progress survives, but the source stays busy for a while.
+
+- ImportSource times out after 12 hours.
+- The source stays owned for 12 h 30 min from the start, plus a 960 s drain.
+- A 03:00 run that times out at 15:00 frees the source at about 15:46. The 12:00 run skips it, and the next import starts at 03:00 the next day.
+- A first import loses about 1 day per timeout.
 - To resume sooner than the next scheduled run, start ImportSource by hand, once per source. A source that another
   run owns is skipped. IndexSource then runs as `<source>-<name>`.
 
@@ -94,9 +116,10 @@ no email: `IndexSourceSourceFreshnessAlarm<source>` fires after about 22 h witho
 aws stepfunctions start-execution --state-machine-arn "$SM" --name "<name>" --input '{"source":"gitlab"}'
 ```
 
-**When an importer call times out.** The importer saves a state file per project or space
-(`ingestion-state/<source>/<project or space>.json`) after every batch of 25 documents. The alarm `GitLabImportDurationAlarm` (GitLab) or
-`ConfluenceImportDurationAlarm` warns at 840 s of the 900 s timeout.
+Where it lives: `sourceImport.<source>.concurrency` (default 1, at most 40) and `requestsPerMinute` set the concurrency and the rate limits. `syncSchedulesEnabled` is the sync switch.
+
+**When an importer call times out.** The importer saves a state file after every batch of 25 documents, so the next run goes on from where this one stopped.
+The importer alarm warns at 840 s of the 900 s timeout. The diagram shows what happens after a timeout.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 300, "nodeSpacing": 25, "rankSpacing": 30}}}%%
@@ -112,20 +135,25 @@ flowchart TD
   class T2 warn
 ```
 
+Where it lives: the state file is `ingestion-state/<source>/<project or space>.json`. The alarms are `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm`.
+
 ### Long project and space lists
 
-- **Where the lists live.** Only in `deployment/production.json` (`gitlabProjects`, `confluenceSpaces`).
-  The checked-in file keeps placeholder lists; the real lists stay in the copy that the company pipeline deploys.
-- **How they reach the Lambda.** A list is not an environment variable: a Lambda allows 4 KB of
-  environment variables in total, and a long list is far larger. `deploy:production` passes each
-  list as 1 `--context` value (`contextArguments` in `infra/deployment-config.ts`, no shell). CDK writes it
-  into the importer package as `allowed-projects.json` or `allowed-spaces.json`. The importer reads the
-  file when it starts.
+A long list cannot travel as an environment variable, so it travels inside the importer package, and a deploy is the only way to change it.
+
+- **Where the lists live.** Only in the production deploy file. The checked-in file keeps placeholder lists, and the real lists stay in the copy that the company pipeline deploys.
+- **How they reach the Lambda.** A Lambda allows 4 KB of environment variables in total, and a long list is far larger.
+  The production deploy therefore passes each list as 1 `--context` value, with no shell. CDK writes it
+  into the importer package as a file, and the importer reads the file when it starts.
 - **A change needs a redeploy.** The list is part of the deployed code. The next sync uses the new list
   and puts a removal marker on the documents of a removed project or space.
 - **A bad list stops the sync, not the index.** A missing, empty or malformed file makes the importer fail
-  when it starts, and `GitLabImportErrorsAlarm` or `ConfluenceImportErrorsAlarm` fires. The
-  importer never falls back to "index everything".
+  when it starts, and an importer errors alarm fires. The importer never falls back to "index everything".
+
+Where it lives: the list is `gitlabProjects` or `confluenceSpaces` in `deployment/production.json`. The script `deploy:production` passes it through `contextArguments` (`infra/deployment-config.ts`).
+The importer file is `allowed-projects.json` or `allowed-spaces.json`. The alarms are `GitLabImportErrorsAlarm` and `ConfluenceImportErrorsAlarm`.
+
+The table shows which list sizes fit.
 
 | List size | Fits? | Source |
 |---|---|---|
@@ -151,6 +179,8 @@ The third command prints the estimate. It must be 200,000 or less. Use `.context
 
 ### Add repositories
 
+To import a repository, we put its full path in the GitLab list and deploy. Production uses the deploy file and the company pipeline, and a dev account can deploy from a laptop.
+
 - **Production:** set `gitlabProjects` (a JSON list) and `gitlabBaseUrl` in `deployment/production.json`,
   then deploy through GitLab CI (`DEPLOYER.md`, sections 3 and 4).
 - **Dev account only**, from a laptop ([deploy from a laptop](deploy-dev-from-a-laptop.md)). This
@@ -164,32 +194,37 @@ The third command prints the estimate. It must be 200,000 or less. Use `.context
 
 - `gitlabProjects` is a comma-separated list of full project paths (`group/subgroup/repo`). Empty means
   GitLab ingestion is off. Setting it also turns the sample-corpus seed off.
-- `gitlabBaseUrl` is the root address of the GitLab host. Do not add `/api/v4`: the code adds it.
-- **Only Markdown (`.md`) files are ingested** (owner constraint: do not broaden). Each `.md` file becomes
-  1 citable document. Front matter `title`, `date`, `status: deprecated` and `identifiers` feed the metadata file.
+- `gitlabBaseUrl` is the root address of the GitLab host. Do not add `/api/v4`, because the code adds it.
+- **Only Markdown (`.md`) files are ingested.** This is an owner constraint: do not broaden it. Each `.md` file becomes
+  1 citable document.
+- Front matter `title`, `date`, `status: deprecated` and `identifiers` feed the metadata file.
 
 ### The GitLab token
+
+The importer calls the GitLab API with 1 token, so the token decides what it can read.
 
 - Secret `GitlabToken`, JSON shape `{"token":"glpat-xxxx"}`.
 - Use a group or project access token of a service account (a bot user), role Reporter, not a person's token.
   For several projects, use a group access token on a group that holds all of them.
-- Scope **`read_api`** only. `read_repository` is not enough: GitLab limits it to Git-over-HTTP and the
-  repository files API, and the importer also calls `/projects/:id` and `/repository/tree`
+- Scope **`read_api`** only.
+- `read_repository` is not enough. GitLab limits it to Git-over-HTTP and the repository files API, and the importer also calls `/projects/:id` and `/repository/tree`
   ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/)).
 - gitlab.com tokens expire after at most 365 days. The sync then fails with HTTP 401 until the token is replaced.
 
 ### When GitLab content syncs
 
-There is no webhook. A push is picked up at the next scheduled run ([sync times](system/architecture.md#the-ingestion-path-end-to-end)). To change the cadence,
-edit `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`.
-`tests/architecture/sync-cadence.architecture.test.ts` checks that a missed run and the freshness alarm stay within
-the stale-index threshold.
+There is no webhook, so a push is picked up at the next scheduled run ([sync times](system/architecture.md#the-ingestion-path-end-to-end)).
+To change the cadence, we edit the schedule hours, and an architecture test then checks that a missed run and the freshness alarm stay within the stale-index threshold.
+
+Where it lives: `SYNC_SCHEDULE_HOURS_UTC` in `infra/constructs/sync-timing.ts`; the test is `tests/architecture/sync-cadence.architecture.test.ts`.
 
 ---
 
 ## Confluence
 
 ### Add or remove spaces
+
+Confluence works like GitLab, with space keys in place of project paths and a base URL that depends on the token type.
 
 - **Production:** set `confluenceSpaces` (a JSON list) and `confluenceBaseUrl` in `deployment/production.json`,
   then deploy through GitLab CI (`DEPLOYER.md`, sections 3 and 4).
@@ -206,25 +241,27 @@ the stale-index threshold.
 - To remove a space, take it out of the list and redeploy. The next sync puts a removal marker on its pages.
 - `confluenceBaseUrl` depends on the token type. The wrong form gives HTTP 401 on every sync:
   - Scoped API token (the default): `https://api.atlassian.com/ex/confluence/<cloudId>`. Read the cloud id
-    with `curl -s https://<site>.atlassian.net/_edge/tenant_info` (it prints `{"cloudId":"<uuid>"}`).
+    with `curl -s https://<site>.atlassian.net/_edge/tenant_info`, which prints `{"cloudId":"<uuid>"}`.
   - Classic API token: `https://<site>.atlassian.net`.
 - Pages export as the HTML that Confluence renders (`body-format=export_view`): macros are expanded and
   links are absolute. Page attachments are not exported.
 
 ### The Confluence token
 
+The importer reads pages with a service account, so the account must see exactly the configured spaces.
+
 - Secret `ConfluenceToken`, JSON shape `{"email":"svc@you.co","token":"xxxx"}`.
-- A service account with read access to exactly the configured spaces. A scoped token needs
-  `read:space:confluence` and `read:page:confluence`.
+- A service account with read access to exactly the configured spaces.
+- A scoped token needs `read:space:confluence` and `read:page:confluence`.
 - Create the token at `id.atlassian.com/manage-profile/security/api-tokens`.
 
 ---
 
 ## Put a token into its secret
 
-Tokens go only into Secrets Manager. Never put a token in `deployment/production.json`, `cdk.json`, a
+A token must never reach a place where others can read it, so tokens go only into Secrets Manager. Never put a token in `deployment/production.json`, `cdk.json`, a
 context value, Git, a CI artifact or shell history. CDK creates both secrets with a random placeholder
-value; replace the value of each source you use after the deploy. The secret of an unused source can
+value, and we replace the value of each source we use after the deploy. The secret of an unused source can
 stay a placeholder.
 
 > Do not pass the token as a command-line argument: `--secret-string '{"token":"glpat-..."}'` writes it
@@ -260,6 +297,8 @@ To rotate a token, run the same commands again: no redeploy.
 
 ## Settings that are not tokens
 
+The table lists the other context keys that a deploy reads.
+
 | Context key | Value | Notes |
 |---|---|---|
 | `modelArn` | the `eu.` inference-profile ARN | Required on every deploy. CDK copies it into an application inference profile with the tag `project=rag-system`, so the budget sees model spend. Do not create that copy by hand. |
@@ -274,16 +313,21 @@ Every query Lambda setting, with the context key that sets it, is in
 
 ### Frontend settings
 
+The Backstage plugins read their settings from the Backstage configuration.
+
 | Where | Value |
 |---|---|
 | Backstage plugins | `app-config.yaml`: `rag.apiBaseUrl` (required) is the `QueryApiEndpoint` output. The backend plugin `@internal/plugin-rag-backend` checks the Backstage sign-in and forwards `/query` and `/feedback`. `rag.sharedSecret` (a Backstage secret) is sent as `x-rag-shared-secret` in API mode `secret-header`. Install guide: `frontend/packages/backstage-plugin-rag/README.md`. |
 
 ## Security posture
 
+We keep tokens only in Secrets Manager, and the API has 2 modes.
+
 - Tokens live only in Secrets Manager.
 - API mode `none` is the owner-accepted default (ADR-0019): `/query` and `/feedback` have no
-  authentication ([what that means](system/system-map.md#read-this-first-access-and-status)). Mode `secret-header` (ADR-0020) accepts only
-  requests that carry the shared secret the Backstage backend plugin sends. There is no IP allowlist and no per-user SSO.
+  authentication ([what that means](system/system-map.md#read-this-first-access-and-status)).
+- Mode `secret-header` (ADR-0020) accepts only requests that carry the shared secret the Backstage backend plugin sends.
+- There is no IP allowlist and no per-user SSO.
 - The org-wide daily question cap and the Spend stop bound cost (`docs/RUNBOOK.md`).
 - The deploy needs no OpenSearch and no reranker credential: hybrid search and the optional Rerank step
   run under the query role's IAM grant.
