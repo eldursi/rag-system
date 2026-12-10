@@ -47,9 +47,11 @@ flowchart TD
   EA --> AQ{"AcquireImport:<br/>does another run own the source?"}
   AQ -->|"yes"| SK["Skipped, no email"]
   AQ -->|"no"| X["1 child per project or space<br/>Importers write changed files only (SHA gate)<br/>and mark removals in the S3 corpus bucket"]
-  X --> CL["CleanupRemovedContent"]
+  X --> US{"ImportSafe?"}
+  US -->|"a child unsafe"| IF["Release, 1 email, ImportFailed<br/>(after a 960 s drain when unsafe<br/>or cleanup deferred)"]
+  US -->|"no child unsafe"| CL["CleanupRemovedContent"]
   CL --> IR{"Import result"}
-  IR -->|"unsafe, deferred cleanup<br/>or every project unreadable"| IF["Release, 1 email, ImportFailed<br/>(after a 960 s drain when unsafe)"]
+  IR -->|"deferred cleanup<br/>or every project unreadable"| IF
   IR -->|"otherwise"| SQ["SendIndexRequest"]
   SQ --> Q["SQS queue"]
   Q --> CO["Consumer Lambda"]

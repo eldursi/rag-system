@@ -181,6 +181,36 @@ CTX=(
 
 **Worked when:** `aws stepfunctions list-state-machines --query "stateMachines[].name" --output text` lists no ImportSource or IndexSource machine.
 
+### Roll back a bad deploy
+
+This section redeploys `RagRetrievalStack` from the last good commit when `/query` behaves badly after a deploy.
+We roll back the answering stack only: for the corpus and the ingestion state, fix the source and start a sync again
+([RUNBOOK.md](RUNBOOK.md), "Rollback").
+
+1. Find the last good commit and check it out:
+
+   ```bash
+   git log --oneline -10
+   git switch --detach <last-good-commit>
+   pnpm install --frozen-lockfile
+   ```
+
+2. Preview, then deploy only `RagRetrievalStack` with the same `$CTX`. The `--exclusively` flag tells CDK not to
+   deploy `RagIngestionStack`, on which it depends.
+
+   ```bash
+   DEPLOY_STACKS=RagRetrievalStack ./scripts/deploy-dev.sh $CTX --exclusively
+   DEPLOY_STACKS=RagRetrievalStack ./scripts/deploy-dev.sh --deploy $CTX --exclusively
+   ```
+
+3. Run the [quick check](#quick-check), then go back to the default branch:
+
+   ```bash
+   git switch main
+   ```
+
+**Worked when:** the quick check prints `QUICK CHECK OK`. If the deploy fails, stop and report the first error.
+
 ---
 
 ## Test
@@ -509,8 +539,17 @@ aws cloudformation describe-stacks --stack-name CDKToolkit --region eu-west-1 --
 
 ### Step 9: Run the pre-deploy checks
 
-Run `./scripts/deploy-dev.sh --checks` ([Deploy](#deploy), Step 4). For the first deploy, `CTX` is empty
-or holds the `anomalyMonitorArn` line only. The script reads the inputs from Step 5. It prints one `PASS`, `FAIL` or `WARN` line per check,
+First set `CTX` with the "No source" variant of [Deploy](#deploy), Step 3. In a new account that holds no
+AWS-services Cost Anomaly monitor, the `anomalyMonitorArn` line resolves to `None`. Leave that line out, because the
+stack would pass `None` on as the monitor ARN:
+
+```bash
+CTX=(
+  --context groundingThreshold=0.6
+)
+```
+
+Then run `./scripts/deploy-dev.sh --checks $CTX` ([Deploy](#deploy), Step 4). The script reads the inputs from Step 5. It prints one `PASS`, `FAIL` or `WARN` line per check,
 with a `fix:` line under each FAIL. All checks are reads except 1 model probe per model:
 
 - The lifecycle check reads `aws bedrock get-foundation-model` for each base model. A `LEGACY` model
@@ -534,7 +573,7 @@ and a `FAIL` only when the account already holds a monitor and none is configure
 
 ### Step 10: Preview
 
-Run the preview ([Deploy](#deploy), Step 5). With no flag, the script runs `cdk diff` and creates nothing.
+Run the preview, `./scripts/deploy-dev.sh $CTX` ([Deploy](#deploy), Step 5). With no flag, the script runs `cdk diff` and creates nothing.
 If Step 9 told you to pass an existing monitor, add it to every `deploy-dev.sh` command through `CTX`.
 
 **Worked when:** it prints the model Region check, then a list of resources to create. Stop if the
@@ -543,7 +582,7 @@ or destroys. In a new account there is nothing to replace.
 
 ### Step 11: Deploy. HUMAN ONLY: approve the security prompt
 
-Run the deploy ([Deploy](#deploy), Step 6). The script runs the pre-deploy checks again and stops on a FAIL. Then it deploys with
+Run the deploy, `./scripts/deploy-dev.sh --deploy $CTX` ([Deploy](#deploy), Step 6). The script runs the pre-deploy checks again and stops on a FAIL. Then it deploys with
 `--require-approval any-change`. CDK pauses and asks before it creates IAM or security changes. The
 Deployer reads the change and answers `y`. An agent must not answer for the Deployer. The `--yes` rule in Deploy, Step 6 applies.
 
@@ -637,6 +676,7 @@ point where you had to guess, ask a question or read code. Write "none" if there
   `pnpm run deploy:production` yourself.
 - Production deploys run only in GitLab CI. Do not set `GITLAB_CI`.
 - Deploy only `RagIngestionStack` and `RagRetrievalStack`. The script names them. Never use `--all`.
+  The optional docs stack is the 1 exception, and it also goes through the script (see "Publish the docs site").
 - Use a dev or sandbox account. Do not index company data in it.
 - Everything deploys to eu-west-1. The code refuses any other region.
 
@@ -704,15 +744,31 @@ Anyone with the URL can ask (no sign-in), the same as the API URL today. A produ
 ### Publish the docs site (S3 and CloudFront)
 
 The optional stack `RagDocsStack` exists only when the explicit flag `docsStack=true` is set, never
-because a build folder exists, so a plain `cdk synth` is unaffected. Build the site first:
+because a build folder exists, so a plain `cdk synth` is unaffected. It serves a private S3 bucket through
+CloudFront Origin Access Control. There is no hosted chat UI: the chat runs only inside Backstage.
 
-```bash
-zensical build
-pnpm exec cdk deploy RagDocsStack --context docsStack=true --require-approval never
-```
+1. Build the site into `site/`. With the flag set and no `site/` folder, synth fails.
 
-It serves a private S3 bucket through CloudFront Origin Access Control. There is no hosted chat UI:
-the chat runs only inside Backstage.
+   ```bash
+   zensical build --strict
+   ```
+
+2. Preview, then deploy only `RagDocsStack` through the dev script. Pass your `$CTX` too, because the pre-deploy
+   checks read `anomalyMonitorArn` from it.
+
+   ```bash
+   DEPLOY_STACKS=RagDocsStack ./scripts/deploy-dev.sh $CTX --context docsStack=true
+   DEPLOY_STACKS=RagDocsStack ./scripts/deploy-dev.sh --deploy $CTX --context docsStack=true
+   ```
+
+3. Read the site URL:
+
+   ```bash
+   aws cloudformation describe-stacks --region eu-west-1 --stack-name RagDocsStack \
+     --query "Stacks[0].Outputs[?contains(OutputKey,'Url')].OutputValue | [0]" --output text
+   ```
+
+To remove the stack, run `pnpm exec cdk destroy RagDocsStack --context docsStack=true`. In dev its bucket empties itself.
 
 ### Where it lives
 

@@ -96,5 +96,5 @@ To deploy again:
 
 Do not tear down production to recreate it. To delete it on purpose, first turn off termination
 protection. Then empty the S3 Vectors index (it deletes only when empty) and the `RETAIN`
-buckets by hand. A dev account has neither protection: `pnpm exec cdk destroy RagRetrievalStack
-RagIngestionStack` removes it.
+buckets by hand. A dev account has neither protection: delete the S3 Vectors index first, then
+`pnpm exec cdk destroy RagRetrievalStack RagIngestionStack` removes it. [RUNBOOK.md](RUNBOOK.md), "Teardown (dev)", has the commands.

@@ -122,7 +122,7 @@ Rules: see the root AGENTS.md.
   which fails at cold start on a missing, empty or malformed list.
 - `addImportLambda` owns the importer timeout: `SYNC_TIMING.importerLambdaTimeout`, 15 min, the Lambda maximum.
   The Task timeout is 960 s, above it, and the drain wait is 960 s.
-- All 6 ingestion Lambdas come from `ingestionFunction` (`constructs/import-lambda.ts`, ADR-0025): Node.js 24, entry =
+- All 7 ingestion Lambdas in a 2-source setup (2 importers, 2 cleanup, acceptance, finalisation, consumer) come from `ingestionFunction` (`constructs/import-lambda.ts`, ADR-0025): Node.js 24, entry =
   a file in `../ingestion/handlers/`, esbuild with the SDK bundled (`externalModules: []`) and `keepNames: true`, so
   error names such as `LockLost` and `TransientAwsError` survive in alarms and emails. The handler string is always
   `index.handler`; find a function in a template by its construct id or env, not by handler. `CONTROL_RETRY`

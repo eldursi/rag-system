@@ -315,14 +315,18 @@ Replace each `<…>` by the rule below the block.
 - Keep the other values as shown. Leave every other optional key out. Never set
   `rerankerModelArn`, `guardrailTier` or `embeddingModelArn` for the first production deploy.
 
-Check the file on your machine. This command makes no AWS call:
+Check the file on your machine. These commands make no AWS call:
 
 ```bash
+./scripts/toolchain-check.sh
 pnpm install --frozen-lockfile
 pnpm run deploy:validate --config deployment/production.json
 ```
 
-Worked when: it prints `Deployment configuration is structurally valid (sha256 …)`. A refusal names
+The toolchain check prints 1 `PASS` or `FAIL` line per tool, with the fix under each `FAIL`. This step needs
+the `node` and `pnpm` lines to pass. The `cdk` line passes only after the install.
+
+Worked when: the last command prints `Deployment configuration is structurally valid (sha256 …)`. A refusal names
 the key to fix.
 
 No check proves that a host, path, space key or token is real. Only the first sync proves it

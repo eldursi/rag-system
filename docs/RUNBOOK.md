@@ -850,7 +850,7 @@ exists. The SNS and SQS steps have no `TimeoutSeconds` of their own.
 | `InvalidImportResult` | A child or the cleanup returned a result of an unknown shape. | Released (after the drain when a child returned it) | Report it to the builder with the execution history. |
 | A timeout, such as `Sandbox.Timedout`, or another Lambda error | An importer call, the cleanup or the Map failed. `GitLabImportErrorsAlarm` fires for an importer error. | Released after the drain | Read the importer log; see alarm note 7. The next run resumes from the state files. |
 | An error from `AcquireImport` | The ownership check failed before any import (acceptance Lambda `IndexSourceAcceptFn`). | Released at once, if it was taken | Read the acceptance Lambda log. |
-| An SQS error | `SendIndexRequest` failed after 3 tries. If the message did arrive, an "index failed: `LockLost`" email follows. | Released at once | Check the queue and its permissions. |
+| An SQS error | `SendIndexRequest` failed after 3 retries. If the message did arrive, an "index failed: `LockLost`" email follows. | Released at once | Check the queue and its permissions. |
 | `error` ends with `(MarkDraining failed with <error name>: the source lock stays held until its expiry plus 960 s)`, after the original error | `MarkDraining` failed, so there is no wait and no release. | Kept until expiry plus 960 s, about 12 h 46 min after the run started | Nothing at once: the sync resumes after that time. Do not delete the lock (note below). |
 
 `DocumentReadFailed` is not an email. A child returns it as a result when a listed document stayed unread (below 3 runs). The import is then incomplete, so the index request goes out with `importComplete: false` and the Last complete sync does not move. A document that fails in 3 runs is held back instead (`RAG_INGEST_HELD_BACK`, reason `unread-3-runs`).
@@ -968,6 +968,24 @@ Where it lives: the folder is `sample-corpus/`, the files are `sample-corpus/**/
 |---|---|---|---|
 | Bad `/query` behaviour | Redeploy `RagRetrievalStack` at the previous commit, or set `modelArn` (or another context value) back to its old value | The deployment time varies | Production uses reviewed GitLab CI; dev uses the laptop deploy guide. There is 1 engine and no engine switch to roll back to. |
 | Corpus and ingestion state | Fix the source, then start a sync again. Do not redeploy the previous revision. | The next sync | There is no one-step rollback for the Corpus. `RETAIN` on a table is not a backup. |
+
+**Roll back bad `/query` behaviour in dev.** Follow [Roll back a bad deploy](deploy-dev-from-a-laptop.md#roll-back-a-bad-deploy) in the laptop guide.
+
+**Roll back bad `/query` behaviour in production.** The CI jobs deploy both stacks at the reviewed revision, so we
+roll back with a revert commit:
+
+1. Revert the bad commit on a new branch and push it:
+
+   ```bash
+   git switch -c revert-<bad-commit> main
+   git revert <bad-commit>
+   git push -u origin revert-<bad-commit>
+   ```
+
+2. Open a merge request. The Owner reviews it and merges it to the protected branch.
+3. On the protected-branch pipeline, run `deployment:review`, read the diff, get the Owner's written yes, then run
+   `deployment:production` ([`DEPLOYER.md`](deployer-guide.md), section 4, steps 4 to 7).
+4. Ask 1 question that an indexed page answers ([`DEPLOYER.md`](deployer-guide.md), section 5, check 3).
 
 - **API URL change.** No old endpoint exists to roll back to. When the API URL changes, we update `rag.apiBaseUrl` in the Backstage host config, as `frontend/packages/backstage-plugin-rag/README.md` describes.
 - **Corpus and ingestion state.** The next sync brings the S3 objects and the sync state

@@ -141,7 +141,6 @@ graph TD
         FBH["serving/feedback-handler.ts - /feedback, checks the body"]
         SB["serving/session-binding.ts - binds a session to x-rag-user"]
         RTR["router/router.ts - answer path, QueryOutcome"]
-        CLS["router/classifier.ts - identifiers"]
         POL["answering/answer-policy.ts - finalise"]
         CNV["conversation/conversation.ts - open, record after the gate"]
     end
@@ -155,7 +154,6 @@ graph TD
     CMP --> RTR
     CMP --> POL
     SRV --> RTR
-    RTR --> CLS
     RTR --> POL
     CMP --> CNV
     RTR --> CNV
@@ -483,11 +481,11 @@ graph TD
         APIGW["API Gateway REST"]
         QFN["Lambda QueryFn - answer path, Node 24, reserved concurrency 20"]
         AUD["CloudWatch Logs /rag/audit-retrieval"]
-        OBS["ObservabilityConstruct - metric filters, dashboard, 5 alarms incl. CapReached, PermanentRetrievalErrors"]
+        OBS["ObservabilityConstruct - metric filters, dashboard, 6 alarms incl. CapReached, PermanentRetrievalErrors"]
     end
 
     AUD -->|"metric filters"| OBS
-    OBS -.->|"5 alarms"| OPS
+    OBS -.->|"6 alarms"| OPS
     APIGW -.->|"API 5xx"| OPS
     QFN -.->|"errors, throttles,<br/>p95 duration"| OPS
 ```
@@ -716,7 +714,7 @@ flowchart TD
     RL --> NF["NotifyFailure<br/>email RAG sync - import failed"] --> IF(["ImportFailed"])
     MAP -.->|"Map Run failed"| MD
     CL -.->|"error"| MD
-    SR -.->|"send failed after 3 tries"| RL
+    SR -.->|"send failed after 3 retries"| RL
     MD -.->|"error: no wait, no release,<br/>lock kept to expiry plus 960 s"| NF
 ```
 
@@ -1052,10 +1050,12 @@ flowchart TD
   AI --> AQ{"Acquired?"}
   AQ -->|no| SK(["Skipped<br/>no email"])
   AQ -->|yes| MAP["ImportProjectsOrSpaces<br/>Distributed Map, 1 child per project or space"]
-  MAP --> CL["CleanupRemovedContent<br/>cleanup Lambda"]
+  MAP --> IS{"ImportSafe?"}
+  IS -->|a child unsafe| MD["MarkDraining"]
+  IS -->|no child unsafe| CL["CleanupRemovedContent<br/>cleanup Lambda"]
   CL --> IR{"ImportResult?"}
   IR -->|cleanup more| CL
-  IR -->|unsafe or deferred cleanup| MD["MarkDraining"]
+  IR -->|cleanup deferred| MD
   IR -->|safe| SR["SendIndexRequest<br/>SQS"]
   IR -->|every project or space unreadable,<br/>or invalid result| RL["Release"]
   SR --> RS(["RequestSent<br/>lock kept for IndexSource"])
@@ -1231,7 +1231,7 @@ flowchart TD
     SYN -->|assertEuModelArn -<br/>eu. only| STACKS[2 stacks: RagIngestionStack,<br/>RagRetrievalStack]
     SYN -->|unknown apiProtection<br/>or guardrailTier,<br/>env var not in the contract,<br/>sourceImport concurrency over 40,<br/>syncSchedulesEnabled with sourceMock| STOP[synth fails]
     STACKS --> NATIVE[S3 Vectors KB, Lambda, API GW, DynamoDB,<br/>Step Functions, Guardrail - native CDK]
-    PRE[deploy-dev.sh --checks /<br/>pnpm run deploy:review] --> RES{check_model_region<br/>GetInferenceProfile destinations}
+    PRE[deploy-dev.sh --checks /<br/>pnpm run deploy:review] --> RES{checkModelRegion<br/>GetInferenceProfile destinations}
     RES -->|all in<br/>EU_INFERENCE_REGIONS| DEP[deploy]
     RES -->|any other Region| REF[refuse]
     REV[pnpm run deploy:review -<br/>production] --> IDXM{indexModeVerdict<br/>vector index mode}
