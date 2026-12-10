@@ -13,7 +13,7 @@
     "gitlabBaseUrl": "https://gitlab.example.invalid/replace-me",
     "confluenceSpaces": [],
     "confluenceBaseUrl": "https://example.atlassian.net",
-    "groundingThreshold": 0.7,
+    "groundingThreshold": 0.6,
     "numberOfResults": 12,
     "suppressDeprecated": true,
     "opsAlertEmail": "replace-me@example.invalid"

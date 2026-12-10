@@ -251,7 +251,7 @@ Replace each `<…>` by the rule below the block.
     "gitlabBaseUrl": "https://gitlab.com",
     "confluenceSpaces": ["<SPACE_KEY>"],
     "confluenceBaseUrl": "https://api.atlassian.com/ex/confluence/<CLOUD_ID>",
-    "groundingThreshold": 0.7,
+    "groundingThreshold": 0.6,
     "numberOfResults": 12,
     "suppressDeprecated": true,
     "opsAlertEmail": "<ALERT_EMAIL>",

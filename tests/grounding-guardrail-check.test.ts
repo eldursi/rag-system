@@ -20,12 +20,12 @@ import { deployAndReadBack, reportGroundingGuardrail } from '../scripts/deploy-p
 import { readDeploymentConfig } from '../infra/deployment-config.js';
 import { EU_GUARDRAIL_PROFILE_ID } from '../infra/model-region-check.js';
 
-const good = () => ({
+const good = (threshold = 0.7) => ({
   version: '3',
   status: 'READY',
   contextualGroundingPolicy: {
     tier: { tierName: 'STANDARD' },
-    filters: [{ type: 'GROUNDING', threshold: 0.7, action: 'BLOCK', enabled: true }],
+    filters: [{ type: 'GROUNDING', threshold, action: 'BLOCK', enabled: true }],
   },
   crossRegionDetails: { guardrailProfileId: EU_GUARDRAIL_PROFILE_ID },
 });
@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.send.mockReset();
   mocks.commands.length = 0;
   mocks.clientRegions.length = 0;
-  mocks.send.mockImplementation(async () => { events.push('get-guardrail'); return good(); });
+  mocks.send.mockImplementation(async () => { events.push('get-guardrail'); return good(THRESHOLD); });
   fakeAws();
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
 });
@@ -126,7 +126,7 @@ describe('the GetGuardrail call', () => {
 
 describe('review path: reportGroundingGuardrail', () => {
   it('warns and does not throw on a problem', async () => {
-    mocks.send.mockImplementation(async () => ({ ...good(), status: 'FAILED' }));
+    mocks.send.mockImplementation(async () => ({ ...good(THRESHOLD), status: 'FAILED' }));
     await expect(reportGroundingGuardrail(config)).resolves.toBeUndefined();
     expect(logged()).toMatch(/WARN grounding guardrail of the live stack: .*status is FAILED/);
   });
@@ -142,7 +142,7 @@ describe('deploy path: deployAndReadBack', () => {
     expect(events).toEqual(['cdk-deploy', 'get-guardrail']);
   });
   it('throws "grounding guardrail read-back failed" on a problem, after the CDK deploy ran', async () => {
-    mocks.send.mockImplementation(async () => { events.push('get-guardrail'); return { ...good(), version: 'DRAFT' }; });
+    mocks.send.mockImplementation(async () => { events.push('get-guardrail'); return { ...good(THRESHOLD), version: 'DRAFT' }; });
     await expect(deployAndReadBack(config)).rejects.toThrow(/grounding guardrail read-back failed.*version is DRAFT/);
     expect(events).toEqual(['cdk-deploy', 'get-guardrail']);
   });

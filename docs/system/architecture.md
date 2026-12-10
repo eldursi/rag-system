@@ -30,7 +30,7 @@ The design refuses rather than guesses.
 3 checks reduce the risk of a guess: the early citation check, contextual grounding and the Non-answer check.
 None of them guarantees it:
 
-- The grounding threshold is provisional and not calibrated: default 0.7, production 0.7, dev 0.6 (D-292) (ADR-0008, `infra/constructs/query-guardrails.ts`).
+- The grounding threshold is provisional and not calibrated: default 0.7, production and dev 0.6 (D-292, D-293) (ADR-0008, `infra/constructs/query-guardrails.ts`).
 - When the Non-answer check fails, the request continues unchecked. So an outage of that check lets a faithful
   non-answer through (`src/modules/answering/answer-policy.ts`).
 
@@ -525,7 +525,7 @@ every answer passes, and the only grounding check (AGENTS.md rule 5). It runs 4 
    part. Any intervention becomes a graceful refusal. Grounding reads only the first 5,000 characters of the answer, so
    a longer answer returns `grounded: false`. The guardrail is the `AwsCustomResource` `GroundingGuardrail` (name
    `rag-grounding-guardrail`, Standard tier, EU guardrail profile, [D-291](../decision-log.md#d-291)) with 1 `GROUNDING`
-   filter at threshold 0.7 (default and production; dev runs 0.6, D-292), `action: 'BLOCK'` (`infra/constructs/query-guardrails.ts` `createQueryGuardrails`). `evidenceText` holds each
+   filter at threshold 0.6 in dev and production (D-292, D-293; the code default is 0.7), `action: 'BLOCK'` (`infra/constructs/query-guardrails.ts` `createQueryGuardrails`). `evidenceText` holds each
    distinct passage once, because a repeated passage costs grounding units again.
 4. **Non-answer check.** An optional yes/no model check. It catches a faithful non-answer: a grounded "I couldn't find
    this in the docs" that grounding passes. When the check fails, the answer continues unchecked with the step

@@ -49,7 +49,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
    deploy deletes the alert subscription.
 
 3. Write down your settings once, as a zsh array. Use the values that the account had at its last deploy.
-   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`: dev runs 0.6 and production 0.7 ([D-292](decision-log.md#d-292)).
+   Pick 1 of the 3 variants. Each sets `groundingThreshold=0.6`: dev and production run 0.6 ([D-292](decision-log.md#d-292), [D-293](decision-log.md#d-293)).
 
    **Mock sources.** The mock replaces GitLab and Confluence with 2 small fake sources. It needs no token and no
    `confluenceBaseUrl`. The allowlist must name the mock project and space. The mock cannot combine with

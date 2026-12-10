@@ -15,8 +15,8 @@ The audit record keeps the trace event of each block, so we can tune the thresho
 than a confident guess.
 
 **The threshold is provisional.** The code default is 0.7 (the `groundingThreshold` row,
-`contracts/query-settings.ts`; context `groundingThreshold`, which production must set). Production keeps 0.7. Dev
-runs 0.6 (D-292). Nobody has calibrated either value. Calibration needs the owner's
+`contracts/query-settings.ts`; context `groundingThreshold`, which production must set). Dev and production
+run 0.6 (D-292, D-293). Nobody has calibrated either value. Calibration needs the owner's
 golden set and pass marks (D-213, ticket 88).
 
 **The non-answer check.** Grounding checks faithfulness. It passes a faithful non-answer such as "I couldn't
@@ -78,14 +78,17 @@ grounding guardrail `rag-grounding-guardrail`. It is the only writer of that gua
 installs the latest SDK, because the runtime SDK may drop the new field. The published version stays a native
 `AWS::Bedrock::GuardrailVersion`. Move the guardrail back to a native resource when CloudFormation has the property.
 
-**What stays.** Threshold 0.7, provisional. GROUNDING only: RELEVANCE waits for its own test. `AnswerPolicy.finalise`
+**What stays.** Threshold 0.7 at D-291 time, provisional (production 0.6 since D-293). GROUNDING only: RELEVANCE waits for its own test. `AnswerPolicy.finalise`
 is unchanged (rule 5). Grounding inputs (question, answer, cited passages) may be processed in eu-central-1,
 eu-west-1, eu-west-3 or eu-north-1 (rule 1 holds: EU only).
 
 **Amendment 2026-12-09 (D-292).** Dev runs threshold 0.6 through `--context groundingThreshold=0.6`. On the
 Standard tier the scores seen are 1 (correct), 0 (wrong facts) and 0.6 (a hedged 2-step inference). AWS blocks
-below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks. Production keeps 0.7
-(`deployment/production.json`) until the company evaluation gives real scores. Calibration is still open.
+below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks. Production kept 0.7
+until the company evaluation gave real scores. Calibration is still open.
+
+**Amendment 2026-12-10 (D-293).** The owner chose Standard tier and threshold 0.6 for production, without company
+evaluation scores. `deployment/production.json` sets 0.6. The code default stays 0.7.
 
 ## History
 
@@ -104,3 +107,4 @@ below the threshold, so 0.6 passes the hedged inference and every wrong fact sti
   pins is unchanged.
 - 2026-12-09: the grounding guardrail moved to the Standard tier through an `AwsCustomResource` (D-291).
 - 2026-12-09: dev runs threshold 0.6; production and the code default stay 0.7 (D-292).
+- 2026-12-10: production runs the Standard tier at threshold 0.6; the code default stays 0.7 (D-293).
