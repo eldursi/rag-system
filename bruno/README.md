@@ -86,4 +86,4 @@ The body never says why. These causes look the same:
 ## Fields that are not in the body
 
 - `related` is gone. The exact lookup and its links are retired (ADR-0024).
-- `steps` (the reason for a refusal) goes to the audit record only. It never appears in the body.
+- `steps` (the reason for a refusal, and on any request the guardrail and session steps) goes to the audit record only. It never appears in the body.
