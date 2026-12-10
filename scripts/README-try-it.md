@@ -25,7 +25,7 @@ To run it without stops, add `--yes`. It then uses the suggested questions and a
 
 ## Questions cost money
 
-Each call to `POST /query` is 1 question, and the whole organisation shares a daily cap (`DAILY_CAP` on the query Lambda; the dev default is `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`). Stage 1 reads the cap from the deployed query Lambda and shows it. After the cap, the API answers 429 until midnight UTC.
+Each call to `POST /query` that reaches answer generation is 1 question, and the whole organisation shares a daily cap (`DAILY_CAP` on the query Lambda; the dev default is `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`). Stage 1 reads the cap from the deployed query Lambda and shows it. After the cap, the API answers 429 until midnight UTC. The API does not charge a call that it rejects first, such as a request under a Content pause (stage 8 sends one).
 
 A normal run spends 8 questions: 4 in stages 2 to 4 and 4 in the Bruno run. Stage 8 adds 2 more calls if you choose it.
 
@@ -45,4 +45,4 @@ A normal run spends 8 questions: 4 in stages 2 to 4 and 4 in the Bruno run. Stag
 
 ## Changes it makes
 
-Stages 1 to 7 only read from AWS, apart from the questions they spend. Stage 8 writes the pause item in the system state table with the commands in `docs/RUNBOOK.md` ("Content pause"). Stage 9 starts 1 ImportSource run for GitLab, and its index request starts 1 IndexSource run, `gitlab-<run name>`. The wizard never prints a secret.
+Stages 1 to 7 only read from AWS, apart from the questions they spend and stage 6: the Bruno collection writes 2 feedback items, and its thumbs-down request sends 1 email. Stage 8 writes the pause item in the system state table with the commands in `docs/RUNBOOK.md` ("Content pause"). Stage 9 starts 1 ImportSource run for GitLab, and its index request starts 1 IndexSource run, `gitlab-<run name>`. The wizard never prints a secret.

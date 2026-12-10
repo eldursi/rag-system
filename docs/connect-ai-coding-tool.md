@@ -38,11 +38,11 @@ Where it lives:
 ## Connect
 
 The gateway exists only when a developer deploys it with `--context mcpGateway=true`. Its URL is the stack
-output `GatewayUrl` of `RagRetrievalStack`. We read it with this command and use it as `<URL>` below:
+output of `RagRetrievalStack` whose key starts with `McpGatewayGatewayUrl`. We read it with this command and use it as `<URL>` below:
 
 ```bash
 aws cloudformation describe-stacks --region eu-west-1 --stack-name RagRetrievalStack \
-  --query "Stacks[0].Outputs[?OutputKey=='GatewayUrl'].OutputValue" --output text
+  --query "Stacks[0].Outputs[?starts_with(OutputKey,'McpGatewayGatewayUrl')].OutputValue" --output text
 ```
 
 If the command prints nothing, no gateway exists in that account. Ask a developer to deploy it

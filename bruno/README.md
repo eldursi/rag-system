@@ -43,11 +43,11 @@ The API has 2 protection modes. We choose the mode with `apiProtection` (ADR-002
 - `secret-header`: the API accepts a request only when it carries the header `x-rag-shared-secret`
   with the right value. Otherwise it answers 403 with `kind: request/forbidden`.
 
-The collection sends `x-rag-shared-secret: {{sharedSecret}}` on every request, and the environment variable `sharedSecret` is empty in `dev` and `template`. In mode `none` the API ignores the header, so you change nothing. In mode `secret-header`, set `sharedSecret` to the secret value in the Bruno app and mark it as a secret variable, so that Bruno keeps it out of the file. Do not write the value into any file in this repo.
+By default the collection sends `x-rag-shared-secret: {{sharedSecret}}` on every request, and the request `Query - wrong shared secret` overrides it with a wrong value on purpose, and the environment variable `sharedSecret` is empty in `dev` and `template`. In mode `none` the API ignores the header, so you change nothing. In mode `secret-header`, set `sharedSecret` to the secret value in the Bruno app and mark it as a secret variable, so that Bruno keeps it out of the file. Do not write the value into any file in this repo.
 
 ## What each request proves
 
-Each request with real text spends 1 question of the org-wide Daily question cap (values: `DEPLOYER.md`, "The file, filled").
+Each request that reaches answer generation spends 1 question of the org-wide Daily question cap (values: `DEPLOYER.md`, "The file, filled"). A request rejected for a wrong secret, a Content pause or the Spend stop spends none.
 
 | seq | Request | What it proves | Spends a question |
 | --- | --- | --- | --- |

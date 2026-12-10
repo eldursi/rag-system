@@ -43,7 +43,7 @@ The system has no exact-identifier lookup.
 Where it lives: the missing `RetrieveAndGenerate` path is D-203. The identifier decision is ADR-0024.
 
 ### R3. Wide retrieve + rerank or reordering  ·  effort S
-To fix recall, we raise the number of results from 12 toward **20-40**. Then we either rerank or, without a reranker,
+The default is 12 results. To fix recall, we propose to raise it toward **20-40**. Then we propose to either rerank or, without a reranker,
 **place highest-scoring chunks at the top AND bottom** of the prompt context and cap what we pass to the LLM.
 The reordering counters "lost in the middle", where a model attends less to the middle of a long context.
 The answer path can rerank in eu-central-1, inside the EU, when `rerankerModelArn` is set. Ticket 21 decides whether to set it.
@@ -64,8 +64,8 @@ It must measure the right things, split so that each regression has a cause:
 The managed
 [Bedrock RAG Evaluation](https://aws.amazon.com/about-aws/whats-new/2025/03/amazon-bedrock-rag-evaluation-generally-available/)
 LLM-judge is an alternative to a hand-rolled Eval judge.
-We run the Evaluation set in CI to catch regressions, and it blocks no release (D-213, ticket 88).
-We also keep a human-reviewed subset, because LLM-judge faithfulness is imperfect.
+Today the CI job `eval-gate` runs the scorer tests and scores observations only when a live run supplies them. A score below the pass marks fails the job and blocks the later stages. A live Evaluation run in CI is proposed, not built (D-213, ticket 88).
+We also propose a human-reviewed subset, because LLM-judge faithfulness is imperfect.
 
 ### R6. Graded post-generation self-check  ·  effort M
 A cheap Haiku LLM-as-judge reads the (Question, context, draft answer) and returns supported, partial or unsupported.

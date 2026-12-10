@@ -79,8 +79,8 @@ stack to `ROLLBACK_COMPLETE`. Production stacks keep some resources after a roll
 | `RagIngestionStack` | `CorpusBucket`, `FreshnessTable` (SystemStateTable, ADR-0024), the S3 Vectors `VectorBucket` and `VectorIndex`, the Knowledge Base role, the Knowledge Base **`rag-s3v-kb`** and its data sources, `GitlabToken`, `ConfluenceToken` |
 | `RagRetrievalStack` | `FeedbackTable`, `ConversationTable` (it holds question text), the log group **`/rag/audit-retrieval`** |
 
-The 2 names in bold are fixed. A second deploy fails while they exist. All other names are
-generated, so a second deploy creates new ones beside the old ones.
+The 2 names in bold are fixed, and so are the names of the data sources (`rag-s3v-kb-s3-<prefix>-sem`). A second deploy
+fails while they exist. All other names are generated, so a second deploy creates new ones beside the old ones.
 
 Before deletion, identify each retained resource and verify its contents. Stop and obtain the Owner's decision
 if it contains data or its contents are unknown. Confirm the backup and recovery plan before deleting any retained resource.

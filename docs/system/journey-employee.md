@@ -57,11 +57,11 @@ Scroll horizontally or open the image to read the diagram.
 
 Besides a refusal, the chat can show a freshness warning, which does not block an answer. "These docs may be out of date" means the answer can miss recent edits. "Some docs could not be refreshed" means some documents are missing from answers or out of date, and it has 2 causes:
 
-- The sync could not index the newest version of a document, for example because the file is too large.
+- The sync could not index the newest version of a document, for example because its metadata is larger than the importer allows.
   Answers leave that document out.
 - The sync could not read a whole GitLab project or Confluence space. Answers use its older text.
 
-The warning stays until someone fixes the cause at the source. Tell the service owner if it stays. Both warnings can appear together.
+The warning clears after a later sync resolves the cause. A project or space that was temporarily unreadable, and a document that could not be read, recover without an edit. A cause such as oversized metadata needs a fix at the source. Tell the service owner if the warning stays. Both warnings can appear together.
 
 ## How a question uses the daily cap
 

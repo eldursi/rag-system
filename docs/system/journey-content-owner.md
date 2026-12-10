@@ -5,7 +5,7 @@ The Owner receives sync alerts. The system does not notify the Content owner whe
 
 ## How a change reaches answers
 
-A page reaches answers in 2 stages. First, the Owner chooses which project or space we import, and the Deployer configures and deploys it. Then the Content owner saves pages as usual, and a scheduled sync copies each change. The change reaches answers when the Knowledge Base indexing job succeeds.
+A page reaches answers in 2 stages. First, the Owner chooses which project or space we import, and the Deployer configures and deploys it. Then the Content owner saves pages as usual, and a scheduled sync copies the changed content that its source snapshot holds. The change reaches answers when the Knowledge Base indexing job succeeds.
 
 
 <div role="region" aria-label="IndexSource indexes content and records the last complete sync. Scroll horizontally to read the diagram." tabindex="0" style="overflow-x: auto;">
@@ -49,7 +49,7 @@ A sync can fail for one page, for one project or space, or for the whole indexin
 - **A page cannot be read temporarily:** the old copy stays. The import is incomplete and the last complete sync does not advance.
 - **A page is held back:** the page has invalid UTF-8, metadata over the cap, or a read that failed in 3 runs.
   - The old copy stays, but its metadata is marked deprecated, so answers leave it out.
-  - The importer reads the page again on every import and retries it after its source version changes.
+  - The importer reads the page again on every import when it was held back after 3 unread runs, and it retries a page held back for invalid text or metadata only after its source version changes.
   - The index reports a partial update, and the Owner receives an alarm.
 - **A project or space cannot be listed:** its old content remains, and answers can still use it. The index reports a partial update and the Owner receives an alarm. If every project or space is unreadable, the import fails and the Owner receives an email.
 - **The indexing job fails:** the last complete sync does not advance. The Owner receives a failure alert.

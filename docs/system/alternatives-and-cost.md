@@ -38,7 +38,7 @@ Some words used below:
 | MCP | Only our own MCP server, later, not MVP. | [D-152](../decision-log.md#d-152) |
 | Frameworks | No framework is excluded by name. The code test in `AGENTS.md` rule 11 decides. | `AGENTS.md` rule 11 |
 | Load | About 25 daily users. Production cap 125 questions a day. | `deployment/production.json` |
-| EU data | Storage, vectors, embeddings and guardrails run in eu-west-1. Generation uses an `eu.` profile. | `AGENTS.md` rule 1 |
+| EU data | Storage, vectors and embeddings run in eu-west-1. Generation and the grounding guardrail use `eu.` cross-Region profiles that stay in EU Regions. | `AGENTS.md` rule 1 |
 | Non-EU models | The deploy refuses a model whose destination Regions leave the EU. | `infra/model-region-check.ts` |
 
 Reviews:
@@ -69,7 +69,7 @@ Also checked: Amazon Kendra is closed to new customers. VERIFIED
 - Anthropic measured 49 % fewer failed retrievals with contextual embeddings plus keyword search. With reranking added, it was 67 %. VERIFIED Their datasets, 2024, not ours.
 - Our exact-ID lookup is retired. Their example failure ("Error code TS-999") now depends on the keyword (BM25) part of hybrid search, which matches the identifier in the page text. REPO
 - We compared semantic with hybrid search on our index, in dev, over 25 Evaluation set cases. Recall@12 is equal in every category. Exact-identifier recall@1 goes from 4 to 5, and recall@5 from 7 to 8. No A/B script is kept. REPO
-- We have no measured comparison of 2 engines. The ADR for the engine choice lists this as an accepted risk. The real-corpus Evaluation set and the comparison tickets close it. The set is a Deployer step. REPO
+- We have no measured comparison of 2 engines. The ADR for the engine choice lists this as an accepted risk. The real-corpus Evaluation set is the only planned evidence. The set is a Deployer step. REPO
 
 Where it lives:
 
@@ -77,7 +77,7 @@ Where it lives:
 - D-235: no A/B script is kept.
 - ADR-0017: the accepted risk.
 - `DEPLOYER.md` section 5, check 8: the Deployer step.
-- Tickets 14 and 21: the comparison.
+- [D-288](../decision-log.md#d-288) and [D-289](../decision-log.md#d-289): tickets 14 and 21 closed without a model or reranker measurement, so the comparison stays unmeasured.
 
 ## The cost model
 
@@ -105,7 +105,7 @@ The input-output guardrail checks the question with content filters and the prom
 
 ### Token and text sizes: an upper bound
 
-The recorded dev answers hold latency and answer length only, so each size below is the largest size the code allows. INFERRED CloudWatch does hold measured token counts per Haiku call. In a 14-day dev window, across 4 dev model ids (641 calls with token data), the largest call had 5,231 input tokens and the largest answer 412 output tokens. Both are under the bounds below.
+The recorded dev answers hold latency and answer length only, so each size below is the largest size for the default settings (`numberOfResults` 12, `generationMaxTokens` 800, `conversationWindowTurns` 6, no reranker). The settings accept more (`generationMaxTokens` up to 4,096). INFERRED CloudWatch does hold measured token counts per Haiku call. In a 14-day dev window, across 4 dev model ids (641 calls with token data), the largest call had 5,231 input tokens and the largest answer 412 output tokens. Both are under the bounds below.
 
 Where it lives: `.claude/reports/dev-answers-2026-11-30/` (recorded answers), metrics `InputTokenCount` and `OutputTokenCount` in `AWS/Bedrock` (live dev, `GetMetricData`, statistic `Maximum`).
 
@@ -113,11 +113,12 @@ Where it lives: `.claude/reports/dev-answers-2026-11-30/` (recorded answers), me
 |---|---:|---|
 | Question | 4,000 tokens | `MAX_QUERY_CHARS` = 4,000 (`src/modules/serving/handler.ts`), at most 1 token a character `[VERIFY: needs a token count of non-Latin text, for example Bedrock CountTokens]` for non-Latin text |
 | Passages | 6,144 tokens | 12 passages (`numberOfResults`, `deployment/production.json`) × 512 tokens (`maxTokens`, `infra/constructs/s3-vectors-kb-construct.ts`). The KB counts with the embedding tokenizer, not the Claude one `[VERIFY: AWS docs name no tokenizer for maxTokens; needs a token count of a stored chunk]`. The code also sends passage titles (`[n] title` before each passage, code: `src/implementations/bedrock/converse-generation.ts:278`), and this count excludes them |
-| Answer system prompt | 363 tokens | 363 characters (`SYSTEM_PROMPT`, `converse-generation.ts`) |
+| Answer system prompt | 857 tokens | 857 characters (`SYSTEM_PROMPT`, `converse-generation.ts`) |
 | Answer output | 800 tokens | `generationMaxTokens` default (`contracts/query-settings.ts`) |
-| Answer call input | 10,507 tokens | 363 + 6,144 + 4,000 |
+| Earlier passages (follow-up) | 2,560 tokens | 5 passages (`MAX_HISTORY_PASSAGES`, `earlierPassages`) × 512 tokens, counted like the passages above, so without their headers |
+| Answer call input | 11,001 tokens | 857 + 6,144 + 4,000 |
 | Earlier turns (follow-up) | 28,800 tokens | 6 turns (`conversationWindowTurns` default, D-273) × (4,000 + 800) |
-| Follow-up answer call input | 39,307 tokens | 10,507 + 28,800 |
+| Follow-up answer call input | 42,361 tokens | 11,001 + 2,560 + 28,800 |
 | Rewrite call | 33,021 in, 200 out | 221-character prompt + 28,800 + 4,000; `REWRITE_MAX_TOKENS` = 200 |
 | Non-answer check | 5,250 in, 8 out | 408-character prompt + 4,000 + 800 + labels, rounded up; `maxTokens: 8` (`bedrock-non-answer-check.ts`) |
 | Grounding check | 56 text units | Clamps in `guardrails-grounding.ts`: source 50 + query 1 + answer 5. AWS bills all 3: it counts "all the characters in the source, query, and model response" (Amazon Bedrock pricing, https://aws.amazon.com/bedrock/pricing/) |
@@ -159,7 +160,7 @@ USD, from the sizes and prices above. INFERRED
 |---|---|---:|---:|
 | Embedding | 4,000 / 1,000 × 0.000026004 | 0.000104 | 0.000104 |
 | Rewrite | 33,021 × 1.10 / 1 M + 200 × 5.50 / 1 M | 0 | 0.037423 |
-| Answer | 10,507 (follow-up: 39,307) × 1.10 / 1 M + 800 × 5.50 / 1 M | 0.015958 | 0.047638 |
+| Answer | 11,001 (follow-up: 42,361) × 1.10 / 1 M + 800 × 5.50 / 1 M | 0.016501 | 0.050997 |
 | Content and prompt-attack filters | 4 × 0.15 / 1,000 | 0.000600 | 0.000600 |
 | Personal-data masking | 5 × 0.10 / 1,000 | 0.000500 | 0.000500 |
 | Grounding check | 56 × 0.10 / 1,000 | 0.005600 | 0.005600 |
@@ -169,7 +170,7 @@ USD, from the sizes and prices above. INFERRED
 | API Gateway | 1 × 3.50 / 1 M | 0.000004 | 0.000004 |
 | DynamoDB, cost guard | 1 read unit + 1 write unit | 0.000001 | 0.000001 |
 | Audit record | 1,764 bytes (`audit-lisbon.json`, a refusal) × 0.57 / GB | 0.000001 | 0.000001 |
-| **Total** | | **0.0288** | **0.0979** |
+| **Total** | | **0.0293** | **0.1013** |
 
 The Haiku calls make 76 % (first question) to 93 % (follow-up) of the total, and the guardrail checks make most of the rest. The measured Lambda time is lower than the 25 s timeout in the table. The longest recorded answer took 3.2 s, which costs 0.000027 USD. The record is `q-escalation-21.json`, with `latencyMs` 3,196.
 
@@ -191,12 +192,12 @@ The cap is 125 questions a day (`dailyCap`, `deployment/production.json`): 3,750
 
 | Mix | Arithmetic | USD a month |
 |---|---|---:|
-| Every question a first question, every size at its maximum | 3,750 × 0.028797 | 107.99 |
-| Every question a follow-up with 6 full earlier turns | 3,750 × 0.097902 | 367.13 |
+| Every question a first question, every size at its maximum | 3,750 × 0.029340 | 110.03 |
+| Every question a follow-up with 6 full earlier turns | 3,750 × 0.101261 | 379.73 |
 
 The real cost is lower, because real questions and answers are far shorter than the maximum. The recorded answers were 142 to 641 characters. A measured typical cost needs the token counts that Bedrock reports per call, and that measurement is outstanding.
 
-The production monthly budget is 263 USD. The first-question upper bound stays below it, but the follow-up upper bound at the 6-turn window does not: it is 367 USD. If real follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget.
+The production monthly budget is 263 USD. The first-question upper bound stays below it, but the follow-up upper bound at the 6-turn window does not: it is 380 USD. If real follow-ups came near this bound, the Spend stop would stop answers at 100 % of the budget.
 
 Where it lives: `monthlyBudgetUsd` (the budget), D-273 (the 6-turn window and the Spend stop).
 
@@ -248,21 +249,21 @@ What is still missing:
 | Gap | Detail | Next step |
 |---|---|---|
 | **Anonymous Users can spend the cap** | In mode `none` ([access](system-map.md#read-this-first-access-and-status)), any caller can use the org-wide cap. Mode `secret-header` is the control (ADR-0020). | Ticket 55 (caller fairness) |
-| **Rejected requests still cost a little** | They read the freshness record and write an audit event. | Ticket 55 (caller fairness) |
+| **Rejected requests still cost a little** | A request rejected at the entry (wrong secret, origin, content type or JSON) reads nothing and writes a best-effort audit event. A request stopped inside the answer path first reads the freshness record. | Ticket 55 (caller fairness) |
 | **Tagged spend shown in dev, not yet in production** | Cost Explorer shows tagged spend only for usage after the `project` tag is activated. In dev the tag is `Active`, and Cost Explorer shows `project$rag-system` 1.22 USD for 1 calendar month and 0.13 USD for the next 2 days (live dev: `ListCostAllocationTags`, `GetCostAndUsage`). | Ticket 02; check the company account after its first month `[VERIFY: needs the company account]` |
 | **Budget data lags** | Billing data arrives hours late, so a budget alert fires after the money is spent. The Daily question cap is the real-time limit. | INFERRED |
 | **The sync is not capped** | The budget and the Spend stop close `/query` only. They do not stop import or indexing, so a large first sync still runs. | none |
 
 ## Sync resilience
 
-The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)), and it retries transient source errors in 4 attempts, with a 180 s wait budget per importer call. Failure handling per step is in [failure modes](failure-modes.md) and the [architecture reference](architecture.md). The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size). The `project` metadata budget and the 48-hour index warning are in the [non-functional requirements](non-functional-requirements.md).
+The sync runs twice a day ([times](architecture.md#the-ingestion-path-end-to-end)), and it retries transient source errors in 4 attempts, with a 180 s budget for its backoff waits per importer call. A `Retry-After` wait that the call cannot sleep goes to Step Functions, which waits and retries. Failure handling per step is in [failure modes](failure-modes.md) and the [architecture reference](architecture.md). The limits at company size are in [sync path at company size](non-functional-requirements.md#sync-path-at-company-size). The `project` metadata budget and the 48-hour index warning are in the [non-functional requirements](non-functional-requirements.md).
 
 2 live checks in dev, run against the source mock, show that a failure stays inside 1 source or 1 job:
 
 | # | Check | Result | Source |
 |---|---|---|---|
 | L2 | 1 source fails | Each source runs in its own `ImportSource` execution, so a GitLab failure cannot affect Confluence. An architecture test proves the separation. In the dev test with the source mock, GitLab failed and Confluence succeeded. | `infra/constructs/import-source-construct.ts` |
-| L1 | A job ends half-way | `IndexSource` writes the last complete sync and `partial` and deletes the source lock only after a clean job on a complete import. It does this in 1 DynamoDB transaction. The dev test with the source mock passed. | `ingestion/aws/source-lock.ts`, `ingestion/handlers/finalise-index.ts` |
+| L1 | A job ends half-way | `IndexSource` writes the last complete sync and `partial` only after a clean job on a complete import, and it deletes the source lock in the same DynamoDB transaction. After a failed job, a document failure, an incomplete import or a rejected start, it deletes the source lock without the commit. When the job status or the start is uncertain, it keeps the lock for the next schedule. The dev test with the source mock passed. | `ingestion/aws/source-lock.ts`, `ingestion/handlers/finalise-index.ts` |
 
 The sync uses no webhook, for 2 reasons:
 

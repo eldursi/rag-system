@@ -136,7 +136,7 @@ The answer view has no related links. The API response has no `related` field (A
 
 - Driven by: `toAnswerView(answer)` with `kind: 'refusal'`.
 - Title: "Couldn't find an answer". When the answer equals `GUARDRAIL_BLOCK_TEXT` ("I can't help with this request."), the title is "Outside what I can answer" (`answer-view.ts`).
-- Body: the API's sentence, or "This question could not be answered from the indexed corpus."
+- Body: the API's sentence, or "This question could not be answered from the docs."
 - A "not found" refusal adds the hint "Try other words, or name the project or space." A guardrail block does not.
 - The box uses the `refusal-*` tokens and a left border. It shows no citations.
 - It shows the feedback control and the index age when present.

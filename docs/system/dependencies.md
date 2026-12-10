@@ -84,7 +84,7 @@ The toolchain table shows which tool we use for each concern, which version it r
 | Node (Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`, `evaluation-schedule-construct.ts` |
 | Node (ingestion Lambda runtime) | `Runtime.NODEJS_24_X` | `infra/constructs/import-lambda.ts` (`ingestionFunction`) |
 | TypeScript | `^6.0.3` → **6.0.3**; `target ES2022`, `module/moduleResolution NodeNext`, `strict`, `noUnusedLocals/Parameters` | `package.json`, `tsconfig.json` |
-| Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
+| Test runner | Vitest `^5.1.1` → **5.1.1**; globs `src/**/*.test.ts`, `contracts/**/*.test.ts`, `ingestion/**/*.test.ts`, `tests/**/*.test.ts` | `package.json`, `vitest.config.ts` |
 | Linter | ESLint 10 flat config + `typescript-eslint`; one real rule: `no-restricted-imports` banning AWS SDK/CDK inside `src/core/**` and `src/modules/**` (invariant #2) | `eslint.config.mjs` |
 | IaC | AWS CDK v2 - library `aws-cdk-lib` **2.277.0**, CLI `aws-cdk` **2.1148.1**; app entry `pnpm exec tsx infra/app.ts` | `package.json`, `cdk.json` |
 | CDK app runner | `tsx` (no pre-compile step for synth) | `cdk.json` |
@@ -95,17 +95,23 @@ The toolchain table shows which tool we use for each concern, which version it r
 
 ## Backend / infra — runtime dependencies (`package.json` → `dependencies`)
 
-The runtime dependencies are 6 packages. 5 resolve to 3.1170.0, and `@aws-sdk/client-s3vectors` resolves to 3.1177.0.
+The runtime dependencies are 12 packages. 5 resolve to 3.1170.0, `@aws-sdk/client-s3vectors` resolves to 3.1177.0, 5 resolve to 3.1183.0 and `@aws-sdk/client-bedrock` resolves to 3.1187.0.
 The Node Lambdas **bundle** these packages instead of using the runtime's built-in SDK. We do this on purpose, so that the
 functions run the pinned SDK version and not the runtime's. The setting is `bundling: { externalModules: [] }`.
 
 | Package | Range | Resolved | Why it's here |
 |---|---|---|---|
+| `@aws-sdk/client-bedrock` | `^3.1187.0` | 3.1187.0 | `GetGuardrail` in the grounding guardrail check (`scripts/grounding-guardrail-check.ts`) |
+| `@aws-sdk/client-bedrock-agent` | `^3.1183.0` | 3.1183.0 | `GetIngestionJob` and `ListIngestionJobs` for the Knowledge Base ingestion job (`ingestion/aws/inspection.ts`, `ingestion/aws/clients.ts`) |
 | `@aws-sdk/client-bedrock-agent-runtime` | `^3.1170.0` | 3.1170.0 | `Rerank` (`src/implementations/bedrock/converse-generation.ts`; the Rerank client in `client.ts`) |
 | `@aws-sdk/client-bedrock-runtime` | `^3.1170.0` | 3.1170.0 | `ApplyGuardrail` (grounding), `Converse` (answer, rewrite and Non-answer check) and `InvokeModel` (the query embedding) (`src/implementations/bedrock/{guardrails-grounding,bedrock-non-answer-check,converse-generation}.ts`, `src/implementations/s3vectors/hybrid-retrieval.ts`) |
+| `@aws-sdk/client-cloudwatch` | `^3.1183.0` | 3.1183.0 | `PutMetricData` for the freshness metric (`ingestion/aws/freshness-metric.ts`) |
 | `@aws-sdk/client-cloudwatch-logs` | `^3.1170.0` | 3.1170.0 | Immutable `/query` audit sink (`src/implementations/cloudwatch/cloudwatch-audit-log.ts`) |
 | `@aws-sdk/client-dynamodb` | `^3.1170.0` | 3.1170.0 | Base client for cost guard / freshness check / feedback / conversation turns |
 | `@aws-sdk/lib-dynamodb` | `^3.1170.0` | 3.1170.0 | Document client (auto-marshalling) so implementations never touch raw `AttributeValue` (`src/implementations/dynamo/client.ts`) |
+| `@aws-sdk/client-s3` | `^3.1183.0` | 3.1183.0 | Corpus objects, state files and conditional writes of the ingestion (`ingestion/aws/corpus-store.ts`, `state-store.ts`, `s3-conditional.ts`) |
+| `@aws-sdk/client-secrets-manager` | `^3.1183.0` | 3.1183.0 | `GetSecretValue` for the source tokens (`ingestion/aws/secrets.ts`) |
+| `@aws-sdk/client-sfn` | `^3.1183.0` | 3.1183.0 | `DescribeExecution` and `StartExecution` for the index requests (`ingestion/aws/inspection.ts`, `ingestion/handlers/index-consumer.ts`) |
 | `@aws-sdk/client-s3vectors` | `^3.1177.0` | 3.1177.0 | `QueryVectors` for hybrid search (`src/implementations/s3vectors/{client,hybrid-retrieval}.ts`); `GetIndex` for the index-mode check of `deploy:review` (`scripts/deploy-production.ts` `indexModeVerdict`). |
 
 ## Backend / infra — dev dependencies
@@ -119,6 +125,7 @@ functions run the pinned SDK version and not the runtime's. The setting is `bund
 | `typescript` | `^6.0.3` | 6.0.3 | `pnpm run typecheck` (`tsc --noEmit`). Version 6, not 7: `typescript-eslint` does not support 7 yet |
 | `tsx` | `^4.23.15` | 4.23.15 | Runs `infra/app.ts` directly as the CDK app |
 | `vitest` | `^5.1.1` | 5.1.1 | Unit + architecture tests (`tests/architecture/*.architecture.test.ts`) |
+| `@vitest/coverage-v8` | `5.1.1` (exact) | 5.1.1 | Coverage of the ingestion tests (`pnpm run test:coverage:ingestion`) |
 | `eslint` | `^10.15.0` | 10.15.0 | Flat-config lint |
 | `typescript-eslint` | `^8.73.0` | 8.73.0 | TS parser + plugin for the flat config |
 | `jsonata` | `1.8.7` (exact) | 1.8.7 | Evaluates the JSONata states of the sync machines in the ASL simulator (`tests/support/asl-simulator.ts`, `tests/export-allowlist-synth.test.ts`; owner approval, D-256) |
@@ -220,7 +227,7 @@ Mitigation: review row FE-8.
 
 ### 5. Every Node Lambda bundles its own AWS SDK (Low)
 
-The query Lambda, the Budget watcher, the eval runner and the 6 ingestion Lambdas bundle the pinned `@aws-sdk/*` clients into each artifact.
+The query Lambda, the Budget watcher, the eval runner and the 7 ingestion Lambdas (2 importers, 2 cleanup functions, the acceptance, finalisation and consumer functions) bundle the pinned `@aws-sdk/*` clients into each artifact.
 The artifacts are larger, and an AWS SDK CVE needs a redeploy of every function, not only a runtime rollover. We accept this on purpose, because the functions run the pinned SDK version.
 
 Where it lives: `bundling: { externalModules: [] }`, set on each of these functions (`ingestionFunction` for the ingestion Lambdas).
@@ -232,11 +239,11 @@ A refresh is a manual re-vendor, which is acceptable for an internal docs site.
 
 ### 7. The root lint is thin (Low)
 
-`typescript-eslint` is installed, but the root ESLint config sets no rules for TypeScript files. The only enforced rule is the ban on AWS imports in core.
+`typescript-eslint` is installed, but the root ESLint config adds no general rules for TypeScript files. Its only rule is `no-restricted-imports`, which bans AWS SDK and CDK imports in `src/core`, `src/modules` and `ingestion/core`.
 Root lint excludes `frontend/**`, and `frontend/` has its own ESLint 9 config with the `jsx-a11y` and `react-hooks` plugins.
 
 Mitigation: an architecture test.
-Where it lives: `eslint.config.mjs` (`rules: {}` for `**/*.ts`), `tests/architecture/no-aws-in-core.architecture.test.ts`.
+Where it lives: `eslint.config.mjs`, `tests/architecture/no-aws-in-core.architecture.test.ts`.
 
 ### 8. XSS safety of the answer is a dependency default (High)
 

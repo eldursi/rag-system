@@ -81,7 +81,7 @@ Where it lives:
 | Index machine | `infra/constructs/index-source-construct.ts` |
 | Freshness alarm | `IndexSourceSourceFreshnessAlarm<source>`, window `FRESHNESS_ALARM_WINDOW_HOURS` |
 
-An incomplete import sends no email. The freshness alarm fires after about 22 h without a new last complete sync.
+IndexSource sends no failure email when the job otherwise succeeds and the import was incomplete. Failed imports and failed index jobs still send their emails, and the importers have their own alarms. The freshness alarm fires after about 22 h without a new last complete sync.
 
 ### Sizing: what 1 run covers
 
@@ -89,7 +89,7 @@ An incomplete import sends no email. The freshness alarm fires after about 22 h 
   The concurrency setting decides how many run at once.
 - Each child loops an importer call of up to 15 minutes, which is the Lambda maximum. The importer returns `more`, `retry`,
   `complete` or `failed`.
-- There is no round cap. The AWS limit of 25,000 events per execution history is the only bound.
+- There is no round cap. The 12-hour timeout of ImportSource bounds a run. The AWS limit of 25,000 events per execution history is a backstop beside it.
 - The rate limits are settings, not measured numbers: 200 requests per minute for GitLab and 300 for Confluence.
   The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY: needs a real GitLab or Confluence sync; the dev importer logs of the 14 days checked hold no such line].
 - Only changed documents are read. After the first sync, an unchanged project or space costs few calls.
@@ -130,7 +130,7 @@ flowchart TD
   class T2 warn
 ```
 
-Where it lives: the state file is `ingestion-state/<source>/<project or space>.json`. The alarms are `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm`.
+Where it lives: the state file is `ingestion-state/<source>/<URL-encoded project or space>.json`. The alarms are `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm`.
 
 ### Long project and space lists
 

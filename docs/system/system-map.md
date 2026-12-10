@@ -48,7 +48,7 @@ grounding, and the cause is not known.
 Dev also runs the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email pipe. In a dev test,
 6 thumbs-down reports gave 6 emails and an empty DLQ.
 
-The sync design runs on the source mock. Its 6 ingestion Lambdas are the TypeScript ingestion on Node.js 24, with 1 state
+The sync design runs on the source mock. Its 7 ingestion Lambdas (2 importers, 2 cleanup functions, acceptance, finalisation and the index consumer) are the TypeScript ingestion on Node.js 24, with 1 state
 file per project or space. Every ticket 19 scenario passed on dev, except a live DynamoDB throttle in acceptance, which
 could not be forced. 1 run read a real public gitlab.com project (`pages/plain-html`, no token), and no sync has read a
 real Confluence.
@@ -180,7 +180,7 @@ configured. It runs in dev on the source mock and not yet in production. Each so
 7. IndexSource starts 1 Knowledge Base ingestion job and waits for it.
 8. A clean job after a complete import commits the last complete sync and releases the source lock.
 
-A failed run sends 1 email to the ops topic. [The ingestion path, end to end](architecture.md#the-ingestion-path-end-to-end)
+A failed run attempts to send 1 email to the ops topic. If the notification step fails after its retries, no email arrives, and the freshness alarms detect the failure later. [The ingestion path, end to end](architecture.md#the-ingestion-path-end-to-end)
 holds the full story, with resume, failure endings, recovery and limits, and section 6 of [diagrams.md](diagrams.md)
 holds the state diagrams.
 
@@ -267,7 +267,7 @@ content to check. Model calls are metered by token; the budget still needs a rea
   constraints.
 - **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus. The
   Deployer builds the real-corpus Evaluation set after the first sync, and the owner then sets the pass marks. The
-  reranker is on, with 100 candidates and the top 20 going to the model.
+  reranker runs only when `rerankerModelArn` is set. Then it takes 100 candidates (`rerankCandidates`) and sends the top 20 to the model (`passagesToModel`). The production settings file sets no `rerankerModelArn`.
 - **Cost.** Model token rates are estimates until the first real bill.
 - **Production.** The destination account needs model access, configured sources, a protected GitLab CI run,
   Backstage-host proof and the operational drills. We must prove the live KB lifecycle again there.
@@ -279,7 +279,7 @@ content to check. Model calls are metered by token; the budget still needs a rea
 |---|---|
 | Data governance decisions | [D-236](../decision-log.md#d-236), [D-269](../decision-log.md#d-269) |
 | Real-corpus Evaluation set | `DEPLOYER.md` section 5, check 8; [D-226](../decision-log.md#d-226) |
-| Reranker setting | [D-289](../decision-log.md#d-289) |
+| Reranker decision; its settings `rerankerModelArn`, `rerankCandidates` and `passagesToModel` | [D-289](../decision-log.md#d-289), `contracts/query-settings.ts` |
 | Token rate estimates | ticket 02 |
 | Live KB lifecycle in production | ticket 00f |
 

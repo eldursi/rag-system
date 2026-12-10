@@ -80,13 +80,13 @@ The cost guard makes 1 strongly consistent read to check the Spend stop, and the
 
 ### 8. Generation
 
-Generation finds the sources and writes the text, and it returns a Draft. The Router gives it the answered turns of the Conversation, and a follow-up is first rewritten into a standalone question. Then the hybrid retriever embeds the question and queries S3 Vectors with vector and keyword search, which returns the top 12 passages. After that, `Converse` runs with the input-output guardrail inside the call. The Router saves the turn after the Answer policy.
+Generation finds the sources and writes the text, and it returns a Draft. The Router gives it the answered turns of the Conversation, and a follow-up is first rewritten into a standalone question. Then the hybrid retriever embeds the question and queries S3 Vectors with vector and keyword search, which returns the top 12 passages (`numberOfResults`). With a reranker (`rerankerModelArn`), it returns 100 candidates (`rerankCandidates`), Rerank keeps 20 (`passagesToModel`) and those go to the model. After that, `Converse` runs with the input-output guardrail inside the call. The Router saves the turn after the Answer policy.
 
 **Code:** `src/modules/interfaces/answer-generation.ts` `AnswerGeneration`; `src/implementations/bedrock/converse-generation.ts` `ConverseGeneration`; `src/implementations/s3vectors/hybrid-retrieval.ts` `hybridRetriever`; `src/implementations/dynamo/dynamo-conversation-store.ts` `DynamoConversationStore`; `src/modules/conversation/conversation.ts` (the saved turn)
 
 **Names:** `ConverseGeneration` is the 1 production implementation; the S3 Vectors call is `QueryVectors`; the count of 12 is `DEFAULT_NUMBER_OF_RESULTS`.
 
-**If it stops:** Timeout: 504. Empty text, an unknown citation marker or a blocked question gives an empty Draft, so the answer policy refuses. A conversation-store fault lets the answer continue without a saved turn, and the audit record shows `sessionSaveFailed`.
+**If it stops:** Timeout: 504. An unknown citation marker, no citation marker or a blocked question gives an empty Draft, so the answer policy refuses. Empty model text is a backend error (502). A conversation-store fault lets the answer continue without a saved turn, and the audit record shows `sessionSaveFailed`.
 
 ### 9. Answer policy
 
@@ -139,16 +139,16 @@ Every setting of the query Lambda has 1 row in 1 file. A row holds the environme
 | What | Where it lives |
 |---|---|
 | The settings file | `contracts/query-settings.ts` ([D-104](../decision-log.md#d-104)) |
-| The context parser | `parseQueryContext` in `infra/retrieval-stack.ts` |
-| The environment writer | `toQueryLambdaEnv` in `infra/constructs/query-api-construct.ts` |
-| The settings reader | `readQuerySettings` in `src/compose.ts` |
+| The context parser | `parseQueryContext` in `contracts/query-settings.ts`; `infra/retrieval-stack.ts` calls it |
+| The environment writer | `toQueryLambdaEnv` in `contracts/query-settings.ts`; `infra/constructs/query-api-construct.ts` calls it |
+| The settings reader | `readQuerySettings` in `contracts/query-settings.ts`; `src/compose.ts` calls it |
 | The test of both sides | `tests/architecture/env-contract.architecture.test.ts` |
 
 ### The input-output guardrail: a second filter inside the call
 
 A guardrail is a Bedrock filter that checks text. The system has 2 guardrails. The grounding guardrail is called by the answer policy, and it is the only grounding check. The input-output guardrail is sent inside the `Converse` call, and only the question is guard content. It blocks prompt attacks and harmful questions, and it masks 6 types of personal data in the answer. It does not mask names, emails, phones or usernames.
 
-On an input block, generation returns an empty Draft that carries a block flag. The answer policy then refuses with a fixed text, "I can't help with this request.", and not the usual refusal text. The steps of the audit record say whether the guardrail intervened on the input or on the output. An output intervention is a masked answer, and it goes on to the grounding check.
+On an input block, generation returns an empty Draft that carries a block flag. The answer policy then refuses with a fixed text, "I can't help with this request.", and not the usual refusal text. An input block records the step `guardrail-intervened/input`. An output intervention records `guardrail-intervened/output` only when the Draft is empty (an unknown or missing marker); a cited, masked answer goes on to the grounding check without that step. An output intervention that blocks the answer carries no citation marker, so the answer policy refuses it before grounding.
 
 | What | Where it lives |
 |---|---|

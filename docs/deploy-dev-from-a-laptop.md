@@ -83,14 +83,14 @@ A deploy without the source settings, for example, deletes the 2 sync machines (
    )
    ```
 
-   **No source.** Keep only the `anomalyMonitorArn` line. The deploy uploads the sample corpus (see
+   **No source.** Keep only the `anomalyMonitorArn` and `groundingThreshold` lines. The deploy uploads the sample corpus (see
    [What a no-source deploy gives you](#what-a-no-source-deploy-gives-you)).
 
    - `anomalyMonitorArn`: an account holds 1 AWS-services Cost Anomaly monitor, and the stack subscribes to the
      existing one. Without the setting, the pre-deploy checks fail with
      `the account already holds an AWS-services Cost Anomaly monitor`.
    - A source setting creates the 2 sync machines. With no source, the stack has no sync machines, by design.
-   - With a source set, the deploy removes the sample corpus. The token secrets exist either way.
+   - With a GitLab project set, the deploy does not upload the sample corpus. The token secrets exist either way.
 
    **Worked when:** `print -l -- $CTX` shows `anomalyMonitorArn=arn:aws:ce::...`, not `None`. A real-sources array has no `sourceMock` line.
 
@@ -217,14 +217,14 @@ QUICK CHECK OK
 ```
 
 The default grounded question is about the sample corpus (the incident-response runbook). Because the deploy
-does not upload the sample corpus when a source is set, set both questions before you run the check:
+does not upload the sample corpus when a GitLab project is set, set both questions before you run the check:
 
 ```bash
 export RAG_QUICK_CHECK_GROUNDED_Q="<a question your indexed corpus answers>"
 export RAG_QUICK_CHECK_OUT_OF_CORPUS_Q="<a question it certainly does not>"
 ```
 
-Left unset against a real corpus, 3 checks fail (200, not refused, citations), because the document was never indexed.
+Left unset against a real corpus, 2 checks fail (not refused, citations), because the document was never indexed.
 The script then prints a line that starts with "the deploy works" and says the corpus cannot answer this question.
 For the mock, use `How long is each team on call?` and `What is the capital of France?`. The mock content is:
 
@@ -377,7 +377,7 @@ company account, `DEPLOYER.md` section 2 and section 4 cover CI.
 
 ### What a no-source deploy gives you
 
-A deploy with no document source uploads a small sample corpus (`sample-corpus/`)
+A deploy with no GitLab project uploads a small sample corpus (`sample-corpus/`)
 to the corpus bucket. Nothing indexes it when no source exists, so Step 13 starts 1 Knowledge Base ingestion job
 by hand. After that job, `/query` answers questions about the sample pages.
 
@@ -683,7 +683,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 - **Sources and tokens.** The Owner decides which employee-readable sources to connect.
   Tokens go into Secrets Manager only, through a file, never as a command argument:
   see [13_connecting_data_sources.md](13_connecting_data_sources.md), "Put a token into its secret".
-  [Deploy](#deploy), Step 3, has the deploy settings. With real sources the 2 sync machines exist and the sample corpus turns off.
+  [Deploy](#deploy), Step 3, has the deploy settings. With real sources the 2 sync machines exist; a GitLab project also turns the sample corpus off.
   Their schedules stay off until `--context syncSchedulesEnabled=true`; set it only after a manual sync with real tokens completes.
 - **Production.** Follow `DEPLOYER.md`.
 - **Access.** A green deploy is not a decision to open access. The checks before access opens are in
@@ -694,7 +694,7 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
 A test MCP gateway lets an AI agent (Claude Code, Cursor, Kiro) ask the docs through the tool `ask_the_docs`.
 
 1. Add it: `./scripts/deploy-dev.sh --deploy $CTX --context mcpGateway=true`. Pass your `$CTX` too: each deploy replaces the whole configuration ([Deploy](#deploy)).
-2. Read the MCP URL from the stack output `GatewayUrl` of `RagRetrievalStack`.
+2. Read the MCP URL from the stack output whose key starts with `McpGatewayGatewayUrl` in `RagRetrievalStack`.
 3. Add the URL to Cursor (`.cursor/mcp.json`) or Kiro (`.kiro/settings/mcp.json`) as a remote MCP server.
 4. Remove it: deploy again with `$CTX` and without the flag.
 

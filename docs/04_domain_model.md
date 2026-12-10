@@ -31,7 +31,7 @@ Our code calls the answer engine through an interface, which is the type through
 | `ConverseGeneration` | Always (the 1 production implementation, D-203) | Hybrid retrieval on the S3 Vectors index (`QueryVectors`), an optional Rerank, then `Converse` with the input-output guardrail. It rewrites a follow-up for retrieval. `Conversation` (`src/modules/conversation/`) saves the turn after the Answer policy. |
 | `FakeAnswerGeneration` | Tests only | Returns a canned Draft, so Router and module tests need no Bedrock. |
 
-Only 1 wiring file in `src/` chooses the implementation. Neither implementation repeats a search, so the system has no agentic loop. This is an owner decision on cost and control.
+Only 1 wiring file in `src/` chooses the implementation. No implementation loops over searches, so the system has no agentic loop. The only second search is a fallback: when the text field of the index is not ready, retrieval runs the same query vector-only. This is an owner decision on cost and control.
 
 | Where it lives | Name |
 |---|---|
@@ -48,7 +48,7 @@ A Question becomes a Draft, and the Answer policy turns the Draft into an Answer
 Question → Draft (text + Evidence + steps) → Answer (+ ResponseCitations)
 ```
 
-The Knowledge Base owns chunking and ranking. Our domain is about routing, evidence handling and the answer policy.
+The Knowledge Base owns chunking and indexing. Answering searches the S3 Vectors index directly, which ranks the passages, and an optional Rerank reorders them. Our domain is about routing, evidence handling and the answer policy.
 
 ## Concepts
 
@@ -58,13 +58,13 @@ Each definition is short, and `GLOSSARY.md` holds the words to avoid.
 |---|---|---|
 | **Question** | What a User asks: text and optional filters. There is no per-user identity in the MVP (ADR-0019, accepted risk). | ours |
 | **Identifier** | An exact string that names a thing. Hybrid search finds it in the page text; there is no separate lookup (ADR-0024). GitLab front matter can declare identifiers as metadata, for evaluation drafting. | ours |
-| **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | Knowledge Base result, wrapped by us |
-| **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | Knowledge Base result, wrapped by us |
+| **Passage** | One retrieved piece of text, with its source URI, title, date, S3 key and, where the API gives one, a score. | S3 Vectors result, wrapped by us |
+| **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | S3 Vectors result, wrapped by us |
 | **Draft** | What an implementation hands the Answer policy: the generated text, its Evidence and its steps. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each implementation) |
 | **Step** | 1 diagnostic step in a Draft or Answer (code type `Step`, field `steps`), for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never into the response. | ours |
 | **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it: an answer with no cited passage is refused, and the non-answer check checks the rest (ADR-0008). | ours (Answer policy) |
 | **Answer** | The response the Answer policy releases: text, ResponseCitations, and a `refused` flag. | ours (Answer policy) |
-| **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | Knowledge Base shape, exposed by us |
+| **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | S3 Vectors shape, exposed by us |
 | **ResponseCitation** | The citation the User sees: a title and a URL (the wire also carries a snippet and a date; the chat shows only the link). The User can check C1 with it. | ours (Answer policy) |
 | **Daily question cap** | The org-wide count of Questions per UTC day. Each guarded generation attempt counts once, retries included (ADR-0005/0007). | ours (cost guard) |
 | **Removal marker** | A marker for a document the source does not list. It keeps the document out of the index. | ours (ingestion engine) |
@@ -162,7 +162,7 @@ The table rows above stay short. Each term below has its full facts in a list.
 
 - Answering reads it before every Question. Every Answer and Refusal reports the oldest one as `index.updatedAt`.
 - It never pauses answering. The response says `stale` when it is missing or older than `indexWarnAfterHours` (default 48), and `partial` when a Source could not update some content (D-75).
-- Only the Content pause stops answering.
+- Of the freshness rules, only the Content pause stops answering. The Spend stop and the daily cap also stop it.
 
 **Source lock**
 

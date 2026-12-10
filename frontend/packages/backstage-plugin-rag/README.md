@@ -135,7 +135,7 @@ The query Lambda (the AWS function that answers questions) reads the secret once
 
 AWS states no exact maximum life for a warm Lambda, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html, read 2026-12-03). So plan a change of the secret as a short outage of the chat.
 
-With mode `none`, the API has no key or token to store, so there are no production secrets. Keep `backend.auth.dangerouslyDisableDefaultAuthPolicy` at `false`. The file `app-config.rag.example.yaml` in the frontend tarball shows the same keys.
+With mode `none`, the API needs no shared secret from Backstage, so Backstage stores no RAG secret. (The source tokens for GitLab and Confluence live in Secrets Manager on the AWS side.) Keep `backend.auth.dangerouslyDisableDefaultAuthPolicy` at `false`. The file `app-config.rag.example.yaml` in the frontend tarball shows the same keys.
 
 ## 4. Quick check
 

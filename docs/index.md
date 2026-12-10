@@ -70,13 +70,13 @@ Three groups of people use the system: employees, content owners, and the owner 
 
 ## Status
 
-The domain core holds interfaces and implementations, with no AWS SDK in the domain. We write the infrastructure as code in AWS CDK (TypeScript) and the ingestion in TypeScript. The 2 stacks run in the dev account, and production is not deployed. [Where it runs](system/system-map.md#where-it-runs), on the system map, is the 1 place that states what runs now and what is open.
+The domain core holds the interfaces and modules and has no AWS SDK. The implementations live in a separate part, and 1 wiring file connects them. We write the infrastructure as code in AWS CDK (TypeScript) and the ingestion in TypeScript. The 2 stacks run in the dev account, and production is not deployed. [Where it runs](system/system-map.md#where-it-runs), on the system map, is the 1 place that states what runs now and what is open.
 
 ## Main architecture decision
 
 The owner chose the architecture, and no measured comparison decided it. The production target is the S3 Vectors engine in the two-stack split. We accepted 3 trade-offs with that choice: there is no reranker in `eu-west-1`, there is no managed agentic multi-hop, and S3 Vectors caps metadata.
 
-The answer path is 1 `Converse` call over a hybrid search (keyword plus vector) on the S3 Vectors index. When a reranker model is configured, the path can call a reranker in eu-central-1.
+Answer generation is 1 `Converse` call over a hybrid search (keyword plus vector) on the S3 Vectors index. The non-answer check and the rewrite of a follow-up question each add a call. When a reranker model is configured, the path can call a reranker in eu-central-1.
 
 | Where it lives | Name |
 |---|---|

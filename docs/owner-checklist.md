@@ -20,7 +20,7 @@ renumber the rows after it.
 
 | # | Decision or action | Why it matters | Decided on | Decision |
 |---|---|---|---|---|
-| 2.1 | API protection mode for the company account: keep the default `none` or set `secret-header` | `none` is the owner-accepted default (ADR-0019): anyone with the URL can read the corpus. `secret-header` (ADR-0020): only the Backstage backend plugin can call the API. `DEPLOYER.md` owner question 1 asks this | | |
+| 2.1 | API protection mode for the company account: keep the default `none` or set `secret-header` | `none` is the owner-accepted default (ADR-0019): anyone with the URL can read the corpus. `secret-header` (ADR-0020): only callers that hold the shared secret can call the API. The Backstage backend plugin is the intended holder. `DEPLOYER.md` owner question 1 asks this | | |
 | 2.2 | Token custody: who rotates the GitLab and Confluence tokens and where expiry dates are tracked | gitlab.com tokens expire after at most 365 days; the sync then fails with 401 until rotated | | |
 | 2.3 | Keep Bedrock model invocation logging off | Prompts carry document text; logging them is a privacy decision, not a default | | |
 | 2.4 | Who receives the Backstage shared secret (`rag.sharedSecret`) | Needed only in `secret-header` mode; the plugin README says how it reaches Backstage | | |
