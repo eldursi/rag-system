@@ -4,13 +4,11 @@ This page describes the built behaviour. Section 5 lists what is not built or no
 
 ## 1. Purpose and scope
 
-This document says how the RAG chat looks and behaves inside the company Backstage app.
-RAG means retrieval-augmented generation: the system finds passages in company documents, then writes an answer from them.
-The chat appears in 1 place: the global widget `RagChatWidget`. It is a floating button and a slide-in panel on every page.
-The panel shows `<RagChat>` from the plugin's `src/chat/` folder. There is no full page (removed in D-242).
+This document says how the RAG chat looks and behaves inside the company Backstage app. RAG means retrieval-augmented generation: the system finds passages in company documents, then writes an answer from them.
 
-The view-model (`toAnswerView`, `toErrorView` in `src/chat/answer-view.ts`) turns an API reply into the text the reader sees. It owns all wording.
-The components only draw what it gives them. This design adds no field that the view-model does not already offer.
+The chat appears in 1 place, the global widget `RagChatWidget`. It is a floating button and a slide-in panel on every page, and the panel shows `<RagChat>` from the plugin's `src/chat/` folder. There is no full page (D-242).
+
+The view-model (`toAnswerView` and `toErrorView` in `src/chat/answer-view.ts`) turns an API reply into the text the reader sees, so it owns all wording. Because the components only draw what it gives them, this design adds no field that the view-model does not already offer.
 
 ## 2. Layout
 
@@ -57,7 +55,7 @@ On a 390 px screen (below the MUI `sm` breakpoint, 600 px), the panel is `100vw`
 
 ### 2.2 Z-order
 
-The z-index decides which layer sits on top. The plugin uses the MUI v4 theme values; the table shows the MUI v4 defaults.
+The z-index decides which layer sits on top. The plugin uses the MUI v4 theme values, and the table shows the MUI v4 defaults.
 
 | Layer | z-index | Result |
 |---|---|---|
@@ -65,14 +63,11 @@ The z-index decides which layer sits on top. The plugin uses the MUI v4 theme va
 | Drawer and backdrop | `zIndex.modal` (1300) | Covers the Fab while open |
 | `AlertDisplay` and notification snackbars | `zIndex.snackbar` (1400) | Show above the open panel |
 
-`AlertDisplay` sits at the top, so it does not cover the Fab.
-A snackbar (a short pop-up message) at the bottom right can cover the Fab for a few seconds. The design accepts this.
+`AlertDisplay` sits at the top, so it does not cover the Fab. A snackbar (a short pop-up message) at the bottom right can cover the Fab for a few seconds, and the design accepts this.
 
 ### 2.3 Light and dark theme
 
-A theme bridge is a small piece of code that copies the Backstage colors into the chat. It reads MUI v4 `useTheme()`.
-It sets the `--rag-chat-*` CSS custom properties (named style values) through
-the `style` prop on `RagChat`. Its wrapper carries `data-theme` from `theme.palette.type`.
+A theme bridge is a small piece of code that copies the Backstage colors into the chat. It reads MUI v4 `useTheme()` and sets the `--rag-chat-*` CSS custom properties (named style values) through the `style` prop on `RagChat`. Its wrapper carries `data-theme` from `theme.palette.type`.
 
 | `--rag-chat-*` token | MUI v4 theme value |
 |---|---|
@@ -89,7 +84,7 @@ the `style` prop on `RagChat`. Its wrapper carries `data-theme` from `theme.pale
 | `radius` | `shape.borderRadius` in px |
 | `font` | `typography.fontFamily` |
 
-Contrast is how well text stands out from its background. In both themes, the chat must meet these rules:
+Contrast is how well text stands out from its background. In both themes, the chat must meet 3 rules:
 
 1. Text must meet WCAG AA (an accessibility standard), 4.5:1, on the surface behind it. Check `fg` on `bg` and `surface`,
    `muted` on `bg`, `accent` (citation links) on `bg`, `accent-fg` on `accent`,
@@ -129,13 +124,13 @@ Driven by: `toAnswerView(answer)` with `kind: 'answer'`.
    buttons (section 3.12) and the index age, for example "Docs last refreshed 3 hours ago". A stale or partial
    index gives the age an amber dot.
 
-Each question stays above its answer, so the thread shows the whole conversation. "New conversation" in the
-panel header stops any request in flight, forgets the turns and the session, and focuses the box.
+Each question stays above its answer, so the thread shows the whole conversation. "New conversation" in the panel header stops any request in flight, forgets the turns and the session, and focuses the box.
+
 Driven by: `useRagConversation().conversation.turns`.
 
-### 3.4 Related links (retired)
+### 3.4 Related links
 
-The answer view has no related links. The API response has no `related` field (ADR-0024).
+The answer view has no related links, because the API response has no `related` field (ADR-0024).
 
 ### 3.5 Refusal
 

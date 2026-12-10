@@ -3,17 +3,13 @@
 > **Company account deploy steps: [`DEPLOYER.md`](../DEPLOYER.md).** It says how to fill
 > `production.json`. This page lists only what `DEPLOYER.md` does not: the optional keys and how the CI gate works.
 
-`production.json` is the checked-in, non-secret configuration for the 2 stacks,
-`RagIngestionStack` and `RagRetrievalStack`. It holds placeholders until the destination account and
-the sources to import are known. `deploy:validate` accepts it (structure only). `deploy:review` and
-`deploy:production` refuse every placeholder before they call CDK. Never put a credential in this directory.
+`production.json` is the checked-in, non-secret configuration for the 2 stacks, `RagIngestionStack` and `RagRetrievalStack`. It holds placeholders until we know the destination account and the sources to import. The structure check, `deploy:validate`, accepts those placeholders, but `deploy:review` and `deploy:production` refuse every one of them before they call CDK. Therefore a credential never belongs in this directory.
 
-The parser and the full key list are `parseDeploymentConfig` in `infra/deployment-config.ts`. Each query
-Lambda setting, with the context key that sets it, is in `contracts/query-settings.ts`.
+The parser and the full key list live in `parseDeploymentConfig` (`infra/deployment-config.ts`). Each query Lambda setting, with the context key that sets it, is listed in `contracts/query-settings.ts`.
 
 ## Optional keys
 
-Unset keeps the stack default. Validation refuses an unknown value.
+A key that we leave unset keeps the stack default. Validation refuses an unknown value.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -29,13 +25,9 @@ Unset keeps the stack default. Validation refuses an unknown value.
 | `guardrailTier` | `classic` | `standard` puts the input-output guardrail on the Standard tier, through the EU guardrail profile `eu.guardrail.v1:0`. The grounding guardrail is always Standard (D-291). |
 | `embeddingModelArn` | Titan Text Embeddings V2 | A foundation-model ARN in eu-west-1 with 1024 dimensions. **Cannot change in place:** a change replaces the Knowledge Base, and every document must be ingested again. |
 
-Both budgets see spend only after the `project` cost-allocation tag is active (up to 48 h). Budget
-data updates up to 3 times a day, so the daily question cap stays the real-time limit.
+Both budgets see spend only after the `project` cost-allocation tag is active, which takes up to 48 h. Budget data then updates up to 3 times a day. For that reason the daily question cap stays the real-time limit.
 
-`modelArn` is the `eu.` system inference profile. `RagRetrievalStack` copies it into an application
-inference profile with the tag `project=rag-system`, and the query Lambda calls that copy. An
-`nonAnswerCheckModelArn` that names a different model gets its own copy. A `modelArn` that is already an
-application inference profile is used as it is.
+`modelArn` is the `eu.` system inference profile. `RagRetrievalStack` copies it into an application inference profile with the tag `project=rag-system`, and the query Lambda calls that copy. A `nonAnswerCheckModelArn` that names a different model gets its own copy. A `modelArn` that is already an application inference profile is used as it is.
 
 ## The CI gate
 
@@ -51,11 +43,8 @@ pnpm run deploy:production --config deployment/production.json --review-input de
 > **Do not set `GITLAB_CI` yourself to run the third command locally.** It runs `cdk deploy` with approval
 > prompts off, because the protected manual GitLab job is the approval. Without the job, nothing approves it.
 
-- `review` checks the live STS account before `cdk diff`, then records the revision, the configuration
-  hash and a hash of the synthesized templates. `deploy` accepts only that same revision, hash, account
-  and the same 2 stacks.
-- Both deploy jobs exist only when the CI/CD variable `DEPLOYMENT_ENABLED` is `true`, and never in a
-  merge-request pipeline. The variable must be **protected**, so only protected branches see it.
-  `deploy-production.ts` checks only `GITLAB_CI === 'true'`, which every runner sets on every branch, so an
-  unprotected variable makes the deploy job appear on feature branches too.
-- `deploy-production.ts` does not check `CI_COMMIT_REF_PROTECTED`. The protected variable does that job.
+The `review` command checks the live STS account before `cdk diff`. It then records the revision, the configuration hash and a hash of the synthesized templates. The `deploy` command accepts only that same revision, hash, account and the same 2 stacks.
+
+Both deploy jobs exist only when the CI/CD variable `DEPLOYMENT_ENABLED` is `true`, and never in a merge-request pipeline. The variable must be **protected**, so that only protected branches see it. This matters because `deploy-production.ts` checks only `GITLAB_CI === 'true'`, which every runner sets on every branch. An unprotected variable therefore makes the deploy job appear on feature branches too.
+
+The script does not check `CI_COMMIT_REF_PROTECTED`, so the protected variable does that job.

@@ -1,14 +1,13 @@
 # Try it yourself: `scripts/try-it.sh`
 
-`try-it.sh` is a wizard: a script that walks you through a test, 1 step at a time.
-It tests the rag-system that runs in the shared dev AWS account, Region `eu-west-1`.
-Each step says what it will do in 1 sentence. Then it runs, shows the important lines and says PASS or FAIL with the reason.
-At the end it prints a summary table and the number of questions it spent.
+`try-it.sh` is a wizard: a script that walks you through a test, 1 step at a time. It tests the rag-system that runs in the shared dev AWS account, Region `eu-west-1`.
+
+Each step first says in 1 sentence what it will do. Then it runs, shows the important lines and says PASS or FAIL with the reason. At the end it prints a summary table and the number of questions it spent.
 
 ## Before you start
 
 - Sign in to the dev account with the AWS CLI.
-- Set `EXPECTED_ACCOUNT_ID` to the 12-digit dev account id. The wizard stops at once if you are signed in to another account.
+- Set `EXPECTED_ACCOUNT_ID` to the 12-digit dev account id, because the wizard stops at once if you are signed in to another account.
 - You need `aws`, `curl` and `python3`. Stage 6 also needs the Bruno command line tool, `bru`.
 - Stage 8 (the pause) also needs `pnpm install --frozen-lockfile` in the repo.
 
@@ -26,10 +25,9 @@ To run it without stops, add `--yes`. It then uses the suggested questions and a
 
 ## Questions cost money
 
-Each call to `POST /query` is 1 question. The whole organisation shares a daily cap (`DAILY_CAP` on the query Lambda; the dev default is `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`).
-Stage 1 reads the cap from the deployed query Lambda and shows it.
-After the cap, the API answers 429 until midnight UTC. A normal run spends 8 questions: 4 in stages 2 to 4 and 4 in the Bruno run.
-Stage 8 adds 2 more calls if you choose it.
+Each call to `POST /query` is 1 question, and the whole organisation shares a daily cap (`DAILY_CAP` on the query Lambda; the dev default is `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`). Stage 1 reads the cap from the deployed query Lambda and shows it. After the cap, the API answers 429 until midnight UTC.
+
+A normal run spends 8 questions: 4 in stages 2 to 4 and 4 in the Bruno run. Stage 8 adds 2 more calls if you choose it.
 
 ## What each PASS means
 
@@ -47,7 +45,4 @@ Stage 8 adds 2 more calls if you choose it.
 
 ## Changes it makes
 
-Stages 1 to 7 only read from AWS, apart from the questions they spend.
-Stage 8 writes the pause item in the system state table with the commands in `docs/RUNBOOK.md` ("Content pause").
-Stage 9 starts 1 ImportSource run for GitLab. Its index request starts 1 IndexSource run, `gitlab-<run name>`.
-The wizard never prints a secret.
+Stages 1 to 7 only read from AWS, apart from the questions they spend. Stage 8 writes the pause item in the system state table with the commands in `docs/RUNBOOK.md` ("Content pause"). Stage 9 starts 1 ImportSource run for GitLab, and its index request starts 1 IndexSource run, `gitlab-<run name>`. The wizard never prints a secret.
