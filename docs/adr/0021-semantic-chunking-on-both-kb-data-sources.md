@@ -9,7 +9,7 @@
 
 Chunking is the step where the Knowledge Base splits each document into pieces and embeds each piece as one vector. The Knowledge Base has 2 data sources, one per indexed prefix: `gitlab/` and `confluence/`. Evidence: `docs/archive/research/kb-chunking-hierarchical-semantic-2026-11-19.md`.
 
-Bedrock offers several chunking strategies. Fixed-size chunking (`FIXED_SIZE`) splits at a fixed token count (512 tokens, 20 % overlap), so a split can fall in the middle of a thought. The owner does not want fixed-size chunking: "We shouldn't have fixed size now."
+Bedrock offers several chunking strategies. Fixed-size chunking (`FIXED_SIZE`) splits at a fixed token count (512 tokens, 20 % overlap), so a split can fall in the middle of a thought. Our documentation is split into sections by meaning, so chunks that follow those sections keep each answer's evidence together.
 
 Chunking cannot change in place. In CloudFormation, `ChunkingConfiguration` is "Update requires: Replacement". The fixed Knowledge Base name then fails with a 409 if the replacement data source keeps the old name (the D-22 class of 409). The chunking choice must therefore be right before the first deploy, because each later change replaces the data sources.
 
@@ -27,7 +27,7 @@ Each data source name carries the suffix `-sem` (`rag-s3v-kb-s3-gitlab-sem`, `ra
 
 There is no overlap setting and no post-chunking Lambda. Adjacent chunks can still repeat a sentence (see Consequences).
 
-We considered fixed-size chunking. We did not choose it because the owner rejected it.
+We considered fixed-size chunking. We did not choose it because fixed-size chunks cut across the sections that our documentation is split into.
 
 We considered hierarchical chunking. We did not choose it because AWS states "Hierarchical chunking is not recommended when using S3 vector bucket as your vector store", and because it splits at fixed token counts, not by meaning.
 

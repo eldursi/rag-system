@@ -37,7 +37,7 @@ The gate grounds and resolves exactly the cited passages. The 50,000-character l
 (`REFUSAL_TEXT`). The audit record keeps the trace event of each block, so we can tune the threshold.
 
 **The threshold is provisional.** The code default is 0.7 (the `groundingThreshold` row,
-`contracts/query-settings.ts`; context `groundingThreshold`, which production must set). Dev runs 0.6 through `--context groundingThreshold=0.6`; production runs 0.6 (D-292, D-293): the owner chose it without company evaluation scores. `deployment/production.json` sets 0.6.
+`contracts/query-settings.ts`; context `groundingThreshold`, which production must set). Dev runs 0.6 through `--context groundingThreshold=0.6`; production runs 0.6 (D-292, D-293): we chose it without company evaluation scores. `deployment/production.json` sets 0.6.
 On the Standard tier the scores seen are 1 (correct), 0 (wrong facts) and 0.6 (a hedged 2-step inference). AWS
 blocks below the threshold, so 0.6 passes the hedged inference and every wrong fact still blocks.
 

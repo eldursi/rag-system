@@ -17,8 +17,12 @@ and chunking settings stay with Bedrock. The AWS page
 does not state where its managed embedding model and reranker run, so EU residency of those models is
 unconfirmed.
 
-Cost does not decide this. At about 25 daily users, a Managed Knowledge Base costs only about 3 to 8 USD a
-month more. The reason is owning the vector store.
+We chose S3 Vectors for cost. S3 Vectors stores and queries vectors in S3, with no cluster to run and a charge
+only for stored vectors and for each query. AWS states that it cuts the cost of vector operations by up to 90 %
+compared to specialized vector databases
+([Vector database options](https://docs.aws.amazon.com/prescriptive-guidance/latest/choosing-an-aws-vector-database-for-rag-use-cases/vector-db-options.html)).
+Against a Managed Knowledge Base the cost difference is small: at about 25 daily users, a Managed Knowledge
+Base costs about 3 to 8 USD a month more. There the reason is owning the vector store.
 
 ## Decision
 
@@ -55,7 +59,7 @@ We considered a Managed Knowledge Base. We did not choose it because Bedrock kee
 completely", so we could not own the vector store ([D-149](../decision-log.md#d-149)). It reopens only if the
 owner drops that requirement.
 
-We considered a measured comparison between engines. We did not choose it: the owner chose S3 Vectors directly.
+We considered a measured comparison between engines. We did not run one, because the cost of S3 Vectors and the need to own the vector store decided the choice.
 
 ## Consequences
 

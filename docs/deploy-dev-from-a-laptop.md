@@ -102,7 +102,7 @@ A value that you leave out goes back to its default. For example, a deploy witho
 
    **Worked when:** the last line is `pre-deploy checks: all checks passed`. A FAIL line has a `fix:` line under it.
 
-5. Preview. On an account with the old sync machines, do [the lock step](#before-step-5-on-an-account-that-already-has-the-stacks) first. This runs `cdk diff` and changes nothing:
+5. Preview. This runs `cdk diff` and changes nothing:
 
    ```bash
    ./scripts/deploy-dev.sh $CTX
@@ -128,47 +128,6 @@ A value that you leave out goes back to its default. For example, a deploy witho
 
    **Worked when:** both stacks show `UPDATE_COMPLETE` (`CREATE_COMPLETE` on a first deploy). With a source set, the second command lists
    the ImportSource and IndexSource machines (`ImportSourceMachine...` and `IndexSourceMachine...` in AWS). Then run the [Test](#test) steps.
-
-### Before step 5 on an account that already has the stacks
-
-The current code replaces the 2 sync state machines. `DescribeExecution` is allowed only on the new machines, so a
-`lock#<source>` item from an old execution blocks that source. Preferred in dev: recreate both stacks (greenfield).
-Otherwise run these 4 steps before step 5.
-
-1. Confirm that no sync runs. The command must print nothing. It matches the current machines (ImportSource,
-   IndexSource) and the older ones (ExportSource, IngestSource):
-
-   ```bash
-   for SM in $(aws stepfunctions list-state-machines \
-     --query "stateMachines[?contains(name,'Source')].stateMachineArn" --output text); do
-     aws stepfunctions list-executions --state-machine-arn "$SM" --status-filter RUNNING --query "executions[].executionArn" --output text
-   done
-   ```
-
-2. Find the system state table (SystemStateTable; its CDK id stays `FreshnessTable`, ADR-0024):
-
-   ```bash
-   SYSTEM_STATE_TABLE=$(aws cloudformation describe-stack-resources --stack-name RagIngestionStack \
-     --query "StackResources[?ResourceType=='AWS::DynamoDB::Table' && contains(LogicalResourceId,'FreshnessTable')].PhysicalResourceId" --output text)
-   ```
-
-3. Dry run. List the items with the key expression that step 4 uses. The list must hold only `lock#<source>` items:
-
-   ```bash
-   LOCKS=$(mktemp)
-   aws dynamodb scan --table-name "$SYSTEM_STATE_TABLE" --consistent-read \
-     --filter-expression "begins_with(pk, :p)" --expression-attribute-values '{":p":{"S":"lock#"}}' \
-     --query "Items[].pk.S" --output text | tr '\t' '\n' > "$LOCKS"
-   cat "$LOCKS"
-   ```
-
-4. Delete exactly the listed items:
-
-   ```bash
-   while read -r PK; do
-     aws dynamodb delete-item --table-name "$SYSTEM_STATE_TABLE" --key "{\"pk\":{\"S\":\"$PK\"}}"
-   done < "$LOCKS"
-   ```
 
 ### If step 6 fails with "Cannot update export ... in use by RagRetrievalStack"
 
@@ -570,9 +529,7 @@ with a `fix:` line under each FAIL. All checks are reads except 1 model probe pe
 - The alert check finds the `OpsAlerts` topic. Before the first deploy it is a `PASS` ("first
   deploy"). After it, the line is a `WARN` until the person with AWS admin rights confirms the email (Step 12).
 - The query API check (check 4d) reads the live API with `aws apigateway get-rest-api`. Before the
-  first deploy it is a `PASS` ("no query API yet"). It is a `FAIL` on an `EDGE` API without
-  `--context queryApiMigration=regional-first`. It is also a `FAIL` when the API already has the new TLS policy and that flag is set.
-  See "Redeploy of an existing dev API" under "After this guide".
+  first deploy it is a `PASS` ("no query API yet"). A fresh account has no such API.
 
 **Worked when:** the last line is `pre-deploy checks: all checks passed` and the exit code is 0. Each model
 shows a `lifecycle ACTIVE` line and a `probe of ... answered` line. One `WARN` for the cost-allocation
@@ -727,22 +684,6 @@ S3 Vectors index first, then run it again. Never destroy a stack that holds real
   the README at `frontend/packages/backstage-plugin-rag/README.md` (outside `docs/`, so not a link). Set `rag.apiBaseUrl` to the
   `QueryApiEndpoint` output. To check the plugins first, run `pnpm install --frozen-lockfile` in
   `frontend/`, then `pnpm run test && pnpm run pack:check`.
-- **Redeploy of an existing dev API that is still `EDGE`.** This applies only to a dev
-  API created before the API became `REGIONAL`. A first deploy has no `EDGE` API, so the company account
-  (`DEPLOYER.md`) does not need this note. API Gateway refuses the endpoint type and the TLS policy in
-  1 update, so the change takes 2 deploys. The pre-deploy checks read the live API and fail on an `EDGE` API
-  with this fix:
-  1. Deploy with `--context queryApiMigration=regional-first`. This changes the REST API from `EDGE` to
-     `REGIONAL` and keeps the old policy `TLS_1_0`.
-  2. Deploy again without that context. This sets TLS 1.2 or 1.3 (`SecurityPolicy_TLS13_1_2_2021_06`,
-     access mode `BASIC`).
-
-  The policy change takes about 15 minutes. The API answers while `apiStatus` is `UPDATING`. The API id
-  stays, so the URL stays the same: the URL holds only the API id, the Region and the stage (AWS docs: Invoke REST APIs
-  in API Gateway, https://docs.aws.amazon.com/apigateway/latest/developerguide/how-to-call-api.html). After that deploy, read the API URL again
-  ([Quick check](#quick-check)). If it differs from the URL that Backstage
-  holds, the Backstage owner updates `rag.apiBaseUrl` of the Backstage backend plugin config and
-  restarts the backend. Clients that offer only TLS 1.0 or 1.1 fail after the deploy.
 - **Optional: the secret header (ADR-0020).** Do this only when the person with AWS admin rights asks for it. The
   steps, the 403 effect on the quick check and the rotation are in [RUNBOOK.md](RUNBOOK.md), "API protection secret".
 - **Sources and tokens.** The Owner decides which employee-readable sources to connect.
