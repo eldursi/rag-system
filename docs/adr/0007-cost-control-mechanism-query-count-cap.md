@@ -1,10 +1,27 @@
 # ADR-0007 - Cost control: a daily question cap, a kill switch and a monthly budget
 
-- **Status:** accepted. Builds on ADR-0005 (org-wide only). Rewritten 2026-11-27 to state the current rule.
+- **Status:** accepted
+- **Date:** 2026-12-02
+- **Decision:** Cost is controlled by 3 independent layers: an exact daily question cap, a Spend stop item that blocks all answers, and AWS Budgets that trip the Spend stop; there is no per-call cost reserve.
+- **Decided by:** owner
 
-## Rule today
+## Context
 
-3 independent layers. There is no per-call cost reserve.
+The cost cap is org-wide only (ADR-0005). The system must stop answering when spend gets too high, and the
+stop must work in real time.
+
+The cost of 1 answer varies little, so a count of admitted questions is a close proxy for dollars. AWS Budgets
+measures money directly, but its data updates "up to three times a day", so a budget trips late. A cap that
+relies only on Budgets can overspend by up to a day. A cap that reserves and reconciles the cost of each call
+needs much more code for little extra accuracy.
+
+The cost of a wrong design is money spent past the limit, or answers that stop for the wrong reason. Concurrent
+requests make the count hard to keep exact: a `TransactWrite` on the counter and the Spend stop made concurrent
+requests cancel each other (`TransactionConflict`).
+
+## Decision
+
+3 independent layers control cost. There is no per-call cost reserve.
 
 **Layer 1: the daily question cap (real time, exact).** `DynamoCostGuard.authorizeAnswer()`
 (`src/implementations/dynamo/dynamo-cost-guard.ts`) runs before every fresh guarded answer run. It makes 2 calls, with
@@ -29,49 +46,53 @@ no transaction:
 - **Accepted gap.** The state can change between the read and the update: 1 round trip, a few milliseconds. In
   that gap at most 1 question per running Lambda passes.
 
-**Layer 2: the Spend stop.** A DynamoDB item (`pk=spend-stop`) in SystemStateTable, not an SSM parameter (amended 2026-12-02, ADR-0024; it was the cost table). An operator sets
-`engaged`, or the Budget watcher Lambda sets it (layer 3). Answers stop on the next request.
+**Layer 2: the Spend stop.** The Spend stop is a switch that blocks every answer. It is a DynamoDB item
+(`pk=spend-stop`) in SystemStateTable (ADR-0024), not an SSM parameter. An operator sets `engaged`, or the Budget
+watcher Lambda sets it (layer 3). Answers stop on the next request.
 
 **Layer 3: AWS Budgets (late, authoritative money backstop).** `infra/constructs/cost-control-construct.ts`.
 Both budgets filter on the project cost tag (ADR-0018).
 
 - **Monthly budget** (context `monthlyBudgetUsd`, default `DEFAULT_MONTHLY_BUDGET_USD` = 84 USD; production 263).
-  ACTUAL above 100 % goes to the Budget watcher topic and trips the Spend stop. ACTUAL above 50 % and 80 %, and
-  FORECASTED above 100 %, go to the OpsAlerts topic. The default is a month at the default cap: 40 x 30 x 0.07 = 84.
+  ACTUAL above 100 % goes to the Budget watcher topic and trips the Spend stop. The Budget watcher is the Lambda
+  that subscribes to that topic and sets `engaged`. ACTUAL above 50 % and 80 %, and FORECASTED above 100 %, go to
+  the OpsAlerts topic. The default is a month at the default cap: 40 x 30 x 0.07 = 84.
 - **Daily budget** (context `dailyBudgetUsd`, default 20 USD). ACTUAL above 100 % alerts OpsAlerts only.
 - **Cost Anomaly Detection.** 1 subscription, `IMMEDIATE`, total impact of 10 USD or more, to OpsAlerts. Alert only.
 - A Budgets notification has 1 SNS subscriber. So the ops team learns of a trip from the `SpendStopSet` alarm.
 - After a monthly trip, an operator resets the Spend stop by hand. Budgets does not re-arm it in the same month:
   "Actual alerts are only sent out once per budget, per budget period" (AWS docs:
-  [Best practices for AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html),
-  read 2026-12-03). Until the month ends, only the cap and the alerts protect spend.
+  [Best practices for AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html)).
+  Until the month ends, only the cap and the alerts protect spend.
 
-## Why
+This decision does not cover per-team cost logic. The cap is org-wide.
 
-- A count cap gives a hard stop in real time with the simplest code. The cost of 1 answer varies little.
-- Budgets data updates "up to three times a day", so a budget trips late. It is a backstop, not the limit.
-- Concurrent conditional `UpdateItem` calls on 1 item apply in order, so the cap stays exact. A `TransactWrite`
-  on the same 2 items made concurrent requests cancel each other (`TransactionConflict`).
+We considered a per-call reserve-then-reconcile of cost. We did not choose it because a count cap gives a hard
+stop in real time with the simplest code.
 
-## Rejected
+We considered a Budget action that attaches a deny policy. We did not choose it because it can act a day late
+and has no clean reset.
 
-- A per-call reserve-then-reconcile of cost.
-- A Budget action that attaches a deny policy: it can act a day late and has no clean reset.
-- A 5 to 10 s Spend stop cache: a manual engage would not stop answers at once.
-- A Spend stop flag on the counter item: the counter key changes each UTC day.
+We considered a 5 to 10 s cache of the Spend stop. We did not choose it because a manual engage would not stop
+answers at once.
 
-## Tests
+We considered a Spend stop flag on the counter item. We did not choose it because the counter key changes each
+UTC day.
 
-`src/implementations/dynamo/dynamo-cost-guard.test.ts`, `src/implementations/aws-client-retry-policy.test.ts`,
-`tests/architecture/query-api-iam.architecture.test.ts` (no `dynamodb:TransactWriteItems` grant) and
-`tests/architecture/cost-controls.architecture.test.ts` (the default cap 40, the default budget 84 and the tag filter).
+We considered a `TransactWrite` on the counter and the Spend stop. We did not choose it because concurrent
+requests cancel each other. Concurrent conditional `UpdateItem` calls on 1 item apply in order, so the cap stays
+exact.
 
-## History
+## Consequences
 
-- First version: a count cap (about 2,000 a day), an SSM kill switch and a daily budget that trips it.
-- 2026-06-22: the kill switch moved to a DynamoDB item, checked in 1 `TransactWrite` with the counter.
-- 2026-09-22: every fresh attempt uses a new unit. Implemented and tested 2026-09-25.
-- 2026-11-18: the monthly budget became the automatic stop; the daily budget and the anomaly monitor only alert (D-84).
-- 2026-11-25: a strong kill-switch read and 1 conditional update replaced the transaction (D-138).
-- 2026-11-26: the default cap is 40 (D-177) and the default monthly budget is 84 USD (D-178).
-- 2026-11-27: the port call `authorizeAgenticCall()` was renamed `authorizeAnswer()` (D-191).
+- A count cap gives a hard stop in real time. It limits admitted runs, not dollars, so a change in the cost of 1
+  answer changes the real spend under the same cap.
+- Budgets trips late, so it is a backstop, not the limit. After a monthly trip an operator must reset the Spend
+  stop by hand, and until the month ends only the cap and the alerts protect spend.
+- The accepted gap lets at most 1 question per running Lambda pass between the read and the update.
+- Production fails to deploy without `dailyCap`.
+- Tests: `src/implementations/dynamo/dynamo-cost-guard.test.ts`, `src/implementations/aws-client-retry-policy.test.ts`,
+  `tests/architecture/query-api-iam.architecture.test.ts` (no `dynamodb:TransactWriteItems` grant) and
+  `tests/architecture/cost-controls.architecture.test.ts` (the default cap 40, the default budget 84 and the tag filter).
+- We revisit this decision if the cost of 1 answer starts to vary widely, or if the budget trips late enough to
+  cause real overspend.
