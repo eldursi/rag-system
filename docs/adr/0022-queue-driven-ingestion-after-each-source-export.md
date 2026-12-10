@@ -22,7 +22,7 @@ Getting this wrong costs us a partly indexed source, a job that overlaps import 
 Each source runs its own import on a schedule, and a finished import hands over to indexing through a queue. We describe the design as 10 rules, and each rule is a separate, testable behaviour. The state, alarm and policy names that the rules refer to are in the tables at the end of this section.
 
 1. **Workflows.** 1 `ImportSource` execution runs per source, started by its schedule, and a source never waits for another.
-   - The import workflow has 14 states. Its main step is a Distributed Map, a Step Functions state that runs 1 child execution per item, with 1 child per GitLab project or Confluence space. Each child has 5 states.
+   - The import workflow has 15 states. Its main step is a Distributed Map, a Step Functions state that runs 1 child execution per item, with 1 child per GitLab project or Confluence space. Each child has 5 states.
    - The index workflow has 10 states.
 2. **Ownership.** 1 record per source names the owner, which is either an import or an index execution.
    - `AcquireImport` is the scheduled ownership check. It acquires ownership, or the execution skips without an email.
@@ -88,12 +88,12 @@ We considered 6 other options and did not choose them:
 
 ### Where it lives
 
-The import workflow `ImportSource` has 14 states:
+The import workflow `ImportSource` has 15 states:
 
 | Group | States |
 | --- | --- |
 | Start | `SelectSource`, `AcquireImport`, `Acquired?`, `Skipped` |
-| Import | `ImportProjectsOrSpaces`, `CleanupRemovedContent`, `ImportResult?` |
+| Import | `ImportProjectsOrSpaces`, `ImportSafe?`, `CleanupRemovedContent`, `ImportResult?` |
 | Hand over | `SendIndexRequest`, `RequestSent` |
 | Release and failure | `MarkDraining`, `DrainBeforeRelease`, `Release`, `NotifyFailure`, `ImportFailed` |
 
@@ -123,7 +123,7 @@ The index workflow `IndexSource` has 10 states: `AcceptIndexRequest`, `StartInge
 | Code terms | `import` reads a source, `index` starts the Bedrock job, `excluded` is a document held back, `unreadable` is a document that cannot be read, `projectOrSpace` is a scope |
 | IAM policy | `IndexSourceOwnershipInspection` grants `states:DescribeExecution` only on the executions of the 2 machines, for the acceptance Lambda |
 
-The importer alarms cover errors, duration, held-back documents and stale projects. The execution, queue and freshness alarms take the construct prefix. The importer `Duration` alarm fires at 840 s because a busy call stops at about 780 s. Architecture tests check these names, and the code keeps some older names and uses its own terms for the steps.
+The importer alarms cover errors, duration, held-back documents and stale projects. The execution, queue and freshness alarms take the construct prefix. The importer `Duration` alarm fires at 840 s. Architecture tests check these names, and the code keeps some older names and uses its own terms for the steps.
 
 The owner accepts 1 deviation from "no new infrastructure": the IAM policy `IndexSourceOwnershipInspection`. It is a separate policy because the default policy of the Lambda would create a CloudFormation dependency cycle.
 

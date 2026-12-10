@@ -243,7 +243,7 @@ ImportSource runs each source as its own execution, with no barrier between sour
 
 An import is unsafe in 4 cases: a child call may still write, cleanup had to skip a removed project or space, a Map Run failed, or cleanup returned an error. After an unsafe import, the machine marks the record as draining and waits 960 s. Then it releases the lock, sends the failure email and ends in the Fail state `ImportFailed`. Any other failure goes to `Release` at once. If marking the record as draining fails, the run keeps ownership and sends the email.
 
-IndexSource runs once per index request, started by the consumer Lambda. The machine accepts the request, starts the ingestion job with a deterministic `ClientToken`, and records the job id on the source lock. Then it polls the job every 60 s, with no renewal. When the job finishes, the machine invokes the finalise Lambda. That Lambda writes the last complete sync and removes the source lock in 1 transaction, and then publishes the freshness metric on a best-effort basis. A failure in the other index steps goes to `Notify` and ends in the Fail state `Failed` with the error `IndexFailed`. Its timeout is 24 h, which is a safety limit. The job record is the only DynamoDB write of IndexSource, and ImportSource writes in `MarkDraining` and `Release`.
+IndexSource runs once per index request, started by the consumer Lambda. The machine accepts the request, starts the ingestion job with a deterministic `ClientToken`, and records the job id on the source lock with a native DynamoDB update. Then it polls the job every 60 s, with no renewal. The `FinaliseResult` state invokes the finalise Lambda. That Lambda writes the last complete sync and removes the source lock in 1 transaction, and then publishes the freshness metric on a best-effort basis. The machine ends in `Done`, or in `Notify` and the Fail state `Failed` with the error `IndexFailed`. Its timeout is 24 h, which is a safety limit. The job record is the only DynamoDB write of IndexSource, and ImportSource writes in `MarkDraining` and `Release`.
 
 A redrive resets the machine timeout. A managed policy therefore denies `states:RedriveExecution` on both machines' executions and on the Map children, and the deployer attaches it to the Owner's roles.
 
@@ -333,7 +333,7 @@ The stacks use roles and inline policies throughout. The code documents the nota
 
 ### 19. AWS CloudFormation / CDK
 
-CloudFormation deploys everything through CDK. `cdk.json` runs `pnpm exec tsx infra/app.ts`. A `cdk bootstrap` of the account is a documented prerequisite: it creates the bootstrap S3 bucket, the ECR repository and the SSM version parameter in the account. No custom resource declares a Knowledge Base. Production safety comes from `--context env=prod`, which sets `RemovalPolicy.RETAIN` and stack `terminationProtection`.
+`cdk.json` runs `pnpm exec tsx infra/app.ts`. A `cdk bootstrap` of the account is a documented prerequisite: it creates the bootstrap S3 bucket, the ECR repository and the SSM version parameter in the account. No custom resource declares a Knowledge Base. Production safety comes from `--context env=prod`, which sets `RemovalPolicy.RETAIN` and stack `terminationProtection`.
 
 | Item | Where |
 |---|---|
