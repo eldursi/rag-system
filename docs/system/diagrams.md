@@ -39,7 +39,7 @@ These diagrams show the CDK and runtime design. They do not prove which resource
 
 Scroll horizontally or open the image to read the diagram.
 
-The picture has 3 parts. The regional stacks are in eu-west-1, and EU inference profiles can route model calls to other EU Regions. The optional Rerank call runs in eu-central-1. Section 2 shows the resources in more detail.
+The picture has 3 parts. It draws the sync Lambdas as 2 boxes, the importers and the consumer, and leaves out the 2 cleanup Lambdas, the acceptance Lambda and the finalisation Lambda; part 1 of section 2 shows all of them. The regional stacks are in eu-west-1, and EU inference profiles can route model calls to other EU Regions. The optional Rerank call runs in eu-central-1. Section 2 shows the resources in more detail.
 
 **Part 1 of 3 - a question (`RagRetrievalStack`).** The 1 answer path is Converse with hybrid
 search.

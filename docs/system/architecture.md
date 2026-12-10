@@ -997,13 +997,13 @@ All alarm construct files above are in `infra/constructs/`.
 
 This section keeps the decisions that no other page holds. The other decisions and their reasons are in the
 [system map, Design choices](system-map.md#design-choices), the rules in `AGENTS.md` and the ADRs in `docs/adr/`.
-The 2 pictures show 1 search and 1 answer with no agent loop, and the consumers of the API with its dependencies.
+The 2 pictures show 1 search and 1 answer with no agent loop, and the question path. The second picture highlights the query Lambda and `SystemStateTable`: before any model call, the Lambda checks the Content pause, the Spend stop and the daily cap.
 
 [![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
 
 [View the steps](../assets/slides/no-agent-loop.gif)
 
-[![The application: consumers, the knowledge-query API and its dependencies](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
+[![The question path, with the query Lambda and its check of the Content pause, Spend stop and daily cap highlighted](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
 
 - **Index only employee-readable content.** Every importer is closed by default. With no configured projects or spaces, the Lambda
   refuses on each invocation, and the sync does not exist. The seed corpus loads only in dev, and only while `gitlabProjects` is empty.
