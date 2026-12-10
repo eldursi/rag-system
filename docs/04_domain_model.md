@@ -191,7 +191,8 @@ The table rows above stay short. Each term below has its full facts in a list.
 **Guardrail**
 
 - It has 3 content filters at MEDIUM and an output PII mask (not NAME, EMAIL, PHONE, USERNAME).
-- A block becomes an empty Draft with `Evidence.guardrailBlocked`, refused with `GUARDRAIL_BLOCK_TEXT`.
+- An input block becomes an empty Draft with `Evidence.guardrailBlocked`, refused with `GUARDRAIL_BLOCK_TEXT`.
+- An output block carries no citation marker, so it becomes an empty Draft with the steps `guardrail-intervened/output` and `no-evidence`, refused with the ordinary refusal text. A masked answer keeps `guardrail-intervened/output` in its audit record and goes on to grounding.
 - Grounding runs on a second Bedrock guardrail through `ApplyGuardrail`; it is not part of this term.
 
 **Evaluation**

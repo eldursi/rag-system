@@ -351,7 +351,7 @@ Where it lives:
 | NFR-OBS-04 | `addAlarmAction`, `addOkAction`; `infra/constructs/ops-alarm.ts`, `infra/ingestion-stack.ts`, `index-source-construct.ts` | `tests/architecture/observability.architecture.test.ts` |
 | NFR-OBS-05 | `EmailSubscription` in `infra/ingestion-stack.ts`; `infra/deployment-config.ts` | `deployment/production.json` (`opsAlertEmail`) |
 | NFR-OBS-06 | `infra/constructs/log-retention.ts` | `tests/architecture/observability.architecture.test.ts` ("every explicit log group carries bounded retention") |
-| NFR-OBS-07 | `answer-policy.ts` carries `steps`; `handler.ts` writes them on refusals; D-221 | `answer-policy.test.ts`, `handler.test.ts` |
+| NFR-OBS-07 | `answer-policy.ts` carries `steps`, the Draft's first; `handler.ts` writes them on refusals and answers; D-221, D-297 | `answer-policy.test.ts`, `handler.test.ts` |
 | NFR-OBS-08 | `src/modules/serving/handler.ts` | `handler.test.ts` |
 | NFR-OBS-09 | `infra/constructs/observability-construct.ts` (`Dashboard`) | `tests/architecture/observability.architecture.test.ts` |
 
