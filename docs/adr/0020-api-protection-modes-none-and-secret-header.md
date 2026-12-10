@@ -32,7 +32,7 @@ A request with a missing or wrong header gets 403 `request/forbidden`. On `/quer
 
 The Backstage backend plugin sends the header when its `rag.sharedSecret` key is set, and its configuration schema marks that key as secret. An unknown mode fails synth with the list of allowed modes. An unknown `API_PROTECTION` value fails the Lambda at cold start.
 
-**Session binding.** In `secret-header` mode only the backend plugin can call the API. The Lambda therefore trusts the `x-rag-user` header and seals each conversation session for that user with a key derived from the secret. A new secret value invalidates old session tokens, and the next question starts a new conversation.
+**Session binding.** In `secret-header` mode we assume that only the backend plugin holds the secret, and the Lambda cannot check that. The Lambda therefore trusts the `x-rag-user` header and seals each conversation session for that user with a key derived from the secret. A new secret value invalidates old session tokens, and the next question starts a new conversation.
 
 A third mode, for example IAM, a private API or Entra ID, needs its own ADR.
 
@@ -40,12 +40,12 @@ A third mode, for example IAM, a private API or Entra ID, needs its own ADR.
 
 - With `secret-header` on, an anonymous caller cannot use up the cap. With the default `none`, that risk stays open.
 - It is a shared secret, not user authentication. Anyone who holds the value is trusted. The value lives in Secrets Manager and in the Backstage host configuration.
-- Rejected requests still reach the Lambda, and each costs 1 invocation and a best-effort audit write. The check removes the expensive part (DynamoDB, Bedrock), not the request.
-- API Gateway admits every request. The REST API has no resource policy and no authorizer.
-- Direct callers that send no header get 403 in this mode. These are the smoke script, the live eval and the scheduled eval, Run them against a `none` deployment.
+- Rejected requests still reach the Lambda, and each costs 1 invocation, and a rejected `/query` request also costs a best-effort audit write (a rejected `/feedback` request is not audited). The check removes the expensive part (DynamoDB, Bedrock), not the request.
+- API Gateway performs no authentication, and the stage throttle still applies. The REST API has no resource policy and no authorizer.
+- Direct callers that send no header get 403 in this mode. These are the live eval and the scheduled eval. Run them against a `none` deployment.
 - During rotation, the Lambda keeps the value it read until its execution environment ends. Both sides must hold the new value, and some 403 responses occur in between.
 
-Two architecture tests guard this decision. The first pins exactly these 2 modes: `none` deploys no secret and no protection variables, and `secret-header` deploys 1 secret, the 2 variables and the read grant. The second proves that the composition root accepts the `secret-header` environment.
+Three tests guard this decision. An architecture test pins exactly these 2 modes. `tests/api-protection.test.ts` shows that `none` deploys no secret and no protection variables, and that `secret-header` deploys 1 secret, the 2 variables and the read grant. A second architecture test proves that the composition root accepts the `secret-header` environment.
 
 We revisit this decision if the owner changes the default away from `none`, or if a third mode is needed.
 
@@ -64,6 +64,7 @@ We revisit this decision if the owner changes the default away from `none`, or i
 | Session binding | `src/modules/serving/session-binding.ts` |
 | Third mode | ticket 77 |
 | Risk with `none` | `docs/system/failure-modes.md` |
-| Callers that get 403 | `scripts/smoke.mjs`, `eval/run_live_eval.mjs`, `evalSchedule` |
+| Callers that get 403 | `eval/run_live_eval.mjs`, `evalSchedule` |
 | Test of the 2 modes | `tests/architecture/query-api.architecture.test.ts` |
+| Test of the secret, the variables and the read grant | `tests/api-protection.test.ts` |
 | Test of the environment | `tests/architecture/env-contract.architecture.test.ts` |

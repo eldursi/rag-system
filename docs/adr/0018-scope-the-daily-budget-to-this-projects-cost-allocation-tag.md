@@ -10,7 +10,7 @@
 
 `rag-system` shares 1 AWS account in eu-west-1 with another project, which is why every stack name starts with `Rag`. A cost-allocation tag is a label on a resource that lets AWS group spend.
 
-An AWS budget with no filter measures the whole account. In a shared account, the other project's spend can push the daily budget over its limit and trip the kill switch, which stops `/query`. This failure has no upper bound and is outside our control.
+An AWS budget with no filter measures the whole account. In a shared account, the other project's spend can push the monthly budget over its limit and trip the kill switch, which stops `/query`. This failure has no upper bound and is outside our control.
 
 A filter on the tag removes that coupling, but it adds a prerequisite that fails silently. An operator must activate `project` as a cost-allocation tag in the Billing console. Until then, the filter matches no spend, so the budgets never reach 100 % and the money backstop does nothing, with no alarm and no error.
 
@@ -35,7 +35,7 @@ The real-time layers, the daily cap and the kill switch, do not depend on the ta
 The tag does not separate the 2 projects in these areas:
 
 - Bedrock throughput quotas per account and Region.
-- Lambda concurrency: `QueryFn` reserves 20; the exporters, the sync machines and the Budget watcher use the unreserved rest.
+- Lambda concurrency: `QueryFn` reserves 20 and each importer reserves its configured concurrency; the exporters, the sync machines and the Budget watcher use the unreserved rest.
 - General service quotas and the IAM blast radius.
 
 We considered no filter. We did not choose it because the other project's spend then trips the kill switch. We considered a daily limit large enough for both projects. We did not choose it because the limit then does not protect this project. We considered separate AWS accounts. They are the only complete fix, including for the shared quotas above, but they take several days of work to set up.

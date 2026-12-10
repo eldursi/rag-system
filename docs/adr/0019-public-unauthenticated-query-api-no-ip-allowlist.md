@@ -7,7 +7,7 @@
 
 ## Context
 
-The query API is a REST API on API Gateway, reachable over TLS 1.2 or 1.3. Backstage, the company developer portal, is the intended route to it through its backend plugin. Nothing checks that a request came through Backstage, so the URL is the only thing a caller needs, and the URL is not a secret: it appears in the Backstage configuration, in browser traffic and in logs.
+The query API is a REST API on API Gateway, reachable over TLS 1.2 or 1.3. Backstage, the company developer portal, is the intended route to it through its backend plugin. Nothing checks that a request came through Backstage, so the URL is the only thing a caller needs, and the URL is not a secret: it appears in the Backstage configuration and in logs, and in the traffic of any caller that sends requests directly.
 
 Anyone who learns the URL can do 3 things:
 
@@ -28,7 +28,7 @@ Cost and abuse controls:
 - A daily question cap and the budgets apply.
 - The Backstage backend plugin limits `/query` only: 1 question in flight per user, 10 a minute with a burst of 5 per user, and 18 in flight in total. Over a limit, the plugin answers 429 with `Retry-After: 5`.
 
-A caller who skips Backstage skips its limits. Only the stage throttle, the reserved concurrency and the daily cap remain. AWS applies stage throttles on a best-effort basis: in dev, 40 parallel requests passed a burst of 10.
+A caller who skips Backstage skips its limits. Only the stage throttle, the reserved concurrency, the daily cap and the Spend stop remain. AWS applies stage throttles on a best-effort basis: in dev, 40 parallel requests passed a burst of 10.
 
 The API has no WAF, which is AWS's web application firewall. A rate-based rule counts requests, not Lambda slots, and reacts late.
 
@@ -47,7 +47,7 @@ We considered 3 other options:
 
 ## Consequences
 
-Anyone who has the URL can read the corpus and post feedback, and anyone who holds a session id can continue that conversation. For a caller who skips Backstage, the only limits are the stage throttle, the reserved concurrency and the daily cap, and the stage throttle is best effort.
+Anyone who has the URL can read the corpus and post feedback, and anyone who holds a session id can continue that conversation. For a caller who skips Backstage, the only limits are the stage throttle, the reserved concurrency, the daily cap and the Spend stop, and the stage throttle is best effort.
 
 An answer fails when its audit write fails. Adding a control later does not change the answer code path.
 
@@ -64,5 +64,6 @@ We revisit this decision if the owner stops accepting that anyone with the URL c
 | Stage throttle (3 requests per second, burst 10) | `infra/constructs/query-api-construct.ts` |
 | Audit policy | `AUDIT_FAILURE_POLICY` in `src/modules/serving/handler.ts` |
 | SSO ticket | ticket 77, `needs-info` |
-| Test that pins no resource policy, exactly the modes `none` and `secret-header`, no `allowedCidrs` or `aws:SourceIp` text in `infra/`, `src/`, `scripts/` or `deployment/`, and no `GET` method | `tests/architecture/query-api.architecture.test.ts` |
+| Test that pins no resource policy, exactly the modes `none` and `secret-header`, and no `GET` method | `tests/architecture/query-api.architecture.test.ts` |
+| Test that pins no `allowedCidrs` or `aws:SourceIp` text in `infra/`, `src/`, `scripts/` or `deployment/` | `tests/removed-features.test.ts` |
 | Test that pins the stage numbers | `tests/silent-limits.test.ts` |

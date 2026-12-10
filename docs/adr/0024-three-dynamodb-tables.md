@@ -27,7 +27,7 @@ The application uses 3 tables, and each keeps its resource identity.
 
 An answered turn also stores the passages it cited: key, title, source URI, edit date and text, with no score. The caps are 5 passages per turn, the last 3 answered turns, 60,000 bytes for all sources and 300,000 bytes for the whole item. The 24-hour expiry counts from the latest turn, so an active conversation can keep a cited passage longer.
 
-Ownership, freshness and question limits are separate application components. IAM restricts each action to its required keys. Freshness commits and conditional ownership release are atomic. The workflows keep their 14 / 5 / 10 responsibilities.
+Ownership, freshness and question limits are separate application components. IAM restricts each action to its required keys. Freshness commits and conditional ownership release are atomic. The workflows hold 15 / 5 / 10 responsibilities.
 
 Exact lookup and deterministic related links do not exist. The owner accepts the loss of aliases that exist only in stripped front matter. Existing identifier metadata stays available for evaluation drafting, and no alias processing replaces it. Document checkpoints, versions, pagination and S3 repair information stay durable.
 
@@ -62,6 +62,6 @@ We revisit this decision if exact lookup or related links show product value, or
 | SystemStateTable key families | `lock#<source>`, `source#<source>`, `content-pause`, `spend-stop`, `count#<date>` |
 | Conversation window setting | `conversationWindowTurns`, default 6 |
 | Passage caps | `src/modules/conversation/turn-caps.ts` |
-| Workflow responsibilities (14 / 5 / 10) | D-265 |
+| Workflow responsibilities (15 / 5 / 10) | D-265 |
 | Tables deleted in the 5-table cutover | ExactIndexTable, CostTable |
 | Cutover procedure | [dynamodb-cutover](../archive/dynamodb-cutover.md) |

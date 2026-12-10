@@ -30,9 +30,9 @@ We also considered putting the code in the query Lambda's folder. We did not cho
 
 ## Consequences
 
-Ingestion and the query Lambda share 1 toolchain, with 1 language, 1 test runner and 1 layering rule, and they share contract types directly. No production code is Python, and a test fails on any `.py` file under the ingestion folder. Python stays in the repository only for the evaluation code and for `zensical`, the docs builder.
+Ingestion and the query Lambda share 1 toolchain, with 1 language, 1 test runner and 1 layering rule, and they share contract types directly. No production code is Python, and a test fails on any `.py` file under the ingestion folder. Python stays in the repository for the evaluation code, for `zensical` (the docs builder) and for the scripts that build the documentation diagrams.
 
-Ingestion depends on 5 AWS SDK packages, and the owner approved them.
+Ingestion depends on 5 AWS SDK packages that the owner approved, and on the 2 DynamoDB packages that the query Lambda already uses.
 
 The HTTP client for the source APIs refuses redirects. So no access token follows a redirect to another host.
 
@@ -47,6 +47,7 @@ We revisit this decision if Dunelm changes its main language, or if ingestion ne
 | Bundling | `NodejsFunction` |
 | Query Lambda folder (not used for ingestion) | `src/` |
 | Test that fails on a `.py` file | `tests/no-python-ingestion.test.ts` |
-| The 5 AWS SDK packages | `@aws-sdk/client-s3`, `client-sfn`, `client-bedrock-agent`, `client-cloudwatch`, `client-secrets-manager` |
+| The 5 approved AWS SDK packages | `@aws-sdk/client-s3`, `client-sfn`, `client-bedrock-agent`, `client-cloudwatch`, `client-secrets-manager` |
+| The 2 DynamoDB packages | `@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb` |
 | Redirect refusal | `redirect: 'error'` in the HTTP client |
-| Python that stays | `eval/` and `zensical` |
+| Python that stays | `eval/`, `zensical` and `docs/assets/diagrams/` |

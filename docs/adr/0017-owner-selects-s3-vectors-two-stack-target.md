@@ -2,7 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-04
-- **Decision:** The engine is a classic `VECTOR` Bedrock Knowledge Base with `S3_VECTORS` storage and Titan Text Embeddings V2 on an S3 vector bucket that we own, built in 2 stacks, and the query Lambda answers through hybrid search and 1 Bedrock `Converse` call.
+- **Decision:** The engine is a classic `VECTOR` Bedrock Knowledge Base with `S3_VECTORS` storage and Titan Text Embeddings V2 on an S3 vector bucket that we own, built in 2 stacks, and the query Lambda answers through hybrid search and 1 Bedrock `Converse` call that generates the answer (a follow-up question and the non-answer check each add 1 more call).
 - **Decided by:** owner
 
 ## Context
@@ -41,9 +41,9 @@ We also considered a measured comparison between engines. We did not run one, be
 
 ## Consequences
 
-1. **The reranker is in eu-central-1.** The Rerank call leaves eu-west-1 (EU only). A deploy without a reranker model gets results in hybrid-score order.
+1. **The reranker is in eu-central-1.** The Rerank call leaves eu-west-1 (EU only). A deploy without a reranker model gets results in hybrid-score order. While the text-search field is not ready, retrieval falls back to a vector-only query and results come in vector-distance order.
 2. **No agentic multi-hop retrieval.** Every path is single pass.
-3. **Metadata cap: 1 KB and 35 keys per vector.** The importer excludes a document at 921 bytes or 30 keys.
+3. **Metadata cap: 1 KB and 35 keys per vector.** The importer holds back a document whose metadata exceeds 921 bytes or 30 keys.
 4. **`eu.` inference profiles route across EU Regions.** An inference profile is a Bedrock model address that can serve a request from several Regions. The data stays in the EU, not strictly in eu-west-1.
 5. **No measured comparison happened.** The owner spot check of about 30 real questions has not run. The real GitLab source returned HTTP 401 at the last attempt. Dev holds the 11 sample pages.
 6. **No fallback pipeline exists.** If Bedrock Knowledge Bases fail to meet a need, no second pipeline is available.
