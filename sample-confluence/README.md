@@ -30,6 +30,8 @@ Load these pages by hand:
 2. Start 1 ingestion job on the Confluence data source:
    `aws bedrock-agent start-ingestion-job --knowledge-base-id <kb id> --data-source-id <confluence data source id> --region eu-west-1`
 
-Remove them before you configure a real Confluence space in dev. No state file lists these keys, and a sync
-removes only what a state file lists, so no sync ever removes them:
+Remove them before you configure a real Confluence space in dev. An import of a configured space removes only
+the documents its state file lists, and no state file lists these pages, so an import leaves them in place. The
+cleanup of a space that leaves the list deletes everything under its prefix, these pages included, but only
+for a space that an import had written. Remove them by hand:
 `aws s3 rm s3://<corpus bucket>/confluence/ --recursive --exclude "*" --include "ENG/98*" --include "OPS/99*"`
