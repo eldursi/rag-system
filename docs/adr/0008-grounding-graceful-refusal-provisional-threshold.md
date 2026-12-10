@@ -15,10 +15,10 @@ source (the evidence), the query and the answer. Without the query, Bedrock reje
 
 2 cases show that the grounding check alone is not enough:
 
-- A faithful non-answer, such as "I couldn't find this in the docs", is grounded in any evidence, so grounding
+- A faithful non-answer, such as "I couldn't find this in the docs", does not contradict the evidence, so grounding
   passes it.
-- A follow-up answer with a small reasoning step, such as "1 week" said as "7 days", scores 0.11 on the Classic
-  tier and is refused. On dev, the Standard tier passed these answers and still blocked every wrong or invented
+- A follow-up answer with a small reasoning step, such as "1 week" said as "7 days", scored 0.11 on the Classic
+  tier in a dev test, and the Classic tier refuses it. On dev, the Standard tier passed these answers and still blocked every wrong or invented
   claim (11 cases, in `docs/research/grounding-standard-tier-2026-12-04.md`). AWS states that Classic "does not
   support conversational use cases".
 
@@ -57,13 +57,13 @@ It installs the latest SDK, because the runtime SDK can drop the new field. The 
 **The non-answer check.** After grounding passes, `BedrockNonAnswerCheck` asks a model for 1 word: ANSWERED or
 NO_ANSWER (Bedrock `Converse`).
 
-- `AnswerPolicy` refuses only on an explicit NO_ANSWER. When unsure, the judge leans to ANSWERED.
+- `AnswerPolicy` refuses only on an explicit NO_ANSWER. When unsure, the judge returns ANSWERED.
 - A NO_ANSWER turn counts as refused (`refused: true`, no citations) in the response, the audit record and the
   evaluation, but the user reads the model's own reply, not `REFUSAL_TEXT` (D-294). A reply equal to
   `GUARDRAIL_BLOCK_TEXT` becomes `REFUSAL_TEXT`, because the frontend finds a guardrail block by text. A grounding
   refusal and an empty answer return `REFUSAL_TEXT`. The Conversation stores a refused turn with an empty answer
   and no sources.
-- The judge fails open: if it is down, the grounded answer ships.
+- The judge fails open: if it is down, the system returns the grounded answer.
 - Env `NON_ANSWER_CHECK=off` turns it off. Its model is context `nonAnswerCheckModelArn`, else `modelArn`.
 
 **The input-output guardrail.** A second guardrail runs in the generation call. It has no grounding filter, so
@@ -104,8 +104,8 @@ questions ([D-155](../decision-log.md#d-155)).
   the threshold.
 - **The threshold has no calibrated value.** The values 0.7 and 0.6 stay provisional until the owner supplies the
   golden set and pass marks.
-- **The non-answer check adds 1 model call per grounded answer** and fails open, so an outage ships the grounded
-  answer.
+- **The non-answer check adds 1 model call per grounded answer** (none when `NON_ANSWER_CHECK=off`) and fails open,
+  so during an outage the system returns the grounded answer.
 - **The grounding guardrail has 1 writer, a custom resource.** Its policy must always carry `tierConfig`.
 - We revisit this decision when the company evaluation gives real scores, or when CloudFormation gets a grounding
   tier property.

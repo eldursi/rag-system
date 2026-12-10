@@ -1,19 +1,21 @@
 # ADR-0023 - Exact index rows per document
 
-- **Status:** retired 2026-12-02 by [ADR-0024](0024-three-dynamodb-tables.md), owner decision D-268.
+- **Status:** superseded by [ADR-0024](0024-three-dynamodb-tables.md)
+- **Date:** 2026-12-02
+- **Decision:** Exact lookup and deterministic related links do not exist; hybrid retrieval supplies answer evidence.
+- **Decided by:** owner
 
-## Rule today
+## Context
 
-Exact lookup and deterministic related links are retired. Hybrid retrieval supplies answer evidence.
-The following section records the former design.
+This ADR proposed an exact index in DynamoDB, keyed by `pk = <kind>#<value>` and `sk = <document key>`, so that
+each document owned its own rows. The query Lambda would call `dynamodb:Query` on the exact table only, never
+`Scan`, with a strongly consistent query returning up to 3 links per identifier in sort-key order.
 
-## Former rule
+## Decision
 
-The exact index uses `pk = <kind>#<value>` and `sk = <document key>`. Each document owns its own rows.
-The query Lambda may call `dynamodb:Query` on the exact table only; it must not call `Scan`. The reader
-uses a strongly consistent query and returns up to 3 links per identifier in sort-key order.
+ADR-0024 replaces this ADR. The exact index and deterministic related links are not part of the system.
+Hybrid retrieval supplies answer evidence.
 
-The owner approved this rule on 2026-12-02 (D1). Multiple documents can name the same identifier,
-and their related links remain available. This removes cross-scope identifier ownership. It amends
-D-164's prohibition on `Query`. Changing the table key replaces the table; existing source state can
-prevent unchanged documents from refilling it, so an existing deployment needs a reviewed rebuild.
+## Consequences
+
+- No exact table exists, so the query Lambda has no `Query` permission on one.

@@ -55,7 +55,7 @@ We considered a Managed Knowledge Base. We did not choose it because Bedrock kee
 completely", so we could not own the vector store ([D-149](../decision-log.md#d-149)). It reopens only if the
 owner drops that requirement.
 
-We considered a measured bake-off between engines. We did not choose it: the owner chose S3 Vectors directly.
+We considered a measured comparison between engines. We did not choose it: the owner chose S3 Vectors directly.
 
 ## Consequences
 

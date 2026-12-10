@@ -9,8 +9,8 @@ from the ADRs of the Next e-commerce wiki, which the owner chose as the model (D
 - Use the active voice.
 - State facts and decisions in the present tense: "Ingestion runs on Node.js", not "Ingestion will run
   on Node.js". Use the past tense only for events, such as a release or a test result.
-- Say literally what happens. Do not use idioms or metaphors. "knock-on consequences" and "design
-  smell" are allowed.
+- Say literally what happens. Do not use idioms or metaphors, such as "ships", "gate" for a check,
+  "leans to" or "bake-off". "knock-on consequences" and "design smell" are allowed.
 - Do not hedge. Do not write "may or may not", "potentially", "it is expected that" or "should be
   fine". State what is known. If something is not known, say that it is not known.
 - Use "must" for requirements, "can" for capabilities and "do not" for prohibitions.
@@ -56,4 +56,5 @@ Do not add amendment lines.
 ## Rewriting an existing page
 
 A rewrite changes the wording and the order, not the facts. Every number, path, code term and setting
-stays, unless it is wrong today. If a fact is wrong today, fix it and say so in the commit message.
+stays, unless it is wrong today. Keep the scope of each fact: a result seen in 1 test stays a test
+result ("scored 0.11 in a dev test"), not a general rule. Do not widen or narrow a claim. If a fact is wrong today, fix it and say so in the commit message.
