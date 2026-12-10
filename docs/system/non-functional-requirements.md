@@ -4,9 +4,10 @@ This page lists how well the RAG system must behave: quality, speed, freshness, 
 The owner and the deployer read it to see each target, whether the system meets it, and where no target exists.
 The other requirement list is [functional requirements](functional-requirements.md); both pages use the same ID scheme and status words.
 
-Each requirement has a stable ID, 1 sentence that says what the system must do, its status, and up to 3 short lines:
-**Target** (a number from this repo, or "none stated"), **How** the system meets it, and **Evidence** (a test path, a D- number or an ADR).
-No number is guessed or borrowed from industry practice. Where the repo gives no target, the entry says so.
+Each requirement has a stable ID, 1 sentence that says what the system must do, and a status.
+Beside it we give the target, which is a number from this repo or "none stated", and how the system meets it.
+We do not guess a number and we do not borrow one from industry practice, so where the repo gives no target, the entry says so.
+After each table, a second table names the files, settings and tests behind each row. It also holds the evidence: a test path, a decision id or an ADR.
 
 | Status | Meaning |
 |---|---|
@@ -17,148 +18,139 @@ No number is guessed or borrowed from industry practice. Where the repo gives no
 | `Not built (owner decision)` | Left out on purpose. The entry names the decision; a change needs a new decision. |
 | `Retired` | Does not apply. The entry names the decision that retired it. |
 
-A status has no qualifier. A limit or a missing proof goes in the target or evidence line. The evidence line links the
-live record ([live 11-26](../archive/live-proof-2026-11-26.md)) where one exists.
+A status has no qualifier. A limit or a missing proof goes in the target or evidence column. Where a live record exists, the evidence links it ([live 11-26](../archive/live-proof-2026-11-26.md)).
 
-Owner pages, so this page does not repeat them. Sync design: [architecture](architecture.md) and [diagrams](diagrams.md).
-Source lock: [domain model](../04_domain_model.md). Why the cost cap exists: [alternatives and cost](alternatives-and-cost.md).
-Values to set: `DEPLOYER.md`. Alarm names and first actions: [RUNBOOK](../RUNBOOK.md). API protection modes: [architecture](architecture.md).
+Other pages own several topics, so this page does not repeat them. Sync design is in [architecture](architecture.md) and [diagrams](diagrams.md).
+The source lock is in the [domain model](../04_domain_model.md), and the reason for the cost cap is in [alternatives and cost](alternatives-and-cost.md).
+The values to set are in `DEPLOYER.md`, the alarm names and first actions are in the [RUNBOOK](../RUNBOOK.md), and the API protection modes are in [architecture](architecture.md).
 
 ---
 
 ## 1. Retrieval and answer quality (`NFR-QUAL`)
 
-- **NFR-QUAL-01** (`Partial`) The system must meet a pass mark for each Evaluation category, or the Evaluation reports a failure.
-    - Target: `factual` 0.8, `exact-identifier` 0.9, `multi-hop` 0.6, `refusal` 1.0.
-    - How: `eval/pass_marks.json`. The file calls these placeholders until the Owner calibrates them on a real Evaluation set (D-226).
-    - Evidence: `eval/tests/test_scoring.py`, `tests/evaluation-schedule.test.ts`.
-- **NFR-QUAL-02** (`Planned`) The end-to-end pass rate against a deployed `/query` must meet an overall floor.
-    - Target: none. No overall floor exists.
-    - How: the live runner checks each category against `eval/pass_marks.json` and exits 2 on an inconclusive run.
-    - Evidence: `eval/live-runner.mjs` (`runLiveEval`, exit codes 0, 1, 2), `eval/run_live_eval.mjs`.
-- **NFR-QUAL-03** (`Partial`) Contextual grounding must block answers below a grounding threshold.
-    - Target: 0.6 in dev and production (D-292, D-293); the code default is 0.7 (`GROUNDING` filter, action `BLOCK`).
-    - How: `infra/constructs/query-guardrails.ts`.
-    - Evidence: ADR-0008 marks 0.7 as uncalibrated: a refusal can vary on borderline questions.
-- **NFR-QUAL-04** (`Implemented`) Refusal of out-of-corpus questions must be deterministic across repeated runs.
-    - Target: `eval:live` 9 of 9; refusal category 2 of 2 across runs; the revenue question refuses 3 of 3.
-    - How: the Non-answer check (ADR-0008).
-    - Evidence: [RAG quality roadmap](../14_rag_quality_roadmap.md) R1.
-- **NFR-QUAL-05** (`Partial`) An operator must be able to tune the retrieval breadth (top-k) without a code change.
-    - Target: default 12; roadmap target 20 to 40.
-    - How: context `numberOfResults`, parsed in `contracts/query-settings.ts`; `DEFAULT_NUMBER_OF_RESULTS = 12` in `src/implementations/s3vectors/hybrid-retrieval.ts`.
-    - Evidence: the move to 20 to 40 is roadmap R3 and is not built.
-- **NFR-QUAL-06** (`Partial`) The system must measure context precision, context recall, faithfulness and answer relevancy.
-    - Target: none stated (metrics named, no numbers).
-    - How: `eval/builtin_judges.py` (AgentCore built-in Eval judges) scores faithfulness, correctness and relevance, uncalibrated.
-    - Evidence: no scorer measures context precision or recall ([roadmap](../14_rag_quality_roadmap.md) R5).
-- **NFR-QUAL-07** (`Planned`) The system must measure abstention: refusal precision and recall on out-of-corpus questions.
-    - Target: none stated.
-    - How: not built.
-    - Evidence: [roadmap](../14_rag_quality_roadmap.md) R5.
-- **NFR-QUAL-08** (`Not built (owner decision)`) A retrieval-score floor that decides whether a Question can be answered.
-    - Target: none, by decision. The scores overlap: in-corpus top-1 is 0.588 to 0.882, out-of-corpus is 0.516 to 0.631, and "Q3 revenue" scored 0.631, above an in-corpus question at 0.588. The Non-answer check replaced the floor.
-    - How: not built.
-    - Evidence: ADR-0008, [roadmap](../14_rag_quality_roadmap.md) R1.
-- **NFR-QUAL-09** (`Planned`) The Evaluation must measure answer quality on an Evaluation set from the real Corpus. A low score blocks no release (D-213).
-    - Target: no numeric pass mark. The NFR-QUAL-01 marks are placeholders.
-    - How: the Deployer drafts the real-corpus set (`DEPLOYER.md` section 5, check 8).
-    - Evidence: [D-213](../decision-log.md#d-213), [D-226](../decision-log.md#d-226).
+Quality means that the system answers from the right passages, refuses when the Corpus holds no answer, and that we can measure both.
+We measure it with an Evaluation, which scores each category of question against a pass mark. The pass marks are placeholders, because the Owner has not yet calibrated them on a real Evaluation set from the company Corpus.
 
-**Known quality limits, accepted by ADR.** eu-west-1 has no Bedrock reranker, and this engine has no managed multi-hop.
-ADR-0015 (archived) and ADR-0017 accept both risks. The answer path can rerank in eu-central-1 when `rerankerModelArn` is set; no reranker is set by default.
-Hybrid search (BM25 plus vector) on the S3 Vectors index is the default (ADR-0017).
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-QUAL-01 | `Partial` | The system must meet a pass mark for each Evaluation category, or the Evaluation reports a failure. | The marks are 0.8 for `factual`, 0.9 for `exact-identifier`, 0.6 for `multi-hop` and 1.0 for `refusal`. The file that holds them calls them placeholders until the Owner calibrates them on a real Evaluation set. |
+| NFR-QUAL-02 | `Planned` | The end-to-end pass rate against a deployed `/query` must meet an overall floor. | No target: no overall floor exists. The live runner checks each category against the pass marks and exits 2 on an inconclusive run. |
+| NFR-QUAL-03 | `Partial` | Contextual grounding must block answers below a grounding threshold. | The threshold is 0.6 in dev and production. The code default is 0.7, on the `GROUNDING` filter with action `BLOCK`. ADR-0008 marks 0.7 as uncalibrated: a refusal can vary on borderline questions. |
+| NFR-QUAL-04 | `Implemented` | Refusal of out-of-corpus questions must be deterministic across repeated runs. | `eval:live` passes 9 of 9, the refusal category passes 2 of 2 across runs, and the revenue question refuses 3 of 3. The Non-answer check does the refusing. |
+| NFR-QUAL-05 | `Partial` | An operator must be able to tune the retrieval breadth (top-k) without a code change. | The default is 12 and the roadmap target is 20 to 40. The move to 20 to 40 is not built. |
+| NFR-QUAL-06 | `Partial` | The system must measure context precision, context recall, faithfulness and answer relevancy. | No target: the metrics are named, but no numbers exist. The AgentCore built-in Eval judges score faithfulness, correctness and relevance, uncalibrated. No scorer measures context precision or recall. |
+| NFR-QUAL-07 | `Planned` | The system must measure abstention: refusal precision and recall on out-of-corpus questions. | No target. Not built. |
+| NFR-QUAL-08 | `Not built (owner decision)` | A retrieval-score floor that decides whether a Question can be answered. | No floor, by decision. The scores overlap: in-corpus top-1 runs from 0.588 to 0.882, out-of-corpus from 0.516 to 0.631, and "Q3 revenue" scored 0.631, above an in-corpus question at 0.588. The Non-answer check replaced the floor. |
+| NFR-QUAL-09 | `Planned` | The Evaluation must measure answer quality on an Evaluation set from the real Corpus. A low score blocks no release. | No numeric pass mark: the marks of NFR-QUAL-01 are placeholders. The Deployer drafts the real-corpus set. |
+
+Two quality limits are accepted. eu-west-1 has no Bedrock reranker, and this engine has no managed multi-hop.
+The answer path can rerank in eu-central-1 when a reranker model is configured, but no reranker is set by default.
+Hybrid search, which combines BM25 and vector search on the S3 Vectors index, is the default.
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-QUAL-01 | `eval/pass_marks.json` | `eval/tests/test_scoring.py`, `tests/evaluation-schedule.test.ts`, [D-226](../decision-log.md#d-226) |
+| NFR-QUAL-02 | `eval/live-runner.mjs` (`runLiveEval`, exit codes 0, 1, 2), `eval/run_live_eval.mjs`, `eval/pass_marks.json` | The same files |
+| NFR-QUAL-03 | `infra/constructs/query-guardrails.ts` | D-292, D-293, ADR-0008 |
+| NFR-QUAL-04 | The Non-answer check (ADR-0008) | [RAG quality roadmap](../14_rag_quality_roadmap.md) R1 |
+| NFR-QUAL-05 | Context `numberOfResults`, parsed in `contracts/query-settings.ts`; `DEFAULT_NUMBER_OF_RESULTS = 12` in `src/implementations/s3vectors/hybrid-retrieval.ts` | Roadmap R3 |
+| NFR-QUAL-06 | `eval/builtin_judges.py` | [Roadmap](../14_rag_quality_roadmap.md) R5 |
+| NFR-QUAL-07 | Not built | [Roadmap](../14_rag_quality_roadmap.md) R5 |
+| NFR-QUAL-08 | Not built | ADR-0008, [roadmap](../14_rag_quality_roadmap.md) R1 |
+| NFR-QUAL-09 | `DEPLOYER.md` section 5, check 8 | [D-213](../decision-log.md#d-213), [D-226](../decision-log.md#d-226) |
+| Accepted limits | `rerankerModelArn` | ADR-0015 (archived), ADR-0017 |
 
 ---
 
 ## 2. Latency (`NFR-LAT`)
 
-- **NFR-LAT-01** (`Implemented`) A `/query` request must finish within the serving timeout. Past it, the caller gets a timeout status.
-    - Target: query Lambda timeout 25 s, below the API Gateway integration timeout. The application then returns its own typed error with a `traceId` and an audit record; a gateway 504 has neither.
-    - How: `const queryTimeout = Duration.seconds(25)` in `infra/constructs/query-api-construct.ts`.
-    - Evidence: `src/modules/serving/handler.test.ts`.
-- **NFR-LAT-02** (`Implemented`) A p95 query latency near the timeout must alarm before Users see 504 errors.
-    - Target: alarm at 80 % of the query timeout (20,000 ms), p95 over 5 minutes.
-    - How: the threshold is `queryTimeout.toMilliseconds() * DURATION_ALARM_SHARE_OF_TIMEOUT` (`query-api-construct.ts`), so it follows a timeout change.
-    - Evidence: `tests/architecture/observability.architecture.test.ts`.
-- **NFR-LAT-05** (`Unverified`) The system must meet a user-facing end-to-end latency budget for `/query`.
-    - Target: none stated. Every response carries a measured `latencyMs`, but no budget or SLO exists.
-    - How: `src/modules/serving/handler.ts` measures it.
-    - Evidence: `scripts/quick-check.mjs` checks that the field is present, not a bound.
-- **NFR-LAT-06** (`Planned`) Added retrieval stages must not silently multiply latency and cost.
-    - Target: none stated. The roadmap warns that decomposition, wide retrieval and an extra model check can be 3 to 5 calls.
-    - How: not built.
-    - Evidence: [roadmap](../14_rag_quality_roadmap.md) R9.
+A question must either answer or fail in a bounded time, and we must hear about slow answers before Users see failures.
+The Query Lambda has its own timeout, which is shorter than the API Gateway timeout. As a result, a slow question returns a typed error from the application, and the audit record keeps it.
+We state no end-to-end latency budget.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-LAT-01 | `Implemented` | A `/query` request must finish within the serving timeout. Past it, the caller gets a timeout status. | The query Lambda times out after 25 s, below the API Gateway integration timeout. The application then returns its own typed error with a `traceId` and an audit record. A gateway 504 has neither. |
+| NFR-LAT-02 | `Implemented` | A p95 query latency near the timeout must alarm before Users see 504 errors. | The alarm fires at 80 % of the query timeout (20,000 ms), on p95 over 5 minutes. The threshold derives from the timeout, so it follows a timeout change. |
+| NFR-LAT-05 | `Unverified` | The system must meet a user-facing end-to-end latency budget for `/query`. | No target. Every response carries a measured `latencyMs`, but no budget or SLO exists. |
+| NFR-LAT-06 | `Planned` | Added retrieval stages must not silently multiply latency and cost. | No target. The roadmap warns that decomposition, wide retrieval and an extra model check can be 3 to 5 calls. Not built. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-LAT-01 | `const queryTimeout = Duration.seconds(25)` in `infra/constructs/query-api-construct.ts` | `src/modules/serving/handler.test.ts` |
+| NFR-LAT-02 | `queryTimeout.toMilliseconds() * DURATION_ALARM_SHARE_OF_TIMEOUT` in `query-api-construct.ts` | `tests/architecture/observability.architecture.test.ts` |
+| NFR-LAT-05 | `src/modules/serving/handler.ts` measures `latencyMs` | `scripts/quick-check.mjs` checks that the field is present, not a bound |
+| NFR-LAT-06 | Not built | [Roadmap](../14_rag_quality_roadmap.md) R9 |
 
 ---
 
 ## 3. Freshness and ingestion timeliness (`NFR-FRESH`)
 
-- **NFR-FRESH-01** (`Implemented`) Source content must sync at least twice a day, so 1 missed run cannot push the index past the 48-hour stale warning (`indexWarnAfterHours`).
-    - Target: 1 EventBridge Scheduler schedule per source starts ImportSource twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). The freshness alarm fires after 22 h without a new Last complete sync.
-    - How: ImportSource and IndexSource are the only sync owners; the importers have no schedule of their own (`infra/constructs/sync-timing.ts`, `import-source-construct.ts`).
-    - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`.
-- **NFR-FRESH-02** (`Implemented`) 2 runs must not write the same source at the same time.
-    - Target: 1 [source lock](../04_domain_model.md) per source (`lock#<source>`). ImportSource times out at 12 h and IndexSource at 24 h. The lock expiry is fixed and never renewed: 45,000 s from the import start, 86,400 s from the IndexSource start. IndexSource polls every 60 s.
-    - How: a running owner always causes a skip, and nothing stops an execution or a job. An unsafe import marks the lock draining and waits 960 s before it releases. An unsafe import is a child call that may still write, a removed project or space that cleanup had to skip (`CleanupDeferred`), a failed Map Run or a cleanup error. Any other failure releases at once. Redrive is denied on both machines. A failed GitLab import does not stop the Confluence sync. Design and recovery rules: [architecture](architecture.md), ADR-0022, D-265.
-    - Evidence: `ingestion/tests/source-lock.test.ts`, `ingestion/tests/scheduled-ownership.test.ts`, `ingestion/tests/source-isolation.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`. The dev mock acceptance of D-265 passed ([where it runs](system-map.md#where-it-runs)). Accepted risk (owner, D-265): Bedrock can show an earlier job after a takeover, and it can overlap later import writes.
-- **NFR-FRESH-04** (`Implemented`) A Last complete sync must come only from a run that read its source completely.
-    - Target: the index request carries `importComplete`. When it is false, `FinaliseResult` releases the lock and keeps the old Last complete sync. The freshness alarm fires when the source gets too old. A document held back after 3 failed reads does not make the import incomplete: that run records a Last complete sync, marked partial, and the held-back alarm fires (RD-5, D-276).
-    - How: `infra/constructs/index-source-construct.ts` (`FinaliseResult`).
-    - Evidence: `tests/architecture/source-record.architecture.test.ts`.
-- **NFR-FRESH-05** (`Implemented`) A stale or partial index must still answer and say so. Only the Content pause blocks answers.
-    - Target: `index: { updatedAt, stale, partial }` on every answer and refusal. `stale` is true when the oldest Last complete sync is `null` or older than `indexWarnAfterHours` (default 48).
-    - How: `contracts/query-response.contract.json` (`indexFields`); the UI shows the index age (`answer-view.ts`).
-    - Evidence: `tests/architecture/sync-cadence.architecture.test.ts`.
-- **NFR-FRESH-03** (`Planned`) A freshness SLO must exist: the most staleness allowed between a source edit and its retrieval.
-    - Target: none stated. The domain model asks for delete and rename canary tests per source, a freshness SLO and a stale-source denylist, but names no number.
-    - How: not built.
-    - Evidence: [domain model](../04_domain_model.md) (I1 commentary).
-- **NFR-FRESH-06** (`Partial`) Answers must show the freshness of each cited source.
-    - Target: `modifiedAt` on every citation in the API. The citation card shows no date; the reader sees the index age instead.
-    - How: `ingestion/core/metadata.ts`, `answer-policy.ts`, `src/chat/types.ts` in the plugin.
-    - Evidence: the `modifiedAt` field in the wire type.
-- **NFR-FRESH-07** (`Not built (owner decision)`) A guarantee of how fast a deleted document stops being cited.
-    - Target: none, a documented limit. Re-parsing, re-embedding and delete speed are Knowledge Base behaviour, outside this system's control.
-    - How: not built.
-    - Evidence: [domain model](../04_domain_model.md) (I1).
+An answer is only as current as the last sync, so we sync each source twice a day, we record a Last complete sync only from a run that read its source completely, and we tell the reader when the index is old.
+A stale or partial index still answers. Only the Content pause blocks answers.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-FRESH-01 | `Implemented` | Source content must sync at least twice a day, so 1 missed run cannot push the index past the 48-hour stale warning. | 1 EventBridge Scheduler schedule per source starts ImportSource twice a day ([times](architecture.md#the-ingestion-path-end-to-end)). The freshness alarm fires after 22 h without a new Last complete sync. ImportSource and IndexSource are the only sync owners, and the importers have no schedule of their own. |
+| NFR-FRESH-02 | `Implemented` | 2 runs must not write the same source at the same time. | Each source has 1 [source lock](../04_domain_model.md). ImportSource times out at 12 h and IndexSource at 24 h. The lock expiry is fixed and never renewed: 45,000 s from the import start and 86,400 s from the IndexSource start. IndexSource polls every 60 s. A running owner always causes a skip, and nothing stops an execution or a job. Redrive is denied on both machines. A failed GitLab import does not stop the Confluence sync. An unsafe import marks the lock draining and waits 960 s before it releases. Any other failure releases the lock at once. |
+| NFR-FRESH-04 | `Implemented` | A Last complete sync must come only from a run that read its source completely. | The index request carries `importComplete`. When it is false, `FinaliseResult` releases the lock and keeps the old Last complete sync, and the freshness alarm fires when the source gets too old. A document held back after 3 failed reads does not make the import incomplete. That run records a Last complete sync, marked partial, and the held-back alarm fires. |
+| NFR-FRESH-05 | `Implemented` | A stale or partial index must still answer and say so. Only the Content pause blocks answers. | Every answer and refusal carries `index: { updatedAt, stale, partial }`. `stale` is true when the oldest Last complete sync is `null` or older than 48 hours, which is the default of `indexWarnAfterHours`. The UI shows the index age. |
+| NFR-FRESH-03 | `Planned` | A freshness SLO must exist: the most staleness allowed between a source edit and its retrieval. | No target. The domain model asks for delete and rename canary tests per source, a freshness SLO and a stale-source denylist, but names no number. Not built. |
+| NFR-FRESH-06 | `Partial` | Answers must show the freshness of each cited source. | Every citation in the API carries `modifiedAt`. The citation card shows no date; the reader sees the index age instead. |
+| NFR-FRESH-07 | `Not built (owner decision)` | A guarantee of how fast a deleted document stops being cited. | No guarantee, and a documented limit. Re-parsing, re-embedding and delete speed are Knowledge Base behaviour, outside this system's control. |
+
+An unsafe import is one of 4 cases: a child call that may still write, a removed project or space that cleanup had to skip (`CleanupDeferred`), a failed Map Run, or a cleanup error.
+The owner accepts one risk of the lock design: after a takeover, Bedrock can show an earlier job, and that job can overlap later import writes.
+The dev mock acceptance of the lock design passed ([where it runs](system-map.md#where-it-runs)).
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-FRESH-01 | `indexWarnAfterHours`; `infra/constructs/sync-timing.ts`, `import-source-construct.ts` | `tests/architecture/sync-cadence.architecture.test.ts` |
+| NFR-FRESH-02 | Lock key `lock#<source>`; design and recovery rules in [architecture](architecture.md), ADR-0022, D-265 | `ingestion/tests/source-lock.test.ts`, `ingestion/tests/scheduled-ownership.test.ts`, `ingestion/tests/source-isolation.test.ts`, `tests/architecture/sync-machines.architecture.test.ts`; accepted risk: owner, D-265 |
+| NFR-FRESH-04 | `infra/constructs/index-source-construct.ts` (`FinaliseResult`); RD-5, D-276 | `tests/architecture/source-record.architecture.test.ts` |
+| NFR-FRESH-05 | `contracts/query-response.contract.json` (`indexFields`); `answer-view.ts` | `tests/architecture/sync-cadence.architecture.test.ts` |
+| NFR-FRESH-03 | Not built | [Domain model](../04_domain_model.md) (I1 commentary) |
+| NFR-FRESH-06 | `ingestion/core/metadata.ts`, `answer-policy.ts`, `src/chat/types.ts` in the plugin | The `modifiedAt` field in the wire type |
+| NFR-FRESH-07 | Not built | [Domain model](../04_domain_model.md) (I1) |
 
 ---
 
 ## 4. Throughput, scale and limits (`NFR-SCALE`)
 
-- **NFR-SCALE-01** (`Implemented`) The API must throttle runaway traffic before it reaches a paid path.
-    - Target: 3 requests/s steady, burst 10 (API Gateway stage throttle, below the 20 Lambda slots). Best effort: a sudden parallel burst still reaches the Lambda and throttles there.
-    - How: `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` in `infra/constructs/query-api-construct.ts`; the Backstage backend total of 18 (`router.ts`).
-    - Evidence: `tests/architecture/query-api.architecture.test.ts`.
-- **NFR-SCALE-02** (`Implemented`) Query Lambda concurrency must be bounded, to limit the load on downstream services.
-    - Target: 20 reserved concurrent executions.
-    - How: `QUERY_RESERVED_CONCURRENCY = 20` in `query-api-construct.ts`.
-    - Evidence: the same file.
-- **NFR-SCALE-03** (`Implemented`) The system must cap the total org-wide question volume per day.
-    - Target: context `dailyCap` per UTC day (values: `DEPLOYER.md`, "The file, filled"). Past the cap, every question gets HTTP 429 `cost/over-cap` until 00:00 UTC. The cap is 1 shared ceiling, not a share per User.
-    - How: `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`; `deployment/production.json` (`dailyCap`); ADR-0007.
-    - Evidence: `tests/architecture/cost-controls.architecture.test.ts`, `tests/architecture/query-api.architecture.test.ts`; cost guard tests on FR-OPS-01.
-- **NFR-SCALE-04** (`Implemented`) Request inputs must be bounded.
-    - Target: Question `text` at most 4000 characters (`handleQuery`); the grounding check sees at most the first 1,000. Feedback `comment` at most 2000 characters; feedback `traceId` at most 256.
-    - How: `MAX_QUERY_CHARS` in `src/modules/serving/handler.ts`; `MAX_COMMENT_CHARS`, `MAX_TRACE_ID_CHARS` in `feedback-handler.ts`.
-    - Evidence: `handler.test.ts`, `feedback-handler.test.ts`.
-- **NFR-SCALE-05** (`Implemented`) Per-vector metadata must fit the store's limits.
-    - Target: the binding limit is the Bedrock KB on S3 Vectors: 1 KB of custom metadata and 35 keys per vector. The raw S3 Vectors limits are looser and do not apply.
-    - How: `checkBudget` in `ingestion/core/metadata.ts` holds a document back at 921 bytes and 30 keys. KB-native keys are `nonFilterable` (`s3-vectors-kb-construct.ts`). Read D-25 before you add a metadata key.
-    - Evidence: `ingestion/tests/metadata-size-budget.test.ts`, `ingestion/tests/plan.test.ts`; [D-163](../decision-log.md#d-163). Not measured against a real corpus.
-- **NFR-SCALE-06** (`Unverified`) The system must sustain a stated corpus size, document count and QPS.
-    - Target: none stated. The company corpus is about 960 GitLab projects and 127 Confluence spaces.
-    - How: ImportSource runs 1 child per project or space, `concurrency` at a time (default 1, maximum 40). A first import that passes the 12 h timeout resumes from the state files ([failure-modes](failure-modes.md) D3.10).
-    - Evidence: `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`), `ingestion/core/scope-worker.ts`. No throughput is measured.
-- **NFR-SCALE-07** (`Implemented`) The vector store must suit a low-QPS profile, not high QPS.
-    - Target: an internal knowledge base of about 100 users, on the lowest running cost.
-    - How: S3 Vectors.
-    - Evidence: ADR-0017, [alternatives and cost](alternatives-and-cost.md).
+We size the system for an internal knowledge base of about 100 users, so the limits bound the load on paid and downstream services.
+Each limit sits on one hop of a question, and we list every hop after the requirements.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-SCALE-01 | `Implemented` | The API must throttle runaway traffic before it reaches a paid path. | The API Gateway stage allows 3 requests/s steady and a burst of 10, below the 20 Lambda slots. This is best effort: a sudden parallel burst still reaches the Lambda and throttles there. The Backstage backend adds a total of 18 in flight. |
+| NFR-SCALE-02 | `Implemented` | Query Lambda concurrency must be bounded, to limit the load on downstream services. | 20 reserved concurrent executions. |
+| NFR-SCALE-03 | `Implemented` | The system must cap the total org-wide question volume per day. | The cap counts per UTC day. Past it, every question gets HTTP 429 `cost/over-cap` until 00:00 UTC. The cap is 1 shared ceiling, not a share per User. |
+| NFR-SCALE-04 | `Implemented` | Request inputs must be bounded. | Question `text` has at most 4000 characters, and the grounding check sees at most the first 1,000. A feedback `comment` has at most 2000 characters, and a feedback `traceId` at most 256. |
+| NFR-SCALE-05 | `Implemented` | Per-vector metadata must fit the store's limits. | The binding limit is the Bedrock KB on S3 Vectors: 1 KB of custom metadata and 35 keys per vector. The raw S3 Vectors limits are looser and do not apply. The importer holds a document back at 921 bytes and 30 keys, and the KB-native keys are `nonFilterable`. We have not measured this against a real corpus. |
+| NFR-SCALE-06 | `Unverified` | The system must sustain a stated corpus size, document count and QPS. | No target. The company corpus is about 960 GitLab projects and 127 Confluence spaces. ImportSource runs 1 child per project or space, `concurrency` at a time, with a default of 1 and a maximum of 40. A first import that passes the 12 h timeout resumes from the state files. We have not measured throughput. |
+| NFR-SCALE-07 | `Implemented` | The vector store must suit a low-QPS profile, not high QPS. | The profile is an internal knowledge base of about 100 users, on the lowest running cost. S3 Vectors fits it. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-SCALE-01 | `STAGE_THROTTLE_RATE`, `STAGE_THROTTLE_BURST` in `infra/constructs/query-api-construct.ts`; the Backstage backend total in `router.ts` | `tests/architecture/query-api.architecture.test.ts` |
+| NFR-SCALE-02 | `QUERY_RESERVED_CONCURRENCY = 20` in `query-api-construct.ts` | The same file |
+| NFR-SCALE-03 | Context `dailyCap`; `DEFAULT_DAILY_CAP` in `contracts/query-settings.ts`; `deployment/production.json` (`dailyCap`); values in `DEPLOYER.md`, "The file, filled"; ADR-0007 | `tests/architecture/cost-controls.architecture.test.ts`, `tests/architecture/query-api.architecture.test.ts`; cost guard tests on FR-OPS-01 |
+| NFR-SCALE-04 | `MAX_QUERY_CHARS` in `src/modules/serving/handler.ts` (`handleQuery`); `MAX_COMMENT_CHARS`, `MAX_TRACE_ID_CHARS` in `feedback-handler.ts` | `handler.test.ts`, `feedback-handler.test.ts` |
+| NFR-SCALE-05 | `checkBudget` in `ingestion/core/metadata.ts`; `s3-vectors-kb-construct.ts`; read D-25 before you add a metadata key | `ingestion/tests/metadata-size-budget.test.ts`, `ingestion/tests/plan.test.ts`; [D-163](../decision-log.md#d-163) |
+| NFR-SCALE-06 | `infra/constructs/sync-timing.ts` (`SOURCE_IMPORT_DEFAULTS`), `ingestion/core/scope-worker.ts`; [failure-modes](failure-modes.md) D3.10 | No throughput is measured |
+| NFR-SCALE-07 | S3 Vectors | ADR-0017, [alternatives and cost](alternatives-and-cost.md) |
 
 ### Question path limits
 
-Each hop of 1 question, with the limit that hop sets. The daily cap applies first.
+Each hop of 1 question sets its own limit, and the daily cap applies first.
 
 ```mermaid
 flowchart TD
@@ -184,6 +176,7 @@ The monthly budget is not a step in the request. It acts later: at 100 % it sets
 | Cost guard | `dailyCap` a UTC day, `monthlyBudgetUsd` a month; values: `DEPLOYER.md`, "The file, filled" | `deployment/production.json` |
 | Haiku 4.5, grounding | 5,000,000 TPM and 10,000 RPM; 106 text units/s | AWS quotas, read live ([scalability review](../research/scalability-review-2026-11-25.md) rows KB-4, KB-11) |
 | Embedding and `QueryVectors` | Titan Text Embeddings V2 on-demand: 6,000 requests and 300,000 tokens a minute, not adjustable (live dev Service Quotas `L-26C560CE`, `L-DE641971`). `QueryVectors`: "hundreds" of requests/s per index, no fixed number ([S3 Vectors best practices](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html)) | The only answer path calls both on every question |
+
 
 At 20 slots and about 5 s an answer, the Lambda serves about 3 to 4 questions/s. This is inferred; no load test exists (KB-2).
 
@@ -221,308 +214,233 @@ These are settings, not measured times. At steady state, a project or space with
 
 ## 5. Cost (`NFR-COST`)
 
-- **NFR-COST-04** (`Partial`) A spend ceiling must set the Spend stop automatically.
-    - Target: the monthly budget on the `project` cost tag sets it at 100 % of actual spend. Every question then gets HTTP 429 `cost/spend-stop`. The budget is at least `dailyCap` × 30 days × 0.07 USD (values: `DEPLOYER.md`, "The file, filled"). The daily budget only alerts.
-    - How: `infra/constructs/cost-control-construct.ts` (`DEFAULT_MONTHLY_BUDGET_USD` = 84, daily default 20 USD); `deployment/production.json` (`monthlyBudgetUsd`); ADR-0007.
-    - Evidence: `tests/architecture/cost-controls.architecture.test.ts`, `tests/budget-watcher.test.ts`. No value is checked against a real bill, and a real budget notification has not reached the Budget watcher.
-- **NFR-COST-05** (`Implemented`) Cost accounting must be org-wide only: no per-team attribution, tags or counters.
-    - Target: hard constraint.
-    - How: `dynamo-cost-guard.ts` has no team dimension.
-    - Evidence: ADR-0005, ADR-0007, `AGENTS.md` rule 6.
-- **NFR-COST-06** (`Implemented`) An unchanged document must never be embedded again.
-    - Target: invariant I1, write only on a real content change.
-    - How: the planner in `ingestion/core/plan.ts`.
-    - Evidence: `ingestion/tests/plan.test.ts`.
-- **NFR-COST-09** (`Unverified`) The cost per ingested document or per GB indexed must be known.
-    - Target: none stated.
-    - How: not measured.
-    - Evidence: none.
-- **NFR-COST-10** (`Planned`) Estimates must be checked against the first real bill before budget approval.
-    - Target: required, not done. The `project` cost tag is active in dev; the company account still needs it (ticket 63).
-    - How: ticket 02 (verify tagged model spend).
-    - Evidence: ADR-0011. The first real bill is open.
-- **NFR-COST-11** (`Partial`) Cost alerts must reach the Owner before the monthly stop.
-    - Target: a daily budget (code default 20 USD) and a Cost Anomaly Detection subscription (10 USD or more) alert `OpsAlerts`. An unrecognised Budgets message also alerts. AWS updates Budgets data up to 3 times a day, 8 to 12 hours apart (ADR-0007). A newly active tag can take up to 48 hours to reach the budgets (ADR-0018).
-    - How: `CfnAnomalySubscription` and `dailyBudgetUsd` in `cost-control-construct.ts`; `infra/lambdas/budget-watcher/index.ts`.
-    - Evidence: `tests/architecture/cost-controls.architecture.test.ts`, `tests/budget-watcher.test.ts`. Tagged spend has not reached the budgets yet.
+The cost cap is org-wide, so the controls here count all questions together, and we never attribute cost to a team.
+We never embed an unchanged document, we alert the Owner on cost, and a monthly budget sets the Spend stop when spend reaches its ceiling.
+Our estimates still wait for a first real bill.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-COST-04 | `Partial` | A spend ceiling must set the Spend stop automatically. | The monthly budget on the `project` cost tag sets the Spend stop at 100 % of actual spend. Every question then gets HTTP 429 `cost/spend-stop`. The budget is at least `dailyCap` × 30 days × 0.07 USD. The code default is 84 USD a month, and the daily default is 20 USD. The daily budget only alerts. No value is checked against a real bill, and a real budget notification has not reached the Budget watcher. |
+| NFR-COST-05 | `Implemented` | Cost accounting must be org-wide only: no per-team attribution, tags or counters. | Hard constraint. The cost guard has no team dimension. |
+| NFR-COST-06 | `Implemented` | An unchanged document must never be embedded again. | Invariant I1: we write only on a real content change. The ingestion planner enforces it. |
+| NFR-COST-09 | `Unverified` | The cost per ingested document or per GB indexed must be known. | No target. Not measured. |
+| NFR-COST-10 | `Planned` | Estimates must be checked against the first real bill before budget approval. | Required, not done. The `project` cost tag is active in dev, and the company account still needs it. The first real bill is open. |
+| NFR-COST-11 | `Partial` | Cost alerts must reach the Owner before the monthly stop. | A daily budget (code default 20 USD) and a Cost Anomaly Detection subscription (10 USD or more) alert `OpsAlerts`. An unrecognised Budgets message also alerts. AWS updates Budgets data up to 3 times a day, 8 to 12 hours apart. A newly active tag can take up to 48 hours to reach the budgets. Tagged spend has not reached the budgets yet. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-COST-04 | `infra/constructs/cost-control-construct.ts` (`DEFAULT_MONTHLY_BUDGET_USD` = 84); `deployment/production.json` (`monthlyBudgetUsd`); values in `DEPLOYER.md`, "The file, filled"; ADR-0007 | `tests/architecture/cost-controls.architecture.test.ts`, `tests/budget-watcher.test.ts` |
+| NFR-COST-05 | `dynamo-cost-guard.ts` | ADR-0005, ADR-0007, `AGENTS.md` rule 6 |
+| NFR-COST-06 | `ingestion/core/plan.ts` | `ingestion/tests/plan.test.ts` |
+| NFR-COST-09 | Not measured | None |
+| NFR-COST-10 | Ticket 63 (the cost tag in the company account), ticket 02 (verify tagged model spend) | ADR-0011 |
+| NFR-COST-11 | `CfnAnomalySubscription` and `dailyBudgetUsd` in `cost-control-construct.ts`; `infra/lambdas/budget-watcher/index.ts` | `tests/architecture/cost-controls.architecture.test.ts`, `tests/budget-watcher.test.ts`; ADR-0007 (Budgets update times), ADR-0018 (tag delay) |
 
 ---
 
 ## 6. Availability, reliability and failure modes (`NFR-REL`)
 
-- **NFR-REL-01** (`Not built (owner decision)`) An availability or uptime SLO.
-    - Target: none, by owner decision. This internal service needs no SLA and has no out-of-hours response.
-    - How: not built.
-    - Evidence: [D-26](../decision-log.md#d-26).
-- **NFR-REL-02** (`Not built (owner decision)`) An RPO, an RTO and a disaster-recovery posture.
-    - Target: none, by owner decision. Recovery is a manual restore or rebuild in 1 Region (eu-west-1).
-    - How: built anyway: point-in-time recovery on SystemStateTable (CDK id `FreshnessTable`) and `FeedbackTable` in production, and a versioned Corpus bucket (noncurrent versions expire after 30 days).
-    - Evidence: [D-26](../decision-log.md#d-26); `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`.
-- **NFR-REL-03** (`Implemented`) All serving resources must live in 1 Region.
-    - Target: eu-west-1 only, asserted on every stack.
-    - How: `ENV` in `infra/config.ts`; `AGENTS.md` rule 1.
-    - Evidence: `tests/architecture/region.architecture.test.ts`.
-- **NFR-REL-04** (`Implemented`) Generation must survive a model outage in 1 Region.
-    - Target: an `eu.` cross-Region inference profile routes across EU Regions.
-    - How: `modelArn` is an `eu.` profile ARN (`src/compose.ts`, `infra/retrieval-stack.ts`).
-    - Evidence: `tests/model-region-check.test.ts`.
-- **NFR-REL-05** (`Implemented`) Errors must never be thrown across module boundaries; every failure is a typed `Result`.
-    - Target: hard invariant.
-    - How: `src/core/result/result.ts`; `assertNever` on the error union in `handler.ts`; `AGENTS.md` rule 4.
-    - Evidence: `tests/architecture/no-aws-in-core.architecture.test.ts`.
-- **NFR-REL-06** (`Implemented`) A missing part of an answer must be visible, never silent.
-    - Target: a stale or partial index shows in `index.stale` and `index.partial`. A vector-only search shows `hybridFallback` on the audit record. A failed session save shows `sessionSaveFailed`. Every other failure is a typed error with a `kind`, a status and an audit record.
-    - How: `src/modules/router/router.ts`, `handler.ts`.
-    - Evidence: `src/modules/router/router.test.ts`.
-- **NFR-REL-07** (`Implemented`) A step may fail and let the answer continue without it only when the answer does not depend on it. Every other failure must be reported.
-    - Target: the Non-answer check, and conversation read, rewrite or save can fail without stopping an answer. Every retrieval, cost, freshness, grounding or audit failure is a typed error: 504 on timeout, 503 on the Content pause or an unreadable freshness state (`freshness/backend-unavailable`), 502 otherwise.
-    - How: `src/modules/router/router.ts`.
-    - Evidence: `router.test.ts`, `answer-policy.test.ts`, `dynamo-freshness-check.test.ts`.
-- **NFR-REL-08** (`Implemented`) When the Non-answer check is unavailable, the grounded answer must continue unchecked, so a check outage never refuses good answers.
-    - Target: by design.
-    - How: `answer-policy.ts`; ADR-0008.
-    - Evidence: `answer-policy.test.ts`.
-- **NFR-REL-09** (`Implemented`) A failed audit write must refuse the request on the answered path, and must be best effort on requests the API entry rejects.
-    - Target: different by design, so a flood of malformed requests cannot cause an outage.
-    - How: `src/modules/serving/handler.ts`, `lambda-handler.ts`.
-    - Evidence: `handler.test.ts`, `lambda-handler.test.ts`.
-- **NFR-REL-10** (`Implemented`) Ingestion must be crash-safe and at-least-once: a stopped importer call must leave no half-written document that a later run misses.
-    - Target: idempotent puts and deletes.
-    - How: the state file records the batch's keys as in-flight before the first corpus write. A later call moves them to `refetch`, fetches them again and adopts or rewrites each object with a conditional write; it deletes nothing (`ingestion/core/scope-run.ts`, ADR-0026).
-    - Evidence: `ingestion/tests/scope-run.test.ts`, `ingestion/tests/scope-run-batches.test.ts`.
-- **NFR-REL-11** (`Implemented`) Failed starts of a run must be kept for inspection and retry.
-    - Target: the sync schedule DLQ keeps messages 14 days and has an alarm on visible messages. The index request queue has its own DLQ (`IndexSourceDlq`) with an alarm. The importers run synchronously and have no DLQ.
-    - How: `ScheduleDlq` in `infra/constructs/import-source-construct.ts`.
-    - Evidence: `tests/architecture/sync-alarms.architecture.test.ts`.
-- **NFR-REL-12** (`Implemented`) Ingestion job starts must be safe to retry and must tolerate throttling.
-    - Target: a fixed `ClientToken` per run (SHA-256 of the execution name). 3 retries, 300 s apart, no backoff, on `BedrockAgent.ConflictException`, `ServiceQuotaExceededException` and `ThrottlingException` (`INDEX_CAPACITY_RETRY`). Any other start error goes to `FinaliseResult`, which never starts a second job.
-    - How: `infra/constructs/index-source-construct.ts`, `sync-timing.ts`.
-    - Evidence: `tests/index-source-construct.test.ts`.
-- **NFR-REL-13** (`Implemented`) Misconfiguration must fail at cold start, not as a runtime 502.
-    - Target: missing environment variables and non-positive integers throw at compose time. A missing `MODEL_ARN` fails the cold start; no ARN is made up.
-    - How: `src/compose.ts`, `ingestion/handlers/config.ts`.
-    - Evidence: `src/compose.test.ts`, `tests/architecture/env-contract.architecture.test.ts`.
-- **NFR-REL-14** (`Implemented`) Ingestion Lambdas must have a time limit, and a call must stop before the Lambda timeout.
-    - Target: the GitLab and Confluence importers run at most 15 min with 512 MB (`IMPORT_MEMORY_MB`). The importer Task timeout is 960 s. ImportSource has a 12 h backstop and IndexSource a 24 h backstop.
-    - How: an importer call stops 120 s before its timeout (`TIME_MARGIN_MS` in `ingestion/core/scope-worker.ts`) and saves the state file after every batch of 25 documents (`BATCH_SIZE` in `ingestion/core/scope-run.ts`). The cleanup Lambda stops 60 s before its timeout (`CLEANUP_TIME_MARGIN_MS` in `ingestion/handlers/cleanup-removed-content.ts`) and deletes up to 1,000 keys a request (`ingestion/core/cleanup-by-prefix.ts`).
-    - Evidence: `infra/constructs/source-import-construct.ts`, `infra/constructs/import-lambda.ts`, `sync-timing.ts`.
+We run 1 internal service in 1 Region, so we state no uptime figure. We state narrower requirements: a missing part of an answer is visible, a failure of an optional step does not stop the answer, and ingestion survives a stopped call.
+The requirements follow that order, after the 2 owner decisions on availability and recovery.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-REL-01 | `Not built (owner decision)` | An availability or uptime SLO. | None, by owner decision. This internal service needs no SLA and has no out-of-hours response. |
+| NFR-REL-02 | `Not built (owner decision)` | An RPO, an RTO and a disaster-recovery posture. | None, by owner decision. Recovery is a manual restore or rebuild in 1 Region (eu-west-1). We built some protection anyway: point-in-time recovery on SystemStateTable and `FeedbackTable` in production, and a versioned Corpus bucket where noncurrent versions expire after 30 days. |
+| NFR-REL-03 | `Implemented` | All serving resources must live in 1 Region. | eu-west-1 only, asserted on every stack. |
+| NFR-REL-04 | `Implemented` | Generation must survive a model outage in 1 Region. | An `eu.` cross-Region inference profile routes across EU Regions. |
+| NFR-REL-05 | `Implemented` | Errors must never be thrown across module boundaries; every failure is a typed `Result`. | Hard invariant. |
+| NFR-REL-06 | `Implemented` | A missing part of an answer must be visible, never silent. | A stale or partial index shows in `index.stale` and `index.partial`. A vector-only search shows `hybridFallback` on the audit record. A failed session save shows `sessionSaveFailed`. Every other failure is a typed error with a `kind`, a status and an audit record. |
+| NFR-REL-07 | `Implemented` | A step may fail and let the answer continue without it only when the answer does not depend on it. Every other failure must be reported. | The Non-answer check, and conversation read, rewrite or save, can fail without stopping an answer. Every retrieval, cost, freshness, grounding or audit failure is a typed error: 504 on timeout, 503 on the Content pause or an unreadable freshness state, and 502 otherwise. |
+| NFR-REL-08 | `Implemented` | When the Non-answer check is unavailable, the grounded answer must continue unchecked, so a check outage never refuses good answers. | By design. |
+| NFR-REL-09 | `Implemented` | A failed audit write must refuse the request on the answered path, and must be best effort on requests the API entry rejects. | The paths differ by design, so a flood of malformed requests cannot cause an outage. |
+| NFR-REL-10 | `Implemented` | Ingestion must be crash-safe and at-least-once: a stopped importer call must leave no half-written document that a later run misses. | Puts and deletes are idempotent. The state file records the batch's keys as in-flight before the first corpus write. A later call moves them to `refetch`, fetches them again and adopts or rewrites each object with a conditional write. It deletes nothing. |
+| NFR-REL-11 | `Implemented` | Failed starts of a run must be kept for inspection and retry. | The sync schedule DLQ keeps messages 14 days and has an alarm on visible messages. The index request queue has its own DLQ with an alarm. The importers run synchronously and have no DLQ. |
+| NFR-REL-12 | `Implemented` | Ingestion job starts must be safe to retry and must tolerate throttling. | Each run uses a fixed `ClientToken`, the SHA-256 of the execution name. A start retries 3 times, 300 s apart and with no backoff, on `BedrockAgent.ConflictException`, `ServiceQuotaExceededException` and `ThrottlingException`. Any other start error goes to `FinaliseResult`, which never starts a second job. |
+| NFR-REL-13 | `Implemented` | Misconfiguration must fail at cold start, not as a runtime 502. | Missing environment variables and non-positive integers throw at compose time. A missing `MODEL_ARN` fails the cold start; no ARN is made up. |
+| NFR-REL-14 | `Implemented` | Ingestion Lambdas must have a time limit, and a call must stop before the Lambda timeout. | The GitLab and Confluence importers run at most 15 min with 512 MB. The importer Task timeout is 960 s. ImportSource has a 12 h backstop and IndexSource a 24 h backstop. An importer call stops 120 s before its timeout and saves the state file after every batch of 25 documents. The cleanup Lambda stops 60 s before its timeout and deletes up to 1,000 keys a request. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-REL-01 | Not built | [D-26](../decision-log.md#d-26) |
+| NFR-REL-02 | SystemStateTable (CDK id `FreshnessTable`), `FeedbackTable`; `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` | [D-26](../decision-log.md#d-26) |
+| NFR-REL-03 | `ENV` in `infra/config.ts`; `AGENTS.md` rule 1 | `tests/architecture/region.architecture.test.ts` |
+| NFR-REL-04 | `modelArn` as an `eu.` profile ARN in `src/compose.ts`, `infra/retrieval-stack.ts` | `tests/model-region-check.test.ts` |
+| NFR-REL-05 | `src/core/result/result.ts`; `assertNever` on the error union in `handler.ts`; `AGENTS.md` rule 4 | `tests/architecture/no-aws-in-core.architecture.test.ts` |
+| NFR-REL-06 | `src/modules/router/router.ts`, `handler.ts` | `src/modules/router/router.test.ts` |
+| NFR-REL-07 | `src/modules/router/router.ts`; `freshness/backend-unavailable` | `router.test.ts`, `answer-policy.test.ts`, `dynamo-freshness-check.test.ts` |
+| NFR-REL-08 | `answer-policy.ts`; ADR-0008 | `answer-policy.test.ts` |
+| NFR-REL-09 | `src/modules/serving/handler.ts`, `lambda-handler.ts` | `handler.test.ts`, `lambda-handler.test.ts` |
+| NFR-REL-10 | `ingestion/core/scope-run.ts`; ADR-0026 | `ingestion/tests/scope-run.test.ts`, `ingestion/tests/scope-run-batches.test.ts` |
+| NFR-REL-11 | `ScheduleDlq` in `infra/constructs/import-source-construct.ts`; `IndexSourceDlq` | `tests/architecture/sync-alarms.architecture.test.ts` |
+| NFR-REL-12 | `INDEX_CAPACITY_RETRY`; `infra/constructs/index-source-construct.ts`, `sync-timing.ts` | `tests/index-source-construct.test.ts` |
+| NFR-REL-13 | `src/compose.ts`, `ingestion/handlers/config.ts` | `src/compose.test.ts`, `tests/architecture/env-contract.architecture.test.ts` |
+| NFR-REL-14 | `IMPORT_MEMORY_MB`; `TIME_MARGIN_MS` in `ingestion/core/scope-worker.ts`; `BATCH_SIZE` in `ingestion/core/scope-run.ts`; `CLEANUP_TIME_MARGIN_MS` in `ingestion/handlers/cleanup-removed-content.ts`; `ingestion/core/cleanup-by-prefix.ts` | `infra/constructs/source-import-construct.ts`, `infra/constructs/import-lambda.ts`, `sync-timing.ts` |
 
 ---
 
 ## 7. Security, access and data protection (`NFR-SEC`)
 
-- **NFR-SEC-01** (`Implemented`) In mode `none`, `/query` and `/feedback` are public and unauthenticated, with no IP allowlist. Mode `secret-header` must admit only callers with the shared secret.
-    - Target: owner decision (ADR-0019, ADR-0020). The accepted risk is a confidentiality risk. The modes are described in [architecture](architecture.md).
-    - How: `infra/constructs/query-api-construct.ts`, `src/implementations/serving/lambda-handler.ts`.
-    - Evidence: `tests/architecture/query-api.architecture.test.ts`, `tests/api-protection.test.ts`. Mode `none` is proven live in dev; mode `secret-header` is not yet proven in a deployed account.
-- **NFR-SEC-02** (`Implemented`) The REST API must have no resource policy and no `allowedCidrs` context key.
-    - Target: pinned by an architecture test.
-    - How: `query-api-construct.ts`.
-    - Evidence: `tests/architecture/query-api.architecture.test.ts`.
-- **NFR-SEC-04** (`Not built (owner decision)`) Per-user authentication and authorization (SSO).
-    - Target: absent on purpose. Accepted risk: no per-user audit, revocation, throttling or ACL.
-    - How: not built.
-    - Evidence: ADR-0019 (a change needs a new ADR).
-- **NFR-SEC-05** (`Partial`) Document-level ACLs or source-permission mirroring.
-    - Target: absent on purpose. The corpus holds only employee-readable projects and spaces configured for import.
-    - How: the allowlist in `ingestion/aws/allowlist.ts` (ADR-0010).
-    - Evidence: the configuration is the record (D-269). The owner review of what the service accounts can read is open ([failure-modes](failure-modes.md) S5).
-- **NFR-SEC-06** (`Not built (owner decision)`) Tenant isolation.
-    - Target: not applicable. There is 1 internal org-wide corpus and no tenant concept.
-    - How: not built.
-    - Evidence: `GLOSSARY.md`, ADR-0005, ADR-0010.
-- **NFR-SEC-07** (`Implemented`) Credentials must live in Secrets Manager. Environment variables hold only ARNs, and code reads the secret at run time.
-    - Target: required.
-    - How: `GitlabToken` and `ConfluenceToken` in `infra/ingestion-stack.ts`; `src/implementations/secrets/extension-secret.ts` for the shared secret; `docs/13_connecting_data_sources.md`.
-    - Evidence: `tests/no-committed-credentials.test.ts`, `tests/architecture/wiring.architecture.test.ts`.
-- **NFR-SEC-08** (`Implemented`) Corpus storage must be private, encrypted and TLS-only.
-    - Target: `BLOCK_ALL` public access, `S3_MANAGED` encryption, `enforceSSL: true`; static sites through CloudFront OAC.
-    - How: `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts`.
-    - Evidence: `tests/architecture/wiring.architecture.test.ts` ("creates a private, encrypted corpus bucket").
-- **NFR-SEC-09** (`Planned`) Customer-managed KMS keys for the corpus and the KB.
-    - Target: recommended by the AWS SRA; not adopted.
-    - How: not built.
-    - Evidence: ticket 66 (a KMS key for `/rag/audit-retrieval`).
-- **NFR-SEC-10** (`Planned`) A private network path (VPC endpoints or PrivateLink) to Bedrock and the KB.
-    - Target: not built. The public API has no network boundary (ADR-0019).
-    - How: not built.
-    - Evidence: ADR-0019; no ticket.
-- **NFR-SEC-11** (`Partial`) IAM grants must be least-privilege and name their resources.
-    - Target: the KB service role and the query Lambda grants name the KB ARN, the guardrail ARN, and the model and profile ARNs.
-    - How: `infra/constructs/query-api-construct.ts`. 2 documented exceptions: `bedrock:Rerank` is granted on `*` because it has no resource type (only when `rerankerModelArn` is set); `ConversationTable` gets only `GetItem` and `PutItem`; `FeedbackTable` gets only `PutItem`. On SystemStateTable each role gets only its own keys: the query role reads `content-pause`, `source#<source>` and `spend-stop` and updates `count#*`; the Budget watcher puts `spend-stop`; the Pipe role `FeedbackNotify/PipeRole` reads the `FeedbackTable` stream, publishes to `OpsAlerts` and sends to `FeedbackNotifyDlq`, with no SystemStateTable grant. `s3vectors:QueryVectors` and `GetVectors` are on the 1 index ARN.
-    - Evidence: `tests/architecture/query-api-iam.architecture.test.ts`. The deploy role is still admin-broad: the CDK CloudFormation execution role `cdk-hnb659fds-cfn-exec-role-<account>-eu-west-1` has `AdministratorAccess` attached (read live in dev with `ListAttachedRolePolicies`).
-- **NFR-SEC-12** (`Implemented`) Input must be validated and bounded at the API entry.
-    - Target: NFR-SCALE-04.
-    - How: `src/implementations/serving/lambda-handler.ts`.
-    - Evidence: `lambda-handler.test.ts`.
-- **NFR-SEC-13** (`Implemented`) Browser origins must be an explicit list (`allowedOrigins`). CORS controls what a browser may read, not who may call.
-    - Target: documented reason.
-    - How: `query-api-construct.ts`, `lambda-handler.ts`.
-    - Evidence: `tests/architecture/query-api.architecture.test.ts`.
-- **NFR-SEC-14** (`Implemented`) Audit records must be kept long enough to stand in for SSO, which ADR-0019 leaves out.
-    - Target: the audit log group keeps 1 month; operational log groups keep 1 month. Feedback rows expire after 30 days (`ttl`).
-    - How: `RetentionDays.ONE_MONTH` in `infra/retrieval-stack.ts` and `infra/constructs/log-retention.ts`; `dynamo-feedback.ts`.
-    - Evidence: `tests/architecture/stack-ownership.architecture.test.ts`, `tests/architecture/observability.architecture.test.ts`.
-- **NFR-SEC-15** (`Partial`) The system must handle personal data in the corpus, Question text and feedback comments: minimise it, redact it where built, and delete it by expiry.
-    - Target: owner rule ([D-236](../decision-log.md#d-236)): automatic expiry deletes personal data (periods: [data-flow inventory](data-flow-inventory.md)). TTL deletion can lag. Only the Owner's AWS role reads the audit logs.
-    - How, built: the expiry above; the input-output guardrail masks 6 types of personal data in answers (not names, emails, phones or usernames); the audit record keeps only a SHA-256 of a session id; error replies carry no internal detail; the Backstage plugin forwards only a SHA-256 of the user.
-    - How, not built: the Owner's audit-log role is not in this repo, and the full Question text goes unchanged to the audit log.
-    - Evidence: `tests/architecture/guardrail-version.architecture.test.ts`, `handler.test.ts`, `frontend/packages/backstage-plugin-rag-backend/test/router.test.ts`; `sessionHash` in `session-binding.ts`.
-- **NFR-SEC-16** (`Implemented`) Data residency: storage must stay in eu-west-1, and model calls must stay in the EU.
-    - Target: model calls may use `eu.` cross-Region inference profiles, which keep prompts inside the EU. Synth and the production config check refuse any other prefix (`assertEuModelArn`). Settled by the owner.
-    - How: `infra/config.ts` (`assertEuModelArn`); read [D-45](../decision-log.md#d-45) before you change a model ARN.
-    - Evidence: `tests/model-region-check.test.ts`, `tests/model-config.test.ts`.
-- **NFR-SEC-17** (`Implemented`) The grounding guardrail must do contextual grounding only (block or allow). Prompt-attack, content and PII policies must live in the separate input-output guardrail on the model call.
-    - Target: explicit constraint.
-    - How: `infra/constructs/query-guardrails.ts`. The grounding guardrail sets only `contextualGroundingPolicyConfig`; `InputOutputGuardrail` sets the content and PII policies.
-    - Evidence: ADR-0008.
+The system is an internal tool whose owner accepts a small set of risks on purpose: no per-user authentication, no document-level ACLs and a public API in mode `none`. Beyond those, we keep credentials in Secrets Manager, keep storage private and encrypted, keep IAM grants narrow, and keep data in the EU.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-SEC-01 | `Implemented` | In mode `none`, `/query` and `/feedback` are public and unauthenticated, with no IP allowlist. Mode `secret-header` must admit only callers with the shared secret. | An owner decision. The accepted risk is a confidentiality risk. The modes are described in [architecture](architecture.md). Mode `none` is proven live in dev; mode `secret-header` is not yet proven in a deployed account. |
+| NFR-SEC-02 | `Implemented` | The REST API must have no resource policy and no `allowedCidrs` context key. | An architecture test pins it. |
+| NFR-SEC-04 | `Not built (owner decision)` | Per-user authentication and authorization (SSO). | Absent on purpose. The accepted risk is no per-user audit, revocation, throttling or ACL. |
+| NFR-SEC-05 | `Partial` | Document-level ACLs or source-permission mirroring. | Absent on purpose. The corpus holds only employee-readable projects and spaces configured for import. The configuration is the record. The owner review of what the service accounts can read is open. |
+| NFR-SEC-06 | `Not built (owner decision)` | Tenant isolation. | Not applicable. There is 1 internal org-wide corpus and no tenant concept. |
+| NFR-SEC-07 | `Implemented` | Credentials must live in Secrets Manager. Environment variables hold only ARNs, and code reads the secret at run time. | Required. |
+| NFR-SEC-08 | `Implemented` | Corpus storage must be private, encrypted and TLS-only. | The bucket uses `BLOCK_ALL` public access, `S3_MANAGED` encryption and `enforceSSL: true`. Static sites go through CloudFront OAC. |
+| NFR-SEC-09 | `Planned` | Customer-managed KMS keys for the corpus and the KB. | The AWS SRA recommends them; we have not adopted them. Not built. |
+| NFR-SEC-10 | `Planned` | A private network path (VPC endpoints or PrivateLink) to Bedrock and the KB. | Not built. The public API has no network boundary. |
+| NFR-SEC-11 | `Partial` | IAM grants must be least-privilege and name their resources. | The KB service role and the query Lambda grants name the KB ARN, the guardrail ARN, and the model and profile ARNs. 2 documented exceptions: `bedrock:Rerank` is granted on `*` because it has no resource type (only when `rerankerModelArn` is set); `ConversationTable` gets only `GetItem` and `PutItem`, and `FeedbackTable` gets only `PutItem`. On SystemStateTable each role gets only its own keys. The query role reads `content-pause`, `source#<source>` and `spend-stop` and updates `count#*`. The Budget watcher puts `spend-stop`. The Pipe role reads the `FeedbackTable` stream, publishes to `OpsAlerts` and sends to `FeedbackNotifyDlq`, with no SystemStateTable grant. `s3vectors:QueryVectors` and `GetVectors` are on the 1 index ARN. The deploy role is still admin-broad: the CDK CloudFormation execution role has `AdministratorAccess` attached, read live in dev. |
+| NFR-SEC-12 | `Implemented` | Input must be validated and bounded at the API entry. | The bounds are those of NFR-SCALE-04. |
+| NFR-SEC-13 | `Implemented` | Browser origins must be an explicit list (`allowedOrigins`). CORS controls what a browser may read, not who may call. | The reason is documented. |
+| NFR-SEC-14 | `Implemented` | Audit records must be kept long enough to stand in for SSO, which ADR-0019 leaves out. | The audit log group keeps 1 month, and operational log groups keep 1 month. Feedback rows expire after 30 days. |
+| NFR-SEC-15 | `Partial` | The system must handle personal data in the corpus, Question text and feedback comments: minimise it, redact it where built, and delete it by expiry. | The owner rule is that automatic expiry deletes personal data. TTL deletion can lag. Only the Owner's AWS role reads the audit logs. Built: the expiry above, and an input-output guardrail that masks 6 types of personal data in answers (not names, emails, phones or usernames). The audit record keeps only a SHA-256 of a session id, error replies carry no internal detail, and the Backstage plugin forwards only a SHA-256 of the user. Not built: the Owner's audit-log role is not in this repo, and the full Question text goes unchanged to the audit log. |
+| NFR-SEC-16 | `Implemented` | Data residency: storage must stay in eu-west-1, and model calls must stay in the EU. | Model calls may use `eu.` cross-Region inference profiles, which keep prompts inside the EU. Synth and the production config check refuse any other prefix. The owner settled this. |
+| NFR-SEC-17 | `Implemented` | The grounding guardrail must do contextual grounding only (block or allow). Prompt-attack, content and PII policies must live in the separate input-output guardrail on the model call. | An explicit constraint. The grounding guardrail sets only `contextualGroundingPolicyConfig`, and `InputOutputGuardrail` sets the content and PII policies. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-SEC-01 | `infra/constructs/query-api-construct.ts`, `src/implementations/serving/lambda-handler.ts`; ADR-0019, ADR-0020 | `tests/architecture/query-api.architecture.test.ts`, `tests/api-protection.test.ts` |
+| NFR-SEC-02 | `query-api-construct.ts` | `tests/architecture/query-api.architecture.test.ts` |
+| NFR-SEC-04 | Not built | ADR-0019 (a change needs a new ADR) |
+| NFR-SEC-05 | The allowlist in `ingestion/aws/allowlist.ts`; ADR-0010 | [D-269](../decision-log.md#d-269); [failure-modes](failure-modes.md) S5 |
+| NFR-SEC-06 | Not built | `GLOSSARY.md`, ADR-0005, ADR-0010 |
+| NFR-SEC-07 | `GitlabToken` and `ConfluenceToken` in `infra/ingestion-stack.ts`; `src/implementations/secrets/extension-secret.ts` for the shared secret; `docs/13_connecting_data_sources.md` | `tests/no-committed-credentials.test.ts`, `tests/architecture/wiring.architecture.test.ts` |
+| NFR-SEC-08 | `infra/ingestion-stack.ts`, `infra/constructs/static-site-construct.ts` | `tests/architecture/wiring.architecture.test.ts` ("creates a private, encrypted corpus bucket") |
+| NFR-SEC-09 | Not built | Ticket 66 (a KMS key for `/rag/audit-retrieval`) |
+| NFR-SEC-10 | Not built | ADR-0019; no ticket |
+| NFR-SEC-11 | `infra/constructs/query-api-construct.ts`; Pipe role `FeedbackNotify/PipeRole`; deploy role `cdk-hnb659fds-cfn-exec-role-<account>-eu-west-1` | `tests/architecture/query-api-iam.architecture.test.ts`; `ListAttachedRolePolicies` read live in dev |
+| NFR-SEC-12 | `src/implementations/serving/lambda-handler.ts` | `lambda-handler.test.ts` |
+| NFR-SEC-13 | `query-api-construct.ts`, `lambda-handler.ts` | `tests/architecture/query-api.architecture.test.ts` |
+| NFR-SEC-14 | `RetentionDays.ONE_MONTH` in `infra/retrieval-stack.ts` and `infra/constructs/log-retention.ts`; `ttl` in `dynamo-feedback.ts` | `tests/architecture/stack-ownership.architecture.test.ts`, `tests/architecture/observability.architecture.test.ts` |
+| NFR-SEC-15 | [D-236](../decision-log.md#d-236); periods in the [data-flow inventory](data-flow-inventory.md); `sessionHash` in `session-binding.ts` | `tests/architecture/guardrail-version.architecture.test.ts`, `handler.test.ts`, `frontend/packages/backstage-plugin-rag-backend/test/router.test.ts` |
+| NFR-SEC-16 | `assertEuModelArn` in `infra/config.ts`; read [D-45](../decision-log.md#d-45) before you change a model ARN | `tests/model-region-check.test.ts`, `tests/model-config.test.ts` |
+| NFR-SEC-17 | `infra/constructs/query-guardrails.ts` | ADR-0008 |
 
 ---
 
 ## 8. Observability (`NFR-OBS`)
 
-- **NFR-OBS-01** (`Implemented`) Every response must link to its server-side logs.
-    - Target: `traceId` on every `/query` response and on the audit record (the API Gateway request id, or a new UUID).
-    - How: `src/modules/serving/handler.ts`, `lambda-handler.ts`.
-    - Evidence: `handler.test.ts`, `lambda-handler.test.ts`, `scripts/quick-check.mjs`.
-- **NFR-OBS-02** (`Implemented`) Serving health must alarm on defined thresholds.
-    - Target: API 5xx at 5 or more in 5 min; query Lambda errors at 5 or more in 5 min; Lambda throttles at 1 or more in 5 min; p95 duration at 20,000 ms or more in 5 min (80 % of the 25 s timeout); Budget watcher errors at 1 or more in 5 min.
-    - How: `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts`.
-    - Evidence: `tests/architecture/observability.architecture.test.ts`.
-- **NFR-OBS-03** (`Implemented`) Ingestion health must alarm.
-    - Target: each importer's `Errors` and `Duration` alarm; each sync machine's timed-out and aborted run alarms (6 h period); 1 email from each failed ImportSource or IndexSource run; the schedule DLQ alarm and the index request DLQ and queue-age alarms; a KB `number_of_resources_failed > 0` metric-filter alarm.
-    - How: `import-lambda.ts`, `ops-alarm.ts`, `import-source-construct.ts`, `s3-vectors-kb-construct.ts`. Alarm names and first actions: [RUNBOOK](../RUNBOOK.md).
-    - Evidence: `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/observability.architecture.test.ts`.
-- **NFR-OBS-04** (`Implemented`) Alarms must notify on breach and on recovery through 1 shared ops topic.
-    - Target: `addAlarmAction` and `addOkAction` on 1 `OpsAlerts` topic for both stacks. Missing data counts as not breaching, except for `SourceFreshnessAlarm-<source>`, where missing data counts as BREACHING because silence is the failure it watches.
-    - How: `infra/constructs/ops-alarm.ts`, `infra/ingestion-stack.ts`, `index-source-construct.ts`.
-    - Evidence: `tests/architecture/observability.architecture.test.ts`. A test alarm delivered by email is not proven yet.
-- **NFR-OBS-05** (`Partial`) A person must receive the alerts.
-    - Target: context `opsAlertEmail` adds an email subscription to `OpsAlerts`, and `infra/deployment-config.ts` requires it for production. The checked-in value is the placeholder `replace-me@example.invalid`, and the subscriber must confirm the AWS email.
-    - How: `EmailSubscription` in `infra/ingestion-stack.ts`.
-    - Evidence: `deployment/production.json` (`opsAlertEmail`).
-- **NFR-OBS-06** (`Implemented`) Every explicit log group must have a bounded retention.
-    - Target: an architecture test enforces it across the stacks.
-    - How: `infra/constructs/log-retention.ts`.
-    - Evidence: `tests/architecture/observability.architecture.test.ts` ("every explicit log group carries bounded retention").
-- **NFR-OBS-07** (`Implemented`) Refusals must be logged with the steps that blocked them, for later threshold tuning.
-    - Target: required by ADR-0008. The audit field is `steps` (D-221).
-    - How: `answer-policy.ts` carries `steps`; `handler.ts` writes them on refusals.
-    - Evidence: `answer-policy.test.ts`, `handler.test.ts`.
-- **NFR-OBS-08** (`Implemented`) The caller must see answer-usage telemetry.
-    - Target: `contextUsagePercent` (cited passages ÷ retrieved passages) on every answer.
-    - How: `src/modules/serving/handler.ts`.
-    - Evidence: `handler.test.ts`.
-- **NFR-OBS-09** (`Implemented`) The system must offer an operational dashboard.
-    - Target: none stated. 1 CloudWatch dashboard shows the query metrics.
-    - How: `infra/constructs/observability-construct.ts` (`Dashboard`).
-    - Evidence: `tests/architecture/observability.architecture.test.ts`.
+When something fails we want to find the cause from the response alone and to hear about it without watching a console.
+So each response carries a trace id that leads to its logs, alarms cover both the serving path and ingestion, and one shared topic sends the alerts to a person.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-OBS-01 | `Implemented` | Every response must link to its server-side logs. | A `traceId` is on every `/query` response and on the audit record. It is the API Gateway request id, or a new UUID. |
+| NFR-OBS-02 | `Implemented` | Serving health must alarm on defined thresholds. | The thresholds are API 5xx at 5 or more in 5 min, query Lambda errors at 5 or more in 5 min, Lambda throttles at 1 or more in 5 min, p95 duration at 20,000 ms or more in 5 min (80 % of the 25 s timeout), and Budget watcher errors at 1 or more in 5 min. |
+| NFR-OBS-03 | `Implemented` | Ingestion health must alarm. | Each importer has an `Errors` and a `Duration` alarm. Each sync machine has alarms for timed-out and aborted runs, on a 6 h period. Each failed ImportSource or IndexSource run sends 1 email. The schedule DLQ, the index request DLQ and the queue age each have an alarm. A KB metric-filter alarm fires on `number_of_resources_failed > 0`. |
+| NFR-OBS-04 | `Implemented` | Alarms must notify on breach and on recovery through 1 shared ops topic. | Both stacks use 1 `OpsAlerts` topic, with an alarm action and an OK action. Missing data counts as not breaching, except for `SourceFreshnessAlarm-<source>`, where missing data counts as BREACHING because silence is the failure it watches. A test alarm delivered by email is not proven yet. |
+| NFR-OBS-05 | `Partial` | A person must receive the alerts. | The context `opsAlertEmail` adds an email subscription to `OpsAlerts`, and production requires it. The checked-in value is the placeholder `replace-me@example.invalid`, and the subscriber must confirm the AWS email. |
+| NFR-OBS-06 | `Implemented` | Every explicit log group must have a bounded retention. | An architecture test enforces it across the stacks. |
+| NFR-OBS-07 | `Implemented` | Refusals must be logged with the steps that blocked them, for later threshold tuning. | ADR-0008 requires it. The audit field is `steps`. |
+| NFR-OBS-08 | `Implemented` | The caller must see answer-usage telemetry. | `contextUsagePercent` (cited passages ÷ retrieved passages) is on every answer. |
+| NFR-OBS-09 | `Implemented` | The system must offer an operational dashboard. | No target. 1 CloudWatch dashboard shows the query metrics. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-OBS-01 | `src/modules/serving/handler.ts`, `lambda-handler.ts` | `handler.test.ts`, `lambda-handler.test.ts`, `scripts/quick-check.mjs` |
+| NFR-OBS-02 | `infra/constructs/query-api-construct.ts`, `cost-control-construct.ts` | `tests/architecture/observability.architecture.test.ts` |
+| NFR-OBS-03 | `import-lambda.ts`, `ops-alarm.ts`, `import-source-construct.ts`, `s3-vectors-kb-construct.ts`; alarm names and first actions in the [RUNBOOK](../RUNBOOK.md) | `tests/architecture/sync-alarms.architecture.test.ts`, `tests/architecture/observability.architecture.test.ts` |
+| NFR-OBS-04 | `addAlarmAction`, `addOkAction`; `infra/constructs/ops-alarm.ts`, `infra/ingestion-stack.ts`, `index-source-construct.ts` | `tests/architecture/observability.architecture.test.ts` |
+| NFR-OBS-05 | `EmailSubscription` in `infra/ingestion-stack.ts`; `infra/deployment-config.ts` | `deployment/production.json` (`opsAlertEmail`) |
+| NFR-OBS-06 | `infra/constructs/log-retention.ts` | `tests/architecture/observability.architecture.test.ts` ("every explicit log group carries bounded retention") |
+| NFR-OBS-07 | `answer-policy.ts` carries `steps`; `handler.ts` writes them on refusals; D-221 | `answer-policy.test.ts`, `handler.test.ts` |
+| NFR-OBS-08 | `src/modules/serving/handler.ts` | `handler.test.ts` |
+| NFR-OBS-09 | `infra/constructs/observability-construct.ts` (`Dashboard`) | `tests/architecture/observability.architecture.test.ts` |
 
 ---
 
 ## 9. Maintainability and testability (`NFR-MAINT`)
 
-- **NFR-MAINT-01** (`Implemented`) `src/core/**` and `src/modules/**` must import no AWS SDK. AWS code lives only in `src/implementations/**` and `infra/**`.
-    - Target: hard invariant.
-    - How: ESLint `no-restricted-imports` (`eslint.config.mjs`) and an architecture test; `AGENTS.md` rule 3.
-    - Evidence: `tests/architecture/no-aws-in-core.architecture.test.ts`, `tests/architecture/interface-fake-coverage.architecture.test.ts`.
-- **NFR-MAINT-02** (`Implemented`) Every external-boundary interface must have 1 production implementation and 1 fake. An interface swaps implementations in production only with 2 or more production implementations.
-    - Target: hard invariant (ADR-0012).
-    - How: `src/implementations/fake/`.
-    - Evidence: `tests/architecture/interface-fake-coverage.architecture.test.ts`, `answer-generation-fake-contract.test.ts`.
-- **NFR-MAINT-03** (`Implemented`) Architecture rules must be executable tests, not prose.
-    - Target: 18 architecture test suites in `tests/architecture/`. Topics: Region, stack ownership, wiring, implementations, observability, alarm names, query API shape and IAM, no AWS in core, sync alarms, cadence and machines, environment and response contracts, and others.
-    - How: `tests/architecture/*.architecture.test.ts`. An architecture test changes only with an ADR (`AGENTS.md` rule 9).
-    - Evidence: the files.
-- **NFR-MAINT-04** (`Implemented`) 1 green checkpoint must check every change.
-    - Target: 3 checks, run 1 at a time. (1) `pnpm run check` = `typecheck`, `lint`, `lint:mermaid`, `test` (the ingestion tests included), `synth`. (2) `cd eval && python3 -m unittest discover -s tests -t .`. (3) `zensical build --strict`.
-    - How: `package.json`; `AGENTS.md` ("Workflow for a ticket").
-    - Evidence: the 3 commands. No GitLab CI run of the same jobs yet.
-- **NFR-MAINT-05** (`Implemented`) The application layer must run end to end with no AWS (fakes only).
-    - Target: `createFakeRouter()` wires the whole query path on fakes.
-    - How: `src/compose.ts`.
-    - Evidence: `src/compose.test.ts`.
-- **NFR-MAINT-06** (`Implemented`) Ingestion tests must run with no AWS calls and no extra test packages.
-    - Target: vitest and in-memory fakes. The live suites in `ingestion/tests/live/` are opt-in and skip without their variable.
-    - How: `ingestion/tests/support/`.
-    - Evidence: `ingestion/AGENTS.md`, `ingestion/tests/fake-s3.test.ts`.
-- **NFR-MAINT-07** (`Implemented`) A dependency must be added only when it removes more code than it adds or does platform work. No framework is banned by name.
-    - Target: ADR-0014 library strategy.
-    - How: `package.json` (CDK, vitest, tsx, AWS SDK only).
-    - Evidence: ADR-0014.
-- **NFR-MAINT-08** (`Partial`) Continuous integration must run the green checkpoint on every change.
-    - Target: `.gitlab-ci.yml` runs the checks in 5 `validate` jobs. The pipeline has not run in GitLab, and GitHub does not run it.
-    - How: `README.md` (CI), [CI pipeline](../ci-pipeline.md).
-    - Evidence: none yet.
-- **NFR-MAINT-09** (`Implemented`) Decisions must be recorded as ADRs or numbered `D-#` log entries, in step with the prose docs and the glossary.
-    - Target: 15 ADRs and a numbered decision log. An ADR wins over prose.
-    - How: `docs/adr/`, `docs/decision-log.md`.
-    - Evidence: `AGENTS.md`.
-- **NFR-MAINT-10** (`Implemented`) The API response and the source record must each have 1 contract file that both sides test against.
-    - Target: `contracts/query-response.contract.json`, `contracts/source-record.contract.json`.
-    - How: `contracts/`.
-    - Evidence: `tests/architecture/query-response-contract.architecture.test.ts`, `frontend/packages/backstage-plugin-rag/test/chat/contract.test.ts`, `src/implementations/dynamo/source-record.contract.test.ts`, `ingestion/tests/source-record.test.ts`.
-- **NFR-MAINT-11** (`Partial`) The docs must build with no broken links and state the numbers the code uses. Current guides hold no live account id or URL, give no reader a dangerous command, and use plain words.
-    - Target: `AGENTS.md` rule 10; owner rule: plain language.
-    - How: `mkdocs.yml`.
-    - Evidence: `zensical build --strict`, `tests/doc-drift.test.ts`, `tests/deploy-guide.test.ts`, `tests/doc-unsafe-commands.test.ts`, `tests/glossary-terms.test.ts`. No automatic check covers plain language.
+We keep the code easy to change by making the architecture rules executable and by running the whole application on fakes without AWS.
+Most rules below run as a test or a check.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-MAINT-01 | `Implemented` | `src/core/**` and `src/modules/**` must import no AWS SDK. AWS code lives only in `src/implementations/**` and `infra/**`. | Hard invariant. An ESLint rule and an architecture test enforce it. |
+| NFR-MAINT-02 | `Implemented` | Every external-boundary interface must have 1 production implementation and 1 fake. An interface swaps implementations in production only with 2 or more production implementations. | Hard invariant. |
+| NFR-MAINT-03 | `Implemented` | Architecture rules must be executable tests, not prose. | 18 architecture test suites cover Region, stack ownership, wiring, implementations, observability, alarm names, query API shape and IAM, no AWS in core, sync alarms, cadence and machines, environment and response contracts, and others. An architecture test changes only with an ADR. |
+| NFR-MAINT-04 | `Implemented` | 1 green checkpoint must check every change. | The checkpoint has 3 checks, run 1 at a time. The first is the `check` script: `typecheck`, `lint`, `lint:mermaid`, `test` (the ingestion tests included) and `synth`. The second is the eval unit tests. The third is the strict documentation build. No GitLab CI run of the same jobs exists yet. |
+| NFR-MAINT-05 | `Implemented` | The application layer must run end to end with no AWS (fakes only). | `createFakeRouter()` wires the whole query path on fakes. |
+| NFR-MAINT-06 | `Implemented` | Ingestion tests must run with no AWS calls and no extra test packages. | The tests use vitest and in-memory fakes. The live suites are opt-in and skip without their variable. |
+| NFR-MAINT-07 | `Implemented` | A dependency must be added only when it removes more code than it adds or does platform work. No framework is banned by name. | The library strategy of ADR-0014. The dependencies are CDK, vitest, tsx and the AWS SDK only. |
+| NFR-MAINT-08 | `Partial` | Continuous integration must run the green checkpoint on every change. | The CI configuration runs the checks in 5 `validate` jobs. The pipeline has not run in GitLab, and GitHub does not run it. |
+| NFR-MAINT-09 | `Implemented` | Decisions must be recorded as ADRs or numbered `D-#` log entries, in step with the prose docs and the glossary. | 15 ADRs and a numbered decision log. An ADR wins over prose. |
+| NFR-MAINT-10 | `Implemented` | The API response and the source record must each have 1 contract file that both sides test against. | The files are `contracts/query-response.contract.json` and `contracts/source-record.contract.json`. |
+| NFR-MAINT-11 | `Partial` | The docs must build with no broken links and state the numbers the code uses. Current guides hold no live account id or URL, give no reader a dangerous command, and use plain words. | The rules are `AGENTS.md` rule 10 and the owner rule of plain language. No automatic check covers plain language. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-MAINT-01 | ESLint `no-restricted-imports` in `eslint.config.mjs`; `AGENTS.md` rule 3 | `tests/architecture/no-aws-in-core.architecture.test.ts`, `tests/architecture/interface-fake-coverage.architecture.test.ts` |
+| NFR-MAINT-02 | `src/implementations/fake/`; ADR-0012 | `tests/architecture/interface-fake-coverage.architecture.test.ts`, `answer-generation-fake-contract.test.ts` |
+| NFR-MAINT-03 | 18 suites in `tests/architecture/`, named `*.architecture.test.ts`; `AGENTS.md` rule 9 | The files |
+| NFR-MAINT-04 | `pnpm run check`; `cd eval && python3 -m unittest discover -s tests -t .`; `zensical build --strict`; `package.json`; `AGENTS.md` ("Workflow for a ticket") | The 3 commands |
+| NFR-MAINT-05 | `src/compose.ts` | `src/compose.test.ts` |
+| NFR-MAINT-06 | `ingestion/tests/support/`; the live suites in `ingestion/tests/live/` | `ingestion/AGENTS.md`, `ingestion/tests/fake-s3.test.ts` |
+| NFR-MAINT-07 | `package.json`; ADR-0014 | ADR-0014 |
+| NFR-MAINT-08 | `.gitlab-ci.yml`; `README.md` (CI); [CI pipeline](../ci-pipeline.md) | None yet |
+| NFR-MAINT-09 | `docs/adr/`, `docs/decision-log.md` | `AGENTS.md` |
+| NFR-MAINT-10 | `contracts/` | `tests/architecture/query-response-contract.architecture.test.ts`, `frontend/packages/backstage-plugin-rag/test/chat/contract.test.ts`, `src/implementations/dynamo/source-record.contract.test.ts`, `ingestion/tests/source-record.test.ts` |
+| NFR-MAINT-11 | `mkdocs.yml` | `zensical build --strict`, `tests/doc-drift.test.ts`, `tests/deploy-guide.test.ts`, `tests/doc-unsafe-commands.test.ts`, `tests/glossary-terms.test.ts` |
 
 ---
 
 ## 10. Operational constraints (`NFR-OPS`)
 
-- **NFR-OPS-01** (`Implemented`) Every stack must deploy to eu-west-1 and fail if pinned elsewhere.
-    - Target: hard invariant.
-    - How: asserted in each stack constructor (`infra/app.ts`, `ingestion-stack.ts`, `retrieval-stack.ts`).
-    - Evidence: `tests/architecture/region.architecture.test.ts`.
-- **NFR-OPS-02** (`Implemented`) Production stacks must resist accidental deletion.
-    - Target: `--context env=prod` sets `RemovalPolicy.RETAIN` and CloudFormation `terminationProtection`.
-    - How: `buildApp` in `infra/app.ts`.
-    - Evidence: `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts`.
-- **NFR-OPS-03** (`Implemented`) Every deploy must supply the model ARN. Without it, the deploy fails.
-    - Target: `--context modelArn=<eu. profile ARN>` on every `RagRetrievalStack` deploy.
-    - How: `infra/retrieval-stack.ts`.
-    - Evidence: `README.md` (Deploy), [dev deploy guide](../deploy-dev-from-a-laptop.md).
-- **NFR-OPS-04** (`Implemented`) Model IDs must never be made up. A missing `MODEL_ARN` must fail at cold start instead of calling an invented ARN.
-    - Target: hard working rule.
-    - How: `src/compose.ts`, `query-api-construct.ts`; `AGENTS.md` rule 2.
-    - Evidence: `src/compose.test.ts`.
-- **NFR-OPS-05** (`Partial`) Generation must run on a model the owner approves, set as configuration and inside the EU.
-    - Target: `modelArn` (and optional `nonAnswerCheckModelArn`) from CDK context. `scripts/deploy-dev.sh` defaults to the `eu.` Claude Haiku 4.5 profile.
-    - How: [D-45](../decision-log.md#d-45), [D-52](../decision-log.md#d-52), `MODEL_PROFILE_ID` in `scripts/deploy-dev.sh`.
-    - Evidence: open, owner: choose the production model (ticket 14).
-- **NFR-OPS-06** (`Partial`) Laptops must deploy dev only. Production must deploy only through CI behind a manual approval that shows `cdk diff`.
-    - Target: hard rule.
-    - How: the 2 manual jobs `deployment:review` and `deployment:production` in `.gitlab-ci.yml`; `AGENTS.md` ("Deploying").
-    - Evidence: `tests/production-deploy-guard.test.ts`, `tests/block-non-dev-deploy-hook.test.ts`. The GitLab CI pipeline has not run.
-- **NFR-OPS-07** (`Partial`) An Owner must be able to stop all spend within minutes.
-    - Target: the Spend stop blocks answer requests only. It does not stop ingestion spend: import, embedding and ingestion jobs keep running. To stop them, follow "To stop ingestion" in the [RUNBOOK](../RUNBOOK.md#spend-stop-blocks-all-query-spend).
-    - How: `docs/RUNBOOK.md` "Spend stop".
-    - Evidence: no production Spend stop drill has run.
-- **NFR-OPS-08** (`Retired`) The bundled generation prompt file must keep 2 placeholders.
-    - Target: not applicable. The file went with the removed `RetrieveAndGenerate` rollback. The Converse prompt is the `SYSTEM_PROMPT` constant.
-    - How: retired.
-    - Evidence: [D-203](../decision-log.md#d-203), `src/implementations/bedrock/converse-generation.ts`.
-- **NFR-OPS-09** (`Implemented`) A change to a create-once KB or index setting must need a maintenance window (empty the index, destroy, redeploy), and the runbook must write the procedure.
-    - Target: operational constraint ([D-22](../decision-log.md#d-22)).
-    - How: `docs/RUNBOOK.md` "Known operational caveats".
-    - Evidence: D-22.
-- **NFR-OPS-10** (`Implemented`) A runbook must give each alarm its meaning and first action, and a failure-mode list must say what can fail and what catches it.
-    - Target: 1 row in `docs/RUNBOOK.md` per pinned alarm id; [failure-modes.md](failure-modes.md).
-    - How: `docs/RUNBOOK.md`, `docs/system/failure-modes.md`.
-    - Evidence: `tests/architecture/alarm-names.architecture.test.ts`, `tests/doc-drift.test.ts`.
-- **NFR-OPS-11** (`Implemented`) A new machine, a target account and a deployment must each have a check.
-    - Target: `./scripts/toolchain-check.sh` prints 1 PASS or FAIL line per tool. `./scripts/deploy-dev.sh --checks` checks the account read-only. `pnpm run quick-check` checks a deployment.
-    - How: `scripts/toolchain-check.sh`, `scripts/deploy-dev.sh`, `scripts/quick-check.mjs`.
-    - Evidence: `tests/toolchain-check-script.test.ts`, `tests/deploy-checks-cli.test.ts`, `tests/quick-check-script.test.ts`.
-- **NFR-OPS-12** (`Partial`) A person or agent with no context must be able to deploy to the company account from `DEPLOYER.md`. A dev account uses `docs/deploy-dev-from-a-laptop.md`. Steps that only the person with AWS admin rights can do are marked.
-    - Target: owner goal.
-    - How: `DEPLOYER.md`, `docs/deploy-dev-from-a-laptop.md`.
-    - Evidence: `tests/deploy-guide.test.ts`. No deploy by the deployer agent in the company account yet.
+Operators and deployers need to know what the system refuses to do, such as deploy outside the EU or deploy production from a laptop, and which checks and documents guide them.
+Several of them are hard rules, and the status column shows which ones a test or script enforces.
+
+| ID | Status | Requirement | Target and how |
+|---|---|---|---|
+| NFR-OPS-01 | `Implemented` | Every stack must deploy to eu-west-1 and fail if pinned elsewhere. | Hard invariant, asserted in each stack constructor. |
+| NFR-OPS-02 | `Implemented` | Production stacks must resist accidental deletion. | `--context env=prod` sets `RemovalPolicy.RETAIN` and CloudFormation `terminationProtection`. |
+| NFR-OPS-03 | `Implemented` | Every deploy must supply the model ARN. Without it, the deploy fails. | Every `RagRetrievalStack` deploy takes `--context modelArn=<eu. profile ARN>`. |
+| NFR-OPS-04 | `Implemented` | Model IDs must never be made up. A missing `MODEL_ARN` must fail at cold start instead of calling an invented ARN. | Hard working rule. |
+| NFR-OPS-05 | `Partial` | Generation must run on a model the owner approves, set as configuration and inside the EU. | `modelArn` and the optional `nonAnswerCheckModelArn` come from CDK context. The dev deploy script defaults to the `eu.` Claude Haiku 4.5 profile. Open: the owner chooses the production model. |
+| NFR-OPS-06 | `Partial` | Laptops must deploy dev only. Production must deploy only through CI behind a manual approval that shows `cdk diff`. | Hard rule. The CI file has 2 manual jobs, `deployment:review` and `deployment:production`. The GitLab CI pipeline has not run. |
+| NFR-OPS-07 | `Partial` | An Owner must be able to stop all spend within minutes. | The Spend stop blocks answer requests only. It does not stop ingestion spend: import, embedding and ingestion jobs keep running. To stop them, follow "To stop ingestion" in the [RUNBOOK](../RUNBOOK.md#spend-stop-blocks-all-query-spend). No production Spend stop drill has run. |
+| NFR-OPS-08 | `Retired` | The bundled generation prompt file must keep 2 placeholders. | Not applicable. The file went with the removed `RetrieveAndGenerate` rollback. The Converse prompt is the `SYSTEM_PROMPT` constant. |
+| NFR-OPS-09 | `Implemented` | A change to a create-once KB or index setting must need a maintenance window (empty the index, destroy, redeploy), and the runbook must write the procedure. | An operational constraint. |
+| NFR-OPS-10 | `Implemented` | A runbook must give each alarm its meaning and first action, and a failure-mode list must say what can fail and what catches it. | The runbook has 1 row per pinned alarm id. |
+| NFR-OPS-11 | `Implemented` | A new machine, a target account and a deployment must each have a check. | The toolchain check prints 1 PASS or FAIL line per tool. The dev deploy script with `--checks` checks the account read-only. The quick check checks a deployment. |
+| NFR-OPS-12 | `Partial` | A person or agent with no context must be able to deploy to the company account from `DEPLOYER.md`. A dev account uses `docs/deploy-dev-from-a-laptop.md`. Steps that only the person with AWS admin rights can do are marked. | The owner goal. No deploy by the deployer agent in the company account yet. |
+
+Where it lives:
+
+| ID | Names | Evidence |
+|---|---|---|
+| NFR-OPS-01 | `infra/app.ts`, `ingestion-stack.ts`, `retrieval-stack.ts` | `tests/architecture/region.architecture.test.ts` |
+| NFR-OPS-02 | `buildApp` in `infra/app.ts` | `infra/ingestion-stack.ts`, `infra/retrieval-stack.ts` |
+| NFR-OPS-03 | `infra/retrieval-stack.ts` | `README.md` (Deploy), [dev deploy guide](../deploy-dev-from-a-laptop.md) |
+| NFR-OPS-04 | `src/compose.ts`, `query-api-construct.ts`; `AGENTS.md` rule 2 | `src/compose.test.ts` |
+| NFR-OPS-05 | [D-45](../decision-log.md#d-45), [D-52](../decision-log.md#d-52); `MODEL_PROFILE_ID` in `scripts/deploy-dev.sh` | Open, owner: choose the production model (ticket 14) |
+| NFR-OPS-06 | `deployment:review`, `deployment:production` in `.gitlab-ci.yml`; `AGENTS.md` ("Deploying") | `tests/production-deploy-guard.test.ts`, `tests/block-non-dev-deploy-hook.test.ts` |
+| NFR-OPS-07 | `docs/RUNBOOK.md` "Spend stop" | None |
+| NFR-OPS-08 | Retired | [D-203](../decision-log.md#d-203), `src/implementations/bedrock/converse-generation.ts` |
+| NFR-OPS-09 | `docs/RUNBOOK.md` "Known operational caveats"; [D-22](../decision-log.md#d-22) | D-22 |
+| NFR-OPS-10 | `docs/RUNBOOK.md`, `docs/system/failure-modes.md`; [failure-modes.md](failure-modes.md) | `tests/architecture/alarm-names.architecture.test.ts`, `tests/doc-drift.test.ts` |
+| NFR-OPS-11 | `./scripts/toolchain-check.sh`, `./scripts/deploy-dev.sh --checks`, `pnpm run quick-check`; `scripts/toolchain-check.sh`, `scripts/deploy-dev.sh`, `scripts/quick-check.mjs` | `tests/toolchain-check-script.test.ts`, `tests/deploy-checks-cli.test.ts`, `tests/quick-check-script.test.ts` |
+| NFR-OPS-12 | `DEPLOYER.md`, `docs/deploy-dev-from-a-laptop.md` | `tests/deploy-guide.test.ts` |
 
 ---
 
 ## 11. Where non-functional targets are missing
+
+Six gaps remain. Each item names the rows it affects, what closes it, and who closes it.
 
 1. **No latency target.** No p50 or p95 budget exists. No uptime SLO and no RPO or RTO is an owner decision, not a gap. Rows: `NFR-LAT-05`. Closes with: a stated latency budget. Owner: Owner.
 2. **The cost ceiling is not checked against a bill.** The production budget comes from an estimate of 0.07 USD a question. Rows: `NFR-COST-04`, `NFR-COST-10`. Closes with: the first real bill. Owner: Owner.
