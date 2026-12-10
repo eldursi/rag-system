@@ -7,48 +7,46 @@
 
 ## Context
 
-Ingestion is the part of the system that copies GitLab and Confluence pages into the corpus and asks the
-Knowledge Base to index them. It runs as 6 Lambdas: the GitLab importer, the Confluence importer, the
-cleanup of removed projects or spaces, the acceptance Lambda, the finalisation Lambda and the index queue
-consumer.
+Ingestion is the part of the system that copies GitLab and Confluence pages into the corpus and asks the Knowledge Base to index them. It runs as 6 Lambdas: the GitLab importer, the Confluence importer, the cleanup of removed projects or spaces, the acceptance Lambda, the finalisation Lambda and the index queue consumer.
 
-Node.js and TypeScript are Dunelm's main programming language and runtime. The query Lambda and every
-other Lambda in the system already use them. Ingestion needs nothing that only another language
-provides: it calls the GitLab and Confluence REST APIs and a small set of AWS services.
+Node.js and TypeScript are Dunelm's main programming language and runtime, and the query Lambda and every other Lambda in the system already use them. Ingestion needs nothing that only another language provides, because it calls the GitLab and Confluence REST APIs and a small set of AWS services.
 
-A second language for ingestion would add a second toolchain, a second test runner and a second
-layering rule. The query Lambda and ingestion also share contracts, such as the shape of an index
-request. With 2 languages, each contract exists twice and 2 test suites must keep the copies in step.
+A second language for ingestion would therefore add a second toolchain, a second test runner and a second layering rule. Additionally, the query Lambda and ingestion share contracts, such as the shape of an index request. With 2 languages, each of those contracts exists twice, and 2 test suites must keep the copies in step.
 
 ## Decision
 
-The 6 ingestion Lambdas run on Node.js 24, are written in TypeScript, and are bundled with
-`NodejsFunction` like every other Lambda. The reason is consistency with Dunelm's main language and
-with the rest of the system.
+We run the 6 ingestion Lambdas on Node.js 24, write them in TypeScript and bundle them like every other Lambda in the system. The reason is consistency with Dunelm's main language and with the rest of the system.
 
-The code lives in `ingestion/`, in 4 folders:
+All ingestion code lives in 1 top-level folder with 4 parts:
 
-- `ingestion/core/`: code with no AWS SDK import: the engine, metadata files and source content
-- `ingestion/sources/`: the GitLab and Confluence REST clients and adapters
-- `ingestion/aws/`: the S3, DynamoDB, Step Functions, Bedrock, CloudWatch and Secrets Manager adapters
-- `ingestion/handlers/`: 1 entry file per Lambda. These are the only files that read `process.env`.
+- The core holds the code with no AWS SDK import: the engine, the metadata files and the source content.
+- The sources part holds the GitLab and Confluence REST clients and adapters.
+- The AWS part holds the adapters for S3, DynamoDB, Step Functions, Bedrock, CloudWatch and Secrets Manager.
+- The handlers part holds 1 entry file per Lambda. These are the only files that read the process environment.
 
-We considered Python. We did not choose it because it is not Dunelm's main language, and it adds a
-second toolchain and a second copy of every shared contract.
+We considered Python. We did not choose it because it is not Dunelm's main language, and it adds a second toolchain and a second copy of every shared contract.
 
-We considered putting the code under `src/`. We did not choose it because `src/` is the query Lambda,
-with its own rule for environment variables and 1 wiring file.
+We also considered putting the code in the query Lambda's folder. We did not choose that, because the query Lambda has its own rule for environment variables and 1 wiring file.
 
 ## Consequences
 
-- **1 toolchain for all production code:** 1 language, 1 test runner and 1 layering rule. The query
-  Lambda and ingestion share contract types directly.
-- **No Python in ingestion.** A test fails on any `.py` file under `ingestion/`.
-- **5 AWS SDK dependencies, approved by the owner:** `@aws-sdk/client-s3`, `client-sfn`,
-  `client-bedrock-agent`, `client-cloudwatch` and `client-secrets-manager`.
-- **Source API calls refuse redirects.** The HTTP client sets `redirect: 'error'`, so no access token
-  follows a redirect to another host.
-- **Python stays in the repository** for `eval/` and the docs builder, `zensical`. No production code is
-  Python.
-- We revisit this decision if Dunelm changes its main language, or if ingestion needs a library that
-  exists only for another language.
+Ingestion and the query Lambda share 1 toolchain, with 1 language, 1 test runner and 1 layering rule, and they share contract types directly. As a result, no production code is Python, and a test fails on any `.py` file under the ingestion folder. Python stays in the repository only for the evaluation code and for `zensical`, the docs builder.
+
+Ingestion depends on 5 AWS SDK packages, and the owner approved them.
+
+The HTTP client for the source APIs refuses redirects. Therefore no access token follows a redirect to another host.
+
+We revisit this decision if Dunelm changes its main language, or if ingestion needs a library that exists only for another language.
+
+### Where it lives
+
+| What | Where |
+| --- | --- |
+| Ingestion code (top-level folder `ingestion/`) | `ingestion/core/`, `ingestion/sources/`, `ingestion/aws/`, `ingestion/handlers/` |
+| Only files that read the environment | `process.env`, in `ingestion/handlers/` |
+| Bundling | `NodejsFunction` |
+| Query Lambda folder (not used for ingestion) | `src/` |
+| Test that fails on a `.py` file | `tests/no-python-ingestion.test.ts` |
+| The 5 AWS SDK packages | `@aws-sdk/client-s3`, `client-sfn`, `client-bedrock-agent`, `client-cloudwatch`, `client-secrets-manager` |
+| Redirect refusal | `redirect: 'error'` in the HTTP client |
+| Python that stays | `eval/` and `zensical` |
