@@ -51,8 +51,8 @@ Send this list to the owner in 1 message. Each answer fills the setting named in
 1. **API protection** (`apiProtection`). "Do you accept, in writing, that anyone who learns the API
    address can read every indexed page?"
    - Written yes: use `none`, the default.
-   - Anything else: use `secret-header`. Then only the Backstage backend plugin can call
-     the API. It sends a shared secret in the header `x-rag-shared-secret` (section 4, step 9).
+   - Anything else: use `secret-header`. Then the API accepts only requests that carry the shared
+     secret. The Backstage backend plugin sends it in the header `x-rag-shared-secret` (section 4, step 9).
    - If the company protects its other APIs in another way (IAM, a private API, a login), stop
      and report (section 8). This repository has no third mode.
 2. **GitLab projects** (`gitlabProjects`). "Which GitLab projects may the system index? Give each full
@@ -159,7 +159,7 @@ Do each check below. Write down every value: section 3 uses them.
    - Do not read, print or store a token yourself. The tokens go into AWS only after the deploy (section 4, step 9).
 
 6. **Management account and Cost Anomaly monitor.** An account can hold only 1 "AWS services" Cost
-   Anomaly monitor. If one exists already, the stack must use it, or the deploy fails.
+   Anomaly monitor. In a member or standalone account, if one exists already, the stack must use it, or the deploy fails.
    - First check: `aws organizations describe-organization --query Organization.MasterAccountId --output text`
      - It prints your account id: this is the **management account**.
      - It prints another id: this is a **member account**.
@@ -167,8 +167,8 @@ Do each check below. Write down every value: section 3 uses them.
    - Second check:
      `aws ce get-anomaly-monitors --region us-east-1 --query "AnomalyMonitors[?MonitorType=='DIMENSIONAL' && MonitorDimension=='SERVICE'].MonitorArn" --output text`
      - The list is empty: no monitor exists. Leave `anomalyMonitorArn` out. The stack creates the monitor.
-     - The list holds an AWS-services monitor: pass its ARN as `anomalyMonitorArn`. If you leave it out,
-       the deploy rolls back with `Limit exceeded`.
+     - The list holds an AWS-services monitor: pass its ARN as `anomalyMonitorArn`. In a member or standalone account, if you leave it out,
+       the deploy rolls back with `Limit exceeded`. A management account is the exception: its stack creates a different kind of monitor.
    - Then set the keys by this rule:
 
      | Account | Second check prints | Set |
@@ -215,7 +215,7 @@ Do each check below. Write down every value: section 3 uses them.
      | `bedrock:GetGuardrail` | `arn:aws:bedrock:eu-west-1:<ACCOUNT_ID>:guardrail/*` | both | Reads the published grounding guardrail version and checks its tier. |
 
      The image-publishing role is not needed. The 5 validation jobs need no AWS rights.
-   - **The `.gitlab-ci.yml` header** names a placeholder project address. It is a comment only.
+   - **The `.gitlab-ci.yml` header** says the destination project is still a placeholder. It is a comment only.
      GitLab ignores it. Do not edit it.
 
 8. **Lambda concurrency in the account.**
@@ -286,10 +286,10 @@ Replace each `<…>` by the rule below the block.
   the rule turns on the Spend stop before the cap is reached.
 - The source pairs and the budgets follow this table:
 
-  | Key | Rule | Leave it out when |
+  | Key | Rule | Keep the empty or default value when |
   |---|---|---|
-  | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or leave both unset: an empty list and the placeholder URL `https://gitlab.example.invalid/replace-me`. A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source |
-  | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair. The placeholder URL is `https://example.atlassian.net`. | Confluence is not a source |
+  | `gitlabProjects` + `gitlabBaseUrl` | Fill both, or keep both at their empty values: an empty list and the placeholder URL `https://gitlab.example.invalid/replace-me`. Always keep both keys in the file. A list with a placeholder URL, or a real URL with an empty list, fails the review. | GitLab is not a source (the keys stay in the file) |
+  | `confluenceSpaces` + `confluenceBaseUrl` | The same rule as the GitLab pair. The placeholder URL is `https://example.atlassian.net`. | Confluence is not a source (the keys stay in the file) |
   | `monthlyBudgetUsd` | At least `dailyCap` × 30 × 0.07, rounded up | The result is 84 or less (the default is 84) |
   | `dailyBudgetUsd` | `dailyCap` × 0.07, rounded up | The result is 20 or less (the default is 20) |
 - `organizationManagementAccount`, `anomalyMonitorArn`: add them only as section 2, check 6 says.
@@ -299,11 +299,11 @@ Replace each `<…>` by the rule below the block.
   0.098 USD a question. If every question is a long follow-up, the Spend stop can stop answers before the month
   ends. The Owner accepted this risk. Do not change the rule.
 - `syncSchedulesEnabled`: leave it out for the first deploy. Add `true` only after a manual sync with the real
-  tokens completes (section 5, check 2). Until then the 2 sync schedules stay off.
+  tokens completes (section 5, check 2). Until then the sync schedules of the configured sources stay off.
 - `sourceImport`: leave it out unless an Owner gives other numbers. It holds 2 values per source (`gitlab`,
   `confluence`): `requestsPerMinute` (default 200 and 300) and `concurrency` (default 1, at most 40).
-  **`requestsPerMinute` must be at least 50 x `concurrency` for GitLab, because each file takes 2 requests:
-  the file and its commit. For Confluence it must be at least 25 x `concurrency`.**
+  **`requestsPerMinute` must be at least 50 x `concurrency` for GitLab, because the rate rule budgets 2 requests
+  per file: the file and its commit (a commit read is cached only within 1 call). For Confluence it must be at least 25 x `concurrency`.**
   At the default rates, GitLab `concurrency` is at most 4 (200 a minute) and Confluence at most 12 (300 a minute).
   **Every default is provisional and unmeasured:** no real-size run exists yet.
   Example: `"sourceImport": {"gitlab": {"concurrency": 3}}`. Synth refuses a value outside its limits, with an
@@ -361,7 +361,7 @@ flowchart TD
 3. **Open the pipeline of the protected branch.** After the merge, GitLab runs the same 5 jobs on
    the protected branch.
    - Worked when: the 5 jobs are green, and the jobs `deployment:review` and `deployment:production`
-     show as manual. If they are missing, `DEPLOYMENT_ENABLED` is not set or not protected.
+     show as manual. If they are missing, check that `DEPLOYMENT_ENABLED` is available to this pipeline, is protected and equals `true`, and that the pipeline is the protected-branch pipeline, not a merge-request pipeline.
    - A validation job fails: the pipeline is untested in a real GitLab. Stop and report.
 
 4. **Run `deployment:review`.** Click **Run** on it.
@@ -389,7 +389,9 @@ flowchart TD
      aws cloudformation describe-stacks --stack-name RagRetrievalStack --region eu-west-1 --query "Stacks[0].StackStatus" --output text
      ```
 
-8. **If the first deploy fails.** CloudFormation rolls back the stack that failed.
+8. **If the first deploy fails.** When a stack creation fails, CloudFormation rolls back the stack that failed.
+   If both stacks show `CREATE_COMPLETE` and the job still failed, the check after the deploy failed (it reads the grounding
+   guardrail back from Bedrock). Do not delete anything: stop and report (section 8) with the job log.
    1. Read the cause. It is the oldest `CREATE_FAILED` event. The command lists events newest first, so `[-1]`
       picks the oldest:
 
@@ -454,7 +456,7 @@ flowchart TD
      an existing token file. If a command fails, stop, unset `TOKEN` and inspect any existing file before
      removing it and retrying. On Linux and in CloudShell use `shred -u` instead of `rm -P`.
    - Worked when: each `put-secret-value` call prints a `VersionId`.
-   - Until the tokens are in, every sync fails with HTTP 401 and sends 1 email, "RAG sync: import failed".
+   - Until the tokens are in, no configured source can sync: a sync fails with an error about the empty credentials or with HTTP 401, and sends 1 email, "RAG sync: import failed".
      That is expected.
    - **`secret-header` mode only.** The Backstage owner (owner answer 10) follows
      `frontend/packages/backstage-plugin-rag/README.md`, "The API's secret-header mode". Nobody
@@ -479,7 +481,7 @@ flowchart TD
     4. Activation then takes up to 24 more hours.
     5. Before the first deploy, the pre-deploy checks show a `WARN` for the inactive tag. After the stacks
        exist, they show a `FAIL` until the tag is Active. `pnpm run deploy:review` uses the same
-       rule: it refuses to write the review while the tag is inactive and the stacks exist. If the CI
+       rule, except that a stack in `ROLLBACK_COMPLETE` does not count as existing: it refuses to write the review while the tag is inactive and the stacks exist. If the CI
        identity cannot read the tag status, the review prints a `WARN` and continues. So always run the
        check below.
     - Worked when this prints `Active`:
@@ -543,7 +545,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      IS->>IS: FinaliseResult writes the last complete sync
    ```
 
-   Any failure ends in 1 email to `OpsAlerts`: "RAG sync: import failed" or "RAG sync: index failed".
+   Any failure the machine handles ends in 1 email to `OpsAlerts`: "RAG sync: import failed" or "RAG sync: index failed". A machine timeout or a manual stop sends no such email: the alarms `TimedOutExecutionsAlarm` and `AbortedExecutionsAlarm` notify `OpsAlerts` instead.
 
    ```bash
    RUN="manual-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -571,7 +573,7 @@ RAG_BASE_URL="$(aws cloudformation describe-stacks --region eu-west-1 --stack-na
      could not be read, so the run wrote no last complete sync. Go to section 6, row "A freshness alarm stays in `ALARM`".
    - `FAILED` means go to section 6. Repeat with `{"source":"confluence"}` and a new run name for Confluence.
    - When a sync completes with the real tokens, set `"syncSchedulesEnabled": true` in
-     `deployment/production.json` and deploy again. The 2 schedules stay off until then.
+     `deployment/production.json` and deploy again. The schedules stay off until then.
 
 3. **1 question gets a cited answer.** Ask a question that an indexed page answers.
 
@@ -714,7 +716,7 @@ before it and a random suffix after it.
 | A deploy to existing stacks fails with `Cannot update export RagIngestionStack:ExportsOutputRef... as it is in use by RagRetrievalStack`, and `RagIngestionStack` shows `UPDATE_ROLLBACK_COMPLETE` | The change replaces a `RagIngestionStack` resource that `RagRetrievalStack` reads, for example SystemStateTable (CDK id `FreshnessTable`) after a key change. CloudFormation refuses to change a used export and rolls back. A first deploy cannot show this. | Stop and report (section 8). Do not delete a stack, because that loses the API URL, and a replaced SystemStateTable loses the Spend stop and the Content pause. The fix is a code change: a 2-step deploy that keeps the old export for 1 deploy. |
 | The deploy fails with `Specified ReservedConcurrentExecutions for function decreases account's UnreservedConcurrentExecution below its minimum value` | The account limit is under 20 + both importer `concurrency` values + 100 (section 2, check 8) | Request the quota increase, then deploy again |
 | `AWS account mismatch: expected …, got …` | The CI identity is in the wrong account | Fix the CI identity (section 2, check 7) |
-| `review artifact was created for a different git revision`, or `<path>/deployment-review.json is not a valid review artifact` | The review is for another revision, or it expired | Run section 4, step 4 again |
+| `review artifact was created for a different git revision`, or `<path>/deployment-review.json is not a valid review artifact` | The review is for another revision (first message), or the file is missing or damaged, for example because the GitLab artifact expired after 1 day (second message) | Run section 4, step 4 again |
 | `the synthesized templates differ from the reviewed templates` | The templates changed after the review | Run the review job again and approve the new diff |
 | The TLS policy update is refused, or `apiStatus` stays `UPDATING` after 30 minutes (`aws apigateway get-rest-api`) | API Gateway is still applying the change, or it refused the policy | Wait 30 minutes and read again. If it stays, stop and report the full output and the CloudFormation event (section 8). Do not delete the API. |
 | `deployment:review` fails with `vector index mode is ... not ENHANCED` | The vector index is not in mode `ENHANCED`, so every hybrid search would fail | Stop and report (section 8). The owner changes the index mode; the S3 Vectors `UpdateIndexMode` API changes it in place. No re-ingest is needed. Then run section 4, step 4 again. |
@@ -752,7 +754,7 @@ before it and a random suffix after it.
 
 You change only the values in `deployment/production.json`, the 2 company evaluation files
 (`eval/company/evaluation_set.json`, `eval/company/pass_marks.json`), the GitLab project settings, and the AWS
-console actions in section 2. Stop and report when anything else would need to change, and when:
+actions this guide lists. Stop and report when anything else would need to change, and when:
 
 - A fix needs a change to code, tests, scripts, `.gitlab-ci.yml`, `cdk.json` or a document.
 - The account requires a tag, a name prefix, a KMS key, a permissions boundary or a bootstrap
