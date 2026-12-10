@@ -222,6 +222,7 @@ Read next: [RUNBOOK.md](../RUNBOOK.md), [failure-modes.md](failure-modes.md),
 | Exact identifiers | No exact lookup. Hybrid search finds identifiers in the page text (ADR-0024). | The exact index added only optional links and much consistency work. |
 | Operational storage | 3 DynamoDB tables: SystemStateTable, `ConversationTable`, `FeedbackTable` (ADR-0024). | The operational records use independent keys; the 2 data tables keep their own lifetimes. |
 | Cost | Org-wide daily cap, Spend stop, Budget watcher on the monthly budget (ADR-0005, ADR-0007). | No per-team cost logic (AGENTS.md rule 6). |
+| Cost scope | Both budgets filter on `user:project$rag-system` (`COST_TAG_FILTER`, `infra/config.ts`), and `buildApp()` tags every resource (ADR-0018). | Without the filter, another project in the account could set this system's Spend stop. Trade-off: the filter matches spend only after the `project` cost-allocation tag is active in the Billing console. Until then the budget never fires, with no warning. Activation is not retroactive and takes up to 24 h. |
 | Grounding | 1 `AnswerPolicy` on every answer. The in-call guardrail does no grounding. | 1 refusal gate (AGENTS.md rule 5). |
 | Access control | API mode `none` by default; no document-level ACL (ADR-0010, ADR-0019). | Corpus is employee-readable only. |
 | KB resources | Every Bedrock KB is a native CloudFormation resource. | No custom resource for a KB (AGENTS.md rule 12). |

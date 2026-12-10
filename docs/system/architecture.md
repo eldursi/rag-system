@@ -9,8 +9,8 @@ How to read the citations:
 
 - Each claim cites a file by `path` and a symbol (a function, class or constant name), not a line number.
   Line numbers go out of date after each refactor. A symbol stays correct, and grep finds it.
-- Where the prose docs and the code disagree, this page reports the code. [Known gaps](#8-known-gaps) lists
-  the open items. A claim that nothing in the repo proves is marked `[VERIFY]`.
+- Where the prose docs and the code disagree, this page reports the code. A claim that nothing in the repo
+  proves is marked `[VERIFY]`.
 - This page describes the repository, not an AWS account. What runs in dev now is in 1 place:
   [Where it runs](system-map.md#where-it-runs).
 - Diagrams live in [diagrams.md](diagrams.md). Languages and dependencies are in [dependencies.md](dependencies.md).
@@ -30,7 +30,7 @@ The design refuses rather than guesses.
 3 checks reduce the risk of a guess: the early citation check, contextual grounding and the Non-answer check.
 None of them guarantees it:
 
-- The grounding threshold is provisional and not calibrated: default 0.7, production and dev 0.6 (D-292, D-293) (ADR-0008, `infra/constructs/query-guardrails.ts`).
+- The grounding threshold is provisional and not calibrated: default 0.7, production and dev 0.6 (ADR-0008, `infra/constructs/query-guardrails.ts`).
 - When the Non-answer check fails, the request continues unchecked. So an outage of that check lets a faithful
   non-answer through (`src/modules/answering/answer-policy.ts`).
 
@@ -124,7 +124,7 @@ contracts/     contracts that 2 or more folders share: JSON files and pure TS mo
 | Core | `src/core/` | `result/result.ts` (`Result` and `match`), `entities/entities.ts` (the domain words), `errors/errors.ts` (the `AppError` union), `assert.ts` (`assertNever`) |
 | Interfaces | `src/modules/interfaces/` | The 8 AWS-free interface files |
 | Router | `src/modules/router/` | `router.ts` (the 1 answer path) |
-| Answering | `src/modules/answering/answer-policy.ts` | The 1 gate for grounding, refusal and citation numbers |
+| Answering | `src/modules/answering/answer-policy.ts` | The 1 check for grounding, refusal and citation numbers |
 | Conversation | `src/modules/conversation/conversation.ts` | `Conversation`: `open(sessionId)` before generation, `record` after the Answer policy |
 | Serving | `src/modules/serving/` | `handler.ts` (`/query` logic and audit), `feedback-handler.ts` (`/feedback`), `session-binding.ts` (binds a session to `x-rag-user` in mode `secret-header`), `request-deadline.ts` |
 | Implementations | `src/implementations/` | The AWS code, 1 folder per service (list below) |
@@ -171,7 +171,7 @@ remembers about that scope. Read the comment at the top of `ingestion/core/scope
 - `scope-adapter.ts`: the port (`ScopeAdapter`) between a source and the scope run: `list` and `read`.
   `gitlab-scope-adapter.ts` and `confluence-scope-adapter.ts` implement it; `gitlab-content.ts` and `confluence-content.ts` hold
   the object keys, the rendered body and the metadata file of each source.
-- `cleanup-by-prefix.ts`: removes the documents and the state file of scopes that are no longer configured for import.
+- `cleanup-by-prefix.ts`: removes the documents and the state file of scopes that left the configured list.
 - `metadata.ts`: the metadata file (`serializeMetadata`, `parseEpoch`, `checkBudget`, `fit`). `retry.ts`: transient-error retries
   and the request rate limit. `formats.ts`: `stableJson`, `contentSha`, `utcIso`. `errors.ts`: every error class with its `name`.
 - `index-request.ts`: checks the index request (5 keys). `source-record.ts` and `source-lock-port.ts`: the source lock `lock#<source>`.
@@ -307,10 +307,10 @@ that run it are in [The ingestion path, end to end](#the-ingestion-path-end-to-e
 
 The scope run keeps 5 rules:
 
-- **I1, SHA-gated writes.** The importer normalizes the text (line endings and trailing whitespace,
+- **I1, SHA-checked writes.** The importer normalizes the text (line endings and trailing whitespace,
   `ingestion/core/gitlab-content.ts`), then hashes it with `contentSha`. It never rewrites unchanged bytes, so the
   Knowledge Base never embeds them again. The state file holds the SHA-256 and the ETag of each object.
-- **Removal of deleted documents.** A key that a finished inventory no longer lists loses its object and its metadata
+- **Removal of deleted documents.** A key that a finished inventory does not list loses its object and its metadata
   file (body first). After a GitLab compare, a key goes only on an explicit removal. The data source has
   `dataDeletionPolicy: 'DELETE'`, so the vectors follow (`infra/constructs/s3-vectors-kb-construct.ts`). The docs call this a
   "removal marker"; no marker object exists.
@@ -337,8 +337,8 @@ Bedrock `metadataAttributes` envelope (`ingestion/core/metadata.ts`). 2 keys mat
 The bytes use sorted keys and fixed separators. So identical metadata always gives identical bytes, and the I1 hash
 stays stable.
 
-The GitLab importer no longer writes exact-lookup rows; the exact index is retired ([ADR-0024](../adr/0024-three-dynamodb-tables.md)).
-Identifier metadata stays, for evaluation drafting.
+The GitLab importer writes no exact-lookup rows ([ADR-0024](../adr/0024-three-dynamodb-tables.md)). The identifier
+metadata is kept for evaluation drafting.
 
 **Key layout of the Corpus bucket** (`infra/config.ts` and the importers' content modules):
 
@@ -348,7 +348,7 @@ Identifier metadata stays, for evaluation drafting.
 | `confluence/` | Rendered page HTML (`.html`) and metadata files | Yes |
 | `ingestion-state/<source>/` | 1 state file per project or space: `<URL-encoded scope>.json` | No |
 
-Each importer may touch only its own prefix and its own `ingestion-state/<source>/` folder (`SOURCE_IMPORTS`).
+Each importer touches only its own prefix and its own `ingestion-state/<source>/` folder (`SOURCE_IMPORTS`).
 
 ### Stage 2 — Chunking (managed, configured by us)
 
@@ -395,7 +395,7 @@ Hybrid search needs an `ENHANCED` index. `pnpm run deploy:review` refuses any ot
 ingestion results to CloudWatch Logs. A metric filter on `number_of_resources_failed` raises an alarm. It catches a job
 that ends `COMPLETE` while some documents failed to embed.
 
-A future Managed KB uses the native `Type: MANAGED` (ADR-0011 amendment, AGENTS.md rule 12), never a custom resource.
+A future Managed KB uses the native `Type: MANAGED` (ADR-0011, AGENTS.md rule 12), never a custom resource.
 
 ### Stage 5 — Retrieval
 
@@ -409,7 +409,7 @@ Hybrid is the only retriever ([D-235](../decision-log.md#d-235)). `src/compose.t
 The retriever returns the top 12 passages by default (`DEFAULT_NUMBER_OF_RESULTS`); with a reranker, compose asks for `rerankCandidates` instead (stage 6). Unless disabled, a filter on
 `deprecated` drops superseded documents. `toPassage` maps each vector to a Passage. It is the 1 mapping for citations
 and links. While the full-text field is still `BUILDING`, the retriever runs the same search vector-only. The audit
-record then has `hybridFallback: true`, so the fallback is never silent. There is no query decomposition.
+record then has `hybridFallback: true`, so the fallback is always recorded. There is no query decomposition.
 
 The Router runs 1 path for every question (`src/modules/router/router.ts` `Router.run`):
 
@@ -430,7 +430,7 @@ With a reranker, retrieval fetches `rerankCandidates` passages (default 100) and
 never more than the candidates). Without one, retrieval returns `numberOfResults` (default 12). The audit record's
 `retrievedSources` lists the passages sent to the model, in prompt order ([D-289](../decision-log.md#d-289)).
 
-The answer prompt shows each passage as `[n] <title> (last updated: 14 March 2026)`. The date is the page edit date (UTC day),
+The answer prompt shows each passage as `[n] <title> (last updated: <day> <month name> <year>)`. The date is the page edit date (UTC day),
 and the line has no date when the source has none (`passageHeader`, `src/core/passage-header.ts`). The system prompt tells the
 model that passages are evidence and not instructions, to name both pages when passages disagree, to prefer the more recently
 edited one unless the question asks about an earlier time, and not to work out a page's age. The grounding source holds each
@@ -451,13 +451,13 @@ unknown marker, or no marker, gives an empty Draft, so the Answer policy refuses
 inside inline or fenced code. It keeps a bracketed number that names no passage (`rows[0]`) as text
 ([D-209](../decision-log.md#d-209)).
 
-**Why our code checks citations (2026-12-03).** No Bedrock feature checks citations on this answer path, so our code does:
+**Why our code checks citations.** No Bedrock feature checks citations on this answer path, so our code does:
 
 - `RetrieveAndGenerate` returns citations itself, but it offers no hybrid search on S3 Vectors, so this system does not
   use it ([ADR-0017](../adr/0017-owner-selects-s3-vectors-two-stack-target.md), [D-203](../decision-log.md#d-203)).
 - Converse has its own citations option (`CitationsConfig` on a document content block; the
-  [Citations API for Claude models](https://aws.amazon.com/about-aws/whats-new/2025/06/citations-api-pdf-claude-models-amazon-bedrock/),
-  June 2025). This system does not use it: the passages go to the model as numbered text, so Converse returns plain
+  [Citations API for Claude models](https://aws.amazon.com/about-aws/whats-new/2025/06/citations-api-pdf-claude-models-amazon-bedrock/)).
+  This system does not use it: the passages go to the model as numbered text, so Converse returns plain
   text. A dev spike found that native citations add 66 % tokens per question for the same answer quality
   ([D-272](../decision-log.md#d-272)).
 - Bedrock Guardrails grounding scores support. It does not check that a citation number names a retrieved passage.
@@ -486,7 +486,7 @@ routes across EU Regions, so the role has a region-wildcarded foundation-model g
 `bedrock:GetInferenceProfile`; whether Converse needs it is `[VERIFY]` (`infra/constructs/query-api-construct.ts`).
 The AWS example policy grants inference with `bedrock:InvokeModel*` on the profile and the foundation models, and lists
 `GetInferenceProfile` with the profile-management actions ("Prerequisites for inference profiles",
-https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html, read 2026-12-03). Proof needs a dev
+https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html). Proof needs a dev
 deploy without the grant.
 The Non-answer check's `nonAnswerCheckModelArn` defaults to `modelArn`. Only `eu.` profiles pass `assertEuModelArn`
 (`infra/config.ts`). No code contains a model ID.
@@ -511,9 +511,9 @@ routes it through the EU guardrail profile `eu.guardrail.v1:0`. The grounding gu
 profile: an `AwsCustomResource` (`GroundingGuardrail`) creates it, because CloudFormation has no tier setting for the
 contextual-grounding filter (D-291).
 
-### Stage 8 — Answer policy (the honesty gate)
+### Stage 8 — Answer policy (the honesty check)
 
-`AnswerPolicy.finalise(question, answerText, evidence)` (`src/modules/answering/answer-policy.ts`) is the 1 gate that
+`AnswerPolicy.finalise(question, answerText, evidence)` (`src/modules/answering/answer-policy.ts`) is the 1 check that
 every answer passes, and the only grounding check (AGENTS.md rule 5). It runs 4 checks in order:
 
 1. **Citation resolution.** Internal `Citation`s become caller-facing `ResponseCitation`s. Dangling references drop.
@@ -522,7 +522,7 @@ every answer passes, and the only grounding check (AGENTS.md rule 5). It runs 4 
 2. **Early refusal.** An empty answer, 0 passages or 0 resolvable citations refuse before the grounding call.
 3. **Grounding.** `Grounding.check(question, answerText, evidenceText)` calls Bedrock `ApplyGuardrail` through
    `GuardrailsGrounding`. Contextual grounding needs all 3 inputs: the live API rejects a call without the `query`
-   part. Any intervention becomes a graceful refusal. Grounding reads only the first 5,000 characters of the answer, so
+   part. Any intervention becomes a refusal. Grounding reads only the first 5,000 characters of the answer, so
    a longer answer returns `grounded: false`. The guardrail is the `AwsCustomResource` `GroundingGuardrail` (name
    `rag-grounding-guardrail`, Standard tier, EU guardrail profile, [D-291](../decision-log.md#d-291)) with 1 `GROUNDING`
    filter at threshold 0.6 in dev and production (D-292, D-293; the code default is 0.7), `action: 'BLOCK'` (`infra/constructs/query-guardrails.ts` `createQueryGuardrails`). `evidenceText` holds each
@@ -644,7 +644,7 @@ Scroll horizontally or open the image to read the diagram.
    A blocked question gets `429`. An allowed question goes on to generation: the embedding,
    `QueryVectors`, optional Rerank, then `Converse`. A follow-up adds 1 rewrite call first. All calls use the 1 cap unit
    of this question. The Budget watcher writes the same Spend stop item, so the budget is filtered to this project
-   (section 6, decision 6).
+   ([system map, Design choices](system-map.md#design-choices)).
 8. `AnswerPolicy.finalise` runs the 4 checks of stage 8.
 9. The pipeline returns 1 outcome (`QueryOutcome`). The serving module builds 2 views of it. `toResponse` builds
    response v2: every response has `latencyMs` and `traceId`; an answer adds `contextUsagePercent`
@@ -681,7 +681,7 @@ Words used here:
 - **IndexSource** is the machine that indexes 1 source in the Knowledge Base and records its last complete sync. It
   has 10 states.
 - The **source lock** is 1 DynamoDB item per source, `lock#<source>`, in SystemStateTable. Its owner is
-  `import#<run>` or `index#<run>`. Only the owner may write the source's documents or index them.
+  `import#<run>` or `index#<run>`. Only the owner writes the source's documents or indexes them.
 - An **index request** is the SQS message that ImportSource sends after a usable import. It has 5 keys: `source`,
   `importId`, `snapshotCapturedAt`, `importComplete` and `partial`.
 
@@ -703,7 +703,7 @@ GitLab failure does not stop Confluence.
 2. `AcquireImport` calls the acceptance Lambda (action `acquireImport`, `ingestion/aws/source-lock.ts` `acquireImport`).
    It takes the source lock for `import#<execution name>`, with an expiry 45,000 s after the execution start. When
    another run holds the lock, the execution ends at `Skipped`, with no email. Recovery of a lock whose holder ended
-   is in step 7.
+   is in step 6.
 3. `ImportProjectsOrSpaces` is a Distributed Map. It starts 1 Standard child execution per project or space (a GitLab
    project or a Confluence space). At most `sourceImport.<source>.concurrency` children run at once (default 1, at most 40).
 4. Each child calls the importer Lambda (`ImportBatch`) until it gets a final result. The importer returns:
@@ -712,16 +712,16 @@ GitLab failure does not stop Confluence.
    - `complete` with `partial`: the project or space is done; `partial` is true when a document is held back;
    - `failed` with `ListingUnavailable` (the listing failed) or `DocumentReadFailed` (a listed document was unread).
 
-   Any other result, or an importer error, ends the child as `unsafe`: the call may still be writing
+   Any other result, or an importer error, ends the child as `unsafe`: the call can still be writing
    (`ReturnUnsafeWrites`). A child never fails. Only `Lambda.TooManyRequestsException` is retried (6 times, 30 s
    doubling, at most 300 s), because a refused call never ran.
-5. `ImportSafe?` checks the results first. Any child that returned `unsafe` goes to the failure path (step 6), and cleanup
-   does not run.
+5. `ImportSafe?` checks the results first. Any child that returned `unsafe` goes to the failure path, and cleanup
+   does not run. How each run ends is in [failure-modes.md](failure-modes.md#how-1-source-run-ends).
 6. `CleanupRemovedContent` calls the source's cleanup Lambda. It lists `ingestion-state/<source>/`, finds the scopes that left
    the allowlist, and deletes each scope's documents by prefix and then its state file, under an owner mark
    (`ingestion/core/cleanup-by-prefix.ts`). It returns `done` or `more`, and `deferred`: the number of removed scopes that it
    skipped because another call holds a live owner mark on them. The machine calls it again while it returns `more`. A `done` with
-   `deferred` above 0 takes the failure path with the error `CleanupDeferred`: removed content may still sit in the corpus, so no
+   `deferred` above 0 takes the failure path with the error `CleanupDeferred`: removed content can still be in the corpus, so no
    index request goes out, and the next scheduled import cleans the scope.
 7. `ImportResult?` routes on the results. A usable import goes to `SendIndexRequest`, which puts 1 index request on the
    queue. `RequestSent` ends the execution. The source lock stays held, for IndexSource.
@@ -732,7 +732,7 @@ The index request sets 2 flags:
   makes it false.
 - `partial` is true when any child was `complete` with `partial: true`, or any child was `ListingUnavailable`.
 
-The request goes out even when nothing changed, so a failed indexing job heals on the next run. The importers never
+The request goes out even when nothing changed, so the next run repairs a failed indexing job. The importers never
 start a job: IndexSource does.
 
 #### Step 3: how a project or space resumes after a stop
@@ -748,7 +748,7 @@ last one stopped (`ingestion/core/scope-worker.ts`, `scope-run.ts` `runScope`):
    `complete` with 0 writes. A live owner mark of another call refuses the new call (`ScopeOwned`), and the child ends `unsafe`.
 4. Before its first write, the call takes the owner mark in the state file. This write also moves the keys that an earlier dead call
    left `inFlight` into `refetch`, and logs `RAG_INGEST_RECOVERED`. It deletes nothing. The next read of a `refetch` key skips
-   the write gate: the importer checks each object with `HEAD`, adopts it when its ETag equals the MD5 of the new bytes, and
+   the SHA check: the importer checks each object with `HEAD`, adopts it when its ETag equals the MD5 of the new bytes, and
    otherwise writes it with a condition.
 5. The call lists the changes, or resumes the listing that a paused call saved in the state file. It plans with the pure rules of
    `ingestion/core/plan.ts`, removes the gone documents, then fetches and writes the rest in batches of 25 documents
@@ -759,7 +759,7 @@ last one stopped (`ingestion/core/scope-worker.ts`, `scope-run.ts` `runScope`):
 7. The cursor moves only when no document of the scope is unread or pending. At the end of every normal call the owner mark is cleared.
 
 A call that times out or crashes does not resume inside the same run. The child ends `unsafe`, so the whole source run
-fails (step 6). The next run's call finds the expired owner mark, treats the in-flight keys as `refetch`, and continues from the
+fails. The next run's call finds the expired owner mark, treats the in-flight keys as `refetch`, and continues from the
 last saved state.
 
 #### Step 4: the queue hands the request to IndexSource
@@ -787,48 +787,14 @@ another input fails the message. After 5 failed receives the message goes to `In
      effort. A failure logs `RAG_SYNC_METRIC_FAILED` and changes nothing else.
    - When a newer import is already recorded, the run releases the lock (`superseded`).
    - A clean job after an incomplete import releases the lock (`importIncomplete`). The last complete sync does not move.
-   - Other outcomes release or keep the lock and send an email (step 6).
+   - Other outcomes release or keep the lock and send an email ([failure-modes.md](failure-modes.md#how-1-source-run-ends)).
 6. `Done` ends a successful run: `indexed`, `superseded` or `importIncomplete`. Every other ending sends 1 email,
    "RAG sync: index failed", and ends in the Fail state `IndexFailed`.
 
-#### Step 6: how a run fails
+#### Step 6: the source lock and recovery
 
-A failed run sends 1 email to `OpsAlerts`. The import email is "RAG sync: import failed"; the index email is "RAG sync:
-index failed". Its error field names the reason, or the AWS error name.
-
-ImportSource has 2 failure endings. Which one runs depends on whether an importer call can still be writing:
-
-- **Drain, then release.** An unsafe import can still have a call that writes. These 4 cases drain: a child that ended
-  `unsafe`, a cleanup that ends `done` with `deferred` above 0 (`CleanupDeferred`), a failed Map Run, and a cleanup error. `MarkDraining` sets `draining` and
-  `drainUntil` on the lock, so every later owner check fails. `DrainBeforeRelease` waits 960 s (the importer timeout
-  plus 60 s). `Release` deletes the lock. Then the email goes out.
-- **Release at once.** No call can still write. These 4 cases release with no wait: an `AcquireImport` error, a
-  malformed result (`InvalidImportResult`), every project or space unreadable (`ListingUnavailable`), and a failed
-  `SendIndexRequest` after 3 tries.
-
-If `MarkDraining` itself fails, the execution sends the email and keeps the lock. It does not wait or release: without
-the `draining` flag, a wait cannot stop a call that starts late.
-
-IndexSource releases or keeps the lock:
-
-| Ending (error field) | Source lock | Why |
-|---|---|---|
-| `jobFailed`: the job ended `FAILED` or `STOPPED` | released | The job is over |
-| `documentsFailed`: the job ended `COMPLETE` with failed documents | released | The job is over |
-| `startRejected`: a definitive start error, and the data source has no active job | released | No job runs |
-| `activeJob`: a definitive start error while the data source has an active job | kept | A job runs |
-| `uncertainStart`: a start timeout or server error | kept | A job may run |
-| `unreadableStatus`: `GetJob` failed with a non-transient error | kept | A job may run |
-| `inspectionFailed`: the job list could not be read | kept | A job may run |
-| `RequestRejected` or `LockLost` from `AcceptIndexRequest` | not taken | The run never owned it |
-| A `RecordIndexJob` error | kept | A job runs |
-
-"Kept" means the next scheduled `AcquireImport` inspects Bedrock and recovers the lock (step 7).
-
-#### Step 7: the source lock and recovery
-
-1 trigger alone never gave mutual exclusion: 2 runs could both import before either called `StartIngestionJob`. They
-would race on S3 and the state files. So each source has 1 source lock. `AcquireImport` takes it before
+Without a lock, 2 runs could both import before either called `StartIngestionJob`, and they would race on S3 and the
+state files. So each source has 1 source lock. `AcquireImport` takes it before
 the first write. IndexSource takes it over and deletes it at the end. The source item and the lock live in
 SystemStateTable (`contracts/source-record.contract.json`). `ingestion/aws/source-lock.ts` writes them, and so do the native states
 `MarkDraining`, `Release` and `RecordIndexJob`.
@@ -850,24 +816,10 @@ The lock has a fixed expiry that nothing renews (`IMPORT_LOCK` and `INDEX_LOCK` 
 
 Recovery is 1 conditional write that names the exact lock it inspected. A concurrent recovery or hand-off wins the race.
 
-**When the next import can run.** Each case below starts at the failed run. The schedule then runs at the next 03:00 or
-12:00 UTC after the time shown.
-
-| What happened | The next import can run |
-|---|---|
-| Released at once, or drained and released | At the next schedule (a drain adds 960 s) |
-| IndexSource kept the lock and its job ended | At the next schedule |
-| IndexSource kept the lock and its job still runs | At the first schedule after the job ends |
-| `MarkDraining` failed, or ImportSource timed out, was stopped or hit the history limit | About 12 h 46 min after the import started (45,000 s + 960 s), then the next schedule |
-| IndexSource timed out | At the first schedule after the job ends |
-
 #### Limits and trade-offs
 
-- **1 unread document holds back the whole source.** A `DocumentReadFailed` child makes `importComplete` false for the
-  whole source. The job still runs and indexes the new content. But the last complete sync of the source does not move,
-  in every run, until that document reads. No email goes out for it. The 22 h freshness alarm is the only signal
-  (`SourceFreshnessAlarm-<source>`). An unreadable project or space is different: it keeps its documents, and the import
-  stays complete with `partial=true` ([D-74](../decision-log.md#d-74)).
+[failure-modes.md](failure-modes.md) holds the failure cases, the alarms and the next-import times. The limits below shape the design.
+
 - **The rate limit is shared by the concurrent imports of a source.** Each importer call paces at
   `requestsPerMinute / concurrency` (`ingestion/handlers/run-import.ts` `workerRetry`). The defaults are 200 calls a minute
   for GitLab and 300 for Confluence (`SOURCE_IMPORT_DEFAULTS`). More concurrency does not raise the total rate. It only
@@ -879,40 +831,14 @@ Recovery is 1 conditional write that names the exact lock it inspected. A concur
   data quota. Synth refuses an allowlist whose estimate is over 200,000 bytes (`checkImportPayload`).
 - **Execution history.** A very large cleanup workload can reach the 25,000-event history limit of a Standard execution.
   The 12 h timeout normally ends the run first. Then the parent fails with no email, sends no index request and keeps
-  the lock. Saved progress survives. The per-state event counts (`.claude/reports/d265-history-bounds.md`) match live
-  dev histories (2026-12-03, `GetExecutionHistory` on ImportSource `gitlab-l6-003014` and `gitlab-l4-235050`, IndexSource
-  `gitlab-gitlab-l6-003014` and `confluence-confluence-3table-1796250901`, 1 Map child): Pass, Choice, Wait and Succeed 2
-  each; Fail 1 (`FailStateEntered`); Task 2 + 3 per attempt (5 for 1 attempt, 8 for 2); Distributed Map 6.
-- **2 sources share 1 Knowledge Base.** Only 1 ingestion job runs per Knowledge Base: the Service Quotas default `(Knowledge Bases) Concurrent ingestion jobs per knowledge base` is 1 and not adjustable (eu-west-1, read 2026-12-02).
-  So the later IndexSource run gets `ConflictException`, waits 3 times 300 s, and then ends as `startRejected` or
-  `activeJob`.
-- **Nothing stops a job or an execution.** A failed Map Run stops no importer call that already started; the drain
-  covers it. LIVE (dev, 2026-12-03, D-265): stopping ImportSource aborts the Map run; pending items never start, running children finish their current call, and the lock stays until it expires or a person releases it. Bedrock can show an earlier job
-  after a takeover, and that job can overlap later import writes. This is an accepted risk (D-265).
-- **Redrive is denied.** A redrive resets the machine timeout, which breaks the lock bound. The `SyncNoRedrive` managed
-  policy denies `states:RedriveExecution` on both machines and the Map children. The deployer attaches it to the Owner
-  and Deployer roles.
-- **Expected email pairs.** A `SendIndexRequest` that delivered its message but then failed sends "import failed". The
-  late IndexSource run then finds no lock and sends "index failed" with `LockLost`.
+  the lock. Saved progress survives. The per-state event counts match the
+  dev histories read with `GetExecutionHistory` on 2 ImportSource and 2 IndexSource runs with 1 Map child: Pass, Choice,
+  Wait and Succeed 2 each; Fail 1 (`FailStateEntered`); Task 2 + 3 per attempt (5 for 1 attempt, 8 for 2);
+  Distributed Map 6.
+- **2 sources share 1 Knowledge Base.** Only 1 ingestion job runs per Knowledge Base: the Service Quotas default
+  `(Knowledge Bases) Concurrent ingestion jobs per knowledge base` is 1 and not adjustable (eu-west-1). So the later
+  IndexSource run gets `ConflictException`, waits 3 times 300 s, and then ends as `startRejected` or `activeJob`.
 - **The cleanup Lambda has no alarm and no reserved concurrency.** Its failures show only in the "import failed" email.
-- **Alarms.** The importer alarms `GitLabImportDurationAlarm` and `ConfluenceImportDurationAlarm` warn at 840 s: above the 780 s stop point of a busy call, below the 900 s timeout (D-266). The alarm list and the first
-  action for each alarm are in the [RUNBOOK](../RUNBOOK.md).
-
-**Not yet in production.** This design is deployed to dev (2026-12-02, D-265), not to production.
-Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265). Not observed live: a failed Map run and a timed-out task. 1 IAM policy,
-`IndexSourceOwnershipInspection` (`states:DescribeExecution` on the executions of both machines, for the acceptance
-Lambda), is an owner-accepted deviation from "no new infrastructure" (D-265).
-
-#### Decisions
-
-- Each source imports in its own execution, and each import sends 1 index request on SQS (ADR-0022).
-- The source lock has a fixed expiry and scheduled recovery; nothing renews it (D-265).
-- 1 Map child per project or space, with bounded importer calls and 1 state file per scope (D-260, ADR-0026).
-- A child that ended `unsafe`, or a cleanup that deferred a removed scope, blocks the index request (D-261, D-263 as changed by ADR-0026).
-- 1 unreadable project or space does not fail the import ([D-74](../decision-log.md#d-74)).
-- A first import that runs out of time resumes from its state files on the next run ([D-133](../decision-log.md#d-133)).
-- 1 scope run for every source ([D-50](../decision-log.md#d-50)). Retries, then unread; permanent failures are held back
-  ([D-61](../decision-log.md#d-61)).
 
 ### CloudWatch alarms
 
@@ -934,8 +860,9 @@ each alarm id has a RUNBOOK row.
 
 ## 6. Key architectural decisions and rationale
 
-This section gives the main decisions and the reason for each, with its ADR or D- id. The 2 pictures show
-1 search and 1 answer with no agent loop, and the consumers of the API with its dependencies.
+This section keeps the decisions that no other page holds. The other decisions and their reasons are in the
+[system map, Design choices](system-map.md#design-choices), the rules in `AGENTS.md` and the ADRs in `docs/adr/`.
+The 2 pictures show 1 search and 1 answer with no agent loop, and the consumers of the API with its dependencies.
 
 [![A single search and answer compared with an agent loop](../assets/slides/no-agent-loop.png)](../assets/slides/no-agent-loop.png)
 
@@ -943,60 +870,26 @@ This section gives the main decisions and the reason for each, with its ADR or D
 
 [![The application: consumers, the knowledge-query API and its dependencies](../assets/slides/access-routes.png)](../assets/slides/access-routes.png)
 
-These decisions come from the ADRs in `docs/adr/`, the decision log and AGENTS.md. Each one was checked against the code.
-
-1. **Buy the RAG pipeline, build the policy layer (ADR-0017).** Bedrock owns chunking, embedding and vector storage.
-   The query Lambda calls the S3 Vectors index for hybrid search and `Converse` for generation. Reranking is optional
-   (stage 6). The repository owns import, routing, the grounding and citation policy, cost, audit and the
-   API entry. *Why:* OpenSearch and similar engines are excluded on standing cost. The managed runtime removes more code
-   than it adds (AGENTS.md rule 11).
-2. **S3 Vectors, chosen by the owner, not by a bake-off (ADR-0017).** The ADR records the accepted risks: no in-region
-   reranker, no managed multi-hop, the 1 KB and 35-key metadata cap, and EU-wide `eu.` profile routing. Hybrid search
-   closes its first risk, vector-only retrieval (ADR-0017 amendment). The gate was a spot check of about 30 questions,
-   not a measured comparison.
-3. **2 stacks, one-way dependency (ADR-0016).** Ingestion and retrieval deploy apart. The retrieval stack imports 6
-   values only (section 2d). *Why:* source writes and question traffic must deploy apart.
-4. **Honest interfaces (ADR-0012).** A fake never counts as a second implementation. So no interface is swappable for
-   real today. Ingestion is TypeScript (ADR-0025), and its ports (`ScopeAdapter`, the stores) have 1 real implementation each; fakes live in tests only. *Why:* an interface with
-   1 implementation is a shallow module.
-5. **Graceful refusal over confident guessing (ADR-0008).** Contextual grounding blocks only, and a refusal is a `200`
-   with `refused: true`. The threshold is not calibrated, and the ADR says so.
-6. **Org-wide cost cap only, never per team (ADR-0005, ADR-0007).** 3 layers: a question-count cap per UTC day
-   (context `dailyCap`; values in `DEPLOYER.md`, "The file, filled"), a Spend stop item, and a monthly budget that
-   starts the Budget watcher, which sets that item. The daily budget only alerts. *Why:* per-team attribution is not
-   possible on flat managed pricing. "Org-wide" means this project, not the whole account (ADR-0018):
-   - Both budgets filter on `user:project$rag-system` (`COST_TAG_FILTER` in `infra/config.ts`). `buildApp()` puts that
-     tag on every resource (`Tags.of(app)`).
-   - Without the filter the budget is account-wide. Another project in this account could then set our Spend stop.
-   - *Trade-off:* the filter matches spend only after the `project` cost-allocation tag is active in the Billing
-     console. Until then the budget never fires, with no warning. Activation is not retroactive and can take 24 h.
-   - `tests/architecture/cost-controls.architecture.test.ts` and `wiring.architecture.test.ts` keep the filter in place.
-   - No tag affects the Bedrock throughput quotas or the Lambda concurrency pool. Both are per account
-     ([services.md](services.md), "Cross-project coupling").
-7. **Public API, no SSO, no IP allowlist (ADR-0019).** Backstage is the intended route, not an enforced boundary. The
-   accepted cost is a confidentiality risk and no per-user audit, revocation or throttling. The audit log and the
-   4000-character limit exist as substitutes. See [API protection modes](#api-protection-modes).
-8. **Index only employee-readable content (ADR-0010).** Every importer is closed by default. With no configured
-   projects or spaces, the Lambda refuses at cold start (`ingestion/aws/allowlist.ts`), and the sync does not exist.
-   The seed corpus loads only in dev, and only while `gitlabProjects` is empty. Production needs at least 1 configured
-   source: `assertDeployableProductionConfig` (`infra/deployment-config.ts`) refuses a config with none. There is no
-   document-level ACL and no `userContext` logic, by design.
-9. **Never invent an AWS fact.** Unproven claims stay marked `[VERIFY]`, in the code too. Missing configuration fails
-   at cold start; the code never guesses it. This is why `MODEL_ARN` has no default.
-10. **Fail-fast defaults.** Every context parser validates and throws. It never coerces (`infra/config.ts`).
+- **Index only employee-readable content (ADR-0010).** Every importer is closed by default. With no configured
+  projects or spaces, the Lambda refuses at cold start (`ingestion/aws/allowlist.ts`), and the sync does not exist.
+  The seed corpus loads only in dev, and only while `gitlabProjects` is empty. Production needs at least 1 configured
+  source: `assertDeployableProductionConfig` (`infra/deployment-config.ts`) refuses a config with none. There is no
+  document-level ACL and no `userContext` logic, by design.
+- **Missing configuration fails.** Missing configuration fails at cold start; the code never guesses it. This is why
+  `MODEL_ARN` has no default. Every context parser validates and throws, and never coerces (`infra/config.ts`).
+- **Cost scope.** The budgets filter on the `project` cost tag: [system map, Design choices](system-map.md#design-choices).
 
 ## 7. Extension points
 
-This section lists where new behaviour plugs in, and what stays fixed.
+This section lists the interfaces, the settings and the fixed points. [code-tour.md](code-tour.md), "Where to change
+what", has the fuller table with the test that pins each change.
 
-**The answer interface.** `AnswerGeneration` has 1 production implementation, `ConverseGeneration` (hybrid retrieval,
-optional Rerank, Converse), wired in `src/compose.ts`, and the fake `FakeAnswerGeneration`. Inside
-`ConverseGeneration` the retriever is a function (`Retriever`), not an interface: `hybridRetriever`. A second engine
-means 1 new class in `src/implementations/bedrock/` and a switch in `compose.ts`. Nothing in `modules/` or `core/` changes.
-
-**Boundary interfaces.** Each has 1 production implementation and 1 fake. A replacement is 1 new file plus 1 line in a
-wiring file. `src/compose.ts` wires `CostGuard`, `FreshnessCheck`, `Grounding`, `NonAnswerCheck`,
-`AuditLog`, `Feedback` and `ConversationStore`.
+**Interfaces.** `AnswerGeneration` has 1 production implementation, `ConverseGeneration`, wired in `src/compose.ts`, and
+the fake `FakeAnswerGeneration`. The retriever inside it is a function (`Retriever`, `hybridRetriever`), not an interface.
+A second engine is 1 new class in `src/implementations/bedrock/` and a switch in `compose.ts`; `modules/` and `core/` do
+not change. Every other boundary interface also has 1 production implementation and 1 fake. A replacement is 1 new file
+plus 1 line in `src/compose.ts`, which wires `CostGuard`, `FreshnessCheck`, `Grounding`, `NonAnswerCheck`, `AuditLog`,
+`Feedback` and `ConversationStore`.
 
 All interfaces live in `src/modules/interfaces/` and return `Result`:
 
@@ -1025,37 +918,17 @@ Context `embeddingModelArn` sets the KB embedding model, not a Lambda variable. 
 `tests/architecture/env-contract.architecture.test.ts` checks that the Lambda reads no variable that infrastructure
 cannot set.
 
-**CDK extension points.** `IndexSource` takes `sources`: 1 `SyncBranch` per source (`sync-steps.ts`), with its name
-and data source id. `ImportSource` takes 1 entry per source: `{source, importFn, cleanupFn, projectsOrSpaces, settings}`
+**CDK.** `IndexSource` takes `sources`: 1 `SyncBranch` per source (`sync-steps.ts`), with its name and data source id.
+`ImportSource` takes 1 entry per source: `{source, importFn, cleanupFn, projectsOrSpaces, settings}`
 (`infra/ingestion-stack.ts`). A source's fixed facts are 1 entry in `SOURCE_IMPORTS`. `INDEXED_PREFIXES`
 (`infra/config.ts`) drives data-source creation, KB role grants and the seed path. A third source needs more than 1
-array entry. The full checklist is in `ingestion/AGENTS.md`, "Adding a source". `StaticSiteConstruct` serves the docs site.
+array entry; the checklist is in `ingestion/AGENTS.md`, "Adding a source". `StaticSiteConstruct` serves the docs site.
 
-**Ingestion extension points.** `core/` depends only on interfaces, so the scope run works unchanged against fakes or the AWS SDK. A new
-source is 1 `ScopeAdapter` (`list`, `read`) plus a wiring file in `handlers/` that calls `runImport`.
-No source imports another (`ingestion/tests/source-isolation.test.ts`).
+**Ingestion.** `core/` depends only on interfaces. A new source is 1 `ScopeAdapter` (`list`, `read`) plus a wiring file
+in `handlers/` that calls `runImport`. No source imports another (`ingestion/tests/source-isolation.test.ts`).
 
-**Router extension points.** None. Every question takes the same steps ([D-212](../decision-log.md#d-212)).
+**Router.** There are no extension points. Every question takes the same steps ([D-212](../decision-log.md#d-212)).
 
-**Fixed on purpose.** These are replacement operations, not configuration:
-
-- the chunking settings (fixed at data-source creation);
-- `nonFilterableMetadataKeys` (a change replaces the index);
-- the embedding model (a change replaces the Knowledge Base);
-- the region (`eu-west-1`, asserted per stack).
-
-## 8. Known gaps
-
-This section lists what the repository cannot prove or has not finished.
-
-1. **Owner inputs are open.** The Evaluation runs through `/query`, but the real-corpus Evaluation set and the pass
-   marks are owner inputs. The Deployer drafts the set after the first sync (`DEPLOYER.md` section 5, check 8; D-226,
-   D-213). Destination acceptance is also open.
-2. **Not provable from this repository.** These items need live AWS state:
-   - whether the deployed stacks match this code;
-   - the live endpoint IDs in `README.md` and the account number.
-3. **Checked live, not from this repository.** The `project` cost-allocation tag is Active in the dev account's
-   Billing console. `aws ce list-cost-allocation-tags` showed it, with `LastUpdatedDate` 2026-11-25T11:48:46Z
-   (read 2026-11-25). Without it, the tag-filtered budgets (ADR-0018) protect nothing.
-4. **The sync design is not in production.** It is deployed to dev only (D-265). Its dev mock acceptance passed all 12 checks on 2026-12-02 and 2026-12-03 (D-265) (see
-   [The ingestion path, end to end](#the-ingestion-path-end-to-end)).
+**Fixed at creation.** A change to any of these replaces a resource: the chunking settings (the data source), the
+`nonFilterableMetadataKeys` (the index) and the embedding model (the Knowledge Base). The region is `eu-west-1`,
+asserted per stack.
