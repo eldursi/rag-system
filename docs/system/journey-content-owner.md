@@ -26,18 +26,18 @@ flowchart LR
 3. The Content owner saves a Markdown file in GitLab or a page in Confluence.
 4. The next scheduled sync reads changed content. There is no webhook. GitLab and Confluence sync as 2 separate runs, so 1 source never waits for the other.
 5. When a source has imported, it sends 1 index request. A Knowledge Base ingestion job then indexes the content.
-   The Knowledge Base runs 1 job at a time, so the 2 sources index in turn. A successful job makes the change available to answers.
+   The Knowledge Base runs 1 job at a time, so the 2 sources index one after the other. A successful job makes the change available to answers.
 
 The sync starts at 03:00 and 12:00 UTC. The longest schedule gap is 15 hours.
 The system assumes a healthy run takes up to 4 hours. Together, these give a **19-hour healthy-run estimate**.
 This is not a deadline. A skipped run, a failure, a first import, or a longer indexing job can extend the wait.
-The first import of about 960 projects takes longer. Nobody has measured how long, and indexing adds more time.
+The first import of about 960 projects takes longer. The duration is not measured, and indexing adds more time.
 
 Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deployer guide](../deployer-guide.md).
 
 ## Changed, deleted and deprecated pages
 
-- **Changed:** the sync writes a new copy when the content changes. Employees can receive the new content after indexing.
+- **Changed:** the sync writes a new copy when the content changes. Answers use the new content after indexing.
 - **Deleted or renamed:** the importer marks the old page removed. Its vectors remain until a Knowledge Base job completes.
 - **Deprecated:** GitLab front matter can contain `deprecated: true` or `status: deprecated`. Confluence uses the `deprecated` label.
   The default retrieval setting excludes a deprecated page after its updated metadata is indexed.
@@ -55,7 +55,7 @@ Source: [sync timing](architecture.md#the-ingestion-path-end-to-end) and [deploy
 - **The indexing job fails:** the last complete sync does not advance. The Owner receives a failure alert.
 - **Another run owns the source:** that source is skipped and waits for a later sync. The other source is not affected.
 
-After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the docs may be out of date.
+After about 22 hours without a new complete sync, a freshness alarm alerts the Owner. After 48 hours, the default setting warns readers that the docs can be out of date.
 An old or partial index does not stop answers. See [failure modes](failure-modes.md) and the [Runbook](../RUNBOOK.md#content-pause-blocks-every-answer).
 
 ## Content that must disappear now
@@ -69,7 +69,7 @@ Tell the Owner immediately. Deleting a source page alone does not remove its ind
    and a question about the withdrawn text.
 5. The Owner resumes answering only after the required checks pass. If a check fails, keep the pause on.
 
-The pause does not retract answers already delivered. It does not guarantee cancellation of a request already running.
+The pause does not retract answers already delivered. A request that is already running can still finish.
 
 ## Related pages
 

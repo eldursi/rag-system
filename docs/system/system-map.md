@@ -26,31 +26,31 @@ has not run. `deployment/production.json` still holds placeholder values.
 
 ## Where it runs
 
-Updated 2026-12-04. This is the only dev status block. Other pages link here and do not repeat it.
+This is the only dev status block. Other pages link here and do not repeat it.
 
-- Dev account: both stacks were deployed on 2026-12-02 from commit `ca8b0d8`, in the cutover order
-  ([dynamodb-cutover.md](../archive/dynamodb-cutover.md), archived): `RagRetrievalStack` first, then `RagIngestionStack`. On
-  2026-12-03 the feedback email Pipe ([D-270](../decision-log.md#d-270)) was deployed. Only the 3 DynamoDB tables
+- Dev account: both stacks are deployed in the cutover order
+  ([dynamodb-cutover.md](../archive/dynamodb-cutover.md), archived): `RagRetrievalStack` first, then `RagIngestionStack`. The
+  feedback email Pipe ([D-270](../decision-log.md#d-270)) is deployed. Only the 3 DynamoDB tables
   exist ([D-268](../decision-log.md#d-268)).
 - Dev imports from the source mock (context `sourceMock=true`, `gitlabProjects=meridian/handbook`,
   `confluenceSpaces=ENG`), not from a real GitLab or Confluence. Both schedules are `DISABLED`; a person starts each
   sync by hand.
 - Dev answer path: Converse, the only path ([D-203](../decision-log.md#d-203)). Retrieval is hybrid
   ([D-235](../decision-log.md#d-235)), with no reranker.
-- Proven in dev (2026-11-26): a question, a guardrail block and an unknown session answer as designed.
-  Proven in dev (2026-11-27): a follow-up answers in context with a citation ([D-205](../decision-log.md#d-205)).
-- Proven in dev (2026-12-03, [D-268](../decision-log.md#d-268)): the daily counter, a stored follow-up, a new session
+- Proven in dev: a question, a guardrail block and an unknown session answer as designed. A follow-up answers in
+  context with a citation ([D-205](../decision-log.md#d-205)).
+- Proven in dev ([D-268](../decision-log.md#d-268)): the daily counter, a stored follow-up, a new session
   after expiry, the daily cap, the Spend stop, the Content pause and a stale source record. Open: 1 follow-up that
   needs the earlier turn was refused by grounding; the cause is not known.
 - Also in dev: the REGIONAL API with TLS 1.2 or 1.3 and access mode `BASIC`, and the feedback email Pipe
-  `FeedbackNotify`. On 2026-12-03, 6 thumbs-down reports gave 6 emails and an empty DLQ ([D-270](../decision-log.md#d-270)).
+  `FeedbackNotify`. In a dev test, 6 thumbs-down reports gave 6 emails and an empty DLQ ([D-270](../decision-log.md#d-270)).
 - Dev sync: the ImportSource and IndexSource design of [D-265](../decision-log.md#d-265) runs on the source mock.
-  Since 2026-12-04 the 6 ingestion Lambdas are the TypeScript ingestion on Node.js 24, with 1 state file per project or
-  space ([ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md)). The switch and every ticket 19 scenario passed
+  The 6 ingestion Lambdas are the TypeScript ingestion on Node.js 24, with 1 state file per project or
+  space ([ADR-0026](../adr/0026-ingestion-state-one-file-per-scope.md)). Every ticket 19 scenario passed
   on dev, except a live DynamoDB throttle in acceptance, which could not be forced ([D-285](../decision-log.md#d-285)).
   1 run read a real public gitlab.com project (`pages/plain-html`, no token); no sync has read a real Confluence.
-- Alarm email: proven in dev on 2026-12-04, after the fix of [D-285](../decision-log.md#d-285) (the ops topic policy now
-  lets CloudWatch alarms publish). Not yet proven in dev: tagged spend in Cost Explorer (the `project` cost tag is
+- Alarm email: proven in dev, with the ops topic policy that lets CloudWatch alarms publish
+  ([D-285](../decision-log.md#d-285)). Not yet proven in dev: tagged spend in Cost Explorer (the `project` cost tag is
   active).
 - Dev daily cap: 40 questions, the code default (`DEFAULT_DAILY_CAP`, `contracts/query-settings.ts`). A plain redeploy
   keeps 40. Production cap: 125 (`deployment/production.json`).
@@ -241,7 +241,7 @@ content to check. Model calls are metered by token; the budget still needs a rea
   [data-flow inventory](data-flow-inventory.md) for the remaining constraints.
 - **Accuracy on the real corpus is unproven.** The Evaluation set has 28 starter cases over the sample corpus. The
   Deployer builds the real-corpus Evaluation set after the first sync (`DEPLOYER.md` section 5, check 8; D-226). The
-  owner then sets the pass marks. The reranker decision is open (ticket 21).
+  owner then sets the pass marks. The reranker is on: 100 candidates, top 20 to the model ([D-289](../decision-log.md#d-289)).
 - **Cost.** Model token rates are estimates until the first real bill (ticket 02).
 - **Production.** The destination account needs model access, configured sources, a protected GitLab CI run,
   Backstage-host proof and the operational drills. The live KB lifecycle must be proven again there (ticket 00f).

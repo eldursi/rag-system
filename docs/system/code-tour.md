@@ -16,7 +16,7 @@ Some words used below:
   which AWS service is behind it.
 - An **implementation** is a class in `src/implementations/` that implements an interface with a real AWS
   service, or a fake for tests.
-- A **Draft** is the generated text, its Evidence and the retrieved sources, before the answer gate
+- A **Draft** is the generated text, its Evidence and the retrieved sources, before the answer policy
   checks it.
 
 ## The path, layer by layer
@@ -47,7 +47,7 @@ A public REST API. Mode `none` (the default, owner-accepted, ADR-0019) checks no
 
 ### 4. API entry (the Lambda entry)
 
-Checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort.
+It checks the shared secret first (secret-header mode), then the browser origin, the content type and the body. A rejected request is audited best effort.
 
 **Code:** `src/implementations/serving/entry.ts` `handler`; `src/implementations/serving/lambda-handler.ts` `makeApiGatewayHandler`; `src/modules/serving/handler.ts` `MAX_QUERY_CHARS` (4,000)
 
@@ -55,7 +55,7 @@ Checks the shared secret first (secret-header mode), then the browser origin, th
 
 ### 5. Serving
 
-In mode `secret-header` it opens the caller's signed session id and signs the returned id for the same user. Runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record.
+In mode `secret-header` it opens the caller's signed session id and signs the returned id for the same user. It runs the pipeline under a deadline, then builds 2 views of the 1 outcome: the HTTP response and the audit record.
 
 **Code:** `src/modules/serving/handler.ts` `handleQuery`, `toResponse`, `toAuditRecord`, `statusForError`; `src/modules/serving/session-binding.ts` `openSession`, `signSession`
 
@@ -63,7 +63,7 @@ In mode `secret-header` it opens the caller's signed session id and signs the re
 
 ### 6. Answer path
 
-Runs the 1 answer path: freshness check, cost guard, generation, answer policy.
+It runs the 1 answer path: freshness check, cost guard, generation, answer policy.
 
 **Code:** `src/modules/router/router.ts` `Router.run`; `src/implementations/dynamo/dynamo-freshness-check.ts` `DynamoFreshnessCheck.authorizeAnswering`
 
@@ -71,7 +71,7 @@ Runs the 1 answer path: freshness check, cost guard, generation, answer policy.
 
 ### 7. Cost guard
 
-1 strongly consistent read checks the Spend stop (`pk=spend-stop`); 1 conditional update counts the question (`pk=count#<date>`). Both items live in SystemStateTable.
+1 strongly consistent read checks the Spend stop (`pk=spend-stop`); 1 conditional update counts the question (`pk=count#<date>`). SystemStateTable stores both items.
 
 **Code:** `src/implementations/dynamo/dynamo-cost-guard.ts` `DynamoCostGuard.authorizeAnswer`
 
@@ -87,7 +87,7 @@ Runs the 1 answer path: freshness check, cost guard, generation, answer policy.
 
 ### 9. Answer policy
 
-Resolves the citations, runs the 1 grounding check, then the Non-answer check.
+It resolves the citations, runs the 1 grounding check, then the Non-answer check.
 
 **Code:** `src/modules/answering/answer-policy.ts` `AnswerPolicy.finalise`
 
@@ -95,7 +95,7 @@ Resolves the citations, runs the 1 grounding check, then the Non-answer check.
 
 ### 10. Audit
 
-Writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. It can also add `hybridFallback` and `sessionSaveFailed`. An answered question needs its audit record: no audit record, no answer.
+It writes the audit record with its steps and the latency. A conversation turn adds `sessionHash` (a SHA-256 of the id, never the id), `sessionRestarted` and `sessionOwnerMismatch`. It can also add `hybridFallback` and `sessionSaveFailed`. An answered question must have its audit record: without it, the answer is withheld.
 
 **Code:** `src/modules/serving/handler.ts` `AUDIT_FAILURE_POLICY`; `src/implementations/cloudwatch/cloudwatch-audit-log.ts` `CloudWatchAuditLog.recordQuery`
 
@@ -111,12 +111,12 @@ wiring file that names implementations (AGENTS.md rule 3).
 The interface has 1 method: `generate(question, history)` returns a Draft (text, Evidence, retrieved sources).
 It has 2 implementations:
 
-- `ConverseGeneration` (`src/implementations/bedrock/converse-generation.ts`): the 1 production implementation (D-203). It retrieves, runs an optional Rerank in eu-central-1, then
+- `ConverseGeneration` (`src/implementations/bedrock/converse-generation.ts`): the 1 production implementation It retrieves, runs an optional Rerank in eu-central-1, then
   calls `Converse`. `parseCitationMarkers` turns `[n]` markers outside code into citations. An unknown marker gives
   an empty Draft, so the answer policy refuses. The retrieval step is a `Retriever` function:
-  `hybridRetriever` (`src/implementations/s3vectors/hybrid-retrieval.ts`, the only retriever, D-235). It maps results
+  `hybridRetriever` (`src/implementations/s3vectors/hybrid-retrieval.ts`, the only retriever). It maps results
   with `toPassage` in the same file.
-  Follow-up turns live in `ConversationTable` behind `ConversationStore`.
+  `ConversationTable` stores follow-up turns behind `ConversationStore`.
 - `FakeAnswerGeneration` (`src/implementations/fake/fake-answer-generation.ts`): the test double.
 
 `src/compose.ts` wires the implementation. The implementation and the fake pass 1 shared test:
@@ -132,7 +132,7 @@ reads it ([D-104](../decision-log.md#d-104)).
 - The infrastructure writes the variables with `toQueryLambdaEnv` (`infra/constructs/query-api-construct.ts`).
 - The Lambda reads them with `readQuerySettings` (`src/compose.ts`).
 - A bad value fails synth and cold start with the same message. A cold start fails on a missing
-  required variable. `tests/architecture/env-contract.architecture.test.ts` pins both sides.
+  required variable. `tests/architecture/env-contract.architecture.test.ts` tests both sides.
 
 ### The input-output guardrail: a second filter inside the call
 

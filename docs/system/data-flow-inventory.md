@@ -2,8 +2,7 @@
 
 This page lists every kind of data the system stores, where it lives and how long it stays.
 The owner and the deployer read it to answer questions about personal data, retention and EU residency.
-The owner answered every open item on 2026-11-30 ([D-236](../decision-log.md#d-236),
-[D-238](../decision-log.md#d-238)); see [Owner answers](#owner-answers).
+The owner answered every open item; see [Owner answers](#owner-answers) ([D-236](../decision-log.md#d-236)).
 
 - Every other cell comes from the code and infrastructure files of this repo: `infra/ingestion-stack.ts`,
   `infra/retrieval-stack.ts`, `infra/constructs/`, `src/implementations/` and `ingestion/`.
@@ -52,8 +51,8 @@ Region for a call. A reranker is a model that puts the found passages in a bette
    yet resolve the reranker ARN (`infra/model-region-check.ts`).
 2. `InvocationLoggingConstruct` (`infra/constructs/invocation-logging-construct.ts`, wired in
    `infra/retrieval-stack.ts`) writes the log group. See the row "Bedrock model invocation logs" below.
-   An account setting can exist outside this repo. Live dev, 2026-12-03: `GetModelInvocationLoggingConfiguration` in
-   eu-west-1 returns no configuration. `[VERIFY: read it in the production account.]`
+   An account setting can exist outside this repo. In the dev account, `GetModelInvocationLoggingConfiguration` in
+   eu-west-1 returned no configuration. `[VERIFY: read it in the production account.]`
 
 ## Inventory
 
@@ -63,7 +62,7 @@ Each row is 1 kind of data. The numbered notes under the table hold the detail.
 |---|---|---|---|---|
 | Question text (`queryText`) | Audit record in log group `/rag/audit-retrieval` (`AuditLogGroup`, `RetrievalStack`, eu-west-1); in transit to Bedrock. No other copy in the query Lambda. | 1 month (`RetentionDays.ONE_MONTH`) | Query Lambda role (`QueryFn`, `AuditLogGroup.grantWrite`) | Only the Owner's AWS role (owner rule, D-236). This repo defines no such role. |
 | Answers | Returned to the User. The audit record holds no answer text (note 1). The answer text is also kept in `ConversationTable` (next row). | Not stored apart from `ConversationTable`; the audit fields follow the 1-month rule | Query Lambda | The User |
-| Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 6 turns (setting `conversationWindowTurns`, 1 to 20, D-273). Each turn holds the question text and the final answer text with its `[n]` citation markers (D-246, D-264; note 15). An answered turn also holds the raw text of the passages it cited, capped (D-290; note 16) | `ttl` 24 hours after the latest write (`DynamoConversationStore`); an active conversation that keeps citing a passage keeps it longer, with no absolute limit (D-290). A read ignores an expired, missing or invalid `ttl`, so the next turn starts a new session (D-268). TTL deletion is asynchronous. No point-in-time recovery | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
+| Conversation turns | DynamoDB `ConversationTable` (`RetrievalStack`, eu-west-1): 1 item per session, the last 6 turns (setting `conversationWindowTurns`, 1 to 20). Each turn holds the question text and the final answer text with its `[n]` citation markers (note 15). An answered turn also holds the raw text of the passages it cited, capped (D-290; note 16) | `ttl` 24 hours after the latest write (`DynamoConversationStore`); an active conversation that keeps citing a passage keeps it longer, with no absolute limit (D-290). A read ignores an expired, missing or invalid `ttl`, so the next turn starts a new session. TTL deletion is asynchronous. No point-in-time recovery | Query Lambda (`PutItem` only) | Query Lambda (`GetItem` only), for the next follow-up. No `Query` or `Scan`. |
 | Feedback comments | DynamoDB `FeedbackTable` (`RetrievalStack`, eu-west-1) (note 2) | `ttl` 30 days at write (`DynamoFeedback`, `RETENTION_SECONDS`); TTL deletion is asynchronous, so items can outlive 30 days | Query Lambda (`PutItem` only) | Owner through the console, or when collecting new Evaluation set cases. Only the Owner's AWS role reads it (D-238). An EventBridge Pipe reads the table stream and sends 1 email to `OpsAlerts` for each thumbs-down (D-270; note 3). |
 | Citation snippets | Returned in the response; the text lives in the corpus bucket and the vector index (note 4). The cited passage text is also copied into `ConversationTable` (previous row, note 16) | Corpus copy: not stored outside the corpus. Conversation copy: as the conversation row, 24 h after the latest write, then deleted later by TTL. A page withdrawn from the corpus stays in an active conversation until that expiry (accepted, D-290) | Query Lambda | The User |
 | Source copies in S3 | `CorpusBucket` (`IngestionStack`, eu-west-1), prefixes `gitlab/` and `confluence/`; SSE-S3, public access blocked, SSL enforced (note 5) | Versioned; old versions 30 days (note 6) | GitLab and Confluence importer Lambdas and their cleanup Lambdas (`GitLabImport`, `ConfluenceImport`, both `SourceImportConstruct`) | Same Lambdas, and the Knowledge Base role (`S3VectorsKb/KbRole`, read on the indexed prefixes) |
@@ -102,7 +101,7 @@ Notes on the table:
    Pipes pages on error handling and on DynamoDB stream sources say a stream source can send failed events to an SQS
    DLQ. They do not say whether the message holds the record or only its position
    (https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-error-troubleshooting.html,
-   https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html, read 2026-12-03). Proof needs 1
+   https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-pipes-dynamodb.html). Proof needs 1
    forced Pipe failure in dev and a read of the DLQ message.
    The Pipe error log (level ERROR) holds the error, not the record (D-270).
 
@@ -120,7 +119,7 @@ Notes on the table:
 4. **Citation snippets.** The audit record stores source URIs, because "a snippet would copy document text
    into a second store" (`src/modules/interfaces/audit-log.ts`).
 5. **Confluence pages** are stored as rendered HTML, so a user mention is the person's display name.
-6. **S3 retention.** The current object stays until the SHA-gated sync deletes it and leaves a removal marker. An overwritten or
+6. **S3 retention.** The current object stays until the SHA-checked sync deletes it and leaves a removal marker. An overwritten or
    deleted object stays as an old (noncurrent) version for 30 days (`noncurrentVersionExpiration`). So a
    withdrawn document is fully gone from S3 only 30 days after its removal marker. `RETAIN` in production,
    `DESTROY` with `autoDeleteObjects` in dev.
@@ -141,7 +140,7 @@ Notes on the table:
     insurance numbers, card numbers and keys for readers without `logs:Unmask`. Masking starts at ingestion
     and is not retroactive.
 11. **Eval judge data.** Off by default; CI does not run it. Per answered Evaluation set case,
-    `eval/builtin_judges.py` sends the question, our answer and the cited passages (sample corpus today) to
+    `eval/builtin_judges.py` sends the question, our answer and the cited passages (the sample corpus) to
     AgentCore `Evaluate` as 3 hand-built spans, 4 calls per case (Faithfulness, Correctness,
     ResponseRelevance, Refusal). The scorer calls eu-west-1; the built-in Eval judges run in 6 EU Regions
     (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-cross-region-inference.html).
@@ -149,11 +148,11 @@ Notes on the table:
     no file. The results page says online evaluation results go to CloudWatch Logs and metrics
     (`/aws/bedrock-agentcore/evaluations/results/<online-evaluation-config-id>`). It does not say what AWS
     keeps after an on-demand `Evaluate`
-    (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/results-and-output.html, read 2026-11-25)
-    `[VERIFY]`. The resources of the earlier test with 2 Eval judges are removed.
+    (https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/results-and-output.html)
+    `[VERIFY]`.
 12. **Session storage in the browser.** The browser keeps the session value and the turns it shows in memory
-    only. Nothing goes into browser storage. No conversation is stored at Bedrock: the `RetrieveAndGenerate`
-    sessions went with the rollback path (D-203).
+    only. Nothing goes into browser storage. No conversation is stored at Bedrock: the system does not use `RetrieveAndGenerate`
+    sessions.
 13. **"New conversation"** in the widget only stops using the session. It does not delete the item in
     `ConversationTable`. The item expires by TTL.
 14. **Session readers.** In mode `secret-header` the session belongs to 1 signed-in User ([D-122](../decision-log.md#d-122)). The User
@@ -184,8 +183,7 @@ Other notes:
 
 ## Owner answers
 
-The owner answered all 4 items on 2026-11-30 ([D-236](../decision-log.md#d-236),
-[D-238](../decision-log.md#d-238)).
+The owner answered all 4 items ([D-236](../decision-log.md#d-236)).
 
 1. **Deletion SLA (answered).** Deletion is by automatic expiry; no request-based deletion exists. Audit
    records and operational logs expire after 1 month, feedback after 30 days, and conversation turns 24 hours
