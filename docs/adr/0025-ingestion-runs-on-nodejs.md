@@ -1,56 +1,54 @@
 # ADR-0025 - Ingestion runs on Node.js
 
-- **Status:** accepted 2026-12-03 (owner decision); not built yet. Spec and tickets:
-  `.scratch/ingestion-typescript/`.
-- **Decision:** [D-274](../decision-log.md#d-274). Amends ADR-0012 (ingestion is Python) and ADR-0014
-  (`boto3` as a standard tool).
-- **State design:** [ADR-0026](0026-ingestion-state-one-file-per-scope.md) replaces the checkpoint claim named below.
+- **Status:** accepted
+- **Date:** 2026-12-03
+- **Decision:** The 6 ingestion Lambdas run on Node.js 24 and are written in TypeScript.
+- **Decided by:** owner
 
-## Rule today
+## Context
 
-The 6 ingestion Lambdas run on Node.js 24, written in TypeScript, bundled with `NodejsFunction` like
-every other Lambda: the GitLab and Confluence importers, cleanup of removed projects or spaces, the
-acceptance Lambda, the finalisation Lambda and the index queue consumer.
+Ingestion is the part of the system that copies GitLab and Confluence pages into the corpus and asks the
+Knowledge Base to index them. It runs as 6 Lambdas: the GitLab importer, the Confluence importer, the
+cleanup of removed projects or spaces, the acceptance Lambda, the finalisation Lambda and the index queue
+consumer.
 
-The code stays in `ingestion/`, in 4 folders:
+Node.js and TypeScript are Dunelm's main programming language and runtime. The query Lambda and every
+other Lambda in the system already use them. Ingestion needs nothing that only another language
+provides: it calls the GitLab and Confluence REST APIs and a small set of AWS services.
 
-- `ingestion/core/`: pure code with no AWS SDK import: the engine, metadata files, source content;
-- `ingestion/sources/`: the GitLab and Confluence REST clients and adapters;
-- `ingestion/aws/`: the S3, DynamoDB, Step Functions, Bedrock, CloudWatch and Secrets Manager adapters;
-- `ingestion/handlers/`: 1 entry file per Lambda, the only readers of `process.env`.
+A second language for ingestion would add a second toolchain, a second test runner and a second
+layering rule. The query Lambda and ingestion also share contracts, such as the shape of an index
+request. With 2 languages, each contract exists twice and 2 test suites must keep the copies in step.
 
-The behaviour does not change: change-only import, the write gate, removal markers, held-back
-documents and the source lock keep their rules. The checkpoint claim does not carry over: ADR-0026 replaces it with
-1 state file per project or space.
+## Decision
 
-Until the switch (tickets 07 and 08 of the spec), the Python in `ingestion/` is still what runs.
+The 6 ingestion Lambdas run on Node.js 24, are written in TypeScript, and are bundled with
+`NodejsFunction` like every other Lambda. The reason is consistency with Dunelm's main language and
+with the rest of the system.
 
-## Why
+The code lives in `ingestion/`, in 4 folders:
 
-- 1 language for all production code: 1 toolchain, 1 test runner, 1 layering rule, shared
-  contract types instead of JSON files kept in step by 2 test suites.
-- Nothing ties ingestion to Python: it uses only the standard library and `boto3`.
+- `ingestion/core/`: code with no AWS SDK import: the engine, metadata files and source content
+- `ingestion/sources/`: the GitLab and Confluence REST clients and adapters
+- `ingestion/aws/`: the S3, DynamoDB, Step Functions, Bedrock, CloudWatch and Secrets Manager adapters
+- `ingestion/handlers/`: 1 entry file per Lambda. These are the only files that read `process.env`.
+
+We considered Python. We did not choose it because it is not Dunelm's main language, and it adds a
+second toolchain and a second copy of every shared contract.
+
+We considered putting the code under `src/`. We did not choose it because `src/` is the query Lambda,
+with its own rule for environment variables and 1 wiring file.
 
 ## Consequences
 
-- **Greenfield switch.** The new code does not copy Python's byte formats. At the switch, the
-  corpus prefixes `gitlab/` and `confluence/`, the sync state `ingestion-state/` and the `lock#` and
-  `source#` items are emptied, and the first run imports and embeds everything once.
-- **Rule 9 exception.** The architecture tests that pin the Python runtime, handler strings or
-  `.py` files change in the tickets that port each part.
-- **Deliberate behaviour changes.** Source API calls refuse redirects (`redirect: 'error'`), so no
-  token follows a redirect. Ops emails show named TypeScript errors in place of Python built-in
-  names such as `KeyError`.
-- **Dependencies (owner-approved).** `@aws-sdk/client-s3`, `client-sfn`, `client-bedrock-agent`,
-  `client-cloudwatch`, `client-secrets-manager`.
-- **Python stays in the repo** for `eval/` and the docs builder (`zensical`). No production code is
+- **1 toolchain for all production code:** 1 language, 1 test runner and 1 layering rule. The query
+  Lambda and ingestion share contract types directly.
+- **No Python in ingestion.** A test fails on any `.py` file under `ingestion/`.
+- **5 AWS SDK dependencies, approved by the owner:** `@aws-sdk/client-s3`, `client-sfn`,
+  `client-bedrock-agent`, `client-cloudwatch` and `client-secrets-manager`.
+- **Source API calls refuse redirects.** The HTTP client sets `redirect: 'error'`, so no access token
+  follows a redirect to another host.
+- **Python stays in the repository** for `eval/` and the docs builder, `zensical`. No production code is
   Python.
-
-## Considered options
-
-- **Keep Python.** It works and is well tested, but it keeps 2 toolchains and 2 copies of every
-  contract for production code. Rejected by the owner.
-- **Port with byte-identical output.** It avoids 1 full re-embed but needs Python-compatible JSON,
-  URL and whitespace helpers forever. Rejected: the project is greenfield.
-- **Put the code under `src/`.** `src/` is the query Lambda, with its own env rule and 1 wiring file.
-  Rejected.
+- We revisit this decision if Dunelm changes its main language, or if ingestion needs a library that
+  exists only for another language.
