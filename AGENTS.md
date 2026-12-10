@@ -29,7 +29,8 @@ Append notes under `## Comments`. Delete a ticket once it is `done` or `wontfix`
 - **Naming things** → `GLOSSARY.md` (respect its _Avoid_ lists; implementation of each term: `docs/04_domain_model.md`).
   Plain words for code and operations jargon: D-215.
 - **Why is it like this?** → the "Current decisions" table at the top of `docs/decision-log.md`. **Changing a decision** →
-  `docs/adr/` and `docs/decision-log.md`. ADRs override prose; each ADR states its current rule first.
+  `docs/adr/` and `docs/decision-log.md`. ADRs override prose. Write an ADR from
+  `docs/adr/template.md`: a 1-sentence Decision field on top, then Context, Decision and Consequences (D-295).
 ### Change code
 
 - **Per area** (read before you change that area):

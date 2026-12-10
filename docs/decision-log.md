@@ -69,6 +69,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Tests | Shared helpers in `tests/support/`. 1 test home per fact; no doc-wording tests; `removed-features.test.ts` guards deleted features. | [D-201](#d-201), [D-195](#d-195) |
 | Docs homes | Architecture in 3 pages (map, code reference, diagrams); 1 page per deploy topic; archived proofs are redacted. 5 repeated facts have 1 home each; other pages link. | [D-202](#d-202), [D-237](#d-237) |
 | Docs | 1 reading path, no grey diagram backgrounds. Closed research is archived. This log opens with this table. | [D-161](#d-161), [D-197](#d-197), [D-200](#d-200) |
+| ADR writing | ADRs use `adr/template.md`: a 1-sentence Decision field on top, then Context, Decision and Consequences. Present tense, active voice, no idioms or hedges, few cross-references. | [D-295](#d-295) |
 
 ## ADRs
 
@@ -3148,3 +3149,11 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Change.** `AnswerPolicy.finalise` (`src/modules/answering/answer-policy.ts`) returns the model's `answerText` with `citations: []` and `refused: true` on an explicit `NO_ANSWER`. The response, the audit record (`outcome: refused`) and the evaluation read the `refused` flag, so they are unchanged. The chat shows a refused answer under "Couldn't find an answer" with the returned text as its body, so the frontend is unchanged. Tests: `answer-policy.test.ts`, `handler.test.ts`. ADR-0008 amended.
 - **Exception.** A model reply equal to `GUARDRAIL_BLOCK_TEXT` becomes `REFUSAL_TEXT`, because the frontend finds a guardrail block by text equality.
 - **Kept.** The judge and its fail-open rule. `REFUSAL_TEXT` for grounding refusals and empty answers. `GUARDRAIL_BLOCK_TEXT` for a guardrail block. A refused turn is stored with an empty answer and no sources, so the next follow-up never sends the non-answer to the model as history.
+
+<a id="d-295"></a>
+### D-295 🟢 ADRs and docs follow the Next wiki argument flow *(2026-12-10, owner decision)*
+
+- **Decision.** New and rewritten ADRs use the layout in [`adr/template.md`](adr/template.md). Each ADR has 4 top fields: Status, Date, Decision and Decided by. The Decision field is 1 sentence in the present tense. It states the rule in force, so agents can read it without reading the page. Then the body opens with Context and walks from the problem to the decision: the current position, the case that breaks it, and the cost. Then come Decision and Consequences. Options that were not chosen get 1 or 2 sentences each: "We considered X. We did not choose it because Y."
+- **Writing rules.** Active voice, present tense for decisions. No idioms, no metaphors and no hedges; "knock-on consequences" and "design smell" are allowed. Define each term on first use. No sentence-length limit. Few cross-references: explain the point in the page itself.
+- **Reason.** The owner reviewed the Next e-commerce Azure DevOps wiki ADRs and chose their argument flow. Dense lines of ADR and D- ids make the text hard to read.
+- **Change.** `AGENTS.md` now describes this layout and no longer says that each ADR states its rule first. The Decision field and the Decision section change together. No existing ADR is rewritten yet.
