@@ -1,7 +1,7 @@
 // AnswerPolicy: the single post-generation gate for grounding and graceful refusal (AGENTS.md
 // rule 5). Every answer path is checked here, the same way.
 import { ok, type Result } from '../../core/result/result.js';
-import type { Answer, Evidence, ResponseCitation } from '../../core/entities/entities.js';
+import type { Answer, Evidence, ResponseCitation, Step } from '../../core/entities/entities.js';
 import { passageHeader } from '../../core/passage-header.js';
 import type { GroundingError } from '../../core/errors/errors.js';
 import type { Grounding } from '../interfaces/grounding.js';
@@ -70,7 +70,7 @@ export class AnswerPolicy {
     if (!checked.ok) return checked;
 
     if (!checked.value.grounded) {
-      return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: checked.value.steps });
+      return ok({ text: REFUSAL_TEXT, citations: [], refused: true, steps: after(evidence.steps, checked.value.steps) });
     }
 
     // Grounding confirmed the answer is faithful, but a faithful "I couldn't find this in the docs"
@@ -82,16 +82,23 @@ export class AnswerPolicy {
         // The frontend finds a guardrail block by text equality, so a model reply equal to
         // GUARDRAIL_BLOCK_TEXT must not reach the User as is.
         const text = answerText.trim() === GUARDRAIL_BLOCK_TEXT ? REFUSAL_TEXT : answerText;
-        return ok({ text, citations: [], refused: true, steps: judged.value.steps });
+        return ok({ text, citations: [], refused: true, steps: after(evidence.steps, judged.value.steps) });
       }
       // Let the request continue unchecked, but not silently: the audit record keeps the outage.
       if (!judged.ok) {
         const steps = [{ step: 0, type: judged.error.kind, detail: judged.error.message }];
-        return ok({ text: addMarkers(answerText, markers), citations, refused: false, steps });
+        return ok({ text: addMarkers(answerText, markers), citations, refused: false, steps: after(evidence.steps, steps) });
       }
     }
-    return ok({ text: addMarkers(answerText, markers), citations, refused: false });
+    return ok({ text: addMarkers(answerText, markers), citations, refused: false, ...(evidence.steps?.length ? { steps: evidence.steps } : {}) });
   }
+}
+
+// The Draft's own steps (a guardrail intervention, session steps) go first in the audit record; the policy's
+// steps follow, numbered on from them.
+function after(prior: readonly Step[] | undefined, own: readonly Step[] | undefined): readonly Step[] | undefined {
+  if (!prior?.length) return own;
+  return [...prior, ...(own ?? []).map((s) => ({ ...s, step: s.step + prior.length }))];
 }
 
 function addMarkers(text: string, markers: readonly { end: number; number: number }[]): string {

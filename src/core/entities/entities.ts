@@ -92,7 +92,8 @@ export interface Answer {
   readonly text: string;
   readonly citations: readonly ResponseCitation[];
   readonly refused: boolean; // graceful refusal (AGENTS.md rule 5)
-  // Why it refused, or a judge outage that let the request continue unchecked on an answer. Audit record only, never the response.
+  // The Draft's steps (a guardrail intervention, session steps), then why it refused or a judge outage that let the
+  // request continue unchecked. Audit record only, never the response.
   readonly steps?: readonly Step[];
 }
 

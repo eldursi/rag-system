@@ -250,7 +250,7 @@ function toAuditRecord(served: ServedQuery): QueryAuditEvent {
     // failure message / pause reason that `messageForError` deliberately withholds.
     errorDetail: result.ok ? undefined : auditDetailForError(result.error),
     traceId, // correlate the user-facing response with the audit record
-    steps: answer?.steps, // a refusal's reason, or a judge outage that let the request continue unchecked on an answer
+    steps: answer?.steps, // the Draft's steps, then a refusal's reason or a judge outage that let the request continue unchecked
     // What the answer rested on. URIs only - a snippet would copy document text into the audit
     // store. A citation without a sourceUri is dropped rather than recorded as a blank. Absent on
     // an error: "cited nothing" and "never got that far" are different statements.

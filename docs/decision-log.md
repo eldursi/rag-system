@@ -57,7 +57,7 @@ The rules in force on 2026-12-03. Each row names the entry or ADR that holds the
 | Libraries | A library must remove more code than it adds; the owner approves it. No framework is banned by name. | [D-151](#d-151) |
 | Env contract | 1 settings module (`contracts/query-settings.ts`) holds every query setting: env name, context key, parser and default. Synth and cold start share the same checks. | [D-104](#d-104), [D-190](#d-190), [D-250](#d-250) |
 | Alarms | Alarms page on the first event. An architecture test pins the alarm names; each has a runbook row. The ops topic policy lets CloudWatch alarms publish. | [D-94](#d-94), [D-114](#d-114), [D-285](#d-285) |
-| Audit | The audit trace names tell an input block, an answer-side block and "nothing to cite" apart. | [D-108](#d-108) |
+| Audit | The audit trace names tell an input block, an answer-side block and "nothing to cite" apart. The Answer policy keeps a Draft's steps on every path, ahead of its own. | [D-108](#d-108), [D-297](#d-297) |
 | Personal data | Deleted by automatic expiry: audit records and operational logs 1 month, feedback 30 days, conversation turns 24 h. Only the Owner's AWS role reads the audit logs. | [D-236](#d-236) |
 | Feedback | A thumbs-down sends 1 email to `OpsAlerts` through an EventBridge Pipe; no daily cap. `/feedback` rejections carry a `kind`. | [D-270](#d-270), [D-193](#d-193) |
 | Evaluation | Evaluation runs only through `/query`. AgentCore Evaluations built-in judges; refusals graded by the `refused` flag. The general-use gate is deleted; the Evaluation set and Pass marks measure quality and block nothing. | [D-83](#d-83), [D-155](#d-155), [D-184](#d-184), [D-19](#d-19), [D-213](#d-213) |
@@ -3165,3 +3165,10 @@ No rule became weaker. This entry is the rule 9 record for the fitness changes.
 - **Decision.** The CDK context `queryApiMigration` and check 4d of `deploy-dev.sh --checks` are removed. Every deploy creates the query API as `REGIONAL` with `SecurityPolicy_TLS13_1_2_2021_06` and access mode `BASIC`.
 - **Reason.** The context was a 2-deploy transition for a query API that was still `EDGE`. The system is greenfield: every new deploy creates a `REGIONAL` API, so the transition has no use.
 - **Change.** `parseQueryApiMigration` and the construct branch are deleted, and the default synth output is unchanged. The 3 test cases for the context and the 5 cases for check 4d are deleted. The default is pinned in `tests/architecture/query-api.architecture.test.ts`. Earlier entries keep their text.
+
+<a id="d-297"></a>
+### D-297 🟢 The audit record keeps a Draft's steps on every answer path *(2026-12-10, owner decision)*
+
+- **Decision.** The Answer policy keeps the steps a Draft carries (a guardrail intervention, session and rewrite steps) on every path, and puts its own steps after them. A masked answer with citations keeps `guardrail-intervened/output` in its audit record, whether it is answered or refused.
+- **Reason.** Answer generation built the step for a masked, cited answer but did not attach it. The Answer policy also passed on the Draft's steps only on a refusal before grounding, so an answered follow-up lost its session steps.
+- **Change.** `ConverseGeneration` attaches the step and `AnswerPolicy.finalise` carries the Draft's steps on every path. The saved query "RAG unanswered questions" no longer reads only the first step. It matches a `no-evidence` or `non-answer-check` step at any position, and still leaves out records with a `guardrail-intervened` step. The response body is unchanged. Still open: a grounding or generation error returns no Answer, so its audit record has no Draft steps.

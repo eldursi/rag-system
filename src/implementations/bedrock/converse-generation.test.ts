@@ -333,6 +333,7 @@ describe('ConverseGeneration: retriever and guardrail', () => {
     expect(out.value.text).toBe('Mail {EMAIL} for help.');
     expect(out.value.evidence.guardrailBlocked).toBeUndefined();
     expect(out.value.evidence.passages).toHaveLength(1);
+    expect(out.value.evidence.steps).toEqual([{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }]);
   });
 
   it('records the output intervention when the blocked-output message replaces the answer', async () => {

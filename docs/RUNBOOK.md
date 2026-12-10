@@ -659,7 +659,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
   mode Q7.15). Many records with it after a deploy mean the field is still building.
 
 ## Weekly report: questions the corpus cannot answer
-The weekly report lists selected unanswered questions for investigation: questions the system refused with a first step of `no-evidence` or `non-answer-check`. The RAG service owner (a role, not a person) runs it by hand every Monday in the CloudWatch console.
+The weekly report lists selected unanswered questions for investigation: questions the system refused with a `no-evidence` or `non-answer-check` step. It leaves out refusals that also carry a `guardrail-intervened` step. The RAG service owner (a role, not a person) runs it by hand every Monday in the CloudWatch console.
 
 1. Open CloudWatch, Logs Insights, "Queries", and choose "RAG unanswered questions (run for 7 days)".
 2. Set the time range to the last 7 days. A saved query keeps no time range, so you must set it.
@@ -667,8 +667,9 @@ The weekly report lists selected unanswered questions for investigation: questio
 
 How to read it:
 - Each row is 1 question (lower case, trimmed). `asks` is how many times people asked it. `lastAsked` is the latest time.
-- The rows are refused questions whose first step is `no-evidence` (no cited passage) or `non-answer-check`
-  (the model judged the passages insufficient). Blocks (`guardrail-intervened/*`) are not in the list.
+- The rows are refused questions with a `no-evidence` step (no cited passage) or a `non-answer-check` step
+  (the model judged the passages insufficient). The step can follow session or rewrite steps. Refusals with a
+  `guardrail-intervened/*` step are not in the list.
 - A high `asks` count means a real gap. A question that holds 2 or more asks in 1 sentence is a multi-part question.
   Refused multi-part questions are the proof the Owner needs to reopen the decision that no answer path runs an agentic loop (D-142), so we note them for the Owner.
 

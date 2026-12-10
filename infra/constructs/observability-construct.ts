@@ -69,8 +69,10 @@ export class ObservabilityConstruct extends Construct {
       queryString: new QueryString({
         filterStatements: [
           "outcome = 'refused'",
-          // The first step is the refusal reason. `guardrail-intervened/*` is left out on purpose.
-          "steps.0.type in ['no-evidence', 'non-answer-check']",
+          // The refusal reason can follow session, rewrite or guardrail steps, so match a step at any position in the
+          // JSON message. A record with a `guardrail-intervened/*` step is left out on purpose.
+          '@message like /"type":"(no-evidence|non-answer-check)"/',
+          '@message not like /"type":"guardrail-intervened/',
         ],
         stats: 'count(*) as asks, max(@timestamp) as lastAsked by tolower(trim(queryText)) as question',
         sort: 'asks desc',

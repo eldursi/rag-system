@@ -237,7 +237,7 @@ export class ConverseGeneration implements AnswerGeneration {
     // The trace's input assessment
     // tells it apart from an output intervention; the blocked-input message is the fallback signal.
     // An output intervention (PII masked, or the blocked-output message) goes on, with a step:
-    // a masked answer passes to grounding, a blocked one carries no marker and refuses.
+    // a masked answer passes to grounding and keeps the step, a blocked one carries no marker and refuses.
     const intervened = out.stopReason === 'guardrail_intervened';
     if (intervened && (inputBlocked(out) || raw === IO_GUARDRAIL_BLOCKED_INPUT_MESSAGE)) {
       return ok(emptyDraft([{ step: 0, type: 'guardrail-intervened/input', detail: 'BLOCKED' }], [], true));
@@ -262,7 +262,7 @@ export class ConverseGeneration implements AnswerGeneration {
     });
     return ok({
       text: parsed.text,
-      evidence: { passages: cited.map((i) => passages[i]!), citations },
+      evidence: { passages: cited.map((i) => passages[i]!), citations, ...(guard.length > 0 ? { steps: guard } : {}) },
       retrievedSources: listRetrieved(passages, thisTurn(order, retrievedCount), new Set(cited)),
     });
   }

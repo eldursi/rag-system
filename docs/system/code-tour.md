@@ -148,7 +148,7 @@ Every setting of the query Lambda has 1 row in 1 file. A row holds the environme
 
 A guardrail is a Bedrock filter that checks text. The system has 2 guardrails. The grounding guardrail is called by the answer policy, and it is the only grounding check. The input-output guardrail is sent inside the `Converse` call, and only the question is guard content. It blocks prompt attacks and harmful questions, and it masks 6 types of personal data in the answer. It does not mask names, emails, phones or usernames.
 
-On an input block, generation returns an empty Draft that carries a block flag. The answer policy then refuses with a fixed text, "I can't help with this request.", and not the usual refusal text. An input block records the step `guardrail-intervened/input`. An output intervention records `guardrail-intervened/output` only when the Draft is empty (an unknown or missing marker); a cited, masked answer goes on to the grounding check without that step. An output intervention that blocks the answer carries no citation marker, so the answer policy refuses it before grounding.
+On an input block, generation returns an empty Draft that carries a block flag. The answer policy then refuses with a fixed text, "I can't help with this request.", and not the usual refusal text. An input block records the step `guardrail-intervened/input`. An output intervention records `guardrail-intervened/output`. A cited, masked answer goes on to the grounding check, and the answer policy keeps that step in the audit record, whether it answers or refuses. An output intervention that blocks the answer carries no citation marker, so the answer policy refuses it before grounding.
 
 | What | Where it lives |
 |---|---|

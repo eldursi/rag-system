@@ -321,4 +321,34 @@ describe('AnswerPolicy', () => {
       { step: 0, type: 'non-answer-check/backend-unavailable', detail: 'fake judge outage' },
     ]);
   });
+
+  // Steps from before the policy (a guardrail intervention, session steps) stay in the audit record
+  // on every path, ahead of the policy's own steps.
+  describe('keeps the steps the Draft carries', () => {
+    const prior = [{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }];
+    const withPrior: Evidence = { ...evidence, steps: prior };
+
+    it('on an answer', async () => {
+      const res = await new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true)).finalise('q', 'Retention is 90 days.', withPrior);
+      expect(res.ok && res.value.refused).toBe(false);
+      expect(res.ok && res.value.steps).toEqual(prior);
+    });
+
+    it('on a grounding refusal, before the grounding steps', async () => {
+      const own = [{ step: 0, type: 'grounding-block', detail: 'unsupported answer' }];
+      const res = await new AnswerPolicy(new FakeGrounding(false, own)).finalise('q', 'a guess', withPrior);
+      expect(res.ok && res.value.steps).toEqual([...prior, { ...own[0], step: 1 }]);
+    });
+
+    it('on a judged non-answer, before the judge steps', async () => {
+      const own = [{ step: 0, type: 'non-answer-check', detail: 'NO_ANSWER' }];
+      const res = await new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(false, own)).finalise('q', 'I could not find that.', withPrior);
+      expect(res.ok && res.value.steps).toEqual([...prior, { ...own[0], step: 1 }]);
+    });
+
+    it('on a judge outage, before the outage step', async () => {
+      const res = await new AnswerPolicy(new FakeGrounding(true), new FakeNonAnswerCheck(true, [], true)).finalise('q', 'Retention is 90 days.', withPrior);
+      expect(res.ok && res.value.steps).toEqual([...prior, { step: 1, type: 'non-answer-check/backend-unavailable', detail: 'fake judge outage' }]);
+    });
+  });
 });

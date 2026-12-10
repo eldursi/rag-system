@@ -231,6 +231,29 @@ describe('handleQuery (on fakes)', () => {
     });
   });
 
+  // A cited answer whose PII the guardrail masked still ships; the audit record keeps the intervention.
+  it('audits a masked, cited answer with guardrail-intervened/output, body unchanged', async () => {
+    const router = new Router({
+      freshnessCheck: new FakeFreshnessCheck(),
+      generation: new ConverseGeneration(converseReply('Mail {EMAIL} about log retention. [1]'), {
+        retriever: oneResult, modelArn: MODEL_ARN, inputOutputGuardrail: IO_GUARDRAIL,
+      }),
+      costGuard: new FakeCostGuard(),
+      answerPolicy: new AnswerPolicy(new FakeGrounding()),
+    });
+    const audit = new FakeAuditLog();
+
+    const res = await handleQuery(router, audit, { text: 'Who do I ask about log retention?' });
+
+    expect(res.status).toBe(200);
+    expect('answer' in res.body && res.body.refused).toBe(false);
+    expect(res.body).not.toHaveProperty('steps');
+    expect(audit.events[0]).toMatchObject({
+      outcome: 'answered',
+      steps: [{ step: 0, type: 'guardrail-intervened/output', detail: 'INTERVENED' }],
+    });
+  });
+
   // Verifies cost-cap errors map to 429, because callers should see a throttling/budget style
   // response when the org-wide cap blocks answer work.
   it('returns 429 with cost/over-cap when the org-wide cap is exhausted', async () => {
