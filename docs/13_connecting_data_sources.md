@@ -7,7 +7,7 @@
 - **Settings:** CDK context values (non-secret) plus 1 Secrets Manager secret per source (the token).
 - **To add or remove a project or space:** change the setting and redeploy. No code changes.
 
-> **Index only employee-readable projects and spaces (ADR-0010, D-269).** Every source is closed by
+> **Index only employee-readable projects and spaces (ADR-0010).** Every source is closed by
 > default: an unset list means that source does not run. Add a project or space only if every employee can
 > already read it. Everyone with access to Backstage can read what is indexed.
 
@@ -31,7 +31,7 @@ field at once. `deploy:validate` checks only the structure, so it exits 0 here.
 - Each source has an importer Lambda. It writes to the corpus bucket under its own prefix (`gitlab/`, `confluence/`).
 - The content is GitLab Markdown or Confluence rendered HTML. Each file has a `.metadata.json` metadata file.
 - 2 Standard Step Functions machines run the sync: ImportSource (1 execution per source) drives the importers, then IndexSource indexes.
-- Writes are SHA-gated: unchanged documents are never re-embedded. Removed documents get a removal marker.
+- A SHA check (a comparison of content hashes) skips unchanged documents, so they are never re-embedded. Removed documents get a removal marker.
   Old vectors can remain until a successful indexing job. For urgent removal, use the
   [Content pause procedure](RUNBOOK.md#content-pause-blocks-every-answer).
 - Each run reads changes only: GitLab compares commit SHAs, Confluence compares page versions.
@@ -76,9 +76,9 @@ no email: `IndexSourceSourceFreshnessAlarm<source>` fires after about 22 h witho
 - ImportSource starts 1 child execution per project or space. Step Functions starts the next one
   when a child ends. The setting `sourceImport.<source>.concurrency` (default 1, at most 40) sets how many run at once.
 - Each child loops an importer call of up to 15 minutes (the Lambda maximum). The importer returns `more`, `retry`,
-  `complete` or `failed`. There is no round cap: AWS's 25,000-event history limit is the backstop (D-265).
+  `complete` or `failed`. There is no round cap: the AWS limit of 25,000 events per execution history is the only bound.
 - The rate limits are settings, not measured numbers: `requestsPerMinute` 200 for GitLab and 300 for Confluence.
-  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY: needs a real GitLab or Confluence sync; the dev importer logs hold no such line in the 14 days to 2026-12-03].
+  The `RAG_INGEST_SCOPE_DONE` log lines give the real numbers per project or space after the first run [VERIFY: needs a real GitLab or Confluence sync; the dev importer logs of the 14 days checked hold no such line].
 - Only changed documents are read. After the first sync, an unchanged project or space costs few calls.
 - The list size does not bound the run: each child execution has its own history. Synth refuses a list whose
   state data passes 200,000 bytes (see "Long project and space lists").
@@ -131,7 +131,7 @@ flowchart TD
 |---|---|---|
 | 880 GitLab paths of 48 characters | Yes. State data is 4,096 + 2 x 44,881 + 120 x 880 = 199,458 bytes, under 200,000. | `checkImportPayload` (`infra/constructs/sync-timing.ts`) |
 | 960 GitLab paths of 48 characters | No. State data is about 217,000 bytes, so synth refuses it. A list of 960 paths fits only when the paths average 39 characters or less. | `tests/export-allowlist-synth.test.ts` uses short names |
-| About 2,500 project paths | No. The state data limit binds first. The limit of 1 command-line argument, about 128 KB on Linux, binds later. Linux limits 1 argument to 32 pages (`MAX_ARG_STRLEN`), 128 KiB with 4 KiB pages (Linux man page execve(2), https://man7.org/linux/man-pages/man2/execve.2.html, read 2026-12-03). | - |
+| About 2,500 project paths | No. The state data limit applies first. The limit of 1 command-line argument, about 128 KB on Linux, applies later. Linux limits 1 argument to 32 pages (`MAX_ARG_STRLEN`), 128 KiB with 4 KiB pages (Linux man page execve(2), https://man7.org/linux/man-pages/man2/execve.2.html). | - |
 
 The estimate is `4096 + 2 x (list bytes) + 120 x (entries)`. If synth refuses a list, stop and report.
 
@@ -175,7 +175,7 @@ The third command prints the estimate. It must be 200,000 or less. Use `.context
   For several projects, use a group access token on a group that holds all of them.
 - Scope **`read_api`** only. `read_repository` is not enough: GitLab limits it to Git-over-HTTP and the
   repository files API, and the importer also calls `/projects/:id` and `/repository/tree`
-  ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/), checked 2026-11-18).
+  ([GitLab token scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/)).
 - gitlab.com tokens expire after at most 365 days. The sync then fails with HTTP 401 until the token is replaced.
 
 ### When GitLab content syncs

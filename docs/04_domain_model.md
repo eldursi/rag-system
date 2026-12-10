@@ -59,12 +59,12 @@ The definitions are short here. `GLOSSARY.md` holds the words to avoid.
 | **Evidence** | The passages that support an answer, and the Citations that point into them. It holds no generated text. | Knowledge Base result, wrapped by us |
 | **Draft** | What an implementation hands the Answer policy: the generated text, its Evidence and its steps. An empty text means "nothing to cite" and leads to a Refusal. | ours (built by each implementation) |
 | **Step** | 1 diagnostic step in a Draft or Answer (code type `Step`, field `steps`), for example `guardrail-intervened/input` or `no-evidence`. It goes to the audit log, never into the response. | ours |
-| **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it now: an answer with no cited passage is refused, and the non-answer check checks the rest (ADR-0008 amendment). | ours (Answer policy) |
+| **Sufficiency** | The judgement that the Evidence is enough. No production engine computes it: an answer with no cited passage is refused, and the non-answer check checks the rest (ADR-0008). | ours (Answer policy) |
 | **Answer** | The response the Answer policy releases: text, ResponseCitations, and a `refused` flag. | ours (Answer policy) |
-| **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | Knowledge Base shape, surfaced by us |
+| **Citation** | A small internal pointer from the answer to a Passage in the Evidence. | Knowledge Base shape, exposed by us |
 | **ResponseCitation** | The citation the User sees: a title and a URL (the wire also carries a snippet and a date; the chat shows only the link). The User can check C1 with it. | ours (Answer policy) |
 | **Daily question cap** | The org-wide count of Questions per UTC day. Each guarded generation attempt counts once, retries included (ADR-0005/0007). | ours (cost guard) |
-| **Removal marker** | A marker for a document the source no longer lists. It keeps the document out of the index. | ours (ingestion engine) |
+| **Removal marker** | A marker for a document the source does not list. It keeps the document out of the index. | ours (ingestion engine) |
 | **Last complete sync** | The record that 1 source was captured and indexed fully. Every answer reports the oldest one as `index.updatedAt`. | ours (ingestion engine) |
 
 ## Invariants (the rules tests check)
@@ -101,12 +101,12 @@ The glossary (`GLOSSARY.md`) says only what each word means. This table holds th
 | **Ingestion** | `RagIngestionStack` (ADR-0016): the importers, the 2 Sync machines, the Corpus bucket and the Knowledge Base. |
 | **Answering** | `RagRetrievalStack` (ADR-0016): the query Lambda, the guardrails, the cost guard and the audit log. |
 | **Metadata file** | `<file>.metadata.json`, the AWS term. The Knowledge Base on S3 Vectors caps it at 1 KB and 35 keys (AGENTS.md, "Cannot change in place"). |
-| **Allowlist** | CDK context `gitlabProjects` and `confluenceSpaces`. They ship as `allowed-projects.json` and `allowed-spaces.json` in the importer's deployment package, not as environment variables, so a change needs a redeploy. A missing, empty or malformed file stops the importer at start. |
+| **Allowlist** | CDK context `gitlabProjects` and `confluenceSpaces`. They are packaged as `allowed-projects.json` and `allowed-spaces.json` in the importer's deployment package, not as environment variables, so a change needs a redeploy. A missing, empty or malformed file stops the importer at start. |
 | **Sync State** | 1 state file per project or space, with an owner mark that makes resume after a crash safe. The details are below. | |
-| **Removal marker** | The scope run (`ingestion/core/scope-run.ts`) deletes the object and its metadata file for documents that the Source no longer lists. No marker object exists; the name is historic. |
+| **Removal marker** | The scope run (`ingestion/core/scope-run.ts`) deletes the object and its metadata file for documents that the Source does not list. No marker object exists; the term names the deletion. |
 | **Import completeness** | A file that was listed but could not be fetched is kept, with no removal marker, and makes the import incomplete (`importComplete: false` in the index request). |
 | **Last complete sync** | Written only when the Ingestion job ended in success with no document failures, and the import was complete. The details are below. |
-| **Source lock** | 1 DynamoDB item per Source, `lock#<source>`, with the owner `import#<run>` or `index#<run>` (ADR-0022, D-265). The details are below. | |
+| **Source lock** | 1 DynamoDB item per Source, `lock#<source>`, with the owner `import#<run>` or `index#<run>` (ADR-0022). The details are below. | |
 | **Held-back document** | The importer holds back a document (`excluded` in the code) whose metadata file is over 921 bytes or 30 keys or is malformed, that is not UTF-8, or that failed to read in 3 runs (AGENTS.md). A body has no size cap. The importer reads a document held back after 3 failed reads (`unread-3-runs`) again on every import; any other held-back document only when its source version changes (DR-6). Alarm `GitLabImportHeldBackAlarm`. |
 | **Rate limit** | The `requestsPerMinute` setting per source, in `sourceImport.<source>` (`infra/constructs/sync-timing.ts`). |
 | **Skip** | The run ends in the state `Skipped`, writes nothing for that Source and sends no email. A source that another run owns, or an active source indexing job, causes a Skip. |
@@ -165,7 +165,6 @@ The table rows above stay short. Each term below has its full facts in a list.
 
 - The `ImportBatch` state calls the importer Lambda in calls. Each call returns `more`, `retry`, `complete` or `failed`.
 - No call cap exists. The 12 h parent timeout normally ends a child first, and AWS's 25,000-event history limit is the backstop (D-265).
-- The old batch plan, "scope round", checkpoint and claim are removed (ADR-0026).
 
 **Knowledge Base**
 

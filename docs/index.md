@@ -45,7 +45,7 @@ Need a page that is not in a path? Use the site navigation or search. Some dated
   </div>
   <div class="rag-status-item">
     <strong>🧩 Backstage widget</strong>
-    <span>The chat ships as a Backstage widget, with a Backstage backend plugin in front of the API. Both are packaged for install but not yet proven in a real Backstage host.</span>
+    <span>The chat is a Backstage widget, with a Backstage backend plugin in front of the API. Both are packaged for install. Neither has run in a real Backstage host yet.</span>
   </div>
   <div class="rag-status-item">
     <strong>🚩 Report a problem</strong>
@@ -75,14 +75,14 @@ what is open is in 1 place: [Where it runs](system/system-map.md#where-it-runs),
 
 ## Main architecture decision
 
-The owner chose the architecture. No measured bake-off decided it (ADR-0017). The production target is the S3 Vectors engine in the two-stack split.
+The owner chose the architecture. No measured comparison decided it (ADR-0017). The production target is the S3 Vectors engine in the two-stack split.
 [ADR-0017](adr/0017-owner-selects-s3-vectors-two-stack-target.md) records the accepted trade-offs: no reranker in `eu-west-1`, no managed agentic multi-hop, and the S3 Vectors metadata cap.
 The answer path is 1 `Converse` call over a hybrid search (keyword plus vector) on the S3 Vectors index (D-203, D-235).
 It can call a reranker in eu-central-1 when `rerankerModelArn` is set.
 
 ## Still to prove in the target account
 
-Do not treat these as finished:
+These items are not finished:
 
 - Confluence spaces, permissions and delete behaviour. Attachments are not imported.
 - GitLab at company scale: a first import of about 960 projects, through ImportSource and IndexSource.
@@ -94,5 +94,5 @@ Do not treat these as finished:
 ## Conventions
 
 - eu-west-1 only. No OpenSearch. CDK in TypeScript; ingestion in TypeScript.
-- `/query` is a REST API in mode `none` (public, ADR-0019) or `secret-header` (ADR-0020). There is no IP allowlist and no per-user sign-in. A new ADR is needed to add either.
+- `/query` is a REST API in mode `none` (public, ADR-0019) or `secret-header` (ADR-0020). There is no IP allowlist and no per-user sign-in. Adding either needs a new ADR.
 - Diagrams are Mermaid. The Markdown docs are the source of truth for architecture.

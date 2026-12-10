@@ -135,8 +135,8 @@ flowchart TD
 3. Stop each run with `stop-execution`. Disabling the schedule does not stop a run in flight.
 4. List the child executions of a stopped ImportSource run (1 per project or space) and stop any that still run.
    Step Functions aborts the Map Run, and its running children, when the parent stops (AWS docs: Troubleshooting
-   issues in Step Functions, https://docs.aws.amazon.com/step-functions/latest/dg/troubleshooting.html, read 2026-12-03;
-   live dev, 2026-12-03: run `gitlab-l7-001003` stopped at 00:10:07, its Map Run was `ABORTED` about 8 s later with
+   issues in Step Functions, https://docs.aws.amazon.com/step-functions/latest/dg/troubleshooting.html;
+   live dev test: run `gitlab-l7-001003` stopped at 00:10:07, its Map Run was `ABORTED` about 8 s later with
    `running` 0 and `aborted` 1). So this step is a check.
 5. Stop the Knowledge Base ingestion job of a stopped IndexSource run (`aws bedrock-agent stop-ingestion-job`).
 6. **Re-enable the schedules when the cost cause is fixed.** The corpus does not update while a schedule
@@ -175,7 +175,7 @@ Stop if reading a schedule fails. Keep each temporary file until you re-enable t
 
 - Its source lock stays in place until a later schedule recovers it (see "Concurrent-sync safety"). The source lock is the claim that one run holds on one source.
   - A stopped ImportSource run: the source is skipped until the lock's expiry plus 960 s, about 12 h 46 min after that run started.
-  - A stopped IndexSource run: the next schedule recovers the source once its ingestion job is no longer active.
+  - A stopped IndexSource run: the next schedule recovers the source once its ingestion job is not active.
 - The run advances no last complete sync. A last complete sync records when a source was last captured and fully indexed.
   The index turns stale after 48 hours, and every answer carries `index.stale: true`. Answering keeps working.
 - A stopped IndexSource run leaves its Knowledge Base ingestion job running (step 4).
@@ -374,8 +374,8 @@ incident, you wrongly decide that a working control has failed.
 
 - A project or space becomes private, archived or unreadable to the token. It is marked unreadable and keeps its
   documents, readable by every employee (D-74, D-261). `GitLabImportStaleProjectAlarm` (`StaleProjects-<source>`) names
-  it, and the `RAG_INGEST_PROJECT_STALE` log line gives the reason. A reason with HTTP 401, 403 or 404 may be an access
-  revocation: ask the content owner the same day. If the project or space is no longer readable by all employees (ADR-0010),
+  it, and the `RAG_INGEST_PROJECT_STALE` log line gives the reason. A reason with HTTP 401, 403 or 404 can be an access
+  revocation: ask the content owner the same day. If the project or space is not readable by all employees (ADR-0010),
   remove it from `gitlabProjects` or `confluenceSpaces` and deploy. The next import's cleanup deletes its documents,
   metadata files and state file (cleanup by prefix), and the next ingestion job removes its vectors. Use the urgent page
   removal procedure first when the text must go before that.
@@ -412,7 +412,7 @@ keeps that value until the environment is recycled. After `put-secret-value`, th
 (the ones that are already running) still accept only the old value. New environments accept only
 the new value. Expect 403 errors until every warm environment has recycled and Backstage holds the
 new value. (Backstage is the developer portal that shows the chat.) AWS states no exact maximum life for a
-warm environment, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html, read 2026-12-03). Right after `put-secret-value`, set the new `rag.sharedSecret` in
+warm environment, but Lambda ends each one "every few hours", even under constant use (AWS docs: Understanding the Lambda execution environment lifecycle, https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html). Right after `put-secret-value`, set the new `rag.sharedSecret` in
 Backstage and restart its backend. Plan a rotation as a short outage of the chat.
 
 Session ids are signed with a key derived from this secret. Until a warm environment recycles,
@@ -583,7 +583,7 @@ aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string fi
 
     - The stream of `FeedbackTable` feeds the EventBridge Pipe `FeedbackNotify`. Only items with
       `verdict = down` pass the filter. The Pipe publishes 1 message per report to `OpsAlerts`.
-      The email arrives in about 1 minute (seen in dev 2026-12-03, D-270).
+      The email arrives in about 1 minute (seen in a dev test).
     - The body is JSON: `{"report": "thumbs-down", "traceId", "timestamp", "category", "comment"}`.
       A missing `category` or `comment` is `""`. The email never shows an IP address or the question.
       Feedback stores no IP address (D-268).
@@ -670,7 +670,7 @@ them**. Before Users get access, the Owner records the date, the person who acte
 any failed step for each item. This does not promise any response time or out-of-hours cover.
 
 1. Replace `opsAlertEmail` in `deployment/production.json` and deploy through the reviewed GitLab
-   path. Then confirm that the SNS subscription is no longer `PendingConfirmation`. Trigger one
+   path. Then confirm that the SNS subscription is not `PendingConfirmation`. Trigger one
    harmless test alarm, and check that it arrives through the configured channel.
 2. Check that every target CloudWatch audit and operations log group has `RetentionInDays=30`.
    Check that `FeedbackTable` has TTL (time to live: automatic expiry of old items) enabled on the
@@ -786,7 +786,7 @@ aws dynamodb get-item --table-name "$SYSTEM_STATE_TABLE" \
 **Limit: a very large cleanup.** The cleanup of removed projects or spaces has no call cap. A very large cleanup can
 reach the Step Functions 25,000-event history limit. The run then fails, sends no index request and does not release.
 Saved progress survives, and the next schedule resumes it after the lock expiry and the drain.
-This run sends no email. The owner accepted that risk on 2026-12-04 ([D-287](decision-log.md#d-287)): see "Accepted risk: a failed sync with no email" below.
+This run sends no email. The owner accepted that risk ([D-287](decision-log.md#d-287)): see "Accepted risk: a failed sync with no email" below.
 
 The next 2 commands do **different** things:
 
@@ -806,7 +806,7 @@ An import ends in `ImportFailed` (subject "RAG sync: import failed", state `Noti
 `IndexFailed` (subject "RAG sync: index failed", state `Notify`). The `error` field names the cause. The other source
 is never affected. Unless a row says otherwise, the next scheduled run retries by itself.
 
-**Accepted risk: a failed sync with no email.** The owner accepted this on 2026-12-04 ([D-287](decision-log.md#d-287)).
+**Accepted risk: a failed sync with no email.** The owner accepted this ([D-287](decision-log.md#d-287)).
 In 2 rare cases a failed sync sends no email:
 
 - The `NotifyFailure` SNS publish itself fails after its retries.
@@ -975,7 +975,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
 
   This default is correct. A fresh deploy has never written either row, and both latches
   block on a malformed row. But this is why a missing row after a REBUILD is
-  dangerous: nothing reports an error. The likely cause is a `cdk diff` that shows a
+  dangerous: nothing reports an error. The cause is usually a `cdk diff` that shows a
   **replacement**, not a manual delete. `RETAIN` keeps the old table and gives you a new empty one.
   A new sync writes only last complete syncs and restores neither latch.
   **Before any deploy that replaces this table, check whether each latch is engaged.
@@ -999,7 +999,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   correctly. `RagIngestionStack` deploys with `terminationProtection: true`, so `cdk destroy` is
   **refused** until you disable the protection. Every stateful resource also has
   `RemovalPolicy.RETAIN`. So a destroy, or a replacement, **orphans** these resources instead of
-  deleting them. (An orphaned resource stays in AWS but no longer belongs to a stack.) This includes
+  deleting them. (An orphaned resource stays in AWS but belongs to no stack.) This includes
   the Knowledge Base, which is the one resource with a **fixed name** (`rag-s3v-kb`). A retained
   Knowledge Base with that fixed name is exactly what causes `409 AlreadyExists`. So "deploy fresh"
   hits the same error that the procedure tries to avoid. The corpus bucket, the vector bucket and
@@ -1037,7 +1037,7 @@ aws bedrock-agent start-ingestion-job --knowledge-base-id $KB --data-source-id $
   source's request rate. A first import that hits the 12-hour ImportSource timeout resumes from the saved state files,
   after the lock expiry plus 960 s (about 12 h 46 min after it started).
   Confluence runs in its own execution, so it keeps syncing. Failure mode: `docs/system/failure-modes.md` D3.10.
-- **A follow-up can be refused when the question is vague.** In dev on 2026-11-27, "Who should I contact
+- **A follow-up can be refused when the question is vague.** In a dev test, "Who should I contact
   first in that process?" was refused by the non-answer check step (`NO_ANSWER`), although the runbook names the
   escalation path. "What is its escalation path?" answered in context (D-205). Before production, ask a
   question, then a follow-up with the first answer's `sessionId` in the header `x-rag-session-id`. Pass: the
